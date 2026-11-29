@@ -12,6 +12,7 @@ mod const_expr;
 mod constrained;
 mod context;
 mod distinct;
+mod document;
 mod exists;
 mod func_call;
 pub(crate) mod grouping;
@@ -44,6 +45,7 @@ pub use self::{
     constrained::ConstrainedExpr,
     context::ScalarAnalysisContext,
     distinct::DistinctExpr,
+    document::DocumentScalarExpr,
     exists::ExistsExpr,
     func_call::{FuncCallArgs, FuncCallExpr, FunctionBinding},
     grouping::{GroupingArgument, GroupingExpr},
@@ -318,6 +320,8 @@ pub enum SemScalarExpr {
     Array(ArrayExpr),
     /// ARRAY(query) retaining its analyzed child and result type domain.
     ArraySubquery(ArraySubqueryExpr),
+    /// SQL/JSON or SQL/XML expression with resolved operands.
+    Document(Box<DocumentScalarExpr>),
     /// const expression
     Const(ScalarConstExpr),
     /// column reference expression
@@ -436,6 +440,7 @@ impl SemScalarExpr {
             Self::Coalesce(_) => "COALESCE expression",
             Self::MinMax(_) => "GREATEST/LEAST expression",
             Self::Collate(_) => "COLLATE expression",
+            Self::Document(_) => "document expression",
             Self::SqlValue(_) => "SQL value expression",
             Self::Param(_) => "parameter",
             Self::Constrained(_) => "type-constrained expression",
@@ -554,6 +559,7 @@ impl SemScalarExpr {
             Self::Param(value) => value.canonicalize_grouping_key(),
             Self::NamedArg(value) => value.canonicalize_grouping_key(),
             Self::Collate(value) => value.canonicalize_grouping_key(),
+            Self::Document(value) => value.canonicalize_grouping_key(),
             Self::Constrained(value) => value.canonicalize_grouping_key(),
             Self::ColumnRef(value) => value.canonicalize_grouping_key(),
             _ => {}
@@ -948,6 +954,7 @@ impl SemScalarExpr {
             Self::WholeRow(row) => row.get_type(),
             Self::MinMax(min_max_expr) => min_max_expr.get_type(),
             Self::Collate(collate_expr) => collate_expr.get_type(),
+            Self::Document(value) => value.get_type(),
             Self::SqlValue(sql_value_expr) => sql_value_expr.get_type(),
             Self::Constrained(value) => value.single_type(),
             Self::Param(param_ref) => param_ref.get_type(),
@@ -986,6 +993,7 @@ impl SemScalarExpr {
             Self::WholeRow(row) => row.is_not_null(),
             Self::MinMax(min_max_expr) => min_max_expr.is_not_null(),
             Self::Collate(collate_expr) => collate_expr.is_not_null(),
+            Self::Document(value) => value.is_not_null(),
             Self::SqlValue(sql_value_expr) => sql_value_expr.is_not_null(),
             Self::Constrained(value) => value.is_not_null(),
             Self::Param(param_ref) => param_ref.is_not_null(),
@@ -1032,6 +1040,7 @@ impl SemScalarExpr {
             | Self::Param(_)
             | Self::Constrained(_)
             | Self::Exists(_)
+            | Self::Document(_)
             | Self::ArraySubquery(_)
             | Self::Membership(_)
             | Self::Distinct(_)
@@ -1116,6 +1125,7 @@ impl SemScalarExpr {
             Self::WholeRow(row) => row.qualifier().name().as_str().to_owned(),
             Self::MinMax(value) => value.operation().to_owned(),
             Self::Collate(value) => value.argument().get_column_name(),
+            Self::Document(value) => value.name().to_owned(),
             Self::SqlValue(_sql_value_expr) => todo!(),
             Self::Param(_) => String::new(),
             Self::Constrained(value) => value.name().to_owned(),
@@ -1476,6 +1486,7 @@ impl SemScalarExpr {
             Self::ArraySubquery(value) => value.walk(visitor)?,
             Self::Coalesce(v) => v.walk(visitor)?,
             Self::Collate(v) => v.walk(visitor)?,
+            Self::Document(value) => value.walk(visitor)?,
             Self::Row(v) => v.walk(visitor)?,
             Self::WholeRow(v) => v.walk(visitor)?,
             Self::MinMax(v) => v.walk(visitor)?,
@@ -1516,6 +1527,7 @@ impl SemScalarExpr {
             Self::ArraySubquery(value) => value.visit(visitor)?,
             Self::Coalesce(v) => v.visit(visitor)?,
             Self::Collate(v) => v.visit(visitor)?,
+            Self::Document(value) => value.visit(visitor)?,
             Self::Row(v) => v.visit(visitor)?,
             Self::WholeRow(v) => v.visit(visitor)?,
             Self::MinMax(v) => v.visit(visitor)?,

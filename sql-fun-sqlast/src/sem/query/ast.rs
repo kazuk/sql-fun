@@ -45,37 +45,17 @@ impl FunctionModifiers {
         context: &mut impl ParseContext,
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<Self, AnalysisError> {
-        let columns = ResultColumnCollection::default();
-        let order = QueryOrder::from_ast_list(
-            ast.order(),
-            context,
-            scope,
-            &columns,
-            ClauseBinding::Source,
-        )?;
-        let within_order = QueryOrder::from_ast_list(
+        let mut modifiers = Self::from_ast_clauses(
             ast.within_order(),
+            ast.order(),
+            ast.filter(),
+            ast.over(),
             context,
             scope,
-            &columns,
-            ClauseBinding::Source,
         )?;
-        let filter = SemScalarExpr::from_ast_optional(
-            ast.filter(),
-            context,
-            &scope.with_grouping_placement("aggregate FILTER"),
-        )?;
-        let over = ast
-            .over()
-            .as_ref()
-            .map(|window| QueryWindow::from_ast_over(window, context, scope))
-            .transpose()?;
-        let (within_order, order) = if ast.within_group() && within_order.is_empty() {
-            (order, Vec::new())
-        } else {
-            (within_order, order)
-        };
-        let mut modifiers = Self::new(within_order, order, filter, over);
+        if ast.within_group() && modifiers.within_order.is_empty() {
+            modifiers.within_order = std::mem::take(&mut modifiers.order);
+        }
         modifiers.set_flags(
             ast.distinct(),
             ast.star(),
@@ -83,6 +63,36 @@ impl FunctionModifiers {
             ast.within_group(),
         );
         Ok(modifiers)
+    }
+
+    pub(crate) fn from_ast_clauses(
+        within_order: &[Order],
+        order: &[Order],
+        filter: &Option<Expr>,
+        over: &Option<Window>,
+        context: &mut impl ParseContext,
+        scope: &ScalarAnalysisContext<'_>,
+    ) -> Result<Self, AnalysisError> {
+        let columns = ResultColumnCollection::default();
+        let order =
+            QueryOrder::from_ast_list(order, context, scope, &columns, ClauseBinding::Source)?;
+        let within_order = QueryOrder::from_ast_list(
+            within_order,
+            context,
+            scope,
+            &columns,
+            ClauseBinding::Source,
+        )?;
+        let filter = SemScalarExpr::from_ast_optional(
+            filter,
+            context,
+            &scope.with_grouping_placement("aggregate FILTER"),
+        )?;
+        let over = over
+            .as_ref()
+            .map(|window| QueryWindow::from_ast_over(window, context, scope))
+            .transpose()?;
+        Ok(Self::new(within_order, order, filter, over))
     }
 }
 

@@ -180,9 +180,8 @@ impl SemScalarExpr {
             Expr::SqlValue(value) => Self::from_ast_sql_value(value),
             Expr::MergeAction => Self::from_ast_merge_action(scope),
             Expr::Collate(collate) => Self::from_ast_collate(collate.as_ref(), context, scope),
-            // Retain the legacy rejection of raw PostgreSQL syntax that was not
-            // accepted by the scalar dispatcher, independently of its conversion.
-            Expr::Document(_) | Expr::CurrentOf(_) => {
+            Expr::Document(document) => document.analyze(context, scope),
+            Expr::CurrentOf(_) => {
                 AnalysisError::raise_unexpected_input("unsupported raw scalar expression")
             }
             Expr::Default if context.dialect() == Dialect::postgres() => {

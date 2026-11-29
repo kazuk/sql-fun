@@ -17,22 +17,19 @@ from its support boundaries and links diagnostics actually reported on those
 paths. Result type and nullability are static metadata; analysis does not
 execute expressions or choose a runtime value.
 
-## SQL/JSON and SQL/XML support boundary
+## SQL/JSON and SQL/XML expressions
 
-SQL/JSON and SQL/XML scalar constructors, queries and related document
-expressions can be retained as syntax, but their semantic expression analysis
-is not implemented
-([#489](https://github.com/kazuk/sql-fun/issues/489)). They do not yet provide
-resolved operand bindings, result types, nullability or parameter relationships.
-Current scalar analysis rejects these document expressions rather than
-analyzing them as ordinary function calls. Ordinary catalog functions that
-accept JSON or XML values have their own function-call analysis; that does not
-establish support for these special SQL forms.
+PostgreSQL scalar analysis resolves operands of SQL/JSON constructors,
+aggregates, predicates, and path queries, and SQL/XML constructors,
+predicates, and serialization. An explicit result type such as
+`JSON_VALUE(... RETURNING integer)` or `XMLSERIALIZE(... AS varchar)`
+supplies the projection type. A query used in `JSON_ARRAY` must
+project one column. An empty query can produce SQL NULL on PostgreSQL 17
+and 18. PostgreSQL 19 produces an empty array.
 
-Complete analysis of these SQL/JSON and SQL/XML forms remains unfinished
-([#864](https://github.com/kazuk/sql-fun/issues/864),
-[#865](https://github.com/kazuk/sql-fun/issues/865)); syntax preservation or
-round-trip rendering is not evidence of a resolved document expression.
+PostgreSQL evaluates JSON paths and XML content when the expression runs.
+Static analysis reports result types and uses conservative nullability
+where the document or query results affect it.
 [FROM](clauses/from.md#document-table-sources) describes the separate JSON_TABLE
 and XMLTABLE output-shape limitations.
 

@@ -12,11 +12,11 @@ pub enum DocumentProblem {
     UnsupportedOutputEncoding,
     /// JSON input encoding requires a bytea operand.
     InputEncodingType,
-    /// OMIT QUOTES cannot be used with a JSON_QUERY wrapper.
+    /// OMIT QUOTES cannot be used with a `JSON_QUERY` wrapper.
     QuotesWithWrapper,
-    /// RETURNING format is only allowed for JSON_QUERY.
+    /// RETURNING format is only allowed for `JSON_QUERY`.
     ReturningFormat,
-    /// JSON and JSON_SCALAR require a json or jsonb result type.
+    /// JSON and `JSON_SCALAR` require a json or jsonb result type.
     ReturningJsonType,
     /// JSON path behavior is invalid for this operation.
     PathBehavior,

@@ -316,5 +316,23 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "non-key-not-null-generated-name-collision-reuse",
+    "sql": "ALTER TABLE collision_required_rows ADD CONSTRAINT collision_required_rows_id_not_null1 NOT NULL id NOT VALID",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "non-key-not-null-generated-name-collision-conflict",
+    "sql": "ALTER TABLE collision_required_rows ADD CONSTRAINT collision_required_rows_id_not_null NOT NULL id NOT VALID",
+    "expected": {
+      "diagnostics": [
+        "alter_column_not_null_conflict"
+      ],
+      "columns": []
+    }
   }
 ]

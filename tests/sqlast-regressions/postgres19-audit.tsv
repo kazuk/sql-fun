@@ -1229,6 +1229,8 @@ postgres18-syntax-18	non-key-not-null-unnamed-reuse	yes	descriptor-agrees	accept
 postgres18-syntax-18	non-key-not-null-inheritance-conflict	yes	server-rejects	"55000 cannot change NO INHERIT status of NOT NULL constraint ""original_required"" on relation ""required_rows"""	-
 postgres18-syntax-18	non-key-not-null-with-add-column-reuse	yes	descriptor-agrees	accepted; no result columns	-
 postgres18-syntax-18	non-key-not-null-with-add-column-conflict	yes	server-rejects	"55000 cannot create not-null constraint ""replacement"" on column ""other"" of table ""required_rows"""	-
+postgres18-syntax-18	non-key-not-null-generated-name-collision-reuse	yes	descriptor-agrees	accepted; no result columns	-
+postgres18-syntax-18	non-key-not-null-generated-name-collision-conflict	yes	server-rejects	"55000 cannot create not-null constraint ""collision_required_rows_id_not_null"" on column ""id"" of table ""collision_required_rows"""	-
 rows-from	rows_from::sql_values	yes	descriptor-difference	current_date=pg_catalog.date; current_user=pg_catalog.name; user=pg_catalog.name; current_role=pg_catalog.name; current_time=pg_catalog.timetz; current_timestamp=pg_catalog.timestamptz; localtime=pg_catalog.time; localtimestamp=pg_catalog.timestamp; session_user=pg_catalog.name; current_schema=pg_catalog.name; current_catalog=pg_catalog.name	-
 rows-from	rows_from::current_date	yes	descriptor-difference	current_date=pg_catalog.date	-
 rows-from	rows_from::direct_sql_value	yes	descriptor-difference	value=pg_catalog.date	-

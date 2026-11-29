@@ -1,6 +1,7 @@
 //! Interprets document syntax using the scalar resolver and its lexical scope.
 
 mod json_table;
+mod xml_table;
 use ::sql_fun_core::analysis_problem::{DocumentProblem, QueryProblem};
 
 use crate::{

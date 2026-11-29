@@ -341,19 +341,14 @@ pub(crate) struct XmlSerialize {
     location: Option<StringSpan>,
 }
 
-#[derive(Clone, Debug, derive_getters::Getters)]
+#[derive(Clone, Debug)]
 pub(crate) struct XmlTable {
-    #[getter(skip)]
     lateral: bool,
-    #[getter(skip)]
     docexpr: Option<Expr>,
     rowexpr: Expr,
-    #[getter(skip)]
     namespaces: Vec<Target>,
-    #[getter(skip)]
     columns: Vec<XmlColumn>,
     alias: Option<Alias>,
-    #[getter(skip)]
     location: Option<StringSpan>,
 }
 

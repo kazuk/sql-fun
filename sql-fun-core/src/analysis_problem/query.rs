@@ -38,13 +38,39 @@ pub enum DocumentProblem {
     XmlOperandType,
     /// An XML scalar operand returns a set.
     XmlSetOperand,
+    /// XMLTABLE declares the same column name twice.
+    XmlTableDuplicateColumn(String),
+    /// XMLTABLE declares the same namespace prefix twice.
+    XmlTableDuplicateNamespace(String),
+    /// XMLTABLE declares more than one DEFAULT namespace.
+    XmlTableDuplicateDefaultNamespace,
+    /// XMLTABLE declares more than one ordinality column.
+    XmlTableDuplicateOrdinality,
+    /// An XMLTABLE column is declared SETOF.
+    XmlTableSetOfColumn,
+    /// XMLTABLE has more positional aliases than declared columns.
+    XmlTableAliasWidth,
 }
 impl DocumentProblem {
     fn message(&self) -> String {
         if let Self::TableDuplicateName(name) = self {
             return format!("duplicate JSON_TABLE column or path name: {name}");
         }
+        if let Self::XmlTableDuplicateColumn(name) = self {
+            return format!("duplicate XMLTABLE column name: {name}");
+        }
+        if let Self::XmlTableDuplicateNamespace(name) = self {
+            return format!("duplicate XMLTABLE namespace name: {name}");
+        }
         match self {
+            Self::XmlTableDuplicateColumn(_) => "duplicate XMLTABLE column name",
+            Self::XmlTableDuplicateNamespace(_) => "duplicate XMLTABLE namespace name",
+            Self::XmlTableDuplicateDefaultNamespace => "only one default namespace is allowed",
+            Self::XmlTableDuplicateOrdinality => {
+                "only one FOR ORDINALITY column is allowed in XMLTABLE"
+            }
+            Self::XmlTableSetOfColumn => "XMLTABLE columns cannot be declared SETOF",
+            Self::XmlTableAliasWidth => "XMLTABLE has more column aliases than result columns",
             Self::TablePathConstant => "JSON_TABLE path specifications require string constants",
             Self::TableDuplicateName(_) => "duplicate JSON_TABLE column or path name",
             Self::TableDuplicateOrdinality => {

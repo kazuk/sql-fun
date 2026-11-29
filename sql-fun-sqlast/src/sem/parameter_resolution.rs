@@ -17,7 +17,7 @@ use crate::{
         ColumnReferenceExpr, CommonType, ConstraintMemo, DeleteStatement, InsertStatement,
         InsertTarget, MembershipExpr, MergeStatement, ParseContext, PgBuiltInType, QueryName,
         QueryOrder, QueryWindow, ResolvedOperator, ResultColumnCollection, SelectStatement,
-        SetOperationQuery, TableSampleSource, TruthTestExpr, UpdateStatement,
+        SetOperationQuery, TableSampleSource, TruthTestExpr, UpdateStatement, XmlOperand,
         parameter_constraints::TypeProjection, problem::MinMaxProblem,
     },
 };
@@ -2059,6 +2059,10 @@ impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for Finalizer<'_
     fn set_operation(&mut self, query: &mut SetOperationQuery) -> Result<(), AnalysisError> {
         query.apply_constraints(self.constraints);
         query.validate_recursive_types(self.context)
+    }
+
+    fn xml_operand(&mut self, operand: &mut XmlOperand) -> Result<(), AnalysisError> {
+        operand.validate_placement(self.context)
     }
 
     fn table_sample(&mut self, sample: &mut TableSampleSource) -> Result<(), AnalysisError> {

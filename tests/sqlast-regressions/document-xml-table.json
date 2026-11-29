@@ -1,0 +1,393 @@
+[
+  {
+    "name": "declared-shape-and-implicit-name",
+    "sql": "SELECT xmltable.* FROM XMLTABLE('/x' PASSING '<x/>' COLUMNS v text, n FOR ORDINALITY, k int PATH '@id' NOT NULL, fallback int DEFAULT 1.5)",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "v",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "n",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "k",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "fallback",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "correlated-operands-and-positional-aliases",
+    "sql": "SELECT t.* FROM (VALUES ('urn:x','/p:x','<x xmlns=\"urn:x\"/>'::xml,'p:no',7)) s(uri,r,doc,p,d), XMLTABLE(XMLNAMESPACES(s.uri AS p),s.r PASSING s.doc COLUMNS n FOR ORDINALITY, val integer PATH s.p DEFAULT s.d NOT NULL) t(position,value)",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "position",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "outer-join-extends-declared-not-null",
+    "sql": "SELECT t.* FROM (VALUES (1)) s(id) LEFT JOIN XMLTABLE('/x' PASSING '<x/>' COLUMNS n FOR ORDINALITY, v int NOT NULL) t ON false",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "v",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "single-default-namespace",
+    "sql": "SELECT t.n FROM XMLTABLE(XMLNAMESPACES(DEFAULT 'urn:x'), '/x' PASSING '<x/>' COLUMNS n FOR ORDINALITY) t",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "multiple-default-namespaces",
+    "sql": "SELECT 1 AS value FROM XMLTABLE(XMLNAMESPACES(DEFAULT 'urn:x', DEFAULT 'urn:y'), '/x' PASSING '<x/>' COLUMNS n FOR ORDINALITY)",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "duplicate-namespace-name",
+    "sql": "SELECT 1 AS value FROM XMLTABLE(XMLNAMESPACES('urn:x' AS p, 'urn:y' AS p), '/x' PASSING '<x/>' COLUMNS n FOR ORDINALITY)",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "duplicate-output-name",
+    "sql": "SELECT 1 AS value FROM XMLTABLE('/x' PASSING '<x/>' COLUMNS n int, n text)",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "multiple-ordinality-columns",
+    "sql": "SELECT 1 AS value FROM XMLTABLE('/x' PASSING '<x/>' COLUMNS n FOR ORDINALITY, m FOR ORDINALITY)",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "excess-positional-aliases",
+    "sql": "SELECT 1 AS value FROM XMLTABLE('/x' PASSING '<x/>' COLUMNS n int) t(a,b)",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-passing-type",
+    "sql": "SELECT 1 AS value FROM XMLTABLE('/x' PASSING ('<x/>'::text) COLUMNS n int)",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-default-type",
+    "sql": "SELECT 1 AS value FROM XMLTABLE('/x' PASSING '<x/>' COLUMNS n int DEFAULT ('bad'::text))",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "right-join-disallows-implicit-lateral",
+    "sql": "SELECT 1 AS value FROM (VALUES (1)) s(id) RIGHT JOIN XMLTABLE('/x' PASSING '<x/>' COLUMNS n int DEFAULT s.id) t ON true",
+    "expected": {
+      "diagnostics": [
+        "column_lateral_reference"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "full-join-disallows-implicit-lateral",
+    "sql": "SELECT 1 AS value FROM (VALUES (1)) s(id) FULL JOIN XMLTABLE('/x' PASSING '<x/>' COLUMNS n int DEFAULT s.id) t ON true",
+    "expected": {
+      "diagnostics": [
+        "column_lateral_reference"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "uncorrelated-right-join",
+    "sql": "SELECT t.n FROM (VALUES (1)) s(id) RIGHT JOIN XMLTABLE('/x' PASSING '<x/>' COLUMNS n FOR ORDINALITY) t ON true",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "uncorrelated-full-join",
+    "sql": "SELECT t.n FROM (VALUES (1)) s(id) FULL JOIN XMLTABLE('/x' PASSING '<x/>' COLUMNS n FOR ORDINALITY) t ON true",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "setof-column-type",
+    "sql": "SELECT 1 AS value FROM XMLTABLE('/x' PASSING '<x/>' COLUMNS n SETOF int)",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "set-returning-default",
+    "sql": "SELECT 1 AS value FROM XMLTABLE('/x' PASSING '<x/>' COLUMNS n int DEFAULT generate_series(1,2))",
+    "expected": {
+      "diagnostics": [
+        "table_function_invalid_expression"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "renamed-implicit-path",
+    "sql": "SELECT renamed FROM XMLTABLE('/x' PASSING '<x><v>42</v></x>' COLUMNS v int NOT NULL) t(renamed)",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "renamed",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  }
+]

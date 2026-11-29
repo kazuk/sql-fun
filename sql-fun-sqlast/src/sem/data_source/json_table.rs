@@ -1,10 +1,8 @@
 use crate::{
     ast::document::JsonTableColumnType,
-    context::ParseContext,
-    names::{AliasName, ColumnName},
     sem::{
-        AliasSpec, AnalysisError, ColumnDefinition, DocumentOption, SemScalarExpr,
-        scalar_expr::{ColumnReferenceExpr, SubQueryColumnRef},
+        AliasSpec, AnalysisError, ColumnDefinition, DeclaredOutput, DocumentOption, SemScalarExpr,
+        scalar_expr::ColumnReferenceExpr,
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
@@ -76,77 +74,12 @@ impl JsonTableSource {
         output
     }
 
-    pub(super) fn column_names(&self) -> Vec<ColumnName> {
-        self.output()
-            .into_iter()
-            .filter_map(|column| column.name().clone())
-            .collect()
-    }
-
-    fn matching_columns(&self, name: &ColumnName) -> Vec<&ColumnDefinition> {
-        self.output()
-            .into_iter()
-            .enumerate()
-            .filter_map(|(index, definition)| {
-                let original = definition.name().as_ref()?;
-                let visible = self.alias.derived_column_at(index).unwrap_or(original);
-                if visible == name {
-                    Some(definition)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    pub(super) fn alias_for_column(
-        &self,
-        name: &ColumnName,
-    ) -> impl Iterator<Item = AliasSpec> + '_ {
-        self.matching_columns(name)
-            .into_iter()
-            .map(|_| self.alias.clone())
-    }
-
-    pub(super) fn bind_projection_ordinal(
-        &self,
-        context: &mut impl ParseContext,
-        alias: &AliasName,
-        name: &ColumnName,
-        ordinal: usize,
-        nullable: bool,
-    ) -> Result<SemScalarExpr, AnalysisError> {
-        if let Some(definition) = self.output().get(ordinal) {
-            Ok(Self::column_reference(alias, name, definition, nullable))
-        } else {
-            ColumnReferenceExpr::undefined_column_resolved(context, name)
+    pub(super) fn declared_output(&self) -> DeclaredOutput<'_> {
+        DeclaredOutput {
+            alias: &self.alias,
+            columns: self.output(),
+            reference: ColumnReferenceExpr::JsonTableColumn,
         }
-    }
-
-    fn column_reference(
-        alias: &AliasName,
-        name: &ColumnName,
-        definition: &ColumnDefinition,
-        nullable: bool,
-    ) -> SemScalarExpr {
-        SemScalarExpr::column_reference(ColumnReferenceExpr::JsonTableColumn(
-            SubQueryColumnRef::new(alias, name, Some(definition), nullable),
-        ))
-    }
-
-    pub(super) fn bind_column<'a, C: ParseContext>(
-        &self,
-        context: &'a mut C,
-        alias: &AliasName,
-        name: &ColumnName,
-        nullable: bool,
-    ) -> Result<(SemScalarExpr, &'a mut C), AnalysisError> {
-        let expression = match self.matching_columns(name).as_slice() {
-            [definition] => Self::column_reference(alias, name, definition, nullable),
-            [] => ColumnReferenceExpr::undefined_column_resolved(context, name)?,
-            _ => ColumnReferenceExpr::ambiguous_column_resolved(context, name)?,
-        };
-        Ok((expression, context))
     }
 }
 

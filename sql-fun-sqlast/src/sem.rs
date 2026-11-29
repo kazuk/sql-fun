@@ -171,7 +171,8 @@ pub(crate) use self::{
     create_comp_type::CompositeFieldDefinition,
     create_index::IndexElementCollection,
     data_source::{
-        JoinUsingClause, JsonTableColumn, ProjectionColumn, TableFunctionOutput, WildcardProjection,
+        DeclaredOutput, JoinUsingClause, JsonTableColumn, ProjectionColumn, TableFunctionOutput,
+        WildcardProjection, XmlNamespace, XmlOperand, XmlTableColumn,
     },
     delete_statement::{DeleteDestination, DeletePredicate},
     engine_features::EngineFeatureValidation,
@@ -260,7 +261,7 @@ pub use {
         data_source::{
             AliasSpec, DataSource, DataSourceRowFunctions, DataSourceRowsFromFunc,
             DeferredTableFunction, JoinKind, JsonTableSource, MergeRecordDataSource,
-            MergeRecordRole, Nullable, SamplingInput, TableSampleSource,
+            MergeRecordRole, Nullable, SamplingInput, TableSampleSource, XmlTableSource,
         },
         def_elem::DefElemKey,
         delete_statement::{

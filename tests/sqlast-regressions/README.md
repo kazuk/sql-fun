@@ -545,6 +545,14 @@ The fixture checks exact callback signatures, qualified names, required options,
 and duplicate template diagnostics in the source and installed checks. Rust
 coverage checks binding order and catalog isolation.
 
+Issue #490 XMLTABLE contracts live in `document-xml-table.json` with real
+PostgreSQL 17/18/19 catalogs in source and installed checks. They cover ordered
+declarations, null extension, aliases, operand coercion, lateral scope, and
+acceptance of one DEFAULT namespace and rejection of repeated declarations.
+Rust tests cover the retained default URI, executable operands and parameter
+constraints. Development probes on PostgreSQL 15–19 independently checked the
+static/runtime distinction for a single DEFAULT namespace.
+
 ## Bundled PostgreSQL extension references (#1150)
 
 Each `bundled-<name>` manifest fixture corresponds to the

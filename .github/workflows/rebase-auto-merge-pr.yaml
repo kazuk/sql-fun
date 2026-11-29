@@ -1,9 +1,15 @@
 name: Rebase auto-merge pull requests
 
 on:
+  workflow_run:
+    workflows: [build and test]
+    types: [completed]
   schedule:
     - cron: '17,47 * * * *'
   workflow_dispatch:
+
+# Serialize rebase attempts across all entry points and refs.
+concurrency: rebase-auto-merge-pr
 
 permissions:
   contents: write
@@ -32,6 +38,7 @@ jobs:
         run: |
           set -euo pipefail
 
+          # CI can still queue after this status check.
           build_test_running="$(
             gh run list \
               --repo "$GH_REPO" \

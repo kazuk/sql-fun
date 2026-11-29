@@ -2,7 +2,7 @@ use crate::sem::{
     AnalysisError, FuncCallExpr, IndirectionExpr, InputTypeConstraint, OperatorIdentity,
     ParameterConstraints, ParseContext, QueryNameResolution, ResolvedOperator, ResolvedTypes,
     SemScalarExpr, TypeReference,
-    scalar_expr::func_call::FunctionBinding,
+    scalar_expr::{TypeCastExpr, func_call::FunctionBinding},
     traversal::{SemanticVisitor, SemanticVisitorMut},
 };
 
@@ -181,10 +181,27 @@ impl ConstrainedExpr {
             .as_ref()
             .map(|binding| binding.invocation(&self.arguments))
     }
-    pub(crate) fn finalize_call(
+    fn finalize_cast(&mut self, context: &impl ParseContext) {
+        if let Some(QueryNameResolution::Type(target)) = &self.cast_binding
+            && let [argument] = self.arguments.as_slice()
+        {
+            self.not_null = if TypeCastExpr::nullable_conversion(context, argument, target) {
+                Some(false)
+            } else if argument.as_array().is_some() && argument.get_type().as_ref() == Some(target)
+            {
+                // The constructor already applied the element conversions.
+                argument.is_not_null()
+            } else {
+                None
+            };
+        }
+    }
+
+    pub(crate) fn finalize_bindings(
         &mut self,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
+        self.finalize_cast(context);
         if let Some(binding) = &mut self.semantic_call
             && !binding.finalize(context, &mut self.arguments, &mut self.not_null)?
         {

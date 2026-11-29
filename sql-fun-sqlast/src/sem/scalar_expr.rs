@@ -743,11 +743,6 @@ impl SemScalarExpr {
     pub(crate) const fn column_reference(reference: ColumnReferenceExpr) -> Self {
         Self::ColumnRef(reference)
     }
-    pub(crate) fn set_cast_resolution(&mut self, resolution: QueryNameResolution) {
-        if let Self::TypeCast(cast) = self {
-            cast.set_resolution(resolution);
-        }
-    }
     fn retain_cast_binding(&mut self, binding: &QueryNameResolution) {
         if let Self::Constrained(value) = self {
             value.retain_cast_binding(binding);
@@ -2070,12 +2065,13 @@ impl SemScalarExpr {
 }
 
 impl SemScalarExpr {
-    pub(crate) fn finalize_call(
+    pub(crate) fn finalize_bindings(
         &mut self,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         match self {
-            Self::Constrained(value) => value.finalize_call(context)?,
+            Self::Constrained(value) => value.finalize_bindings(context)?,
+            Self::Array(value) => value.refresh_element_casts(context),
             Self::Membership(value) => value.finalize_comparisons(context)?,
             _ => {}
         }

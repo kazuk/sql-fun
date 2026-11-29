@@ -17,6 +17,7 @@ use crate::{
 pub struct CastDefinition {
     cast_context: CastContext,
     method: Option<CastMethod>,
+    result_may_be_null: bool,
 }
 
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
@@ -51,6 +52,7 @@ impl CastDefinition {
         Self {
             cast_context: cc,
             method: None,
+            result_may_be_null: false,
         }
     }
 
@@ -58,6 +60,24 @@ impl CastDefinition {
         Self {
             cast_context,
             method: Some(method),
+            result_may_be_null: false,
+        }
+    }
+
+    pub(crate) const fn with_nullable_result(mut self) -> Self {
+        self.result_may_be_null = true;
+        self
+    }
+
+    /// Whether the conversion can yield NULL even for a non-NULL input.
+    pub(crate) const fn result_may_be_null(&self) -> bool {
+        self.result_may_be_null
+    }
+
+    pub(crate) const fn through_domain(&self) -> Self {
+        Self {
+            result_may_be_null: self.result_may_be_null,
+            ..Self::new(CastContext::explicit())
         }
     }
 
@@ -277,11 +297,13 @@ impl CreateCast {
             AstCastContext::Assignment => CastContext::assignment(),
             AstCastContext::Implicit => CastContext::implicit(),
         };
-        Ok(Self::new(
-            source,
-            target,
-            CastDefinition::declared(coercion, method),
-        ))
+        let mut definition = CastDefinition::declared(coercion, method);
+        // Cast lookup is by type identity. Same-type functions only run for
+        // length coercion, which also requires a target type modifier.
+        if source != target && matches!(method, CastMethod::Function) {
+            definition = definition.with_nullable_result();
+        }
+        Ok(Self::new(source, target, definition))
     }
 
     fn resolve_type(

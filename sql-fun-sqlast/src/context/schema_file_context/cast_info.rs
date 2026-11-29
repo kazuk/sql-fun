@@ -100,8 +100,7 @@ impl CastInfoRead for SchemaCatalog {
         if source != *source_type || target != *target_type {
             // This is a real domain coercion, even when the bases are identical.
             // Do not expose base identity/implicit priority to other contexts.
-            self.get_explicit_cast(&source, &target)?;
-            return Some(CastDefinition::new(CastContext::explicit()));
+            return Some(self.get_explicit_cast(&source, &target)?.through_domain());
         }
 
         self.direct_explicit_cast(source_type, target_type)

@@ -78,6 +78,12 @@ produce parameter constraint diagnostics; analysis does not arbitrarily blame
 one occurrence. PostgreSQL `int2vector` and `oidvector` can be subscripted using
 their element metadata while keeping their distinct nominal identities.
 
+Casting an enum array column to a different enum array type may report
+`explicit_cast_not_defined` even when the schema declares the corresponding
+element cast. PostgreSQL can apply that cast to each element.
+[#1333](https://github.com/kazuk/sql-fun/issues/1333) tracks array cast
+eligibility in analysis.
+
 ## Dialect and engine-specific behavior
 
 SQLite uses different rules: `(value)` is scalar grouping and multi-element

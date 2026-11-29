@@ -4508,6 +4508,52 @@
                   "description": "An XML scalar operand returns a set.",
                   "type": "string",
                   "const": "XmlSetOperand"
+                },
+                {
+                  "description": "XMLTABLE declares the same column name twice.",
+                  "type": "object",
+                  "properties": {
+                    "XmlTableDuplicateColumn": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "XmlTableDuplicateColumn"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "XMLTABLE declares the same namespace prefix twice.",
+                  "type": "object",
+                  "properties": {
+                    "XmlTableDuplicateNamespace": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "XmlTableDuplicateNamespace"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "XMLTABLE declares more than one DEFAULT namespace.",
+                  "type": "string",
+                  "const": "XmlTableDuplicateDefaultNamespace"
+                },
+                {
+                  "description": "XMLTABLE declares more than one ordinality column.",
+                  "type": "string",
+                  "const": "XmlTableDuplicateOrdinality"
+                },
+                {
+                  "description": "An XMLTABLE column is declared SETOF.",
+                  "type": "string",
+                  "const": "XmlTableSetOfColumn"
+                },
+                {
+                  "description": "XMLTABLE has more positional aliases than declared columns.",
+                  "type": "string",
+                  "const": "XmlTableAliasWidth"
                 }
               ]
             },
@@ -10278,6 +10324,52 @@
                   "description": "An XML scalar operand returns a set.",
                   "type": "string",
                   "const": "XmlSetOperand"
+                },
+                {
+                  "description": "XMLTABLE declares the same column name twice.",
+                  "type": "object",
+                  "properties": {
+                    "XmlTableDuplicateColumn": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "XmlTableDuplicateColumn"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "XMLTABLE declares the same namespace prefix twice.",
+                  "type": "object",
+                  "properties": {
+                    "XmlTableDuplicateNamespace": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "XmlTableDuplicateNamespace"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "XMLTABLE declares more than one DEFAULT namespace.",
+                  "type": "string",
+                  "const": "XmlTableDuplicateDefaultNamespace"
+                },
+                {
+                  "description": "XMLTABLE declares more than one ordinality column.",
+                  "type": "string",
+                  "const": "XmlTableDuplicateOrdinality"
+                },
+                {
+                  "description": "An XMLTABLE column is declared SETOF.",
+                  "type": "string",
+                  "const": "XmlTableSetOfColumn"
+                },
+                {
+                  "description": "XMLTABLE has more positional aliases than declared columns.",
+                  "type": "string",
+                  "const": "XmlTableAliasWidth"
                 }
               ]
             },
@@ -15940,6 +16032,52 @@
                   "description": "An XML scalar operand returns a set.",
                   "type": "string",
                   "const": "XmlSetOperand"
+                },
+                {
+                  "description": "XMLTABLE declares the same column name twice.",
+                  "type": "object",
+                  "properties": {
+                    "XmlTableDuplicateColumn": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "XmlTableDuplicateColumn"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "XMLTABLE declares the same namespace prefix twice.",
+                  "type": "object",
+                  "properties": {
+                    "XmlTableDuplicateNamespace": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "XmlTableDuplicateNamespace"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "XMLTABLE declares more than one DEFAULT namespace.",
+                  "type": "string",
+                  "const": "XmlTableDuplicateDefaultNamespace"
+                },
+                {
+                  "description": "XMLTABLE declares more than one ordinality column.",
+                  "type": "string",
+                  "const": "XmlTableDuplicateOrdinality"
+                },
+                {
+                  "description": "An XMLTABLE column is declared SETOF.",
+                  "type": "string",
+                  "const": "XmlTableSetOfColumn"
+                },
+                {
+                  "description": "XMLTABLE has more positional aliases than declared columns.",
+                  "type": "string",
+                  "const": "XmlTableAliasWidth"
                 }
               ]
             },

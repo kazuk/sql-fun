@@ -1,7 +1,7 @@
 use crate::{
     ast::{
         Call, DerivedTable, Dialect, Expr, FromGroup, FromItem, Join, Relation, TableFunctions,
-        TableSample, XmlTable,
+        TableSample,
     },
     context::ParseContext,
     names::FullName,
@@ -13,21 +13,6 @@ use crate::{
         with_stack,
     },
 };
-
-impl DataSource {
-    pub(crate) fn from_ast_xml_table(
-        ast: &XmlTable,
-        context: &mut impl ParseContext,
-        scope: &ScalarAnalysisContext<'_>,
-    ) -> Result<Self, AnalysisError> {
-        Self::from_ast_table_call(
-            ast.rowexpr(),
-            context,
-            scope,
-            ast.alias().as_ref().map(AliasSpec::from_ast).as_ref(),
-        )
-    }
-}
 
 impl DataSource {
     pub(crate) fn from_ast(
@@ -73,7 +58,7 @@ impl DataSource {
             FromItem::Group(group) => {
                 Self::from_ast_from_group(group.as_ref(), context, with, scope)
             }
-            FromItem::Xml(table) => Self::from_ast_xml_table(table.as_ref(), context, scope),
+            FromItem::Xml(table) => table.analyze(context, scope),
             FromItem::Sample(sample) => {
                 Self::from_ast_table_sample(sample.as_ref(), context, with, scope)
             }
@@ -283,41 +268,6 @@ impl DataSource {
             }
             _ => Self::from_ast_expression_table(ast, context, scope, alias),
         }
-    }
-}
-
-#[cfg(test)]
-mod test_analyze_range_table_func {
-    use crate::{
-        names::SchemaName,
-        sem::{DataSource, FromClause, WithClause},
-        test_helpers::{TestParseContext, setup_function_overload, source_syntax, test_context},
-    };
-
-    use ::testresult::TestResult;
-
-    #[rstest::rstest]
-    fn test_analyze_range_table_func(mut test_context: TestParseContext) -> TestResult {
-        test_context.set_get_search_path_result(&[SchemaName::from("public")]);
-        let (int4, overload) = setup_function_overload();
-        test_context.setup_type(int4);
-        test_context.setup_function("table_func", std::slice::from_ref(&overload));
-
-        let syntax = source_syntax::table_function("table_func", "func_alias")?;
-        let with_clause = WithClause::default();
-        let from_clause = FromClause::default();
-        let ds =
-            DataSource::from_ast_source(&syntax, &mut test_context, &with_clause, &from_clause)?;
-
-        let mut aliases = Vec::new();
-        ds.push_alias_names(&mut aliases);
-        assert_eq!(aliases.len(), 1);
-        assert_eq!(aliases[0].name().as_str(), "func_alias");
-        let DataSource::CallTableFunc(table_func_ds) = ds else {
-            panic!("expected table function datasource");
-        };
-        assert_eq!(table_func_ds.function(), &overload);
-        Ok(())
     }
 }
 

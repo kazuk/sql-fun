@@ -16,8 +16,8 @@ use crate::{
     names::ColumnName,
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, ColumnDefinition, CommonType, DataSource,
-        DocumentOption, JsonTableColumn, JsonTableSource, ScalarAnalysisContext, SemScalarExpr,
-        TypeReference, WithTypmod,
+        DeclaredOutput, DocumentOption, JsonTableColumn, JsonTableSource, ScalarAnalysisContext,
+        SemScalarExpr, TypeReference, WithTypmod,
     },
 };
 use ::sql_fun_core::analysis_problem::{DocumentProblem, QueryProblem};
@@ -92,9 +92,12 @@ impl JsonTable {
         };
         state.reserve(root_name, context)?;
         let columns = state.analyze_path(&self.columns, false, context, scope)?;
-        if alias.len_derived_column() > state.width {
-            report(DocumentProblem::TableAliasWidth, context)?;
-        }
+        DeclaredOutput::validate_alias_width(
+            &alias,
+            state.width,
+            DocumentProblem::TableAliasWidth,
+            context,
+        )?;
         Ok(DataSource::JsonTable(Box::new(JsonTableSource::new(
             alias,
             arguments,

@@ -138,12 +138,27 @@ constants. sql-fun resolves them as JSON paths, and PostgreSQL validates the
 path syntax
 ([#1325](https://github.com/kazuk/sql-fun/issues/1325)).
 
-XMLTABLE analysis currently processes only its row expression through the
-function-source path. The XML document/PASSING input, namespaces, declared
-output columns, paths, defaults and ordinality are not semantically analyzed
-([#490](https://github.com/kazuk/sql-fun/issues/490)). Consequently, this path
-does not establish the declared XMLTABLE output shape. These limitations are
-separate from ordinary record-returning functions.
+### XMLTABLE
+
+PostgreSQL XMLTABLE exposes its declared columns in COLUMNS order. Use the
+implicit source name `xmltable` or supply a table alias. Positional column
+aliases change the SQL names visible to the query. An omitted PATH still uses
+the original declared column name.
+
+FOR ORDINALITY produces a non-null integer column. A declared NOT NULL column
+is non-null for successfully produced rows. Analysis treats other declared
+columns as nullable, including columns with DEFAULT. Outer joins can make
+columns from the null-extended side nullable.
+
+Analysis resolves the PASSING document, row XPath, namespace URI expressions,
+column PATH expressions and DEFAULT expressions as SQL expressions. These
+expressions can reference eligible preceding FROM items under PostgreSQL's
+lateral visibility rules. Name lookup and coercion are checked during analysis.
+PostgreSQL evaluates the XML and XPath values and applies a column's DEFAULT
+when its path finds no match. Analysis accepts a single DEFAULT namespace
+declaration. PostgreSQL rejects that declaration at execution when processing
+a non-null XML document. Multiple DEFAULT namespace declarations are rejected
+during analysis.
 
 ### SQLite source limitations
 

@@ -34,8 +34,8 @@ Static analysis reports result types and uses conservative nullability
 where the document or query results affect it.
 sql-fun does not validate the syntax inside JSON path strings
 ([#1325](https://github.com/kazuk/sql-fun/issues/1325)).
-See [FROM](clauses/from.md#document-table-sources) for JSON_TABLE output columns
-and the XMLTABLE limitation.
+See [JSON_TABLE](clauses/from.md#document-table-sources) and
+[XMLTABLE](clauses/from.md#xmltable) for document table output columns.
 
 ## SQLite literal limitations
 

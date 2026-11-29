@@ -6,7 +6,8 @@ use crate::{
         AccessKind, AliasSpec, AnalysisError, ArraySubqueryExpr, ColumnCollection,
         ColumnDefinition, ColumnRename, InsertTarget, MembershipExpr, OverloadVariant, QueryName,
         QueryOrder, QueryWindow, ResolvedOperator, ResultColumnCollection, SemScalarExpr,
-        SetOperationQuery, TableSampleSource, TypeReference, data_source::JoinExprDataSource,
+        SetOperationQuery, TableSampleSource, TypeReference, XmlOperand,
+        data_source::JoinExprDataSource,
     },
 };
 
@@ -220,6 +221,9 @@ pub(crate) trait SemanticVisitorMut {
         Ok(())
     }
     fn sampling_input(&mut self, _value: &SemScalarExpr, _target: &TypeReference) {}
+    fn xml_operand(&mut self, _operand: &mut XmlOperand) -> Result<(), AnalysisError> {
+        Ok(())
+    }
     fn table_sample(&mut self, _sample: &mut TableSampleSource) -> Result<(), AnalysisError> {
         Ok(())
     }

@@ -3,6 +3,7 @@ mod ast;
 mod alias;
 mod column_candidates;
 mod cte;
+mod declared_output;
 mod deferred_fun;
 mod function_columns;
 mod group;
@@ -21,6 +22,7 @@ mod table;
 mod table_fun;
 mod undefined;
 mod view;
+mod xml_table;
 
 pub use self::{
     alias::AliasSpec,
@@ -38,15 +40,18 @@ pub use self::{
     table_fun::TableFunctionDataSource,
     undefined::UndefinedTableFuncDataSource,
     view::ViewDataSource,
+    xml_table::XmlTableSource,
 };
 pub(crate) use self::{
     column_candidates::ColumnCandidates,
+    declared_output::DeclaredOutput,
     function_columns::TableFunctionOutput,
     join_expr::JoinUsingClause,
     json_table::JsonTableColumn,
     namespace::SourceNamespace,
     projection::{ProjectionColumn, WildcardProjection},
     qualified::QualifiedSource,
+    xml_table::{XmlNamespace, XmlOperand, XmlTableColumn},
 };
 
 use crate::{
@@ -82,6 +87,8 @@ pub enum DataSource {
     SubQuery(Box<SubQueryDataSource>),
     /// SQL/JSON table source.
     JsonTable(Box<JsonTableSource>),
+    /// A PostgreSQL XMLTABLE source.
+    XmlTable(Box<XmlTableSource>),
     /// table function
     CallTableFunc(TableFunctionDataSource),
     /// Function name lookup is complete; signature and output columns are deferred.
@@ -178,7 +185,14 @@ impl DataSource {
             Self::MergeRecord(record) => {
                 record.create_column_ref(context, with_clause, alias, column, nullability)
             }
-            Self::JsonTable(ds) => ds.bind_column(context, alias, column, nullability),
+            Self::JsonTable(ds) => {
+                ds.declared_output()
+                    .bind_column(context, alias, column, nullability)
+            }
+            Self::XmlTable(ds) => {
+                ds.declared_output()
+                    .bind_column(context, alias, column, nullability)
+            }
             Self::CallTableFunc(ds) => ds.bind_column(context, alias, column, nullability),
             Self::DeferredTableFunc(ds) => ds.bind_column(context, alias, column, nullability),
             Self::UndefinedTableFunc(_) => {
@@ -209,6 +223,7 @@ impl DataSource {
             Self::Group(d) => d.push_alias_names(names),
             Self::SubQuery(d) => d.push_alias_names(names),
             Self::JsonTable(d) => names.push(d.alias().clone()),
+            Self::XmlTable(d) => names.push(d.alias().clone()),
             Self::CallTableFunc(d) => d.push_alias_names(names),
             Self::DeferredTableFunc(d) => d.push_alias_names(names),
             Self::UndefinedTableFunc(d) => d.push_alias_names(names),
@@ -239,6 +254,13 @@ impl DataSource {
             Self::Group(d) => d.resolve_alias(self, name),
             Self::SubQuery(d) => d.resolve_alias(self, name),
             Self::JsonTable(d) => {
+                if d.alias().name() == name {
+                    Some((self, false))
+                } else {
+                    None
+                }
+            }
+            Self::XmlTable(d) => {
                 if d.alias().name() == name {
                     Some((self, false))
                 } else {
@@ -297,7 +319,8 @@ impl DataSource {
             Self::CallTableFunc(d) => {
                 d.get_aliases_for_column(column, context, with_clause, &mut result);
             }
-            Self::JsonTable(d) => result.extend(d.alias_for_column(column)),
+            Self::JsonTable(d) => result.extend(d.declared_output().alias_for_column(column)),
+            Self::XmlTable(d) => result.extend(d.declared_output().alias_for_column(column)),
             Self::UndefinedTableFunc(_) => return ColumnCandidates::unknown(),
             Self::DeferredTableFunc(d) => return d.candidates(column),
             Self::RangeTableSample(sample) => {
@@ -371,6 +394,7 @@ impl DataSource {
             Self::Group(v) => v.walk(visitor)?,
             Self::SubQuery(v) => v.walk(visitor)?,
             Self::JsonTable(value) => value.walk(visitor)?,
+            Self::XmlTable(value) => value.walk(visitor)?,
             Self::CallTableFunc(value) => value.walk(visitor)?,
             Self::DeferredTableFunc(value) => value.walk(visitor)?,
             Self::UndefinedTableFunc(value) => value.walk(visitor)?,
@@ -390,6 +414,7 @@ impl DataSource {
             Self::Group(v) => v.visit(visitor)?,
             Self::SubQuery(v) => v.visit(visitor)?,
             Self::JsonTable(value) => value.visit(visitor)?,
+            Self::XmlTable(value) => value.visit(visitor)?,
             Self::CallTableFunc(value) => value.visit(visitor)?,
             Self::DeferredTableFunc(value) => value.visit(visitor)?,
             Self::UndefinedTableFunc(value) => value.visit(visitor)?,

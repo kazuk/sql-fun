@@ -6,10 +6,11 @@ Code: `query_invalid_document`. Severity: Error.
 
 ## When it is reported
 
-An SQL/JSON or SQL/XML scalar expression or a JSON_TABLE declaration violates
-a static requirement for its options or operands. An explicit JSON output
+An SQL/JSON or SQL/XML scalar expression, JSON_TABLE, or XMLTABLE violates a
+static requirement for its options or operands. An explicit JSON output
 encoding requires a `bytea` result. A JSON path `DEFAULT` expression cannot
-reference a column.
+reference a column. An XMLTABLE declaration can specify at most one DEFAULT
+namespace and at most one FOR ORDINALITY column.
 
 ## What analysis knows
 

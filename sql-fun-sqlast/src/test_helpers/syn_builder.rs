@@ -10,11 +10,10 @@ use crate::{
         IndexElemBuilder, IndexStmt, IndexStmtBuilder, IntegerBuilder, IntoClauseOpt, JoinExpr,
         JoinExprBuilder, JoinType, LimitOptionOpt, ListBuilder, ListOpt, Node, NodeInner, NodeList,
         NodeOpt, ObjectType, ParseResult, RangeFunction, RangeFunctionBuilder, RangeSubselect,
-        RangeSubselectBuilder, RangeTableFunc, RangeTableFuncBuilder, RangeVar, RangeVarBuilder,
-        RangeVarOpt, ResTarget, ResTargetBuilder, RoleSpec, RoleSpecBuilder, RoleSpecOpt,
-        RoleSpecType, SelectStmt, SelectStmtBuilder, SelectStmtOpt, SetOperation, SortByDirOpt,
-        SortByNullsOpt, String as SynString, StringBuilder, TypeName, TypeNameBuilder, TypeNameOpt,
-        WindowDefOpt, WithClauseOpt,
+        RangeSubselectBuilder, RangeVar, RangeVarBuilder, RangeVarOpt, ResTarget, ResTargetBuilder,
+        RoleSpec, RoleSpecBuilder, RoleSpecOpt, RoleSpecType, SelectStmt, SelectStmtBuilder,
+        SelectStmtOpt, SetOperation, SortByDirOpt, SortByNullsOpt, String as SynString,
+        StringBuilder, TypeName, TypeNameBuilder, TypeNameOpt, WindowDefOpt, WithClauseOpt,
     },
 };
 
@@ -740,21 +739,6 @@ impl SynBuilder {
             .build()
             .unwrap();
         NodeInner::List(list.into()).into()
-    }
-
-    /// build [crate::syn::RangeTableFunc]
-    pub fn build_range_table_func(&self, func_call_node: Node, alias: Alias) -> RangeTableFunc {
-        RangeTableFuncBuilder::default()
-            .lateral(false)
-            .docexpr(Node::none())
-            .rowexpr(func_call_node)
-            .namespaces(NodeList::default())
-            .columns(NodeList::default())
-            .alias(AliasOpt::from(alias))
-            .location(0)
-            .build()
-            .unwrap()
-            .into()
     }
 
     /// build [crate::syn::DropStmt]

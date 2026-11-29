@@ -1,6 +1,6 @@
 //! Parser-built FROM fixtures converted before semantic analysis.
 use crate::{
-    ast::{DerivedTable, FromItem, Join, Relation, TableFunctions, TryFromWithTokens, XmlTable},
+    ast::{DerivedTable, FromItem, Join, Relation, TableFunctions, TryFromWithTokens},
     names::FullName,
     sem::AnalysisError,
     syn::{Node, NodeInner, NodeList, WithClauseOpt},
@@ -18,18 +18,6 @@ pub(crate) fn function(name: &str, alias: &str, rows: bool) -> Result<FromItem, 
     };
     let source = builder.build_range_function(item, alias, rows);
     Ok(FromItem::functions(TableFunctions::try_from_with_tokens(
-        &source,
-        &IVec::default(),
-    )?))
-}
-
-pub(crate) fn table_function(name: &str, alias: &str) -> Result<FromItem, AnalysisError> {
-    let builder = SynBuilder::new();
-    let source = builder.build_range_table_func(
-        builder.build_func_call_node(name),
-        builder.alias(alias, &[]),
-    );
-    Ok(FromItem::xml(XmlTable::try_from_with_tokens(
         &source,
         &IVec::default(),
     )?))

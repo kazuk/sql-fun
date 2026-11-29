@@ -138,11 +138,30 @@ impl ColumnDefinition {
         self.declaration.get_or_insert_default().rejected = true;
     }
 
-    pub(super) fn named_not_null(&self) -> Option<&ColumnNullabilityConstraint> {
+    pub(crate) fn named_not_null(&self) -> Option<&ColumnNullabilityConstraint> {
         self.constraints
             .iter()
             .filter_map(ColumnConstraint::as_nullability)
             .find(|constraint| constraint.is_not_null() && constraint.name().is_some())
+    }
+
+    pub(super) fn has_unnamed_not_null(&self) -> bool {
+        self.constraints
+            .iter()
+            .filter_map(ColumnConstraint::as_nullability)
+            .any(|constraint| constraint.is_not_null() && constraint.name().is_none())
+    }
+
+    pub(crate) fn name_unnamed_not_null(&mut self, name: &str) {
+        for constraint in &mut self.constraints {
+            if let ColumnConstraint::Nullability(value) = constraint
+                && value.is_not_null()
+                && value.name().is_none()
+            {
+                value.retain_declaration(Some(name), value.no_inherit());
+                break;
+            }
+        }
     }
 
     pub(crate) fn has_check_name(&self, name: &str) -> bool {
@@ -226,6 +245,19 @@ impl ColumnDefinition {
             .retain(|constraint| constraint.as_generated().is_none());
     }
     pub(crate) fn apply_attribute_nullability(&mut self, table: &TableName, value: bool) {
+        if value
+            && let Some(existing) =
+                self.constraints
+                    .iter_mut()
+                    .find_map(|constraint| match constraint {
+                        ColumnConstraint::Nullability(value) if value.is_not_null() => Some(value),
+                        _ => None,
+                    })
+        {
+            existing.mark_validated();
+            self.set_not_null(Some(true));
+            return;
+        }
         self.constraints
             .retain(|constraint| constraint.as_nullability().is_none());
         if let Some(column) = &self.name {

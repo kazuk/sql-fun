@@ -81,6 +81,7 @@ impl CreateTable {
             ));
         }
         let mut table = Self::from_ast_with_names(ast, &mut context, source, &mut names)?;
+        table.name_explicit_not_null_constraints(&context, &name);
         table.retain_primary_key_not_null_names(&context, &name)?;
         let context = context.apply_create_table(&table)?;
         Ok(AstAndContextPair::new(
@@ -254,7 +255,7 @@ impl CreateTable {
                 Constraint::from_ast_not_null(definition, context, &name, Some(&table))?
             {
                 if let Constraint::NotNull(value, _) = &mut constraint {
-                    value.validate_on_create();
+                    value.mark_validated();
                 }
                 table.apply_not_null_constraint(&constraint);
                 table.record_declared_constraint(&constraint)?;

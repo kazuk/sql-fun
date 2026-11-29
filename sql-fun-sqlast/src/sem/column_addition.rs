@@ -540,6 +540,18 @@ impl AdditionAnalysis {
             return Ok(());
         }
         let table = self.table().clone();
+        if let Some(pending) = &mut self.staged {
+            pending.name_explicit_not_null_constraints(context, table.full_name());
+            for addition in &mut self.additions {
+                let column = addition.name();
+                if let Some(definition) = &mut addition.definition
+                    && let Some(value) = pending.named_not_null(&column)
+                    && let Some(name) = value.name()
+                {
+                    definition.name_unnamed_not_null(name);
+                }
+            }
+        }
         let mut constraints: Vec<_> = ast
             .commands()
             .iter()
@@ -556,13 +568,17 @@ impl AdditionAnalysis {
             if self
                 .staged
                 .as_ref()
-                .is_some_and(|table| table.reuses_primary_key_not_null(&constraint))
+                .is_some_and(|table| table.reuses_not_null(&constraint))
             {
                 self.commands
                     .push(AlterObjSubCommand::add_constraint(&constraint));
                 continue;
             }
-            let duplicate = !self.names.reserve(constraint.name());
+            let duplicate = !self.names.reserve(constraint.name())
+                || (!constraint.name().is_empty()
+                    && self.staged.as_ref().is_some_and(|pending| {
+                        pending.has_stored_constraint_name(constraint.name())
+                    }));
             self.applicable &= valid && !duplicate;
             if duplicate && valid {
                 context.report_problem(AnalysisProblem::creation(CreationProblem::constraint(

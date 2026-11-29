@@ -7,11 +7,11 @@ use crate::{
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
         AlterColumnAttributes, AlterColumnDefinition, AlterColumnType, AlterConstraint,
-        AnalysisError, AnalysisProblem, ColumnAddition, ColumnDefinition, ColumnDrop, ColumnRename,
-        Constraint, ConstraintChangeOutcome, ConstraintNames, CreateIndex, CreateSequence,
-        CreateTable, CreateView, OwnerSpecification, ParseContext, RelationAlteration,
-        RowSecurityChange, SemScalarExpr, SourcePathWithSpan, problem::ViewProblem,
-        traversal::SemanticVisitor,
+        AnalysisError, AnalysisProblem, ColumnAddition, ColumnConstraintTrait, ColumnDefinition,
+        ColumnDrop, ColumnRename, Constraint, ConstraintChangeOutcome, ConstraintNames,
+        CreateIndex, CreateSequence, CreateTable, CreateView, OwnerSpecification, ParseContext,
+        RelationAlteration, RowSecurityChange, SemScalarExpr, SourcePathWithSpan,
+        problem::ViewProblem, traversal::SemanticVisitor,
     },
 };
 
@@ -302,14 +302,32 @@ impl AlterTable {
         Ok(())
     }
 
+    pub(crate) fn reuses_added_column_not_null(&self, constraint: &Constraint) -> bool {
+        let Constraint::NotNull(value, true) = constraint else {
+            return false;
+        };
+        self.commands
+            .iter()
+            .filter_map(AlterObjSubCommand::column_addition)
+            .filter_map(ColumnAddition::definition)
+            .any(|column| {
+                column.name().as_ref() == Some(value.column_name())
+                    && column
+                        .named_not_null()
+                        .is_some_and(|existing| existing.accepts_redeclaration(value))
+            })
+    }
+
     pub(crate) fn conflicting_constraint(&self, table: &CreateTable) -> Option<String> {
         let mut names = ConstraintNames::default();
         for command in &self.commands {
             if let Some(constraint) = command.added_constraint()
-                && !table.reuses_primary_key_not_null(constraint)
+                && !table.reuses_not_null(constraint)
             {
                 let name = constraint.name();
-                if !name.is_empty() && (table.constraint(name).is_some() || !names.reserve(name)) {
+                if !name.is_empty()
+                    && (table.has_stored_constraint_name(name) || !names.reserve(name))
+                {
                     return Some(name.to_owned());
                 }
             }

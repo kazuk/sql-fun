@@ -138,6 +138,7 @@ impl TableInfoWrite for SchemaFileContext {
             return Ok(self);
         }
         let implicit_changes = table.apply_alter(alter_table)?;
+        table.name_explicit_not_null_constraints(&self, &key);
         if alter_table.adds_primary_key() {
             table.retain_primary_key_not_null_names(&self, &key)?;
         }
@@ -183,7 +184,7 @@ mod test_not_null_constraint_application {
     use crate::{
         context::{ParseContext, TableInfoRead},
         names::{FullName, SchemaName},
-        sem::PgBuiltInType,
+        sem::{Constraint, PgBuiltInType},
         test_helpers::{TestParseContext, schema_creation},
     };
 
@@ -211,6 +212,59 @@ mod test_not_null_constraint_application {
         assert!(table.constraint("other_name").is_none());
         assert!(table.constraint("sibling").is_none());
         assert!(table.alter_statements().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn non_key_reuse_preserves_the_original_declaration() -> testresult::TestResult {
+        let mut base = TestParseContext::default().with_postgres_version("18");
+        base.set_search_path(&[SchemaName::from("public")]);
+        base.setup_type(PgBuiltInType::int4());
+        let name = FullName::with_schema("public", "t");
+        let context = schema_creation::apply(
+            schema_creation::child(base.freeze()),
+            "CREATE TABLE t (id integer, other integer)",
+        )?;
+        let context = schema_creation::apply(
+            context,
+            "ALTER TABLE t ADD CONSTRAINT original NOT NULL id NOT VALID",
+        )?;
+        let context =
+            schema_creation::apply(context, "ALTER TABLE t ALTER COLUMN id SET NOT NULL")?;
+        let context = schema_creation::apply(
+            context,
+            "ALTER TABLE t ADD CONSTRAINT original NOT NULL id NOT VALID",
+        )?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let context = schema_creation::apply(
+            context,
+            "ALTER TABLE t ADD CONSTRAINT replacement NOT NULL id NOT VALID, ADD CONSTRAINT sibling NOT NULL other",
+        )?;
+        assert_eq!(context.problems().len(), 1, "{:?}", context.problems());
+        assert_eq!(
+            context.problems()[0].code(),
+            "alter_column_not_null_conflict"
+        );
+
+        let table = context.get_table_impl(&name).expect("original table");
+        let Some(Constraint::NotNull(value, true)) = table.constraint("original") else {
+            panic!("expected the original NOT NULL constraint");
+        };
+        assert!(value.is_validated());
+        assert!(!value.no_inherit());
+        assert!(table.constraint("replacement").is_none());
+        assert!(table.constraint("sibling").is_none());
+        assert_eq!(table.alter_statements().len(), 3);
+
+        let context =
+            schema_creation::apply(context, "ALTER TABLE t ALTER COLUMN id DROP NOT NULL")?;
+        let context = schema_creation::apply(
+            context,
+            "ALTER TABLE t ADD CONSTRAINT replacement NOT NULL id",
+        )?;
+        let table = context.get_table_impl(&name).expect("updated table");
+        assert!(table.constraint("original").is_none());
+        assert!(table.constraint("replacement").is_some());
         Ok(())
     }
 }

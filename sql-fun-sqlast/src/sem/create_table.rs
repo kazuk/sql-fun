@@ -764,9 +764,30 @@ impl CreateTable {
         column: &ColumnName,
         action: &ColumnAttributeAction,
     ) {
-        if let Some(column) = self.columns.get_column_mut(column) {
-            action.apply(&self.name, column);
+        let Some(definition) = self.columns.get_column_mut(column) else {
+            return;
+        };
+        if action.not_null_value() == Some(false) {
+            self.constraints.retain(|_, constraint| {
+                !matches!(constraint, Constraint::NotNull(value, true) if value.column_name() == column)
+            });
         }
+        if action.not_null_value() == Some(true)
+            && let Some(value) =
+                self.constraints
+                    .values_mut()
+                    .find_map(|constraint| match constraint {
+                        Constraint::NotNull(value, true) if value.column_name() == column => {
+                            Some(value)
+                        }
+                        _ => None,
+                    })
+        {
+            value.mark_validated();
+            definition.set_not_null(Some(true));
+            return;
+        }
+        action.apply(&self.name, definition);
     }
 
     /// Whether `PostgreSQL` row-level security is enabled on this table.
@@ -815,7 +836,9 @@ impl CreateTable {
                 }
                 AlterObjSubCommand::DropColumnDefault(_) => todo!(),
                 AlterObjSubCommand::AddConstraint(constraint) => {
-                    if self.reuses_primary_key_not_null(constraint) {
+                    if self.reuses_not_null(constraint)
+                        || alter_table.reuses_added_column_not_null(constraint)
+                    {
                         continue;
                     }
                     if alter_table.addition_indexes().is_some() {
@@ -887,6 +910,52 @@ impl CreateTable {
         Ok(())
     }
 
+    pub(crate) fn name_explicit_not_null_constraints(
+        &mut self,
+        context: &impl ParseContext,
+        identity: &FullName,
+    ) {
+        if !ConstraintNames::supports_named_not_null(context) {
+            return;
+        }
+        let unnamed_table_constraints: HashMap<_, _> = self
+            .constraints
+            .iter()
+            .filter_map(|(key, constraint)| match constraint {
+                Constraint::NotNull(value, true) if value.name().is_none() => {
+                    Some((value.column_name().clone(), key.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        for column in self.columns.names() {
+            let unnamed_inline = self
+                .get_column_def(&column)
+                .is_some_and(ColumnDefinition::has_unnamed_not_null);
+            let unnamed_table_key = unnamed_table_constraints.get(&column);
+            if (!unnamed_inline && unnamed_table_key.is_none())
+                || self.named_not_null(&column).is_some()
+            {
+                continue;
+            }
+            if unnamed_inline {
+                let name = self.choose_not_null_name(context, identity, &column);
+                if let Some(definition) = self.columns.get_column_mut(&column) {
+                    definition.name_unnamed_not_null(&name);
+                }
+            } else if let Some(key) = unnamed_table_key {
+                let name = self.choose_not_null_name(context, identity, &column);
+                if let Some(Constraint::NotNull(mut value, applicable)) =
+                    self.constraints.remove(key)
+                {
+                    value.retain_declaration(Some(&name), value.no_inherit());
+                    self.constraints
+                        .insert(name, Constraint::NotNull(value, applicable));
+                }
+            }
+        }
+    }
+
     fn choose_not_null_name(
         &self,
         context: &impl ParseContext,
@@ -927,7 +996,10 @@ impl CreateTable {
         self.constraint(name).is_some() || self.named_inline_constraints(name).next().is_some()
     }
 
-    fn named_not_null(&self, column: &ColumnName) -> Option<&ColumnNullabilityConstraint> {
+    pub(crate) fn named_not_null(
+        &self,
+        column: &ColumnName,
+    ) -> Option<&ColumnNullabilityConstraint> {
         if let Some(definition) = self.get_column_def(column)
             && let Some(constraint) = definition.named_not_null()
         {
@@ -945,14 +1017,7 @@ impl CreateTable {
             })
     }
 
-    fn primary_key_not_null(&self, column: &ColumnName) -> Option<&ColumnNullabilityConstraint> {
-        if !self.primary_key_columns().contains(&column) {
-            return None;
-        }
-        self.named_not_null(column)
-    }
-
-    pub(crate) fn validate_added_primary_key_not_null(
+    pub(crate) fn validate_added_not_null(
         &self,
         context: &mut impl ParseContext,
         target: &TableName,
@@ -960,7 +1025,7 @@ impl CreateTable {
     ) -> Result<bool, AnalysisError> {
         if ConstraintNames::supports_named_not_null(context)
             && let Some(name) = value.name()
-            && let Some(existing) = self.primary_key_not_null(value.column_name())
+            && let Some(existing) = self.named_not_null(value.column_name())
             && !existing.accepts_redeclaration(value)
         {
             context.report_analysis_problem(AnalysisProblem::alter_column(
@@ -973,9 +1038,9 @@ impl CreateTable {
         Ok(true)
     }
 
-    pub(crate) fn reuses_primary_key_not_null(&self, constraint: &Constraint) -> bool {
+    pub(crate) fn reuses_not_null(&self, constraint: &Constraint) -> bool {
         matches!(constraint, Constraint::NotNull(value, true)
-            if self.primary_key_not_null(value.column_name()).is_some_and(|existing|
+            if self.named_not_null(value.column_name()).is_some_and(|existing|
                 existing.accepts_redeclaration(value)))
     }
 

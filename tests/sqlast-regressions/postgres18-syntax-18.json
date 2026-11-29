@@ -252,5 +252,69 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "non-key-not-null-named-conflict",
+    "sql": "ALTER TABLE required_rows ADD CONSTRAINT replacement NOT NULL explicit_id NOT VALID",
+    "expected": {
+      "diagnostics": [
+        "alter_column_not_null_conflict"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "non-key-not-null-named-reuse",
+    "sql": "ALTER TABLE required_rows ADD CONSTRAINT original_required NOT NULL explicit_id NOT VALID",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "non-key-not-null-unnamed-conflict",
+    "sql": "ALTER TABLE required_rows ADD CONSTRAINT replacement NOT NULL implicit_id NOT VALID",
+    "expected": {
+      "diagnostics": [
+        "alter_column_not_null_conflict"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "non-key-not-null-unnamed-reuse",
+    "sql": "ALTER TABLE required_rows ADD CONSTRAINT required_rows_implicit_id_not_null NOT NULL implicit_id NOT VALID",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "non-key-not-null-inheritance-conflict",
+    "sql": "ALTER TABLE required_rows ADD CONSTRAINT original_required NOT NULL explicit_id NO INHERIT NOT VALID",
+    "expected": {
+      "diagnostics": [
+        "alter_column_not_null_conflict"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "non-key-not-null-with-add-column-reuse",
+    "sql": "ALTER TABLE required_rows ADD COLUMN other integer NOT NULL, ADD CONSTRAINT required_rows_other_not_null NOT NULL other NOT VALID",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "non-key-not-null-with-add-column-conflict",
+    "sql": "ALTER TABLE required_rows ADD COLUMN other integer NOT NULL, ADD CONSTRAINT replacement NOT NULL other NOT VALID",
+    "expected": {
+      "diagnostics": [
+        "alter_column_not_null_conflict"
+      ],
+      "columns": []
+    }
   }
 ]

@@ -121,11 +121,10 @@ constraint for the column. Starting with
 [PostgreSQL 18.2](https://www.postgresql.org/docs/18/release-18-2.html),
 the supplied name must match the existing NOT NULL constraint name.
 sql-fun targets the 18.2 and later behavior for PostgreSQL 18 analysis.
-For primary-key columns, sql-fun reports an error when the names differ.
-Reusing the existing name leaves the original constraint in place.
-For a column outside the primary key with an explicit NOT NULL constraint,
-sql-fun can accept a conflicting name that PostgreSQL rejects
-([#1303](https://github.com/kazuk/sql-fun/issues/1303)).
+For primary-key columns and columns with an explicit NOT NULL constraint,
+sql-fun reports an error when the names or settings are incompatible.
+Reusing the existing name with compatible settings leaves the original
+constraint in place, including when PostgreSQL assigned its name.
 Name generation accounts for retained table constraints in the same schema.
 If a domain constraint in that schema occupies the generated name,
 sql-fun can infer a different name from PostgreSQL. See

@@ -48,38 +48,60 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-          # CI can still queue after this status check.
-          active_runs="$(
+          list_active_runs() {
             gh run list \
               --repo "$GH_REPO" \
               --workflow build-test.yml \
               --json databaseId,status \
               --jq '.[] | select(.status == "queued" or .status == "in_progress") | "- Run \(.databaseId): \(.status)"'
-          )"
+          }
 
-          if [[ -n "$active_runs" ]]; then
-            printf 'Skipped because build and test is active.\n\n%s\n' "$active_runs" >> "$GITHUB_STEP_SUMMARY"
+          skip_for_active_runs() {
+            printf '\nSkipped because build and test is active.\n\n%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"
             echo "build-test.yml is already running; skipping"
             exit 0
-          fi
+          }
 
-          prs="$(
+          list_open_prs() {
             gh pr list \
               --repo "$GH_REPO" \
               --state open \
               --json number,autoMergeRequest,mergeStateStatus
-          )"
+          }
 
-          {
-            printf 'No queued or in-progress build-and-test runs found.\n\n'
-            printf '### Open PRs returned by GitHub\n\n'
-            printf '| PR | Auto-merge | Merge state |\n| --- | --- | --- |\n'
-            jq -r '.[] | "| #\(.number) | \(.autoMergeRequest != null) | \(.mergeStateStatus) |"' <<< "$prs"
-          } >> "$GITHUB_STEP_SUMMARY"
+          summarize_prs() {
+            {
+              printf '\n### %s\n\n' "$1"
+              printf '| PR | Auto-merge | Merge state |\n| --- | --- | --- |\n'
+              jq -r '.[] | "| #\(.number) | \(.autoMergeRequest != null) | \(.mergeStateStatus) |"' <<< "$prs"
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
 
-          candidates="$(
+          eligible_prs() {
             jq -r '.[] | select(.autoMergeRequest != null and .mergeStateStatus == "BEHIND") | .number' <<< "$prs"
-          )"
+          }
+
+          # CI can still queue after a status check.
+          active_runs="$(list_active_runs)"
+          if [[ -n "$active_runs" ]]; then
+            skip_for_active_runs "$active_runs"
+          fi
+          printf 'No queued or in-progress build-and-test runs found.\n' >> "$GITHUB_STEP_SUMMARY"
+
+          prs="$(list_open_prs)"
+          summarize_prs 'Open PRs returned by GitHub'
+          candidates="$(eligible_prs)"
+
+          retried=false
+          has_unknown="$(jq -r 'any(.[]; .autoMergeRequest != null and .mergeStateStatus == "UNKNOWN")' <<< "$prs")"
+          if [[ -z "$candidates" && "$has_unknown" == true ]]; then
+            printf '\nNo eligible PRs found and an auto-merge PR is UNKNOWN. Retrying in 5 seconds.\n' >> "$GITHUB_STEP_SUMMARY"
+            sleep 5
+            retried=true
+            prs="$(list_open_prs)"
+            summarize_prs 'Open PRs after retry'
+            candidates="$(eligible_prs)"
+          fi
 
           if [[ -z "$candidates" ]]; then
             printf '\nNo eligible PRs found.\n' >> "$GITHUB_STEP_SUMMARY"
@@ -88,6 +110,13 @@ jobs:
           fi
 
           printf '\nEligible PRs: %s\n' "$(jq -Rrs 'split("\n") | map(select(length > 0) | "#" + .) | join(", ")' <<< "$candidates")" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$retried" == true ]]; then
+            active_runs="$(list_active_runs)"
+            if [[ -n "$active_runs" ]]; then
+              skip_for_active_runs "$active_runs"
+            fi
+            printf '\nCI is still idle after the retry.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
           pr="$(shuf -n 1 <<< "$candidates")"
           printf '\nSelected PR: #%s\n' "$pr" >> "$GITHUB_STEP_SUMMARY"
           echo "Rebasing PR #${pr}"

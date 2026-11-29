@@ -41,9 +41,9 @@ definition. After a successful drop, the trigger is no longer available to
 subsequent statements in the same schema analysis.
 
 The CLI can load PostgreSQL trigger definitions from the project schema.
-Passing `CREATE TRIGGER` as the top-level `analyze` input currently fails
-during SQL rendering
-([#1305](https://github.com/kazuk/sql-fun/issues/1305)).
+To check a definition and get its rendered SQL, pass the `CREATE TRIGGER`
+statement directly to `analyze` with the target and trigger function available
+in the selected schema.
 
 ## Dialect and engine-specific behavior
 

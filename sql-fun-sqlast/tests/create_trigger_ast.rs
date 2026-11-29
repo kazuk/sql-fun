@@ -33,5 +33,13 @@ fn classifies_without_catalog_and_respects_statement_boundaries(
             .is_unsupported_carrier()
     );
     assert!(CteDefinition::new("trigger", &statement).is_err());
-    assert!(statement.deparse_sql(dialect).unwrap_err().is_unsupported());
+    let rendered = statement.deparse_sql(dialect);
+    if dialect == Dialect::postgres() {
+        assert_eq!(
+            rendered.unwrap(),
+            r#"CREATE TRIGGER "t" AFTER INSERT ON "absent" FOR EACH STATEMENT EXECUTE FUNCTION "unknown"()"#
+        );
+    } else {
+        assert!(rendered.unwrap_err().is_unsupported());
+    }
 }

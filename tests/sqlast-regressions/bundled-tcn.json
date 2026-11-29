@@ -16,5 +16,13 @@
         }
       ]
     }
+  },
+  {
+    "name": "top-level-create-trigger",
+    "sql": "CREATE TRIGGER analyzed_notify_item AFTER INSERT ON items\nFOR EACH ROW EXECUTE FUNCTION triggered_change_notification();",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

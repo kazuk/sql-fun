@@ -25,10 +25,6 @@ FOR EACH ROW EXECUTE FUNCTION triggered_change_notification();
 Trigger analysis checks the definition and function signature. It does not
 send a notification or inspect listeners.
 
-Passing `CREATE TRIGGER` directly to `analyze` fails during SQL rendering.
-Use the project schema to load the trigger definition.
-[Tracking issue #1305](https://github.com/kazuk/sql-fun/issues/1305).
-
 sql-fun loads SQL declarations offline. PostgreSQL installs the extension
 and runs its code. sql-fun does not load the extension binary or verify
 its ABI compatibility with the server.

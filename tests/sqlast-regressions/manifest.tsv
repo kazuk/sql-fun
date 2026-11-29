@@ -112,7 +112,7 @@ do-statements	project	do-statements.sql	5	17,18,19
 
 # Bundled PostgreSQL extension references
 bundled-amcheck	extensions	-	1	17,18,19
-bundled-autoinc	project	bundled-autoinc.sql	1	17,18,19
+bundled-autoinc	project	bundled-autoinc.sql	2	17,18,19
 bundled-bloom	project	bundled-items.sql	1	17,18,19
 bundled-btree_gin	project	bundled-items.sql	1	17,18,19
 bundled-btree_gist	project	bundled-items.sql	1	17,18,19
@@ -127,13 +127,13 @@ bundled-earthdistance-1_1	extensions	-	1	17,18
 bundled-file_fdw	extensions	-	1	17,18,19
 bundled-fuzzystrmatch	extensions	-	1	17,18,19
 bundled-hstore	extensions	-	1	17,18,19
-bundled-insert_username	project	bundled-insert_username.sql	1	17,18,19
+bundled-insert_username	project	bundled-insert_username.sql	2	17,18,19
 bundled-intagg	extensions	-	1	17,18,19
 bundled-intarray	extensions	-	1	17,18,19
 bundled-isn	extensions	-	1	17,18,19
 bundled-lo	extensions	-	1	17,18,19
 bundled-ltree	extensions	-	1	17,18,19
-bundled-moddatetime	project	bundled-moddatetime.sql	1	17,18,19
+bundled-moddatetime	project	bundled-moddatetime.sql	2	17,18,19
 bundled-pageinspect	extensions	-	1	17,18,19
 bundled-pg_buffercache	extensions	-	1	17,18,19
 bundled-pg_freespacemap	extensions	-	1	17,18,19
@@ -151,11 +151,11 @@ bundled-pgstattuple	extensions	-	1	17,18,19
 bundled-plpgsql	extensions	-	1	17,18,19
 bundled-postgres_fdw	extensions	-	1	17,18
 bundled-postgres_fdw-1_2	extensions	-	2	19
-bundled-refint	project	bundled-refint.sql	1	17,18,19
+bundled-refint	project	bundled-refint.sql	2	17,18,19
 bundled-seg	extensions	-	1	17,18,19
 bundled-sslinfo	extensions	-	1	17,18,19
 bundled-tablefunc	extensions	-	1	17,18,19
-bundled-tcn	project	bundled-tcn.sql	1	17,18,19
+bundled-tcn	project	bundled-tcn.sql	2	17,18,19
 bundled-tsm_system_rows	project	bundled-items.sql	1	17,18,19
 bundled-tsm_system_time	project	bundled-items.sql	1	17,18,19
 bundled-unaccent	extensions	-	1	17,18,19

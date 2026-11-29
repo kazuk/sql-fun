@@ -1,5 +1,7 @@
 //! CREATE/DROP TRIGGER syntax conversion, without catalog access.
 
+mod emit;
+
 #[cfg(feature = "sqlite")]
 use crate::ast::StatementNode as AstStatementNode;
 use crate::{

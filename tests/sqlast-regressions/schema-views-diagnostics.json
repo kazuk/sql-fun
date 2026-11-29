@@ -206,7 +206,6 @@
     "sql": "CREATE TRIGGER invalid BEFORE INSERT ON public.typo EXECUTE FUNCTION public.absent()",
     "expected": {
       "diagnostics": [
-        "query_deparse",
         "trigger_invalid_definition"
       ],
       "columns": []

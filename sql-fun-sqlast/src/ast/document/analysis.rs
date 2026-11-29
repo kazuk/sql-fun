@@ -14,9 +14,9 @@ use crate::{
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, CommonType, DocumentScalarExpr, FunctionModifiers,
-        PgBuiltInType, ReferenceCapture, ScalarAnalysisContext, SelectStatement, SemScalarExpr,
-        TypeReference,
+        AnalysisError, AnalysisProblem, CommonType, DocumentFormat, DocumentOption,
+        DocumentScalarExpr, FunctionModifiers, PgBuiltInType, ReferenceCapture,
+        ScalarAnalysisContext, SelectStatement, SemScalarExpr, TypeReference,
     },
 };
 
@@ -47,12 +47,26 @@ fn resolve_argument(
 ) -> Result<SemScalarExpr, AnalysisError> {
     let mut argument = SemScalarExpr::from_ast_scalar_in(expr, context, scope)?;
     if let Some(expected) = expected {
+        if matches!(&argument, SemScalarExpr::FuncCall(call) if call.returns_set(context) == Some(true))
+        {
+            context.report_analysis_problem(AnalysisProblem::query(
+                QueryProblem::InvalidDocument(DocumentProblem::XmlSetOperand),
+            ))?;
+        }
         if matches!(argument, SemScalarExpr::Param(_)) && argument.get_type().is_none() {
             argument = SemScalarExpr::explicit_cast(&argument, expected);
-        } else if expected == &PgBuiltInType::text() {
-            argument = convert_explicit(argument, expected, context)?;
-        } else {
-            SemScalarExpr::implicit_cast_resolved(context, expected, &mut argument)?;
+        } else if let Some(source) = argument.common_type_input()
+            && &source != expected
+        {
+            if source == CommonType::unknown()
+                || context.get_assignment_cast(&source, expected).is_some()
+            {
+                argument = SemScalarExpr::wrap_implicit_cast(expected, &argument);
+            } else {
+                context.report_analysis_problem(AnalysisProblem::query(
+                    QueryProblem::InvalidDocument(DocumentProblem::XmlOperandType),
+                ))?;
+            }
         }
     }
     Ok(argument)
@@ -95,6 +109,8 @@ impl Xml {
     ) -> Result<DocumentScalarExpr, AnalysisError> {
         let xml = xml_type();
         let text = PgBuiltInType::text();
+        let boolean = PgBuiltInType::bool();
+        let integer = PgBuiltInType::int4();
         let (name, result_type) = match self.op {
             XmlExprOp::Xmlconcat => ("xmlconcat", xml.clone()),
             XmlExprOp::Xmlelement => ("xmlelement", xml.clone()),
@@ -109,23 +125,26 @@ impl Xml {
         };
         let mut arguments = Vec::new();
         let mut options = vec![
-            self.name.clone(),
-            format!("{:?}", self.xmloption),
-            self.indent.to_string(),
+            DocumentOption::XmlOperation(self.op),
+            DocumentOption::XmlMode(self.xmloption),
+            DocumentOption::XmlIndent(self.indent),
         ];
+        if !self.name.is_empty() {
+            options.push(DocumentOption::XmlName(self.name.clone()));
+        }
         for target in &self.named_args {
             let argument = resolve_argument(target.expression(), None, context, scope)?;
             let alias = if let Some(alias) = target.alias() {
-                alias.clone()
+                Some(alias.clone())
             } else if matches!(argument, SemScalarExpr::ColumnRef(_)) {
-                argument.get_column_name()
+                Some(argument.get_column_name())
             } else {
                 context.report_analysis_problem(AnalysisProblem::query(
                     QueryProblem::InvalidDocument(DocumentProblem::UnnamedXmlMember),
                 ))?;
-                String::new()
+                None
             };
-            options.push(alias);
+            options.push(DocumentOption::xml_named_operand(alias, arguments.len()));
             arguments.push(argument);
         }
         for (index, expr) in self.args.iter().enumerate() {
@@ -136,6 +155,8 @@ impl Xml {
                 (XmlExprOp::Xmlparse | XmlExprOp::Xmlpi, 0) | (XmlExprOp::Xmlroot, 1) => {
                     Some(&text)
                 }
+                (XmlExprOp::Xmlparse, 1) => Some(&boolean),
+                (XmlExprOp::Xmlroot, 2) => Some(&integer),
                 _ => None,
             };
             arguments.push(resolve_argument(expr, expected, context, scope)?);
@@ -188,7 +209,10 @@ impl XmlSerialize {
         Ok(DocumentScalarExpr::new(
             "xmlserialize",
             vec![argument],
-            vec![format!("{:?}", self.xmloption), self.indent.to_string()],
+            vec![
+                DocumentOption::XmlMode(self.xmloption),
+                DocumentOption::XmlIndent(self.indent),
+            ],
             target,
             not_null,
         ))
@@ -202,7 +226,7 @@ fn pg_type(local: &str) -> TypeReference {
 fn json_result(
     name: &str,
     arguments: Vec<SemScalarExpr>,
-    mut options: Vec<String>,
+    mut options: Vec<DocumentOption>,
     output: Option<&JsonOutput>,
     default_type: &str,
     not_null: Option<bool>,
@@ -242,7 +266,7 @@ fn json_result(
         if let Some(target) = &target {
             format.validate_output(target, context)?;
         }
-        options.push(format.option());
+        options.push(DocumentOption::OutputFormat(format.semantic()));
     }
     Ok(DocumentScalarExpr::new(
         name, arguments, options, target, not_null,
@@ -335,10 +359,10 @@ fn is_json_text(value: &TypeReference, context: &impl ParseContext) -> bool {
 }
 
 fn validate_json_input(
-    argument: &SemScalarExpr,
+    input: Option<TypeReference>,
     context: &mut impl ParseContext,
 ) -> Result<(), AnalysisError> {
-    if let Some(input) = argument.get_type() {
+    if let Some(input) = input {
         let base = CommonType::base_type(context, &input);
         if !is_json_type(&base) && !is_json_text(&base, context) {
             context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
@@ -356,8 +380,15 @@ impl JsonFormat {
             || !matches!(self.encoding, JsonEncoding::Default)
     }
 
-    fn option(&self) -> String {
-        format!("{:?} {:?}", self.format_type, self.encoding)
+    const fn semantic(&self) -> DocumentFormat {
+        DocumentFormat {
+            format: self.format_type,
+            encoding: self.encoding,
+        }
+    }
+
+    fn record_input(&self, operand: usize, options: &mut Vec<DocumentOption>) {
+        options.push(DocumentOption::input_format(operand, self.semantic()));
     }
 
     fn validate_output(
@@ -380,12 +411,12 @@ impl JsonFormat {
 
     fn validate_input(
         &self,
-        argument: &SemScalarExpr,
+        input: Option<&TypeReference>,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         if !matches!(self.encoding, JsonEncoding::Default)
-            && let Some(source) = argument.get_type()
-            && source != pg_type("bytea")
+            && let Some(source) = input
+            && CommonType::base_type(context, source) != pg_type("bytea")
         {
             return context.report_analysis_problem(AnalysisProblem::query(
                 QueryProblem::InvalidDocument(DocumentProblem::InputEncodingType),
@@ -398,22 +429,18 @@ impl JsonFormat {
 impl JsonValue {
     fn analyze(
         &self,
-        options: &mut Vec<String>,
+        operand: usize,
+        options: &mut Vec<DocumentOption>,
         context: &mut impl ParseContext,
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<SemScalarExpr, AnalysisError> {
-        options.push(
-            self.format
-                .as_ref()
-                .map(JsonFormat::option)
-                .unwrap_or_default(),
-        );
         let argument = resolve_argument(&self.raw_expr, None, context, scope)?;
-        if let Some(format) = &self.format
-            && format.is_explicit()
-        {
-            format.validate_input(&argument, context)?;
-            validate_json_input(&argument, context)?;
+        if let Some(format) = &self.format {
+            format.record_input(operand, options);
+            if format.is_explicit() {
+                format.validate_input(argument.get_type().as_ref(), context)?;
+                validate_json_input(argument.get_type(), context)?;
+            }
         }
         Ok(argument)
     }
@@ -423,12 +450,14 @@ impl JsonKeyValue {
     fn analyze(
         &self,
         arguments: &mut Vec<SemScalarExpr>,
-        options: &mut Vec<String>,
+        options: &mut Vec<DocumentOption>,
         context: &mut impl ParseContext,
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<(), AnalysisError> {
+        let key = arguments.len();
+        options.push(DocumentOption::json_key(key, key + 1));
         arguments.push(resolve_argument(&self.key, None, context, scope)?);
-        arguments.push(self.value.analyze(options, context, scope)?);
+        arguments.push(self.value.analyze(key + 1, options, context, scope)?);
         Ok(())
     }
 }
@@ -448,7 +477,7 @@ impl DocumentExpr {
                     "json_arrayagg",
                     None,
                     &value.arg,
-                    vec![value.absent_on_null.to_string()],
+                    vec![DocumentOption::AbsentOnNull(value.absent_on_null)],
                     context,
                     scope,
                 );
@@ -458,40 +487,39 @@ impl DocumentExpr {
                     "json_objectagg",
                     Some(&value.arg.key),
                     &value.arg.value,
-                    vec![value.absent_on_null.to_string(), value.unique.to_string()],
+                    vec![
+                        DocumentOption::AbsentOnNull(value.absent_on_null),
+                        DocumentOption::UniqueKeys(value.unique),
+                    ],
                     context,
                     scope,
                 );
             }
             Self::JsonPredicate(value) => {
-                options.push(format!("{:?}", value.item_type));
-                options.push(value.unique_keys.to_string());
-                options.push(
-                    value
-                        .format
-                        .as_ref()
-                        .map(JsonFormat::option)
-                        .unwrap_or_default(),
-                );
+                options.push(DocumentOption::JsonPredicate(value.item_type));
+                options.push(DocumentOption::UniqueKeys(value.unique_keys));
+                if let Some(format) = &value.format {
+                    format.record_input(0, &mut options);
+                }
                 let argument = resolve_argument(&value.expr, None, context, scope)?;
                 if let Some(format) = &value.format {
-                    format.validate_input(&argument, context)?;
+                    format.validate_input(argument.get_type().as_ref(), context)?;
                 }
-                validate_json_input(&argument, context)?;
+                validate_json_input(argument.get_type(), context)?;
                 let not_null = argument.is_not_null();
                 arguments.push(argument);
                 ("", None, "bool", not_null)
             }
             Self::JsonParse(value) => {
-                options.push(value.unique_keys.to_string());
-                let argument = value.expr.analyze(&mut options, context, scope)?;
+                options.push(DocumentOption::UniqueKeys(value.unique_keys));
+                let argument = value.expr.analyze(0, &mut options, context, scope)?;
                 if value
                     .expr
                     .format
                     .as_ref()
                     .is_none_or(|format| !format.is_explicit())
                 {
-                    validate_json_input(&argument, context)?;
+                    validate_json_input(argument.get_type(), context)?;
                 }
                 let not_null = argument.is_not_null();
                 arguments.push(argument);
@@ -504,51 +532,54 @@ impl DocumentExpr {
                 ("json_scalar", value.output.as_ref(), "json", not_null)
             }
             Self::JsonSerialize(value) => {
-                let argument = value.expr.analyze(&mut options, context, scope)?;
+                let argument = value.expr.analyze(0, &mut options, context, scope)?;
                 if value
                     .expr
                     .format
                     .as_ref()
                     .is_none_or(|format| !format.is_explicit())
                 {
-                    validate_json_input(&argument, context)?;
+                    validate_json_input(argument.get_type(), context)?;
                 }
                 let not_null = argument.is_not_null();
                 arguments.push(argument);
                 ("json_serialize", value.output.as_ref(), "text", not_null)
             }
             Self::JsonObject(value) => {
-                options.push(value.absent_on_null.to_string());
-                options.push(value.unique.to_string());
+                options.push(DocumentOption::AbsentOnNull(value.absent_on_null));
+                options.push(DocumentOption::UniqueKeys(value.unique));
                 for pair in &value.exprs {
                     pair.analyze(&mut arguments, &mut options, context, scope)?;
                 }
                 ("json_object", value.output.as_ref(), "json", Some(true))
             }
             Self::JsonArray(value) => {
-                options.push(value.absent_on_null.to_string());
+                options.push(DocumentOption::AbsentOnNull(value.absent_on_null));
                 for item in &value.exprs {
-                    arguments.push(item.analyze(&mut options, context, scope)?);
+                    arguments.push(item.analyze(arguments.len(), &mut options, context, scope)?);
                 }
                 ("json_array", value.output.as_ref(), "json", Some(true))
             }
             Self::JsonArrayQuery(value) => {
                 let query = SelectStatement::from_ast_in(&value.query, context, Some(scope))?;
-                let default_type = if query.result_columns().scalar_type() == Some(pg_type("jsonb"))
+                let input = query.result_columns().scalar_type();
+                if let Some(format) = &value.format
+                    && format.is_explicit()
                 {
+                    format.validate_input(input.as_ref(), context)?;
+                    validate_json_input(input.clone(), context)?;
+                }
+                let default_type = if input == Some(pg_type("jsonb")) {
                     "jsonb"
                 } else {
                     "json"
                 };
+                options.push(DocumentOption::ArrayQuery(0));
                 arguments.push(SemScalarExpr::array_subquery(context, &query)?);
-                options.push(value.absent_on_null.to_string());
-                options.push(
-                    value
-                        .format
-                        .as_ref()
-                        .map(JsonFormat::option)
-                        .unwrap_or_default(),
-                );
+                options.push(DocumentOption::AbsentOnNull(value.absent_on_null));
+                if let Some(format) = &value.format {
+                    format.record_input(0, &mut options);
+                }
                 let not_null = context
                     .postgres_version()
                     .map(|version| version.major() >= 19);
@@ -573,11 +604,9 @@ impl JsonBehavior {
         &self,
         expected: Option<&TypeReference>,
         arguments: &mut Vec<SemScalarExpr>,
-        options: &mut Vec<String>,
         context: &mut impl ParseContext,
         scope: &ScalarAnalysisContext<'_>,
-    ) -> Result<(), AnalysisError> {
-        options.push(format!("{:?}", self.btype));
+    ) -> Result<Option<usize>, AnalysisError> {
         if let Some(expr) = &self.expr {
             let argument = resolve_argument(expr, None, context, scope)?;
             DocumentScalarExpr::validate_json_default(&argument, context)?;
@@ -588,9 +617,11 @@ impl JsonBehavior {
             } else {
                 argument
             };
+            let operand = arguments.len();
             arguments.push(argument);
+            return Ok(Some(operand));
         }
-        Ok(())
+        Ok(None)
     }
 }
 
@@ -639,15 +670,19 @@ impl JsonFunction {
                 QueryProblem::InvalidDocument(DocumentProblem::QuotesWithWrapper),
             ))?;
         }
-        let mut options = vec![format!("{:?}", self.wrapper), format!("{:?}", self.quotes)];
-        let item = self.context_item.analyze(&mut options, context, scope)?;
+        let mut options = vec![
+            DocumentOption::path(0, 1),
+            DocumentOption::Wrapper(self.wrapper),
+            DocumentOption::Quotes(self.quotes),
+        ];
+        let item = self.context_item.analyze(0, &mut options, context, scope)?;
         if self
             .context_item
             .format
             .as_ref()
             .is_none_or(|format| !format.is_explicit())
         {
-            validate_json_input(&item, context)?;
+            validate_json_input(item.get_type(), context)?;
             if let Some(input) = item.get_type()
                 && CommonType::base_type(context, &input) == pg_type("bytea")
             {
@@ -674,8 +709,9 @@ impl JsonFunction {
         };
         let mut arguments = vec![item, path];
         for passing in &self.passing {
-            options.push(passing.name.clone());
-            arguments.push(passing.val.analyze(&mut options, context, scope)?);
+            let operand = arguments.len();
+            options.push(DocumentOption::passing(passing.name.clone(), operand));
+            arguments.push(passing.val.analyze(operand, &mut options, context, scope)?);
         }
         let (target, format) = resolve_json_output(self.output.as_ref(), default_type, context)?;
         if let Some(format) = format {
@@ -687,24 +723,21 @@ impl JsonFunction {
             if let Some(target) = &target {
                 format.validate_output(target, context)?;
             }
-            options.push(format.option());
+            options.push(DocumentOption::OutputFormat(format.semantic()));
         }
-        for behavior in [&self.on_empty, &self.on_error] {
+        for (on_empty, behavior) in [(true, &self.on_empty), (false, &self.on_error)] {
             if let Some(behavior) = behavior {
                 if !self.accepts_behavior(behavior.btype) {
                     context.report_analysis_problem(AnalysisProblem::query(
                         QueryProblem::InvalidDocument(DocumentProblem::PathBehavior),
                     ))?;
                 }
-                behavior.analyze(
-                    target.as_ref(),
-                    &mut arguments,
-                    &mut options,
-                    context,
-                    scope,
-                )?;
-            } else {
-                options.push(String::new());
+                let default = behavior.analyze(target.as_ref(), &mut arguments, context, scope)?;
+                options.push(if on_empty {
+                    DocumentOption::on_empty(behavior.btype, default)
+                } else {
+                    DocumentOption::on_error(behavior.btype, default)
+                });
             }
         }
         Ok(DocumentScalarExpr::new(
@@ -719,7 +752,7 @@ impl JsonAggregate {
         name: &str,
         key: Option<&Expr>,
         value: &JsonValue,
-        mut options: Vec<String>,
+        mut options: Vec<DocumentOption>,
         context: &mut impl ParseContext,
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<DocumentScalarExpr, AnalysisError> {
@@ -735,9 +768,10 @@ impl JsonAggregate {
         };
         let mut arguments = Vec::new();
         if let Some(key) = key {
+            options.push(DocumentOption::json_key(0, 1));
             arguments.push(resolve_argument(key, None, context, argument_scope)?);
         }
-        arguments.push(value.analyze(&mut options, context, argument_scope)?);
+        arguments.push(value.analyze(arguments.len(), &mut options, context, argument_scope)?);
         let modifiers = FunctionModifiers::from_ast_clauses(
             &[],
             &self.agg_order,
@@ -746,6 +780,7 @@ impl JsonAggregate {
             context,
             argument_scope,
         )?;
+        modifiers.validate_window_aggregate(context)?;
         if self.over.is_some() {
             scope.grouping_scope().window();
         } else {

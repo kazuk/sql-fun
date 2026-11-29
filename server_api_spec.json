@@ -4174,6 +4174,11 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A window aggregate supplies an internal ordering clause.",
+                  "type": "string",
+                  "const": "WindowAggregateOrder"
+                },
+                {
                   "description": "The database qualifier does not identify a configured database.",
                   "type": "object",
                   "properties": {
@@ -4452,6 +4457,16 @@
                   "description": "JSON DEFAULT cannot use aggregate, window, or set-returning functions.",
                   "type": "string",
                   "const": "DefaultFunction"
+                },
+                {
+                  "description": "An XML operand cannot be assigned to its required type.",
+                  "type": "string",
+                  "const": "XmlOperandType"
+                },
+                {
+                  "description": "An XML scalar operand returns a set.",
+                  "type": "string",
+                  "const": "XmlSetOperand"
                 }
               ]
             },
@@ -9888,6 +9903,11 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A window aggregate supplies an internal ordering clause.",
+                  "type": "string",
+                  "const": "WindowAggregateOrder"
+                },
+                {
                   "description": "The database qualifier does not identify a configured database.",
                   "type": "object",
                   "properties": {
@@ -10166,6 +10186,16 @@
                   "description": "JSON DEFAULT cannot use aggregate, window, or set-returning functions.",
                   "type": "string",
                   "const": "DefaultFunction"
+                },
+                {
+                  "description": "An XML operand cannot be assigned to its required type.",
+                  "type": "string",
+                  "const": "XmlOperandType"
+                },
+                {
+                  "description": "An XML scalar operand returns a set.",
+                  "type": "string",
+                  "const": "XmlSetOperand"
                 }
               ]
             },
@@ -15494,6 +15524,11 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A window aggregate supplies an internal ordering clause.",
+                  "type": "string",
+                  "const": "WindowAggregateOrder"
+                },
+                {
                   "description": "The database qualifier does not identify a configured database.",
                   "type": "object",
                   "properties": {
@@ -15772,6 +15807,16 @@
                   "description": "JSON DEFAULT cannot use aggregate, window, or set-returning functions.",
                   "type": "string",
                   "const": "DefaultFunction"
+                },
+                {
+                  "description": "An XML operand cannot be assigned to its required type.",
+                  "type": "string",
+                  "const": "XmlOperandType"
+                },
+                {
+                  "description": "An XML scalar operand returns a set.",
+                  "type": "string",
+                  "const": "XmlSetOperand"
                 }
               ]
             },

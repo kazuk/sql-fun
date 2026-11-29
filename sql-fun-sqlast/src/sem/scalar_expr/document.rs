@@ -2,18 +2,124 @@
 
 use ::sql_fun_core::analysis_problem::{DocumentProblem, QueryProblem};
 
-use crate::context::ParseContext;
 use crate::sem::{
     AnalysisError, AnalysisProblem, FunctionModifiers, SemScalarExpr, TypeReference,
     traversal::{SemanticVisitor, SemanticVisitorMut},
 };
+use crate::{
+    ast::document::{
+        JsonBehaviorType, JsonEncoding, JsonFormatType, JsonQuotes, JsonValueType, JsonWrapper,
+        XmlExprOp, XmlOptionType,
+    },
+    context::ParseContext,
+};
+
+/// Format and encoding as written on an input or output clause.
+#[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct DocumentFormat {
+    pub(crate) format: JsonFormatType,
+    pub(crate) encoding: JsonEncoding,
+}
+
+/// An option with explicit references into the analyzed operand list.
+#[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum DocumentOption {
+    AbsentOnNull(bool),
+    UniqueKeys(bool),
+    JsonPredicate(JsonValueType),
+    InputFormat(FormattedOperand),
+    OutputFormat(DocumentFormat),
+    JsonKey(JsonKeyOperands),
+    ArrayQuery(usize),
+    Path(JsonPathOperands),
+    Passing(PassingOperand),
+    OnEmpty(JsonFallback),
+    OnError(JsonFallback),
+    Wrapper(JsonWrapper),
+    Quotes(JsonQuotes),
+    XmlOperation(XmlExprOp),
+    XmlMode(XmlOptionType),
+    XmlIndent(bool),
+    XmlName(String),
+    XmlNamedOperand(NamedXmlOperand),
+}
+
+#[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct FormattedOperand {
+    operand: usize,
+    format: DocumentFormat,
+}
+
+#[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct JsonKeyOperands {
+    key: usize,
+    value: usize,
+}
+
+#[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct JsonPathOperands {
+    item: usize,
+    path: usize,
+}
+
+#[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct PassingOperand {
+    name: String,
+    operand: usize,
+}
+
+#[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct JsonFallback {
+    behavior: JsonBehaviorType,
+    default: Option<usize>,
+}
+
+#[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct NamedXmlOperand {
+    name: Option<String>,
+    operand: usize,
+}
+
+impl DocumentOption {
+    pub(crate) const fn input_format(operand: usize, format: DocumentFormat) -> Self {
+        Self::InputFormat(FormattedOperand { operand, format })
+    }
+
+    pub(crate) const fn json_key(key: usize, value: usize) -> Self {
+        Self::JsonKey(JsonKeyOperands { key, value })
+    }
+
+    pub(crate) const fn path(item: usize, path: usize) -> Self {
+        Self::Path(JsonPathOperands { item, path })
+    }
+
+    pub(crate) const fn passing(name: String, operand: usize) -> Self {
+        Self::Passing(PassingOperand { name, operand })
+    }
+
+    pub(crate) const fn on_empty(behavior: JsonBehaviorType, default: Option<usize>) -> Self {
+        Self::OnEmpty(JsonFallback { behavior, default })
+    }
+
+    pub(crate) const fn on_error(behavior: JsonBehaviorType, default: Option<usize>) -> Self {
+        Self::OnError(JsonFallback { behavior, default })
+    }
+
+    pub(crate) const fn xml_named_operand(name: Option<String>, operand: usize) -> Self {
+        Self::XmlNamedOperand(NamedXmlOperand { name, operand })
+    }
+}
 
 /// A scalar SQL/JSON or SQL/XML operation.
+///
+/// The serialized options identify named and formatted operands by index in
+/// `arguments`. Semantic visitors replace operands in place, so these
+/// references remain stable across analysis passes.
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DocumentScalarExpr {
     name: String,
     arguments: Vec<SemScalarExpr>,
-    options: Vec<String>,
+    options: Vec<DocumentOption>,
     result_type: Option<TypeReference>,
     nullability: Option<bool>,
     modifiers: Option<FunctionModifiers>,
@@ -23,7 +129,7 @@ impl DocumentScalarExpr {
     pub(crate) fn new(
         name: &str,
         arguments: Vec<SemScalarExpr>,
-        options: Vec<String>,
+        options: Vec<DocumentOption>,
         result_type: Option<TypeReference>,
         nullability: Option<bool>,
     ) -> Self {
@@ -157,8 +263,11 @@ impl<T: ParseContext> SemanticVisitor for JsonDefaultScope<'_, T> {
 #[cfg(test)]
 mod test_document_child_bindings {
     use crate::{
-        ast::Dialect,
-        sem::SemScalarExpr,
+        ast::{
+            Dialect,
+            document::{JsonBehaviorType, JsonEncoding, JsonFormatType},
+        },
+        sem::{DocumentFormat, DocumentOption, SemScalarExpr},
         test_helpers::query::{expression, resolve},
     };
 
@@ -182,9 +291,53 @@ mod test_document_child_bindings {
         };
         assert_eq!(document.arguments[1].get_column_name(), "n");
         assert!(document.arguments[1].constraint_binding().is_some());
-        assert_eq!(document.options[0], "true");
+        assert_eq!(document.options[0], DocumentOption::AbsentOnNull(true));
         let encoded = serde_json::to_string(value)?;
         assert_eq!(serde_json::from_str::<SemScalarExpr>(&encoded)?, *value);
+        Ok(())
+    }
+
+    #[test]
+    fn path_operands_keep_clause_roles_after_serialization() -> testresult::TestResult {
+        let (query, context) = resolve(
+            "SELECT JSON_QUERY(JSON_ARRAY() FORMAT JSON, NULL PASSING 1 AS probe DEFAULT NULL ON EMPTY ERROR ON ERROR)",
+            Dialect::postgres(),
+            true,
+        )?;
+        assert_eq!(
+            context.reported_problem_count(),
+            0,
+            "{:?}",
+            context.reported_problems()
+        );
+        let value = expression(&query);
+        let encoded = serde_json::to_string(value)?;
+        let SemScalarExpr::Document(document) = serde_json::from_str(&encoded)? else {
+            panic!("expected resolved JSON path operation");
+        };
+        assert_eq!(document.arguments.len(), 4);
+        assert!(document.options.contains(&DocumentOption::path(0, 1)));
+        assert!(document.options.contains(&DocumentOption::input_format(
+            0,
+            DocumentFormat {
+                format: JsonFormatType::Json,
+                encoding: JsonEncoding::Default
+            }
+        )));
+        assert!(
+            document
+                .options
+                .contains(&DocumentOption::passing("probe".to_owned(), 2))
+        );
+        assert!(document.options.contains(&DocumentOption::on_empty(
+            JsonBehaviorType::Default,
+            Some(3)
+        )));
+        assert!(
+            document
+                .options
+                .contains(&DocumentOption::on_error(JsonBehaviorType::Error, None))
+        );
         Ok(())
     }
 }

@@ -294,6 +294,7 @@
   - [query_reference_ambiguous](diagnostics/query_reference_ambiguous.md)
   - [query_reference_not_found](diagnostics/query_reference_not_found.md)
   - [query_scalar_value_required](diagnostics/query_scalar_value_required.md)
+  - [query_window_aggregate_order](diagnostics/query_window_aggregate_order.md)
   - [query_set_column_count](diagnostics/query_set_column_count.md)
   - [query_set_column_type](diagnostics/query_set_column_type.md)
   - [query_star_projection_requires_composite_type](diagnostics/query_star_projection_requires_composite_type.md)

@@ -16,5 +16,81 @@
         }
       ]
     }
+  },
+  {
+    "name": "formatted-numeric-column",
+    "sql": "SELECT JSON_ARRAY(SELECT 1 FORMAT JSON) AS value",
+    "expected": {
+      "diagnostics": [
+        "explicit_cast_not_defined"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "json",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "formatted-text-column",
+    "sql": "SELECT JSON_ARRAY(SELECT '1'::text FORMAT JSON) AS value",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "json",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "encoding-on-text-column",
+    "sql": "SELECT JSON_ARRAY(SELECT '1'::text FORMAT JSON ENCODING UTF8) AS value",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "json",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "encoding-on-bytea-column",
+    "sql": "SELECT JSON_ARRAY(SELECT convert_to('1', 'UTF8') FORMAT JSON ENCODING UTF8) AS value",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "json",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
   }
 ]

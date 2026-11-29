@@ -185,7 +185,10 @@ pub(crate) use self::{
     },
     relation_alteration::RelationAlteration,
     resolution::ResolutionFailure,
-    scalar_expr::{SqliteCaseBuilder, WholeRowFields, grouping::ReferenceCapture},
+    scalar_expr::{
+        DocumentFormat, DocumentOption, SqliteCaseBuilder, WholeRowFields,
+        grouping::ReferenceCapture,
+    },
     select_statement::{ResultColumn, SelectStatementNode},
     update_statement::{UpdateAssignmentCollection, UpdateDestination, UpdatePredicate},
     wildcard_expansion::{

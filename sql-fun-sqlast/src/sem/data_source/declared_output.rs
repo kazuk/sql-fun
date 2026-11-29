@@ -11,12 +11,24 @@ use ::sql_fun_core::analysis_problem::{DocumentProblem, QueryProblem};
 
 /// Name and ordinal binding for sources with declared output columns.
 pub(crate) struct DeclaredOutput<'a> {
-    pub(super) alias: &'a AliasSpec,
-    pub(super) columns: Vec<&'a ColumnDefinition>,
-    pub(super) reference: fn(SubQueryColumnRef) -> ColumnReferenceExpr,
+    alias: &'a AliasSpec,
+    columns: Vec<&'a ColumnDefinition>,
+    reference: fn(SubQueryColumnRef) -> ColumnReferenceExpr,
 }
 
-impl DeclaredOutput<'_> {
+impl<'a> DeclaredOutput<'a> {
+    pub(super) const fn new(
+        alias: &'a AliasSpec,
+        columns: Vec<&'a ColumnDefinition>,
+        reference: fn(SubQueryColumnRef) -> ColumnReferenceExpr,
+    ) -> Self {
+        Self {
+            alias,
+            columns,
+            reference,
+        }
+    }
+
     pub(crate) fn validate_alias_width(
         alias: &AliasSpec,
         width: usize,
@@ -95,13 +107,13 @@ impl DeclaredOutput<'_> {
         )))
     }
 
-    pub(super) fn bind_column<'a, C: ParseContext>(
+    pub(super) fn bind_column<'context, C: ParseContext>(
         &self,
-        context: &'a mut C,
+        context: &'context mut C,
         alias: &AliasName,
         name: &ColumnName,
         nullable: bool,
-    ) -> Result<(SemScalarExpr, &'a mut C), AnalysisError> {
+    ) -> Result<(SemScalarExpr, &'context mut C), AnalysisError> {
         let expression = match self.matching_columns(name).as_slice() {
             [definition] => self.column_reference(alias, name, definition, nullable),
             [] => ColumnReferenceExpr::undefined_column_resolved(context, name)?,

@@ -95,10 +95,7 @@ impl XmlTable {
                     context,
                     scope,
                 )?;
-                Ok(XmlNamespace {
-                    name: name.clone(),
-                    uri,
-                })
+                Ok(XmlNamespace::new(name.as_deref(), uri))
             })
             .collect()
     }
@@ -145,12 +142,12 @@ impl XmlColumn {
             .as_ref()
             .map(|expr| operand(expr, target, context, scope))
             .transpose()?;
-        Ok(XmlTableColumn {
+        Ok(XmlTableColumn::new(
             definition,
-            ordinality: self.for_ordinality,
+            self.for_ordinality,
             path,
             default,
-        })
+        ))
     }
 }
 

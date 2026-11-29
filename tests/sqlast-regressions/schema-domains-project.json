@@ -200,5 +200,41 @@
         }
       ]
     }
+  },
+  {
+    "name": "xmltable-preserves-domain-and-array-output-types",
+    "sql": "SELECT t.* FROM XMLTABLE('/x' PASSING '<x><d>1</d><nums>{2,3}</nums><ds>{4,5}</ds></x>' COLUMNS d public.amount NOT NULL, nums integer[], ds public.amount[]) t",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "d",
+          "type": {
+            "schema_name": "public",
+            "local_name": "amount",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "nums",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": true
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "ds",
+          "type": {
+            "schema_name": "public",
+            "local_name": "amount",
+            "is_array": true
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
   }
 ]

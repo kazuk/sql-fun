@@ -329,6 +329,7 @@ impl DiagnosticMessage for QueryProblem {
             Self::ScalarValueRequired => "expression requires a scalar value".to_owned(),
             Self::UnknownDatabase(reference) => format!("unknown database in reference: {reference}"),
             Self::ColumnCrossDatabase(reference) => format!("cross-database column reference is not supported: {reference}"),
+            Self::ColumnLateralReference(reference) => format!("lateral reference to {reference} requires an inner or left join"),
             Self::ColumnQualificationInvalid(reference) => format!("column qualification is invalid for the selected dialect: {reference}"),
             Self::ColumnSourceNotFound(reference) => format!("visible source not found for column reference: {reference}"),
             Self::ColumnSourceAmbiguous(reference) => format!("ambiguous visible source for column reference: {reference}"),

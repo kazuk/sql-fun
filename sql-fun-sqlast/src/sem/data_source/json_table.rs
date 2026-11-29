@@ -21,12 +21,32 @@ pub struct JsonTableSource {
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct JsonTableColumn {
-    pub(crate) kind: JsonTableColumnType,
-    pub(crate) definition: Option<ColumnDefinition>,
-    pub(crate) path_name: String,
-    pub(crate) path_operand: Option<usize>,
-    pub(crate) options: Vec<DocumentOption>,
-    pub(crate) children: Vec<Self>,
+    kind: JsonTableColumnType,
+    definition: Option<ColumnDefinition>,
+    path_name: String,
+    path_operand: Option<usize>,
+    options: Vec<DocumentOption>,
+    children: Vec<Self>,
+}
+
+impl JsonTableColumn {
+    pub(crate) const fn new(
+        kind: JsonTableColumnType,
+        definition: Option<ColumnDefinition>,
+        path_name: String,
+        path_operand: Option<usize>,
+        options: Vec<DocumentOption>,
+        children: Vec<Self>,
+    ) -> Self {
+        Self {
+            kind,
+            definition,
+            path_name,
+            path_operand,
+            options,
+            children,
+        }
+    }
 }
 
 impl JsonTableSource {

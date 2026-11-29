@@ -207,6 +207,7 @@
   - [column_not_found_in_table_function](diagnostics/column_not_found_in_table_function.md)
   - [column_not_found_in_view](diagnostics/column_not_found_in_view.md)
   - [column_qualification_invalid](diagnostics/column_qualification_invalid.md)
+  - [column_lateral_reference](diagnostics/column_lateral_reference.md)
   - [column_source_ambiguous](diagnostics/column_source_ambiguous.md)
   - [column_source_not_found](diagnostics/column_source_not_found.md)
   - [column_type_not_found](diagnostics/column_type_not_found.md)

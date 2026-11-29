@@ -118,6 +118,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [column_not_found_in_table_function](column_not_found_in_table_function.md)
 - [column_not_found_in_view](column_not_found_in_view.md)
 - [column_qualification_invalid](column_qualification_invalid.md)
+- [column_lateral_reference](column_lateral_reference.md)
 - [column_source_ambiguous](column_source_ambiguous.md)
 - [column_source_not_found](column_source_not_found.md)
 - [column_type_not_found](column_type_not_found.md)

@@ -161,8 +161,8 @@ bundled-tsm_system_time	project	bundled-items.sql	1	17,18,19
 bundled-unaccent	extensions	-	1	17,18,19
 bundled-uuid-ossp	extensions	-	1	17,18,19
 bundled-xml2	extensions	-	1	17,18,19
-document-json	builtin	-	24	17,18,19
+document-json	builtin	-	27	17,18,19
 document-json-array-query	builtin	-	5	17,18
 document-json-array-query-19	builtin	-	5	19
-document-json-table	builtin	-	10	17,18,19
+document-json-table	builtin	-	15	17,18,19
 document-xml	builtin	-	14	17,18,19

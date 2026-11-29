@@ -1041,7 +1041,7 @@ mod test_retains_function_modifiers_after_inference_without_duplicate_operands {
     #[test]
     fn retains_function_modifiers_after_inference_without_duplicate_operands() {
         let (mut query, context) = resolve(
-            "SELECT sum($1 + 1 ORDER BY $2 + 1) FILTER (WHERE $3) OVER w WINDOW w AS ()",
+            "SELECT sum($1 + 1) FILTER (WHERE $3) OVER w WINDOW w AS (ORDER BY $2 + 1)",
             Dialect::postgres(),
             true,
         )

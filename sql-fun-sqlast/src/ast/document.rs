@@ -42,14 +42,14 @@ pub(crate) enum JsonExprOp {
     Table,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum JsonFormatType {
     Default,
     Json,
     Jsonb,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum JsonEncoding {
     Default,
     Utf8,
@@ -57,7 +57,7 @@ pub(crate) enum JsonEncoding {
     Utf32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum JsonValueType {
     Any,
     Object,
@@ -65,7 +65,7 @@ pub(crate) enum JsonValueType {
     Scalar,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum JsonBehaviorType {
     Null,
     Error,
@@ -78,7 +78,7 @@ pub(crate) enum JsonBehaviorType {
     Default,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum JsonWrapper {
     Unspec,
     None,
@@ -86,7 +86,7 @@ pub(crate) enum JsonWrapper {
     Unconditional,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum JsonQuotes {
     Unspec,
     Keep,
@@ -102,7 +102,7 @@ pub(crate) enum JsonTableColumnType {
     Nested,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum XmlExprOp {
     Xmlconcat,
     Xmlelement,
@@ -114,7 +114,7 @@ pub(crate) enum XmlExprOp {
     Document,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum XmlOptionType {
     Document,
     Content,

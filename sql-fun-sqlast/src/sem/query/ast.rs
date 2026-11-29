@@ -65,6 +65,18 @@ impl FunctionModifiers {
         Ok(modifiers)
     }
 
+    pub(crate) fn validate_window_aggregate(
+        &self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if self.over().is_some() && !self.order().is_empty() {
+            context.report_analysis_problem(AnalysisProblem::query(
+                QueryProblem::WindowAggregateOrder,
+            ))?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn from_ast_clauses(
         within_order: &[Order],
         order: &[Order],

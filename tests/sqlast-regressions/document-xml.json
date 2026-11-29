@@ -162,5 +162,99 @@
         }
       ]
     }
+  },
+  {
+    "name": "parse-assignment",
+    "sql": "SELECT XMLPARSE(CONTENT 123) AS value",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "xml",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "pi-assignment",
+    "sql": "SELECT XMLPI(NAME example, 123) AS value",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "xml",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "root-assignment",
+    "sql": "SELECT XMLROOT('<a/>', VERSION 123) AS value",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "xml",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "root-explicit-only-cast",
+    "sql": "SELECT XMLROOT('<a/>'::text, VERSION 123) AS value",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "xml",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "parse-set-returning",
+    "sql": "SELECT XMLPARSE(CONTENT generate_series(1,2)) AS value",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "xml",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
   }
 ]

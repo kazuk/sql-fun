@@ -813,14 +813,14 @@ impl SemScalarExpr {
         context: &mut impl ParseContext,
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<Self, AnalysisError> {
-        let aggregate = if Self::ast_is_ordinary(&ast.kind()) && ast.over().is_none() {
+        let aggregate = if Self::ast_is_ordinary(&ast.kind()) {
             let name = context
                 .resolve_function_name_with_search_path(&FullName::from_ast_name(ast.name())?);
             context.is_aggregate_impl(&name)
         } else {
             false
         };
-        let capture = if aggregate {
+        let capture = if aggregate && ast.over().is_none() {
             Some(ReferenceCapture::default())
         } else {
             None
@@ -836,6 +836,9 @@ impl SemScalarExpr {
         };
         let mut expression = Self::from_ast_call_kind(&ast.kind(), ast, context, argument_scope)?;
         let modifiers = FunctionModifiers::from_ast_modifiers(ast, context, argument_scope)?;
+        if aggregate {
+            modifiers.validate_window_aggregate(context)?;
+        }
         if let Some(capture) = &capture {
             capture.register_aggregate(context, scope.grouping_scope())?;
         } else if ast.over().is_some() {

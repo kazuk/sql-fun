@@ -404,5 +404,45 @@
         }
       ]
     }
+  },
+  {
+    "name": "window-internal-order",
+    "sql": "SELECT JSON_ARRAYAGG(x ORDER BY x) OVER () AS value FROM (VALUES (1),(2)) v(x)",
+    "expected": {
+      "diagnostics": [
+        "query_window_aggregate_order"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "json",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "window-ordinary-internal-order",
+    "sql": "SELECT 1 AS value FROM (SELECT sum(x ORDER BY x) OVER () FROM (VALUES (1),(2)) v(x)) s",
+    "expected": {
+      "diagnostics": [
+        "query_window_aggregate_order"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
   }
 ]

@@ -77,7 +77,7 @@ impl DataSource {
             FromItem::Sample(sample) => {
                 Self::from_ast_table_sample(sample.as_ref(), context, with, scope)
             }
-            FromItem::Json(_) => AnalysisError::raise_unexpected_none("from_clause inner node"),
+            FromItem::Json(table) => table.analyze(context, scope),
         }
     }
 }
@@ -493,8 +493,18 @@ impl DataSource {
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<Self, AnalysisError> {
         let left = Self::from_ast_in_scope(ast.left(), context, with, scope)?;
+        let kind = SemanticJoinKind::from_ast(&ast.kind());
         let visible = scope.with_added_source(&left);
-        let right = Self::from_ast_in_scope(ast.right(), context, with, &visible)?;
+        let restricted;
+        let right_scope = if context.dialect() == Dialect::postgres()
+            && matches!(kind, SemanticJoinKind::Right | SemanticJoinKind::Full)
+        {
+            restricted = visible.with_forbidden_json_table_source(&left);
+            &restricted
+        } else {
+            &visible
+        };
+        let right = Self::from_ast_in_scope(ast.right(), context, with, right_scope)?;
         right
             .namespace()
             .validate_against(&left.namespace(), context)?;
@@ -507,7 +517,7 @@ impl DataSource {
         Ok(Self::resolved_join(
             &left,
             &right,
-            &SemanticJoinKind::from_ast(&ast.kind()),
+            &kind,
             &condition,
             &ast.alias().as_ref().map(AliasSpec::from_ast),
             &JoinUsingClause::ast_using_clause(ast),

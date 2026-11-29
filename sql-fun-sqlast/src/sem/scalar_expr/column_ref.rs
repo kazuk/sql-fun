@@ -63,6 +63,8 @@ pub enum ColumnReferenceExpr {
     ViewColumn(ViewColumnRef),
     /// table function result column
     TableFuncColumn(Box<TableFunctionColumnRef>),
+    /// A resolved `JSON_TABLE` output column.
+    JsonTableColumn(SubQueryColumnRef),
     /// Sub-query column
     SubQueryColumn(SubQueryColumnRef),
 
@@ -101,7 +103,9 @@ impl ColumnReferenceExpr {
         match self {
             Self::TableColumn(value) => Some(value.namespace_reference()),
             Self::ViewColumn(value) => Some(value.namespace_reference()),
-            Self::SubQueryColumn(value) => Some(value.namespace_reference()),
+            Self::JsonTableColumn(value) | Self::SubQueryColumn(value) => {
+                Some(value.namespace_reference())
+            }
             Self::CteColumn(value) => Some(value.namespace_reference()),
             _ => None,
         }
@@ -111,7 +115,7 @@ impl ColumnReferenceExpr {
         match self {
             Self::TableColumn(value) => value.mark_unqualified(),
             Self::ViewColumn(value) => value.mark_unqualified(),
-            Self::SubQueryColumn(value) => value.mark_unqualified(),
+            Self::JsonTableColumn(value) | Self::SubQueryColumn(value) => value.mark_unqualified(),
             Self::CteColumn(value) => value.mark_unqualified(),
             _ => {}
         }
@@ -136,7 +140,9 @@ impl ColumnReferenceExpr {
         match self {
             Self::TableColumn(value) => value.set_projection_name(name),
             Self::ViewColumn(value) => value.set_projection_name(name),
-            Self::SubQueryColumn(value) => value.set_projection_name(name),
+            Self::JsonTableColumn(value) | Self::SubQueryColumn(value) => {
+                value.set_projection_name(name)
+            }
             Self::CteColumn(value) => value.set_projection_name(name),
             _ => {}
         }
@@ -163,7 +169,9 @@ impl ColumnReferenceExpr {
             Self::ViewColumn(value) => value.projection_reference(),
             Self::TableFuncColumn(value) => value.projection_reference(),
             Self::CteColumn(value) => value.projection_reference(),
-            Self::SubQueryColumn(value) => value.projection_reference(),
+            Self::JsonTableColumn(value) | Self::SubQueryColumn(value) => {
+                value.projection_reference()
+            }
             Self::DeleteRow(value) => value.source().projection_reference(),
             Self::MergeRecord(value) => value.source().projection_reference(),
             _ => None,
@@ -179,6 +187,9 @@ impl ColumnReferenceExpr {
             }
             Self::ViewColumn(value) => Self::ViewColumn(value.with_reference_name(alias, column)),
             Self::CteColumn(value) => Self::CteColumn(value.with_reference_name(alias, column)),
+            Self::JsonTableColumn(value) => {
+                Self::JsonTableColumn(value.with_reference_name(alias, column))
+            }
             Self::SubQueryColumn(value) => {
                 Self::SubQueryColumn(value.with_reference_name(alias, column))
             }
@@ -216,7 +227,9 @@ impl ColumnReferenceExpr {
             Self::CteColumn(value) => value.canonicalize_grouping_key(),
             Self::TableColumn(value) => value.canonicalize_grouping_key(),
             Self::ViewColumn(value) => value.canonicalize_grouping_key(),
-            Self::SubQueryColumn(value) => value.canonicalize_grouping_key(),
+            Self::JsonTableColumn(value) | Self::SubQueryColumn(value) => {
+                value.canonicalize_grouping_key()
+            }
             Self::TableFuncColumn(value) => value.canonicalize_grouping_key(),
             _ => {}
         }
@@ -349,7 +362,7 @@ impl ColumnReferenceExpr {
             Self::CteColumn(value) => {
                 Some((value.binding_alias().as_str(), value.get_column_name()))
             }
-            Self::SubQueryColumn(value) => {
+            Self::JsonTableColumn(value) | Self::SubQueryColumn(value) => {
                 Some((value.binding_alias().as_str(), value.get_column_name()))
             }
             _ => None,
@@ -384,7 +397,7 @@ impl ColumnReferenceExpr {
             Self::SystemColumn(r) => r.get_type(),
             Self::ViewColumn(r) => r.get_type(),
             Self::TableFuncColumn(r) => r.get_type(),
-            Self::SubQueryColumn(r) => r.get_type(),
+            Self::JsonTableColumn(r) | Self::SubQueryColumn(r) => r.get_type(),
             Self::UndefinedAlias(r) => r.get_type(),
             Self::UndefinedTableOrView(r) => r.get_type(),
             Self::UndefinedFunction(r) => r.get_type(),
@@ -405,7 +418,7 @@ impl ColumnReferenceExpr {
             Self::SystemColumn(r) => r.is_not_null(),
             Self::ViewColumn(r) => r.is_not_null(),
             Self::TableFuncColumn(r) => r.is_not_null(),
-            Self::SubQueryColumn(r) => r.is_not_null(),
+            Self::JsonTableColumn(r) | Self::SubQueryColumn(r) => r.is_not_null(),
             Self::UndefinedAlias(r) => r.is_not_null(),
             Self::UndefinedTableOrView(r) => r.is_not_null(),
             Self::UndefinedFunction(r) => r.is_not_null(),
@@ -426,7 +439,7 @@ impl ColumnReferenceExpr {
             Self::SystemColumn(r) => r.get_column_def(),
             Self::ViewColumn(r) => r.get_column_def(),
             Self::TableFuncColumn(r) => r.get_column_def(),
-            Self::SubQueryColumn(r) => r.get_column_def(),
+            Self::JsonTableColumn(r) | Self::SubQueryColumn(r) => r.get_column_def(),
             Self::UndefinedAlias(r) => r.get_column_def(),
             Self::UndefinedTableOrView(r) => r.get_column_def(),
             Self::UndefinedFunction(r) => r.get_column_def(),
@@ -447,7 +460,7 @@ impl ColumnReferenceExpr {
             Self::SystemColumn(r) => r.get_column_name(),
             Self::ViewColumn(r) => r.get_column_name(),
             Self::TableFuncColumn(r) => r.get_column_name(),
-            Self::SubQueryColumn(r) => r.get_column_name(),
+            Self::JsonTableColumn(r) | Self::SubQueryColumn(r) => r.get_column_name(),
             Self::UndefinedAlias(r) => r.get_column_name(),
             Self::UndefinedTableOrView(r) => r.get_column_name(),
             Self::UndefinedFunction(r) => r.get_column_name(),

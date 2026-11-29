@@ -26,14 +26,36 @@ pub enum DocumentProblem {
     DefaultColumn,
     /// JSON DEFAULT cannot use aggregate, window, or set-returning functions.
     DefaultFunction,
+    /// `JSON_TABLE` needs a literal string in a path declaration.
+    TablePathConstant,
+    /// A `JSON_TABLE` declaration repeats a path or column name.
+    TableDuplicateName(String),
+    /// One `JSON_TABLE` path declares multiple ordinality columns.
+    TableDuplicateOrdinality,
+    /// A `JSON_TABLE` input references the left side of a RIGHT or FULL JOIN.
+    TableLateralReference,
+    /// A `JSON_TABLE` alias names more columns than the source exposes.
+    TableAliasWidth,
     /// An XML operand cannot be assigned to its required type.
     XmlOperandType,
     /// An XML scalar operand returns a set.
     XmlSetOperand,
 }
 impl DocumentProblem {
-    const fn message(&self) -> &'static str {
+    fn message(&self) -> String {
+        if let Self::TableDuplicateName(name) = self {
+            return format!("duplicate JSON_TABLE column or path name: {name}");
+        }
         match self {
+            Self::TablePathConstant => "JSON_TABLE path specifications require string constants",
+            Self::TableDuplicateName(_) => "duplicate JSON_TABLE column or path name",
+            Self::TableDuplicateOrdinality => {
+                "only one FOR ORDINALITY column is allowed per JSON_TABLE path"
+            }
+            Self::TableLateralReference => {
+                "JSON_TABLE cannot reference the left side of a RIGHT or FULL JOIN"
+            }
+            Self::TableAliasWidth => "JSON_TABLE has more column aliases than result columns",
             Self::XmlOperandType => "XML operand cannot be assigned to the required type",
             Self::XmlSetOperand => "XML scalar operand cannot return a set",
             Self::UnnamedXmlMember => "unnamed XML element or attribute must be a column reference",
@@ -52,6 +74,7 @@ impl DocumentProblem {
                 "JSON DEFAULT cannot use aggregate, window, or set-returning functions"
             }
         }
+        .to_owned()
     }
 }
 
@@ -271,7 +294,7 @@ impl QueryProblem {
             Self::SetWidth(problem) => format!("{} requires equal column counts (left {}, right {})", problem.operation, problem.left, problem.right),
             Self::SetType(problem) => format!("{} column {}: {}", problem.operation, problem.column, problem.problem.message_for(&problem.operation)),
             Self::ScalarValueRequired => "expression requires a scalar value".to_owned(),
-            Self::InvalidDocument(problem) => problem.message().to_owned(),
+            Self::InvalidDocument(problem) => problem.message(),
             Self::WindowAggregateOrder => "aggregate ORDER BY is not supported in window calls".to_owned(),
             Self::UnknownDatabase(reference) => format!("unknown database in reference: {reference}"),
             Self::ColumnCrossDatabase(reference) => format!("cross-database column reference is not supported: {reference}"),

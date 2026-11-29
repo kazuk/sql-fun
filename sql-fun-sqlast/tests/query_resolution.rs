@@ -18,7 +18,6 @@ fn supported_select_reaches_public_resolution(#[case] sql: &str) {
 #[rstest::rstest]
 #[case("select merge_action()")]
 #[case("select x from xmltable('/x' passing '<x/>' columns x text path '.') as t")]
-#[case("select x from json_table('{}', '$' columns(x text path '$.x')) as j")]
 #[case(
     "with c as (merge into missing using other on true when matched then do nothing returning merge_action()) select 1"
 )]

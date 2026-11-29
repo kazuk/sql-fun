@@ -126,10 +126,17 @@ CLI/server availability.
 
 ### Document table sources
 
-JSON_TABLE source analysis is not implemented
-([#491](https://github.com/kazuk/sql-fun/issues/491)). Retaining its paths,
-columns and nested syntax does not produce a resolved FROM source; current
-analysis can fail before output columns are available.
+On PostgreSQL 17 and later, JSON_TABLE exposes the names and types declared in
+COLUMNS. Its input and PASSING expressions can reference preceding FROM items.
+In a RIGHT or FULL JOIN, a JSON_TABLE on the right cannot reference the left
+input. A table alias can qualify the output columns and rename them through
+its column alias list. FOR ORDINALITY has type integer. An empty nested path
+preserves the parent row and yields NULL for the child columns. Sibling nested
+paths produce separate rows, with NULL in the columns of the other siblings,
+including their ordinality columns. Row and column paths must be string
+constants. sql-fun resolves them as JSON paths, and PostgreSQL validates the
+path syntax
+([#1325](https://github.com/kazuk/sql-fun/issues/1325)).
 
 XMLTABLE analysis currently processes only its row expression through the
 function-source path. The XML document/PASSING input, namespaces, declared

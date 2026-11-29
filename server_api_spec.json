@@ -4459,6 +4459,39 @@
                   "const": "DefaultFunction"
                 },
                 {
+                  "description": "`JSON_TABLE` needs a literal string in a path declaration.",
+                  "type": "string",
+                  "const": "TablePathConstant"
+                },
+                {
+                  "description": "A `JSON_TABLE` declaration repeats a path or column name.",
+                  "type": "object",
+                  "properties": {
+                    "TableDuplicateName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "TableDuplicateName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "One `JSON_TABLE` path declares multiple ordinality columns.",
+                  "type": "string",
+                  "const": "TableDuplicateOrdinality"
+                },
+                {
+                  "description": "A `JSON_TABLE` input references the left side of a RIGHT or FULL JOIN.",
+                  "type": "string",
+                  "const": "TableLateralReference"
+                },
+                {
+                  "description": "A `JSON_TABLE` alias names more columns than the source exposes.",
+                  "type": "string",
+                  "const": "TableAliasWidth"
+                },
+                {
                   "description": "An XML operand cannot be assigned to its required type.",
                   "type": "string",
                   "const": "XmlOperandType"
@@ -10188,6 +10221,39 @@
                   "const": "DefaultFunction"
                 },
                 {
+                  "description": "`JSON_TABLE` needs a literal string in a path declaration.",
+                  "type": "string",
+                  "const": "TablePathConstant"
+                },
+                {
+                  "description": "A `JSON_TABLE` declaration repeats a path or column name.",
+                  "type": "object",
+                  "properties": {
+                    "TableDuplicateName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "TableDuplicateName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "One `JSON_TABLE` path declares multiple ordinality columns.",
+                  "type": "string",
+                  "const": "TableDuplicateOrdinality"
+                },
+                {
+                  "description": "A `JSON_TABLE` input references the left side of a RIGHT or FULL JOIN.",
+                  "type": "string",
+                  "const": "TableLateralReference"
+                },
+                {
+                  "description": "A `JSON_TABLE` alias names more columns than the source exposes.",
+                  "type": "string",
+                  "const": "TableAliasWidth"
+                },
+                {
                   "description": "An XML operand cannot be assigned to its required type.",
                   "type": "string",
                   "const": "XmlOperandType"
@@ -15807,6 +15873,39 @@
                   "description": "JSON DEFAULT cannot use aggregate, window, or set-returning functions.",
                   "type": "string",
                   "const": "DefaultFunction"
+                },
+                {
+                  "description": "`JSON_TABLE` needs a literal string in a path declaration.",
+                  "type": "string",
+                  "const": "TablePathConstant"
+                },
+                {
+                  "description": "A `JSON_TABLE` declaration repeats a path or column name.",
+                  "type": "object",
+                  "properties": {
+                    "TableDuplicateName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "TableDuplicateName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "One `JSON_TABLE` path declares multiple ordinality columns.",
+                  "type": "string",
+                  "const": "TableDuplicateOrdinality"
+                },
+                {
+                  "description": "A `JSON_TABLE` input references the left side of a RIGHT or FULL JOIN.",
+                  "type": "string",
+                  "const": "TableLateralReference"
+                },
+                {
+                  "description": "A `JSON_TABLE` alias names more columns than the source exposes.",
+                  "type": "string",
+                  "const": "TableAliasWidth"
                 },
                 {
                   "description": "An XML operand cannot be assigned to its required type.",

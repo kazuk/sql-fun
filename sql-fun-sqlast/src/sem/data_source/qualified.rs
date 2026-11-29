@@ -593,6 +593,9 @@ impl DataSource {
             Self::View(source) => {
                 Ok(source.bind_projection_ordinal(context, alias, column, ordinal, nullable))
             }
+            Self::JsonTable(source) => {
+                source.bind_projection_ordinal(context, alias, column, ordinal, nullable)
+            }
             Self::CallTableFunc(source) => {
                 source.bind_projection_ordinal(context, alias, column, ordinal, nullable)
             }

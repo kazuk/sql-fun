@@ -1,5 +1,6 @@
 //! Interprets document syntax using the scalar resolver and its lexical scope.
 
+mod json_table;
 use ::sql_fun_core::analysis_problem::{DocumentProblem, QueryProblem};
 
 use crate::{
@@ -448,6 +449,28 @@ impl JsonFormat {
 }
 
 impl JsonValue {
+    fn analyze_path_input(
+        &self,
+        options: &mut Vec<DocumentOption>,
+        context: &mut impl ParseContext,
+        scope: &ScalarAnalysisContext<'_>,
+    ) -> Result<SemScalarExpr, AnalysisError> {
+        let item = self.analyze_document(options, context, scope)?;
+        if self
+            .format
+            .as_ref()
+            .is_none_or(|format| !format.is_explicit())
+            && let Some(input) = item.get_type()
+            && CommonType::base_type(context, &input) == pg_type("bytea")
+        {
+            context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
+                &input,
+                &pg_type("jsonb"),
+            ))?;
+        }
+        Ok(item)
+    }
+
     fn analyze_document(
         &self,
         options: &mut Vec<DocumentOption>,
@@ -725,7 +748,7 @@ impl JsonBehavior {
             let argument = resolve_argument(expr, None, context, scope)?;
             DocumentScalarExpr::validate_json_default(&argument, context)?;
             let argument = if let Some(target) = expected
-                && !matches!(argument.get_type(), Some(source) if source == pg_type("jsonb"))
+                && !uses_json_default_conversion(&argument, target, context)
             {
                 convert_explicit(argument, target, context)?
             } else {
@@ -739,28 +762,62 @@ impl JsonBehavior {
     }
 }
 
-impl JsonFunction {
-    const fn accepts_behavior(&self, behavior: JsonBehaviorType) -> bool {
+fn uses_json_default_conversion(
+    argument: &SemScalarExpr,
+    target: &TypeReference,
+    context: &impl ParseContext,
+) -> bool {
+    match argument.get_type() {
+        Some(source) if source == pg_type("jsonb") => true,
+        Some(source) if source == pg_type("bool") => {
+            CommonType::base_type(context, target) != pg_type("int4")
+        }
+        _ => false,
+    }
+}
+
+fn validate_json_quotes(
+    quotes: JsonQuotes,
+    wrapper: JsonWrapper,
+    context: &mut impl ParseContext,
+) -> Result<(), AnalysisError> {
+    if matches!(quotes, JsonQuotes::Omit)
+        && matches!(
+            wrapper,
+            JsonWrapper::Conditional | JsonWrapper::Unconditional
+        )
+    {
+        context.report_analysis_problem(AnalysisProblem::query(QueryProblem::InvalidDocument(
+            DocumentProblem::QuotesWithWrapper,
+        )))?;
+    }
+    Ok(())
+}
+
+impl JsonExprOp {
+    const fn accepts_behavior(self, behavior: JsonBehaviorType) -> bool {
         matches!(
-            (self.op, behavior),
+            (self, behavior),
             (_, JsonBehaviorType::Error)
                 | (
-                    JsonExprOp::Exists,
+                    Self::Exists,
                     JsonBehaviorType::True | JsonBehaviorType::False | JsonBehaviorType::Unknown
                 )
                 | (
-                    JsonExprOp::Query | JsonExprOp::Value,
+                    Self::Query | Self::Value,
                     JsonBehaviorType::Null | JsonBehaviorType::Default
                 )
                 | (
-                    JsonExprOp::Query,
+                    Self::Query,
                     JsonBehaviorType::Empty
                         | JsonBehaviorType::EmptyArray
                         | JsonBehaviorType::EmptyObject
                 )
         )
     }
+}
 
+impl JsonFunction {
     fn analyze(
         &self,
         context: &mut impl ParseContext,
@@ -774,38 +831,15 @@ impl JsonFunction {
                 return AnalysisError::raise_unexpected_input("JSON_TABLE is a table source");
             }
         };
-        if matches!(self.quotes, JsonQuotes::Omit)
-            && matches!(
-                self.wrapper,
-                JsonWrapper::Conditional | JsonWrapper::Unconditional
-            )
-        {
-            context.report_analysis_problem(AnalysisProblem::query(
-                QueryProblem::InvalidDocument(DocumentProblem::QuotesWithWrapper),
-            ))?;
-        }
+        validate_json_quotes(self.quotes, self.wrapper, context)?;
         let mut options = vec![
             DocumentOption::path(0, 1),
             DocumentOption::Wrapper(self.wrapper),
             DocumentOption::Quotes(self.quotes),
         ];
-        let item = self.context_item.analyze(0, &mut options, context, scope)?;
-        if self
+        let item = self
             .context_item
-            .format
-            .as_ref()
-            .is_none_or(|format| !format.is_explicit())
-        {
-            validate_json_input(item.get_type(), context)?;
-            if let Some(input) = item.get_type()
-                && CommonType::base_type(context, &input) == pg_type("bytea")
-            {
-                context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
-                    &input,
-                    &pg_type("jsonb"),
-                ))?;
-            }
-        }
+            .analyze_path_input(&mut options, context, scope)?;
         let path = resolve_argument(&self.pathspec, None, context, scope)?;
         let path = convert_explicit(path, &pg_type("jsonpath"), context)?;
         let not_null = Some(self.result_is_not_null(&item, &path));
@@ -829,7 +863,7 @@ impl JsonFunction {
         }
         for (on_empty, behavior) in [(true, &self.on_empty), (false, &self.on_error)] {
             if let Some(behavior) = behavior {
-                if !self.accepts_behavior(behavior.btype) {
+                if !self.op.accepts_behavior(behavior.btype) {
                     context.report_analysis_problem(AnalysisProblem::query(
                         QueryProblem::InvalidDocument(DocumentProblem::PathBehavior),
                     ))?;

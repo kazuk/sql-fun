@@ -170,7 +170,9 @@ pub(crate) use self::{
     constraint::{ConstraintNames, ForeignKeyConstraint, UniqueConstraint},
     create_comp_type::CompositeFieldDefinition,
     create_index::IndexElementCollection,
-    data_source::{JoinUsingClause, ProjectionColumn, TableFunctionOutput, WildcardProjection},
+    data_source::{
+        JoinUsingClause, JsonTableColumn, ProjectionColumn, TableFunctionOutput, WildcardProjection,
+    },
     delete_statement::{DeleteDestination, DeletePredicate},
     engine_features::EngineFeatureValidation,
     foreign_key_target::ForeignKeyTarget,
@@ -257,8 +259,8 @@ pub use {
         cte::{CteStatement, WithClause},
         data_source::{
             AliasSpec, DataSource, DataSourceRowFunctions, DataSourceRowsFromFunc,
-            DeferredTableFunction, JoinKind, MergeRecordDataSource, MergeRecordRole, Nullable,
-            SamplingInput, TableSampleSource,
+            DeferredTableFunction, JoinKind, JsonTableSource, MergeRecordDataSource,
+            MergeRecordRole, Nullable, SamplingInput, TableSampleSource,
         },
         def_elem::DefElemKey,
         delete_statement::{

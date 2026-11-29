@@ -1,0 +1,246 @@
+[
+  {
+    "name": "missing-child-extends-ordinality",
+    "sql": "SELECT jt.* FROM JSON_TABLE('{}', '$' COLUMNS (parent FOR ORDINALITY, NESTED PATH '$.a[*]' COLUMNS (child FOR ORDINALITY))) jt",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "parent",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "child",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "sibling-paths-extend-ordinality",
+    "sql": "SELECT * FROM JSON_TABLE('{\"a\":[1,2],\"b\":[3]}', '$' COLUMNS (NESTED PATH '$.a[*]' COLUMNS (a FOR ORDINALITY), parent FOR ORDINALITY, NESTED PATH '$.b[*]' COLUMNS (b FOR ORDINALITY))) jt",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "parent",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "a",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "b",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "lateral-context-passing-and-aliases",
+    "sql": "SELECT jt.* FROM (VALUES ('{}'::jsonb, 1)) s(doc, x), JSON_TABLE(s.doc, '$' PASSING s.x AS x COLUMNS (ord FOR ORDINALITY, n integer PATH '$.n' DEFAULT 2+3 ON EMPTY)) jt(i, value)",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "i",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "outer-join-extends-root-ordinality",
+    "sql": "SELECT jt.ord FROM (VALUES (1)) s(i) LEFT JOIN JSON_TABLE('{}', '$' COLUMNS (ord FOR ORDINALITY)) jt ON false",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "ord",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "input-encoding-on-text",
+    "sql": "SELECT 1 AS value FROM JSON_TABLE('{}'::text FORMAT JSON ENCODING UTF8, '$' COLUMNS (n int))",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "column-default-cannot-reference-source",
+    "sql": "SELECT 1 AS value FROM (VALUES (1)) s(n), JSON_TABLE('{}', '$' COLUMNS (x int DEFAULT s.n ON EMPTY))",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "duplicate-ordinality-for-one-path",
+    "sql": "SELECT 1 AS value FROM JSON_TABLE('{}', '$' COLUMNS (a FOR ORDINALITY, b FOR ORDINALITY))",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "duplicate-column-across-paths",
+    "sql": "SELECT 1 AS value FROM JSON_TABLE('{}', '$' COLUMNS (a int, NESTED PATH '$' COLUMNS (a int)))",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "encoded-document-and-formatted-output",
+    "sql": "SELECT jt.* FROM JSON_TABLE(convert_to('{}','UTF8') FORMAT JSON ENCODING UTF8, '$' COLUMNS (n integer PATH '$.n' DEFAULT false ON EMPTY, f text FORMAT JSON PATH '$' ERROR ON ERROR, has_x boolean EXISTS PATH '$.x' UNKNOWN ON ERROR) ERROR ON ERROR) jt",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "f",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "has_x",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bool",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "right-join-disallows-left-lateral-reference",
+    "sql": "SELECT 1 AS value FROM (VALUES ('{}'::jsonb)) s(doc) RIGHT JOIN JSON_TABLE(s.doc, '$' COLUMNS (n int)) jt ON true",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  }
+]

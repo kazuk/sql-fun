@@ -31,6 +31,24 @@ impl FdwRoutineClause {
     }
 }
 
+impl SqlEmit for FdwRoutineClause {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        let (keyword, name) = match self {
+            Self::Handler(name) => ("HANDLER", name),
+            Self::Validator(name) => ("VALIDATOR", name),
+        };
+        if name.is_none() {
+            writer.sql("NO ");
+        }
+        writer.sql(keyword);
+        if let Some(parts) = name {
+            writer.sql(" ");
+            writer.names(parts, ".")?;
+        }
+        Ok(())
+    }
+}
+
 /// A PostgreSQL foreign-data wrapper definition before semantic analysis.
 #[derive(Clone, Debug)]
 pub struct ForeignDataWrapper {
@@ -165,20 +183,9 @@ impl SqlEmit for ForeignDataWrapper {
         writer.postgres_only("CREATE FOREIGN DATA WRAPPER")?;
         writer.sql("CREATE FOREIGN DATA WRAPPER ");
         writer.ident(self.name())?;
-        for routine in self.routines() {
-            let (keyword, name) = match routine {
-                FdwRoutineClause::Handler(name) => ("HANDLER", name),
-                FdwRoutineClause::Validator(name) => ("VALIDATOR", name),
-            };
+        if !self.routines().is_empty() {
             writer.sql(" ");
-            if name.is_none() {
-                writer.sql("NO ");
-            }
-            writer.sql(keyword);
-            if let Some(parts) = name {
-                writer.sql(" ");
-                writer.names(parts, ".")?;
-            }
+            writer.list(self.routines(), " ")?;
         }
         FdwOption::emit_options(self.options(), writer)
     }

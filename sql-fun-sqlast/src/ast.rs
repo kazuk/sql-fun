@@ -1092,6 +1092,22 @@ impl Literal {
 }
 
 impl Expr {
+    // The common AST retains the spelling of SQL value functions that share a
+    // semantic variant. A cast or CASE with an ELSE can inherit that spelling.
+    pub(crate) fn postgres_sql_value_projection_name(&self) -> Option<&str> {
+        match self {
+            Self::SqlValue(value) => Some(value.name()),
+            Self::Cast(value) => value.argument().postgres_sql_value_projection_name(),
+            Self::Case(value) => value
+                .otherwise()
+                .as_ref()?
+                .postgres_sql_value_projection_name(),
+            Self::Collate(value) => value.argument().postgres_sql_value_projection_name(),
+            Self::Indirection(value) => value.argument().postgres_sql_value_projection_name(),
+            _ => None,
+        }
+    }
+
     // The parser's cast type spelling can differ from the catalog identity,
     // for example when a cast uses the array type's catalog name _int4.
     pub(crate) fn postgres_weak_projection_name(&self) -> Option<&str> {

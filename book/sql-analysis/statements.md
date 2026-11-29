@@ -156,9 +156,9 @@ qualified with the local `database-name`. PostgreSQL rejects a routine
 reference to a related database. Use a schema-qualified routine name in SQL
 analyzed through the CLI server.
 
-Direct `analyze` and `test` inputs can report the semantic outcome and also
-emit `query_deparse` because executable SQL rendering for this statement
-is pending. See [#1182](https://github.com/kazuk/sql-fun/issues/1182).
+Direct `analyze` and `test` inputs support this statement. Rendered SQL
+preserves the routine clauses, including explicit `NO` clauses, and the
+option names and values.
 
 PostgreSQL `DROP FUNCTION` removes the selected overload from subsequent
 schema and extension analysis. Supply the input argument types to select one

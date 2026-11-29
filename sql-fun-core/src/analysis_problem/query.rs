@@ -1,5 +1,54 @@
 use crate::analysis_problem::{DiagnosticMetadata, MinMaxProblem};
 
+/// Invalid SQL/JSON or SQL/XML options and operands.
+#[derive(Clone, Debug, Eq, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+pub enum DocumentProblem {
+    /// unnamed XML element or attribute must be a column reference.
+    UnnamedXmlMember,
+    /// JSON output encoding requires a bytea result type.
+    OutputEncodingType,
+    /// JSON output encoding must be UTF8.
+    UnsupportedOutputEncoding,
+    /// JSON input encoding requires a bytea operand.
+    InputEncodingType,
+    /// OMIT QUOTES cannot be used with a JSON_QUERY wrapper.
+    QuotesWithWrapper,
+    /// RETURNING format is only allowed for JSON_QUERY.
+    ReturningFormat,
+    /// JSON and JSON_SCALAR require a json or jsonb result type.
+    ReturningJsonType,
+    /// JSON path behavior is invalid for this operation.
+    PathBehavior,
+    /// JSON DEFAULT requires a constant, function, or operator expression.
+    DefaultExpression,
+    /// JSON DEFAULT cannot reference a column.
+    DefaultColumn,
+    /// JSON DEFAULT cannot use aggregate, window, or set-returning functions.
+    DefaultFunction,
+}
+impl DocumentProblem {
+    const fn message(&self) -> &'static str {
+        match self {
+            Self::UnnamedXmlMember => "unnamed XML element or attribute must be a column reference",
+            Self::OutputEncodingType => "JSON output encoding requires a bytea result type",
+            Self::UnsupportedOutputEncoding => "JSON output encoding must be UTF8",
+            Self::InputEncodingType => "JSON input encoding requires a bytea operand",
+            Self::QuotesWithWrapper => "OMIT QUOTES cannot be used with a JSON_QUERY wrapper",
+            Self::ReturningJsonType => "JSON and JSON_SCALAR require a json or jsonb result type",
+            Self::ReturningFormat => "RETURNING format is only allowed for JSON_QUERY",
+            Self::PathBehavior => "JSON path behavior is invalid for this operation",
+            Self::DefaultExpression => {
+                "JSON DEFAULT requires a constant, function, or operator expression"
+            }
+            Self::DefaultColumn => "JSON DEFAULT cannot reference a column",
+            Self::DefaultFunction => {
+                "JSON DEFAULT cannot use aggregate, window, or set-returning functions"
+            }
+        }
+    }
+}
+
 /// Structured violations in SELECT clauses, distinct from retained name bindings.
 #[derive(Clone, Debug, Eq, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
@@ -10,6 +59,8 @@ pub enum QueryProblem {
     SetType(SetTypeProblem),
     /// An internal list or dialect-specific row value cannot be consumed as a scalar.
     ScalarValueRequired,
+    /// A document expression violates a static SQL requirement.
+    InvalidDocument(DocumentProblem),
     /// The database qualifier does not identify a configured database.
     UnknownDatabase(String),
     /// Cross-database column reference is not supported.
@@ -183,6 +234,7 @@ impl QueryProblem {
             Self::SetWidth(_) => "query_set_column_count",
             Self::SetType(_) => "query_set_column_type",
             Self::ScalarValueRequired => "query_scalar_value_required",
+            Self::InvalidDocument(_) => "query_invalid_document",
             Self::UnknownDatabase(_) => "unknown_database",
             Self::ColumnCrossDatabase(_) => "column_cross_database",
             Self::ColumnQualificationInvalid(_) => "column_qualification_invalid",
@@ -210,6 +262,7 @@ impl QueryProblem {
             Self::SetWidth(problem) => format!("{} requires equal column counts (left {}, right {})", problem.operation, problem.left, problem.right),
             Self::SetType(problem) => format!("{} column {}: {}", problem.operation, problem.column, problem.problem.message_for(&problem.operation)),
             Self::ScalarValueRequired => "expression requires a scalar value".to_owned(),
+            Self::InvalidDocument(problem) => problem.message().to_owned(),
             Self::UnknownDatabase(reference) => format!("unknown database in reference: {reference}"),
             Self::ColumnCrossDatabase(reference) => format!("cross-database column reference is not supported: {reference}"),
             Self::ColumnQualificationInvalid(reference) => format!("column qualification is invalid for the selected dialect: {reference}"),

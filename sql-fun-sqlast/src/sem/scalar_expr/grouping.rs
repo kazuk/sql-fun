@@ -4,7 +4,7 @@ use crate::{
     context::ParseContext,
     sem::{
         AnalysisError, AnalysisProblem, QueryGrouping, QueryProblem, ResultColumnCollection,
-        SelectStatement, SemScalarExpr,
+        SamplingInput, SelectStatement, SemScalarExpr,
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
@@ -592,6 +592,26 @@ impl ReferenceCapture {
             .iter()
             .any(|reference| Some(reference.id) == owner)
             || references.windows.contains(&scope.depth)
+    }
+
+    pub(crate) fn register_aggregate(
+        &self,
+        context: &mut impl ParseContext,
+        scope: &GroupingScope,
+    ) -> Result<(), AnalysisError> {
+        let (owner, levels_up, placement) = self.owner(scope);
+        SamplingInput::validate_aggregate_placement(context, &placement)?;
+        if context
+            .analysis_state()
+            .grouping()
+            .is_recursive_query(owner)
+        {
+            context.report_analysis_problem(AnalysisProblem::query(
+                QueryProblem::invalid_recursive_cte("aggregate functions are not allowed in the SELECT that reads its recursive CTE"),
+            ))?;
+        }
+        scope.aggregate(owner, levels_up);
+        Ok(())
     }
 
     pub(crate) fn owner(&self, scope: &GroupingScope) -> (Option<usize>, usize, String) {

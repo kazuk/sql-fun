@@ -26,6 +26,8 @@ predicates, and serialization. An explicit result type such as
 supplies the projection type. A query used in `JSON_ARRAY` must
 project one column. An empty query can produce SQL NULL on PostgreSQL 17
 and 18. PostgreSQL 19 produces an empty array.
+Invalid options and operands can report
+[query_invalid_document](../diagnostics/query_invalid_document.md).
 
 PostgreSQL evaluates JSON paths and XML content when the expression runs.
 Static analysis reports result types and uses conservative nullability

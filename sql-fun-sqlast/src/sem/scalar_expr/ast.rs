@@ -13,9 +13,9 @@ use crate::{
         ColumnReferenceExpr, DistinctExpr, FuncCallExpr, FunctionModifiers, IndirectionExpr,
         MembershipExpr, MinMaxExpr, PgBuiltInType, QueryNameResolution, QueryOrder, QueryProblem,
         ReferenceCapture, ResolutionFailure, ResolvedOperator, ResultColumnCollection,
-        SamplingInput, ScalarAnalysisContext, ScalarConstExpr, SelectStatement, SemScalarExpr,
-        SqlValueExpr, SqliteCaseBuilder, TruthTestExpr, TypeReference, UpdateValue,
-        problem::RuleProblem, query::ClauseBinding, with_stack,
+        ScalarAnalysisContext, ScalarConstExpr, SelectStatement, SemScalarExpr, SqlValueExpr,
+        SqliteCaseBuilder, TruthTestExpr, TypeReference, UpdateValue, problem::RuleProblem,
+        query::ClauseBinding, with_stack,
     },
 };
 
@@ -837,18 +837,7 @@ impl SemScalarExpr {
         let mut expression = Self::from_ast_call_kind(&ast.kind(), ast, context, argument_scope)?;
         let modifiers = FunctionModifiers::from_ast_modifiers(ast, context, argument_scope)?;
         if let Some(capture) = &capture {
-            let (owner, levels_up, placement) = capture.owner(scope.grouping_scope());
-            SamplingInput::validate_aggregate_placement(context, &placement)?;
-            if context
-                .analysis_state()
-                .grouping()
-                .is_recursive_query(owner)
-            {
-                context.report_analysis_problem(AnalysisProblem::query(
-                    QueryProblem::invalid_recursive_cte("aggregate functions are not allowed in the SELECT that reads its recursive CTE"),
-                ))?;
-            }
-            scope.grouping_scope().aggregate(owner, levels_up);
+            capture.register_aggregate(context, scope.grouping_scope())?;
         } else if ast.over().is_some() {
             scope.grouping_scope().window();
         }

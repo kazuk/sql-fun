@@ -1,5 +1,7 @@
 //! Interprets document syntax using the scalar resolver and its lexical scope.
 
+use ::sql_fun_core::analysis_problem::{DocumentProblem, QueryProblem};
+
 use crate::{
     ast::{
         Expr, TypeName,
@@ -13,8 +15,8 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, CommonType, DocumentScalarExpr, FunctionModifiers,
-        PgBuiltInType, ReferenceCapture, SamplingInput, ScalarAnalysisContext, SelectStatement,
-        SemScalarExpr, TypeReference,
+        PgBuiltInType, ReferenceCapture, ScalarAnalysisContext, SelectStatement, SemScalarExpr,
+        TypeReference,
     },
 };
 
@@ -118,9 +120,10 @@ impl Xml {
             } else if matches!(argument, SemScalarExpr::ColumnRef(_)) {
                 argument.get_column_name()
             } else {
-                return AnalysisError::raise_unexpected_input(
-                    "unnamed XML element or attribute must be a column reference",
-                );
+                context.report_analysis_problem(AnalysisProblem::query(
+                    QueryProblem::InvalidDocument(DocumentProblem::UnnamedXmlMember),
+                ))?;
+                String::new()
             };
             options.push(alias);
             arguments.push(argument);
@@ -219,24 +222,75 @@ fn json_result(
     let (target, format) = resolve_json_output(output, default_type, context)?;
     if let Some(target) = &target {
         let base = CommonType::base_type(context, target);
-        let valid =
-            is_json_text(&base, context) || (name != "json_serialize" && is_json_type(&base));
+        let valid = match name {
+            "json" | "json_scalar" => is_json_type(target),
+            "json_serialize" => is_json_text(&base, context),
+            _ => is_json_text(&base, context) || is_json_type(&base),
+        };
         if !name.is_empty() && !valid {
-            context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
-                &pg_type(default_type),
-                target,
-            ))?;
+            let problem = if matches!(name, "json" | "json_scalar") {
+                AnalysisProblem::query(QueryProblem::InvalidDocument(
+                    DocumentProblem::ReturningJsonType,
+                ))
+            } else {
+                AnalysisProblem::explicit_cast_not_defined(&pg_type(default_type), target)
+            };
+            context.report_analysis_problem(problem)?;
         }
     }
     if let Some(format) = format {
         if let Some(target) = &target {
-            format.validate_output(target)?;
+            format.validate_output(target, context)?;
         }
         options.push(format.option());
     }
     Ok(DocumentScalarExpr::new(
         name, arguments, options, target, not_null,
     ))
+}
+
+#[cfg(test)]
+mod test_json_conversion_returning_type {
+    use crate::{
+        ast::{
+            Name, TypeName,
+            document::{
+                JsonOutput,
+                analysis::{json_result, pg_type},
+            },
+        },
+        test_helpers::query::catalog,
+    };
+
+    #[rstest::rstest]
+    #[case("json", "bytea")]
+    #[case("json_scalar", "text")]
+    fn incompatible_target_is_reported_for_retained_syntax(
+        #[case] operation: &str,
+        #[case] target: &str,
+    ) -> testresult::TestResult {
+        let mut context = catalog();
+        let target = pg_type(target);
+        context.setup_type(target.clone());
+        let output = JsonOutput {
+            type_name: Some(TypeName::projection(
+                &Name::from_full_name(target.full_name().unwrap()),
+                false,
+            )),
+            returning: None,
+        };
+        json_result(
+            operation,
+            Vec::new(),
+            Vec::new(),
+            Some(&output),
+            "json",
+            None,
+            &mut context,
+        )?;
+        assert!(context.has_reported_problem("query_invalid_document"));
+        Ok(())
+    }
 }
 
 fn resolve_json_output<'a>(
@@ -306,26 +360,36 @@ impl JsonFormat {
         format!("{:?} {:?}", self.format_type, self.encoding)
     }
 
-    fn validate_output(&self, target: &TypeReference) -> Result<(), AnalysisError> {
+    fn validate_output(
+        &self,
+        target: &TypeReference,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
         if !matches!(self.encoding, JsonEncoding::Default) && target != &pg_type("bytea") {
-            return AnalysisError::raise_unexpected_input(
-                "JSON output encoding requires a bytea result type",
-            );
+            return context.report_analysis_problem(AnalysisProblem::query(
+                QueryProblem::InvalidDocument(DocumentProblem::OutputEncodingType),
+            ));
         }
         if matches!(self.encoding, JsonEncoding::Utf16 | JsonEncoding::Utf32) {
-            return AnalysisError::raise_unexpected_input("JSON output encoding must be UTF8");
+            return context.report_analysis_problem(AnalysisProblem::query(
+                QueryProblem::InvalidDocument(DocumentProblem::UnsupportedOutputEncoding),
+            ));
         }
         Ok(())
     }
 
-    fn validate_input(&self, argument: &SemScalarExpr) -> Result<(), AnalysisError> {
+    fn validate_input(
+        &self,
+        argument: &SemScalarExpr,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
         if !matches!(self.encoding, JsonEncoding::Default)
             && let Some(source) = argument.get_type()
             && source != pg_type("bytea")
         {
-            return AnalysisError::raise_unexpected_input(
-                "JSON input encoding requires a bytea operand",
-            );
+            return context.report_analysis_problem(AnalysisProblem::query(
+                QueryProblem::InvalidDocument(DocumentProblem::InputEncodingType),
+            ));
         }
         Ok(())
     }
@@ -348,7 +412,7 @@ impl JsonValue {
         if let Some(format) = &self.format
             && format.is_explicit()
         {
-            format.validate_input(&argument)?;
+            format.validate_input(&argument, context)?;
             validate_json_input(&argument, context)?;
         }
         Ok(argument)
@@ -411,7 +475,7 @@ impl DocumentExpr {
                 );
                 let argument = resolve_argument(&value.expr, None, context, scope)?;
                 if let Some(format) = &value.format {
-                    format.validate_input(&argument)?;
+                    format.validate_input(&argument, context)?;
                 }
                 validate_json_input(&argument, context)?;
                 let not_null = argument.is_not_null();
@@ -571,9 +635,9 @@ impl JsonFunction {
                 JsonWrapper::Conditional | JsonWrapper::Unconditional
             )
         {
-            return AnalysisError::raise_unexpected_input(
-                "OMIT QUOTES cannot be used with a JSON_QUERY wrapper",
-            );
+            context.report_analysis_problem(AnalysisProblem::query(
+                QueryProblem::InvalidDocument(DocumentProblem::QuotesWithWrapper),
+            ))?;
         }
         let mut options = vec![format!("{:?}", self.wrapper), format!("{:?}", self.quotes)];
         let item = self.context_item.analyze(&mut options, context, scope)?;
@@ -616,21 +680,21 @@ impl JsonFunction {
         let (target, format) = resolve_json_output(self.output.as_ref(), default_type, context)?;
         if let Some(format) = format {
             if format.is_explicit() && !matches!(self.op, JsonExprOp::Query) {
-                return AnalysisError::raise_unexpected_input(
-                    "RETURNING format is only allowed for JSON_QUERY",
-                );
+                context.report_analysis_problem(AnalysisProblem::query(
+                    QueryProblem::InvalidDocument(DocumentProblem::ReturningFormat),
+                ))?;
             }
             if let Some(target) = &target {
-                format.validate_output(target)?;
+                format.validate_output(target, context)?;
             }
             options.push(format.option());
         }
         for behavior in [&self.on_empty, &self.on_error] {
             if let Some(behavior) = behavior {
                 if !self.accepts_behavior(behavior.btype) {
-                    return AnalysisError::raise_unexpected_input(
-                        "JSON path behavior is invalid for this operation",
-                    );
+                    context.report_analysis_problem(AnalysisProblem::query(
+                        QueryProblem::InvalidDocument(DocumentProblem::PathBehavior),
+                    ))?;
                 }
                 behavior.analyze(
                     target.as_ref(),
@@ -685,9 +749,7 @@ impl JsonAggregate {
         if self.over.is_some() {
             scope.grouping_scope().window();
         } else {
-            let (owner, levels_up, placement) = capture.owner(scope.grouping_scope());
-            SamplingInput::validate_aggregate_placement(context, &placement)?;
-            scope.grouping_scope().aggregate(owner, levels_up);
+            capture.register_aggregate(context, scope.grouping_scope())?;
         }
         Ok(json_result(
             name,

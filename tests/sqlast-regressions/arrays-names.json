@@ -84,7 +84,7 @@
             "local_name": "int4",
             "is_array": true
           },
-          "nullability": "unknown"
+          "nullability": "not_null"
         }
       ]
     }

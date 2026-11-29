@@ -2084,7 +2084,7 @@ impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for Finalizer<'_
     }
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
         expression.apply_constraints(self.constraints);
-        expression.finalize_call(self.context)?;
+        expression.finalize_bindings(self.context)?;
         expression.validate_collation(self.context)
     }
     fn output(&mut self, _name: &str, expression: &mut SemScalarExpr) {

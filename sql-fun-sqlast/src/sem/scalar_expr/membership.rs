@@ -845,7 +845,7 @@ impl MembershipExpr {
     ) -> Result<(), AnalysisError> {
         for comparison in &mut self.comparisons {
             if let Some(expression) = &mut comparison.expression {
-                expression.finalize_call(context)?;
+                expression.finalize_bindings(context)?;
             }
         }
         self.update_comparison_nullability(context);

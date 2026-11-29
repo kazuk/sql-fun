@@ -24,6 +24,8 @@ it reports [`query_deparse`](../../diagnostics/query_deparse.md).
 Rendering this statement is tracked in
 [#1243](https://github.com/kazuk/sql-fun/issues/1243).
 
-Result nullability currently follows the input expression. A cast function
-can return `NULL` for a non-null input, even when it is declared `STRICT`.
-This case is tracked in [#1244](https://github.com/kazuk/sql-fun/issues/1244).
+An explicit cast using a schema-declared `WITH FUNCTION` conversion has
+nullable result metadata, even for a non-null operand. PostgreSQL skips a
+`STRICT` function and returns NULL for a NULL argument. The function can
+still return NULL for a non-null argument. When converting array elements
+individually, a non-null array can contain NULL elements.

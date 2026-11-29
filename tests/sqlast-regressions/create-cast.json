@@ -7,7 +7,7 @@
       "columns": [
         {
           "name": "result",
-          "nullability": "not_null",
+          "nullability": "nullable",
           "type": {
             "schema_name": "public",
             "local_name": "cast_explicit",
@@ -97,7 +97,7 @@
       "columns": [
         {
           "name": "result",
-          "nullability": "not_null",
+          "nullability": "nullable",
           "type": {
             "schema_name": "public",
             "local_name": "cast_source",
@@ -115,7 +115,7 @@
       "columns": [
         {
           "name": "result",
-          "nullability": "not_null",
+          "nullability": "nullable",
           "type": {
             "schema_name": "public",
             "local_name": "cast_source",
@@ -338,6 +338,150 @@
         {
           "name": "result",
           "nullability": "unknown"
+        }
+      ]
+    }
+  },
+  {
+    "name": "function-strict-may-return-null",
+    "sql": "SELECT CAST(value AS public.cast_nullable) AS result FROM public.cast_inputs",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cast_nullable",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "function-through-domains",
+    "sql": "SELECT value::public.cast_nullable_domain AS result FROM public.cast_domain_inputs",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cast_nullable_domain",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "function-deferred-parameter",
+    "sql": "SELECT CAST(${value:cast_source} AS public.cast_nullable) AS result",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cast_nullable",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "function-array-element",
+    "sql": "SELECT ARRAY[value]::public.cast_nullable[] AS result FROM public.cast_inputs",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cast_nullable",
+            "is_array": true
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "function-domain-array-element",
+    "sql": "SELECT items::public.cast_nullable[] AS result FROM public.cast_domain_inputs",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cast_nullable",
+            "is_array": true
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "explicit-function-declared-implicit",
+    "sql": "SELECT true::public.cast_implicit AS result",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cast_implicit",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "function-array-deferred-element",
+    "sql": "SELECT ARRAY[${value:cast_source}]::public.cast_nullable[] AS result",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cast_nullable",
+            "is_array": true
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "same-type-function-cast-without-modifier",
+    "sql": "SELECT value::public.cast_source AS result FROM public.cast_inputs",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cast_source",
+            "is_array": false
+          }
         }
       ]
     }

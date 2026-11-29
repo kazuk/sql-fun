@@ -52,6 +52,7 @@ impl ArrayExpr {
             } else {
                 value.types = ResolvedTypes::exact(target);
                 value.coerce(target, false);
+                value.refresh_element_casts(context);
             }
         } else if values
             .iter()
@@ -241,6 +242,49 @@ impl ArrayExpr {
 
     pub(super) const fn canonicalize_grouping_key(&mut self) {
         self.node = None;
+    }
+
+    pub(super) fn refresh_element_casts(&mut self, context: &impl ParseContext) {
+        if self.explicit_target.is_some() {
+            for value in &mut self.values {
+                if let SemScalarExpr::TypeCast(cast) = value {
+                    cast.refresh_conversion(context);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod test_explicit_element_nullability {
+    use crate::{
+        sem::{
+            ArrayExpr, CastContext, CastDefinition, PgBuiltInType, ScalarConstExpr, SemScalarExpr,
+        },
+        test_helpers::TestParseContext,
+    };
+
+    #[test]
+    fn explicit_conversion_of_an_element_can_return_null() {
+        let mut context = TestParseContext::default();
+        let source = PgBuiltInType::int4();
+        let target = PgBuiltInType::text();
+        context.setup_type(source.clone());
+        context.setup_type(target.clone());
+        context.set_get_implicit_cast_result(
+            &source,
+            &target,
+            Some(CastDefinition::new(CastContext::explicit()).with_nullable_result()),
+        );
+        let element = SemScalarExpr::new_const(ScalarConstExpr::new_integer(1));
+
+        let expression =
+            ArrayExpr::resolve(&mut context, &[element], Some(&target.array_type())).unwrap();
+
+        assert_eq!(expression.is_not_null(), Some(true));
+        let converted = &expression.as_array().unwrap().values()[0];
+        assert_eq!(converted.get_type(), Some(target));
+        assert_eq!(converted.is_not_null(), Some(false));
     }
 }
 

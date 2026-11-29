@@ -8,8 +8,7 @@ heavy	between-symmetric-19
 heavy	bounded-parameter-inference-17
 heavy	bounded-parameter-inference-18
 heavy	bounded-parameter-inference-19
-heavy	parameter-bindings-18
-medium	alter-constraint-17
+heavy	privilege-statements-19
 medium	alter-constraint-19
 medium	alter-function-parallel-17
 medium	alter-function-parallel-18
@@ -35,9 +34,12 @@ medium	bundled-btree_gin-19
 medium	bundled-btree_gist-17
 medium	bundled-btree_gist-18
 medium	bundled-btree_gist-19
+medium	bundled-citext-17
 medium	bundled-citext-18
 medium	bundled-citext-19
-medium	bundled-cube-19
+medium	bundled-intarray-17
+medium	bundled-intarray-18
+medium	bundled-intarray-19
 medium	bundled-isn-17
 medium	bundled-isn-18
 medium	bundled-isn-19
@@ -92,7 +94,6 @@ medium	document-json-19
 medium	document-json-table-17
 medium	document-json-table-18
 medium	document-json-table-19
-medium	document-xml-17
 medium	document-xml-19
 medium	document-xml-table-17
 medium	document-xml-table-18
@@ -106,7 +107,6 @@ medium	drop-function-19
 medium	drop-operator-17
 medium	drop-operator-18
 medium	drop-operator-19
-medium	drop-view-17
 medium	extension-membership-17
 medium	extension-membership-18
 medium	extension-membership-19
@@ -135,6 +135,7 @@ medium	output-names-17
 medium	output-names-18
 medium	output-names-19
 medium	parameter-bindings-17
+medium	parameter-bindings-18
 medium	parameter-bindings-19
 medium	patterns-17
 medium	patterns-18
@@ -149,7 +150,6 @@ medium	postgres18-syntax-18-18
 medium	postgres18-syntax-18-19
 medium	privilege-statements-17
 medium	privilege-statements-18
-medium	privilege-statements-19
 medium	project-roles-17
 medium	project-roles-18
 medium	project-roles-19
@@ -246,6 +246,7 @@ medium	truth-tests-19
 light	access-methods-17
 light	access-methods-18
 light	access-methods-19
+light	alter-constraint-17
 light	alter-constraint-18
 light	alter-constraint-18-18
 light	alter-constraint-18-19
@@ -269,9 +270,9 @@ light	bundled-autoinc-19
 light	bundled-bloom-17
 light	bundled-bloom-18
 light	bundled-bloom-19
-light	bundled-citext-17
 light	bundled-cube-17
 light	bundled-cube-18
+light	bundled-cube-19
 light	bundled-cube-1_2-17
 light	bundled-cube-1_2-18
 light	bundled-dblink-17
@@ -303,9 +304,6 @@ light	bundled-insert_username-19
 light	bundled-intagg-17
 light	bundled-intagg-18
 light	bundled-intagg-19
-light	bundled-intarray-17
-light	bundled-intarray-18
-light	bundled-intarray-19
 light	bundled-lo-17
 light	bundled-lo-18
 light	bundled-lo-19
@@ -390,10 +388,12 @@ light	do-statements-19
 light	document-json-array-query-17
 light	document-json-array-query-18
 light	document-json-array-query-19-19
+light	document-xml-17
 light	document-xml-18
 light	domain-operators-default-17
 light	domain-operators-default-18
 light	domain-operators-default-19
+light	drop-view-17
 light	drop-view-18
 light	drop-view-19
 light	membership-comparisons-17

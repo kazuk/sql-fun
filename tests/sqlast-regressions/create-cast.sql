@@ -72,3 +72,21 @@ CREATE FUNCTION public.consume_binary(public.binary_implicit) RETURNS integer
 LANGUAGE sql AS 'SELECT 1';
 CREATE FUNCTION public.consume_binary_assignment(public.binary_assignment) RETURNS integer
 LANGUAGE sql AS 'SELECT 2';
+
+CREATE TYPE public.cast_nullable AS ENUM ('one');
+CREATE FUNCTION public.to_nullable(public.cast_source)
+RETURNS public.cast_nullable LANGUAGE sql STRICT
+AS 'SELECT NULL::public.cast_nullable';
+CREATE CAST (public.cast_source AS public.cast_nullable)
+WITH FUNCTION public.to_nullable(public.cast_source) AS ASSIGNMENT;
+CREATE DOMAIN public.cast_nullable_domain AS public.cast_nullable;
+CREATE TABLE public.cast_domain_inputs (
+    value public.cast_domain NOT NULL,
+    items public.cast_domain[] NOT NULL
+);
+
+CREATE FUNCTION public.cast_source_length(public.cast_source, integer)
+RETURNS public.cast_source LANGUAGE sql STRICT
+AS 'SELECT NULL::public.cast_source';
+CREATE CAST (public.cast_source AS public.cast_source)
+WITH FUNCTION public.cast_source_length(public.cast_source, integer);

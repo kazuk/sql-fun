@@ -3,8 +3,9 @@ use crate::{
     context::BaseParseContext,
     names::TableName,
     sem::{
-        AnalysisError, InputTypeConstraint, ParseContext, QueryNameResolution, SemScalarExpr,
-        TypeReference, WildcardQualifiers, WildcardRewriteError,
+        AnalysisError, AnalysisProblem, CastDefinition, InputTypeConstraint, ParseContext,
+        QueryNameResolution, SemScalarExpr, TypeReference, WildcardQualifiers,
+        WildcardRewriteError,
         parameter_resolution::ParameterResolution,
         scalar_expr::SemScalarExprNode,
         traversal::{SemanticVisitor, SemanticVisitorMut},
@@ -53,6 +54,8 @@ pub struct TypeCastExpr {
     target_type: TypeReference,
     resolution: QueryNameResolution,
     arg: Box<SemScalarExpr>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    result_may_be_null: bool,
 }
 
 impl TypeCastExpr {
@@ -104,9 +107,6 @@ impl TypeCastExpr {
         }
     }
 
-    pub(crate) fn set_resolution(&mut self, resolution: QueryNameResolution) {
-        self.resolution = resolution;
-    }
     /// Completed target-name resolution (or SQLite affinity interpretation).
     pub const fn resolution(&self) -> &QueryNameResolution {
         &self.resolution
@@ -117,7 +117,67 @@ impl TypeCastExpr {
             target_type: target_type.clone(),
             resolution: QueryNameResolution::type_reference(target_type),
             arg: Box::new(arg.clone()),
+            result_may_be_null: false,
         }
+    }
+
+    pub(super) fn with_conversion(mut self, conversion: Option<&CastDefinition>) -> Self {
+        self.result_may_be_null = conversion.is_some_and(CastDefinition::result_may_be_null);
+        self
+    }
+
+    pub(super) fn analyze_conversion(
+        context: &mut impl ParseContext,
+        source: &TypeReference,
+        target: &TypeReference,
+        arg: &mut SemScalarExpr,
+    ) -> Result<Option<CastDefinition>, AnalysisError> {
+        let source = Self::canonical_source(context, source);
+        if arg.coerce_row_cast(context, target) {
+            return Ok(None);
+        }
+        let conversion = context.get_explicit_cast(&source, target);
+        if conversion.is_none() {
+            context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
+                &source, target,
+            ))?;
+        }
+        Ok(conversion)
+    }
+
+    pub(super) fn refresh_conversion(&mut self, context: &impl ParseContext) {
+        self.result_may_be_null = Self::nullable_conversion(context, &self.arg, &self.target_type);
+    }
+
+    pub(super) fn nullable_conversion(
+        context: &impl ParseContext,
+        arg: &SemScalarExpr,
+        target: &TypeReference,
+    ) -> bool {
+        if context.dialect() != Dialect::postgres() {
+            return false;
+        }
+        let Some(source) = arg.get_type() else {
+            return false;
+        };
+        context
+            .get_explicit_cast(&Self::canonical_source(context, &source), target)
+            .is_some_and(|cast| cast.result_may_be_null())
+    }
+
+    fn canonical_source(context: &impl ParseContext, source: &TypeReference) -> TypeReference {
+        if source.is_dynamic() {
+            return source.clone();
+        }
+        // Stored declarations may retain unqualified names.
+        context
+            .canonicalize_type_ref(source)
+            .unwrap_or_else(|| source.clone())
+    }
+
+    pub(super) fn with_resolution(mut self, resolution: QueryNameResolution) -> Self {
+        self.resolution = resolution;
+        self
     }
 }
 
@@ -127,7 +187,11 @@ impl SemScalarExprNode for TypeCastExpr {
     }
 
     fn is_not_null(&self) -> Option<bool> {
-        self.arg.is_not_null()
+        if self.result_may_be_null {
+            Some(false)
+        } else {
+            self.arg.is_not_null()
+        }
     }
 }
 

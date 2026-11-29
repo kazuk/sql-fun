@@ -15,7 +15,7 @@ use crate::{
         ReferenceCapture, ResolutionFailure, ResolvedOperator, ResultColumnCollection,
         ScalarAnalysisContext, ScalarConstExpr, SelectStatement, SemScalarExpr, SqlValueExpr,
         SqliteCaseBuilder, TruthTestExpr, TypeReference, UpdateValue, problem::RuleProblem,
-        query::ClauseBinding, with_stack,
+        query::ClauseBinding, scalar_expr::TypeCastExpr, with_stack,
     },
 };
 
@@ -773,26 +773,17 @@ impl SemScalarExpr {
         } else {
             Self::from_ast_scalar_in(ast.argument(), context, scope)?
         };
-        if context.dialect() == Dialect::postgres()
+        let conversion = if context.dialect() == Dialect::postgres()
             && let Some(source) = argument.get_type()
         {
-            // Stored declarations may retain unqualified source names.
-            let source = if source.is_dynamic() {
-                source
-            } else {
-                context.canonicalize_type_ref(&source).unwrap_or(source)
-            };
-            // Coerce row fields positionally without a pg_cast entry for the anonymous row.
-            let row_cast = argument.coerce_row_cast(context, &target);
-            if !row_cast && context.get_explicit_cast(&source, &target).is_none() {
-                context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
-                    &source, &target,
-                ))?;
-            }
-        }
-        let mut expression = Self::explicit_cast(&argument, &target);
-        expression.set_cast_resolution(resolution);
-        Ok(expression)
+            TypeCastExpr::analyze_conversion(context, &source, &target, &mut argument)?
+        } else {
+            None
+        };
+        let cast = TypeCastExpr::from_resolved(&target, &argument)
+            .with_conversion(conversion.as_ref())
+            .with_resolution(resolution);
+        Ok(Self::TypeCast(cast))
     }
 }
 

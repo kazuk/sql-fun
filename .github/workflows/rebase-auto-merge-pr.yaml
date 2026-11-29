@@ -34,60 +34,81 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.maintenance-bot-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
+          TRIGGER_RUN_ID: ${{ github.event.workflow_run.id }}
+          TRIGGER_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         shell: bash
         run: |
           set -euo pipefail
 
+          {
+            printf '## Auto-merge rebase\n\nTrigger: `%s`\n\n' "$GITHUB_EVENT_NAME"
+            if [[ -n "$TRIGGER_RUN_ID" ]]; then
+              printf 'Triggering CI: [run %s](%s/%s/actions/runs/%s) (%s)\n\n' \
+                "$TRIGGER_RUN_ID" "$GITHUB_SERVER_URL" "$GH_REPO" "$TRIGGER_RUN_ID" "$TRIGGER_RUN_CONCLUSION"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
           # CI can still queue after this status check.
-          build_test_running="$(
+          active_runs="$(
             gh run list \
               --repo "$GH_REPO" \
               --workflow build-test.yml \
-              --json status \
-              --jq 'any(.[]; .status == "queued" or .status == "in_progress")'
+              --json databaseId,status \
+              --jq '.[] | select(.status == "queued" or .status == "in_progress") | "- Run \(.databaseId): \(.status)"'
           )"
 
-          if [[ "$build_test_running" == "true" ]]; then
+          if [[ -n "$active_runs" ]]; then
+            printf 'Skipped because build and test is active.\n\n%s\n' "$active_runs" >> "$GITHUB_STEP_SUMMARY"
             echo "build-test.yml is already running; skipping"
             exit 0
           fi
 
-          pr="$(
+          prs="$(
             gh pr list \
               --repo "$GH_REPO" \
               --state open \
-              --json number,autoMergeRequest,mergeStateStatus \
-              --jq '
-                .[]
-                | select(
-                    .autoMergeRequest != null
-                    and .mergeStateStatus == "BEHIND"
-                  )
-                | .number
-              ' \
-            | shuf -n 1
+              --json number,autoMergeRequest,mergeStateStatus
           )"
 
-          if [[ -z "$pr" ]]; then
+          {
+            printf 'No queued or in-progress build-and-test runs found.\n\n'
+            printf '### Open PRs returned by GitHub\n\n'
+            printf '| PR | Auto-merge | Merge state |\n| --- | --- | --- |\n'
+            jq -r '.[] | "| #\(.number) | \(.autoMergeRequest != null) | \(.mergeStateStatus) |"' <<< "$prs"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          candidates="$(
+            jq -r '.[] | select(.autoMergeRequest != null and .mergeStateStatus == "BEHIND") | .number' <<< "$prs"
+          )"
+
+          if [[ -z "$candidates" ]]; then
+            printf '\nNo eligible PRs found.\n' >> "$GITHUB_STEP_SUMMARY"
             echo "No outdated auto-merge pull requests"
             exit 0
           fi
 
+          printf '\nEligible PRs: %s\n' "$(jq -Rrs 'split("\n") | map(select(length > 0) | "#" + .) | join(", ")' <<< "$candidates")" >> "$GITHUB_STEP_SUMMARY"
+          pr="$(shuf -n 1 <<< "$candidates")"
+          printf '\nSelected PR: #%s\n' "$pr" >> "$GITHUB_STEP_SUMMARY"
           echo "Rebasing PR #${pr}"
 
           if gh pr update-branch "$pr" \
             --repo "$GH_REPO" \
             --rebase
           then
+            printf '\nRebase succeeded.\n' >> "$GITHUB_STEP_SUMMARY"
             echo "PR #${pr} updated"
           else
+            printf '\nRebase failed. Attempting to disable auto-merge.\n' >> "$GITHUB_STEP_SUMMARY"
             echo "::warning::Failed to rebase PR #${pr}; disabling auto-merge"
 
             if ! gh pr merge "$pr" \
               --repo "$GH_REPO" \
               --disable-auto
             then
+              printf '\nFailed to disable auto-merge.\n' >> "$GITHUB_STEP_SUMMARY"
               echo "::error::Failed to disable auto-merge for PR #${pr}"
               exit 1
             fi
+            printf '\nAuto-merge disabled.\n' >> "$GITHUB_STEP_SUMMARY"
           fi

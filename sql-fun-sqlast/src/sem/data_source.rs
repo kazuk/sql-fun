@@ -8,6 +8,7 @@ mod function_columns;
 mod group;
 mod join_expr;
 mod join_kind;
+mod json_table;
 mod merge_record;
 mod namespace;
 mod projection;
@@ -28,6 +29,7 @@ pub use self::{
     group::GroupedDataSource,
     join_expr::JoinExprDataSource,
     join_kind::JoinKind,
+    json_table::JsonTableSource,
     merge_record::{MergeRecordDataSource, MergeRecordRole},
     rows_fun::{DataSourceRowFunctions, DataSourceRowsFromFunc},
     sample::{SamplingInput, TableSampleSource},
@@ -41,6 +43,7 @@ pub(crate) use self::{
     column_candidates::ColumnCandidates,
     function_columns::TableFunctionOutput,
     join_expr::JoinUsingClause,
+    json_table::JsonTableColumn,
     namespace::SourceNamespace,
     projection::{ProjectionColumn, WildcardProjection},
     qualified::QualifiedSource,
@@ -77,6 +80,8 @@ pub enum DataSource {
     Group(Box<GroupedDataSource>),
     /// sub-query
     SubQuery(Box<SubQueryDataSource>),
+    /// SQL/JSON table source.
+    JsonTable(Box<JsonTableSource>),
     /// table function
     CallTableFunc(TableFunctionDataSource),
     /// Function name lookup is complete; signature and output columns are deferred.
@@ -173,6 +178,7 @@ impl DataSource {
             Self::MergeRecord(record) => {
                 record.create_column_ref(context, with_clause, alias, column, nullability)
             }
+            Self::JsonTable(ds) => ds.bind_column(context, alias, column, nullability),
             Self::CallTableFunc(ds) => ds.bind_column(context, alias, column, nullability),
             Self::DeferredTableFunc(ds) => ds.bind_column(context, alias, column, nullability),
             Self::UndefinedTableFunc(_) => {
@@ -202,6 +208,7 @@ impl DataSource {
             Self::MergeRecord(d) => d.push_alias_names(names),
             Self::Group(d) => d.push_alias_names(names),
             Self::SubQuery(d) => d.push_alias_names(names),
+            Self::JsonTable(d) => names.push(d.alias().clone()),
             Self::CallTableFunc(d) => d.push_alias_names(names),
             Self::DeferredTableFunc(d) => d.push_alias_names(names),
             Self::UndefinedTableFunc(d) => d.push_alias_names(names),
@@ -231,6 +238,13 @@ impl DataSource {
             Self::MergeRecord(d) => d.resolve_alias(self, name),
             Self::Group(d) => d.resolve_alias(self, name),
             Self::SubQuery(d) => d.resolve_alias(self, name),
+            Self::JsonTable(d) => {
+                if d.alias().name() == name {
+                    Some((self, false))
+                } else {
+                    None
+                }
+            }
             Self::CallTableFunc(d) => d.resolve_alias(self, name),
             Self::DeferredTableFunc(d) => d.resolve_alias(self, name),
             Self::UndefinedTableFunc(d) => d.resolve_alias(self, name),
@@ -283,6 +297,7 @@ impl DataSource {
             Self::CallTableFunc(d) => {
                 d.get_aliases_for_column(column, context, with_clause, &mut result);
             }
+            Self::JsonTable(d) => result.extend(d.alias_for_column(column)),
             Self::UndefinedTableFunc(_) => return ColumnCandidates::unknown(),
             Self::DeferredTableFunc(d) => return d.candidates(column),
             Self::RangeTableSample(sample) => {
@@ -355,6 +370,7 @@ impl DataSource {
             Self::MergeRecord(v) => v.walk(visitor)?,
             Self::Group(v) => v.walk(visitor)?,
             Self::SubQuery(v) => v.walk(visitor)?,
+            Self::JsonTable(value) => value.walk(visitor)?,
             Self::CallTableFunc(value) => value.walk(visitor)?,
             Self::DeferredTableFunc(value) => value.walk(visitor)?,
             Self::UndefinedTableFunc(value) => value.walk(visitor)?,
@@ -373,6 +389,7 @@ impl DataSource {
             Self::MergeRecord(v) => v.visit(visitor)?,
             Self::Group(v) => v.visit(visitor)?,
             Self::SubQuery(v) => v.visit(visitor)?,
+            Self::JsonTable(value) => value.visit(visitor)?,
             Self::CallTableFunc(value) => value.visit(visitor)?,
             Self::DeferredTableFunc(value) => value.visit(visitor)?,
             Self::UndefinedTableFunc(value) => value.visit(visitor)?,

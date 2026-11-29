@@ -93,7 +93,7 @@ pub(crate) enum JsonQuotes {
     Omit,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum JsonTableColumnType {
     ForOrdinality,
     Regular,

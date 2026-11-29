@@ -629,6 +629,7 @@ impl DataSource {
             Self::JoinExpr(join) => join.projection_column_names(context, with),
             Self::Group(group) => group.projection_column_names(self, context, with),
             Self::Unknown(_, _) | Self::UndefinedTableFunc(_) => Ok(Vec::new()),
+            Self::JsonTable(source) => Ok(source.column_names()),
             Self::CallTableFunc(source) => Ok(source.column_names()),
             Self::DeferredTableFunc(source) => Ok(source.column_names()),
             Self::RowFunctions(source) => source.column_names(context, with),

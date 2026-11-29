@@ -6,9 +6,9 @@ Code: `query_invalid_document`. Severity: Error.
 
 ## When it is reported
 
-An SQL/JSON or SQL/XML scalar expression violates a static requirement for
-its options or operands. For example, an explicit JSON output encoding
-requires a `bytea` result, and a JSON path `DEFAULT` expression cannot
+An SQL/JSON or SQL/XML scalar expression or a JSON_TABLE declaration violates
+a static requirement for its options or operands. An explicit JSON output
+encoding requires a `bytea` result. A JSON path `DEFAULT` expression cannot
 reference a column.
 
 ## What analysis knows

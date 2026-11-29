@@ -16,5 +16,13 @@
         }
       ]
     }
+  },
+  {
+    "name": "top-level-create-trigger",
+    "sql": "CREATE TRIGGER analyzed_stamp_item BEFORE UPDATE ON items\nFOR EACH ROW EXECUTE FUNCTION moddatetime(modified);",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

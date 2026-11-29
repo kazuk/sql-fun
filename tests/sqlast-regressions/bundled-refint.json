@@ -16,5 +16,13 @@
         }
       ]
     }
+  },
+  {
+    "name": "top-level-create-trigger",
+    "sql": "CREATE TRIGGER analyzed_verify_parent BEFORE INSERT ON items\nFOR EACH ROW EXECUTE FUNCTION check_primary_key(id, parents, id);",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

@@ -25,7 +25,7 @@ impl SqlEmit for StatementNode {
             Self::Merge(v) => v.emit(writer),
             Self::View(v) => v.emit(writer),
             Self::DropTrigger(_) => writer.unsupported("DROP TRIGGER"),
-            Self::CreateTrigger(_) => writer.unsupported("CREATE TRIGGER"),
+            Self::CreateTrigger(v) => v.emit(writer),
             Self::CreateRule(_) => writer.unsupported("CREATE RULE"),
             Self::AlterFunction(v) => v.emit(writer),
             Self::DropFunction(v) => v.emit(writer),

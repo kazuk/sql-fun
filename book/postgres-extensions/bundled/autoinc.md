@@ -27,10 +27,6 @@ Trigger analysis checks the function signature and trigger definition.
 PostgreSQL resolves the trigger's string arguments and updates the column from
 the sequence when the trigger fires.
 
-Passing `CREATE TRIGGER` directly to `analyze` fails during SQL rendering.
-Use the project schema to load the trigger definition.
-[Tracking issue #1305](https://github.com/kazuk/sql-fun/issues/1305).
-
 sql-fun loads SQL declarations offline. PostgreSQL installs the extension
 and runs its code. sql-fun does not load the extension binary or verify
 its ABI compatibility with the server.

@@ -16,5 +16,13 @@
         }
       ]
     }
+  },
+  {
+    "name": "top-level-create-trigger",
+    "sql": "CREATE TRIGGER analyzed_assign_id BEFORE INSERT ON items\nFOR EACH ROW EXECUTE FUNCTION autoinc(id, item_seq);",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

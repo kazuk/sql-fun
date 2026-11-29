@@ -4161,6 +4161,19 @@
                   "const": "ScalarValueRequired"
                 },
                 {
+                  "description": "A document expression violates a static SQL requirement.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidDocument": {
+                      "$ref": "#/$defs/DocumentProblem"
+                    }
+                  },
+                  "required": [
+                    "InvalidDocument"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "The database qualifier does not identify a configured database.",
                   "type": "object",
                   "properties": {
@@ -4380,6 +4393,66 @@
                 "operation",
                 "column",
                 "problem"
+              ]
+            },
+            "DocumentProblem": {
+              "description": "Invalid SQL/JSON or SQL/XML options and operands.",
+              "oneOf": [
+                {
+                  "description": "unnamed XML element or attribute must be a column reference.",
+                  "type": "string",
+                  "const": "UnnamedXmlMember"
+                },
+                {
+                  "description": "JSON output encoding requires a bytea result type.",
+                  "type": "string",
+                  "const": "OutputEncodingType"
+                },
+                {
+                  "description": "JSON output encoding must be UTF8.",
+                  "type": "string",
+                  "const": "UnsupportedOutputEncoding"
+                },
+                {
+                  "description": "JSON input encoding requires a bytea operand.",
+                  "type": "string",
+                  "const": "InputEncodingType"
+                },
+                {
+                  "description": "OMIT QUOTES cannot be used with a JSON_QUERY wrapper.",
+                  "type": "string",
+                  "const": "QuotesWithWrapper"
+                },
+                {
+                  "description": "RETURNING format is only allowed for JSON_QUERY.",
+                  "type": "string",
+                  "const": "ReturningFormat"
+                },
+                {
+                  "description": "JSON and JSON_SCALAR require a json or jsonb result type.",
+                  "type": "string",
+                  "const": "ReturningJsonType"
+                },
+                {
+                  "description": "JSON path behavior is invalid for this operation.",
+                  "type": "string",
+                  "const": "PathBehavior"
+                },
+                {
+                  "description": "JSON DEFAULT requires a constant, function, or operator expression.",
+                  "type": "string",
+                  "const": "DefaultExpression"
+                },
+                {
+                  "description": "JSON DEFAULT cannot reference a column.",
+                  "type": "string",
+                  "const": "DefaultColumn"
+                },
+                {
+                  "description": "JSON DEFAULT cannot use aggregate, window, or set-returning functions.",
+                  "type": "string",
+                  "const": "DefaultFunction"
+                }
               ]
             },
             "TableFunctionProblem": {
@@ -9802,6 +9875,19 @@
                   "const": "ScalarValueRequired"
                 },
                 {
+                  "description": "A document expression violates a static SQL requirement.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidDocument": {
+                      "$ref": "#/$defs/DocumentProblem"
+                    }
+                  },
+                  "required": [
+                    "InvalidDocument"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "The database qualifier does not identify a configured database.",
                   "type": "object",
                   "properties": {
@@ -10021,6 +10107,66 @@
                 "operation",
                 "column",
                 "problem"
+              ]
+            },
+            "DocumentProblem": {
+              "description": "Invalid SQL/JSON or SQL/XML options and operands.",
+              "oneOf": [
+                {
+                  "description": "unnamed XML element or attribute must be a column reference.",
+                  "type": "string",
+                  "const": "UnnamedXmlMember"
+                },
+                {
+                  "description": "JSON output encoding requires a bytea result type.",
+                  "type": "string",
+                  "const": "OutputEncodingType"
+                },
+                {
+                  "description": "JSON output encoding must be UTF8.",
+                  "type": "string",
+                  "const": "UnsupportedOutputEncoding"
+                },
+                {
+                  "description": "JSON input encoding requires a bytea operand.",
+                  "type": "string",
+                  "const": "InputEncodingType"
+                },
+                {
+                  "description": "OMIT QUOTES cannot be used with a JSON_QUERY wrapper.",
+                  "type": "string",
+                  "const": "QuotesWithWrapper"
+                },
+                {
+                  "description": "RETURNING format is only allowed for JSON_QUERY.",
+                  "type": "string",
+                  "const": "ReturningFormat"
+                },
+                {
+                  "description": "JSON and JSON_SCALAR require a json or jsonb result type.",
+                  "type": "string",
+                  "const": "ReturningJsonType"
+                },
+                {
+                  "description": "JSON path behavior is invalid for this operation.",
+                  "type": "string",
+                  "const": "PathBehavior"
+                },
+                {
+                  "description": "JSON DEFAULT requires a constant, function, or operator expression.",
+                  "type": "string",
+                  "const": "DefaultExpression"
+                },
+                {
+                  "description": "JSON DEFAULT cannot reference a column.",
+                  "type": "string",
+                  "const": "DefaultColumn"
+                },
+                {
+                  "description": "JSON DEFAULT cannot use aggregate, window, or set-returning functions.",
+                  "type": "string",
+                  "const": "DefaultFunction"
+                }
               ]
             },
             "TableFunctionProblem": {
@@ -15335,6 +15481,19 @@
                   "const": "ScalarValueRequired"
                 },
                 {
+                  "description": "A document expression violates a static SQL requirement.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidDocument": {
+                      "$ref": "#/$defs/DocumentProblem"
+                    }
+                  },
+                  "required": [
+                    "InvalidDocument"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "The database qualifier does not identify a configured database.",
                   "type": "object",
                   "properties": {
@@ -15554,6 +15713,66 @@
                 "operation",
                 "column",
                 "problem"
+              ]
+            },
+            "DocumentProblem": {
+              "description": "Invalid SQL/JSON or SQL/XML options and operands.",
+              "oneOf": [
+                {
+                  "description": "unnamed XML element or attribute must be a column reference.",
+                  "type": "string",
+                  "const": "UnnamedXmlMember"
+                },
+                {
+                  "description": "JSON output encoding requires a bytea result type.",
+                  "type": "string",
+                  "const": "OutputEncodingType"
+                },
+                {
+                  "description": "JSON output encoding must be UTF8.",
+                  "type": "string",
+                  "const": "UnsupportedOutputEncoding"
+                },
+                {
+                  "description": "JSON input encoding requires a bytea operand.",
+                  "type": "string",
+                  "const": "InputEncodingType"
+                },
+                {
+                  "description": "OMIT QUOTES cannot be used with a JSON_QUERY wrapper.",
+                  "type": "string",
+                  "const": "QuotesWithWrapper"
+                },
+                {
+                  "description": "RETURNING format is only allowed for JSON_QUERY.",
+                  "type": "string",
+                  "const": "ReturningFormat"
+                },
+                {
+                  "description": "JSON and JSON_SCALAR require a json or jsonb result type.",
+                  "type": "string",
+                  "const": "ReturningJsonType"
+                },
+                {
+                  "description": "JSON path behavior is invalid for this operation.",
+                  "type": "string",
+                  "const": "PathBehavior"
+                },
+                {
+                  "description": "JSON DEFAULT requires a constant, function, or operator expression.",
+                  "type": "string",
+                  "const": "DefaultExpression"
+                },
+                {
+                  "description": "JSON DEFAULT cannot reference a column.",
+                  "type": "string",
+                  "const": "DefaultColumn"
+                },
+                {
+                  "description": "JSON DEFAULT cannot use aggregate, window, or set-returning functions.",
+                  "type": "string",
+                  "const": "DefaultFunction"
+                }
               ]
             },
             "TableFunctionProblem": {

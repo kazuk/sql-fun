@@ -54,7 +54,7 @@ pub use self::{
     overload_resolution::OverloadResolution,
     ownership::OwnershipProblem,
     parameter_constraint::{ParameterBindingAmbiguity, ParameterConstraintProblem},
-    query::QueryProblem,
+    query::{DocumentProblem, QueryProblem},
     rule::{RuleDefinitionProblem, RuleProblem},
     serial::SerialProblem,
     table_function::TableFunctionProblem,

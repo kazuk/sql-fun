@@ -142,5 +142,25 @@
         }
       ]
     }
+  },
+  {
+    "name": "unnamed-expression",
+    "sql": "SELECT XMLFOREST(1) AS value",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "xml",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
   }
 ]

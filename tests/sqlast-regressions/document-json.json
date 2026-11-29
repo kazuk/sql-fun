@@ -324,5 +324,85 @@
         }
       ]
     }
+  },
+  {
+    "name": "invalid-output-encoding",
+    "sql": "SELECT JSON_ARRAY(1 RETURNING text FORMAT JSON ENCODING UTF8) AS value",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-input-encoding",
+    "sql": "SELECT JSON_ARRAY('1' FORMAT JSON ENCODING UTF8) AS value",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "json",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-default-column",
+    "sql": "SELECT JSON_VALUE(jsonb '{}', '$.x' RETURNING integer DEFAULT x ON EMPTY) AS value FROM (VALUES (1)) s(x)",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_document"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "recursive-aggregate",
+    "sql": "WITH RECURSIVE t(j) AS (SELECT json '[]' UNION ALL SELECT JSON_ARRAYAGG(j) FROM t) SELECT 1 AS value",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_recursive_cte"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
   }
 ]

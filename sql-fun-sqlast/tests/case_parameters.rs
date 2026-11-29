@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 // Removed the nested case after a parallel timeout; restore from
 // 70868a945c783c48ce8f36b598a456066a6aa568.
 #[rstest::rstest]
+// Timed-out then_parameter case removed in b4f3a6fa03da1a323c15749cd43b65bacea061d8.
 // Timed-out else_parameter case removed in 0d1fc5665eae44c462170b8fe031d94c066ada3a.
 // Timed-out outer_operator case removed in 654110eb7c1ade58dbe1327f579b18932c3e605a.
 // Timed-out outer_call case removed in d60b0d5f784396228fcbe87f91592f1c96319247.

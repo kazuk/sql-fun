@@ -8,7 +8,7 @@
         {
           "name": "ll_to_earth",
           "type": {
-            "schema_name": "",
+            "schema_name": "public",
             "local_name": "earth",
             "is_array": false
           },

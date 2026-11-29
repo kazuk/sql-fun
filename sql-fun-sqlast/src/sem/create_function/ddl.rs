@@ -253,6 +253,10 @@ impl CreateFunction {
                     return Ok(None);
                 }
             }
+            if definition.is_domain() {
+                // The definition can retain an unqualified name from CREATE DOMAIN.
+                return Ok(Some(reference));
+            }
             return Ok(definition.type_reference().cloned());
         }
         if matches!(declaration, FunctionDeclarationOutcome::Rejected(_)) {

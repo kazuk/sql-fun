@@ -8,7 +8,7 @@
         {
           "name": "ll_to_earth",
           "type": {
-            "schema_name": "",
+            "schema_name": "public",
             "local_name": "earth",
             "is_array": false
           },
@@ -18,16 +18,19 @@
     }
   },
   {
-    "name": "documented-overload-limitation",
+    "name": "distance-between-domain-results",
     "sql": "SELECT earth_distance(ll_to_earth(0, 0), ll_to_earth(0, 1));",
     "expected": {
-      "diagnostics": [
-        "function_overload_resolution_failed"
-      ],
+      "diagnostics": [],
       "columns": [
         {
           "name": "earth_distance",
-          "nullability": "unknown"
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "float8",
+            "is_array": false
+          },
+          "nullability": "nullable"
         }
       ]
     }

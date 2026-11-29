@@ -499,7 +499,7 @@ impl DataSource {
         let right_scope = if context.dialect() == Dialect::postgres()
             && matches!(kind, SemanticJoinKind::Right | SemanticJoinKind::Full)
         {
-            restricted = visible.with_forbidden_json_table_source(&left);
+            restricted = visible.with_forbidden_lateral_source(&left);
             &restricted
         } else {
             &visible

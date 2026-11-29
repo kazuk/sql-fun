@@ -32,8 +32,6 @@ pub enum DocumentProblem {
     TableDuplicateName(String),
     /// One `JSON_TABLE` path declares multiple ordinality columns.
     TableDuplicateOrdinality,
-    /// A `JSON_TABLE` input references the left side of a RIGHT or FULL JOIN.
-    TableLateralReference,
     /// A `JSON_TABLE` alias names more columns than the source exposes.
     TableAliasWidth,
     /// An XML operand cannot be assigned to its required type.
@@ -51,9 +49,6 @@ impl DocumentProblem {
             Self::TableDuplicateName(_) => "duplicate JSON_TABLE column or path name",
             Self::TableDuplicateOrdinality => {
                 "only one FOR ORDINALITY column is allowed per JSON_TABLE path"
-            }
-            Self::TableLateralReference => {
-                "JSON_TABLE cannot reference the left side of a RIGHT or FULL JOIN"
             }
             Self::TableAliasWidth => "JSON_TABLE has more column aliases than result columns",
             Self::XmlOperandType => "XML operand cannot be assigned to the required type",
@@ -98,6 +93,8 @@ pub enum QueryProblem {
     ColumnCrossDatabase(String),
     /// Column qualification is invalid for the selected dialect.
     ColumnQualificationInvalid(String),
+    /// A lateral reference targets the left input of a right or full join.
+    ColumnLateralReference(String),
     /// Visible source not found for column reference.
     ColumnSourceNotFound(String),
     /// Ambiguous visible source for column reference.
@@ -269,6 +266,7 @@ impl QueryProblem {
             Self::WindowAggregateOrder => "query_window_aggregate_order",
             Self::UnknownDatabase(_) => "unknown_database",
             Self::ColumnCrossDatabase(_) => "column_cross_database",
+            Self::ColumnLateralReference(_) => "column_lateral_reference",
             Self::ColumnQualificationInvalid(_) => "column_qualification_invalid",
             Self::ColumnSourceNotFound(_) => "column_source_not_found",
             Self::ColumnSourceAmbiguous(_) => "column_source_ambiguous",
@@ -298,6 +296,7 @@ impl QueryProblem {
             Self::WindowAggregateOrder => "aggregate ORDER BY is not supported in window calls".to_owned(),
             Self::UnknownDatabase(reference) => format!("unknown database in reference: {reference}"),
             Self::ColumnCrossDatabase(reference) => format!("cross-database column reference is not supported: {reference}"),
+            Self::ColumnLateralReference(reference) => format!("lateral reference to {reference} requires an inner or left join"),
             Self::ColumnQualificationInvalid(reference) => format!("column qualification is invalid for the selected dialect: {reference}"),
             Self::ColumnSourceNotFound(reference) => format!("visible source not found for column reference: {reference}"),
             Self::ColumnSourceAmbiguous(reference) => format!("ambiguous visible source for column reference: {reference}"),

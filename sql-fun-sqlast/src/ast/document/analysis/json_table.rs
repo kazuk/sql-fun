@@ -48,11 +48,10 @@ impl JsonTable {
             || AliasSpec::from_local_name("json_table"),
             AliasSpec::from_ast,
         );
-        let input_scope = scope.for_json_table_input();
         let mut options = vec![DocumentOption::path(0, 1)];
         let item = self
             .context_item
-            .analyze_path_input(&mut options, context, &input_scope)?;
+            .analyze_path_input(&mut options, context, scope)?;
         let item = if item.get_type().is_none()
             && self
                 .context_item
@@ -66,14 +65,11 @@ impl JsonTable {
         };
         let path = self.pathspec.analyze(context, scope)?;
         let mut arguments = vec![item, path];
+        // PostgreSQL accepts repeated names and uses the first matching value.
         for passing in &self.passing {
             let operand = arguments.len();
             options.push(DocumentOption::passing(passing.name.clone(), operand));
-            arguments.push(
-                passing
-                    .val
-                    .analyze(operand, &mut options, context, &input_scope)?,
-            );
+            arguments.push(passing.val.analyze(operand, &mut options, context, scope)?);
         }
         if let Some(error) = &self.on_error {
             if !matches!(
@@ -218,14 +214,14 @@ impl JsonColumn {
                 Vec::new(),
             )
         };
-        Ok(JsonTableColumn {
-            kind: self.coltype,
+        Ok(JsonTableColumn::new(
+            self.coltype,
             definition,
             path_name,
             path_operand,
             options,
             children,
-        })
+        ))
     }
 
     fn analyze_output(

@@ -747,10 +747,8 @@ impl JsonBehavior {
         if let Some(expr) = &self.expr {
             let argument = resolve_argument(expr, None, context, scope)?;
             DocumentScalarExpr::validate_json_default(&argument, context)?;
-            let argument = if let Some(target) = expected
-                && !uses_json_default_conversion(&argument, target, context)
-            {
-                convert_explicit(argument, target, context)?
+            let argument = if let Some(target) = expected {
+                coerce_json_default(argument, target, context)?
             } else {
                 argument
             };
@@ -762,18 +760,42 @@ impl JsonBehavior {
     }
 }
 
-fn uses_json_default_conversion(
-    argument: &SemScalarExpr,
+fn coerce_json_default(
+    argument: SemScalarExpr,
     target: &TypeReference,
-    context: &impl ParseContext,
-) -> bool {
-    match argument.get_type() {
-        Some(source) if source == pg_type("jsonb") => true,
-        Some(source) if source == pg_type("bool") => {
-            CommonType::base_type(context, target) != pg_type("int4")
-        }
-        _ => false,
+    context: &mut impl ParseContext,
+) -> Result<SemScalarExpr, AnalysisError> {
+    let Some(source) = argument.get_type() else {
+        return convert_explicit(argument, target, context);
+    };
+    if &source == target {
+        return Ok(argument);
     }
+    // PostgreSQL's transformJsonBehavior uses json_populate_type at runtime
+    // for jsonb and boolean values. Boolean to int4 (including domains over
+    // int4) instead uses PostgreSQL's boolean-to-integer cast.
+    if source == pg_type("jsonb")
+        || (source == pg_type("bool") && CommonType::base_type(context, target) != pg_type("int4"))
+    {
+        return Ok(argument);
+    }
+    // String and bit-string targets use assignment coercion in PostgreSQL.
+    if target
+        .definition_from_catalog(context)
+        .is_some_and(|definition| {
+            definition
+                .category(context)
+                .is_some_and(|category| matches!(category.code(), 'S' | 'V'))
+        })
+    {
+        if context.get_assignment_cast(&source, target).is_none() {
+            context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
+                &source, target,
+            ))?;
+        }
+        return Ok(SemScalarExpr::wrap_implicit_cast(target, &argument));
+    }
+    convert_explicit(argument, target, context)
 }
 
 fn validate_json_quotes(

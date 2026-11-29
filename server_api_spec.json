@@ -4218,6 +4218,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A lateral reference targets the left input of a right or full join.",
+                  "type": "object",
+                  "properties": {
+                    "ColumnLateralReference": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ColumnLateralReference"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Visible source not found for column reference.",
                   "type": "object",
                   "properties": {
@@ -4480,11 +4493,6 @@
                   "description": "One `JSON_TABLE` path declares multiple ordinality columns.",
                   "type": "string",
                   "const": "TableDuplicateOrdinality"
-                },
-                {
-                  "description": "A `JSON_TABLE` input references the left side of a RIGHT or FULL JOIN.",
-                  "type": "string",
-                  "const": "TableLateralReference"
                 },
                 {
                   "description": "A `JSON_TABLE` alias names more columns than the source exposes.",
@@ -9980,6 +9988,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A lateral reference targets the left input of a right or full join.",
+                  "type": "object",
+                  "properties": {
+                    "ColumnLateralReference": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ColumnLateralReference"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Visible source not found for column reference.",
                   "type": "object",
                   "properties": {
@@ -10242,11 +10263,6 @@
                   "description": "One `JSON_TABLE` path declares multiple ordinality columns.",
                   "type": "string",
                   "const": "TableDuplicateOrdinality"
-                },
-                {
-                  "description": "A `JSON_TABLE` input references the left side of a RIGHT or FULL JOIN.",
-                  "type": "string",
-                  "const": "TableLateralReference"
                 },
                 {
                   "description": "A `JSON_TABLE` alias names more columns than the source exposes.",
@@ -15634,6 +15650,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A lateral reference targets the left input of a right or full join.",
+                  "type": "object",
+                  "properties": {
+                    "ColumnLateralReference": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ColumnLateralReference"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Visible source not found for column reference.",
                   "type": "object",
                   "properties": {
@@ -15896,11 +15925,6 @@
                   "description": "One `JSON_TABLE` path declares multiple ordinality columns.",
                   "type": "string",
                   "const": "TableDuplicateOrdinality"
-                },
-                {
-                  "description": "A `JSON_TABLE` input references the left side of a RIGHT or FULL JOIN.",
-                  "type": "string",
-                  "const": "TableLateralReference"
                 },
                 {
                   "description": "A `JSON_TABLE` alias names more columns than the source exposes.",

@@ -444,5 +444,81 @@
         }
       ]
     }
+  },
+  {
+    "name": "boolean-and-jsonb-default-coercion",
+    "sql": "SELECT JSON_VALUE('{}', '$.x' RETURNING integer DEFAULT true ON EMPTY) AS a, JSON_VALUE('{}', '$.x' RETURNING text DEFAULT false ON EMPTY) AS b, JSON_QUERY('{}', '$.x' RETURNING integer DEFAULT '7'::jsonb ON EMPTY) AS c",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "a",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "b",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "c",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "bit-default-needs-assignment-cast",
+    "sql": "SELECT JSON_VALUE('{}', '$.x' RETURNING bit(4) DEFAULT 3 ON EMPTY) AS a",
+    "expected": {
+      "diagnostics": [
+        "explicit_cast_not_defined"
+      ],
+      "columns": [
+        {
+          "name": "a",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bit",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "json-default-needs-a-static-cast",
+    "sql": "SELECT JSON_QUERY('{}', '$.x' RETURNING integer DEFAULT '{}'::json ON EMPTY) AS a",
+    "expected": {
+      "diagnostics": [
+        "explicit_cast_not_defined"
+      ],
+      "columns": [
+        {
+          "name": "a",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
   }
 ]

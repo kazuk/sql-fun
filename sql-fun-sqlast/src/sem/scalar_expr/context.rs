@@ -19,8 +19,6 @@ use crate::{
 
 use std::borrow::Cow;
 
-use ::sql_fun_core::analysis_problem::DocumentProblem;
-
 use crate::sem::scalar_expr::grouping::ReferenceCapture;
 
 /// Expression-local scope used during scalar semantic analysis.
@@ -44,8 +42,7 @@ pub struct ScalarAnalysisContext<'a> {
     trigger_namespace: Option<SchemaName>,
     projection_scope_id: Option<usize>,
     declared_table: Option<DeclaredTableRow<'a>>,
-    json_table_input: bool,
-    forbidden_json_table_aliases: Vec<AliasName>,
+    forbidden_lateral_aliases: Vec<AliasName>,
 }
 
 /// Row declarations can precede catalog publication, but bindings use their canonical identity.
@@ -251,6 +248,7 @@ impl<'a> ScalarAnalysisContext<'a> {
     pub(crate) fn with_from_clause(&self, from: &FromClause) -> Self {
         let mut scope = self.clone_scope();
         scope.from_clause = Cow::Owned(from.clone());
+        scope.forbidden_lateral_aliases.clear();
         scope
     }
 
@@ -259,9 +257,9 @@ impl<'a> ScalarAnalysisContext<'a> {
         scope.from_clause.to_mut().push(source.clone());
         scope
     }
-    pub(crate) fn with_forbidden_json_table_source(&self, source: &DataSource) -> Self {
+    pub(crate) fn with_forbidden_lateral_source(&self, source: &DataSource) -> Self {
         let mut scope = self.clone_scope();
-        scope.forbidden_json_table_aliases.extend(
+        scope.forbidden_lateral_aliases.extend(
             source
                 .get_aliases()
                 .iter()
@@ -270,27 +268,18 @@ impl<'a> ScalarAnalysisContext<'a> {
         scope
     }
 
-    pub(crate) fn for_json_table_input(&self) -> Self {
-        let mut scope = self.clone_scope();
-        scope.enable_json_table_input();
-        scope
+    pub(crate) fn lateral_reference_is_forbidden(&self, alias: &AliasName) -> bool {
+        self.forbidden_lateral_aliases.contains(alias)
     }
 
-    fn enable_json_table_input(&mut self) {
-        self.json_table_input = true;
-        if let Some(parent) = &mut self.parent {
-            parent.enable_json_table_input();
-        }
-    }
-
-    pub(crate) fn validate_json_table_reference(
+    pub(crate) fn validate_lateral_reference(
         &self,
         context: &mut impl ParseContext,
         alias: &AliasName,
     ) -> Result<(), AnalysisError> {
-        if self.json_table_input && self.forbidden_json_table_aliases.contains(alias) {
+        if self.lateral_reference_is_forbidden(alias) {
             context.report_analysis_problem(AnalysisProblem::query(
-                QueryProblem::InvalidDocument(DocumentProblem::TableLateralReference),
+                QueryProblem::ColumnLateralReference(alias.as_str().to_owned()),
             ))?;
         }
         Ok(())
@@ -360,7 +349,7 @@ impl<'a> ScalarAnalysisContext<'a> {
     ) -> Result<WildcardProjection<'_>, AnalysisError> {
         match self.from_clause.namespace().resolve_name(qualifier) {
             Ok(Some(source)) => {
-                self.validate_json_table_reference(context, source.alias())?;
+                self.validate_lateral_reference(context, source.alias())?;
                 source.resolved_wildcard_projection(context, &self.with_clause)
             }
             Err(()) => WildcardProjection::ambiguous_alias(context, qualifier),
@@ -388,7 +377,7 @@ impl<'a> ScalarAnalysisContext<'a> {
     ) -> Result<WildcardProjection<'_>, AnalysisError> {
         match self.from_clause.qualified_source(context, relation) {
             Ok(Some(source)) => {
-                self.validate_json_table_reference(context, source.alias())?;
+                self.validate_lateral_reference(context, source.alias())?;
                 source.resolved_wildcard_projection(context, &self.with_clause)
             }
             Err(()) => self.ambiguous_relation_projection(context),
@@ -599,8 +588,7 @@ impl<'a> ScalarAnalysisContext<'a> {
     fn clone_scope(&self) -> Self {
         Self {
             declared_table: self.declared_table.clone(),
-            json_table_input: self.json_table_input,
-            forbidden_json_table_aliases: self.forbidden_json_table_aliases.clone(),
+            forbidden_lateral_aliases: self.forbidden_lateral_aliases.clone(),
             windows: self.windows.clone(),
             grouping: self.grouping.clone(),
             output_aliases: self.output_aliases.clone(),
@@ -626,8 +614,7 @@ impl<'a> ScalarAnalysisContext<'a> {
             from_clause: Cow::Borrowed(from_clause),
             parent: None,
             declared_table: None,
-            json_table_input: false,
-            forbidden_json_table_aliases: Vec::new(),
+            forbidden_lateral_aliases: Vec::new(),
             windows: Vec::new(),
             grouping: GroupingScope::new(),
             output_aliases: None,
@@ -650,8 +637,7 @@ impl<'a> ScalarAnalysisContext<'a> {
             from_clause: Cow::Borrowed(from_clause),
             parent: parent.map(|parent| Box::new(parent.clone_scope())),
             declared_table: None,
-            json_table_input: false,
-            forbidden_json_table_aliases: Vec::new(),
+            forbidden_lateral_aliases: Vec::new(),
             windows: Vec::new(),
             grouping: GroupingScope::nested(parent.map(|scope| &scope.grouping)),
             output_aliases: None,
@@ -1031,8 +1017,7 @@ impl<'a> ScalarAnalysisContext<'a> {
             from_clause: Cow::Owned(from_clause),
             parent: None,
             declared_table: None,
-            json_table_input: false,
-            forbidden_json_table_aliases: Vec::new(),
+            forbidden_lateral_aliases: Vec::new(),
             windows: Vec::new(),
             grouping: GroupingScope::new(),
             output_aliases: None,
@@ -1111,7 +1096,7 @@ impl ScalarAnalysisContext<'_> {
         match source {
             Ok(Some(source)) => {
                 self.grouping.reference();
-                self.validate_json_table_reference(context, source.alias())?;
+                self.validate_lateral_reference(context, source.alias())?;
                 source.bind(context, &self.with_clause, column)
             }
             Err(()) => QualifiedColumnFailure::ambiguous(context, requested, column),
@@ -1878,7 +1863,7 @@ impl ScalarAnalysisContext<'_> {
         column: &ColumnName,
     ) -> Result<(SemScalarExpr, &'context mut C), AnalysisError> {
         self.grouping.reference();
-        self.validate_json_table_reference(context, source.alias())?;
+        self.validate_lateral_reference(context, source.alias())?;
         self.validate_rule_reference(context, source.alias())?;
         let expression = source.bind(context, &self.with_clause, column)?;
         Ok((expression, context))
@@ -1954,7 +1939,7 @@ impl ScalarAnalysisContext<'_> {
         match source {
             Ok(Some(source)) => {
                 self.grouping.reference();
-                self.validate_json_table_reference(context, source.alias())?;
+                self.validate_lateral_reference(context, source.alias())?;
                 self.validate_rule_reference(context, source.alias())?;
                 source.bind_whole_row(context, &self.with_clause, requested, levels_up)
             }

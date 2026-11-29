@@ -228,8 +228,120 @@
     "sql": "SELECT 1 AS value FROM (VALUES ('{}'::jsonb)) s(doc) RIGHT JOIN JSON_TABLE(s.doc, '$' COLUMNS (n int)) jt ON true",
     "expected": {
       "diagnostics": [
-        "query_invalid_document"
+        "column_lateral_reference"
       ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "duplicate-passing-names-are-accepted",
+    "sql": "SELECT * FROM JSON_TABLE('{}', '$' PASSING 1 AS x, 2 AS x COLUMNS (n integer)) jt",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "right-join-disallows-lateral-subquery-reference",
+    "sql": "SELECT 1 AS value FROM (VALUES (1)) t(n) RIGHT JOIN LATERAL (SELECT t.n) x ON true",
+    "expected": {
+      "diagnostics": [
+        "column_lateral_reference"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "boolean-and-jsonb-default-coercion",
+    "sql": "SELECT * FROM JSON_TABLE('{}', '$' COLUMNS (a integer DEFAULT true ON EMPTY, b text DEFAULT false ON EMPTY, c integer DEFAULT '7'::jsonb ON EMPTY))",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "a",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "b",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "c",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "right-join-disallows-lateral-merged-column",
+    "sql": "SELECT 1 AS value FROM ((VALUES (1)) a(n) FULL JOIN (VALUES (1)) b(n) USING(n)) RIGHT JOIN LATERAL (SELECT n) x ON true",
+    "expected": {
+      "diagnostics": [
+        "column_lateral_reference"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "right-join-condition-can-reference-both-inputs",
+    "sql": "SELECT 1 AS value FROM (VALUES (1)) t(n) RIGHT JOIN LATERAL (SELECT 1 AS n) x ON t.n = x.n",
+    "expected": {
+      "diagnostics": [],
       "columns": [
         {
           "name": "value",

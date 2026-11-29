@@ -323,7 +323,28 @@ impl<'a> ProjectionBinding<'a> {
         match self {
             Self::Source(source) => Ok(scope.bind_source(context, source, column)?.0),
             Self::Expression(expression) => Ok(expression.as_ref().clone()),
-            Self::Merged(merged) => merged.bind(context, scope.with_clause()),
+            Self::Merged(merged) => {
+                if let Some(alias) = self.forbidden_lateral_alias(scope) {
+                    scope.validate_lateral_reference(context, alias)?;
+                }
+                merged.bind(context, scope.with_clause())
+            }
+        }
+    }
+
+    fn forbidden_lateral_alias(&self, scope: &ScalarAnalysisContext<'_>) -> Option<&AliasName> {
+        match self {
+            Self::Source(source) if scope.lateral_reference_is_forbidden(source.alias()) => {
+                Some(source.alias())
+            }
+            Self::Merged(merged) => {
+                if let Some(alias) = merged.left.binding.forbidden_lateral_alias(scope) {
+                    Some(alias)
+                } else {
+                    merged.right.binding.forbidden_lateral_alias(scope)
+                }
+            }
+            _ => None,
         }
     }
 }

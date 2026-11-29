@@ -1,12 +1,14 @@
 //! Interprets document syntax using the scalar resolver and its lexical scope.
 
-use super::{
-    DocumentExpr, JsonAggregate, JsonBehavior, JsonBehaviorType, JsonEncoding, JsonExprOp,
-    JsonFormat, JsonFormatType, JsonFunction, JsonKeyValue, JsonOutput, JsonValue, Xml, XmlExprOp,
-    XmlSerialize,
-};
 use crate::{
-    ast::{Expr, TypeName},
+    ast::{
+        Expr, TypeName,
+        document::{
+            DocumentExpr, JsonAggregate, JsonBehavior, JsonBehaviorType, JsonEncoding, JsonExprOp,
+            JsonFormat, JsonFormatType, JsonFunction, JsonKeyValue, JsonOutput, JsonQuotes,
+            JsonValue, JsonWrapper, Xml, XmlExprOp, XmlSerialize,
+        },
+    },
     context::ParseContext,
     names::FullName,
     sem::{
@@ -563,10 +565,10 @@ impl JsonFunction {
                 return AnalysisError::raise_unexpected_input("JSON_TABLE is a table source");
             }
         };
-        if matches!(self.quotes, super::JsonQuotes::Omit)
+        if matches!(self.quotes, JsonQuotes::Omit)
             && matches!(
                 self.wrapper,
-                super::JsonWrapper::Conditional | super::JsonWrapper::Unconditional
+                JsonWrapper::Conditional | JsonWrapper::Unconditional
             )
         {
             return AnalysisError::raise_unexpected_input(
@@ -598,7 +600,7 @@ impl JsonFunction {
                 if self.on_error.as_ref().is_none_or(|behavior| {
                     !matches!(
                         behavior.btype,
-                        super::JsonBehaviorType::Unknown | super::JsonBehaviorType::Null
+                        JsonBehaviorType::Unknown | JsonBehaviorType::Null
                     )
                 }) =>
             {

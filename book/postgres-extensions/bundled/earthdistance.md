@@ -22,9 +22,9 @@ SELECT ll_to_earth(0, 0);
 ## Analysis boundaries
 
 Selecting `earthdistance` also loads [cube](cube.md). PostgreSQL calculates
-actual distances. Offline analysis currently fails to bind
-`earth_distance(ll_to_earth(0, 0), ll_to_earth(0, 1))` to its `earth`
-overload. [Tracking issue #1304](https://github.com/kazuk/sql-fun/issues/1304).
+actual distances. With the bundled default version, offline analysis resolves
+`earth_distance(ll_to_earth(0, 0), ll_to_earth(0, 1))` as
+`double precision`.
 
 The update path of the `cube` prerequisite contains a
 [`DO` block](../../diagnostics/opaque_do_body.md). sql-fun skips the

@@ -564,4 +564,4 @@ paired fixture or schema file when changing an example. Version-suffixed fixture
 cover the documented explicit selections, including `cube@1.2` and
 `earthdistance@1.1` on PostgreSQL 17 and 18. Expectations assert the documented
 result metadata or diagnostic, including the table-sampling metadata limitation
-and the `earth_distance` overload limitation.
+and successful `earth_distance` resolution with two `earth` results.

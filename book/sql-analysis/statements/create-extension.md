@@ -38,8 +38,7 @@ prerequisites, including when an update introduces a new prerequisite.
 See [Bundled extensions](../../postgres-extensions/bundled.md) for verified
 versions and extension-specific limits. For example,
 [earthdistance](../../postgres-extensions/bundled/earthdistance.md) loads
-its `cube` prerequisite, but the `earth_distance(earth, earth)` call can still
-fail overload resolution ([#1304](https://github.com/kazuk/sql-fun/issues/1304)).
+its `cube` prerequisite.
 [PL/pgSQL](../../postgres-extensions/bundled/plpgsql.md) requires its assumed
 installation owner to appear in the datasource role inventory.
 

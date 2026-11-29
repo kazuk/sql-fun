@@ -1,0 +1,20 @@
+[
+  {
+    "name": "empty-query",
+    "sql": "SELECT JSON_ARRAY(SELECT 1 WHERE false) AS value",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "json",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  }
+]

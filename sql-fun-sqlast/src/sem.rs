@@ -159,6 +159,7 @@ pub use self::{
     query_metadata::QueryMetadata,
     resolved_types::ResolvedTypes,
     row_security::{RowSecurityAction, RowSecurityChange, RowSecurityOutcome},
+    scalar_expr::DocumentScalarExpr,
     view_definition::{ViewCheckOption, ViewColumnLineage, ViewOption},
     view_write::{ViewAssignmentColumn, ViewWriteEvaluation, ViewWriteSupport},
     with_typmod::WithTypmod,

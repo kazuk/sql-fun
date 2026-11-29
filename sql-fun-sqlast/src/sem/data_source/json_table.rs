@@ -75,11 +75,11 @@ impl JsonTableSource {
     }
 
     pub(super) fn declared_output(&self) -> DeclaredOutput<'_> {
-        DeclaredOutput {
-            alias: &self.alias,
-            columns: self.output(),
-            reference: ColumnReferenceExpr::JsonTableColumn,
-        }
+        DeclaredOutput::new(
+            &self.alias,
+            self.output(),
+            ColumnReferenceExpr::JsonTableColumn,
+        )
     }
 }
 

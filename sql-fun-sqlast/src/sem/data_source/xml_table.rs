@@ -21,16 +21,41 @@ pub struct XmlTableSource {
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct XmlNamespace {
-    pub(crate) name: Option<String>,
-    pub(crate) uri: XmlOperand,
+    name: Option<String>,
+    uri: XmlOperand,
 }
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct XmlTableColumn {
-    pub(crate) definition: ColumnDefinition,
-    pub(crate) ordinality: bool,
-    pub(crate) path: Option<XmlOperand>,
-    pub(crate) default: Option<XmlOperand>,
+    definition: ColumnDefinition,
+    ordinality: bool,
+    path: Option<XmlOperand>,
+    default: Option<XmlOperand>,
+}
+
+impl XmlNamespace {
+    pub(crate) fn new(name: Option<&str>, uri: XmlOperand) -> Self {
+        Self {
+            name: name.map(str::to_owned),
+            uri,
+        }
+    }
+}
+
+impl XmlTableColumn {
+    pub(crate) const fn new(
+        definition: ColumnDefinition,
+        ordinality: bool,
+        path: Option<XmlOperand>,
+        default: Option<XmlOperand>,
+    ) -> Self {
+        Self {
+            definition,
+            ordinality,
+            path,
+            default,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -62,15 +87,14 @@ impl XmlTableSource {
     }
 
     pub(super) fn declared_output(&self) -> DeclaredOutput<'_> {
-        DeclaredOutput {
-            alias: &self.alias,
-            columns: self
-                .columns
+        DeclaredOutput::new(
+            &self.alias,
+            self.columns
                 .iter()
                 .map(|column| &column.definition)
                 .collect(),
-            reference: ColumnReferenceExpr::XmlTableColumn,
-        }
+            ColumnReferenceExpr::XmlTableColumn,
+        )
     }
 
     pub(super) fn walk<V: SemanticVisitorMut>(

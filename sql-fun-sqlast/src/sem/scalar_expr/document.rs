@@ -1,5 +1,6 @@
 //! Result metadata and resolved children of SQL document expressions.
 
+use crate::context::ParseContext;
 use crate::sem::{
     AnalysisError, FunctionModifiers, SemScalarExpr, TypeReference,
     traversal::{SemanticVisitor, SemanticVisitorMut},
@@ -81,6 +82,71 @@ impl DocumentScalarExpr {
             modifiers.visit(visitor)?;
         }
         Ok(())
+    }
+}
+
+impl DocumentScalarExpr {
+    pub(crate) fn validate_json_default(
+        expression: &SemScalarExpr,
+        context: &impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        let mut value = expression;
+        loop {
+            match value {
+                SemScalarExpr::Const(_) | SemScalarExpr::Arith(_) | SemScalarExpr::FuncCall(_) => {
+                    return expression.visit(&mut JsonDefaultScope {
+                        context,
+                        query_depth: 0,
+                    });
+                }
+                SemScalarExpr::TypeCast(cast) => value = cast.projection_operand().0,
+                SemScalarExpr::ImplicitCast(cast) => value = cast.projection_operand().0,
+                SemScalarExpr::Collate(collation) => value = collation.argument(),
+                _ => {
+                    return AnalysisError::raise_unexpected_input(
+                        "JSON DEFAULT requires a constant, function, or operator expression",
+                    );
+                }
+            }
+        }
+    }
+}
+
+struct JsonDefaultScope<'a, T> {
+    context: &'a T,
+    query_depth: usize,
+}
+
+impl<T: ParseContext> SemanticVisitor for JsonDefaultScope<'_, T> {
+    fn enter_query(&mut self) {
+        self.query_depth += 1;
+    }
+
+    fn leave_query(&mut self) {
+        self.query_depth -= 1;
+    }
+
+    fn enter_expression(&mut self, expression: &SemScalarExpr) -> Result<(), AnalysisError> {
+        if self.query_depth > 0 {
+            return Ok(());
+        }
+        match expression {
+            SemScalarExpr::ColumnRef(_)
+            | SemScalarExpr::WholeRow(_)
+            | SemScalarExpr::SourceColumn(_) => {
+                AnalysisError::raise_unexpected_input("JSON DEFAULT cannot reference a column")
+            }
+            SemScalarExpr::FuncCall(function)
+                if self.context.is_aggregate_impl(function.name())
+                    || function.modifiers().over().is_some()
+                    || function.returns_set(self.context) == Some(true) =>
+            {
+                AnalysisError::raise_unexpected_input(
+                    "JSON DEFAULT cannot use aggregate, window, or set-returning functions",
+                )
+            }
+            _ => Ok(()),
+        }
     }
 }
 

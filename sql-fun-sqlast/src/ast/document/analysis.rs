@@ -1,8 +1,8 @@
 //! Interprets document syntax using the scalar resolver and its lexical scope.
 
 use super::{
-    DocumentExpr, JsonAggregate, JsonBehavior, JsonEncoding, JsonExprOp, JsonFormat,
-    JsonFormatType, JsonFunction, JsonKeyValue, JsonOutput, JsonValue, Xml, XmlExprOp,
+    DocumentExpr, JsonAggregate, JsonBehavior, JsonBehaviorType, JsonEncoding, JsonExprOp,
+    JsonFormat, JsonFormatType, JsonFunction, JsonKeyValue, JsonOutput, JsonValue, Xml, XmlExprOp,
     XmlSerialize,
 };
 use crate::{
@@ -148,7 +148,10 @@ impl Xml {
                 }
             }
             XmlExprOp::Xmlpi if arguments.is_empty() => Some(true),
-            _ => arguments.first().and_then(SemScalarExpr::is_not_null),
+            _ => match arguments.first() {
+                Some(argument) => argument.is_not_null(),
+                None => None,
+            },
         };
         Ok(DocumentScalarExpr::new(
             name,
@@ -203,22 +206,15 @@ fn json_result(
     let default_type = if matches!(
         name,
         "json_object" | "json_array" | "json_objectagg" | "json_arrayagg"
-    ) && arguments.iter().any(|operand| {
-        let ty = if let Some(array) = operand.as_array_subquery() {
-            array.query().result_columns().scalar_type()
-        } else {
-            operand.get_type()
-        };
-        ty.as_ref() == Some(&pg_type("jsonb"))
-    }) {
+    ) && arguments
+        .iter()
+        .any(|operand| operand.get_type().as_ref() == Some(&pg_type("jsonb")))
+    {
         "jsonb"
     } else {
         default_type
     };
-    let target = match output.and_then(|output| output.type_name.as_ref()) {
-        Some(target) => resolve_type(target, context)?,
-        None => Some(pg_type(default_type)),
-    };
+    let (target, format) = resolve_json_output(output, default_type, context)?;
     if let Some(target) = &target {
         let base = CommonType::base_type(context, target);
         let valid =
@@ -230,10 +226,7 @@ fn json_result(
             ))?;
         }
     }
-    if let Some(format) = output
-        .and_then(|output| output.returning.as_ref())
-        .and_then(|output| output.format.as_ref())
-    {
+    if let Some(format) = format {
         if let Some(target) = &target {
             format.validate_output(target)?;
         }
@@ -244,16 +237,45 @@ fn json_result(
     ))
 }
 
+fn resolve_json_output<'a>(
+    output: Option<&'a JsonOutput>,
+    default_type: &str,
+    context: &mut impl ParseContext,
+) -> Result<(Option<TypeReference>, Option<&'a JsonFormat>), AnalysisError> {
+    let target = if let Some(output) = output
+        && let Some(target) = &output.type_name
+    {
+        resolve_type(target, context)?
+    } else {
+        Some(pg_type(default_type))
+    };
+    let format = if let Some(output) = output
+        && let Some(returning) = &output.returning
+    {
+        returning.format.as_ref()
+    } else {
+        None
+    };
+    Ok((target, format))
+}
+
 fn is_json_type(value: &TypeReference) -> bool {
     value == &pg_type("json") || value == &pg_type("jsonb")
 }
 
 fn is_json_text(value: &TypeReference, context: &impl ParseContext) -> bool {
-    value == &pg_type("bytea")
-        || value
-            .definition_from_catalog(context)
-            .and_then(|ty| ty.category(context))
-            .is_some_and(|category| category.code() == 'S')
+    if value.is_array() == Some(true) {
+        return false;
+    }
+    if value == &pg_type("bytea") {
+        return true;
+    }
+    if let Some(definition) = value.definition_from_catalog(context)
+        && let Some(category) = definition.category(context)
+    {
+        return category.code() == 'S';
+    }
+    false
 }
 
 fn validate_json_input(
@@ -273,7 +295,7 @@ fn validate_json_input(
 }
 
 impl JsonFormat {
-    fn is_explicit(&self) -> bool {
+    const fn is_explicit(&self) -> bool {
         !matches!(self.format_type, JsonFormatType::Default)
             || !matches!(self.encoding, JsonEncoding::Default)
     }
@@ -446,6 +468,12 @@ impl DocumentExpr {
             }
             Self::JsonArrayQuery(value) => {
                 let query = SelectStatement::from_ast_in(&value.query, context, Some(scope))?;
+                let default_type = if query.result_columns().scalar_type() == Some(pg_type("jsonb"))
+                {
+                    "jsonb"
+                } else {
+                    "json"
+                };
                 arguments.push(SemScalarExpr::array_subquery(context, &query)?);
                 options.push(value.absent_on_null.to_string());
                 options.push(
@@ -458,7 +486,7 @@ impl DocumentExpr {
                 let not_null = context
                     .postgres_version()
                     .map(|version| version.major() >= 19);
-                ("json_array", value.output.as_ref(), "json", not_null)
+                ("json_array", value.output.as_ref(), default_type, not_null)
             }
             _ => return AnalysisError::raise_unexpected_input("unsupported raw scalar expression"),
         };
@@ -485,13 +513,43 @@ impl JsonBehavior {
     ) -> Result<(), AnalysisError> {
         options.push(format!("{:?}", self.btype));
         if let Some(expr) = &self.expr {
-            arguments.push(resolve_argument(expr, expected, context, scope)?);
+            let argument = resolve_argument(expr, None, context, scope)?;
+            DocumentScalarExpr::validate_json_default(&argument, context)?;
+            let argument = if let Some(target) = expected
+                && !matches!(argument.get_type(), Some(source) if source == pg_type("jsonb"))
+            {
+                convert_explicit(argument, target, context)?
+            } else {
+                argument
+            };
+            arguments.push(argument);
         }
         Ok(())
     }
 }
 
 impl JsonFunction {
+    const fn accepts_behavior(&self, behavior: JsonBehaviorType) -> bool {
+        matches!(
+            (self.op, behavior),
+            (_, JsonBehaviorType::Error)
+                | (
+                    JsonExprOp::Exists,
+                    JsonBehaviorType::True | JsonBehaviorType::False | JsonBehaviorType::Unknown
+                )
+                | (
+                    JsonExprOp::Query | JsonExprOp::Value,
+                    JsonBehaviorType::Null | JsonBehaviorType::Default
+                )
+                | (
+                    JsonExprOp::Query,
+                    JsonBehaviorType::Empty
+                        | JsonBehaviorType::EmptyArray
+                        | JsonBehaviorType::EmptyObject
+                )
+        )
+    }
+
     fn analyze(
         &self,
         context: &mut impl ParseContext,
@@ -553,20 +611,8 @@ impl JsonFunction {
             options.push(passing.name.clone());
             arguments.push(passing.val.analyze(&mut options, context, scope)?);
         }
-        let target = match self
-            .output
-            .as_ref()
-            .and_then(|output| output.type_name.as_ref())
-        {
-            Some(target) => resolve_type(target, context)?,
-            None => Some(pg_type(default_type)),
-        };
-        if let Some(format) = self
-            .output
-            .as_ref()
-            .and_then(|output| output.returning.as_ref())
-            .and_then(|output| output.format.as_ref())
-        {
+        let (target, format) = resolve_json_output(self.output.as_ref(), default_type, context)?;
+        if let Some(format) = format {
             if format.is_explicit() && !matches!(self.op, JsonExprOp::Query) {
                 return AnalysisError::raise_unexpected_input(
                     "RETURNING format is only allowed for JSON_QUERY",
@@ -579,6 +625,11 @@ impl JsonFunction {
         }
         for behavior in [&self.on_empty, &self.on_error] {
             if let Some(behavior) = behavior {
+                if !self.accepts_behavior(behavior.btype) {
+                    return AnalysisError::raise_unexpected_input(
+                        "JSON path behavior is invalid for this operation",
+                    );
+                }
                 behavior.analyze(
                     target.as_ref(),
                     &mut arguments,

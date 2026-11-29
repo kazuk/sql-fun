@@ -73,7 +73,7 @@ impl Constraint {
             return Ok(None);
         };
         if applicable && let Some(table) = pending {
-            applicable = table.validate_added_primary_key_not_null(context, target, &value)?;
+            applicable = table.validate_added_not_null(context, target, &value)?;
         }
         Ok(Some(Self::NotNull(value, applicable)))
     }

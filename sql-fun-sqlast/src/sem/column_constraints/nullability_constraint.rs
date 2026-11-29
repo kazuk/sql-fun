@@ -68,7 +68,7 @@ impl ColumnNullabilityConstraint {
         self.no_inherit
     }
 
-    pub(crate) const fn validate_on_create(&mut self) {
+    pub(crate) const fn mark_validated(&mut self) {
         self.validated = Some(true);
     }
 

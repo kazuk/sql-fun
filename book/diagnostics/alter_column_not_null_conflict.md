@@ -7,8 +7,10 @@ Code: `alter_column_not_null_conflict`. Severity: Error.
 ## When it is reported
 
 On PostgreSQL 18 and later, an ALTER TABLE statement requests a conflicting
-named NOT NULL constraint on a primary-key column that already has one.
-A different constraint name or NO INHERIT setting can cause this diagnostic.
+named NOT NULL constraint on a column that already has one. A different
+constraint name, a different NO INHERIT setting, or a request to add a
+validated constraint over an existing NOT VALID constraint can cause this
+diagnostic.
 
 ## What analysis knows and does not know
 

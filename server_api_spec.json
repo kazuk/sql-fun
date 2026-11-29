@@ -4419,17 +4419,17 @@
                   "const": "InputEncodingType"
                 },
                 {
-                  "description": "OMIT QUOTES cannot be used with a JSON_QUERY wrapper.",
+                  "description": "OMIT QUOTES cannot be used with a `JSON_QUERY` wrapper.",
                   "type": "string",
                   "const": "QuotesWithWrapper"
                 },
                 {
-                  "description": "RETURNING format is only allowed for JSON_QUERY.",
+                  "description": "RETURNING format is only allowed for `JSON_QUERY`.",
                   "type": "string",
                   "const": "ReturningFormat"
                 },
                 {
-                  "description": "JSON and JSON_SCALAR require a json or jsonb result type.",
+                  "description": "JSON and `JSON_SCALAR` require a json or jsonb result type.",
                   "type": "string",
                   "const": "ReturningJsonType"
                 },
@@ -10133,17 +10133,17 @@
                   "const": "InputEncodingType"
                 },
                 {
-                  "description": "OMIT QUOTES cannot be used with a JSON_QUERY wrapper.",
+                  "description": "OMIT QUOTES cannot be used with a `JSON_QUERY` wrapper.",
                   "type": "string",
                   "const": "QuotesWithWrapper"
                 },
                 {
-                  "description": "RETURNING format is only allowed for JSON_QUERY.",
+                  "description": "RETURNING format is only allowed for `JSON_QUERY`.",
                   "type": "string",
                   "const": "ReturningFormat"
                 },
                 {
-                  "description": "JSON and JSON_SCALAR require a json or jsonb result type.",
+                  "description": "JSON and `JSON_SCALAR` require a json or jsonb result type.",
                   "type": "string",
                   "const": "ReturningJsonType"
                 },
@@ -15739,17 +15739,17 @@
                   "const": "InputEncodingType"
                 },
                 {
-                  "description": "OMIT QUOTES cannot be used with a JSON_QUERY wrapper.",
+                  "description": "OMIT QUOTES cannot be used with a `JSON_QUERY` wrapper.",
                   "type": "string",
                   "const": "QuotesWithWrapper"
                 },
                 {
-                  "description": "RETURNING format is only allowed for JSON_QUERY.",
+                  "description": "RETURNING format is only allowed for `JSON_QUERY`.",
                   "type": "string",
                   "const": "ReturningFormat"
                 },
                 {
-                  "description": "JSON and JSON_SCALAR require a json or jsonb result type.",
+                  "description": "JSON and `JSON_SCALAR` require a json or jsonb result type.",
                   "type": "string",
                   "const": "ReturningJsonType"
                 },

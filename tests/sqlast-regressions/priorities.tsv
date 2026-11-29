@@ -40,10 +40,6 @@ medium	bundled-citext-17
 medium	bundled-citext-18
 medium	bundled-citext-19
 medium	bundled-cube-17
-medium	bundled-cube-18
-medium	bundled-cube-19
-medium	bundled-hstore-17
-medium	bundled-hstore-18
 medium	bundled-isn-17
 medium	bundled-isn-18
 medium	bundled-isn-19
@@ -68,6 +64,7 @@ medium	bundled-pg_walinspect-17
 medium	case-common-types-17
 medium	case-common-types-18
 medium	case-common-types-19
+medium	coalesce_semantic-19
 medium	collate-17
 medium	collate-18
 medium	collate-19
@@ -104,6 +101,9 @@ medium	drop-function-19
 medium	drop-operator-17
 medium	drop-operator-18
 medium	drop-operator-19
+medium	drop-view-17
+medium	drop-view-18
+medium	drop-view-19
 medium	extension-membership-17
 medium	extension-membership-18
 medium	extension-membership-19
@@ -265,6 +265,8 @@ light	bundled-autoinc-19
 light	bundled-bloom-17
 light	bundled-bloom-18
 light	bundled-bloom-19
+light	bundled-cube-18
+light	bundled-cube-19
 light	bundled-cube-1_2-17
 light	bundled-cube-1_2-18
 light	bundled-dblink-17
@@ -287,6 +289,8 @@ light	bundled-file_fdw-19
 light	bundled-fuzzystrmatch-17
 light	bundled-fuzzystrmatch-18
 light	bundled-fuzzystrmatch-19
+light	bundled-hstore-17
+light	bundled-hstore-18
 light	bundled-hstore-19
 light	bundled-insert_username-17
 light	bundled-insert_username-18
@@ -371,7 +375,6 @@ light	casts-18
 light	casts-19
 light	coalesce_semantic-17
 light	coalesce_semantic-18
-light	coalesce_semantic-19
 light	deprecated-references-17
 light	deprecated-references-18
 light	deprecated-references-19
@@ -387,9 +390,6 @@ light	document-xml-19
 light	domain-operators-default-17
 light	domain-operators-default-18
 light	domain-operators-default-19
-light	drop-view-17
-light	drop-view-18
-light	drop-view-19
 light	membership-comparisons-17
 light	membership-comparisons-18
 light	membership-comparisons-19

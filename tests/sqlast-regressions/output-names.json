@@ -302,5 +302,95 @@
         }
       ]
     }
+  },
+  {
+    "name": "output_names::sql_value_derived",
+    "sql": "SELECT d.current_date, d.\"user\", d.current_role, d.chosen FROM (SELECT CURRENT_DATE, USER, CURRENT_ROLE, CURRENT_USER AS chosen) d",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "current_date",
+          "type": {
+            "schema_name": "",
+            "local_name": "date",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "user",
+          "type": {
+            "schema_name": "",
+            "local_name": "name",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "current_role",
+          "type": {
+            "schema_name": "",
+            "local_name": "name",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "chosen",
+          "type": {
+            "schema_name": "",
+            "local_name": "name",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "output_names::sql_value_precedence",
+    "sql": "SELECT CASE WHEN true THEN CURRENT_DATE END, CASE WHEN true THEN CURRENT_DATE ELSE CURRENT_DATE END, CURRENT_DATE::date, USER::name",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "case",
+          "type": {
+            "schema_name": "",
+            "local_name": "date",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "current_date",
+          "type": {
+            "schema_name": "",
+            "local_name": "date",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "current_date",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "date",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "user",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "name",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
   }
 ]

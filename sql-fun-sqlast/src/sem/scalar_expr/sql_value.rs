@@ -33,6 +33,20 @@ pub enum SqlValueExpr {
 pub struct UnexpectedVariant;
 
 impl SqlValueExpr {
+    pub(super) const fn column_name(&self) -> &'static str {
+        match self {
+            Self::CurrentDate => "current_date",
+            Self::CurrentTime(_) => "current_time",
+            Self::CurrentTimestamp(_) => "current_timestamp",
+            Self::LocalTime(_) => "localtime",
+            Self::LocalTimestamp(_) => "localtimestamp",
+            Self::CurrentUser => "current_user",
+            Self::SessionUser => "session_user",
+            Self::CurrentSchema => "current_schema",
+            Self::CurrentCatalog => "current_catalog",
+        }
+    }
+
     pub(crate) fn from_common(
         name: &str,
         precision: Option<i32>,

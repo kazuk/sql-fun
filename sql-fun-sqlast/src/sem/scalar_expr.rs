@@ -1033,13 +1033,28 @@ mod test_get_type_and_is_not_null {
 }
 
 impl SemScalarExpr {
-    /// get column definition
+    /// Return the bound source column definition, if this expression references one.
     #[must_use]
     pub fn get_column_def(&self) -> Option<ColumnDefinition> {
         match self {
             Self::SourceColumn(value) => Some(value.definition()),
             Self::ColumnRef(c) => c.get_column_def().clone(),
-            Self::TypeCast(_)
+            Self::Array(_)
+            | Self::Const(_)
+            | Self::Arith(_)
+            | Self::Case(_)
+            | Self::Boolean(_)
+            | Self::NullTest(_)
+            | Self::SubLink(_)
+            | Self::Coalesce(_)
+            | Self::MinMax(_)
+            | Self::Collate(_)
+            | Self::SqlValue(_)
+            | Self::NamedArg(_)
+            | Self::Indirection(_)
+            | Self::ImplicitCast(_)
+            | Self::Unexpected(_)
+            | Self::TypeCast(_)
             | Self::FuncCall(_)
             | Self::Param(_)
             | Self::Constrained(_)
@@ -1054,16 +1069,19 @@ impl SemScalarExpr {
             | Self::WholeRow(_)
             | Self::Row(_)
             | Self::List(_) => None,
-            _ => todo!("not implemented {self:?}"),
         }
     }
 
     pub(crate) fn projection_name(&self, ast: &AstExpr, context: &impl ParseContext) -> String {
         if context.dialect() == Dialect::postgres() {
             self.postgres_strong_projection_name().unwrap_or_else(|| {
-                ast.postgres_weak_projection_name()
-                    .unwrap_or_default()
-                    .to_owned()
+                if let Some(name) = ast.postgres_sql_value_projection_name() {
+                    name.to_owned()
+                } else {
+                    ast.postgres_weak_projection_name()
+                        .unwrap_or_default()
+                        .to_owned()
+                }
             })
         } else {
             self.get_column_name()
@@ -1105,7 +1123,7 @@ impl SemScalarExpr {
         }
     }
 
-    /// get column name
+    /// Return the semantic name, or an empty string for an unnamed expression.
     #[must_use]
     pub fn get_column_name(&self) -> String {
         match self {
@@ -1130,7 +1148,7 @@ impl SemScalarExpr {
             Self::MinMax(value) => value.operation().to_owned(),
             Self::Collate(value) => value.argument().get_column_name(),
             Self::Document(value) => value.name().to_owned(),
-            Self::SqlValue(_sql_value_expr) => todo!(),
+            Self::SqlValue(value) => value.column_name().to_owned(),
             Self::Param(_) => String::new(),
             Self::Constrained(value) => value.name().to_owned(),
             Self::NamedArg(named_arg_expr) => named_arg_expr.value().get_column_name(),
@@ -1139,8 +1157,7 @@ impl SemScalarExpr {
             Self::Array(_) | Self::ArraySubquery(_) => "array".to_owned(),
             Self::Grouping(_) => "grouping".to_owned(),
             Self::MergeAction => "merge_action".to_owned(),
-            Self::Unexpected(_node) => todo!(),
-            Self::List(_) => String::new(),
+            Self::Unexpected(_) | Self::List(_) => String::new(),
         }
     }
 }
@@ -1150,10 +1167,13 @@ mod test_get_column_def_and_name {
     use crate::{
         names::{AliasName, ColumnName, FullName, TableName},
         sem::{
-            PgBuiltInType,
+            CastContext, CastDefinition, PgBuiltInType,
             create_table::ColumnDefinition,
-            scalar_expr::{ColumnReferenceExpr, SemScalarExpr, TableColumnRef, TypeReference},
+            scalar_expr::{
+                ColumnReferenceExpr, SemScalarExpr, SqlValueExpr, TableColumnRef, TypeReference,
+            },
         },
+        test_helpers::TestParseContext,
     };
 
     fn make_table_column_expr(
@@ -1178,6 +1198,34 @@ mod test_get_column_def_and_name {
         let col_def = expr.get_column_def().expect("column definition");
         assert_eq!(col_def.get_type_cloned(), Some(col_type));
         assert_eq!(expr.get_column_name(), "col");
+    }
+
+    #[test]
+    fn sql_value_metadata_through_implicit_casts() {
+        let date = SemScalarExpr::sql_value(&SqlValueExpr::CurrentDate);
+        let timestamp =
+            TypeReference::concrete_type_ref(&FullName::from_local_name("timestamp"), false);
+        let timestamptz =
+            TypeReference::concrete_type_ref(&FullName::from_local_name("timestamptz"), false);
+        let mut context = TestParseContext::default();
+        let implicit = Some(CastDefinition::new(CastContext::Implicit));
+        context.set_get_implicit_cast_result(
+            &date.get_type().unwrap(),
+            &timestamp,
+            implicit.clone(),
+        );
+        context.set_get_implicit_cast_result(&timestamp, &timestamptz, implicit);
+        let mut cast = date.clone();
+        SemScalarExpr::implicit_cast_if_require(&mut context, &timestamp, &mut cast).unwrap();
+        SemScalarExpr::implicit_cast_if_require(&mut context, &timestamptz, &mut cast).unwrap();
+
+        assert_eq!(context.reported_problem_count(), 0);
+        assert!(matches!(cast, SemScalarExpr::ImplicitCast(_)));
+        assert_eq!(date.get_column_name(), "current_date");
+        assert_eq!(date.get_column_def(), None);
+        assert_eq!(cast.get_column_name(), "current_date");
+        assert_eq!(cast.get_column_def(), None);
+        assert_eq!(cast.get_type(), Some(timestamptz));
     }
 }
 

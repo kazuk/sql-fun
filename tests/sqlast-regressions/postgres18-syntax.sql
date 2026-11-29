@@ -11,3 +11,7 @@ CREATE TABLE public.required_rows (
     explicit_id integer CONSTRAINT original_required NOT NULL,
     implicit_id integer NOT NULL
 );
+CREATE TABLE public.required_name_holder (
+    id integer CONSTRAINT collision_required_rows_id_not_null CHECK (id > 0)
+);
+CREATE TABLE public.collision_required_rows (id integer NOT NULL);

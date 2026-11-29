@@ -1,7 +1,11 @@
 //! Unresolved CREATE FOREIGN DATA WRAPPER syntax.
 
 use crate::{
-    ast::{FdwOption, Name, postgres::required},
+    ast::{
+        FdwOption, Name,
+        deparse::{DeparseError, SqlEmit, SqlWriter},
+        postgres::required,
+    },
     error::AnalysisError,
     syn::{self, ListOpt, Opt},
 };
@@ -153,5 +157,79 @@ mod tests {
             .map(|option| (option.name(), option.value()))
             .collect();
         assert_eq!(actual_options, options);
+    }
+}
+
+impl SqlEmit for ForeignDataWrapper {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("CREATE FOREIGN DATA WRAPPER")?;
+        writer.sql("CREATE FOREIGN DATA WRAPPER ");
+        writer.ident(self.name())?;
+        for routine in self.routines() {
+            let (keyword, name) = match routine {
+                FdwRoutineClause::Handler(name) => ("HANDLER", name),
+                FdwRoutineClause::Validator(name) => ("VALIDATOR", name),
+            };
+            writer.sql(" ");
+            if name.is_none() {
+                writer.sql("NO ");
+            }
+            writer.sql(keyword);
+            if let Some(parts) = name {
+                writer.sql(" ");
+                writer.names(parts, ".")?;
+            }
+        }
+        FdwOption::emit_options(self.options(), writer)
+    }
+}
+
+#[cfg(test)]
+mod emit_tests {
+    use crate::{
+        ast::{
+            Dialect,
+            deparse::{SqlEmit, SqlWriter},
+        },
+        parse_statements::parse_statements,
+    };
+
+    #[rstest::rstest]
+    #[case::omitted("plain")]
+    #[case::explicit(r#""My ""Wrapper" NO VALIDATOR NO HANDLER"#)]
+    #[case::named(
+        r#"wrapper VALIDATOR "My.Schema"."My Validator" HANDLER callbacks.handler OPTIONS ("select" E'a\\b''c', empty '')"#
+    )]
+    fn round_trips_wrapper_definition(#[case] definition: &str) {
+        let dialect = Dialect::postgres();
+        let sql = format!("CREATE FOREIGN DATA WRAPPER {definition}");
+        let original = parse_statements(&sql, dialect).next().unwrap().unwrap();
+        let rendered = original.deparse_sql(dialect).unwrap();
+        let reparsed = parse_statements(&rendered, dialect)
+            .next()
+            .unwrap()
+            .unwrap();
+        let original = original.foreign_data_wrapper().unwrap();
+        let reparsed = reparsed.foreign_data_wrapper().unwrap();
+
+        assert_eq!(reparsed.name(), original.name());
+        assert_eq!(reparsed.routines(), original.routines());
+        assert_eq!(reparsed.options().len(), original.options().len());
+        for (actual, expected) in reparsed.options().iter().zip(original.options()) {
+            assert_eq!(actual.name(), expected.name());
+            assert_eq!(actual.value(), expected.value());
+        }
+    }
+
+    #[test]
+    fn rejects_sqlite_output() {
+        let statement =
+            parse_statements("CREATE FOREIGN DATA WRAPPER wrapper", Dialect::postgres())
+                .next()
+                .unwrap()
+                .unwrap();
+        let wrapper = statement.foreign_data_wrapper().unwrap();
+        let mut writer = SqlWriter::new(Dialect::sqlite());
+        assert!(wrapper.emit(&mut writer).unwrap_err().is_invalid_syntax());
     }
 }

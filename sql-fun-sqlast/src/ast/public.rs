@@ -133,6 +133,10 @@ pub enum StatementKind {
     DropTrigger,
     /// SQLite ANALYZE.
     Analyze,
+    /// Rebuild indexes.
+    Reindex,
+    /// Optimize Turso indexes.
+    OptimizeIndex,
     /// SQLite VACUUM.
     Vacuum,
     /// SELECT, VALUES, or a set operation.
@@ -234,6 +238,8 @@ impl std::fmt::Display for StatementKind {
             Self::CreateTrigger => "CREATE TRIGGER",
             Self::CreateRule => "CREATE RULE",
             Self::DropTrigger => "DROP TRIGGER",
+            Self::Reindex => "REINDEX",
+            Self::OptimizeIndex => "OPTIMIZE INDEX",
             Self::Analyze => "ANALYZE",
             Self::Vacuum => "VACUUM",
             Self::Query => "query",
@@ -465,6 +471,8 @@ impl StatementNode {
             Self::CreateTrigger(_) => StatementKind::create_trigger(),
             Self::CreateRule(_) => StatementKind::create_rule(),
             Self::DropTrigger(_) => StatementKind::drop_trigger(),
+            Self::Reindex(_) => StatementKind::Reindex,
+            Self::OptimizeIndex(_) => StatementKind::OptimizeIndex,
             Self::Analyze(_) => StatementKind::Analyze,
             Self::Vacuum(_) => StatementKind::Vacuum,
             Self::AlterFunction(_) => StatementKind::alter_function(),

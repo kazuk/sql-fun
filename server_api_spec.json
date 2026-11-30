@@ -611,6 +611,37 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A REINDEX target does not exist.",
+                  "type": "object",
+                  "properties": {
+                    "SqliteReindexTargetMissing": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "SqliteReindexTargetMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A named OPTIMIZE INDEX target does not exist.",
+                  "type": "object",
+                  "properties": {
+                    "TursoOptimizeIndexMissing": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "TursoOptimizeIndexMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "OPTIMIZE INDEX requires the Turso engine.",
+                  "type": "string",
+                  "const": "TursoOptimizeIndexRequired"
+                },
+                {
                   "description": "An explicitly named SQLite maintenance database is absent.",
                   "type": "object",
                   "properties": {
@@ -6458,6 +6489,37 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A REINDEX target does not exist.",
+                  "type": "object",
+                  "properties": {
+                    "SqliteReindexTargetMissing": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "SqliteReindexTargetMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A named OPTIMIZE INDEX target does not exist.",
+                  "type": "object",
+                  "properties": {
+                    "TursoOptimizeIndexMissing": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "TursoOptimizeIndexMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "OPTIMIZE INDEX requires the Turso engine.",
+                  "type": "string",
+                  "const": "TursoOptimizeIndexRequired"
+                },
+                {
                   "description": "An explicitly named SQLite maintenance database is absent.",
                   "type": "object",
                   "properties": {
@@ -12195,6 +12257,37 @@
                     "SqliteAnalyzeTargetMissing"
                   ],
                   "additionalProperties": false
+                },
+                {
+                  "description": "A REINDEX target does not exist.",
+                  "type": "object",
+                  "properties": {
+                    "SqliteReindexTargetMissing": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "SqliteReindexTargetMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A named OPTIMIZE INDEX target does not exist.",
+                  "type": "object",
+                  "properties": {
+                    "TursoOptimizeIndexMissing": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "TursoOptimizeIndexMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "OPTIMIZE INDEX requires the Turso engine.",
+                  "type": "string",
+                  "const": "TursoOptimizeIndexRequired"
                 },
                 {
                   "description": "An explicitly named SQLite maintenance database is absent.",

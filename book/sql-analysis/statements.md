@@ -120,6 +120,29 @@ quotes for filename literals
 ([#1343](https://github.com/kazuk/sql-fun/issues/1343)). Turso-specific runtime
 behavior is unverified.
 
+### Index maintenance
+
+`REINDEX` represents rebuilding all eligible indexes. A qualified name selects
+a table or index in the named database. In SQLite an unqualified collation
+name takes precedence over a table or index of the same name. SQLite 3.53 and
+later also recognize unqualified `EXPRESSIONS`, which selects expression
+indexes in addition to any matching named targets.
+
+`OPTIMIZE INDEX [name]` is available for a datasource whose engine is
+`Turso` and whose SQL dialect is SQLite. With no name it targets all eligible
+indexes. A named ordinary B-tree index is accepted with no optimization
+effect. Turso requires its experimental index-method feature to execute
+`OPTIMIZE INDEX` and disallows `REINDEX` in MVCC mode. These are runtime
+prerequisites. SQLite's `PRAGMA optimize` is a separate statement.
+
+Both maintenance statements produce no result columns and preserve logical
+index definitions. Named analysis can reach unfinished production catalog
+lookups for [attached database names](https://github.com/kazuk/sql-fun/issues/550),
+[index identities and methods](https://github.com/kazuk/sql-fun/issues/552),
+or [registered collations and Turso locale index usage](https://github.com/kazuk/sql-fun/issues/1345).
+These lookup gaps can terminate analysis. Turso execution behavior was checked
+against the Turso 0.8.3 source and upstream tests without a live runtime.
+
 ## Unimplemented SQLite and Turso statement analysis
 
 The following SQLite/Turso statements are recognized but cannot yet be analyzed
@@ -131,7 +154,6 @@ terminate analysis instead of producing a structured diagnostic.
 | Attached databases | ATTACH and DETACH | [#550](https://github.com/kazuk/sql-fun/issues/550) |
 | Transactions | BEGIN, COMMIT, ROLLBACK, SAVEPOINT and RELEASE | [#551](https://github.com/kazuk/sql-fun/issues/551) |
 | Index lifecycle | CREATE INDEX and DROP INDEX | [#552](https://github.com/kazuk/sql-fun/issues/552) |
-| Index maintenance | REINDEX and OPTIMIZE | [#553](https://github.com/kazuk/sql-fun/issues/553) |
 | Virtual tables | CREATE VIRTUAL TABLE | [#554](https://github.com/kazuk/sql-fun/issues/554) |
 | View removal | DROP VIEW | [#556](https://github.com/kazuk/sql-fun/issues/556) |
 | Connection settings | PRAGMA statements | [#557](https://github.com/kazuk/sql-fun/issues/557) |

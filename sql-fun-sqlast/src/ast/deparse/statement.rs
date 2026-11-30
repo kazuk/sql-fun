@@ -24,6 +24,18 @@ impl SqlEmit for StatementNode {
             Self::Delete(v) => v.emit(writer),
             Self::Merge(v) => v.emit(writer),
             Self::View(v) => v.emit(writer),
+            Self::Reindex(target) | Self::OptimizeIndex(target) => {
+                let keyword = match self {
+                    Self::Reindex(_) => "REINDEX",
+                    _ => "OPTIMIZE INDEX",
+                };
+                writer.sql(keyword);
+                if let Some(target) = target {
+                    writer.sql(" ");
+                    target.emit(writer)?;
+                }
+                Ok(())
+            }
             Self::Analyze(target) => {
                 writer.sql("ANALYZE");
                 if let Some(target) = target {

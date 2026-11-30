@@ -361,6 +361,12 @@ pub enum AnalysisProblem {
     QueryAnalysis(QueryAnalysisProblem),
     /// An ANALYZE target is absent from the SQLite catalog.
     SqliteAnalyzeTargetMissing(FullName),
+    /// A REINDEX target does not exist.
+    SqliteReindexTargetMissing(FullName),
+    /// A named OPTIMIZE INDEX target does not exist.
+    TursoOptimizeIndexMissing(FullName),
+    /// OPTIMIZE INDEX requires the Turso engine.
+    TursoOptimizeIndexRequired,
     /// An explicitly named SQLite maintenance database is absent.
     SqliteMaintenanceDatabaseMissing(String),
     /// A VACUUM INTO destination is statically known to be non-text.
@@ -844,6 +850,9 @@ impl AnalysisProblem {
             Self::OperatorNameSyntax(_) => "operator_name_syntax",
             Self::CrossDatabaseOperatorReference(_) => "cross_database_operator_reference",
             Self::QueryAnalysis(problem) => problem.code(),
+            Self::SqliteReindexTargetMissing(_) => "sqlite_reindex_target_missing",
+            Self::TursoOptimizeIndexMissing(_) => "turso_optimize_index_missing",
+            Self::TursoOptimizeIndexRequired => "turso_optimize_index_required",
             Self::SqliteAnalyzeTargetMissing(_) => "sqlite_analyze_target_missing",
             Self::SqliteMaintenanceDatabaseMissing(_) => "sqlite_maintenance_database_missing",
             Self::SqliteVacuumDestinationNotText => "sqlite_vacuum_destination_not_text",
@@ -973,6 +982,9 @@ impl AnalysisProblem {
             | Self::InvalidOperatorDeclaration(..)
             | Self::InvalidLanguageDeclaration(..)
             | Self::InvalidCastDeclaration(..)
+            | Self::SqliteReindexTargetMissing(_)
+            | Self::TursoOptimizeIndexMissing(_)
+            | Self::TursoOptimizeIndexRequired
             | Self::SqliteAnalyzeTargetMissing(_)
             | Self::SqliteMaintenanceDatabaseMissing(_)
             | Self::SqliteVacuumDestinationNotText
@@ -1126,6 +1138,9 @@ impl DiagnosticMessage for AnalysisProblem {
                 parts.join(".")
             ),
             Self::QueryAnalysis(problem) => problem.diagnostic_message(),
+            Self::SqliteReindexTargetMissing(name) => format!("REINDEX target {name} does not exist"),
+            Self::TursoOptimizeIndexMissing(name) => format!("OPTIMIZE INDEX target {name} does not exist"),
+            Self::TursoOptimizeIndexRequired => "OPTIMIZE INDEX requires Turso".to_owned(),
             Self::SqliteAnalyzeTargetMissing(name) => format!("ANALYZE target {name} does not exist"),
             Self::SqliteMaintenanceDatabaseMissing(name) => format!("unknown SQLite database {name}"),
             Self::SqliteVacuumDestinationNotText => "VACUUM INTO requires a text filename".to_owned(),

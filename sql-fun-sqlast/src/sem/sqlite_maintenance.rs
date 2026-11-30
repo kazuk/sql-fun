@@ -37,8 +37,127 @@ pub enum AnalyzeTarget {
 pub enum SqliteMaintenance {
     /// Refresh planner statistics.
     Analyze(AnalyzeTarget),
+    /// Rebuild indexes matching the recorded scope.
+    Reindex(IndexMaintenanceTarget),
+    /// Optimize eligible Turso indexes.
+    OptimizeIndex(IndexMaintenanceTarget),
     /// Rebuild or copy a database.
     Vacuum(VacuumOperation),
+}
+
+/// A completed maintenance target lookup or an engine-wide scope.
+#[derive(Clone, Debug)]
+pub enum IndexMaintenanceTarget {
+    /// All indexes eligible for the operation.
+    All,
+    /// The effects selected by a named REINDEX.
+    Rebuild(ReindexSelection),
+    /// A Turso index, including the valid no-op case.
+    Optimize {
+        /// Canonical index identity.
+        index: FullName,
+        /// Whether the index method supports optimization.
+        eligible: bool,
+    },
+    /// A rejected operation.
+    Rejected(Box<RejectedMaintenance>),
+}
+
+/// The union of index scopes selected by a named REINDEX.
+#[derive(Clone, Debug, Default, derive_getters::Getters)]
+pub struct ReindexSelection {
+    /// Rebuild all expression indexes.
+    expressions: bool,
+    /// Rebuild indexes using this collation.
+    collation: Option<FullName>,
+    /// Rebuild indexes belonging to this resolved relation.
+    relation: Option<FullName>,
+    /// Rebuild this resolved index.
+    index: Option<FullName>,
+}
+
+impl IndexMaintenanceTarget {
+    fn resolve(
+        name: &Name,
+        optimize: bool,
+        turso: bool,
+        context: &mut impl ParseContext,
+    ) -> Result<Self, AnalysisError> {
+        let requested = match name.parts() {
+            [local] => FullName::from_local_name(local),
+            [database, local] => {
+                let Some(database) = context.sqlite_database(database) else {
+                    let problem = AnalysisProblem::sqlite_maintenance_database_missing(database);
+                    return RejectedMaintenance::report(name, problem, context).map(Self::Rejected);
+                };
+                FullName::with_schema(database.as_str(), local)
+            }
+            _ => {
+                return Err(AnalysisError::unexpected_input_error(
+                    "index maintenance target",
+                ));
+            }
+        };
+        if optimize {
+            if let Some(index) = context.sqlite_maintenance_index(&requested) {
+                return Ok(Self::Optimize {
+                    eligible: context.turso_index_can_optimize(&index),
+                    index,
+                });
+            }
+            let problem = AnalysisProblem::TursoOptimizeIndexMissing((&requested).into());
+            return RejectedMaintenance::report(name, problem, context).map(Self::Rejected);
+        }
+        let selection = ReindexSelection::resolve(&requested, turso, context);
+        if selection.expressions
+            || selection.collation.is_some()
+            || selection.relation.is_some()
+            || selection.index.is_some()
+        {
+            return Ok(Self::Rebuild(selection));
+        }
+        let problem = AnalysisProblem::SqliteReindexTargetMissing((&requested).into());
+        RejectedMaintenance::report(name, problem, context).map(Self::Rejected)
+    }
+}
+
+impl ReindexSelection {
+    fn resolve(name: &FullName, turso: bool, context: &impl ParseContext) -> Self {
+        let unqualified = name.schema().is_none();
+        let expressions =
+            !turso && unqualified && name.name().as_str().eq_ignore_ascii_case("expressions");
+        let (collation, collation_first) = if !unqualified {
+            (None, false)
+        } else if turso {
+            match context.turso_reindex_collation(name) {
+                Some((collation, first)) => (Some(collation), first),
+                None => (None, false),
+            }
+        } else {
+            (context.sqlite_reindex_collation(name), true)
+        };
+        if collation_first && collation.is_some() {
+            return Self {
+                expressions,
+                collation,
+                ..Self::default()
+            };
+        }
+        let relation =
+            expand_relation_search_path(context, name, |key| context.sqlite_relation_identity(key));
+        let index = if turso && relation.is_some() {
+            None
+        } else {
+            context.sqlite_maintenance_index(name)
+        };
+        let collation = collation.filter(|_| relation.is_none() && index.is_none());
+        Self {
+            expressions,
+            collation,
+            relation,
+            index,
+        }
+    }
 }
 
 /// The operand and reason retained when a maintenance name cannot be resolved.
@@ -223,6 +342,170 @@ impl SqliteMaintenance {
         {
             destination.visit(visitor)?;
         }
+        Ok(())
+    }
+}
+
+impl SqliteMaintenance {
+    pub(crate) fn index_maintenance(
+        target: Option<&Name>,
+        optimize: bool,
+        context: &mut impl ParseContext,
+    ) -> Result<SemAst, AnalysisError> {
+        let turso = context
+            .metadata()
+            .engine()
+            .as_custom()
+            .is_some_and(|engine| engine.eq_ignore_ascii_case("turso"));
+        let target = if optimize && !turso {
+            let name = target.cloned().unwrap_or_default();
+            IndexMaintenanceTarget::Rejected(RejectedMaintenance::report(
+                &name,
+                AnalysisProblem::TursoOptimizeIndexRequired,
+                context,
+            )?)
+        } else {
+            target
+                .map(|name| IndexMaintenanceTarget::resolve(name, optimize, turso, context))
+                .transpose()?
+                .unwrap_or(IndexMaintenanceTarget::All)
+        };
+        let operation = if optimize {
+            Self::OptimizeIndex(target)
+        } else {
+            Self::Reindex(target)
+        };
+        Ok(SemAst::sqlite_maintenance(operation))
+    }
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod index_maintenance_tests {
+    use crate::{
+        CacheContext,
+        ast::Dialect,
+        context::ParseContext,
+        names::{FullName, SchemaName, TableName},
+        sem::{
+            CreateIndex, IndexElementCollection, IndexMaintenanceTarget, SemAst, SqliteMaintenance,
+        },
+        test_helpers::{TestParseContext, public_analysis::statement},
+    };
+
+    #[rstest::rstest]
+    #[case::keyword("REINDEX EXPRESSIONS", true)]
+    #[case::quoted("REINDEX \"ExPrEsSiOnS\"", true)]
+    #[case::qualified("REINDEX main.expressions", false)]
+    fn expression_scope_and_named_index(
+        #[case] sql: &str,
+        #[case] expressions: bool,
+    ) -> testresult::TestResult {
+        let oracle = rusqlite::Connection::open_in_memory()?;
+        oracle.execute_batch(
+            "CREATE TABLE t (a INTEGER); CREATE INDEX expressions ON t(a); \
+             CREATE INDEX expression_index ON t(a + 1);",
+        )?;
+        oracle.execute_batch(sql)?;
+
+        let index = FullName::with_schema("main", "expressions");
+        let mut context = TestParseContext::default().with_dialect(Dialect::sqlite());
+        context.set_search_path(&[SchemaName::from("main")]);
+        let context = context.apply_create_index(&CreateIndex::new(
+            &index,
+            &TableName::from(FullName::with_schema("main", "t")),
+            &IndexElementCollection::default(),
+        ))?;
+        let result = SemAst::from_ast(
+            &statement(sql, Dialect::sqlite()),
+            context,
+            &mut CacheContext::new(),
+        )?;
+        let SemAst::SqliteMaintenance(operation) = result.ast() else {
+            panic!("expected index maintenance");
+        };
+        let SqliteMaintenance::Reindex(IndexMaintenanceTarget::Rebuild(selection)) =
+            operation.as_ref()
+        else {
+            panic!("expected a resolved REINDEX scope");
+        };
+        assert_eq!(*selection.expressions(), expressions);
+        assert_eq!(selection.index().as_ref(), Some(&index));
+        assert!(result.ast().result_columns().is_none());
+        assert_eq!(result.context().create_indexes_len(), 1);
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::reindex("REINDEX missing", "sqlite_reindex_target_missing")]
+    #[case::optimize("OPTIMIZE INDEX", "turso_optimize_index_required")]
+    fn reports_rejection_and_continues(
+        #[case] sql: &str,
+        #[case] diagnostic: &str,
+    ) -> testresult::TestResult {
+        let oracle = rusqlite::Connection::open_in_memory()?;
+        assert!(oracle.execute_batch(sql).is_err());
+        let mut cache = CacheContext::new();
+        let result = SemAst::from_ast(
+            &statement(sql, Dialect::sqlite()),
+            TestParseContext::default().with_dialect(Dialect::sqlite()),
+            &mut cache,
+        )?;
+        assert!(result.context().has_reported_problem(diagnostic));
+        let SemAst::SqliteMaintenance(operation) = result.ast() else {
+            panic!("expected index maintenance");
+        };
+        let (SqliteMaintenance::Reindex(IndexMaintenanceTarget::Rejected(rejection))
+        | SqliteMaintenance::OptimizeIndex(IndexMaintenanceTarget::Rejected(rejection))) =
+            operation.as_ref()
+        else {
+            panic!("expected a retained rejection");
+        };
+        assert_eq!(rejection.problem().code(), diagnostic);
+        let next = SemAst::from_ast(
+            &statement("SELECT 1", Dialect::sqlite()),
+            result.into_context(),
+            &mut cache,
+        )?;
+        assert!(next.ast().result_columns().is_some());
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::ordinary_index(false)]
+    #[case::index_method(true)]
+    fn turso_retains_all_scope_and_named_index_eligibility(
+        #[case] eligible: bool,
+    ) -> testresult::TestResult {
+        let metadata = serde_json::from_value(serde_json::json!({
+            "engine": "Turso", "dialect": "SQLite"
+        }))?;
+        let index = FullName::with_schema("main", "idx");
+        let mut context = TestParseContext::default().with_metadata(&metadata);
+        if eligible {
+            context.setup_turso_optimizable_index(&index);
+        }
+        let context = context.apply_create_index(&CreateIndex::new(
+            &index,
+            &TableName::from(FullName::with_schema("main", "t")),
+            &IndexElementCollection::default(),
+        ))?;
+        let mut cache = CacheContext::new();
+        let all = SemAst::from_ast(
+            &statement("OPTIMIZE INDEX", Dialect::sqlite()),
+            context,
+            &mut cache,
+        )?;
+        assert!(matches!(all.ast(), SemAst::SqliteMaintenance(operation)
+            if matches!(operation.as_ref(), SqliteMaintenance::OptimizeIndex(IndexMaintenanceTarget::All))));
+        let named = SemAst::from_ast(
+            &statement("OPTIMIZE INDEX main.idx", Dialect::sqlite()),
+            all.into_context(),
+            &mut cache,
+        )?;
+        assert!(matches!(named.ast(), SemAst::SqliteMaintenance(operation)
+            if matches!(operation.as_ref(), SqliteMaintenance::OptimizeIndex(
+                IndexMaintenanceTarget::Optimize { index: found, eligible: can_optimize })
+                if found == &index && *can_optimize == eligible)));
         Ok(())
     }
 }

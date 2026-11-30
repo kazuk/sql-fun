@@ -1,6 +1,8 @@
 mod cast_info;
 mod conflict_info;
 
+#[cfg(feature = "sqlite")]
+use crate::sem::IndexElementCollection;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
@@ -176,7 +178,7 @@ impl TestParseContext {
         self.apply_create_index(&CreateIndex::new(
             &FullName::with_schema("main", index),
             &TableName::from(FullName::with_schema("main", "t")),
-            &crate::sem::IndexElementCollection::default(),
+            &IndexElementCollection::default(),
         ))
     }
 
@@ -187,7 +189,7 @@ impl TestParseContext {
             Vec::new(),
             CreateTableMode::Default,
             false,
-            &crate::test_helpers::source_span(),
+            &source_span(),
         );
         self.set_get_table_impl_result(name, &Some(definition));
     }

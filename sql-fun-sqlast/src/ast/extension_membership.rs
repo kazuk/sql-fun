@@ -54,6 +54,14 @@ struct AccessMethodObject {
     method: String,
 }
 
+impl SqlEmit for AccessMethodObject {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        self.name.emit(writer)?;
+        writer.sql(" USING ");
+        writer.ident(&self.method)
+    }
+}
+
 impl TryFrom<&syn::Node> for AccessMethodObject {
     type Error = AnalysisError;
 
@@ -157,11 +165,7 @@ impl SqlEmit for ExtensionMember {
                 target.emit_operator_member_target(writer)
             }
             MemberTarget::Object(target) => target.emit_object_target(self.kind.code(), writer),
-            MemberTarget::AccessMethodObject(target) => {
-                target.name.emit(writer)?;
-                writer.sql(" USING ");
-                writer.ident(&target.method)
-            }
+            MemberTarget::AccessMethodObject(target) => target.emit(writer),
         }
     }
 }

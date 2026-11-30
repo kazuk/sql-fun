@@ -1,7 +1,7 @@
 use crate::ast::{
     AlterFunction, AlterOwner, AlterSequence, Comment, Dialect, DropBehavior, DropFunction,
-    DropTable, EnumType, Expr, Extension, Literal, Name, ObjectArgument, ObjectTarget, Role,
-    Sequence, SyntaxOption, SyntaxValue, VariableSet, VariableSetKind, View, ViewCheckOption,
+    DropTable, EnumType, Expr, Extension, Literal, Name, ObjectArgument, ObjectKind, ObjectTarget,
+    Role, Sequence, SyntaxOption, SyntaxValue, VariableSet, VariableSetKind, View, ViewCheckOption,
     deparse::{DeparseError, SqlEmit, SqlWriter},
 };
 
@@ -588,7 +588,7 @@ impl SqlEmit for Comment {
         writer.sql("COMMENT ON ");
         Self::emit_comment_kind(writer, kind)?;
         writer.sql(" ");
-        self.target.emit_comment_target(kind, writer)?;
+        self.target.emit_object_target(kind, writer)?;
         writer.sql(" IS ");
         if self.text.is_empty() {
             // PostgreSQL treats both NULL and an empty string as removing the comment.
@@ -604,56 +604,13 @@ impl Comment {
     pub(crate) fn canonical_target(&self) -> Result<String, DeparseError> {
         let mut writer = SqlWriter::new(Dialect::postgres());
         self.target
-            .emit_comment_target(self.object_kind.code(), &mut writer)?;
+            .emit_object_target(self.object_kind.code(), &mut writer)?;
         Ok(writer.into_sql())
     }
 
     fn emit_comment_kind(writer: &mut SqlWriter, kind: u32) -> Result<(), DeparseError> {
-        let keyword = match kind {
-            1 => "ACCESS METHOD",
-            2 => "AGGREGATE",
-            6 => "CAST",
-            7 => "COLUMN",
-            8 => "COLLATION",
-            9 => "CONVERSION",
-            10 => "DATABASE",
-            13 => "DOMAIN",
-            14 => "CONSTRAINT",
-            15 => "EVENT TRIGGER",
-            16 => "EXTENSION",
-            17 => "FOREIGN DATA WRAPPER",
-            18 => "SERVER",
-            19 => "FOREIGN TABLE",
-            20 => "FUNCTION",
-            21 => "INDEX",
-            22 => "LANGUAGE",
-            23 => "LARGE OBJECT",
-            24 => "MATERIALIZED VIEW",
-            25 => "OPERATOR CLASS",
-            26 => "OPERATOR",
-            27 => "OPERATOR FAMILY",
-            29 => "POLICY",
-            30 => "PROCEDURE",
-            31 => "PUBLICATION",
-            34 => "ROLE",
-            35 => "ROUTINE",
-            36 => "RULE",
-            37 => "SCHEMA",
-            38 => "SEQUENCE",
-            39 => "SUBSCRIPTION",
-            40 => "STATISTICS",
-            41 => "CONSTRAINT",
-            42 => "TABLE",
-            43 => "TABLESPACE",
-            44 => "TRANSFORM",
-            45 => "TRIGGER",
-            46 => "TEXT SEARCH CONFIGURATION",
-            47 => "TEXT SEARCH DICTIONARY",
-            48 => "TEXT SEARCH PARSER",
-            49 => "TEXT SEARCH TEMPLATE",
-            50 => "TYPE",
-            52 => "VIEW",
-            _ => return writer.unsupported("COMMENT object kind"),
+        let Some(keyword) = ObjectKind::from(kind).sql_keyword() else {
+            return writer.unsupported("COMMENT object kind");
         };
         writer.sql(keyword);
         Ok(())
@@ -881,10 +838,14 @@ impl ObjectTarget {
         writer.names(&self.name, ".")
     }
 
-    fn emit_comment_target(&self, kind: u32, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+    pub(in crate::ast) fn emit_object_target(
+        &self,
+        kind: u32,
+        writer: &mut SqlWriter,
+    ) -> Result<(), DeparseError> {
         if kind == 6 {
             let Some(cast) = &self.cast else {
-                return writer.invalid("COMMENT ON CAST", "source and target types are required");
+                return writer.invalid("cast target", "source and target types are required");
             };
             writer.sql("(");
             cast.source.emit(writer)?;
@@ -895,7 +856,7 @@ impl ObjectTarget {
         }
         if matches!(kind, 13 | 50) {
             let Some(type_name) = &self.type_name else {
-                return writer.invalid("COMMENT target", "a type name is required");
+                return writer.invalid("object target", "a type name is required");
             };
             return type_name.emit(writer);
         }
@@ -912,7 +873,7 @@ impl ObjectTarget {
         }
         if kind == 44 {
             let Some(target) = &self.transform else {
-                return writer.invalid("COMMENT ON TRANSFORM", "a type and language are required");
+                return writer.invalid("transform target", "a type and language are required");
             };
             writer.sql("FOR ");
             target.type_name.emit(writer)?;
@@ -920,7 +881,7 @@ impl ObjectTarget {
             return writer.ident(&target.language);
         }
         if self.name.is_empty() {
-            return writer.invalid("COMMENT target", "an object name is required");
+            return writer.invalid("object target", "an object name is required");
         }
         match kind {
             7 => writer.names(&self.name, "."),
@@ -930,13 +891,13 @@ impl ObjectTarget {
             2 => self.emit_aggregate_target(writer),
             20 | 30 | 35 => self.emit_named_target(writer),
             26 => self.emit_operator_target(writer),
-            _ => self.emit_plain_comment_target(writer),
+            _ => self.emit_plain_object_target(writer),
         }
     }
 
     fn emit_contained_comment_target(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         if self.name.len() < 2 {
-            return writer.invalid("COMMENT target", "the object requires its containing table");
+            return writer.invalid("object target", "the object requires its containing table");
         }
         let last = self.name.len() - 1;
         writer.ident(&self.name[last])?;
@@ -944,7 +905,7 @@ impl ObjectTarget {
         writer.names(&self.name[..last], ".")
     }
 
-    fn emit_plain_comment_target(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+    fn emit_plain_object_target(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         if self.argument_types.is_some()
             || self.cast.is_some()
             || self.type_name.is_some()
@@ -952,7 +913,7 @@ impl ObjectTarget {
             || self.transform.is_some()
         {
             return writer.invalid(
-                "COMMENT target",
+                "object target",
                 "this object kind does not accept an argument signature",
             );
         }
@@ -1004,6 +965,18 @@ impl ObjectTarget {
             return writer.invalid("operator target", "an operator name is required");
         }
         Name::from_parts(&self.name).emit_operator(writer)?;
+        self.emit_operator_signature(writer)
+    }
+
+    pub(in crate::ast) fn emit_operator_member_target(
+        &self,
+        writer: &mut SqlWriter,
+    ) -> Result<(), DeparseError> {
+        Name::from_parts(&self.name).emit_operator_object_name(writer)?;
+        self.emit_operator_signature(writer)
+    }
+
+    fn emit_operator_signature(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         let Some(argument_types) = &self.argument_types else {
             return writer.invalid("object signature", "an argument list is required");
         };

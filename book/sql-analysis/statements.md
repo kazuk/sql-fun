@@ -264,9 +264,8 @@ conversions, event triggers, foreign tables and servers, operator families,
 procedural languages, text search objects, and array types whose PostgreSQL
 catalog identities are unavailable
 ([#1189](https://github.com/kazuk/sql-fun/issues/1189)).
-Commands that render the submitted SQL report `query_deparse` for standalone
-membership statements. Schema-file analysis can apply supported forms
-([#1190](https://github.com/kazuk/sql-fun/issues/1190)).
+`sql-fun test` can analyze standalone membership statements against the
+configured catalog and report membership diagnostics for supported targets.
 
 See [PostgreSQL view removal](#postgresql-view-removal) for `DROP VIEW` behavior.
 

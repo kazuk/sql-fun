@@ -36,7 +36,7 @@ impl SqlEmit for StatementNode {
             Self::AlterFunction(v) => v.emit(writer),
             Self::DropFunction(v) => v.emit(writer),
             Self::DropRule(_) => writer.unsupported("DROP RULE"),
-            Self::ExtensionMembership(_) => writer.unsupported("ALTER EXTENSION"),
+            Self::ExtensionMembership(value) => value.emit(writer),
             Self::Extension(v) => v.emit(writer),
             Self::VariableSet(v) => v.emit(writer),
             Self::EnumType(v) => v.emit(writer),

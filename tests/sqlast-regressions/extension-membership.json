@@ -52,5 +52,41 @@
         }
       ]
     }
+  },
+  {
+    "name": "standalone_drop_exact_member",
+    "sql": "ALTER EXTENSION \"member_probe\" DROP FUNCTION \"public\".\"member_probe\"()",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "standalone_drop_nonmember_overload",
+    "sql": "ALTER EXTENSION member_probe DROP FUNCTION public.member_probe(text)",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "standalone_missing_member",
+    "sql": "ALTER EXTENSION member_probe ADD FUNCTION public.no_such_member(integer)",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "standalone_add_qualified_prefix_operator",
+    "sql": "ALTER EXTENSION member_probe ADD OPERATOR \"pg_catalog\".- (NONE, integer)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

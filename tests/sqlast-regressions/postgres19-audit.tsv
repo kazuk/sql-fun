@@ -529,6 +529,7 @@ schema-views-diagnostics	invalid_view_declarations_are_structured::rename	yes	se
 schema-views-diagnostics	invalid_view_declarations_are_structured::type_change	yes	server-rejects	"42P16 cannot change data type of view column ""key"" from integer to bigint"	-
 schema-views-diagnostics	invalid_view_declarations_are_structured::duplicate_view	yes	server-rejects	"42P07 relation ""item_view"" already exists"	-
 schema-views-diagnostics	invalid_view_declarations_are_structured::alter	yes	server-rejects	"42809 ALTER action DISABLE RULE cannot be performed on relation ""item_view"""	-
+schema-views-diagnostics	invalid_view_declarations_are_structured::alter_table_activation	yes	server-rejects	"42809 ALTER action ENABLE REPLICA TRIGGER cannot be performed on relation ""item_view"""	-
 schema-views-diagnostics	semantic_problems_allow_subsequent_statements::insert_cte	yes	server-rejects	"42P01 relation ""public.typo"" does not exist"	-
 schema-views-diagnostics	semantic_problems_allow_subsequent_statements::update_cte	yes	server-rejects	"42P01 relation ""public.typo"" does not exist"	-
 schema-views-diagnostics	semantic_problems_allow_subsequent_statements::insert_typo	yes	server-rejects	"42P01 relation ""public.typo"" does not exist"	-

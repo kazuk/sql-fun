@@ -5,8 +5,8 @@ use crate::{
     context::BaseParseContext,
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, ColumnDefinition, ColumnDrop, ColumnRename, ParseContext,
-        SemAst, SemScalarExpr, SourcePathWithSpan, TypeReference,
+        ActivationMode, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnDrop, ColumnRename,
+        ParseContext, SemAst, SemScalarExpr, SourcePathWithSpan, TypeReference,
         problem::TriggerProblem,
         traversal::{
             ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut, optional,
@@ -384,6 +384,7 @@ impl TriggerTransition {
 /// Completed CREATE TRIGGER semantics. Applying it is a separate catalog operation.
 #[derive(Debug, Clone)]
 pub struct CreateTrigger {
+    activation: ActivationMode,
     identity: TriggerIdentity,
     target: FullName,
     timing: TriggerTiming,
@@ -400,6 +401,15 @@ pub struct CreateTrigger {
     source: Option<SourcePathWithSpan>,
 }
 impl CreateTrigger {
+    /// Effective PostgreSQL activation state.
+    pub const fn activation(&self) -> ActivationMode {
+        self.activation
+    }
+
+    pub(crate) fn set_activation(&mut self, mode: ActivationMode) {
+        self.activation = mode;
+    }
+
     pub(crate) fn visit_references<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
@@ -511,6 +521,7 @@ impl CreateTrigger {
         body: &TriggerBody,
     ) -> Self {
         Self {
+            activation: ActivationMode::default(),
             identity: identity.clone(),
             target: target.clone(),
             timing,

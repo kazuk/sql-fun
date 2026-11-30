@@ -80,6 +80,16 @@
     }
   },
   {
+    "name": "invalid_view_declarations_are_structured::alter_table_activation",
+    "sql": "ALTER TABLE public.item_view ENABLE REPLICA TRIGGER audit",
+    "expected": {
+      "diagnostics": [
+        "view_invalid_alter"
+      ],
+      "columns": []
+    }
+  },
+  {
     "name": "semantic_problems_allow_subsequent_statements::insert_cte",
     "sql": "WITH rejected AS (INSERT INTO public.typo VALUES (1) RETURNING *) SELECT 1",
     "expected": {

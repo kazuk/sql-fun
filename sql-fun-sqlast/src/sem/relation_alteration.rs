@@ -9,10 +9,10 @@ use crate::{
     context::ParseContext,
     names::{FullName, TableName, ViewName},
     sem::{
-        AlterColumnDefinition, AlterColumnType, AlterConstraint, AlterIndex, AlterObjSubCommand,
-        AlterSequence, AlterTable, AlterView, AnalysisError, AnalysisProblem, ColumnAddition,
-        ColumnAttributeAction, ColumnDrop, ColumnRename, EngineFeatureValidation, IndexAlteration,
-        Kind, ResolutionFailure, RowSecurityChange, SemAst, SourcePathWithSpan,
+        ActivationChange, AlterColumnDefinition, AlterColumnType, AlterConstraint, AlterIndex,
+        AlterObjSubCommand, AlterSequence, AlterTable, AlterView, AnalysisError, AnalysisProblem,
+        ColumnAddition, ColumnAttributeAction, ColumnDrop, ColumnRename, EngineFeatureValidation,
+        IndexAlteration, Kind, ResolutionFailure, RowSecurityChange, SemAst, SourcePathWithSpan,
         problem::ViewProblem, search_path::expand_relation_search_path,
     },
 };
@@ -49,7 +49,11 @@ impl RelationAlteration {
                 context,
             ));
         }
-        let changes = AlterView::from_ast_defaults(ast, &mut context);
+        let changes = if ActivationChange::is_ast_relation(ast) {
+            Ok(None)
+        } else {
+            AlterView::from_ast_defaults(ast, &mut context)
+        };
         let Some(changes) = ResolutionFailure::finish(changes, &mut context)? else {
             return Ok(AstAndContextPair::new(
                 SemAst::unresolved_statement(),
@@ -104,6 +108,9 @@ impl RelationAlteration {
         context: &mut impl ParseContext,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<SemAst, AnalysisError> {
+        if let Some(statement) = ActivationChange::analyze(ast, context, source)? {
+            return Ok(statement);
+        }
         if let Some(rename) = Self::from_ast_type_introducing_rename(ast, context, source)? {
             return Ok(rename);
         }

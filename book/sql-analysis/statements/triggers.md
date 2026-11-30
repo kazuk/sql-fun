@@ -45,6 +45,10 @@ To check a definition and get its rendered SQL, pass the `CREATE TRIGGER`
 statement directly to `analyze` with the target and trigger function available
 in the selected schema.
 
+For PostgreSQL tables, [ALTER TABLE](alter-table.md#postgresql-trigger-and-rule-activation)
+can change a trigger's activation mode. Creating or replacing a trigger sets
+ordinary activation.
+
 ## Dialect and engine-specific behavior
 
 PostgreSQL trigger functions and SQLite trigger bodies are different analysis

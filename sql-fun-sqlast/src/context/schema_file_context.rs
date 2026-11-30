@@ -944,6 +944,30 @@ impl crate::context::TextSearchDictionaryInfoWrite for SchemaFileContext {
 }
 
 impl crate::context::TriggerInfoRead for SchemaCatalog {
+    fn relation_activation_triggers(
+        &self,
+        relation: &FullName,
+        include_internal: bool,
+    ) -> Vec<(TriggerIdentity, bool)> {
+        if include_internal {
+            todo!("catalog retrieval of PostgreSQL internal trigger membership (#1350)");
+        }
+        let table = self
+            .get_table_impl(relation)
+            .expect("resolved activation relation");
+        if table.is_partition() {
+            todo!("catalog retrieval of trigger clones on a partition (#546)");
+        }
+        table
+            .triggers()
+            .names()
+            .iter()
+            .map(|name| TriggerIdentity::postgres(relation, name))
+            .filter(|identity| self.trigger(identity).is_some())
+            .map(|identity| (identity, false))
+            .collect()
+    }
+
     fn trigger_is_cancelled(&self, identity: &TriggerIdentity) -> bool {
         if let Some(entry) = self.triggers.get(identity) {
             entry.is_none()

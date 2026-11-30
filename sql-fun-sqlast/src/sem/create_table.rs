@@ -371,6 +371,8 @@ pub struct CreateTable {
     drop_statements: Vec<DropTable>,
     owner: Option<OwnerSpecification>,
     cluster_on: Option<String>,
+    partitioned: bool,
+    partition: bool,
     row_security_enabled: bool,
     row_security_forced: bool,
     constraints: HashMap<String, Constraint>,
@@ -418,6 +420,14 @@ impl GetSourcePathWithSpan for CreateTable {
 }
 
 impl CreateTable {
+    pub(crate) const fn is_partitioned(&self) -> bool {
+        self.partitioned
+    }
+
+    pub(crate) const fn is_partition(&self) -> bool {
+        self.partition
+    }
+
     /// Privilege declarations on the type generated for this table's rows.
     #[must_use]
     pub fn row_type_privilege_declarations(&self) -> &[ObjectPrivilegeDeclaration] {
@@ -666,6 +676,8 @@ impl CreateTable {
             privilege_declarations: Vec::new(),
             row_type_privilege_declarations: Vec::new(),
             cluster_on: Default::default(),
+            partitioned: false,
+            partition: false,
             row_security_enabled: false,
             row_security_forced: false,
             constraints: Default::default(),
@@ -813,6 +825,7 @@ impl CreateTable {
         let mut implicit_changes = Vec::new();
         for cmd in alter_table.commands() {
             match cmd {
+                AlterObjSubCommand::Activation(_) => {}
                 AlterObjSubCommand::RowSecurity(change) => change.action().apply(
                     &mut self.row_security_enabled,
                     &mut self.row_security_forced,

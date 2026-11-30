@@ -5,6 +5,21 @@ use crate::{
 
 /// Read analyzed triggers and effective cancellations through context layers.
 pub trait TriggerInfoRead {
+    /// Direct trigger identities and internal classification for activation.
+    /// When internal triggers are requested, return complete membership.
+    fn relation_activation_triggers(
+        &self,
+        _relation: &FullName,
+        _include_internal: bool,
+    ) -> Vec<(TriggerIdentity, bool)> {
+        todo!("catalog retrieval of PostgreSQL internal trigger membership (#1350)")
+    }
+
+    /// Trigger clones affected by recursive activation.
+    fn partition_trigger_clones(&self, _identity: &TriggerIdentity) -> Vec<TriggerIdentity> {
+        todo!("catalog retrieval of PostgreSQL partition trigger clones (#546)")
+    }
+
     /// Whether effective lookup stopped at an explicit trigger cancellation.
     /// Missing definitions without a cancellation return false.
     fn trigger_is_cancelled(&self, _identity: &TriggerIdentity) -> bool {

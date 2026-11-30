@@ -185,6 +185,16 @@ pub(crate) struct Table {
     options: Vec<SyntaxOption>,
 }
 
+impl Table {
+    pub(crate) const fn is_partitioned(&self) -> bool {
+        self.extras.partition_spec.is_some()
+    }
+
+    pub(crate) const fn is_partition(&self) -> bool {
+        self.extras.partition_bound.is_some()
+    }
+}
+
 #[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct Column {
     collation: Name,
@@ -253,6 +263,15 @@ pub(crate) struct AlterRelation {
     if_exists: bool,
     #[getter(copy)]
     only: bool,
+}
+
+impl AlterRelation {
+    pub(crate) fn with_commands(&self, commands: Vec<AlterCommand>) -> Self {
+        Self {
+            commands,
+            ..self.clone()
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

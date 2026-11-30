@@ -111,7 +111,8 @@ impl CreateSequence {
                         self.change_owner(s);
                     }
                 }
-                AlterObjSubCommand::RowSecurity(_)
+                AlterObjSubCommand::Activation(_)
+                | AlterObjSubCommand::RowSecurity(_)
                 | AlterObjSubCommand::ColumnDefinition(_)
                 | AlterObjSubCommand::ColumnType(_)
                 | AlterObjSubCommand::ColumnAttributes(_)

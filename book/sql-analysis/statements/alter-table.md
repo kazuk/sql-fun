@@ -246,6 +246,25 @@ foreign keys retain their resolved relation and column bindings. Inheritance and
 partition analysis ([#546](https://github.com/kazuk/sql-fun/issues/546)) remains
 separate work; dependencies not yet analyzed cannot participate in renaming.
 
+## PostgreSQL trigger and rule activation
+
+Schema analysis tracks named trigger and rule activation changes on tables.
+`ENABLE` selects ordinary activation, `DISABLE` turns activation off,
+`ENABLE REPLICA` selects replica activation, and `ENABLE ALWAYS` selects both
+ordinary and replica activation. The definitions remain available to subsequent
+schema statements. A compound alteration that fails leaves their previous
+activation modes in effect.
+
+PostgreSQL rejects these activation changes on views and materialized views.
+PostgreSQL accepts trigger activation changes on foreign tables. Schema analysis
+of those targets depends on [foreign table support](https://github.com/kazuk/sql-fun/issues/956).
+`USER` selects user-defined triggers. `ALL` also includes PostgreSQL-generated
+internal triggers, whose activation requires superuser privileges. Schema
+analysis of internal trigger identities and `ALL` is tracked in
+[#1350](https://github.com/kazuk/sql-fun/issues/1350). Schema analysis of
+partition trigger clones is tracked in
+[#546](https://github.com/kazuk/sql-fun/issues/546).
+
 ## Dialect and engine-specific behavior
 
 The column-attribute operations above are PostgreSQL operations. Table and
@@ -324,7 +343,6 @@ The analysis-only capabilities above do not imply catalog application support.
 | DROP COLUMN | Catalog application and complete dependent catalog changes; standalone analysis is described above | [#1076](https://github.com/kazuk/sql-fun/issues/1076) |
 | ALTER / VALIDATE / DROP CONSTRAINT | Constraint state, deferrability and removal changes | [#533](https://github.com/kazuk/sql-fun/issues/533) |
 | Relation physical/storage settings | DROP CLUSTER, SET LOGGED/UNLOGGED, version-applicable DROP OIDS, access method, tablespace and relation options | [#534](https://github.com/kazuk/sql-fun/issues/534) |
-| ENABLE / DISABLE TRIGGER or RULE | ALWAYS/REPLICA and ALL/USER state changes where applicable | [#535](https://github.com/kazuk/sql-fun/issues/535) |
 | INHERIT / NO INHERIT and OF / NOT OF | Inheritance and typed-table associations | [#536](https://github.com/kazuk/sql-fun/issues/536) |
 | REPLICA IDENTITY | Mode and optional index binding/application | [#537](https://github.com/kazuk/sql-fun/issues/537) |
 | ATTACH / DETACH PARTITION and DETACH PARTITION FINALIZE | Bounds, concurrency and parent/child relationships | [#539](https://github.com/kazuk/sql-fun/issues/539) |

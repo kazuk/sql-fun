@@ -50,7 +50,7 @@ schema-table-functions	project	schema-table-functions.sql	20	17,18,19
 schema-update	project	schema-update.sql	32	17,18,19
 schema-views-assignments	project	schema-views-assignments.sql	17	17,18,19
 schema-views-automatic	project	schema-views-automatic.sql	10	17,18,19
-schema-views-diagnostics	project	schema-views-diagnostics.sql	22	17,18,19
+schema-views-diagnostics	project	schema-views-diagnostics.sql	23	17,18,19
 schema-views-mechanisms	project	schema-views-mechanisms.sql	20	17,18,19
 schema-views-precedence	project	schema-views-precedence.sql	24	17,18,19
 schema-views-special	project	schema-views-special.sql	8	17,18,19

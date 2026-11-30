@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::{
     ast::{
         ObjectKind, ObjectTarget, TypeName,
@@ -12,13 +14,12 @@ use crate::{
     },
 };
 
-/// type cast definition
+/// Declaration facts for a catalog cast keyed by its source and target types.
 #[derive(Debug, Clone)]
 pub struct CastDefinition {
     cast_context: CastContext,
     method: Option<CastMethod>,
-    result_may_be_null: bool,
-    element_result_may_be_null: Option<bool>,
+    function: Option<CastFunction>,
 }
 
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
@@ -46,93 +47,204 @@ pub enum CastContext {
     NoConversion,
 }
 
-impl CastDefinition {
-    /// create with context
-    #[must_use]
-    pub const fn new(cc: CastContext) -> Self {
-        Self {
-            cast_context: cc,
-            method: None,
-            result_may_be_null: false,
-            element_result_may_be_null: None,
+#[derive(Debug, Clone)]
+pub(crate) enum CastFunction {
+    Builtin(Arc<str>),
+    Schema(Arc<OwnershipIdentity>),
+}
+
+impl CastFunction {
+    fn may_return_null_for_non_null_input(&self, context: &impl ParseContext) -> bool {
+        match self {
+            Self::Builtin(signature) => {
+                matches!(
+                    signature.as_ref(),
+                    "int2(jsonb)" | "int4(jsonb)" | "int8(jsonb)"
+                ) && context
+                    .postgres_version()
+                    .is_some_and(|version| matches!(version.major(), 18 | 19))
+            }
+            Self::Schema(_) => true,
         }
     }
+}
 
-    pub(crate) const fn declared(cast_context: CastContext, method: CastMethod) -> Self {
+impl CastDefinition {
+    /// Create a declaration with no specified conversion method.
+    #[must_use]
+    pub const fn new(cast_context: CastContext) -> Self {
         Self {
             cast_context,
+            method: None,
+            function: None,
+        }
+    }
+
+    pub(crate) fn declared(cast_context: CastContext, method: CastMethod) -> Self {
+        Self {
             method: Some(method),
-            result_may_be_null: false,
-            element_result_may_be_null: None,
+            ..Self::new(cast_context)
         }
     }
 
-    pub(crate) const fn with_nullable_result(mut self) -> Self {
-        self.result_may_be_null = true;
-        self
-    }
-
-    /// Whether the conversion can yield NULL even for a non-NULL input.
-    pub(crate) const fn result_may_be_null(&self) -> bool {
-        self.result_may_be_null
-    }
-
-    /// Retain result facts while deriving eligibility for a distinct coercion.
-    pub(crate) const fn with_derived_context(&self, context: CastContext) -> Self {
+    pub(crate) fn function(cast_context: CastContext, function: CastFunction) -> Self {
         Self {
-            result_may_be_null: self.result_may_be_null,
-            element_result_may_be_null: self.element_result_may_be_null,
-            ..Self::new(context)
+            function: Some(function),
+            ..Self::declared(cast_context, CastMethod::Function)
         }
     }
 
-    /// Apply this conversion to array elements, preserving the outer array.
-    pub(crate) fn through_array(&self) -> Self {
-        Self {
-            result_may_be_null: false,
-            element_result_may_be_null: Some(self.result_may_be_null),
-            ..self.clone()
+    /// Backing routine for a schema-declared function cast.
+    pub fn schema_function(&self) -> Option<&OwnershipIdentity> {
+        match &self.function {
+            Some(CastFunction::Schema(identity)) => Some(identity),
+            _ => None,
         }
-    }
-
-    /// Whether a derived element conversion can produce NULL from a non-NULL element.
-    #[cfg(test)]
-    pub(crate) const fn element_result_may_be_null(&self) -> Option<bool> {
-        self.element_result_may_be_null
     }
 
     pub(crate) const fn is_implicit_binary(&self) -> bool {
         self.use_in_implicit() && matches!(self.method, Some(CastMethod::Binary))
     }
 
-    /// is explicit
+    /// Whether the declaration is eligible for explicit coercion.
     #[must_use]
     pub const fn use_in_explicit(&self) -> bool {
         self.cast_context.use_in_explicit()
     }
 
-    /// is implicit
+    /// Whether the declaration is eligible for implicit coercion.
     #[must_use]
     pub const fn use_in_implicit(&self) -> bool {
         self.cast_context.use_in_implicit()
     }
 
-    /// get context
+    /// Declared coercion context.
     #[must_use]
     pub const fn context(&self) -> CastContext {
         self.cast_context
     }
+}
 
-    /// in implicit and preferred
-    #[must_use]
-    pub const fn is_implicit_preferred(&self) -> bool {
-        self.cast_context.is_implicit_preferred()
+#[derive(Debug, Clone)]
+enum CastOperation {
+    Identity,
+    InOut,
+    Direct(CastDefinition),
+    Domain(Box<ResolvedCast>),
+    ArrayElements(Box<ResolvedCast>),
+}
+
+/// A conversion selected for a type pair, including operations derived from a declaration.
+#[derive(Debug, Clone)]
+pub struct ResolvedCast {
+    context: CastContext,
+    operation: CastOperation,
+    implicit_binary: bool,
+}
+
+impl ResolvedCast {
+    pub(crate) const fn identity() -> Self {
+        Self {
+            context: CastContext::NoConversion,
+            operation: CastOperation::Identity,
+            implicit_binary: false,
+        }
     }
 
-    /// is no conversion
-    #[must_use]
+    pub(crate) const fn in_out(context: CastContext) -> Self {
+        Self {
+            context,
+            operation: CastOperation::InOut,
+            implicit_binary: false,
+        }
+    }
+
+    pub(crate) fn direct(definition: &CastDefinition) -> Self {
+        Self {
+            context: definition.context(),
+            operation: CastOperation::Direct(definition.clone()),
+            implicit_binary: definition.is_implicit_binary(),
+        }
+    }
+
+    pub(crate) fn domain(self, context: CastContext) -> Self {
+        Self {
+            context,
+            operation: CastOperation::Domain(Box::new(self)),
+            implicit_binary: false,
+        }
+    }
+
+    pub(crate) fn array_elements(self) -> Self {
+        let context = self.context;
+        let implicit_binary = self.implicit_binary;
+        Self {
+            context,
+            operation: CastOperation::ArrayElements(Box::new(self)),
+            implicit_binary,
+        }
+    }
+
+    pub(crate) fn derived_array_elements(self, context: CastContext) -> Self {
+        Self {
+            context,
+            operation: CastOperation::ArrayElements(Box::new(self)),
+            implicit_binary: false,
+        }
+    }
+
+    /// Selected coercion context, including any adjustment made by a derived operation.
+    pub const fn context(&self) -> CastContext {
+        self.context
+    }
+
+    /// Whether the selected operation is available in an implicit coercion.
+    pub const fn use_in_implicit(&self) -> bool {
+        self.context.use_in_implicit()
+    }
+
+    /// Whether the selected operation uses the preferred implicit conversion.
+    pub const fn is_implicit_preferred(&self) -> bool {
+        self.context.is_implicit_preferred()
+    }
+
+    /// Whether the selected operation is an identity conversion.
     pub const fn is_no_conversion(&self) -> bool {
-        self.cast_context.is_no_conversion()
+        self.context.is_no_conversion()
+    }
+
+    pub(crate) const fn is_implicit_binary(&self) -> bool {
+        self.implicit_binary
+    }
+
+    pub(crate) fn may_return_null_for_non_null_input(&self, context: &impl ParseContext) -> bool {
+        match &self.operation {
+            CastOperation::Direct(definition) => definition
+                .function
+                .as_ref()
+                .is_some_and(|function| function.may_return_null_for_non_null_input(context)),
+            CastOperation::Domain(inner) => inner.may_return_null_for_non_null_input(context),
+            CastOperation::ArrayElements(_) | CastOperation::Identity | CastOperation::InOut => {
+                false
+            }
+        }
+    }
+
+    /// The declaration selected by a direct conversion.
+    pub const fn declaration(&self) -> Option<&CastDefinition> {
+        match &self.operation {
+            CastOperation::Direct(definition) => Some(definition),
+            _ => None,
+        }
+    }
+
+    /// The operation applied to each input element, if this is an array conversion.
+    pub fn element_conversion(&self) -> Option<&Self> {
+        match &self.operation {
+            CastOperation::ArrayElements(element) => Some(element),
+            CastOperation::Domain(inner) => inner.element_conversion(),
+            _ => None,
+        }
     }
 }
 
@@ -299,29 +411,25 @@ impl CreateCast {
         if context.has_declared_cast(&source, &target) {
             return Err(Self::invalid("cast already exists"));
         }
-        let method = match ast.method() {
-            AstCastMethod::Function(function) => {
-                Self::validate_function(function, &source, &target, context)?;
-                CastMethod::Function
-            }
-            AstCastMethod::Binary => CastMethod::Binary,
-            AstCastMethod::InOut => CastMethod::InOut,
-        };
-        if source == target && !matches!(method, CastMethod::Function) {
-            return Err(Self::invalid(
-                "source data type and target data type are the same",
-            ));
-        }
         let coercion = match ast.context() {
             AstCastContext::Explicit => CastContext::explicit(),
             AstCastContext::Assignment => CastContext::assignment(),
             AstCastContext::Implicit => CastContext::implicit(),
         };
-        let mut definition = CastDefinition::declared(coercion, method);
-        // Cast lookup is by type identity. Same-type functions only run for
-        // length coercion, which also requires a target type modifier.
-        if source != target && matches!(method, CastMethod::Function) {
-            definition = definition.with_nullable_result();
+        let definition = match ast.method() {
+            AstCastMethod::Function(function) => CastDefinition::function(
+                coercion,
+                CastFunction::Schema(Arc::new(Self::validate_function(
+                    function, &source, &target, context,
+                )?)),
+            ),
+            AstCastMethod::Binary => CastDefinition::declared(coercion, CastMethod::Binary),
+            AstCastMethod::InOut => CastDefinition::declared(coercion, CastMethod::InOut),
+        };
+        if source == target && !matches!(definition.method, Some(CastMethod::Function)) {
+            return Err(Self::invalid(
+                "source data type and target data type are the same",
+            ));
         }
         Ok(Self::new(source, target, definition))
     }
@@ -352,7 +460,7 @@ impl CreateCast {
         source: &TypeReference,
         target: &TypeReference,
         context: &mut impl ParseContext,
-    ) -> Result<(), AnalysisError> {
+    ) -> Result<OwnershipIdentity, AnalysisError> {
         let request =
             RequestedIdentity::from_ast_object_target(function, ObjectKind::FUNCTION, context)?;
         let lookup = request.resolve_routine(context);
@@ -406,7 +514,7 @@ impl CreateCast {
                 "cast function result is not binary-coercible to target type",
             ));
         }
-        Ok(())
+        Ok(identity.clone())
     }
 
     fn invalid(reason: &str) -> AnalysisError {
@@ -434,7 +542,12 @@ mod application_tests {
         #[case] clause: &str,
         #[case] assignment: bool,
         #[case] implicit: bool,
-        #[values("WITH INOUT", "WITHOUT FUNCTION")] method: &str,
+        #[values(
+            "WITH INOUT",
+            "WITHOUT FUNCTION",
+            "WITH FUNCTION public.cast_value(public.cast_a)"
+        )]
+        method: &str,
     ) -> testresult::TestResult {
         let context = apply_ownership_sql(
             ownership_context(),
@@ -448,6 +561,15 @@ mod application_tests {
         let target =
             TypeReference::concrete_type_ref(&FullName::with_schema("public", "cast_b"), false);
 
+        let context = if method.starts_with("WITH FUNCTION") {
+            apply_ownership_sql(
+                context,
+                "CREATE FUNCTION public.cast_value(public.cast_a) RETURNS public.cast_b LANGUAGE SQL STRICT AS 'SELECT NULL::public.cast_b'",
+            )?
+            .into_context()
+        } else {
+            context
+        };
         let declaration = format!("CREATE CAST (public.cast_a AS public.cast_b) {method} {clause}");
         let context = apply_ownership_sql(context, &declaration)?.into_context();
         let binary = method == "WITHOUT FUNCTION";
@@ -470,10 +592,20 @@ mod application_tests {
         let cast = layer
             .get_explicit_cast(&source, &target)
             .expect("published cast");
+        let selected = cast.declaration().expect("direct declaration");
         assert_eq!(
-            matches!(cast.method, Some(super::CastMethod::Binary)),
+            matches!(selected.method, Some(super::CastMethod::Binary)),
             binary
         );
+        if method.starts_with("WITH FUNCTION") {
+            let function = selected.schema_function().expect("backing overload");
+            assert_eq!(
+                function.arguments(),
+                Some([Some(source.clone())].as_slice())
+            );
+        } else {
+            assert!(selected.schema_function().is_none());
+        }
         assert_eq!(
             layer.get_assignment_cast(&source, &target).is_some(),
             assignment

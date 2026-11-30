@@ -401,7 +401,12 @@ impl<C: ParseContext> SemanticVisitorMut for AssignmentChecker<'_, C> {
             && source.as_ref() != Some(ty)
             && !value.needs_type_inference()
         {
-            *value = SemScalarExpr::implicit_cast_with_conversion(ty, value, conversion.as_ref());
+            *value = SemScalarExpr::implicit_cast_with_conversion(
+                self.context,
+                ty,
+                value,
+                conversion.as_ref(),
+            );
         }
         Ok(())
     }

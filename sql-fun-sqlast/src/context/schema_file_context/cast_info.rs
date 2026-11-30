@@ -2,7 +2,7 @@ use std::{collections::HashSet, str::FromStr};
 
 use crate::{
     context::{CastInfoRead, TypeInfoRead},
-    sem::{CastContext, CastDefinition, TypeReference},
+    sem::{CastContext, ResolvedCast, TypeReference},
 };
 
 use crate::context::schema_file_context::SchemaCatalog;
@@ -19,7 +19,7 @@ impl CastInfoRead for SchemaCatalog {
         &self,
         source: &TypeReference,
         target: &TypeReference,
-    ) -> Option<CastDefinition> {
+    ) -> Option<ResolvedCast> {
         if let Some(cast) = self.get_implicit_cast(source, target) {
             return Some(cast);
         }
@@ -75,7 +75,7 @@ impl CastInfoRead for SchemaCatalog {
         &self,
         source_type: &TypeReference,
         target_type: &TypeReference,
-    ) -> Option<CastDefinition> {
+    ) -> Option<ResolvedCast> {
         if source_type.is_dynamic() || target_type.is_dynamic() {
             return None;
         }
@@ -83,7 +83,10 @@ impl CastInfoRead for SchemaCatalog {
         let source = self.domain_base(source_type)?;
         let target = self.domain_base(target_type)?;
         if source_type == target_type {
-            return self.direct_explicit_cast(source_type, target_type);
+            // Type-only lookup cannot apply a same-type typmod function.
+            return self
+                .direct_explicit_cast(source_type, target_type)
+                .map(|_| ResolvedCast::identity());
         }
 
         if source_type.is_array() == Some(true) && target_type.is_array() == Some(true) {
@@ -93,11 +96,7 @@ impl CastInfoRead for SchemaCatalog {
                 || self.domain_base(&target_element)? != target_element
             {
                 let element = self.get_explicit_cast(&source_element, &target_element)?;
-                return Some(
-                    element
-                        .through_array()
-                        .with_derived_context(CastContext::explicit()),
-                );
+                return Some(element.derived_array_elements(CastContext::explicit()));
             }
         }
 
@@ -106,7 +105,7 @@ impl CastInfoRead for SchemaCatalog {
             // Do not expose base identity/implicit priority to other contexts.
             return Some(
                 self.get_explicit_cast(&source, &target)?
-                    .with_derived_context(CastContext::explicit()),
+                    .domain(CastContext::explicit()),
             );
         }
 
@@ -156,13 +155,13 @@ impl CastInfoRead for SchemaCatalog {
         &self,
         source_type: &TypeReference,
         target_type: &TypeReference,
-    ) -> Option<CastDefinition> {
+    ) -> Option<ResolvedCast> {
         if source_type.is_dynamic() || target_type.is_dynamic() {
             return None;
         }
 
         if source_type == target_type {
-            return Some(CastDefinition::new(CastContext::no_conversion()));
+            return Some(ResolvedCast::identity());
         }
         let source = self.domain_base(source_type)?;
         let target = self.domain_base(target_type)?;
@@ -176,7 +175,7 @@ impl CastInfoRead for SchemaCatalog {
             } else {
                 cast.context()
             };
-            return Some(cast.with_derived_context(context));
+            return Some(cast.domain(context));
         }
 
         if source_type.is_array() == Some(true) && target_type.is_array() == Some(true) {
@@ -186,11 +185,7 @@ impl CastInfoRead for SchemaCatalog {
                 || self.domain_base(&target_element)? != target_element
             {
                 let element = self.get_implicit_cast(&source_element, &target_element)?;
-                return Some(
-                    element
-                        .through_array()
-                        .with_derived_context(CastContext::implicit()),
-                );
+                return Some(element.derived_array_elements(CastContext::implicit()));
             }
         }
 
@@ -572,19 +567,19 @@ impl SchemaCatalog {
         &self,
         source_type: &TypeReference,
         target_type: &TypeReference,
-    ) -> Option<CastDefinition> {
+    ) -> Option<ResolvedCast> {
         if let Some(s) = self.casts.get(&source_type.to_string())
             && let Some(t) = s.get(&target_type.to_string())
         {
             if t.use_in_implicit() {
-                Some(t.clone())
+                Some(ResolvedCast::direct(t))
             } else {
                 None
             }
         } else {
             self.base
                 .get_implicit_cast(source_type, target_type)
-                .filter(CastDefinition::use_in_implicit)
+                .filter(ResolvedCast::use_in_implicit)
         }
     }
 
@@ -593,12 +588,12 @@ impl SchemaCatalog {
         &self,
         source_type: &TypeReference,
         target_type: &TypeReference,
-    ) -> Option<CastDefinition> {
+    ) -> Option<ResolvedCast> {
         if let Some(s) = self.casts.get(&source_type.to_string())
             && let Some(t) = s.get(&target_type.to_string())
         {
             if t.use_in_explicit() {
-                Some(t.clone())
+                Some(ResolvedCast::direct(t))
             } else {
                 None
             }
@@ -618,12 +613,12 @@ impl SchemaCatalog {
         ["text", "varchar", "bpchar", "name"].map(TypeReference::from_master_type_name)
     }
 
-    fn io_cast(&self, source: &TypeReference, target: &TypeReference) -> Option<CastDefinition> {
+    fn io_cast(&self, source: &TypeReference, target: &TypeReference) -> Option<ResolvedCast> {
         self.get_type_impl(source.full_name()?)?;
         self.get_type_impl(target.full_name()?)?;
         let strings = Self::io_string_types();
         if strings.contains(source) || strings.contains(target) {
-            return Some(CastDefinition::new(CastContext::explicit()));
+            return Some(ResolvedCast::in_out(CastContext::explicit()));
         }
         None
     }

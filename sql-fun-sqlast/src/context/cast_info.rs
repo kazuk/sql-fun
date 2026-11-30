@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
-use crate::sem::{CastDefinition, TypeReference};
+use crate::sem::{ResolvedCast, TypeReference};
 
-/// get cast definition
+/// Catalog lookup for declared casts and resolved conversion operations.
 pub trait CastInfoRead {
     /// Whether a declared cast object exists for this exact type pair.
     /// Implicit conversions, identity conversions and synthetic coercions do not qualify.
@@ -27,7 +27,7 @@ pub trait CastInfoRead {
         &self,
         source: &TypeReference,
         target: &TypeReference,
-    ) -> Option<CastDefinition> {
+    ) -> Option<ResolvedCast> {
         self.get_explicit_cast(source, target)
             .filter(|cast| cast.context().use_in_assignment())
     }
@@ -43,19 +43,19 @@ pub trait CastInfoRead {
         sources
     }
 
-    /// get explicit cast operation
+    /// Resolve an operation eligible for explicit coercion.
     fn get_explicit_cast(
         &self,
         source_type: &TypeReference,
         target_type: &TypeReference,
-    ) -> Option<CastDefinition>;
+    ) -> Option<ResolvedCast>;
 
-    /// get implicit cast operation
+    /// Resolve an operation eligible for implicit coercion.
     fn get_implicit_cast(
         &self,
         source_type: &TypeReference,
         target_type: &TypeReference,
-    ) -> Option<CastDefinition>;
+    ) -> Option<ResolvedCast>;
 
     /// List finite implicit targets derived from `source_type`.
     /// Domain sources include their base-derived targets. Domain declarations

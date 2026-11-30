@@ -229,6 +229,7 @@ impl XmlOperand {
             {
                 let conversion = context.get_assignment_cast(&source, target);
                 self.expression = SemScalarExpr::implicit_cast_with_conversion(
+                    context,
                     target,
                     &self.expression,
                     conversion.as_ref(),

@@ -195,7 +195,7 @@ macro_rules! forward_catalog_reads {
                 &self,
                 source: &crate::sem::TypeReference,
                 target: &crate::sem::TypeReference,
-            ) -> Option<crate::sem::CastDefinition> {
+            ) -> Option<crate::sem::ResolvedCast> {
                 crate::context::CastInfoRead::get_assignment_cast(self.$catalog(), source, target)
             }
             fn declared_implicit_cast_sources(
@@ -220,7 +220,7 @@ macro_rules! forward_catalog_reads {
                 &self,
                 source: &crate::sem::TypeReference,
                 target: &crate::sem::TypeReference,
-            ) -> Option<crate::sem::CastDefinition> {
+            ) -> Option<crate::sem::ResolvedCast> {
                 crate::context::CastInfoRead::get_explicit_cast(self.$catalog(), source, target)
             }
 
@@ -228,7 +228,7 @@ macro_rules! forward_catalog_reads {
                 &self,
                 source: &crate::sem::TypeReference,
                 target: &crate::sem::TypeReference,
-            ) -> Option<crate::sem::CastDefinition> {
+            ) -> Option<crate::sem::ResolvedCast> {
                 crate::context::CastInfoRead::get_implicit_cast(self.$catalog(), source, target)
             }
 

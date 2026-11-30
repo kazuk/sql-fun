@@ -810,7 +810,7 @@ impl SemScalarExpr {
             None
         };
         let cast = TypeCastExpr::from_resolved(&target, &argument)
-            .with_conversion(conversion.as_ref())
+            .with_conversion(context, conversion.as_ref())
             .with_resolution(resolution);
         Ok(Self::TypeCast(cast))
     }

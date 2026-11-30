@@ -262,10 +262,8 @@ impl ArrayExpr {
 #[cfg(test)]
 mod test_explicit_element_nullability {
     use crate::{
-        sem::{
-            ArrayExpr, CastContext, CastDefinition, PgBuiltInType, ScalarConstExpr, SemScalarExpr,
-        },
-        test_helpers::TestParseContext,
+        sem::{ArrayExpr, CastContext, PgBuiltInType, ScalarConstExpr, SemScalarExpr},
+        test_helpers::{TestParseContext, cast_catalog::function_cast},
     };
 
     #[test]
@@ -278,7 +276,7 @@ mod test_explicit_element_nullability {
         context.set_get_implicit_cast_result(
             &source,
             &target,
-            Some(CastDefinition::new(CastContext::explicit()).with_nullable_result()),
+            Some(function_cast(&source, CastContext::explicit())),
         );
         let element = SemScalarExpr::new_const(ScalarConstExpr::new_integer(1));
 

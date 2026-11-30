@@ -1,8 +1,12 @@
 use crate::{
-    ast::Dialect,
+    ast::{Dialect, ObjectKind},
     context::CastInfoRead,
+    names::FullName,
     parse_statements,
-    sem::{CastContext, CastDefinition, PgBuiltInType, SemAst},
+    sem::{
+        CastContext, CastDefinition, OwnershipIdentity, PgBuiltInType, SemAst, TypeReference,
+        cast::CastFunction,
+    },
     test_helpers::{
         create_cache_context,
         scalar_catalog::{items_catalog, schema_from_base},
@@ -35,7 +39,7 @@ pub(crate) fn analyze_with_nullable_assignment(sql: &str) -> SemAst {
     context.set_test_cast(
         &source,
         &target,
-        CastDefinition::new(CastContext::assignment()).with_nullable_result(),
+        function_cast(&source, CastContext::assignment()),
     );
     assert!(context.get_implicit_cast(&source, &target).is_none());
     let statement = parse_statements(sql, dialect).next().unwrap().unwrap();
@@ -44,4 +48,14 @@ pub(crate) fn analyze_with_nullable_assignment(sql: &str) -> SemAst {
         SemAst::from_ast_node(&statement.into_test_node(), &mut context, &mut cache).unwrap();
     assert!(context.problems().is_empty(), "{:?}", context.problems());
     result
+}
+
+/// A schema function with no established non-NULL return guarantee.
+pub(crate) fn function_cast(source: &TypeReference, context: CastContext) -> CastDefinition {
+    let identity = OwnershipIdentity::with_arguments(
+        ObjectKind::FUNCTION,
+        &FullName::with_schema("public", "cast_value"),
+        &[Some(source.clone())],
+    );
+    CastDefinition::function(context, CastFunction::Schema(identity.into()))
 }

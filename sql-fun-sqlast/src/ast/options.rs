@@ -422,6 +422,56 @@ impl ObjectKind {
     pub(crate) const TYPE: Self = Self(50);
     pub(crate) const VIEW: Self = Self(52);
 
+    pub(in crate::ast) const fn sql_keyword(self) -> Option<&'static str> {
+        let keyword = match self.code() {
+            1 => "ACCESS METHOD",
+            2 => "AGGREGATE",
+            6 => "CAST",
+            7 => "COLUMN",
+            8 => "COLLATION",
+            9 => "CONVERSION",
+            10 => "DATABASE",
+            13 => "DOMAIN",
+            14 => "CONSTRAINT",
+            15 => "EVENT TRIGGER",
+            16 => "EXTENSION",
+            17 => "FOREIGN DATA WRAPPER",
+            18 => "SERVER",
+            19 => "FOREIGN TABLE",
+            20 => "FUNCTION",
+            21 => "INDEX",
+            22 => "LANGUAGE",
+            23 => "LARGE OBJECT",
+            24 => "MATERIALIZED VIEW",
+            25 => "OPERATOR CLASS",
+            26 => "OPERATOR",
+            27 => "OPERATOR FAMILY",
+            29 => "POLICY",
+            30 => "PROCEDURE",
+            31 => "PUBLICATION",
+            34 => "ROLE",
+            35 => "ROUTINE",
+            36 => "RULE",
+            37 => "SCHEMA",
+            38 => "SEQUENCE",
+            39 => "SUBSCRIPTION",
+            40 => "STATISTICS",
+            41 => "CONSTRAINT",
+            42 => "TABLE",
+            43 => "TABLESPACE",
+            44 => "TRANSFORM",
+            45 => "TRIGGER",
+            46 => "TEXT SEARCH CONFIGURATION",
+            47 => "TEXT SEARCH DICTIONARY",
+            48 => "TEXT SEARCH PARSER",
+            49 => "TEXT SEARCH TEMPLATE",
+            50 => "TYPE",
+            52 => "VIEW",
+            _ => return None,
+        };
+        Some(keyword)
+    }
+
     pub(crate) const fn code(&self) -> u32 {
         self.0
     }

@@ -1,7 +1,11 @@
 //! Retains unresolved PostgreSQL extension membership changes.
 
 use crate::{
-    ast::{Name, ObjectKind, ObjectTarget, TryFromWithTokens, TypeName, postgres::required},
+    ast::{
+        Name, ObjectKind, ObjectTarget, TryFromWithTokens, TypeName,
+        deparse::{DeparseError, SqlEmit, SqlWriter},
+        postgres::required,
+    },
     error::AnalysisError,
     syn::{self, ListOpt, ObjectType, Opt, ScanToken},
 };
@@ -128,6 +132,40 @@ impl ExtensionMembership {
     }
 }
 
+impl SqlEmit for ExtensionMembership {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("ALTER EXTENSION")?;
+        writer.sql("ALTER EXTENSION ");
+        writer.ident(&self.extension)?;
+        writer.sql(match self.action {
+            MembershipAction::Add => " ADD ",
+            MembershipAction::Drop => " DROP ",
+        });
+        self.member.emit(writer)
+    }
+}
+
+impl SqlEmit for ExtensionMember {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        let Some(keyword) = self.kind.sql_keyword() else {
+            return writer.unsupported("ALTER EXTENSION member kind");
+        };
+        writer.sql(keyword);
+        writer.sql(" ");
+        match &self.target {
+            MemberTarget::Object(target) if self.kind == ObjectKind::OPERATOR => {
+                target.emit_operator_member_target(writer)
+            }
+            MemberTarget::Object(target) => target.emit_object_target(self.kind.code(), writer),
+            MemberTarget::AccessMethodObject(target) => {
+                target.name.emit(writer)?;
+                writer.sql(" USING ");
+                writer.ident(&target.method)
+            }
+        }
+    }
+}
+
 impl ExtensionMember {
     fn try_from_node(
         kind: ObjectType,
@@ -218,17 +256,21 @@ mod tests {
         },
         parse_statements::parse_statements,
         syn::ObjectType,
+        test_helpers::assert_postgres_structure,
     };
 
     #[test]
-    fn converts_all_documented_members_for_both_actions() {
+    fn round_trips_all_documented_members_for_both_actions() {
         let members = [
             ("ACCESS METHOD heap", ObjectType::ObjectAccessMethod),
             (
                 "AGGREGATE app.agg(ORDER BY int)",
                 ObjectType::ObjectAggregate,
             ),
-            ("CAST (int AS text)", ObjectType::ObjectCast),
+            (
+                r#"CAST ("App"."Source" AS "App"."Target")"#,
+                ObjectType::ObjectCast,
+            ),
             ("COLLATION app.c", ObjectType::ObjectCollation),
             ("CONVERSION app.c", ObjectType::ObjectConversion),
             ("DOMAIN app.d", ObjectType::ObjectDomain),
@@ -239,7 +281,7 @@ mod tests {
             ("MATERIALIZED VIEW app.v", ObjectType::ObjectMatview),
             ("OPERATOR app.+(int, int)", ObjectType::ObjectOperator),
             (
-                "OPERATOR CLASS app.ops USING btree",
+                r#"OPERATOR CLASS "App"."Ops" USING "Some Method""#,
                 ObjectType::ObjectOpclass,
             ),
             (
@@ -264,10 +306,10 @@ mod tests {
             ("TEXT SEARCH PARSER app.p", ObjectType::ObjectTsparser),
             ("TEXT SEARCH TEMPLATE app.t", ObjectType::ObjectTstemplate),
             (
-                "TRANSFORM FOR app.t LANGUAGE plpgsql",
+                r#"TRANSFORM FOR "App"."Type" LANGUAGE "Some Language""#,
                 ObjectType::ObjectTransform,
             ),
-            ("TYPE app.t", ObjectType::ObjectType),
+            (r#"TYPE "App"."Type"[]"#, ObjectType::ObjectType),
             ("VIEW app.v", ObjectType::ObjectView),
         ];
         for (verb, action) in [
@@ -290,7 +332,8 @@ mod tests {
                 };
                 assert_eq!(change.extension, "My Extension", "{sql}");
                 assert_eq!(change.action, action, "{sql}");
-                assert_eq!(change.member.kind, ObjectKind::from(kind as u32), "{sql}");
+                assert_eq!(change.kind(), ObjectKind::from(kind as u32), "{sql}");
+                assert_postgres_structure(&sql);
             }
         }
     }
@@ -327,6 +370,7 @@ mod tests {
         #[case] name: &[&str],
         #[case] types: Option<&[&str]>,
     ) {
+        assert_postgres_structure(sql);
         let statement = parse_statements(sql, Dialect::postgres())
             .next()
             .unwrap()

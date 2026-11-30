@@ -27,6 +27,21 @@ impl Name {
     }
 
     pub(super) fn emit_operator(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        self.emit_operator_name(writer, true)
+    }
+
+    pub(super) fn emit_operator_object_name(
+        &self,
+        writer: &mut SqlWriter,
+    ) -> Result<(), DeparseError> {
+        self.emit_operator_name(writer, false)
+    }
+
+    fn emit_operator_name(
+        &self,
+        writer: &mut SqlWriter,
+        wrap_qualified: bool,
+    ) -> Result<(), DeparseError> {
         let Some((operator, qualifiers)) = self.0.split_last() else {
             return writer.invalid("operator", "operator name has no components");
         };
@@ -37,11 +52,15 @@ impl Name {
         match qualifiers {
             [] => writer.sql(operator),
             _ if writer.is_postgres() => {
-                writer.sql("OPERATOR(");
+                if wrap_qualified {
+                    writer.sql("OPERATOR(");
+                }
                 writer.names(qualifiers, ".")?;
                 writer.sql(".");
                 writer.sql(operator);
-                writer.sql(")");
+                if wrap_qualified {
+                    writer.sql(")");
+                }
             }
             _ => {
                 return writer.invalid(

@@ -115,14 +115,14 @@ impl TypeTokens {
                         return Err(invalid("invalid UESCAPE character"));
                     }
                 }
-                TypeToken::identifier(&postgres_identifier(&unicode_identifier(raw, escape)?)?)
+                TypeToken::identifier(postgres_identifier(&unicode_identifier(raw, escape)?)?)
             } else if kind == Token::Ident {
                 let name = if raw.starts_with('"') {
                     raw[1..raw.len() - 1].replace("\"\"", "\"")
                 } else {
                     raw.to_ascii_lowercase()
                 };
-                TypeToken::identifier(&postgres_identifier(&name)?)
+                TypeToken::identifier(postgres_identifier(&name)?)
             } else if token.keyword_kind() != KeywordKind::NoKeyword {
                 let mut result = TypeToken::identifier(&raw.to_ascii_lowercase());
                 result.keyword = true;
@@ -188,16 +188,11 @@ impl TypeTokens {
     }
 }
 
-fn postgres_identifier(name: &str) -> Result<String, AnalysisError> {
+fn postgres_identifier(name: &str) -> Result<&str, AnalysisError> {
     if name.is_empty() || name.contains('\0') {
         return Err(invalid("empty or NUL identifier"));
     }
-    // PostgreSQL NAMEDATALEN includes the terminating NUL; don't split UTF-8.
-    let mut end = name.len().min(63);
-    while !name.is_char_boundary(end) {
-        end -= 1;
-    }
-    Ok(name[..end].to_owned())
+    Ok(name)
 }
 
 fn unicode_identifier(raw: &str, escape: char) -> Result<String, AnalysisError> {

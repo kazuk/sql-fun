@@ -27,6 +27,12 @@ Analysis validates that type against every use and never substitutes another
 type to make the query work. A hint applies to the parameter everywhere, even
 when written on a later occurrence.
 
+For a named PostgreSQL type, use the name stored in the catalog. sql-fun looks
+up the complete identifier after applying PostgreSQL quoting, case folding and
+escape rules. If PostgreSQL shortened the name when creating the type, use the
+stored spelling in the hint. A hint that names no catalog type produces
+`invalid_parameter_hint`.
+
 Without a hint, PostgreSQL application binding selection uses the parameter's
 **first syntactic occurrence**, including occurrences in nested queries and
 CTEs. Only that occurrence's local expression selects the input type. At a

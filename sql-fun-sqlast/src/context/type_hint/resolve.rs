@@ -29,3 +29,39 @@ pub(super) fn resolve_parameter_hint(
         Ok(Some(canonical))
     }
 }
+
+#[cfg(test)]
+mod test_resolve_parameter_hint {
+    use crate::{
+        ast::Dialect, context::type_hint::resolve::resolve_parameter_hint, names::FullName,
+        sem::TypeReference, test_helpers::TestParseContext,
+    };
+
+    #[test]
+    fn resolves_only_the_complete_postgres_type_name() {
+        let mut context = TestParseContext::default().with_dialect(Dialect::postgres());
+        let prefix = "a".repeat(63);
+        let first = format!("{prefix}x");
+        let second = format!("{prefix}y");
+        let prefix_type = TypeReference::from_full_name(FullName::with_schema("public", &prefix));
+        let first_type = TypeReference::from_full_name(FullName::with_schema("public", &first));
+        let second_type = TypeReference::from_full_name(FullName::with_schema("public", &second));
+        context.setup_type(prefix_type);
+        context.setup_type(first_type.clone());
+        let first_hint = format!(r#"public."{first}""#);
+        let second_hint = format!(r#"public."{second}""#);
+
+        assert_eq!(
+            resolve_parameter_hint(0, &first_hint, &context).unwrap(),
+            Some(first_type)
+        );
+        let error = resolve_parameter_hint(1, &second_hint, &context).unwrap_err();
+        assert!(error.to_string().contains("not found"));
+
+        context.setup_type(second_type.clone());
+        assert_eq!(
+            resolve_parameter_hint(1, &second_hint, &context).unwrap(),
+            Some(second_type)
+        );
+    }
+}

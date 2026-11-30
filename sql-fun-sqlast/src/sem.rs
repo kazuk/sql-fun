@@ -111,8 +111,8 @@ mod source_flag;
 mod sqlite_maintenance;
 mod top_level_statement;
 pub use sqlite_maintenance::{
-    AnalyzeTarget, IndexMaintenanceTarget, ReindexSelection, RejectedMaintenance,
-    SqliteMaintenance, VacuumOperation,
+    AnalyzeTarget, IndexMaintenanceTarget, OptimizeIndexSelection, ReindexSelection,
+    RejectedMaintenance, SqliteMaintenance, VacuumOperation,
 };
 pub(crate) mod traversal;
 pub use self::deprecated_lint::{DeprecatedObservation, DeprecatedObservations};

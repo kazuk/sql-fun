@@ -53,14 +53,18 @@ pub enum IndexMaintenanceTarget {
     /// The effects selected by a named REINDEX.
     Rebuild(ReindexSelection),
     /// A Turso index, including the valid no-op case.
-    Optimize {
-        /// Canonical index identity.
-        index: FullName,
-        /// Whether the index method supports optimization.
-        eligible: bool,
-    },
+    Optimize(OptimizeIndexSelection),
     /// A rejected operation.
     Rejected(Box<RejectedMaintenance>),
+}
+
+/// A named index selected by Turso OPTIMIZE INDEX.
+#[derive(Clone, Debug, derive_getters::Getters)]
+pub struct OptimizeIndexSelection {
+    /// Canonical index identity.
+    index: FullName,
+    /// Whether the index method supports optimization.
+    eligible: bool,
 }
 
 /// The union of index scopes selected by a named REINDEX.
@@ -100,10 +104,10 @@ impl IndexMaintenanceTarget {
         };
         if optimize {
             if let Some(index) = context.sqlite_maintenance_index(&requested) {
-                return Ok(Self::Optimize {
+                return Ok(Self::Optimize(OptimizeIndexSelection {
                     eligible: context.turso_index_can_optimize(&index),
                     index,
-                });
+                }));
             }
             let problem = AnalysisProblem::TursoOptimizeIndexMissing((&requested).into());
             return RejectedMaintenance::report(name, problem, context).map(Self::Rejected);
@@ -504,8 +508,8 @@ mod index_maintenance_tests {
         )?;
         assert!(matches!(named.ast(), SemAst::SqliteMaintenance(operation)
             if matches!(operation.as_ref(), SqliteMaintenance::OptimizeIndex(
-                IndexMaintenanceTarget::Optimize { index: found, eligible: can_optimize })
-                if found == &index && *can_optimize == eligible)));
+                IndexMaintenanceTarget::Optimize(selection))
+                if selection.index() == &index && *selection.eligible() == eligible)));
         Ok(())
     }
 }

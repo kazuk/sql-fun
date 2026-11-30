@@ -12,6 +12,23 @@ pub enum TriggerInventoryScope {
     NonInternal,
 }
 
+impl TriggerInventoryScope {
+    /// Request a complete direct inventory.
+    pub const fn complete() -> Self {
+        Self::Complete
+    }
+
+    /// Request an inventory complete for non-internal members.
+    pub const fn non_internal() -> Self {
+        Self::NonInternal
+    }
+
+    /// Whether the request requires internal trigger facts.
+    pub const fn includes_internal(self) -> bool {
+        matches!(self, Self::Complete)
+    }
+}
+
 /// One member of a relation's trigger inventory.
 #[derive(Clone, Debug)]
 pub struct TriggerInventoryMember {

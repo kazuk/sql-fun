@@ -412,7 +412,7 @@ impl SemScalarExpr {
                 let bytes = ::hex::decode(value).map_err(|_| {
                     AnalysisError::unexpected_input_error("invalid SQLite BLOB literal payload")
                 })?;
-                ScalarConstExpr::Blob(bytes)
+                ScalarConstExpr::blob(&bytes)
             }
             Literal::Blob(_) => {
                 return Err(AnalysisError::unexpected_input_error(

@@ -673,9 +673,9 @@ fn sqlite_blob_literals_reach_projection_and_nested_expression() -> testresult::
     assert_eq!(context.reported_problem_count(), 0);
     let query = analyzed.into_select_statemtnt().expect("select");
     let blob_type = TypeReference::concrete_type_ref(&FullName::from_local_name("blob"), false);
-    let mixed_expr = SemScalarExpr::Const(ScalarConstExpr::Blob(mixed));
+    let mixed_expr = SemScalarExpr::literal(&ScalarConstExpr::blob(&mixed));
     for (index, expected) in [
-        SemScalarExpr::Const(ScalarConstExpr::Blob(empty)),
+        SemScalarExpr::literal(&ScalarConstExpr::blob(&empty)),
         mixed_expr.clone(),
     ]
     .iter()
@@ -691,15 +691,11 @@ fn sqlite_blob_literals_reach_projection_and_nested_expression() -> testresult::
     }
 
     let null_test = query.result_columns().get_column_at(2).expect("NULL test");
-    let comparison = null_test
-        .expression()
-        .and_then(SemScalarExpr::as_distinct)
-        .expect("SQLite IS comparison");
-    assert_eq!(comparison.left(), Some(&mixed_expr));
-    assert_eq!(
-        comparison.left().and_then(SemScalarExpr::get_type),
-        Some(blob_type)
-    );
+    let expression = null_test.expression().expect("NULL test expression");
+    let comparison = expression.as_distinct().expect("SQLite IS comparison");
+    let operand = comparison.left().expect("BLOB operand");
+    assert_eq!(operand, &mixed_expr);
+    assert_eq!(operand.get_type(), Some(blob_type));
     Ok(())
 }
 

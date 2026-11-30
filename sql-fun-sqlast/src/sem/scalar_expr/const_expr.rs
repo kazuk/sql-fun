@@ -39,6 +39,10 @@ impl ScalarConstExpr {
         Self::BitString(value.to_owned())
     }
 
+    pub(crate) fn blob(bytes: &[u8]) -> Self {
+        Self::Blob(bytes.to_vec())
+    }
+
     /// get string variant value
     pub const fn as_string(&self) -> Option<&str> {
         match self {

@@ -4,7 +4,7 @@ use crate::{
     names::{CatalogName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, DropDependencyBehavior, Kind, OwnershipIdentity,
-        SourcePathWithSpan,
+        SourcePathWithSpan, TriggerIdentity,
         problem::ViewProblem,
         search_path::{
             DatabaseNameError, expand_relation_search_path, postgres_database,
@@ -26,6 +26,40 @@ pub enum DropViewLookup {
     CrossDatabase,
     /// The explicit database is not recognized.
     UnknownDatabase,
+}
+
+impl DropViewLookup {
+    /// The canonical view identity selected for removal.
+    #[must_use]
+    pub const fn as_resolved(&self) -> Option<&FullName> {
+        if let Self::Resolved(name) = self {
+            Some(name)
+        } else {
+            None
+        }
+    }
+
+    /// The visible relation that is ineligible for removal.
+    #[must_use]
+    pub const fn as_wrong_kind(&self) -> Option<(&FullName, Kind)> {
+        if let Self::WrongKind(name, kind) = self {
+            Some((name, *kind))
+        } else {
+            None
+        }
+    }
+
+    /// Whether no relation was found in the selected namespace.
+    #[must_use]
+    pub const fn is_missing(&self) -> bool {
+        matches!(self, Self::Missing)
+    }
+
+    /// Whether the catalog established that the database is absent.
+    #[must_use]
+    pub const fn is_unknown_database(&self) -> bool {
+        matches!(self, Self::UnknownDatabase)
+    }
 }
 
 /// The written target and its completed catalog lookup.
@@ -57,6 +91,8 @@ pub struct DropView {
     #[getter(copy)]
     behavior: DropDependencyBehavior,
     removals: Vec<FullName>,
+    /// Resolved trigger identities removed by an applicable drop.
+    trigger_removals: Vec<TriggerIdentity>,
     dependent_views: Vec<FullName>,
     blocking_members: Vec<FullName>,
     #[getter(copy)]
@@ -74,6 +110,7 @@ impl DropView {
             if_exists: ast.if_exists(),
             behavior: DropDependencyBehavior::from_ast(&ast.behavior()),
             removals: Vec::new(),
+            trigger_removals: Vec::new(),
             dependent_views: Vec::new(),
             blocking_members: Vec::new(),
             applicable: true,
@@ -87,7 +124,45 @@ impl DropView {
         {
             statement.validate_dependencies(context)?;
         }
+        if statement.applicable {
+            statement.resolve_trigger_removals(context)?;
+        }
         Ok(statement)
+    }
+
+    fn resolve_trigger_removals(
+        &mut self,
+        context: &impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        let sqlite = context.dialect() == Dialect::sqlite();
+        // Turso 0.8.3 leaves trigger entries when removing a view.
+        if sqlite && Self::is_turso(context) {
+            return Ok(());
+        }
+        for name in &self.removals {
+            let Some(view) = context.get_view_impl(name) else {
+                return AnalysisError::raise_unexpected_input("DROP VIEW definition missing");
+            };
+            if let Some(triggers) = view.triggers() {
+                self.trigger_removals
+                    .extend(triggers.names().iter().map(|trigger| {
+                        if sqlite {
+                            TriggerIdentity::sqlite(trigger)
+                        } else {
+                            TriggerIdentity::postgres(name, trigger)
+                        }
+                    }));
+            }
+        }
+        Ok(())
+    }
+
+    fn is_turso(context: &impl ParseContext) -> bool {
+        context
+            .metadata()
+            .engine()
+            .as_custom()
+            .is_some_and(|engine| engine.eq_ignore_ascii_case("turso"))
     }
 
     fn resolve_target(
@@ -96,12 +171,7 @@ impl DropView {
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         let sqlite = context.dialect() == Dialect::sqlite();
-        let turso = sqlite
-            && context
-                .metadata()
-                .engine()
-                .as_custom()
-                .is_some_and(|engine| engine.eq_ignore_ascii_case("turso"));
+        let turso = sqlite && Self::is_turso(context);
         let outcome = if sqlite {
             Self::lookup_sqlite(&request, context, turso)
         } else {
@@ -195,10 +265,10 @@ impl DropView {
 mod test_sqlite {
     use crate::{
         ast::Dialect,
-        context::{ViewInfoRead, ViewInfoWrite},
+        context::ViewInfoRead,
         names::{FullName, SchemaName},
         parse_statements,
-        sem::{DropViewLookup, Kind, SemAst},
+        sem::{Kind, SemAst},
         test_helpers::{TestParseContext, column_rename::sqlite_schema, create_cache_context},
     };
 
@@ -235,14 +305,12 @@ mod test_sqlite {
                 ),
             ] {
                 let statement = parse_statements(sql, Dialect::sqlite()).next().unwrap()?;
-                let SemAst::DropView(drop) = SemAst::from_ast_node(
+                let ast = SemAst::from_ast_node(
                     statement.node(),
                     &mut context,
                     &mut create_cache_context(),
-                )?
-                else {
-                    unreachable!("DROP VIEW");
-                };
+                )?;
+                let drop = ast.as_drop_view().unwrap();
                 assert!(drop.applicable());
                 assert_eq!(drop.removals(), &[expected]);
             }
@@ -257,14 +325,12 @@ mod test_sqlite {
             ] {
                 let statement = parse_statements(sql, Dialect::sqlite()).next().unwrap()?;
                 let count = context.reported_problem_count();
-                let SemAst::DropView(drop) = SemAst::from_ast_node(
+                let ast = SemAst::from_ast_node(
                     statement.node(),
                     &mut context,
                     &mut create_cache_context(),
-                )?
-                else {
-                    unreachable!("DROP VIEW");
-                };
+                )?;
+                let drop = ast.as_drop_view().unwrap();
                 let applies = if engine == "SQLite" {
                     assert_eq!(oracle.execute_batch(sql).is_ok(), sqlite_applies, "{sql}");
                     sqlite_applies
@@ -277,23 +343,16 @@ mod test_sqlite {
                     context.reported_problem_count() - count,
                     usize::from(!applies)
                 );
-                match drop.targets()[0].lookup() {
-                    DropViewLookup::UnknownDatabase => assert!(sql.contains("absent_db.")),
-                    DropViewLookup::WrongKind(name, Kind::Table) => {
-                        assert_eq!(name, &FullName::with_schema("temp", "blocked"));
-                    }
-                    DropViewLookup::Missing => assert!(sql.ends_with("absent")),
-                    lookup => panic!("unexpected lookup for {sql}: {lookup:?}"),
-                }
-                if !applies {
-                    let clean = sqlite_schema(&["CREATE VIEW v AS SELECT 1 n"])?;
-                    let clean = clean.apply_drop_view(&drop)?;
-                    assert!(clean.problems().is_empty());
-                    assert!(
-                        clean
-                            .get_view_impl(&FullName::with_schema("main", "v"))
-                            .is_some()
+                let lookup = drop.targets()[0].lookup();
+                if sql.contains("absent_db.") {
+                    assert!(lookup.is_unknown_database());
+                } else if sql.ends_with("blocked") {
+                    assert_eq!(
+                        lookup.as_wrong_kind(),
+                        Some((&FullName::with_schema("temp", "blocked"), Kind::Table))
                     );
+                } else {
+                    assert!(lookup.is_missing());
                 }
             }
         }

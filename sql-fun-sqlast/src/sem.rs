@@ -835,6 +835,16 @@ impl SemAst {
         }
     }
 
+    /// Inspect an analyzed DROP VIEW statement.
+    #[must_use]
+    pub const fn as_drop_view(&self) -> Option<&DropView> {
+        if let Self::DropView(statement) = self {
+            Some(statement)
+        } else {
+            None
+        }
+    }
+
     /// cast as [`CreateTable`]
     pub const fn as_create_table(&self) -> Option<&CreateTable> {
         if let Self::CreateTable(t) = self {

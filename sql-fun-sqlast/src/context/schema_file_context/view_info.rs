@@ -2,7 +2,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     TrieMap,
-    ast::{Dialect, ObjectKind},
+    ast::ObjectKind,
     context::{
         BaseParseContext, ExtensionInfoRead, ObjectInfoRead, ParseContext, RuleInfoWrite,
         TriggerInfoWrite, ViewDependents, ViewInfoRead, ViewInfoWrite,
@@ -12,7 +12,7 @@ use crate::{
     sem::{
         AlterView, AnalysisError, AnalysisProblem, CascadeRemoval, CascadeTarget, CreateTableAs,
         CreateView, DropView, ExtensionMembershipChange, Kind, OperatorIdentity, OwnershipIdentity,
-        TriggerIdentity, TypeReference, ViewLike, ViewTombstone, problem::CreationProblem,
+        TypeReference, ViewLike, ViewTombstone, problem::CreationProblem,
         search_path::expand_relation_search_path, traversal::SemanticVisitor,
     },
 };
@@ -180,35 +180,6 @@ impl ViewInformationCollection {
 }
 
 impl SchemaFileContext {
-    fn cancel_view_drop_triggers(
-        mut self,
-        name: &FullName,
-        view: &ViewLike,
-    ) -> Result<Self, AnalysisError> {
-        let sqlite = Dialect::from(self.metadata()) == Dialect::sqlite();
-        // Turso 0.8.3 removes the view entry and leaves the trigger entries.
-        if sqlite
-            && self
-                .metadata()
-                .engine()
-                .as_custom()
-                .is_some_and(|engine| engine.eq_ignore_ascii_case("turso"))
-        {
-            return Ok(self);
-        }
-        if let Some(triggers) = view.triggers() {
-            for trigger in triggers.names() {
-                let identity = if sqlite {
-                    TriggerIdentity::sqlite(trigger)
-                } else {
-                    TriggerIdentity::postgres(name, trigger)
-                };
-                self = self.cancel_trigger(&identity)?;
-            }
-        }
-        Ok(self)
-    }
-
     fn remove_operator_dependent_view(&mut self, name: &FullName) -> Result<(), AnalysisError> {
         let Some(definition) = self.get_view_impl(name).cloned() else {
             return AnalysisError::raise_unexpected_input(
@@ -326,13 +297,15 @@ impl ViewInfoWrite for SchemaFileContext {
             };
             staged.push((name.clone(), ViewTombstone::for_view_drop(view, &cause)));
         }
+        for identity in statement.trigger_removals() {
+            self = self.cancel_trigger(identity)?;
+        }
         for (name, tombstone) in staged {
             if let Some(rules) = tombstone.definition().rules() {
                 for rule in rules.identities() {
                     self = self.cancel_rule(rule)?;
                 }
             }
-            self = self.cancel_view_drop_triggers(&name, tombstone.definition())?;
             let kind = if tombstone.definition().ordinary_definition().is_some() {
                 ObjectKind::VIEW
             } else {
@@ -464,11 +437,79 @@ impl ViewInfoWrite for SchemaFileContext {
 #[cfg(all(test, feature = "sqlite"))]
 mod test_sqlite_drop_view {
     use crate::{
-        context::{BaseParseContext, ParseContext, TriggerInfoRead, ViewInfoRead},
+        ast::Dialect,
+        context::{
+            BaseParseContext, ParseContext, TableInfoRead, TriggerInfoRead, ViewInfoRead,
+            ViewInfoWrite,
+        },
         names::FullName,
+        parse_statements,
         sem::{SemAst, TriggerIdentity},
-        test_helpers::column_rename::{child, sqlite, sqlite_schema},
+        test_helpers::{
+            TestParseContext,
+            column_rename::{child, sqlite, sqlite_schema},
+            create_cache_context,
+        },
     };
+
+    #[test]
+    fn suppressed_diagnostics_leave_the_shadowed_view_and_table_intact() -> testresult::TestResult {
+        let mut context =
+            sqlite_schema(&["CREATE VIEW main.v AS SELECT 1 n", "CREATE TEMP TABLE v(n)"])?;
+        let statement = parse_statements("DROP VIEW IF EXISTS v", Dialect::sqlite())
+            .next()
+            .unwrap()?;
+        context.begin_parameter_type_analysis();
+        let ast =
+            SemAst::from_ast_node(statement.node(), &mut context, &mut create_cache_context())?;
+        let drop = ast.as_drop_view().unwrap();
+        let diagnostics = context.analysis_state_mut().take_problems();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code(), "drop_view_wrong_kind");
+        context.finish_analysis(Ok(()))?;
+        assert!(context.problems().is_empty());
+        assert!(!drop.applicable());
+        let context = context.apply_drop_view(drop)?;
+        assert!(
+            context
+                .get_view_impl(&FullName::with_schema("main", "v"))
+                .is_some()
+        );
+        assert!(
+            context
+                .get_table_impl(&FullName::with_schema("temp", "v"))
+                .is_some()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn turso_drop_records_no_trigger_removals() -> testresult::TestResult {
+        let parent = sqlite_schema(&[
+            "CREATE VIEW v AS SELECT 1 n",
+            "CREATE TRIGGER audit INSTEAD OF INSERT ON v BEGIN SELECT 1; END",
+        ])?
+        .freeze();
+        let engine = TestParseContext::default().with_index_maintenance_engine("Turso")?;
+        let context = crate::context::SchemaFileContext::new(
+            std::path::Path::new("drop-view.sql"),
+            &parent,
+            parent.get_args(),
+            engine.metadata(),
+        );
+        let pair = sqlite(context, "DROP VIEW v")?;
+        let drop = pair.ast().as_drop_view().unwrap();
+        assert!(drop.applicable());
+        assert!(drop.trigger_removals().is_empty());
+        assert!(
+            pair.context()
+                .get_view_impl(&FullName::with_schema("main", "v"))
+                .is_none()
+        );
+        let trigger = TriggerIdentity::sqlite(&FullName::with_schema("main", "audit"));
+        assert!(pair.context().trigger(&trigger).is_some());
+        Ok(())
+    }
 
     #[test]
     fn masks_only_the_selected_view_and_its_triggers_across_layers() -> testresult::TestResult {
@@ -491,9 +532,7 @@ mod test_sqlite_drop_view {
         let sql = "DROP VIEW V";
         oracle.execute_batch(sql)?;
         let pair = sqlite(child(&parent), sql)?;
-        let SemAst::DropView(drop) = pair.ast() else {
-            unreachable!("DROP VIEW")
-        };
+        let drop = pair.ast().as_drop_view().unwrap();
         assert_eq!(drop.removals(), std::slice::from_ref(&temp));
         let after_temp = pair.into_context().freeze();
         assert!(after_temp.get_view_impl(&temp).is_none());
@@ -503,10 +542,9 @@ mod test_sqlite_drop_view {
         let sql = "DROP VIEW MAIN.V";
         oracle.execute_batch(sql)?;
         let pair = sqlite(child(&after_temp), sql)?;
-        let SemAst::DropView(drop) = pair.ast() else {
-            unreachable!("DROP VIEW")
-        };
+        let drop = pair.ast().as_drop_view().unwrap();
         assert_eq!(drop.removals(), std::slice::from_ref(&main));
+        assert_eq!(drop.trigger_removals(), std::slice::from_ref(&trigger));
         let after_main = pair.into_context().freeze();
         assert!(after_main.trigger(&trigger).is_none());
         assert!(
@@ -549,7 +587,7 @@ mod drop_view_tests {
             ExtensionInfoRead, MutSourcePathWithSpan, ParseContext, TypeInfoRead, ViewInfoRead,
         },
         names::{FullName, SchemaName},
-        sem::{DropViewLookup, OwnershipIdentity, SemAst, SourcePathWithSpan, ViewDropCause},
+        sem::{OwnershipIdentity, SourcePathWithSpan, ViewDropCause},
         test_helpers::{
             ownership::{apply_ownership_sql, ownership_context},
             schema_layer, source_span,
@@ -584,15 +622,10 @@ mod drop_view_tests {
         let mut layer = schema_layer(path, &parent);
         layer.set_source_path_with_span(&SourcePathWithSpan::new(path, source_span().span()));
         let result = apply_ownership_sql(layer, sql)?;
-        let SemAst::DropView(statement) = result.ast() else {
-            panic!("expected DROP VIEW");
-        };
+        let statement = result.ast().as_drop_view().unwrap();
         assert_eq!(statement.applicable(), applicable);
         assert_eq!(statement.source().as_ref().unwrap().source_path(), path);
-        assert!(matches!(
-            statement.targets()[0].lookup(),
-            DropViewLookup::Resolved(_)
-        ));
+        assert!(statement.targets()[0].lookup().as_resolved().is_some());
         let codes: Vec<_> = result
             .context()
             .problems()
@@ -675,29 +708,25 @@ mod drop_view_tests {
         let parent = context.freeze();
         let path = Path::new("view-path.sql");
         let rejected = apply_ownership_sql(schema_layer(path, &parent), "DROP VIEW IF EXISTS v")?;
-        let SemAst::DropView(statement) = rejected.ast() else {
-            panic!("expected DROP VIEW");
-        };
+        let statement = rejected.ast().as_drop_view().unwrap();
         assert!(!statement.applicable());
-        assert!(matches!(
-            statement.targets()[0].lookup(),
-            DropViewLookup::WrongKind(name, _) if name == &FullName::with_schema("shadow", "v")
-        ));
+        assert_eq!(
+            statement.targets()[0].lookup().as_wrong_kind().unwrap().0,
+            &FullName::with_schema("shadow", "v")
+        );
 
         let dropped =
             apply_ownership_sql(schema_layer(path, &parent), "DROP VIEW public.v")?.into_context();
         assert!(dropped.problems().is_empty());
         let skipped = apply_ownership_sql(dropped, "DROP VIEW IF EXISTS public.v, missing")?;
-        let SemAst::DropView(statement) = skipped.ast() else {
-            panic!("expected DROP VIEW");
-        };
+        let statement = skipped.ast().as_drop_view().unwrap();
         assert!(statement.applicable());
         assert!(statement.removals().is_empty());
         assert!(
             statement
                 .targets()
                 .iter()
-                .all(|target| matches!(target.lookup(), DropViewLookup::Missing))
+                .all(|target| target.lookup().is_missing())
         );
         assert!(skipped.context().problems().is_empty());
         Ok(())

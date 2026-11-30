@@ -8,8 +8,8 @@ use crate::{
         Collate, CreateTrigger, Delete, DropTable, DropTrigger, Expr, InTable, Indirection, Insert,
         Literal, Name, NullTest, OperatorExpr, OperatorKind, Order, Parameter, Query, Raise,
         RaiseAction, SqlValue, SqliteTypeNamePart, SqliteTypeNameTrivia, StatementNode, Subquery,
-        SubqueryKind, Table, TryFromList, TryFromOpt, TypeName, Update, View, ViewCheckOption,
-        Window,
+        SubqueryKind, Table, TryFromList, TryFromOpt, TypeName, Update, Vacuum, View,
+        ViewCheckOption, Window,
     },
     stack::with_stack,
 };
@@ -36,6 +36,10 @@ impl TryFrom<&syn::Stmt> for StatementNode {
 
     fn try_from(value: &syn::Stmt) -> Result<Self, Self::Error> {
         match value {
+            syn::Stmt::Analyze(statement) => {
+                Ok(Self::analyze(statement.name().as_ref().map(Name::from)))
+            }
+            syn::Stmt::Vacuum(statement) => Ok(Self::vacuum(Vacuum::try_from(statement)?)),
             syn::Stmt::Select(query) => Ok(Self::query(Query::try_from(query)?)),
             syn::Stmt::Insert(insert) => Ok(Self::insert(Insert::try_from(insert)?)),
             syn::Stmt::Update(update) => Ok(Self::update(Update::try_from(update)?)),
@@ -57,11 +61,27 @@ impl TryFrom<&syn::Stmt> for StatementNode {
     }
 }
 
+impl TryFrom<&syn::VacuumStatement> for Vacuum {
+    type Error = AnalysisError;
+
+    fn try_from(value: &syn::VacuumStatement) -> Result<Self, Self::Error> {
+        Ok(Self {
+            database: value
+                .db_name()
+                .as_ref()
+                .map(|name| Name::local(name.value())),
+            destination: value.into().as_deref().map(Expr::try_from).transpose()?,
+        })
+    }
+}
+
 impl StatementNode {
     /// Preserve the schema loader's existing unsupported-statement boundaries.
     pub(crate) fn from_schema_statement(value: &syn::Stmt) -> Result<Self, AnalysisError> {
         match value {
-            supported @ (syn::Stmt::AlterTable(_)
+            supported @ (syn::Stmt::Analyze(_)
+            | syn::Stmt::Vacuum(_)
+            | syn::Stmt::AlterTable(_)
             | syn::Stmt::CreateTable(_)
             | syn::Stmt::DropTable(_)
             | syn::Stmt::CreateTrigger(_)

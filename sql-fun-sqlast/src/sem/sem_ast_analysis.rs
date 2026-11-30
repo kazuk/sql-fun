@@ -14,7 +14,7 @@ use crate::{
         DeleteStatement, DropFunction, DropOperator, DropRule, DropTable, DropTrigger, DropView,
         EngineFeatureValidation, ExtensionMembershipChange, InsertStatement, MergeStatement,
         ObjectPrivilegeChange, ParameterConstraints, RelationAlteration, RoleMembershipDeclaration,
-        SelectStatement, SemAst, UpdateStatement, VariableSet, cast::CreateCast,
+        SelectStatement, SemAst, SqliteMaintenance, UpdateStatement, VariableSet, cast::CreateCast,
     },
 };
 
@@ -125,6 +125,12 @@ impl SemAst {
             AstStatementNode::CreateRule(rule) => Ok(Self::from_create_rule_resolution(
                 CreateRule::from_ast(rule, context)?.as_ref(),
             )),
+            AstStatementNode::Analyze(target) => {
+                SqliteMaintenance::analyze_statistics(target.as_ref(), context)
+            }
+            AstStatementNode::Vacuum(statement) => {
+                SqliteMaintenance::vacuum(statement, context, cache)
+            }
             AstStatementNode::DropTrigger(trigger) => Ok(Self::from_drop_trigger_resolution(
                 DropTrigger::from_ast(trigger, context)?.as_ref(),
             )),
@@ -405,6 +411,8 @@ impl SemAst {
     /// CREATE TEXT SEARCH TEMPLATE analysis and application are unimplemented (#1236).
     /// ALTER OPERATOR SET analysis is unimplemented (#1232).
     /// CREATE OPERATOR CLASS analysis is unimplemented (#1220).
+    /// SQLite maintenance analysis can reach unfinished attached database
+    /// and index catalog lookups (#550 and #552).
     ///
     /// # Errors
     ///

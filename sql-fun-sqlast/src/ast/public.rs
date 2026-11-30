@@ -131,6 +131,10 @@ pub enum StatementKind {
     CreateRule,
     /// An unresolved DROP TRIGGER statement. Analysis awaits #555.
     DropTrigger,
+    /// SQLite ANALYZE.
+    Analyze,
+    /// SQLite VACUUM.
+    Vacuum,
     /// SELECT, VALUES, or a set operation.
     Query,
     /// INSERT.
@@ -230,6 +234,8 @@ impl std::fmt::Display for StatementKind {
             Self::CreateTrigger => "CREATE TRIGGER",
             Self::CreateRule => "CREATE RULE",
             Self::DropTrigger => "DROP TRIGGER",
+            Self::Analyze => "ANALYZE",
+            Self::Vacuum => "VACUUM",
             Self::Query => "query",
             Self::Insert => "INSERT",
             Self::Update => "UPDATE",
@@ -459,6 +465,8 @@ impl StatementNode {
             Self::CreateTrigger(_) => StatementKind::create_trigger(),
             Self::CreateRule(_) => StatementKind::create_rule(),
             Self::DropTrigger(_) => StatementKind::drop_trigger(),
+            Self::Analyze(_) => StatementKind::Analyze,
+            Self::Vacuum(_) => StatementKind::Vacuum,
             Self::AlterFunction(_) => StatementKind::alter_function(),
             Self::DropFunction(_) => StatementKind::DropFunction,
             Self::DropView(_) => StatementKind::drop_view(),

@@ -84,6 +84,40 @@ Further dependency coverage is tracked in
 [#1197](https://github.com/kazuk/sql-fun/issues/1197). Commands requiring
 standalone SQL rendering still report `query_deparse` for `DROP VIEW`.
 
+## SQLite maintenance statements
+
+`ANALYZE` and `VACUUM` produce no result columns. Bare `ANALYZE` represents a
+statistics refresh across databases other than the temporary database. A named
+target can identify a database, table, index, or view. SQLite accepts a view
+target without gathering statistics for it. A schema-table target such as
+`main.sqlite_schema` reloads stored statistics.
+
+`VACUUM` uses `main` when the source database is omitted. `VACUUM INTO` takes a
+scalar expression that must evaluate to a text filename. For example,
+`VACUUM INTO 'copy.db'` uses a text literal. Analysis checks explicit operands
+and provides a text type for a filename parameter. The database engine evaluates
+the destination and checks whether the file can be created. Analysis leaves the
+logical schema available to following statements. Destination expressions use
+the existing SQLite expression analyzer. For example, concatenation with
+`||` is valid in SQLite and reaches the unfinished operator analyzer
+([#504](https://github.com/kazuk/sql-fun/issues/504)).
+
+In the current catalog, `ANALYZE`, `ANALYZE main`, `ANALYZE temp`, and
+qualified targets backed by the catalog can be analyzed. Unqualified
+`ANALYZE` names other than `main` and `temp`, as well as explicit database
+names other than `main` and `temp` in either statement, reach the unfinished
+attached-database lookup ([#550](https://github.com/kazuk/sql-fun/issues/550)).
+A qualified `ANALYZE` target can reach the unfinished index lookup when the
+catalog cannot establish that it is an existing table, view, or index
+([#552](https://github.com/kazuk/sql-fun/issues/552)). These lookup gaps can
+terminate analysis.
+
+SQLite connections with legacy double-quoted strings enabled can accept a
+double-quoted filename literal. sql-fun treats it as an identifier. Use single
+quotes for filename literals
+([#1343](https://github.com/kazuk/sql-fun/issues/1343)). Turso-specific runtime
+behavior is unverified.
+
 ## Unimplemented SQLite and Turso statement analysis
 
 The following SQLite/Turso statements are recognized but cannot yet be analyzed
@@ -92,7 +126,6 @@ terminate analysis instead of producing a structured diagnostic.
 
 | Statement family | Missing analysis | Tracking issue |
 | --- | --- | --- |
-| Maintenance | ANALYZE and VACUUM | [#549](https://github.com/kazuk/sql-fun/issues/549) |
 | Attached databases | ATTACH and DETACH | [#550](https://github.com/kazuk/sql-fun/issues/550) |
 | Transactions | BEGIN, COMMIT, ROLLBACK, SAVEPOINT and RELEASE | [#551](https://github.com/kazuk/sql-fun/issues/551) |
 | Index lifecycle | CREATE INDEX and DROP INDEX | [#552](https://github.com/kazuk/sql-fun/issues/552) |

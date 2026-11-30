@@ -303,6 +303,8 @@ pub(crate) enum StatementNode {
     CreateTrigger(CreateTrigger),
     CreateRule(CreateRule),
     DropTrigger(DropTrigger),
+    Analyze(Option<Name>),
+    Vacuum(Box<Vacuum>),
     Extension(Extension),
     ExtensionMembership(ExtensionMembership),
     VariableSet(VariableSet),
@@ -400,6 +402,14 @@ impl StatementNode {
 
     const fn create_rule(value: CreateRule) -> Self {
         Self::CreateRule(value)
+    }
+
+    const fn analyze(target: Option<Name>) -> Self {
+        Self::Analyze(target)
+    }
+
+    fn vacuum(value: Vacuum) -> Self {
+        Self::Vacuum(Box::new(value))
     }
 
     const fn drop_trigger(value: DropTrigger) -> Self {
@@ -1052,6 +1062,12 @@ pub(crate) enum Literal {
     BitString(String),
     Blob(String),
     Keyword(String),
+}
+
+#[derive(Clone, Debug, derive_getters::Getters)]
+pub(crate) struct Vacuum {
+    database: Option<Name>,
+    destination: Option<Expr>,
 }
 
 #[derive(Clone, Debug)]

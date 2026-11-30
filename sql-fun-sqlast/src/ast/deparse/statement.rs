@@ -1,7 +1,7 @@
 use crate::{
     ast::{
         CreateTableMode, Name, PartitionBound, PartitionDatum, PartitionSpec, StatementNode,
-        SyntaxOption, Table, TableExtras,
+        SyntaxOption, Table, TableExtras, Vacuum,
         create_operator::{
             AlterOperator, CreateOperator, OperatorOption, OperatorOptionValue,
             valid_operator_token,
@@ -24,6 +24,15 @@ impl SqlEmit for StatementNode {
             Self::Delete(v) => v.emit(writer),
             Self::Merge(v) => v.emit(writer),
             Self::View(v) => v.emit(writer),
+            Self::Analyze(target) => {
+                writer.sql("ANALYZE");
+                if let Some(target) = target {
+                    writer.sql(" ");
+                    target.emit(writer)?;
+                }
+                Ok(())
+            }
+            Self::Vacuum(value) => value.emit(writer),
             Self::DropTrigger(_) => writer.unsupported("DROP TRIGGER"),
             Self::CreateTrigger(v) => v.emit(writer),
             Self::CreateRule(_) => writer.unsupported("CREATE RULE"),
@@ -69,6 +78,21 @@ impl SqlEmit for StatementNode {
             Self::AlterRelation(v) => v.emit(writer),
         })
         .map_err(|error| error.context(&self.kind().to_string()))
+    }
+}
+
+impl SqlEmit for Vacuum {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.sql("VACUUM");
+        if let Some(database) = self.database() {
+            writer.sql(" ");
+            database.emit(writer)?;
+        }
+        if let Some(destination) = self.destination() {
+            writer.sql(" INTO ");
+            destination.emit(writer)?;
+        }
+        Ok(())
     }
 }
 

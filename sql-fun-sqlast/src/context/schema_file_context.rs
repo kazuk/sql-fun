@@ -1201,6 +1201,27 @@ mod test_parameter_type_hint_write {
 }
 
 impl ParseContext for SchemaFileContext {
+    fn sqlite_database(&self, name: &str) -> Option<SchemaName> {
+        if let Some(builtin) = ["main", "temp"]
+            .into_iter()
+            .find(|builtin| name.eq_ignore_ascii_case(builtin))
+        {
+            return Some(SchemaName::from(builtin));
+        }
+        todo!("SQLite attached database catalog (#550)")
+    }
+
+    fn sqlite_maintenance_index(&self, name: &FullName) -> Option<FullName> {
+        if let Some(index) = self.get_index(name) {
+            return Some(index.name().clone());
+        }
+        // A relation and an index cannot share a name in one SQLite database.
+        if name.schema().is_some() && self.sqlite_relation_identity(name).is_some() {
+            return None;
+        }
+        todo!("SQLite index catalog for ANALYZE (#552)")
+    }
+
     fn is_postgres_builtin_schema(&self) -> bool {
         self.postgres_builtin_schema
     }

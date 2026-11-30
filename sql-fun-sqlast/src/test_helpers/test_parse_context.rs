@@ -26,8 +26,10 @@ use crate::{
         ParameterConstraints, Role, RuleIdentity, SamplingMethodLookup, SourcePathWithSpan,
         TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
         TypeDefinition, TypeReference, VariableSet, ViewDeleteSupport, ViewInsertSupport, ViewLike,
-        ViewMergeSupport, ViewUpdateSupport, WithClause, ownership::model_definitions,
-        problem::TriggerProblem, search_path::expand_search_path_inst,
+        ViewMergeSupport, ViewUpdateSupport, WithClause,
+        ownership::model_definitions,
+        problem::TriggerProblem,
+        search_path::{expand_search_path_inst, search_schemas},
     },
     test_helpers::{ast_query, source_span},
 };
@@ -75,6 +77,7 @@ pub struct TestContext<Constraints> {
     alter_tables: Vec<AlterTable>,
     drop_tables: Vec<DropTable>,
     create_indexes: Vec<CreateIndex>,
+    sqlite_attachments: Vec<SchemaName>,
     problems: Vec<AnalysisProblem>,
     cursors: CursorBindings,
     analysis_state: AnalysisState,
@@ -95,6 +98,11 @@ pub fn test_context() -> TestParseContext {
 }
 
 impl TestParseContext {
+    #[cfg(feature = "sqlite")]
+    pub(crate) fn setup_sqlite_attachment(&mut self, database: SchemaName) {
+        self.sqlite_attachments.push(database);
+    }
+
     pub(crate) fn setup_ordered_type(&mut self, name: &FullName) {
         self.ordered_types.insert(name.clone());
     }
@@ -766,6 +774,35 @@ impl crate::context::ParameterTypeHintWrite for TestParseContext {
 impl crate::context::TransformationInfoWrite for TestParseContext {}
 
 impl ParseContext for TestParseContext {
+    fn sqlite_database(&self, name: &str) -> Option<SchemaName> {
+        if let Some(database) = self
+            .sqlite_attachments
+            .iter()
+            .find(|database| database.as_str().eq_ignore_ascii_case(name))
+        {
+            return Some(database.clone());
+        }
+        ["main", "temp"]
+            .into_iter()
+            .find(|database| database.eq_ignore_ascii_case(name))
+            .map(SchemaName::from)
+    }
+
+    fn sqlite_maintenance_index(&self, name: &FullName) -> Option<FullName> {
+        let lookup = |key: &FullName| {
+            self.create_indexes
+                .iter()
+                .find(|index| index.name().sqlite_eq(key))
+                .map(|index| index.name().clone())
+        };
+        if name.schema().is_some() {
+            return lookup(name);
+        }
+        search_schemas(self, true)
+            .into_iter()
+            .find_map(|schema| lookup(&name.replace_schema(&schema)))
+    }
+
     fn lint_configuration(&self) -> &::sql_fun_core::LintConfigurations {
         &self.lint_configuration
     }
@@ -885,6 +922,7 @@ impl ParseContext for TestParseContext {
             alter_tables: self.alter_tables,
             drop_tables: self.drop_tables,
             create_indexes: self.create_indexes,
+            sqlite_attachments: self.sqlite_attachments,
             problems: self.problems,
             cursors: self.cursors,
             analysis_state: self.analysis_state,

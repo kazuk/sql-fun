@@ -119,6 +119,12 @@ pub trait ParseContext:
 where
     Self: Sized,
 {
+    /// Resolve a SQLite database name, including attached databases known to this catalog.
+    fn sqlite_database(&self, name: &str) -> Option<SchemaName>;
+
+    /// Resolve a SQLite index in SQLite index search order, independently of table lookup.
+    fn sqlite_maintenance_index(&self, name: &FullName) -> Option<FullName>;
+
     /// Publish an analyzed cast declaration.
     ///
     /// # Errors

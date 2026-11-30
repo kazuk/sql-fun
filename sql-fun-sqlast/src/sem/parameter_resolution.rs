@@ -2652,6 +2652,15 @@ impl<'cache> ParameterResolution<'cache> {
         context: &mut impl ParseContext,
         cache: &'cache mut CacheContext,
     ) -> Result<ParameterConstraints, AnalysisError> {
+        Self::infer_expression_result(expression, context, cache, None)
+    }
+
+    pub(crate) fn infer_expression_result(
+        expression: &mut SemScalarExpr,
+        context: &mut impl ParseContext,
+        cache: &'cache mut CacheContext,
+        required_type: Option<&TypeReference>,
+    ) -> Result<ParameterConstraints, AnalysisError> {
         #[cfg(test)]
         INFERENCE_RUNS.with(|runs| runs.set(runs.get() + 1));
         let mut collector = Collector {
@@ -2662,6 +2671,16 @@ impl<'cache> ParameterResolution<'cache> {
         };
         loop {
             expression.walk(&mut collector)?;
+            if let Some(target) = required_type
+                && let Some(node) = expression.constraint_node()
+            {
+                let domain = InputTypeConstraint::exact(target);
+                collector
+                    .parameters
+                    .bindings
+                    .accept_target(expression, &domain, target);
+                collector.parameters.graph.restrict(node, &domain);
+            }
             collector.parameters.solve(collector.context)?;
             let constraints = collector.parameters.constraints();
             let mut finalizer = Finalizer::new(&constraints, collector.context);

@@ -165,7 +165,7 @@ impl CreateRule {
         self.activation
     }
 
-    pub(crate) fn set_activation(&mut self, mode: ActivationMode) {
+    pub(crate) const fn set_activation(&mut self, mode: ActivationMode) {
         self.activation = mode;
     }
 

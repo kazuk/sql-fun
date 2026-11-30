@@ -3,6 +3,42 @@ use crate::{
     sem::{AnalysisError, CreateTrigger, TriggerIdentity},
 };
 
+/// Scope of a catalog inventory request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TriggerInventoryScope {
+    /// Retrieve all direct members.
+    Complete,
+    /// Retrieve non-internal members without requiring internal facts.
+    NonInternal,
+}
+
+/// One member of a relation's trigger inventory.
+#[derive(Clone, Debug)]
+pub struct TriggerInventoryMember {
+    identity: TriggerIdentity,
+    internal: bool,
+}
+
+impl TriggerInventoryMember {
+    /// Bind an identity to its catalog classification.
+    pub fn new(identity: &TriggerIdentity, internal: bool) -> Self {
+        Self {
+            identity: identity.clone(),
+            internal,
+        }
+    }
+
+    /// Exact trigger identity.
+    pub const fn identity(&self) -> &TriggerIdentity {
+        &self.identity
+    }
+
+    /// Whether PostgreSQL classifies this trigger as internal.
+    pub const fn is_internal(&self) -> bool {
+        self.internal
+    }
+}
+
 /// Read analyzed triggers and effective cancellations through context layers.
 pub trait TriggerInfoRead {
     /// Direct trigger identities and internal classification for activation.
@@ -10,9 +46,20 @@ pub trait TriggerInfoRead {
     fn relation_activation_triggers(
         &self,
         _relation: &FullName,
-        _include_internal: bool,
-    ) -> Vec<(TriggerIdentity, bool)> {
+        _scope: TriggerInventoryScope,
+    ) -> Vec<TriggerInventoryMember> {
         todo!("catalog retrieval of PostgreSQL internal trigger membership (#1350)")
+    }
+
+    /// Resolve an exact name for activation. None requires definitive absence.
+    fn named_activation_trigger(&self, identity: &TriggerIdentity) -> Option<TriggerIdentity> {
+        if self.trigger(identity).is_some() {
+            Some(identity.clone())
+        } else if self.trigger_is_cancelled(identity) {
+            None
+        } else {
+            todo!("complete named PostgreSQL trigger lookup (#1350, #546)")
+        }
     }
 
     /// Trigger clones affected by recursive activation.

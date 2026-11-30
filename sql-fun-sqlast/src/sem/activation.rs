@@ -2,7 +2,7 @@
 
 use crate::{
     ast::{AlterCommand, AlterRelation, AlterRelationKind, ddl::AlterOperation},
-    context::ParseContext,
+    context::{ParseContext, TriggerInventoryScope},
     names::{FullName, LocalName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, CreateTable, Kind,
@@ -48,6 +48,37 @@ pub enum ActivationIdentity {
     Rule(RuleIdentity),
 }
 
+impl ActivationIdentity {
+    /// A trigger activation effect.
+    pub fn trigger(identity: &TriggerIdentity) -> Self {
+        Self::Trigger(identity.clone())
+    }
+
+    /// A rule activation effect.
+    pub fn rule(identity: &RuleIdentity) -> Self {
+        Self::Rule(identity.clone())
+    }
+
+    fn apply<C: ParseContext>(&self, context: C, mode: ActivationMode) -> Result<C, AnalysisError> {
+        match self {
+            Self::Trigger(identity) => {
+                let mut definition = context.trigger(identity).cloned().ok_or_else(|| {
+                    AnalysisError::unexpected_input_error("resolved activation trigger is absent")
+                })?;
+                definition.set_activation(mode);
+                context.register_trigger(&definition)
+            }
+            Self::Rule(identity) => {
+                let mut definition = context.rule(identity).cloned().ok_or_else(|| {
+                    AnalysisError::unexpected_input_error("resolved activation rule is absent")
+                })?;
+                definition.set_activation(mode);
+                context.register_rule(&definition)
+            }
+        }
+    }
+}
+
 /// Semantic outcome of one activation subcommand.
 #[derive(Clone, Debug)]
 pub enum ActivationOutcome {
@@ -57,6 +88,33 @@ pub enum ActivationOutcome {
     Skipped,
     /// The requested alteration failed validation.
     Rejected,
+}
+
+impl ActivationOutcome {
+    const fn resolved(identities: Vec<ActivationIdentity>) -> Self {
+        Self::Resolved(identities)
+    }
+
+    const fn skipped() -> Self {
+        Self::Skipped
+    }
+
+    const fn rejected() -> Self {
+        Self::Rejected
+    }
+
+    const fn can_apply(&self) -> bool {
+        matches!(self, Self::Resolved(_))
+    }
+
+    fn apply<C: ParseContext>(&self, context: C, mode: ActivationMode) -> Result<C, AnalysisError> {
+        match self {
+            Self::Resolved(identities) => identities
+                .iter()
+                .try_fold(context, |ctx, identity| identity.apply(ctx, mode)),
+            Self::Skipped | Self::Rejected => Ok(context),
+        }
+    }
 }
 
 /// Requested mode and resolved effects. All affected identities receive the requested mode.
@@ -87,7 +145,11 @@ impl ActivationChange {
     }
 
     pub(crate) const fn can_apply(&self) -> bool {
-        matches!(self.outcome, ActivationOutcome::Resolved(_))
+        self.outcome.can_apply()
+    }
+
+    pub(crate) fn apply<C: ParseContext>(&self, context: C) -> Result<C, AnalysisError> {
+        self.outcome.apply(context, self.mode)
     }
 
     fn from_ast(command: &AlterCommand) -> Option<Self> {
@@ -115,7 +177,7 @@ impl ActivationChange {
         Some(Self {
             selector,
             mode,
-            outcome: ActivationOutcome::Rejected,
+            outcome: ActivationOutcome::rejected(),
         })
     }
 
@@ -132,9 +194,9 @@ impl ActivationChange {
                     context.report_analysis_problem(AnalysisProblem::rule(
                         &RuleProblem::missing(&identity),
                     ))?;
-                    return Ok(ActivationOutcome::Rejected);
+                    return Ok(ActivationOutcome::rejected());
                 }
-                vec![ActivationIdentity::Rule(identity)]
+                vec![ActivationIdentity::rule(&identity)]
             }
             ActivationSelector::Trigger(name) => {
                 let name = FullName::new(
@@ -143,19 +205,19 @@ impl ActivationChange {
                     &LocalName::from(name.as_str()),
                 );
                 let identity = TriggerIdentity::postgres(relation, &name);
-                if context.trigger(&identity).is_none() {
+                let Some(identity) = context.named_activation_trigger(&identity) else {
                     context.report_analysis_problem(AnalysisProblem::trigger(
                         &TriggerProblem::missing(&identity),
                     ))?;
-                    return Ok(ActivationOutcome::Rejected);
-                }
-                let mut identities = vec![ActivationIdentity::Trigger(identity.clone())];
+                    return Ok(ActivationOutcome::rejected());
+                };
+                let mut identities = vec![ActivationIdentity::trigger(&identity)];
                 if recurse {
                     identities.extend(
                         context
                             .partition_trigger_clones(&identity)
                             .into_iter()
-                            .map(ActivationIdentity::Trigger),
+                            .map(|identity| ActivationIdentity::trigger(&identity)),
                     );
                 }
                 identities
@@ -163,28 +225,130 @@ impl ActivationChange {
             ActivationSelector::AllTriggers | ActivationSelector::UserTriggers => {
                 let user_only = matches!(self.selector, ActivationSelector::UserTriggers);
                 let mut selected = Vec::new();
-                for (identity, internal) in
-                    context.relation_activation_triggers(relation, !user_only)
-                {
-                    if user_only && internal {
+                let scope = if user_only {
+                    TriggerInventoryScope::NonInternal
+                } else {
+                    TriggerInventoryScope::Complete
+                };
+                for member in context.relation_activation_triggers(relation, scope) {
+                    if user_only && member.is_internal() {
                         continue;
                     }
+                    let identity = member.identity();
                     if recurse {
                         selected.extend(
                             context
-                                .partition_trigger_clones(&identity)
+                                .partition_trigger_clones(identity)
                                 .into_iter()
-                                .map(ActivationIdentity::Trigger),
+                                .map(|identity| ActivationIdentity::trigger(&identity)),
                         );
                     }
-                    selected.push(ActivationIdentity::Trigger(identity));
+                    selected.push(ActivationIdentity::trigger(identity));
                 }
                 selected
             }
         };
-        Ok(ActivationOutcome::Resolved(identities))
+        Ok(ActivationOutcome::resolved(identities))
+    }
+}
+
+#[cfg(test)]
+mod test_resolve {
+    use crate::{
+        context::TriggerInventoryMember,
+        names::FullName,
+        sem::{
+            ActivationChange, ActivationIdentity, ActivationMode, ActivationOutcome,
+            ActivationSelector, TriggerIdentity,
+        },
+        test_helpers::TestParseContext,
+    };
+
+    #[rstest::rstest]
+    #[case::all(false, true, true, true)]
+    #[case::user(true, true, false, true)]
+    #[case::only(false, false, true, false)]
+    fn set_selection_uses_catalog_membership_and_clone_links(
+        #[case] user_only: bool,
+        #[case] recurse: bool,
+        #[case] includes_internal: bool,
+        #[case] includes_clone: bool,
+    ) -> testresult::TestResult {
+        let parent = FullName::with_schema("public", "items");
+        let partition = FullName::with_schema("public", "child_items");
+        let user_name = FullName::with_schema("public", "audit");
+        let user = TriggerIdentity::postgres(&parent, &user_name);
+        let internal =
+            TriggerIdentity::postgres(&parent, &FullName::with_schema("public", "internal"));
+        let cloned = TriggerIdentity::postgres(&partition, &user_name);
+        let mut context = TestParseContext::default();
+        context.setup_activation_triggers(
+            &parent,
+            &[
+                TriggerInventoryMember::new(&user, false),
+                TriggerInventoryMember::new(&internal, true),
+            ],
+        );
+        context.setup_partition_trigger_clones(&user, std::slice::from_ref(&cloned));
+        context.setup_partition_trigger_clones(&internal, &[]);
+
+        let change = ActivationChange {
+            selector: if user_only {
+                ActivationSelector::UserTriggers
+            } else {
+                ActivationSelector::AllTriggers
+            },
+            mode: ActivationMode::Disabled,
+            outcome: ActivationOutcome::rejected(),
+        };
+        let ActivationOutcome::Resolved(identities) =
+            change.resolve(&mut context, &parent, recurse)?
+        else {
+            panic!("expected resolved activation set");
+        };
+        let identities: Vec<_> = identities
+            .into_iter()
+            .map(|identity| match identity {
+                ActivationIdentity::Trigger(identity) => identity,
+                ActivationIdentity::Rule(_) => panic!("expected a trigger"),
+            })
+            .collect();
+        assert!(identities.contains(&user));
+        assert_eq!(identities.contains(&internal), includes_internal);
+        assert_eq!(identities.contains(&cloned), includes_clone);
+        Ok(())
     }
 
+    #[rstest::rstest]
+    #[case::internal("internal", true)]
+    #[case::absent("absent", false)]
+    fn named_lookup_uses_complete_catalog_facts(
+        #[case] name: &str,
+        #[case] present: bool,
+    ) -> testresult::TestResult {
+        let relation = FullName::with_schema("public", "items");
+        let internal =
+            TriggerIdentity::postgres(&relation, &FullName::with_schema("public", "internal"));
+        let mut context = TestParseContext::default();
+        context
+            .setup_activation_triggers(&relation, &[TriggerInventoryMember::new(&internal, true)]);
+        let change = ActivationChange {
+            selector: ActivationSelector::Trigger(name.to_owned()),
+            mode: ActivationMode::Disabled,
+            outcome: ActivationOutcome::rejected(),
+        };
+        let outcome = change.resolve(&mut context, &relation, false)?;
+        if present {
+            assert!(matches!(outcome, ActivationOutcome::Resolved(ids)
+                if matches!(ids.as_slice(), [ActivationIdentity::Trigger(id)] if id == &internal)));
+        } else {
+            assert!(matches!(outcome, ActivationOutcome::Rejected));
+        }
+        Ok(())
+    }
+}
+
+impl ActivationChange {
     pub(crate) fn is_ast_relation(ast: &AlterRelation) -> bool {
         !matches!(ast.kind(), AlterRelationKind::ForeignTable)
             && ast
@@ -238,10 +402,10 @@ impl ActivationChange {
                                 .is_some_and(CreateTable::is_partitioned);
                         change.resolve(context, target.full_name(), recurse)?
                     }
-                    None if binding.is_none() && ast.if_exists() => ActivationOutcome::Skipped,
-                    None => ActivationOutcome::Rejected,
+                    None if binding.is_none() && ast.if_exists() => ActivationOutcome::skipped(),
+                    None => ActivationOutcome::rejected(),
                 };
-                commands.push(AlterObjSubCommand::Activation(change));
+                commands.push(AlterObjSubCommand::activation(change));
             } else {
                 companion_commands.push(command.clone());
             }
@@ -269,65 +433,12 @@ impl ActivationChange {
 #[cfg(test)]
 mod test_activation {
     use crate::{
-        ast::Dialect,
+        ast::{Dialect, StatementNode},
         context::{ParseContext, RuleInfoRead, TableInfoRead, TriggerInfoRead},
         names::{ColumnName, FullName},
-        sem::{
-            ActivationChange, ActivationIdentity, ActivationMode, ActivationOutcome,
-            ActivationSelector, RuleIdentity, TriggerIdentity,
-        },
-        test_helpers::{TestParseContext, schema_creation, trigger},
+        sem::{ActivationMode, RelationAlteration, RuleIdentity, TriggerIdentity},
+        test_helpers::{ownership::ownership_statement, schema_creation, source_span, trigger},
     };
-
-    #[rstest::rstest]
-    #[case::all(false, true, true, true)]
-    #[case::user(true, true, false, true)]
-    #[case::only(false, false, true, false)]
-    fn set_selection_uses_catalog_membership_and_clone_links(
-        #[case] user_only: bool,
-        #[case] recurse: bool,
-        #[case] includes_internal: bool,
-        #[case] includes_clone: bool,
-    ) -> testresult::TestResult {
-        let parent = FullName::with_schema("public", "items");
-        let partition = FullName::with_schema("public", "child_items");
-        let user_name = FullName::with_schema("public", "audit");
-        let user = TriggerIdentity::postgres(&parent, &user_name);
-        let internal =
-            TriggerIdentity::postgres(&parent, &FullName::with_schema("public", "internal"));
-        let cloned = TriggerIdentity::postgres(&partition, &user_name);
-        let mut context = TestParseContext::default();
-        context
-            .setup_activation_triggers(&parent, &[(user.clone(), false), (internal.clone(), true)]);
-        context.setup_partition_trigger_clones(&user, std::slice::from_ref(&cloned));
-        context.setup_partition_trigger_clones(&internal, &[]);
-
-        let change = ActivationChange {
-            selector: if user_only {
-                ActivationSelector::UserTriggers
-            } else {
-                ActivationSelector::AllTriggers
-            },
-            mode: ActivationMode::Disabled,
-            outcome: ActivationOutcome::Rejected,
-        };
-        let ActivationOutcome::Resolved(identities) =
-            change.resolve(&mut context, &parent, recurse)?
-        else {
-            panic!("expected resolved activation set");
-        };
-        let identities: Vec<_> = identities
-            .into_iter()
-            .map(|identity| match identity {
-                ActivationIdentity::Trigger(identity) => identity,
-                ActivationIdentity::Rule(_) => panic!("expected a trigger"),
-            })
-            .collect();
-        assert!(identities.contains(&user));
-        assert_eq!(identities.contains(&internal), includes_internal);
-        assert_eq!(identities.contains(&cloned), includes_clone);
-        Ok(())
-    }
 
     #[test]
     fn rule_changes_preserve_frozen_layers_and_reject_a_partial_alter() -> testresult::TestResult {
@@ -364,30 +475,70 @@ mod test_activation {
         Ok(())
     }
 
-    #[test]
-    fn column_validation_and_activation_share_statement_applicability() -> testresult::TestResult {
+    #[rstest::rstest]
+    #[case("DISABLE RULE audit, ALTER COLUMN id SET NOT NULL")]
+    #[case("ALTER COLUMN id SET NOT NULL, DISABLE RULE audit")]
+    fn column_validation_and_activation_share_statement_applicability(
+        #[case] subcommands: &str,
+    ) -> testresult::TestResult {
         let initial = schema_creation::postgres(
             "CREATE TABLE items (id integer);
              CREATE RULE audit AS ON INSERT TO items DO INSTEAD NOTHING",
         )?;
         let name = FullName::with_schema("public", "items");
         let identity = RuleIdentity::new(&name, "audit");
-        let context = schema_creation::apply(
-            initial,
-            "ALTER TABLE items DISABLE RULE audit, ALTER COLUMN id SET NOT NULL",
-        )?;
+        let mut context =
+            schema_creation::apply(initial, &format!("ALTER TABLE items {subcommands}"))?;
         assert_eq!(
             context.rule(&identity).unwrap().activation(),
             ActivationMode::Disabled
         );
-        let context = schema_creation::apply(
-            context,
-            "ALTER TABLE items ALTER COLUMN id DROP NOT NULL, ENABLE RULE missing",
-        )?;
+        let StatementNode::AlterRelation(syntax) = ownership_statement(
+            "ALTER TABLE items ENABLE ALWAYS RULE audit, ALTER COLUMN id DROP NOT NULL, ENABLE RULE missing",
+        )?
+        else {
+            panic!("expected ALTER TABLE");
+        };
+        context.begin_parameter_type_analysis();
+        let statement =
+            RelationAlteration::from_ast_inner(&syntax, &mut context, Some(&source_span()))?;
+        assert!(!context.analysis_state_mut().take_problems().is_empty());
+        assert!(context.problems().is_empty());
+        assert!(!statement.alter_table_statement().unwrap().can_apply());
+        let context = statement.apply_relation_alter(context)?;
+        assert_eq!(
+            context.rule(&identity).unwrap().activation(),
+            ActivationMode::Disabled
+        );
         let table = context.get_table_impl(&name).unwrap();
         let column = table.get_column_def(&ColumnName::from("id")).unwrap();
         assert_eq!(column.is_not_null(), Some(true));
         assert_eq!(table.alter_statements().len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn rule_replacement_preserves_mode_and_recreation_restores_ordinary() -> testresult::TestResult
+    {
+        let initial = schema_creation::postgres(
+            "CREATE TABLE items (id integer);
+             CREATE RULE audit AS ON INSERT TO items DO INSTEAD NOTHING;
+             ALTER TABLE items DISABLE RULE audit;
+             CREATE OR REPLACE RULE audit AS ON INSERT TO items DO INSTEAD NOTHING",
+        )?;
+        let identity = RuleIdentity::new(&FullName::with_schema("public", "items"), "audit");
+        assert_eq!(
+            initial.rule(&identity).unwrap().activation(),
+            ActivationMode::Disabled
+        );
+        let recreated = schema_creation::apply(
+            initial,
+            "DROP RULE audit ON items; CREATE RULE audit AS ON INSERT TO items DO INSTEAD NOTHING",
+        )?;
+        assert_eq!(
+            recreated.rule(&identity).unwrap().activation(),
+            ActivationMode::Ordinary
+        );
         Ok(())
     }
 
@@ -417,6 +568,28 @@ mod test_activation {
         assert_eq!(
             child.trigger(&identity).unwrap().activation(),
             ActivationMode::Disabled
+        );
+        let child = trigger::apply(
+            "CREATE OR REPLACE TRIGGER audit AFTER UPDATE ON items EXECUTE FUNCTION audit_fn()",
+            child,
+        )?
+        .into_context();
+        assert_eq!(
+            child.trigger(&identity).unwrap().activation(),
+            ActivationMode::Ordinary
+        );
+        let child = schema_creation::apply(
+            child,
+            "ALTER TABLE items DISABLE TRIGGER audit; DROP TRIGGER audit ON items",
+        )?;
+        let child = trigger::apply(
+            "CREATE TRIGGER audit AFTER UPDATE ON items EXECUTE FUNCTION audit_fn()",
+            child,
+        )?
+        .into_context();
+        assert_eq!(
+            child.trigger(&identity).unwrap().activation(),
+            ActivationMode::Ordinary
         );
         Ok(())
     }

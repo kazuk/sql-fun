@@ -37,7 +37,8 @@ use crate::{
         BaseParseContext, CursorBindings, DiagnosticContext, ExtensionInfoRead, FrozenBaseContext,
         GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan, OperatorFamilyInfoRead,
         OperatorInfoRead, OwnershipInfoRead, ParameterTypeHints, ParseContext, RuleInfoRead,
-        SearchPathRead, SourceAccessService, TableInfoRead, ViewInfoRead,
+        SearchPathRead, SourceAccessService, TableInfoRead, TriggerInventoryMember,
+        TriggerInventoryScope, ViewInfoRead,
         ownership::{ConfiguredRoles, OwnershipCatalog},
     },
     names::{FullName, OperatorName, SchemaName, TableName as NamesTableName},
@@ -947,9 +948,9 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
     fn relation_activation_triggers(
         &self,
         relation: &FullName,
-        include_internal: bool,
-    ) -> Vec<(TriggerIdentity, bool)> {
-        if include_internal {
+        scope: TriggerInventoryScope,
+    ) -> Vec<TriggerInventoryMember> {
+        if scope == TriggerInventoryScope::Complete {
             todo!("catalog retrieval of PostgreSQL internal trigger membership (#1350)");
         }
         let table = self
@@ -964,7 +965,7 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
             .iter()
             .map(|name| TriggerIdentity::postgres(relation, name))
             .filter(|identity| self.trigger(identity).is_some())
-            .map(|identity| (identity, false))
+            .map(|identity| TriggerInventoryMember::new(&identity, false))
             .collect()
     }
 

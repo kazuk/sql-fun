@@ -1,3 +1,4 @@
+use crate::context::{TriggerInventoryMember, TriggerInventoryScope};
 mod cast_info;
 mod conflict_info;
 
@@ -49,7 +50,7 @@ pub struct TestContext<Constraints> {
     text_search_dictionaries: HashMap<FullName, TextSearchDictionaryDefinition>,
     foreign_data_wrappers: HashMap<String, CreateForeignDataWrapper>,
     triggers: HashMap<TriggerIdentity, Option<CreateTrigger>>,
-    activation_triggers: HashMap<FullName, Vec<(TriggerIdentity, bool)>>,
+    activation_triggers: HashMap<FullName, Vec<TriggerInventoryMember>>,
     partition_trigger_clones: HashMap<TriggerIdentity, Vec<TriggerIdentity>>,
     masters: Option<ConflictMasters>,
     function_set_properties: HashMap<(FullName, OverloadVariant), bool>,
@@ -108,7 +109,7 @@ impl TestParseContext {
     pub(crate) fn setup_activation_triggers(
         &mut self,
         relation: &FullName,
-        triggers: &[(TriggerIdentity, bool)],
+        triggers: &[TriggerInventoryMember],
     ) {
         self.activation_triggers
             .insert(relation.clone(), triggers.to_vec());
@@ -662,9 +663,17 @@ impl<Constraints: std::fmt::Debug> crate::context::TriggerInfoRead for TestConte
     fn relation_activation_triggers(
         &self,
         relation: &FullName,
-        _include_internal: bool,
-    ) -> Vec<(TriggerIdentity, bool)> {
+        _scope: TriggerInventoryScope,
+    ) -> Vec<TriggerInventoryMember> {
         self.activation_triggers[relation].clone()
+    }
+
+    fn named_activation_trigger(&self, identity: &TriggerIdentity) -> Option<TriggerIdentity> {
+        let relation = identity.relation()?;
+        self.activation_triggers[relation]
+            .iter()
+            .find(|member| member.identity() == identity)
+            .map(|member| member.identity().clone())
     }
 
     fn partition_trigger_clones(&self, identity: &TriggerIdentity) -> Vec<TriggerIdentity> {

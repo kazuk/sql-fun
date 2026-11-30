@@ -253,7 +253,10 @@ Schema analysis tracks named trigger and rule activation changes on tables.
 `ENABLE REPLICA` selects replica activation, and `ENABLE ALWAYS` selects both
 ordinary and replica activation. The definitions remain available to subsequent
 schema statements. A compound alteration that fails leaves their previous
-activation modes in effect.
+activation modes in effect. Combining activation with `DROP COLUMN CASCADE`
+can remove a trigger before PostgreSQL looks up the activation target.
+Analysis of this combination depends on
+[DROP COLUMN mixed-operation support](https://github.com/kazuk/sql-fun/issues/1077).
 
 PostgreSQL rejects these activation changes on views and materialized views.
 PostgreSQL accepts trigger activation changes on foreign tables. Schema analysis
@@ -262,7 +265,8 @@ of those targets depends on
 [ALTER FOREIGN TABLE](https://github.com/kazuk/sql-fun/issues/541) support.
 `USER` selects user-defined triggers. `ALL` also includes PostgreSQL-generated
 internal triggers, whose activation requires superuser privileges. Schema
-analysis of internal trigger identities and `ALL` is tracked in
+analysis of internal trigger identities, complete named-trigger lookup, and
+`ALL` is tracked in
 [#1350](https://github.com/kazuk/sql-fun/issues/1350). Schema analysis of
 partition trigger clones is tracked in
 [#546](https://github.com/kazuk/sql-fun/issues/546).

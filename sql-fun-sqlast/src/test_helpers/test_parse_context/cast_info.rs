@@ -1,14 +1,14 @@
 use std::collections::HashSet;
 
 use crate::{
-    context::CastInfoRead,
-    sem::{CastDefinition, ResolvedCast, TypeReference},
+    context::{CastCatalogLayer, CastInfoRead},
+    sem::{CastDefinition, TypeReference},
 };
 
 use crate::test_helpers::test_parse_context::{TestContext, TestParseContext};
 
 impl TestParseContext {
-    /// setup [CastInfoRead::get_implicit_cast] result
+    /// setup an exact cast declaration
     pub fn set_get_implicit_cast_result(
         &mut self,
         source_type: &TypeReference,
@@ -22,7 +22,7 @@ impl TestParseContext {
         val.insert(target_type.clone(), result_value);
     }
 
-    /// setup [CastInfoRead::get_implicit_castable] result
+    /// setup the fixture target inventory
     pub fn set_get_implicit_castable_result(
         &mut self,
         source_type: &TypeReference,
@@ -46,52 +46,34 @@ impl TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> CastInfoRead for TestContext<Constraints> {
-    fn cast_sources(&self, target: &TypeReference, _explicit: bool) -> HashSet<TypeReference> {
-        assert!(
-            !self.forbid_type_enumeration,
-            "unbounded cast-source inference is forbidden in this scenario"
-        );
-        self.declared_implicit_cast_sources(target)
+    fn cast_catalog_layer(&self) -> CastCatalogLayer<'_> {
+        CastCatalogLayer::Builtin
     }
 
-    fn declared_implicit_cast_sources(&self, target: &TypeReference) -> HashSet<TypeReference> {
-        let mut sources = HashSet::from([target.clone()]);
-        for (source, casts) in &self.implicit_cast_results {
-            if casts.get(target).is_some_and(Option::is_some) {
-                sources.insert(source.clone());
-            }
+    fn has_test_cast_inventory(&self) -> bool {
+        true
+    }
+
+    fn local_declared_cast(
+        &self,
+        source: &TypeReference,
+        target: &TypeReference,
+    ) -> Option<&CastDefinition> {
+        self.implicit_cast_results
+            .get(source)?
+            .get(target)?
+            .as_ref()
+    }
+
+    fn local_cast_sources(&self) -> Vec<TypeReference> {
+        self.implicit_cast_results.keys().cloned().collect()
+    }
+
+    fn local_cast_targets(&self, source: &TypeReference) -> Vec<TypeReference> {
+        if let Some(targets) = self.implicit_castable_results.get(source) {
+            targets.iter().cloned().collect()
+        } else {
+            Vec::new()
         }
-        sources
-    }
-
-    fn get_explicit_cast(
-        &self,
-        source_type: &TypeReference,
-        target_type: &TypeReference,
-    ) -> Option<ResolvedCast> {
-        let definition = self
-            .implicit_cast_results
-            .get(source_type)?
-            .get(target_type)?
-            .as_ref()?;
-        Some(ResolvedCast::direct(definition))
-    }
-
-    fn get_implicit_cast(
-        &self,
-        source_type: &TypeReference,
-        target_type: &TypeReference,
-    ) -> Option<ResolvedCast> {
-        self.get_explicit_cast(source_type, target_type)
-    }
-
-    fn get_implicit_castable(
-        &self,
-        source_type: &TypeReference,
-    ) -> std::collections::HashSet<TypeReference> {
-        self.implicit_castable_results
-            .get(source_type)
-            .cloned()
-            .unwrap_or_default()
     }
 }

@@ -142,6 +142,10 @@ mod test_extension_catalog {
 }
 
 impl TypeInfoRead for ParsedSchemaDump {
+    fn local_type_references(&self) -> Vec<TypeReference> {
+        self.base_context().local_type_references()
+    }
+
     fn type_references(&self) -> Vec<TypeReference> {
         self.base_context().type_references()
     }

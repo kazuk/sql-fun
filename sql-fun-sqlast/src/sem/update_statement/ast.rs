@@ -1,3 +1,4 @@
+use crate::sem::cast_resolution::CastResolution;
 use crate::{
     CacheContext,
     ast::{Assignment, Dialect, Expr, Update},

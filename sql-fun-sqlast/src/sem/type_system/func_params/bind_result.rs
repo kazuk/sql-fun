@@ -1,14 +1,12 @@
-use crate::{
-    context::BaseParseContext,
-    sem::{
-        FunctionParam, ParseContext, TypeReference,
-        overload_rank::OverloadRank,
-        type_system::{
-            CommonInferContext, SimpleInferContext, TypeError,
-            func_params::{
-                in_out_param::FunctionParamInOut, in_param::FunctionParamIn,
-                variadic_param::FunctionParamVariadic,
-            },
+use crate::context::BaseParseContext;
+use crate::sem::{
+    FunctionParam, ParseContext, TypeReference,
+    overload_rank::OverloadRank,
+    type_system::{
+        CommonInferContext, SimpleInferContext, TypeError,
+        func_params::{
+            in_out_param::FunctionParamInOut, in_param::FunctionParamIn,
+            variadic_param::FunctionParamVariadic,
         },
     },
 };
@@ -180,7 +178,7 @@ impl ParameterBindResult {
 
     pub(crate) fn overload_rank(
         &self,
-        catalog: &impl BaseParseContext,
+        catalog: &impl ParseContext,
         declaration: &Self,
     ) -> Option<OverloadRank> {
         use crate::sem::overload_rank::OverloadRank;
@@ -291,7 +289,7 @@ impl ParameterBindResult {
         self.test_catalog_castability(context)
     }
 
-    pub(crate) fn test_catalog_castability<TCatalog: BaseParseContext>(
+    pub(crate) fn test_catalog_castability<TCatalog: ParseContext>(
         &self,
         context: &TCatalog,
     ) -> Result<i32, TypeError> {

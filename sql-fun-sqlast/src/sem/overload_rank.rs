@@ -1,5 +1,5 @@
 use crate::{
-    context::BaseParseContext,
+    context::ParseContext,
     sem::{CastContext, TypeReference},
 };
 
@@ -26,7 +26,7 @@ impl OverloadRank {
     // Original exact signatures win first. Only subsequent operator ranking
     // treats domain inputs as their bases; cast eligibility stays separate.
     pub(crate) fn operator_argument(
-        catalog: &impl BaseParseContext,
+        catalog: &impl ParseContext,
         source: &TypeReference,
         target: &TypeReference,
     ) -> Option<Self> {
@@ -59,7 +59,7 @@ impl OverloadRank {
     }
 
     pub(crate) fn argument(
-        catalog: &impl BaseParseContext,
+        catalog: &impl ParseContext,
         source: Option<&TypeReference>,
         target: Option<&TypeReference>,
     ) -> Option<Self> {
@@ -72,7 +72,7 @@ impl OverloadRank {
     // Instantiated inputs decide applicability; only the declaration can earn
     // exact/preferred credit. A substituted polymorphic placeholder earns none.
     pub(crate) fn function_argument(
-        catalog: &impl BaseParseContext,
+        catalog: &impl ParseContext,
         source: Option<&TypeReference>,
         target: Option<&TypeReference>,
         declared_target: Option<&TypeReference>,

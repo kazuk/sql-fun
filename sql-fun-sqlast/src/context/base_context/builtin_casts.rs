@@ -9,10 +9,10 @@ use std::{
 
 use crate::{
     TrieMap,
-    context::{CastInfoRead, TypeInfoRead},
+    context::{CastCatalogLayer, CastInfoRead},
     names::FullName,
     sem::{
-        AnalysisError, CastContext, CastDefinition, ResolvedCast, TypeReference,
+        AnalysisError, CastContext, CastDefinition, TypeReference,
         cast::{CastFunction, CastMethod},
     },
 };
@@ -105,275 +105,54 @@ mod test_load {
 }
 
 impl CastInfoRead for BaseContextBaseContext {
-    fn has_declared_cast(&self, source: &TypeReference, target: &TypeReference) -> bool {
-        let Some((source, false)) = self.builtin_cast_type(source) else {
-            return false;
-        };
-        let Some((target, false)) = self.builtin_cast_type(target) else {
-            return false;
-        };
-        self.casts
-            .get(source)
-            .is_some_and(|casts| casts.get(target).is_some())
+    fn cast_catalog_layer(&self) -> CastCatalogLayer<'_> {
+        CastCatalogLayer::Builtin
     }
 
-    fn get_assignment_cast(
+    fn local_declared_cast(
         &self,
         source: &TypeReference,
         target: &TypeReference,
-    ) -> Option<ResolvedCast> {
-        let cast = self.get_explicit_cast(source, target)?;
-        if cast.context().use_in_assignment() {
-            return Some(cast);
-        }
-        let (name, array) = self.builtin_cast_type(target)?;
-        if !array && matches!(name, "text" | "varchar" | "bpchar" | "name") {
-            return Some(ResolvedCast::in_out(CastContext::Assignment));
-        }
-        None
+    ) -> Option<&CastDefinition> {
+        let source = Self::builtin_cast_key(source)?;
+        let target = Self::builtin_cast_key(target)?;
+        self.casts.get(source)?.get(target)
     }
 
-    fn declared_implicit_cast_sources(&self, target: &TypeReference) -> HashSet<TypeReference> {
-        // The implicit branch reads declared builtin casts, never the type catalog.
-        self.cast_sources(target, false)
+    fn local_cast_sources(&self) -> Vec<TypeReference> {
+        self.casts
+            .iter()
+            .map(|(source, _)| TypeReference::from_master_type_name(&source))
+            .collect()
     }
 
-    fn cast_sources(&self, target: &TypeReference, explicit: bool) -> HashSet<TypeReference> {
-        let mut sources = HashSet::from([target.clone()]);
-        for (name, _) in self.casts.iter() {
-            let source = TypeReference::concrete_type_ref(
-                &FullName::with_schema("pg_catalog", &name),
-                target.is_array() == Some(true),
-            );
-            let cast = if explicit {
-                self.get_explicit_cast(&source, target)
-            } else {
-                self.get_implicit_cast(&source, target)
-            };
-            if cast.is_some() {
-                sources.insert(source);
-            }
-        }
-        for vector in ["int2vector", "oidvector"] {
-            let source = TypeReference::from_master_type_name(vector);
-            let cast = if explicit {
-                self.get_explicit_cast(&source, target)
-            } else {
-                self.get_implicit_cast(&source, target)
-            };
-            if cast.is_some() {
-                sources.insert(source);
-            }
-        }
-        if explicit {
-            for (_, definition) in self.types.iter() {
-                if let Some(source) = definition.type_reference()
-                    && self.get_explicit_cast(source, target).is_some()
-                {
-                    sources.insert(source.clone());
-                }
-            }
-        }
-        sources
-    }
-
-    fn get_explicit_cast(
-        &self,
-        source_type: &TypeReference,
-        target_type: &TypeReference,
-    ) -> Option<ResolvedCast> {
-        if !source_type.is_dynamic() && source_type == target_type {
-            return Some(ResolvedCast::identity());
-        }
-        let (source_local_name, source_array) = self.builtin_cast_type(source_type)?;
-        let (target_local_name, target_array) = self.builtin_cast_type(target_type)?;
-        if source_local_name == target_local_name && source_array == target_array {
-            return Some(ResolvedCast::identity());
-        }
-        if source_array == target_array
-            && let Some(targets) = self.casts.get(source_local_name)
-            && let Some(cast) = targets.get(target_local_name)
-            && cast.use_in_explicit()
-        {
-            return Some(if source_array {
-                ResolvedCast::direct(cast).array_elements()
-            } else {
-                ResolvedCast::direct(cast)
-            });
-        }
-        if let Some(cast) = self.vector_array_cast(source_type, target_type, false) {
-            return Some(cast);
-        }
-        // PostgreSQL find_coercion_pathway permits explicit I/O coercion
-        // to or from the builtin string category even without a pg_cast row.
-        let source_string =
-            !source_array && matches!(source_local_name, "text" | "varchar" | "bpchar" | "name");
-        let target_string =
-            !target_array && matches!(target_local_name, "text" | "varchar" | "bpchar" | "name");
-        if source_string || target_string {
-            Some(ResolvedCast::in_out(CastContext::Explicit))
-        } else {
-            None
-        }
-    }
-
-    fn get_implicit_cast(
-        &self,
-        source_type: &TypeReference,
-        target_type: &TypeReference,
-    ) -> Option<ResolvedCast> {
-        if !source_type.is_dynamic() && source_type == target_type {
-            return Some(ResolvedCast::identity());
-        }
-        let (source_local_name, source_array) = self.builtin_cast_type(source_type)?;
-        let (target_local_name, target_array) = self.builtin_cast_type(target_type)?;
-        if source_local_name == target_local_name && source_array == target_array {
-            return Some(ResolvedCast::identity());
-        }
-        if source_array != target_array {
-            return self.vector_array_cast(source_type, target_type, true);
-        }
-
-        let from_source = self.casts.get(source_local_name)?;
-        let cast_def = from_source.get(target_local_name)?;
-
-        if cast_def.use_in_implicit() {
-            Some(if source_array {
-                ResolvedCast::direct(cast_def).array_elements()
-            } else {
-                ResolvedCast::direct(cast_def)
-            })
-        } else {
-            None
-        }
-    }
-
-    fn get_implicit_castable(&self, source_type: &TypeReference) -> HashSet<TypeReference> {
-        let mut results = HashSet::new();
-        let Some((source_local_name, source_array)) = self.builtin_cast_type(source_type) else {
-            return results;
+    fn local_cast_targets(&self, source: &TypeReference) -> Vec<TypeReference> {
+        let Some(source) = Self::builtin_cast_key(source) else {
+            return Vec::new();
         };
-        results.insert(TypeReference::concrete_type_ref(
-            &FullName::with_schema("pg_catalog", source_local_name),
-            source_array,
-        ));
-        if !source_array && let Some(element) = self.get_array_item_type(source_type) {
-            results.extend(
-                self.get_implicit_castable(&element)
-                    .into_iter()
-                    .map(|ty| ty.array_type()),
-            );
-        }
-        if let Some(from_source) = self.casts.get(source_local_name) {
-            for (target, cast) in from_source.iter() {
-                if cast.use_in_implicit() {
-                    results.insert(TypeReference::concrete_type_ref(
-                        &FullName::with_schema("pg_catalog", &target),
-                        source_array,
-                    ));
-                }
-            }
-        }
-        results
+        let Some(targets) = self.casts.get(source) else {
+            return Vec::new();
+        };
+        targets
+            .iter()
+            .map(|(target, _)| TypeReference::from_master_type_name(&target))
+            .collect()
     }
 }
 
-#[cfg(test)]
-mod test_builtin_cast_identity {
-    use crate::{
-        context::{BaseContext, CastInfoRead, FrozenBaseContext, SchemaFileContext},
-        names::FullName,
-        sem::TypeReference,
-    };
-    use ::clap::Parser;
-    use ::sql_fun_core::SqlFunArgs;
-    use std::path::{Path, PathBuf};
-
-    #[test]
-    fn keeps_array_and_schema_identity_and_cast_context() {
-        let metadata = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("sql_fun.metadata.toml");
-        let args = SqlFunArgs::try_parse_from([
-            "sqlfun",
-            "--metadata-file",
-            metadata.to_str().expect("metadata path is UTF-8"),
-            "--sql-fun-home",
-            env!("SQL_FUN_HOME"),
-        ])
-        .expect("test arguments");
-        let collection = args.load_metadata().expect("fixture metadata");
-        let selected = collection.get("default").expect("selected test metadata");
-        let context = BaseContext::new(&args, selected).expect("builtin context");
-        let text = TypeReference::from_master_type_name("text");
-        let text_array = TypeReference::from_master_type_name("_text");
-        let public_text = TypeReference::from_full_name(FullName::with_schema("public", "text"));
-        let oid = TypeReference::from_master_type_name("oid");
-        let regclass = TypeReference::from_master_type_name("regclass");
-        let xml = TypeReference::from_master_type_name("xml");
-        let mood = TypeReference::from_full_name(FullName::with_schema("public", "mood"));
-        let smallint_array = TypeReference::from_master_type_name("_int2");
-        let integer_array = TypeReference::from_master_type_name("_int4");
-
-        assert!(context.get_implicit_cast(&text, &text).is_some());
-        assert!(
-            context
-                .get_implicit_cast(&mood, &mood)
-                .is_some_and(|cast| cast.is_no_conversion())
-        );
-        assert!(
-            context
-                .get_explicit_cast(&mood, &mood)
-                .is_some_and(|cast| cast.is_no_conversion())
-        );
-        assert!(context.get_implicit_cast(&text, &text_array).is_none());
-        assert!(context.get_explicit_cast(&text_array, &text).is_some());
-        assert!(context.get_implicit_cast(&public_text, &text).is_none());
-        assert!(
-            context
-                .get_implicit_cast(&smallint_array, &integer_array)
-                .is_some()
-        );
-        assert!(
-            context
-                .get_explicit_cast(&integer_array, &smallint_array)
-                .is_some()
-        );
-        assert!(
-            context
-                .get_implicit_cast(&integer_array, &smallint_array)
-                .is_none()
-        );
-        assert!(
-            context
-                .get_implicit_castable(&smallint_array)
-                .contains(&integer_array)
-        );
-        assert!(
-            !context
-                .get_implicit_castable(&smallint_array)
-                .contains(&TypeReference::from_master_type_name("int4"))
-        );
-        assert!(context.get_implicit_cast(&oid, &regclass).is_some());
-        assert!(context.get_implicit_castable(&text).contains(&regclass));
-        assert!(!context.get_implicit_castable(&text).contains(&xml));
-
-        let schema_context = {
-            let analysis_base = &FrozenBaseContext::from(context);
-            SchemaFileContext::new(Path::new("fixture.sql"), analysis_base, &args, selected)
-        };
-        assert!(schema_context.get_implicit_cast(&mood, &mood).is_some());
-        assert!(schema_context.get_explicit_cast(&mood, &mood).is_some());
-        assert!(
-            schema_context
-                .get_implicit_cast(&smallint_array, &integer_array)
-                .is_some()
-        );
-        assert!(
-            schema_context
-                .get_implicit_castable(&smallint_array)
-                .contains(&integer_array)
-        );
-        assert!(schema_context.get_explicit_cast(&text, &xml).is_some());
-        assert!(schema_context.get_implicit_cast(&text, &xml).is_none());
+impl BaseContextBaseContext {
+    pub(super) fn builtin_cast_key(ty: &TypeReference) -> Option<&str> {
+        let name = ty.full_name()?;
+        if ty.is_dynamic()
+            || ty.is_array() != Some(false)
+            || name.catalog().is_some()
+            || name
+                .schema()
+                .is_some_and(|schema| schema.as_str() != "pg_catalog")
+        {
+            return None;
+        }
+        Some(name.name().as_str())
     }
 }
 
@@ -381,8 +160,9 @@ mod test_builtin_cast_identity {
 mod test_implicit_array_cast_nullability {
     use crate::{
         TrieMap,
-        context::CastInfoRead,
+        context::{BaseParseContext, FrozenBaseContext, SchemaFileContext},
         names::ColumnName,
+        sem::cast_resolution::CastResolution,
         sem::{
             CastContext, CastDefinition, ColumnDefinition, ColumnReferenceExpr, PgBuiltInType,
             ScalarConstExpr, SemScalarExpr, TypeDefinition, TypeReference, cast::CastFunction,
@@ -427,10 +207,16 @@ mod test_implicit_array_cast_nullability {
             SemScalarExpr::explicit_cast(&ScalarConstExpr::null(), &source_array)
         };
         let target_array = target.array_type();
-        let conversion = catalog
+        let options = TestParseContext::default().with_postgres_version("18");
+        let context = SchemaFileContext::new(
+            std::path::Path::new("implicit-array.sql"),
+            &FrozenBaseContext::from(catalog),
+            options.get_args(),
+            options.metadata(),
+        );
+        let conversion = context
             .get_implicit_cast(&source_array, &target_array)
             .unwrap();
-        let context = TestParseContext::default().with_postgres_version("18");
         assert!(
             conversion
                 .element_conversion()
@@ -449,52 +235,5 @@ mod test_implicit_array_cast_nullability {
         assert_eq!(cast.element_result_may_be_null(), Some(true));
         assert_eq!(converted.get_type(), Some(target_array));
         assert_eq!(converted.is_not_null(), Some(not_null));
-    }
-}
-
-impl super::BaseContext {
-    // PostgreSQL derives vector-source array conversions from the element cast;
-    // the inverse conversion to a vector is deliberately not synthesized.
-    fn vector_array_cast(
-        &self,
-        source: &TypeReference,
-        target: &TypeReference,
-        implicit: bool,
-    ) -> Option<ResolvedCast> {
-        if source.is_array() != Some(false) || target.is_array() != Some(true) {
-            return None;
-        }
-        let element = self.get_array_item_type(source)?;
-        let target_element = self.get_array_item_type(target)?;
-        let cast = if implicit {
-            self.get_implicit_cast(&element, &target_element)?
-        } else {
-            self.get_explicit_cast(&element, &target_element)?
-        };
-        // Equal elements still require a conversion between distinct containers.
-        // An element's preferred-conversion score is not a container preference.
-        let context = if cast.use_in_implicit() {
-            CastContext::implicit()
-        } else {
-            cast.context()
-        };
-        Some(cast.derived_array_elements(context))
-    }
-
-    pub(super) fn builtin_cast_type<'a>(&self, ty: &'a TypeReference) -> Option<(&'a str, bool)> {
-        if ty.is_dynamic() {
-            return None;
-        }
-        let name = ty.full_name()?;
-        if name.catalog().is_some()
-            || name
-                .schema()
-                .is_some_and(|schema| schema.as_str() != "pg_catalog")
-        {
-            return None;
-        }
-        let builtin_name = FullName::with_schema("pg_catalog", name.name().as_str());
-        self.types.get(&builtin_name.to_string())?;
-        Some((name.name().as_str(), ty.is_array()?))
     }
 }

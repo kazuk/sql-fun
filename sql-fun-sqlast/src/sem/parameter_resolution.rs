@@ -8,6 +8,7 @@ mod indirection_tests;
 
 use self::bindings::BindingSelections;
 use crate::sem::OperatorLookupService;
+use crate::sem::cast_resolution::CastResolution;
 use crate::sem::scalar_expr::ParamRef;
 use crate::{
     CacheContext,
@@ -24,7 +25,6 @@ use crate::{
 
 use crate::{
     ast::Dialect,
-    context::BaseParseContext,
     sem::{
         AnalysisError, ConstrainedExpr, ConstraintGraph, InputTypeConstraint, ParameterConstraints,
         SemScalarExpr, SignatureAlternative, TypeReference,
@@ -889,7 +889,7 @@ impl<'cache> ParameterResolution<'cache> {
 
     fn require_assignment(
         &mut self,
-        context: &impl BaseParseContext,
+        context: &impl ParseContext,
         value: &SemScalarExpr,
         target: &TypeReference,
     ) {
@@ -901,7 +901,7 @@ impl<'cache> ParameterResolution<'cache> {
 
     pub(crate) fn require(
         &mut self,
-        catalog: &impl BaseParseContext,
+        catalog: &impl ParseContext,
         value: &SemScalarExpr,
         target: &TypeReference,
         explicit: bool,
@@ -1689,7 +1689,7 @@ impl Signature {
 
     pub(crate) fn cast_score(
         &self,
-        catalog: &impl BaseParseContext,
+        catalog: &impl ParseContext,
         source: &TypeReference,
         index: usize,
     ) -> Option<OverloadRank> {
@@ -2365,7 +2365,7 @@ mod test_infers_assignment_parameters {
                 .allows(&PgBuiltInType::int8())
         );
         assert!(
-            !crate::context::CastInfoRead::get_implicit_cast(
+            !crate::sem::cast_resolution::CastResolution::get_implicit_cast(
                 &context,
                 &PgBuiltInType::int8(),
                 &PgBuiltInType::int4()

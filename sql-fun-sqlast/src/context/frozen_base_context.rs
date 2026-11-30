@@ -187,56 +187,29 @@ macro_rules! forward_catalog_reads {
             }
         }
         impl crate::context::CastInfoRead for $context {
-            fn has_declared_cast(&self, source: &TypeReference, target: &TypeReference) -> bool {
-                crate::context::CastInfoRead::has_declared_cast(self.$catalog(), source, target)
+            fn cast_catalog_layer(&self) -> crate::context::CastCatalogLayer<'_> {
+                self.$catalog().cast_catalog_layer()
             }
 
-            fn get_assignment_cast(
-                &self,
-                source: &crate::sem::TypeReference,
-                target: &crate::sem::TypeReference,
-            ) -> Option<crate::sem::ResolvedCast> {
-                crate::context::CastInfoRead::get_assignment_cast(self.$catalog(), source, target)
-            }
-            fn declared_implicit_cast_sources(
-                &self,
-                target: &crate::sem::TypeReference,
-            ) -> std::collections::HashSet<crate::sem::TypeReference> {
-                crate::context::CastInfoRead::declared_implicit_cast_sources(
-                    self.$catalog(),
-                    target,
-                )
+            #[cfg(test)]
+            fn has_test_cast_inventory(&self) -> bool {
+                self.$catalog().has_test_cast_inventory()
             }
 
-            fn cast_sources(
+            fn local_declared_cast(
                 &self,
-                target: &crate::sem::TypeReference,
-                explicit: bool,
-            ) -> std::collections::HashSet<crate::sem::TypeReference> {
-                crate::context::CastInfoRead::cast_sources(self.$catalog(), target, explicit)
+                source: &TypeReference,
+                target: &TypeReference,
+            ) -> Option<&crate::sem::CastDefinition> {
+                self.$catalog().local_declared_cast(source, target)
             }
 
-            fn get_explicit_cast(
-                &self,
-                source: &crate::sem::TypeReference,
-                target: &crate::sem::TypeReference,
-            ) -> Option<crate::sem::ResolvedCast> {
-                crate::context::CastInfoRead::get_explicit_cast(self.$catalog(), source, target)
+            fn local_cast_sources(&self) -> Vec<TypeReference> {
+                self.$catalog().local_cast_sources()
             }
 
-            fn get_implicit_cast(
-                &self,
-                source: &crate::sem::TypeReference,
-                target: &crate::sem::TypeReference,
-            ) -> Option<crate::sem::ResolvedCast> {
-                crate::context::CastInfoRead::get_implicit_cast(self.$catalog(), source, target)
-            }
-
-            fn get_implicit_castable(
-                &self,
-                source: &crate::sem::TypeReference,
-            ) -> std::collections::HashSet<crate::sem::TypeReference> {
-                crate::context::CastInfoRead::get_implicit_castable(self.$catalog(), source)
+            fn local_cast_targets(&self, source: &TypeReference) -> Vec<TypeReference> {
+                self.$catalog().local_cast_targets(source)
             }
         }
 
@@ -622,6 +595,10 @@ forward_catalog_reads!(crate::context::SchemaFileContext, catalog);
 forward_catalog_reads!(crate::ParsedSchemaDump, base_context);
 
 impl crate::context::TypeInfoRead for FrozenBaseContext {
+    fn local_type_references(&self) -> Vec<TypeReference> {
+        self.catalog().local_type_references()
+    }
+
     fn type_references(&self) -> Vec<TypeReference> {
         self.catalog().type_references()
     }

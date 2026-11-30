@@ -5,6 +5,7 @@ mod view_support;
 
 pub use self::{cursor::UpdateCursor, view_support::ViewUpdateSupport};
 pub(crate) use self::{cursor::UpdatePredicate, destination::UpdateDestination};
+use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{ConflictClause, Dialect},
     names::{ColumnName, TableName},

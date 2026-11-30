@@ -2,6 +2,7 @@
 
 mod json_table;
 mod xml_table;
+use crate::sem::cast_resolution::CastResolution;
 use ::sql_fun_core::analysis_problem::{DocumentProblem, QueryProblem};
 
 use crate::{

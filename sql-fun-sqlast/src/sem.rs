@@ -12,6 +12,7 @@ mod alter_table;
 mod analysis_state;
 mod ast;
 pub(crate) mod cast;
+pub(crate) mod cast_resolution;
 pub use cast::CreateCast;
 mod create_language;
 pub use create_language::CreateLanguage;
@@ -233,6 +234,7 @@ pub use {
         alter_table::{AlterTable, AlterView},
         analysis_state::AnalysisState,
         cast::{CastContext, CastDefinition, ResolvedCast},
+        cast_resolution::CastResolution,
         client_type::parse_client_type,
         column_addition::ColumnAddition,
         column_constraints::{

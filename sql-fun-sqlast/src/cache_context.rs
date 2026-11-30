@@ -3,11 +3,12 @@
 mod argument_rank;
 
 use crate::sem::array_cast_ranks as sem_array_cast_ranks;
+use crate::sem::cast_resolution::CastResolution;
 
 use self::argument_rank::{ArgumentRankInput, ArgumentRanks};
 
 use crate::{
-    context::BaseParseContext,
+    context::ParseContext,
     sem::{OverloadRank, TypeReference, parameter_resolution::Signature},
 };
 use std::collections::{HashMap, HashSet};
@@ -67,7 +68,7 @@ impl CacheContext {
     /// Memoize declared sources without broadening the finite candidate domain.
     pub(crate) fn declared_implicit_cast_sources(
         &mut self,
-        context: &impl BaseParseContext,
+        context: &impl ParseContext,
         target: &TypeReference,
     ) -> HashSet<TypeReference> {
         self.declared_implicit_cast_sources
@@ -88,7 +89,7 @@ mod test_declared_sources {
     use crate::test_helpers::create_cache_context;
 
     use crate::{
-        context::CastInfoRead,
+        sem::cast_resolution::CastResolution,
         sem::{PgBuiltInType, TypeReference},
         test_helpers::domain_casts,
     };
@@ -127,7 +128,7 @@ impl CacheContext {
     /// Reuse immutable per-source facts; callers retain their own mutable maps.
     pub(crate) fn array_cast_ranks(
         &mut self,
-        context: &impl BaseParseContext,
+        context: &impl ParseContext,
         source: &TypeReference,
     ) -> HashMap<TypeReference, OverloadRank> {
         self.array_cast_ranks
@@ -152,7 +153,7 @@ mod test_array_ranks {
     };
 
     use crate::{
-        context::CastInfoRead,
+        sem::cast_resolution::CastResolution,
         sem::{PgBuiltInType, TypeReference},
         test_helpers::domain_casts,
     };
@@ -241,7 +242,7 @@ impl CacheContext {
     /// Retain the complete assignment-eligible set, separately from cast sources.
     pub(crate) fn assignment_sources(
         &mut self,
-        context: &impl BaseParseContext,
+        context: &impl ParseContext,
         target: &TypeReference,
     ) -> HashSet<TypeReference> {
         self.assignment_sources
@@ -262,7 +263,7 @@ mod test_assignment_sources {
     use crate::{names::FullName, test_helpers::create_cache_context};
 
     use crate::{
-        context::CastInfoRead,
+        sem::cast_resolution::CastResolution,
         sem::{PgBuiltInType, TypeReference},
         test_helpers::domain_casts,
     };
@@ -338,7 +339,7 @@ mod test_assignment_sources {
 impl CacheContext {
     pub(crate) fn cast_sources(
         &mut self,
-        context: &impl BaseParseContext,
+        context: &impl ParseContext,
         target: &TypeReference,
         explicit: bool,
     ) -> HashSet<TypeReference> {
@@ -359,7 +360,9 @@ impl CacheContext {
 mod test_cast_sources {
     use crate::test_helpers::create_cache_context;
 
-    use crate::{context::CastInfoRead, sem::PgBuiltInType, test_helpers::domain_casts};
+    use crate::{
+        sem::PgBuiltInType, sem::cast_resolution::CastResolution, test_helpers::domain_casts,
+    };
 
     #[rstest::rstest]
     #[case::implicit(false)]
@@ -407,7 +410,7 @@ mod test_cast_sources {
 impl CacheContext {
     pub(crate) fn argument_rank(
         &mut self,
-        context: &impl BaseParseContext,
+        context: &impl ParseContext,
         signature: &Signature,
         index: usize,
         source: &TypeReference,

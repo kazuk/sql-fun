@@ -1,6 +1,6 @@
+use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{Dialect, ObjectKind},
-    context::CastInfoRead,
     names::FullName,
     parse_statements,
     sem::{

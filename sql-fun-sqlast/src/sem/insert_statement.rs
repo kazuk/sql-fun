@@ -8,6 +8,7 @@ pub use self::{
     view_support::ViewInsertSupport,
 };
 pub(crate) use self::{ast::InsertTargetBinding, destination::InsertDestination};
+use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{ConflictClause, Dialect},
     names::{ColumnName, TableName},

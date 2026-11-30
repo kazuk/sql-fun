@@ -1,3 +1,4 @@
+use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{Dialect, Name, TypeName},
     context::{BaseParseContext, ParseContext},
@@ -421,7 +422,7 @@ impl TypeReference {
     pub(crate) fn assignment_match_context(
         &self,
         target: &Self,
-        context: &impl BaseParseContext,
+        context: &impl ParseContext,
     ) -> Option<SemCastContext> {
         if self.is_dynamic() || target.is_dynamic() {
             self.implicit_match_context(target, context)
@@ -435,7 +436,7 @@ impl TypeReference {
     pub(crate) fn implicit_match_context(
         &self,
         target: &Self,
-        context: &impl BaseParseContext,
+        context: &impl ParseContext,
     ) -> Option<SemCastContext> {
         if self.is_dynamic() || target.is_dynamic() {
             let accepts_record = *target == Self::from_master_type_name("record")
@@ -1132,7 +1133,7 @@ impl TypeReference {
     pub(crate) fn is_binary_coercible_to(
         &self,
         target: &Self,
-        context: &impl BaseParseContext,
+        context: &impl ParseContext,
     ) -> bool {
         if self == target {
             return true;
@@ -1198,7 +1199,10 @@ impl TypeReference {
 
     /// Resolve domain layers without erasing array element or source identity.
     /// Missing domain bases and cycles cannot establish coercion eligibility.
-    pub(crate) fn domain_base_type(&self, context: &impl BaseParseContext) -> Option<Self> {
+    pub(crate) fn domain_base_type(
+        &self,
+        context: &(impl BaseParseContext + ?Sized),
+    ) -> Option<Self> {
         let mut base = self.clone();
         let mut seen = std::collections::HashSet::new();
         loop {

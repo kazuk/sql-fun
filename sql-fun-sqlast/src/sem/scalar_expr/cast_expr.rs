@@ -1,3 +1,4 @@
+use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{Dialect, Expr},
     context::BaseParseContext,

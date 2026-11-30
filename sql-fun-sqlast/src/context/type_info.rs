@@ -9,6 +9,11 @@ pub trait TypeInfoRead {
     /// Definitions and unrelated catalog objects are not copied.
     fn type_references(&self) -> Vec<TypeReference>;
 
+    /// Nominal definitions owned by this layer, excluding shell declarations.
+    fn local_type_references(&self) -> Vec<TypeReference> {
+        Vec::new()
+    }
+
     /// get type by name
     fn get_type_impl(&self, key: &FullName) -> Option<&TypeDefinition>;
 

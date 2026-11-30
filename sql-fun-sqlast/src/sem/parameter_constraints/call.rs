@@ -1,10 +1,11 @@
 //! Deferred overload relations. Retained ranks are inference facts, not a catalog.
 
+use crate::sem::cast_resolution::CastResolution;
 use crate::sem::parameter_constraints::environment::InferenceEnvironment;
 use crate::{
     CacheContext,
     ast::Dialect,
-    context::{BaseParseContext, CastInfoRead, TypeInfoRead},
+    context::TypeInfoRead,
     sem::{
         CastContext, CommonType, ParseContext, TypeReference,
         overload_rank::OverloadRank,
@@ -163,7 +164,7 @@ pub(crate) fn local_binding_domains(
 
 /// Original per-source array cast calculation, shared with the session cache.
 pub(crate) fn array_cast_ranks(
-    context: &impl BaseParseContext,
+    context: &impl ParseContext,
     source: &TypeReference,
 ) -> HashMap<TypeReference, OverloadRank> {
     let mut targets = context.get_implicit_castable(source);

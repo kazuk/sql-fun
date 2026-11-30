@@ -10,6 +10,10 @@ use crate::{
 };
 
 impl TypeInfoRead for SchemaCatalog {
+    fn local_type_references(&self) -> Vec<TypeReference> {
+        self.types.defined_type_references().collect()
+    }
+
     fn type_references(&self) -> Vec<TypeReference> {
         let mut types = self.base.type_references();
         types.extend(self.types.cast_source_types());
@@ -61,6 +65,10 @@ impl TypeInfoRead for SchemaCatalog {
 }
 
 impl TypeInfoRead for SchemaFileContext {
+    fn local_type_references(&self) -> Vec<TypeReference> {
+        self.catalog.local_type_references()
+    }
+
     fn type_references(&self) -> Vec<TypeReference> {
         self.catalog.type_references()
     }
@@ -206,15 +214,17 @@ impl TypeDefinitionCollection {
         self.0.insert(&key.to_string(), definition.clone());
     }
 
-    pub(super) fn cast_source_types(&self) -> Vec<TypeReference> {
-        let mut sources = Vec::new();
-        for (_, definition) in self.0.iter() {
-            if let Some(name) = definition.full_name().filter(|_| !definition.is_shell()) {
-                sources.push(TypeReference::concrete_type_ref(name, false));
-                sources.push(TypeReference::concrete_type_ref(name, true));
-            }
-        }
-        sources
+    fn defined_type_references(&self) -> impl Iterator<Item = TypeReference> + '_ {
+        self.0.iter().filter_map(|(_, definition)| {
+            let name = definition.full_name().filter(|_| !definition.is_shell())?;
+            Some(TypeReference::concrete_type_ref(name, false))
+        })
+    }
+
+    fn cast_source_types(&self) -> Vec<TypeReference> {
+        self.defined_type_references()
+            .flat_map(|source| [source.clone(), source.array_type()])
+            .collect()
     }
 
     pub(super) fn get_type_impl<'a, TBaseContext>(

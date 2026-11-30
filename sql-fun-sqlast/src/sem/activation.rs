@@ -186,9 +186,11 @@ impl ActivationChange {
     }
 
     pub(crate) fn is_ast_relation(ast: &AlterRelation) -> bool {
-        ast.commands()
-            .iter()
-            .any(|command| Self::from_ast(command).is_some())
+        !matches!(ast.kind(), AlterRelationKind::ForeignTable)
+            && ast
+                .commands()
+                .iter()
+                .any(|command| Self::from_ast(command).is_some())
     }
 
     pub(crate) fn analyze(
@@ -196,10 +198,10 @@ impl ActivationChange {
         context: &mut impl ParseContext,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<Option<SemAst>, AnalysisError> {
-        let changes: Vec<_> = ast.commands().iter().map(Self::from_ast).collect();
-        if changes.iter().all(Option::is_none) {
+        if !Self::is_ast_relation(ast) {
             return Ok(None);
         }
+        let changes = ast.commands().iter().map(Self::from_ast);
         let Some(source) = source else {
             return AnalysisError::raise_unexpected_none("ALTER TABLE source");
         };

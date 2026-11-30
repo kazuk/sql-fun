@@ -74,6 +74,8 @@ fn resolve_client_type_name(name: ClientTypeName) -> Result<FullName, AnalysisEr
 /// aliases, and array syntax. The result retains named identity only: parsing
 /// neither looks up the catalog nor applies a search path. Callers can resolve
 /// it with their context's `canonicalize_type_ref` afterwards.
+/// PostgreSQL named hints retain each complete decoded identifier for catalog
+/// lookup, including names longer than 63 bytes.
 ///
 /// PostgreSQL type modifiers cannot be represented by protocol parameter OIDs
 /// and are rejected, including interval field restrictions. `float(p)` selects
@@ -103,6 +105,20 @@ mod tests {
         sem::{TypeReference, parse_client_type},
         test_helpers::TestParseContext,
     };
+
+    #[rstest::rstest]
+    #[case::unquoted("A".repeat(64), "a".repeat(64))]
+    #[case::quoted(format!(r#""{}""#, "A".repeat(64)), "A".repeat(64))]
+    #[case::multibyte(format!(r#""{}""#, "é".repeat(32)), "é".repeat(32))]
+    #[case::unicode_escape(format!(r#"U&"{}!00E9" UESCAPE '!'"#, "a".repeat(63)), format!("{}é", "a".repeat(63)))]
+    fn preserves_complete_postgres_identifier(#[case] spelling: String, #[case] name: String) {
+        let context = TestParseContext::default().with_dialect(Dialect::postgres());
+        let hint = format!("public.{spelling}[]");
+        let expected =
+            TypeReference::concrete_type_ref(&FullName::with_schema("public", &name), true);
+
+        assert_eq!(parse_client_type(&hint, &context).unwrap(), expected);
+    }
 
     #[rstest::rstest]
     #[case::integer("INTEGER", "int4")]
@@ -348,19 +364,6 @@ mod tests {
             canonical
         );
         assert_eq!(canonical.to_string(), r#""INTEGER""#);
-    }
-
-    #[rstest::rstest]
-    #[case::ascii("a", 63)]
-    #[case::multibyte("あ", 21)]
-    fn applies_postgres_identifier_byte_limit(#[case] unit: &str, #[case] count: usize) {
-        let context = TestParseContext::default().with_dialect(Dialect::postgres());
-        let name = unit.repeat(count + 1);
-        let expected = FullName::from_local_name(&unit.repeat(count));
-        assert_eq!(
-            parse_client_type(&format!("\"{name}\""), &context).unwrap(),
-            TypeReference::from_full_name(expected)
-        );
     }
 
     #[cfg(feature = "sqlite")]

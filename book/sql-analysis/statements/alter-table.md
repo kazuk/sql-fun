@@ -257,7 +257,9 @@ activation modes in effect.
 
 PostgreSQL rejects these activation changes on views and materialized views.
 PostgreSQL accepts trigger activation changes on foreign tables. Schema analysis
-of those targets depends on [foreign table support](https://github.com/kazuk/sql-fun/issues/956).
+of those targets depends on
+[CREATE FOREIGN TABLE](https://github.com/kazuk/sql-fun/issues/956) and
+[ALTER FOREIGN TABLE](https://github.com/kazuk/sql-fun/issues/541) support.
 `USER` selects user-defined triggers. `ALL` also includes PostgreSQL-generated
 internal triggers, whose activation requires superuser privileges. Schema
 analysis of internal trigger identities and `ALL` is tracked in

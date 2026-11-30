@@ -3270,6 +3270,7 @@ dependencies = [
  "ctor",
  "derive-getters",
  "derive_builder",
+ "hex",
  "itertools 0.15.0",
  "memchr",
  "miette",

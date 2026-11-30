@@ -652,6 +652,73 @@ fn sqlite_blob_semantics_keep_hex_payload_after_spelling_upgrade(
     Ok(())
 }
 
+#[cfg(feature = "sqlite")]
+#[test]
+fn sqlite_blob_literals_reach_projection_and_nested_expression() -> testresult::TestResult {
+    use crate::sem::{ScalarConstExpr, SemScalarExpr, TypeReference};
+
+    let sql = "SELECT X'' AS empty_blob, x'00aBFF' AS mixed_blob, x'00aBFF' IS NULL AS null_test";
+    let oracle = ::rusqlite::Connection::open_in_memory()?;
+    let (empty, mixed, is_null): (Vec<u8>, Vec<u8>, bool) =
+        oracle.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+    assert!(empty.is_empty());
+    assert_eq!(mixed, [0, 0xab, 0xff]);
+    assert!(!is_null);
+
+    let dialect = Dialect::sqlite();
+    let statement = parse_statements(sql, dialect).next().expect("statement")?;
+    let context = TestParseContext::default().with_dialect(dialect);
+    let AstAndContextPair(analyzed, context) =
+        SemAst::from_ast(&statement, context, &mut create_cache_context())?;
+    assert_eq!(context.reported_problem_count(), 0);
+    let query = analyzed.into_select_statemtnt().expect("select");
+    let blob_type = TypeReference::concrete_type_ref(&FullName::from_local_name("blob"), false);
+    let mixed_expr = SemScalarExpr::Const(ScalarConstExpr::Blob(mixed));
+    for (index, expected) in [
+        SemScalarExpr::Const(ScalarConstExpr::Blob(empty)),
+        mixed_expr.clone(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let column = query
+            .result_columns()
+            .get_column_at(index)
+            .expect("BLOB column");
+        assert_eq!(column.expression(), Some(expected));
+        assert_eq!(column.col_type(), &Some(blob_type.clone()));
+        assert_eq!(column.is_not_null(), &Some(true));
+    }
+
+    let null_test = query.result_columns().get_column_at(2).expect("NULL test");
+    let comparison = null_test
+        .expression()
+        .and_then(SemScalarExpr::as_distinct)
+        .expect("SQLite IS comparison");
+    assert_eq!(comparison.left(), Some(&mixed_expr));
+    assert_eq!(
+        comparison.left().and_then(SemScalarExpr::get_type),
+        Some(blob_type)
+    );
+    Ok(())
+}
+
+#[cfg(feature = "sqlite")]
+#[rstest::rstest]
+#[case::odd_digits("SELECT X'0'")]
+#[case::non_hex("SELECT X'GG'")]
+fn sqlite_rejects_malformed_blob_literals(#[case] sql: &str) -> testresult::TestResult {
+    let oracle = ::rusqlite::Connection::open_in_memory()?;
+    assert!(oracle.prepare(sql).is_err());
+    assert!(
+        parse_statements(sql, Dialect::sqlite())
+            .next()
+            .expect("parse result")
+            .is_err()
+    );
+    Ok(())
+}
+
 #[test]
 fn missing_index_table_reports_resolution_problem() -> testresult::TestResult {
     let syntax = StatementNode::try_from_with_tokens(

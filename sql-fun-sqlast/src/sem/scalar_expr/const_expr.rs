@@ -1,3 +1,4 @@
+use crate::names::FullName;
 use crate::sem::scalar_expr::SemScalarExprNode;
 use crate::sem::{PgBuiltInType, SemScalarExpr, TypeReference};
 
@@ -14,6 +15,8 @@ pub enum ScalarConstExpr {
     String(String),
     /// bit-string constant
     BitString(String),
+    /// SQLite BLOB constant in byte order.
+    Blob(Vec<u8>),
     /// NULL constant
     Null,
 }
@@ -65,6 +68,11 @@ impl SemScalarExprNode for ScalarConstExpr {
             Self::Bool(_) => Some(PgBuiltInType::bool()),
             Self::String(_) => Some(PgBuiltInType::text()),
             Self::BitString(_) => Some(PgBuiltInType::varbit()),
+            // SQLite's intrinsic BLOB storage class needs no catalog declaration.
+            Self::Blob(_) => Some(TypeReference::concrete_type_ref(
+                &FullName::from_local_name("blob"),
+                false,
+            )),
             Self::Null => None,
         }
     }

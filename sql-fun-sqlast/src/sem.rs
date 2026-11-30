@@ -109,7 +109,9 @@ mod sem_ast_analysis;
 mod source_flag;
 mod sqlite_maintenance;
 mod top_level_statement;
-pub use sqlite_maintenance::{AnalyzeTarget, SqliteMaintenance, VacuumOperation};
+pub use sqlite_maintenance::{
+    AnalyzeTarget, RejectedMaintenance, SqliteMaintenance, VacuumOperation,
+};
 pub(crate) mod traversal;
 pub use self::deprecated_lint::{DeprecatedObservation, DeprecatedObservations};
 pub(crate) mod type_system;

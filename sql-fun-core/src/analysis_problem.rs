@@ -359,6 +359,12 @@ pub enum AnalysisProblem {
     CrossDatabaseOperatorReference(Vec<String>),
     /// Input could not be parsed, realized, hinted, analyzed, or deparsed.
     QueryAnalysis(QueryAnalysisProblem),
+    /// An ANALYZE target is absent from the SQLite catalog.
+    SqliteAnalyzeTargetMissing(FullName),
+    /// An explicitly named SQLite maintenance database is absent.
+    SqliteMaintenanceDatabaseMissing(String),
+    /// A VACUUM INTO destination is statically known to be non-text.
+    SqliteVacuumDestinationNotText,
     /// Invalid ARRAY constructor typing.
     Array(ArrayProblem),
     /// Invalid boolean input to a truth predicate.
@@ -615,6 +621,24 @@ impl AnalysisProblem {
         }
     }
 
+    /// Report an absent ANALYZE target.
+    #[must_use]
+    pub fn sqlite_analyze_target_missing(name: impl Into<FullName>) -> Self {
+        Self::SqliteAnalyzeTargetMissing(name.into())
+    }
+
+    /// Report an absent SQLite maintenance database.
+    #[must_use]
+    pub fn sqlite_maintenance_database_missing(name: &str) -> Self {
+        Self::SqliteMaintenanceDatabaseMissing(name.to_owned())
+    }
+
+    /// Report a non-text VACUUM INTO destination.
+    #[must_use]
+    pub const fn sqlite_vacuum_destination_not_text() -> Self {
+        Self::SqliteVacuumDestinationNotText
+    }
+
     /// Diagnostic creation.
     #[must_use]
     pub const fn creation(problem: CreationProblem) -> Self {
@@ -820,6 +844,9 @@ impl AnalysisProblem {
             Self::OperatorNameSyntax(_) => "operator_name_syntax",
             Self::CrossDatabaseOperatorReference(_) => "cross_database_operator_reference",
             Self::QueryAnalysis(problem) => problem.code(),
+            Self::SqliteAnalyzeTargetMissing(_) => "sqlite_analyze_target_missing",
+            Self::SqliteMaintenanceDatabaseMissing(_) => "sqlite_maintenance_database_missing",
+            Self::SqliteVacuumDestinationNotText => "sqlite_vacuum_destination_not_text",
             Self::Index(problem) => problem.code(),
             Self::AlterColumn(problem) => problem.code(),
             Self::Serial(problem) => problem.code(),
@@ -946,6 +973,9 @@ impl AnalysisProblem {
             | Self::InvalidOperatorDeclaration(..)
             | Self::InvalidLanguageDeclaration(..)
             | Self::InvalidCastDeclaration(..)
+            | Self::SqliteAnalyzeTargetMissing(_)
+            | Self::SqliteMaintenanceDatabaseMissing(_)
+            | Self::SqliteVacuumDestinationNotText
             | Self::IgnoredDomainCast(..)
             | Self::UnverifiedBinaryCastCompatibility(_)
             | Self::InvalidBaseType(_)
@@ -1096,6 +1126,9 @@ impl DiagnosticMessage for AnalysisProblem {
                 parts.join(".")
             ),
             Self::QueryAnalysis(problem) => problem.diagnostic_message(),
+            Self::SqliteAnalyzeTargetMissing(name) => format!("ANALYZE target {name} does not exist"),
+            Self::SqliteMaintenanceDatabaseMissing(name) => format!("unknown SQLite database {name}"),
+            Self::SqliteVacuumDestinationNotText => "VACUUM INTO requires a text filename".to_owned(),
             Self::Array(problem) => problem.diagnostic_message(),
             Self::TruthTest(problem) => problem.diagnostic_message(),
             Self::Check(problem) => problem.diagnostic_message(),

@@ -7,7 +7,7 @@ use crate::{
     error::AnalysisError,
     names::{FullName, SchemaName, ViewName},
     sem::{
-        PgBuiltInType, ScalarAnalysisContext, SemAst, SemScalarExpr,
+        AnalysisProblem, PgBuiltInType, ScalarAnalysisContext, SemAst, SemScalarExpr,
         parameter_resolution::ParameterResolution, search_path::expand_relation_search_path,
         traversal::SemanticVisitor,
     },
@@ -28,6 +28,8 @@ pub enum AnalyzeTarget {
     SchemaTable(SchemaName),
     /// A view, which SQLite accepts without gathering statistics.
     View(FullName),
+    /// A rejected target, preserving its written name and diagnostic.
+    Rejected(Box<RejectedMaintenance>),
 }
 
 /// Statically analyzed SQLite maintenance operation.
@@ -37,6 +39,31 @@ pub enum SqliteMaintenance {
     Analyze(AnalyzeTarget),
     /// Rebuild or copy a database.
     Vacuum(VacuumOperation),
+    /// A VACUUM statement whose explicit source database was not found.
+    RejectedVacuum(Box<RejectedMaintenance>),
+}
+
+/// The operand and reason retained when a maintenance name cannot be resolved.
+#[derive(Clone, Debug, derive_getters::Getters)]
+pub struct RejectedMaintenance {
+    /// Written name components, including the database qualifier when present.
+    name: Vec<String>,
+    /// Reason the operation was rejected.
+    problem: AnalysisProblem,
+}
+
+impl RejectedMaintenance {
+    fn report(
+        name: &Name,
+        problem: AnalysisProblem,
+        context: &mut impl ParseContext,
+    ) -> Result<Box<Self>, AnalysisError> {
+        context.report_analysis_problem(problem.clone())?;
+        Ok(Box::new(Self {
+            name: name.parts().to_vec(),
+            problem,
+        }))
+    }
 }
 
 /// Bound SQLite database rebuild or copy.
@@ -46,16 +73,21 @@ pub struct VacuumOperation {
     database: SchemaName,
     /// Destination expression for VACUUM INTO.
     destination: Option<Box<SemScalarExpr>>,
+    /// Whether the destination passed the static filename type check.
+    destination_valid: bool,
 }
 
 impl AnalyzeTarget {
-    fn resolve(name: &Name, context: &impl ParseContext) -> Result<Self, AnalysisError> {
+    fn resolve(name: &Name, context: &mut impl ParseContext) -> Result<Self, AnalysisError> {
         let ([local] | [_, local]) = name.parts() else {
             return Err(AnalysisError::unexpected_input_error("ANALYZE target"));
         };
         let requested = if let [database, _] = name.parts() {
-            let database = SqliteMaintenance::require_database(database, context)?;
-            FullName::with_schema(database.as_str(), local)
+            let Some(resolved) = context.sqlite_database(database) else {
+                let problem = AnalysisProblem::sqlite_maintenance_database_missing(database);
+                return RejectedMaintenance::report(name, problem, context).map(Self::Rejected);
+            };
+            FullName::with_schema(resolved.as_str(), local)
         } else {
             if let Some(database) = context.sqlite_database(local) {
                 return Ok(Self::Database(database));
@@ -82,9 +114,8 @@ impl AnalyzeTarget {
                 },
             );
         }
-        Err(AnalysisError::unexpected_input_error(&format!(
-            "ANALYZE target {requested} does not exist"
-        )))
+        let problem = AnalysisProblem::sqlite_analyze_target_missing(&requested);
+        RejectedMaintenance::report(name, problem, context).map(Self::Rejected)
     }
 
     fn schema_table_database(name: &FullName) -> Option<SchemaName> {
@@ -108,6 +139,73 @@ impl AnalyzeTarget {
             return Some(SchemaName::from("temp"));
         }
         None
+    }
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod target_tests {
+    use crate::{
+        CacheContext,
+        ast::Dialect,
+        context::ParseContext,
+        names::{FullName, SchemaName, TableName},
+        sem::{AnalyzeTarget, CreateIndex, IndexElementCollection, SemAst, SqliteMaintenance},
+        test_helpers::{TestParseContext, public_analysis::statement},
+    };
+
+    #[test]
+    fn resolves_database_and_index_names_from_the_selected_catalog() -> testresult::TestResult {
+        let mut context = TestParseContext::default().with_dialect(Dialect::sqlite());
+        let database = SchemaName::from("Aux");
+        context.setup_sqlite_attachment(database.clone());
+        context.set_search_path(&[SchemaName::from("main"), database.clone()]);
+        let name = FullName::with_schema("Aux", "Names");
+        let index = CreateIndex::new(
+            &name,
+            &TableName::from(FullName::with_schema("Aux", "t")),
+            &IndexElementCollection::default(),
+        );
+        context = context.apply_create_index(&index)?;
+        let mut cache = CacheContext::new();
+
+        let result = SemAst::from_ast(
+            &statement("ANALYZE aux", Dialect::sqlite()),
+            context,
+            &mut cache,
+        )?;
+        assert!(matches!(result.ast(), SemAst::SqliteMaintenance(value)
+            if matches!(value.as_ref(), SqliteMaintenance::Analyze(AnalyzeTarget::Database(found))
+                if found == &database)));
+
+        let result = SemAst::from_ast(
+            &statement("ANALYZE AUX.names", Dialect::sqlite()),
+            result.into_context(),
+            &mut cache,
+        )?;
+        assert!(matches!(result.ast(), SemAst::SqliteMaintenance(value)
+            if matches!(value.as_ref(), SqliteMaintenance::Analyze(AnalyzeTarget::Index(found))
+                if found == &name)));
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::missing_target("ANALYZE missing", "sqlite_analyze_target_missing")]
+    #[case::unknown_database("ANALYZE missing.t", "sqlite_maintenance_database_missing")]
+    fn retains_a_rejected_target(#[case] sql: &str, #[case] code: &str) -> testresult::TestResult {
+        let context = TestParseContext::default().with_dialect(Dialect::sqlite());
+        let mut cache = CacheContext::new();
+        let result = SemAst::from_ast(&statement(sql, Dialect::sqlite()), context, &mut cache)?;
+        assert!(result.context().has_reported_problem(code));
+        assert!(matches!(result.ast(), SemAst::SqliteMaintenance(operation)
+            if matches!(operation.as_ref(), SqliteMaintenance::Analyze(AnalyzeTarget::Rejected(rejection))
+                if rejection.problem().code() == code)));
+        let next = SemAst::from_ast(
+            &statement("SELECT 1", Dialect::sqlite()),
+            result.into_context(),
+            &mut cache,
+        )?;
+        assert!(next.ast().result_columns().is_some());
+        Ok(())
     }
 }
 
@@ -151,7 +249,12 @@ impl SqliteMaintenance {
         let database = if let Some(name) = statement.database()
             && let Some(database) = name.parts().first()
         {
-            Self::require_database(database, context)?
+            let Some(resolved) = context.sqlite_database(database) else {
+                let problem = AnalysisProblem::sqlite_maintenance_database_missing(database);
+                let rejection = RejectedMaintenance::report(name, problem, context)?;
+                return Ok(SemAst::sqlite_maintenance(Self::RejectedVacuum(rejection)));
+            };
+            resolved
         } else {
             SchemaName::from("main")
         };
@@ -160,9 +263,19 @@ impl SqliteMaintenance {
             .as_ref()
             .map(|expression| Self::analyze_destination(expression, context, cache).map(Box::new))
             .transpose()?;
+        let destination_valid = destination.as_ref().is_none_or(|destination| {
+            destination
+                .as_const()
+                .is_none_or(|value| value.as_string().is_some())
+        });
+        if !destination_valid {
+            context
+                .report_analysis_problem(AnalysisProblem::sqlite_vacuum_destination_not_text())?;
+        }
         Ok(SemAst::sqlite_maintenance(Self::Vacuum(VacuumOperation {
             database,
             destination,
+            destination_valid,
         })))
     }
 
@@ -186,14 +299,6 @@ impl SqliteMaintenance {
             context,
             &ScalarAnalysisContext::default(),
         )?;
-        if destination
-            .as_const()
-            .is_some_and(|value| value.as_string().is_none())
-        {
-            return Err(AnalysisError::unexpected_input_error(
-                "VACUUM INTO requires a text filename",
-            ));
-        }
         destination.complete_grouping(context)?;
         if context.parameter_inference_needed() {
             let constraints = ParameterResolution::infer_expression_result(
@@ -206,15 +311,6 @@ impl SqliteMaintenance {
         }
         Ok(destination)
     }
-
-    fn require_database(
-        name: &str,
-        context: &impl ParseContext,
-    ) -> Result<SchemaName, AnalysisError> {
-        context.sqlite_database(name).ok_or_else(|| {
-            AnalysisError::unexpected_input_error(&format!("unknown SQLite database {name}"))
-        })
-    }
 }
 
 #[cfg(all(test, feature = "sqlite"))]
@@ -223,11 +319,7 @@ mod tests {
         CacheContext,
         ast::Dialect,
         context::ParseContext,
-        names::{FullName, SchemaName, TableName},
-        sem::{
-            AnalyzeTarget, CreateIndex, IndexElementCollection, PgBuiltInType, SemAst,
-            SqliteMaintenance,
-        },
+        sem::{PgBuiltInType, SemAst, SqliteMaintenance},
         test_helpers::{TestParseContext, public_analysis::statement, schema_creation},
     };
 
@@ -268,41 +360,6 @@ mod tests {
     }
 
     #[test]
-    fn resolves_database_and_index_names_from_the_selected_catalog() -> testresult::TestResult {
-        let mut context = TestParseContext::default().with_dialect(Dialect::sqlite());
-        let database = SchemaName::from("Aux");
-        context.setup_sqlite_attachment(database.clone());
-        context.set_search_path(&[SchemaName::from("main"), database.clone()]);
-        let name = FullName::with_schema("Aux", "Names");
-        let index = CreateIndex::new(
-            &name,
-            &TableName::from(FullName::with_schema("Aux", "t")),
-            &IndexElementCollection::default(),
-        );
-        context = context.apply_create_index(&index)?;
-        let mut cache = CacheContext::new();
-
-        let result = SemAst::from_ast(
-            &statement("ANALYZE aux", Dialect::sqlite()),
-            context,
-            &mut cache,
-        )?;
-        assert!(matches!(result.ast(), SemAst::SqliteMaintenance(value)
-            if matches!(value.as_ref(), SqliteMaintenance::Analyze(AnalyzeTarget::Database(found))
-                if found == &database)));
-
-        let result = SemAst::from_ast(
-            &statement("ANALYZE AUX.names", Dialect::sqlite()),
-            result.into_context(),
-            &mut cache,
-        )?;
-        assert!(matches!(result.ast(), SemAst::SqliteMaintenance(value)
-            if matches!(value.as_ref(), SqliteMaintenance::Analyze(AnalyzeTarget::Index(found))
-                if found == &name)));
-        Ok(())
-    }
-
-    #[test]
     fn vacuum_destination_constrains_its_parameter_to_text() -> testresult::TestResult {
         let ast = statement("VACUUM INTO ?1", Dialect::sqlite());
         let result = SemAst::from_ast(
@@ -324,18 +381,33 @@ mod tests {
     }
 
     #[rstest::rstest]
-    #[case::missing_target("ANALYZE missing", "does not exist")]
-    #[case::unknown_database("VACUUM missing", "unknown SQLite database")]
-    #[case::numeric("VACUUM INTO 10", "requires a text filename")]
-    #[case::null("VACUUM INTO NULL", "requires a text filename")]
-    fn rejects_invalid_operands(#[case] sql: &str, #[case] message: &str) {
+    #[case::unknown_database("VACUUM missing", "sqlite_maintenance_database_missing")]
+    #[case::numeric("VACUUM INTO 10", "sqlite_vacuum_destination_not_text")]
+    #[case::null("VACUUM INTO NULL", "sqlite_vacuum_destination_not_text")]
+    fn rejects_invalid_operands(#[case] sql: &str, #[case] code: &str) -> testresult::TestResult {
         let context = TestParseContext::default().with_dialect(Dialect::sqlite());
-        let result = SemAst::from_ast(
-            &statement(sql, Dialect::sqlite()),
-            context,
-            &mut CacheContext::new(),
-        );
-        let error = result.err().expect("invalid maintenance operand");
-        assert!(error.to_string().contains(message), "{error}");
+        let mut cache = CacheContext::new();
+        let result = SemAst::from_ast(&statement(sql, Dialect::sqlite()), context, &mut cache)?;
+        assert!(result.context().has_reported_problem(code));
+        let SemAst::SqliteMaintenance(operation) = result.ast() else {
+            panic!("expected a maintenance outcome");
+        };
+        match operation.as_ref() {
+            SqliteMaintenance::RejectedVacuum(rejection) => {
+                assert_eq!(rejection.problem().code(), code)
+            }
+            SqliteMaintenance::Vacuum(vacuum) => {
+                assert!(!vacuum.destination_valid());
+                assert!(vacuum.destination().is_some());
+            }
+            _ => panic!("expected a rejected maintenance operation"),
+        }
+        let next = SemAst::from_ast(
+            &statement("SELECT 1", Dialect::sqlite()),
+            result.into_context(),
+            &mut cache,
+        )?;
+        assert!(next.ast().result_columns().is_some());
+        Ok(())
     }
 }

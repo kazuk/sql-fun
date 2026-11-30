@@ -88,7 +88,7 @@ impl OptimizeStatement {
         Self { idx_name }
     }
 
-    pub(crate) fn target(&self) -> Option<&QualifiedName> {
+    pub(crate) const fn target(&self) -> Option<&QualifiedName> {
         self.idx_name.as_ref()
     }
 

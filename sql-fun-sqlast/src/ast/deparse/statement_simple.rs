@@ -1,9 +1,60 @@
 use crate::ast::{
-    AlterFunction, AlterOwner, AlterSequence, Comment, Dialect, DropBehavior, DropFunction,
-    DropTable, EnumType, Expr, Extension, Literal, Name, ObjectArgument, ObjectKind, ObjectTarget,
-    Role, Sequence, SyntaxOption, SyntaxValue, VariableSet, VariableSetKind, View, ViewCheckOption,
+    AlterFunction, AlterOwner, AlterSequence, CastTarget, Comment, Dialect, DropBehavior,
+    DropFunction, DropTable, EnumType, Expr, Extension, Literal, Name, ObjectArgument, ObjectKind,
+    ObjectTarget, Role, Sequence, SyntaxOption, SyntaxValue, VariableSet, VariableSetKind, View,
+    ViewCheckOption,
+    create_cast::{CastContext, CastMethod, CreateCast},
     deparse::{DeparseError, SqlEmit, SqlWriter},
 };
+
+impl SqlEmit for CreateCast {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("CREATE CAST")?;
+        writer.sql("CREATE CAST ");
+        self.types().emit(writer)?;
+        match self.method() {
+            CastMethod::Function(function) => {
+                writer.sql(" WITH FUNCTION ");
+                function.emit_named_target(writer)?;
+            }
+            CastMethod::Binary => writer.sql(" WITHOUT FUNCTION"),
+            CastMethod::InOut => writer.sql(" WITH INOUT"),
+        }
+        match self.context() {
+            CastContext::Explicit => {}
+            CastContext::Assignment => writer.sql(" AS ASSIGNMENT"),
+            CastContext::Implicit => writer.sql(" AS IMPLICIT"),
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod create_cast_tests {
+    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+
+    #[rstest::rstest]
+    #[case(
+        r#"CREATE CAST ("App"."Source"[] AS "App"."Target")
+           WITH FUNCTION "App"."Convert"("App"."Source"[], integer, boolean)"#
+    )]
+    #[case("CREATE CAST (oid AS integer) WITHOUT FUNCTION AS IMPLICIT")]
+    #[case("CREATE CAST (app.source AS text) WITH INOUT AS ASSIGNMENT")]
+    fn preserves_cast_declaration(#[case] sql: &str) {
+        assert_native_deparse_round_trip(sql);
+    }
+}
+
+impl SqlEmit for CastTarget {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.sql("(");
+        self.source.emit(writer)?;
+        writer.sql(" AS ");
+        self.target.emit(writer)?;
+        writer.sql(")");
+        Ok(())
+    }
+}
 
 impl SqlEmit for Extension {
     fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
@@ -847,12 +898,7 @@ impl ObjectTarget {
             let Some(cast) = &self.cast else {
                 return writer.invalid("cast target", "source and target types are required");
             };
-            writer.sql("(");
-            cast.source.emit(writer)?;
-            writer.sql(" AS ");
-            cast.target.emit(writer)?;
-            writer.sql(")");
-            return Ok(());
+            return cast.emit(writer);
         }
         if matches!(kind, 13 | 50) {
             let Some(type_name) = &self.type_name else {

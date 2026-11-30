@@ -19,11 +19,6 @@ compatibility when executing the declaration.
 A cast declared on a domain is recorded for duplicate detection. Subsequent
 coercion follows the domain's base type, and analysis reports a warning.
 
-When a command also renders a standalone `CREATE CAST` declaration as SQL,
-it reports [`query_deparse`](../../diagnostics/query_deparse.md).
-Rendering this statement is tracked in
-[#1243](https://github.com/kazuk/sql-fun/issues/1243).
-
 An explicit cast using a schema-declared `WITH FUNCTION` conversion has
 nullable result metadata, even for a non-null operand. PostgreSQL skips a
 `STRICT` function and returns NULL for a NULL argument. The function can

@@ -125,6 +125,16 @@ where
     /// Resolve a SQLite index in SQLite index search order, independently of table lookup.
     fn sqlite_maintenance_index(&self, name: &FullName) -> Option<FullName>;
 
+    /// Resolve a maintenance collation, including built-in names.
+    fn sqlite_reindex_collation(&self, name: &FullName) -> Option<FullName>;
+
+    /// Resolve a Turso REINDEX collation. The boolean indicates that the
+    /// collation takes precedence over a table or index with the same name.
+    fn turso_reindex_collation(&self, name: &FullName) -> Option<(FullName, bool)>;
+
+    /// Whether the bound index supports Turso index-method optimization.
+    fn turso_index_can_optimize(&self, name: &FullName) -> bool;
+
     /// Publish an analyzed cast declaration.
     ///
     /// # Errors

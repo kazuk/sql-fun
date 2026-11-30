@@ -77,6 +77,7 @@ pub struct TestContext<Constraints> {
     drop_tables: Vec<DropTable>,
     create_indexes: Vec<CreateIndex>,
     sqlite_attachments: Vec<SchemaName>,
+    turso_optimizable_indexes: HashSet<FullName>,
     problems: Vec<AnalysisProblem>,
     cursors: CursorBindings,
     analysis_state: AnalysisState,
@@ -153,6 +154,11 @@ impl TestParseContext {
     pub(crate) fn with_metadata(mut self, metadata: &::sql_fun_core::SqlFunMetadata) -> Self {
         self.metadata = Some(metadata.clone());
         self
+    }
+
+    #[cfg(feature = "sqlite")]
+    pub(crate) fn setup_turso_optimizable_index(&mut self, name: &FullName) {
+        self.turso_optimizable_indexes.insert(name.clone());
     }
 
     pub(crate) fn reject_diagnostics_after(&mut self, count: usize) {
@@ -787,6 +793,21 @@ impl ParseContext for TestParseContext {
             .map(SchemaName::from)
     }
 
+    fn sqlite_reindex_collation(&self, name: &FullName) -> Option<FullName> {
+        ["binary", "nocase", "rtrim"]
+            .into_iter()
+            .find(|builtin| name.name().as_str().eq_ignore_ascii_case(builtin))
+            .map(FullName::from_local_name)
+    }
+
+    fn turso_reindex_collation(&self, name: &FullName) -> Option<(FullName, bool)> {
+        self.sqlite_reindex_collation(name).map(|name| (name, true))
+    }
+
+    fn turso_index_can_optimize(&self, name: &FullName) -> bool {
+        self.turso_optimizable_indexes.contains(name)
+    }
+
     fn sqlite_maintenance_index(&self, name: &FullName) -> Option<FullName> {
         let lookup = |key: &FullName| {
             self.create_indexes
@@ -921,6 +942,7 @@ impl ParseContext for TestParseContext {
             drop_tables: self.drop_tables,
             create_indexes: self.create_indexes,
             sqlite_attachments: self.sqlite_attachments,
+            turso_optimizable_indexes: self.turso_optimizable_indexes,
             problems: self.problems,
             cursors: self.cursors,
             analysis_state: self.analysis_state,

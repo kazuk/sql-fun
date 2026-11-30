@@ -303,6 +303,8 @@ pub(crate) enum StatementNode {
     CreateTrigger(CreateTrigger),
     CreateRule(CreateRule),
     DropTrigger(DropTrigger),
+    Reindex(Option<Name>),
+    OptimizeIndex(Option<Name>),
     Analyze(Option<Name>),
     Vacuum(Box<Vacuum>),
     Extension(Extension),

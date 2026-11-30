@@ -36,6 +36,12 @@ impl TryFrom<&syn::Stmt> for StatementNode {
 
     fn try_from(value: &syn::Stmt) -> Result<Self, Self::Error> {
         match value {
+            syn::Stmt::Reindex(statement) => {
+                Ok(Self::Reindex(statement.idx_name().as_ref().map(Name::from)))
+            }
+            syn::Stmt::Optimize(statement) => {
+                Ok(Self::OptimizeIndex(statement.target().map(Name::from)))
+            }
             syn::Stmt::Analyze(statement) => {
                 Ok(Self::analyze(statement.name().as_ref().map(Name::from)))
             }
@@ -79,7 +85,9 @@ impl StatementNode {
     /// Preserve the schema loader's existing unsupported-statement boundaries.
     pub(crate) fn from_schema_statement(value: &syn::Stmt) -> Result<Self, AnalysisError> {
         match value {
-            supported @ (syn::Stmt::Analyze(_)
+            supported @ (syn::Stmt::Reindex(_)
+            | syn::Stmt::Optimize(_)
+            | syn::Stmt::Analyze(_)
             | syn::Stmt::Vacuum(_)
             | syn::Stmt::AlterTable(_)
             | syn::Stmt::CreateTable(_)

@@ -88,6 +88,10 @@ impl OptimizeStatement {
         Self { idx_name }
     }
 
+    pub(crate) fn target(&self) -> Option<&QualifiedName> {
+        self.idx_name.as_ref()
+    }
+
     /// index name
     pub fn idx_name<Gate>(&self, gate: &mut Gate) -> Result<Option<&QualifiedName>, AnalysisError>
     where

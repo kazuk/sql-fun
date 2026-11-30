@@ -19,6 +19,13 @@ without requiring an ordinary named cast entry for the anonymous row. Array
 casts retain array identity and can supply an element target to empty or nested
 [ARRAY constructors](arrays-and-rows.md).
 
+With PostgreSQL 18 and 19 catalogs, an explicit cast from `jsonb` to
+`smallint`, `integer` or `bigint` retains its integer result type and
+is reported as nullable, even for a non-NULL operand. PostgreSQL can
+convert the JSON value `null` to SQL NULL in these casts. PostgreSQL 17
+and earlier raise a runtime error for that JSON value. In an array cast,
+a NULL element does not make the array itself NULL.
+
 [CASE, COALESCE, GREATEST and LEAST](conditional.md) and ARRAY list constructors
 select common types using PostgreSQL categories, preferred-type facts and
 implicit conversions. Unknown SQL literals and unresolved client inputs are

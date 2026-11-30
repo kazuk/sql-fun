@@ -1,0 +1,110 @@
+[
+  {
+    "name": "json-null-and-number",
+    "sql": "SELECT CAST('null'::jsonb AS smallint) AS json_null_int2, '42'::jsonb::smallint AS number_int2, CAST('null'::jsonb AS integer) AS json_null_int4, '42'::jsonb::integer AS number_int4, CAST('null'::jsonb AS bigint) AS json_null_int8, '42'::jsonb::bigint AS number_int8",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "json_null_int2",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int2",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "number_int2",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int2",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "json_null_int4",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "number_int4",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "json_null_int8",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int8",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "number_int8",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int8",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "scalar-and-array-controls",
+    "sql": "SELECT NULL::jsonb::integer AS sql_null, 42::bigint AS widened, ('{null,42}'::jsonb[])::integer[] AS array_result, NULL::jsonb[]::integer[] AS null_array",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "sql_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "widened",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int8",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "array_result",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": true
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "null_array",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": true
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  }
+]

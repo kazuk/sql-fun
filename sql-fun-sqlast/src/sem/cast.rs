@@ -81,6 +81,14 @@ impl CastDefinition {
         }
     }
 
+    /// Apply this conversion to array elements, preserving the outer array.
+    pub(crate) fn through_array(&self) -> Self {
+        Self {
+            result_may_be_null: false,
+            ..self.clone()
+        }
+    }
+
     pub(crate) const fn is_implicit_binary(&self) -> bool {
         self.use_in_implicit() && matches!(self.method, Some(CastMethod::Binary))
     }

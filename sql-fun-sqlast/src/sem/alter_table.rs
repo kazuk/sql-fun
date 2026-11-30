@@ -342,6 +342,15 @@ impl AlterTable {
             .find_map(AlterObjSubCommand::applied_owner)
     }
 
+    pub(crate) fn apply_activation_effects<C: ParseContext>(
+        &self,
+        context: C,
+    ) -> Result<C, AnalysisError> {
+        self.commands
+            .iter()
+            .try_fold(context, AlterObjSubCommand::apply_activation)
+    }
+
     pub(crate) fn with_activation_commands(mut self, commands: Vec<AlterObjSubCommand>) -> Self {
         self.applicable &= commands
             .iter()
@@ -438,6 +447,17 @@ pub enum AlterObjSubCommand {
 }
 
 impl AlterObjSubCommand {
+    pub(crate) const fn activation(change: ActivationChange) -> Self {
+        Self::Activation(change)
+    }
+
+    fn apply_activation<C: ParseContext>(context: C, command: &Self) -> Result<C, AnalysisError> {
+        match command {
+            Self::Activation(change) => change.apply(context),
+            _ => Ok(context),
+        }
+    }
+
     pub(crate) fn row_security(change: &RowSecurityChange) -> Self {
         Self::RowSecurity(change.clone())
     }

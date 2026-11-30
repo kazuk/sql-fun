@@ -544,10 +544,17 @@ macro_rules! forward_catalog_reads {
             fn relation_activation_triggers(
                 &self,
                 relation: &FullName,
-                include_internal: bool,
-            ) -> Vec<($crate::sem::TriggerIdentity, bool)> {
+                scope: $crate::context::TriggerInventoryScope,
+            ) -> Vec<$crate::context::TriggerInventoryMember> {
                 self.$catalog()
-                    .relation_activation_triggers(relation, include_internal)
+                    .relation_activation_triggers(relation, scope)
+            }
+
+            fn named_activation_trigger(
+                &self,
+                identity: &$crate::sem::TriggerIdentity,
+            ) -> Option<$crate::sem::TriggerIdentity> {
+                self.$catalog().named_activation_trigger(identity)
             }
 
             fn partition_trigger_clones(

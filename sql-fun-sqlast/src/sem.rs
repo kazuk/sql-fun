@@ -111,7 +111,7 @@ mod source_flag;
 mod sqlite_maintenance;
 mod top_level_statement;
 pub use sqlite_maintenance::{
-    AnalyzeTarget, IndexMaintenanceTarget, OptimizeIndexSelection, ReindexSelection,
+    AnalyzeTarget, OptimizeIndexSelection, OptimizeIndexTarget, ReindexSelection, ReindexTarget,
     RejectedMaintenance, SqliteMaintenance, VacuumOperation,
 };
 pub(crate) mod traversal;

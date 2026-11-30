@@ -125,15 +125,28 @@ where
     /// Resolve a SQLite index in SQLite index search order, independently of table lookup.
     fn sqlite_maintenance_index(&self, name: &FullName) -> Option<FullName>;
 
-    /// Resolve a maintenance collation, including built-in names.
-    fn sqlite_reindex_collation(&self, name: &FullName) -> Option<FullName>;
+    /// Resolve a built-in collation shared by SQLite and Turso.
+    fn builtin_sqlite_collation(&self, name: &FullName) -> Option<FullName> {
+        ["binary", "nocase", "rtrim"]
+            .into_iter()
+            .find(|builtin| name.name().as_str().eq_ignore_ascii_case(builtin))
+            .map(FullName::from_local_name)
+    }
 
-    /// Resolve a Turso REINDEX collation. The boolean indicates that the
-    /// collation takes precedence over a table or index with the same name.
-    fn turso_reindex_collation(&self, name: &FullName) -> Option<(FullName, bool)>;
+    /// Resolve a user-registered SQLite collation.
+    fn sqlite_registered_collation(&self, name: &FullName) -> Option<FullName>;
 
-    /// Whether the bound index supports Turso index-method optimization.
-    fn turso_index_can_optimize(&self, name: &FullName) -> bool;
+    /// Resolve the identity of a Turso locale collation.
+    fn turso_locale_collation(&self, name: &FullName) -> Option<FullName>;
+
+    /// Whether any rebuildable catalog index references this collation.
+    fn index_uses_collation(&self, collation: &FullName) -> bool;
+
+    /// Whether the index has a custom index method.
+    fn index_has_custom_method(&self, name: &FullName) -> bool;
+
+    /// Whether the index backs an index method with a B-tree.
+    fn index_is_backing_btree(&self, name: &FullName) -> bool;
 
     /// Publish an analyzed cast declaration.
     ///

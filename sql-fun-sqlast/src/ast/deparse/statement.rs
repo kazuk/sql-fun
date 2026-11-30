@@ -24,26 +24,11 @@ impl SqlEmit for StatementNode {
             Self::Delete(v) => v.emit(writer),
             Self::Merge(v) => v.emit(writer),
             Self::View(v) => v.emit(writer),
-            Self::Reindex(target) | Self::OptimizeIndex(target) => {
-                let keyword = match self {
-                    Self::Reindex(_) => "REINDEX",
-                    _ => "OPTIMIZE INDEX",
-                };
-                writer.sql(keyword);
-                if let Some(target) = target {
-                    writer.sql(" ");
-                    target.emit(writer)?;
-                }
-                Ok(())
+            Self::Reindex(target) => emit_optional_target("REINDEX", target.as_ref(), writer),
+            Self::OptimizeIndex(target) => {
+                emit_optional_target("OPTIMIZE INDEX", target.as_ref(), writer)
             }
-            Self::Analyze(target) => {
-                writer.sql("ANALYZE");
-                if let Some(target) = target {
-                    writer.sql(" ");
-                    target.emit(writer)?;
-                }
-                Ok(())
-            }
+            Self::Analyze(target) => emit_optional_target("ANALYZE", target.as_ref(), writer),
             Self::Vacuum(value) => value.emit(writer),
             Self::DropTrigger(_) => writer.unsupported("DROP TRIGGER"),
             Self::CreateTrigger(v) => v.emit(writer),
@@ -91,6 +76,19 @@ impl SqlEmit for StatementNode {
         })
         .map_err(|error| error.context(&self.kind().to_string()))
     }
+}
+
+fn emit_optional_target(
+    keyword: &str,
+    target: Option<&Name>,
+    writer: &mut SqlWriter,
+) -> Result<(), DeparseError> {
+    writer.sql(keyword);
+    if let Some(target) = target {
+        writer.sql(" ");
+        target.emit(writer)?;
+    }
+    Ok(())
 }
 
 impl SqlEmit for Vacuum {

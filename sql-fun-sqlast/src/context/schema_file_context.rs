@@ -1211,22 +1211,24 @@ impl ParseContext for SchemaFileContext {
         todo!("SQLite attached database catalog (#550)")
     }
 
-    fn sqlite_reindex_collation(&self, name: &FullName) -> Option<FullName> {
-        if let Some(builtin) = ["binary", "nocase", "rtrim"]
-            .into_iter()
-            .find(|builtin| name.name().as_str().eq_ignore_ascii_case(builtin))
-        {
-            return Some(FullName::from_local_name(builtin));
-        }
-        todo!("SQLite registered collation and Turso locale index inventory (#1345)")
+    fn sqlite_registered_collation(&self, _name: &FullName) -> Option<FullName> {
+        todo!("SQLite registered collation inventory (#1345)")
     }
 
-    fn turso_reindex_collation(&self, name: &FullName) -> Option<(FullName, bool)> {
-        self.sqlite_reindex_collation(name).map(|name| (name, true))
+    fn turso_locale_collation(&self, _name: &FullName) -> Option<FullName> {
+        todo!("Turso locale collation identity (#1345)")
     }
 
-    fn turso_index_can_optimize(&self, _name: &FullName) -> bool {
+    fn index_uses_collation(&self, _collation: &FullName) -> bool {
+        todo!("Index collation references (#1345)")
+    }
+
+    fn index_has_custom_method(&self, _name: &FullName) -> bool {
         todo!("Turso index method catalog (#552)")
+    }
+
+    fn index_is_backing_btree(&self, _name: &FullName) -> bool {
+        todo!("Turso backing B-tree catalog (#552)")
     }
 
     fn sqlite_maintenance_index(&self, name: &FullName) -> Option<FullName> {

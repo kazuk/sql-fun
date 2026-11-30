@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crate::{
     context::CastInfoRead,
-    sem::{CastDefinition, TypeReference},
+    sem::{CastDefinition, ResolvedCast, TypeReference},
 };
 
 use crate::test_helpers::test_parse_context::{TestContext, TestParseContext};
@@ -68,21 +68,21 @@ impl<Constraints: std::fmt::Debug> CastInfoRead for TestContext<Constraints> {
         &self,
         source_type: &TypeReference,
         target_type: &TypeReference,
-    ) -> Option<CastDefinition> {
-        self.implicit_cast_results
+    ) -> Option<ResolvedCast> {
+        let definition = self
+            .implicit_cast_results
             .get(source_type)?
-            .get(target_type)
-            .cloned()
-            .flatten()
+            .get(target_type)?
+            .as_ref()?;
+        Some(ResolvedCast::direct(definition))
     }
 
     fn get_implicit_cast(
         &self,
         source_type: &TypeReference,
         target_type: &TypeReference,
-    ) -> Option<CastDefinition> {
-        let map = self.implicit_cast_results.get(source_type)?;
-        map.get(target_type).cloned().flatten()
+    ) -> Option<ResolvedCast> {
+        self.get_explicit_cast(source_type, target_type)
     }
 
     fn get_implicit_castable(

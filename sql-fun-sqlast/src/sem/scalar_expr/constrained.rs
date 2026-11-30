@@ -2,7 +2,7 @@ use crate::sem::{
     AnalysisError, FuncCallExpr, IndirectionExpr, InputTypeConstraint, OperatorIdentity,
     ParameterConstraints, ParseContext, QueryNameResolution, ResolvedOperator, ResolvedTypes,
     SemScalarExpr, TypeReference,
-    scalar_expr::{TypeCastExpr, func_call::FunctionBinding},
+    scalar_expr::{TypeCastExpr, cast_expr::ConversionNullability, func_call::FunctionBinding},
     traversal::{SemanticVisitor, SemanticVisitorMut},
 };
 
@@ -19,6 +19,8 @@ pub struct ConstrainedExpr {
     binding_validation_pending: bool,
     #[serde(default)]
     cast_binding: Option<QueryNameResolution>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cast_element_result_may_be_null: Option<bool>,
     #[serde(default)]
     semantic_call: Option<Box<FunctionBinding>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -47,6 +49,7 @@ impl ConstrainedExpr {
             operator_declaration: None,
             binding_validation_pending: false,
             cast_binding: None,
+            cast_element_result_may_be_null: None,
             semantic_call: None,
             indirection: None,
             arguments: arguments.to_vec(),
@@ -185,11 +188,15 @@ impl ConstrainedExpr {
         if let Some(QueryNameResolution::Type(target)) = &self.cast_binding
             && let [argument] = self.arguments.as_slice()
         {
-            self.not_null = if TypeCastExpr::nullable_conversion(context, argument, target) {
+            let conversion = TypeCastExpr::resolved_conversion(context, argument, target);
+            let nullability = ConversionNullability::analyze(context, conversion.as_ref());
+            self.cast_element_result_may_be_null = nullability.element;
+            self.not_null = if nullability.result {
                 Some(false)
-            } else if argument.as_array().is_some() && argument.get_type().as_ref() == Some(target)
+            } else if self.cast_element_result_may_be_null.is_some()
+                || (argument.as_array().is_some() && argument.get_type().as_ref() == Some(target))
             {
-                // The constructor already applied the element conversions.
+                // Element conversions preserve the outer array nullability.
                 argument.is_not_null()
             } else {
                 None

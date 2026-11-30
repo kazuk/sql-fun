@@ -1,11 +1,7 @@
 use crate::context::{
     ConflictMasters,
-    base_context::{
-        BaseContext as BaseContextBaseContext, CastDefinition as BaseContextCastDefinition,
-        deserialize_from_path,
-    },
+    base_context::{BaseContext as BaseContextBaseContext, deserialize_from_path},
 };
-use ::sql_fun_core::PostgresVersion;
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
@@ -15,13 +11,15 @@ use crate::{
     TrieMap,
     context::{CastInfoRead, TypeInfoRead},
     names::FullName,
-    sem::{AnalysisError, CastContext, CastDefinition, TypeReference, cast::CastMethod},
+    sem::{
+        AnalysisError, CastContext, CastDefinition, ResolvedCast, TypeReference,
+        cast::{CastFunction, CastMethod},
+    },
 };
 
 /// Loads builtin cast definitions from the selected master file.
 pub struct PgBuiltinCasts {}
 
-#[expect(dead_code)]
 #[derive(Debug, serde::Deserialize)]
 pub struct CastInfo {
     pub func: String,
@@ -40,11 +38,8 @@ impl PgBuiltinCasts {
     pub(super) fn load<P: AsRef<Path>>(
         path: P,
         masters: &ConflictMasters,
-        postgres_version: Option<&PostgresVersion>,
     ) -> Result<LoadedCasts, AnalysisError> {
         let casts: CastMap = deserialize_from_path(path)?;
-        let jsonb_integer_may_return_null =
-            postgres_version.is_some_and(|version| matches!(version.major(), 18 | 19));
 
         let mut result = TrieMap::new();
         let mut binary_ordered = HashSet::new();
@@ -58,13 +53,11 @@ impl PgBuiltinCasts {
                     "e" => CastContext::Explicit,
                     e => panic!("unexpected cast context {e}"),
                 };
-                let mut def = CastDefinition::declared(cc, ci.method);
-                if jsonb_integer_may_return_null
-                    && source == "jsonb"
-                    && matches!(target.as_str(), "int2" | "int4" | "int8")
-                {
-                    def = def.with_nullable_result();
-                }
+                let def = if matches!(ci.method, CastMethod::Function) {
+                    CastDefinition::function(cc, CastFunction::Builtin(ci.func.into()))
+                } else {
+                    CastDefinition::declared(cc, ci.method)
+                };
                 if def.is_implicit_binary()
                     && masters.type_ordered(&FullName::with_schema("pg_catalog", &target))
                 {
@@ -99,7 +92,7 @@ mod test_load {
         #[case] expected: CastContext,
     ) -> testresult::TestResult {
         let catalog = test_helpers::cast_catalog(context, preferred)?;
-        let (casts, _) = PgBuiltinCasts::load(catalog.path(), &ConflictMasters::sqlite(), None)?;
+        let (casts, _) = PgBuiltinCasts::load(catalog.path(), &ConflictMasters::sqlite())?;
         let cast = casts.get("source").unwrap().get("target").unwrap();
         assert_eq!(cast.context(), expected);
         assert_eq!(cast.use_in_implicit(), expected.use_in_implicit());
@@ -128,14 +121,14 @@ impl CastInfoRead for BaseContextBaseContext {
         &self,
         source: &TypeReference,
         target: &TypeReference,
-    ) -> Option<CastDefinition> {
+    ) -> Option<ResolvedCast> {
         let cast = self.get_explicit_cast(source, target)?;
         if cast.context().use_in_assignment() {
             return Some(cast);
         }
         let (name, array) = self.builtin_cast_type(target)?;
         if !array && matches!(name, "text" | "varchar" | "bpchar" | "name") {
-            return Some(CastDefinition::new(CastContext::Assignment));
+            return Some(ResolvedCast::in_out(CastContext::Assignment));
         }
         None
     }
@@ -188,14 +181,14 @@ impl CastInfoRead for BaseContextBaseContext {
         &self,
         source_type: &TypeReference,
         target_type: &TypeReference,
-    ) -> Option<BaseContextCastDefinition> {
+    ) -> Option<ResolvedCast> {
         if !source_type.is_dynamic() && source_type == target_type {
-            return Some(CastDefinition::new(CastContext::NoConversion));
+            return Some(ResolvedCast::identity());
         }
         let (source_local_name, source_array) = self.builtin_cast_type(source_type)?;
         let (target_local_name, target_array) = self.builtin_cast_type(target_type)?;
         if source_local_name == target_local_name && source_array == target_array {
-            return Some(CastDefinition::new(CastContext::NoConversion));
+            return Some(ResolvedCast::identity());
         }
         if source_array == target_array
             && let Some(targets) = self.casts.get(source_local_name)
@@ -203,9 +196,9 @@ impl CastInfoRead for BaseContextBaseContext {
             && cast.use_in_explicit()
         {
             return Some(if source_array {
-                cast.through_array()
+                ResolvedCast::direct(cast).array_elements()
             } else {
-                cast.clone()
+                ResolvedCast::direct(cast)
             });
         }
         if let Some(cast) = self.vector_array_cast(source_type, target_type, false) {
@@ -218,7 +211,7 @@ impl CastInfoRead for BaseContextBaseContext {
         let target_string =
             !target_array && matches!(target_local_name, "text" | "varchar" | "bpchar" | "name");
         if source_string || target_string {
-            Some(CastDefinition::new(CastContext::Explicit))
+            Some(ResolvedCast::in_out(CastContext::Explicit))
         } else {
             None
         }
@@ -228,14 +221,14 @@ impl CastInfoRead for BaseContextBaseContext {
         &self,
         source_type: &TypeReference,
         target_type: &TypeReference,
-    ) -> Option<BaseContextCastDefinition> {
+    ) -> Option<ResolvedCast> {
         if !source_type.is_dynamic() && source_type == target_type {
-            return Some(CastDefinition::new(CastContext::NoConversion));
+            return Some(ResolvedCast::identity());
         }
         let (source_local_name, source_array) = self.builtin_cast_type(source_type)?;
         let (target_local_name, target_array) = self.builtin_cast_type(target_type)?;
         if source_local_name == target_local_name && source_array == target_array {
-            return Some(CastDefinition::new(CastContext::NoConversion));
+            return Some(ResolvedCast::identity());
         }
         if source_array != target_array {
             return self.vector_array_cast(source_type, target_type, true);
@@ -246,9 +239,9 @@ impl CastInfoRead for BaseContextBaseContext {
 
         if cast_def.use_in_implicit() {
             Some(if source_array {
-                cast_def.through_array()
+                ResolvedCast::direct(cast_def).array_elements()
             } else {
-                cast_def.clone()
+                ResolvedCast::direct(cast_def)
             })
         } else {
             None
@@ -392,9 +385,9 @@ mod test_implicit_array_cast_nullability {
         names::ColumnName,
         sem::{
             CastContext, CastDefinition, ColumnDefinition, ColumnReferenceExpr, PgBuiltInType,
-            ScalarConstExpr, SemScalarExpr, TypeDefinition,
+            ScalarConstExpr, SemScalarExpr, TypeDefinition, TypeReference, cast::CastFunction,
         },
-        test_helpers::conflict_masters::Masters,
+        test_helpers::{TestParseContext, conflict_masters::Masters},
     };
 
     #[rstest::rstest]
@@ -402,8 +395,8 @@ mod test_implicit_array_cast_nullability {
     #[case::typed_null(false)]
     fn preserves_outer_nullability(#[case] not_null: bool) {
         let mut catalog = Masters::new().empty_postgres_base().unwrap();
-        let source_type = PgBuiltInType::int4();
-        let target = PgBuiltInType::int8();
+        let source_type = TypeReference::from_master_type_name("jsonb");
+        let target = PgBuiltInType::int4();
         for ty in [&source_type, &target] {
             let name = ty.full_name().unwrap();
             catalog.types.insert(
@@ -413,10 +406,13 @@ mod test_implicit_array_cast_nullability {
         }
         let mut conversions = TrieMap::new();
         conversions.insert(
-            "int8",
-            CastDefinition::new(CastContext::implicit()).with_nullable_result(),
+            "int4",
+            CastDefinition::function(
+                CastContext::implicit(),
+                CastFunction::Builtin("int4(jsonb)".into()),
+            ),
         );
-        catalog.casts.insert("int4", conversions);
+        catalog.casts.insert("jsonb", conversions);
 
         let source_array = source_type.array_type();
         let source = if not_null {
@@ -434,10 +430,23 @@ mod test_implicit_array_cast_nullability {
         let conversion = catalog
             .get_implicit_cast(&source_array, &target_array)
             .unwrap();
-        assert_eq!(conversion.element_result_may_be_null(), Some(true));
-        assert!(!conversion.result_may_be_null());
-        let converted =
-            SemScalarExpr::implicit_cast_with_conversion(&target_array, &source, Some(&conversion));
+        let context = TestParseContext::default().with_postgres_version("18");
+        assert!(
+            conversion
+                .element_conversion()
+                .unwrap()
+                .may_return_null_for_non_null_input(&context)
+        );
+        let converted = SemScalarExpr::implicit_cast_with_conversion(
+            &context,
+            &target_array,
+            &source,
+            Some(&conversion),
+        );
+        let SemScalarExpr::ImplicitCast(cast) = &converted else {
+            panic!("expected implicit cast");
+        };
+        assert_eq!(cast.element_result_may_be_null(), Some(true));
         assert_eq!(converted.get_type(), Some(target_array));
         assert_eq!(converted.is_not_null(), Some(not_null));
     }
@@ -451,7 +460,7 @@ impl super::BaseContext {
         source: &TypeReference,
         target: &TypeReference,
         implicit: bool,
-    ) -> Option<CastDefinition> {
+    ) -> Option<ResolvedCast> {
         if source.is_array() != Some(false) || target.is_array() != Some(true) {
             return None;
         }
@@ -469,7 +478,7 @@ impl super::BaseContext {
         } else {
             cast.context()
         };
-        Some(cast.through_array().with_derived_context(context))
+        Some(cast.derived_array_elements(context))
     }
 
     pub(super) fn builtin_cast_type<'a>(&self, ty: &'a TypeReference) -> Option<(&'a str, bool)> {

@@ -75,12 +75,13 @@ use crate::{
         TableName as NamesTableName,
     },
     sem::{
-        AnalysisError, AnalysisProblem, BinaryOperatorDefinition, CastDefinition,
+        AnalysisError, AnalysisProblem, BinaryOperatorDefinition,
         ColumnCollection as SemColumnCollection, ColumnRename, CommonType, DeleteRowColumn,
         DeleteRowVersion, FromClause, FunctionModifiers, InputTypeConstraint, MergeRecordRole,
         OverloadVariant, ParameterConstraints, ParseContext, PgBuiltInType, QueryNameResolution,
-        QueryProblem, ResolutionFailure, ResolvedOperator, TypeDefinition as SemTypeDefinition,
-        TypeReference, WildcardQualifiers, WildcardRewriteError, WithClause,
+        QueryProblem, ResolutionFailure, ResolvedCast, ResolvedOperator,
+        TypeDefinition as SemTypeDefinition, TypeReference, WildcardQualifiers,
+        WildcardRewriteError, WithClause,
         create_table::ColumnDefinition,
         parameter_resolution::ParameterResolution,
         traversal::{SemanticVisitor, SemanticVisitorMut},
@@ -1228,7 +1229,7 @@ impl SemScalarExpr {
     /// Wrap an expression in an implicit cast without catalog conversion metadata.
     #[must_use]
     pub fn wrap_implicit_cast(target_type: &TypeReference, value_expr: &Self) -> Self {
-        Self::implicit_cast_with_conversion(target_type, value_expr, None)
+        Self::ImplicitCast(ImplicitCastExpr::new(value_expr, target_type))
     }
 }
 
@@ -1256,15 +1257,18 @@ mod test_wrap_implicit_cast {
 
 impl SemScalarExpr {
     pub(crate) fn implicit_cast_with_conversion(
+        context: &impl ParseContext,
         target: &TypeReference,
         value: &Self,
-        conversion: Option<&CastDefinition>,
+        conversion: Option<&ResolvedCast>,
     ) -> Self {
-        Self::ImplicitCast(ImplicitCastExpr::new(value, target).with_conversion(conversion))
+        Self::ImplicitCast(
+            ImplicitCastExpr::new(value, target).with_conversion(context, conversion),
+        )
     }
 
     pub(crate) fn wrap_resolved_implicit_cast(
-        context: &impl BaseParseContext,
+        context: &impl ParseContext,
         target: &TypeReference,
         value: &Self,
     ) -> Self {
@@ -1275,12 +1279,12 @@ impl SemScalarExpr {
         } else {
             None
         };
-        Self::implicit_cast_with_conversion(target, value, conversion.as_ref())
+        Self::implicit_cast_with_conversion(context, target, value, conversion.as_ref())
     }
 
     pub(super) fn refresh_assignment_cast(
         &mut self,
-        context: &impl BaseParseContext,
+        context: &impl ParseContext,
         target: &TypeReference,
     ) {
         let Self::ImplicitCast(cast) = self else {
@@ -1292,7 +1296,7 @@ impl SemScalarExpr {
             && source != CommonType::unknown()
             && let Some(conversion) = context.get_assignment_cast(&source, target)
         {
-            cast.set_conversion(Some(&conversion));
+            cast.set_conversion(context, &conversion);
         }
     }
 }
@@ -1389,7 +1393,7 @@ impl SemScalarExpr {
             return Ok(());
         };
         if !cast.is_no_conversion() {
-            *expr = Self::implicit_cast_with_conversion(result_type, expr, Some(&cast));
+            *expr = Self::implicit_cast_with_conversion(context, result_type, expr, Some(&cast));
         }
         Ok(())
     }

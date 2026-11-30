@@ -79,6 +79,7 @@ fn resolve_argument(
             let conversion = context.get_assignment_cast(&source, expected);
             if source == CommonType::unknown() || conversion.is_some() {
                 argument = SemScalarExpr::implicit_cast_with_conversion(
+                    context,
                     expected,
                     &argument,
                     conversion.as_ref(),
@@ -799,6 +800,7 @@ fn coerce_json_default(
             ))?;
         }
         return Ok(SemScalarExpr::implicit_cast_with_conversion(
+            context,
             target,
             &argument,
             conversion.as_ref(),

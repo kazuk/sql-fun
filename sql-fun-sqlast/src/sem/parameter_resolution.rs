@@ -1843,8 +1843,12 @@ impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for Collector<'_
                 }
             }
             if value.get_type().as_ref() != Some(ty) {
-                *value =
-                    SemScalarExpr::implicit_cast_with_conversion(ty, value, conversion.as_ref());
+                *value = SemScalarExpr::implicit_cast_with_conversion(
+                    self.context,
+                    ty,
+                    value,
+                    conversion.as_ref(),
+                );
             }
         }
         Ok(())

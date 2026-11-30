@@ -3,9 +3,8 @@ use crate::{
     context::BaseParseContext,
     names::TableName,
     sem::{
-        AnalysisError, AnalysisProblem, CastDefinition, InputTypeConstraint, ParseContext,
-        QueryNameResolution, SemScalarExpr, TypeReference, WildcardQualifiers,
-        WildcardRewriteError,
+        AnalysisError, AnalysisProblem, InputTypeConstraint, ParseContext, QueryNameResolution,
+        ResolvedCast, SemScalarExpr, TypeReference, WildcardQualifiers, WildcardRewriteError,
         parameter_resolution::ParameterResolution,
         scalar_expr::SemScalarExprNode,
         traversal::{SemanticVisitor, SemanticVisitorMut},
@@ -19,6 +18,8 @@ pub struct ImplicitCastExpr {
     cast_target: TypeReference,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     result_may_be_null: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    element_result_may_be_null: Option<bool>,
 }
 
 impl ImplicitCastExpr {
@@ -37,16 +38,34 @@ impl ImplicitCastExpr {
             value: Box::new(value.clone()),
             cast_target: cast_target.clone(),
             result_may_be_null: false,
+            element_result_may_be_null: None,
         }
     }
 
-    pub(super) fn with_conversion(mut self, conversion: Option<&CastDefinition>) -> Self {
-        self.set_conversion(conversion);
+    pub(super) fn with_conversion(
+        mut self,
+        context: &impl ParseContext,
+        conversion: Option<&ResolvedCast>,
+    ) -> Self {
+        if let Some(conversion) = conversion {
+            self.set_conversion(context, conversion);
+        }
         self
     }
 
-    pub(super) fn set_conversion(&mut self, conversion: Option<&CastDefinition>) {
-        self.result_may_be_null = conversion.is_some_and(CastDefinition::result_may_be_null);
+    pub(super) fn set_conversion(
+        &mut self,
+        context: &impl ParseContext,
+        conversion: &ResolvedCast,
+    ) {
+        let nullability = ConversionNullability::analyze(context, Some(conversion));
+        self.result_may_be_null = nullability.result;
+        self.element_result_may_be_null = nullability.element;
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn element_result_may_be_null(&self) -> Option<bool> {
+        self.element_result_may_be_null
     }
 }
 
@@ -68,6 +87,8 @@ pub struct TypeCastExpr {
     arg: Box<SemScalarExpr>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     result_may_be_null: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    element_result_may_be_null: Option<bool>,
 }
 
 impl TypeCastExpr {
@@ -130,12 +151,23 @@ impl TypeCastExpr {
             resolution: QueryNameResolution::type_reference(target_type),
             arg: Box::new(arg.clone()),
             result_may_be_null: false,
+            element_result_may_be_null: None,
         }
     }
 
-    pub(super) fn with_conversion(mut self, conversion: Option<&CastDefinition>) -> Self {
-        self.result_may_be_null = conversion.is_some_and(CastDefinition::result_may_be_null);
+    pub(super) fn with_conversion(
+        mut self,
+        context: &impl ParseContext,
+        conversion: Option<&ResolvedCast>,
+    ) -> Self {
+        self.set_conversion(context, conversion);
         self
+    }
+
+    fn set_conversion(&mut self, context: &impl ParseContext, conversion: Option<&ResolvedCast>) {
+        let nullability = ConversionNullability::analyze(context, conversion);
+        self.result_may_be_null = nullability.result;
+        self.element_result_may_be_null = nullability.element;
     }
 
     pub(super) fn analyze_conversion(
@@ -143,7 +175,7 @@ impl TypeCastExpr {
         source: &TypeReference,
         target: &TypeReference,
         arg: &mut SemScalarExpr,
-    ) -> Result<Option<CastDefinition>, AnalysisError> {
+    ) -> Result<Option<ResolvedCast>, AnalysisError> {
         let source = Self::canonical_source(context, source);
         if arg.coerce_row_cast(context, target) {
             return Ok(None);
@@ -158,23 +190,20 @@ impl TypeCastExpr {
     }
 
     pub(super) fn refresh_conversion(&mut self, context: &impl ParseContext) {
-        self.result_may_be_null = Self::nullable_conversion(context, &self.arg, &self.target_type);
+        let conversion = Self::resolved_conversion(context, &self.arg, &self.target_type);
+        self.set_conversion(context, conversion.as_ref());
     }
 
-    pub(super) fn nullable_conversion(
+    pub(super) fn resolved_conversion(
         context: &impl ParseContext,
         arg: &SemScalarExpr,
         target: &TypeReference,
-    ) -> bool {
+    ) -> Option<ResolvedCast> {
         if context.dialect() != Dialect::postgres() {
-            return false;
+            return None;
         }
-        let Some(source) = arg.get_type() else {
-            return false;
-        };
-        context
-            .get_explicit_cast(&Self::canonical_source(context, &source), target)
-            .is_some_and(|cast| cast.result_may_be_null())
+        let source = arg.get_type()?;
+        context.get_explicit_cast(&Self::canonical_source(context, &source), target)
     }
 
     fn canonical_source(context: &impl ParseContext, source: &TypeReference) -> TypeReference {
@@ -200,6 +229,25 @@ impl SemScalarExprNode for TypeCastExpr {
 
     fn is_not_null(&self) -> Option<bool> {
         cast_nullability(self.result_may_be_null, &self.arg)
+    }
+}
+
+pub(super) struct ConversionNullability {
+    pub(super) result: bool,
+    pub(super) element: Option<bool>,
+}
+
+impl ConversionNullability {
+    pub(super) fn analyze(context: &impl ParseContext, conversion: Option<&ResolvedCast>) -> Self {
+        Self {
+            result: conversion.is_some_and(|cast| cast.may_return_null_for_non_null_input(context)),
+            element: match conversion {
+                Some(cast) => cast
+                    .element_conversion()
+                    .map(|element| element.may_return_null_for_non_null_input(context)),
+                None => None,
+            },
+        }
     }
 }
 

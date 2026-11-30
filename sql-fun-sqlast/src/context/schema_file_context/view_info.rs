@@ -439,8 +439,8 @@ mod test_sqlite_drop_view {
     use crate::{
         ast::Dialect,
         context::{
-            BaseParseContext, ParseContext, TableInfoRead, TriggerInfoRead, ViewInfoRead,
-            ViewInfoWrite,
+            BaseParseContext, ParseContext, SchemaFileContext, TableInfoRead, TriggerInfoRead,
+            ViewInfoRead, ViewInfoWrite,
         },
         names::FullName,
         parse_statements,
@@ -491,7 +491,7 @@ mod test_sqlite_drop_view {
         ])?
         .freeze();
         let engine = TestParseContext::default().with_index_maintenance_engine("Turso")?;
-        let context = crate::context::SchemaFileContext::new(
+        let context = SchemaFileContext::new(
             std::path::Path::new("drop-view.sql"),
             &parent,
             parent.get_args(),

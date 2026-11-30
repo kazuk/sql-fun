@@ -130,8 +130,7 @@
     "sql": "CREATE CAST (macaddr8 AS uuid) WITHOUT FUNCTION",
     "expected": {
       "diagnostics": [
-        "unverified_binary_cast_compatibility",
-        "query_deparse"
+        "unverified_binary_cast_compatibility"
       ],
       "columns": []
     }
@@ -141,8 +140,7 @@
     "sql": "CREATE CAST (varchar AS text) WITH INOUT",
     "expected": {
       "diagnostics": [
-        "invalid_cast_declaration",
-        "query_deparse"
+        "invalid_cast_declaration"
       ],
       "columns": []
     }
@@ -152,8 +150,7 @@
     "sql": "CREATE CAST (text AS public.cast_source) WITH FUNCTION public.float_to_source(float4)",
     "expected": {
       "diagnostics": [
-        "invalid_cast_declaration",
-        "query_deparse"
+        "invalid_cast_declaration"
       ],
       "columns": []
     }
@@ -223,8 +220,7 @@
     "sql": "CREATE CAST (public.cast_domain AS public.cast_explicit) WITH INOUT",
     "expected": {
       "diagnostics": [
-        "ignored_domain_cast",
-        "query_deparse"
+        "ignored_domain_cast"
       ],
       "columns": []
     }
@@ -234,8 +230,7 @@
     "sql": "CREATE CAST (float4 AS oid) WITHOUT FUNCTION",
     "expected": {
       "diagnostics": [
-        "unverified_binary_cast_compatibility",
-        "query_deparse"
+        "unverified_binary_cast_compatibility"
       ],
       "columns": []
     }
@@ -245,8 +240,7 @@
     "sql": "CREATE CAST (public.binary_implicit AS public.cast_source) WITHOUT FUNCTION",
     "expected": {
       "diagnostics": [
-        "unverified_binary_cast_compatibility",
-        "query_deparse"
+        "unverified_binary_cast_compatibility"
       ],
       "columns": []
     }
@@ -256,8 +250,7 @@
     "sql": "CREATE CAST (public.missing_cast_endpoint AS public.cast_source) WITHOUT FUNCTION",
     "expected": {
       "diagnostics": [
-        "invalid_cast_declaration",
-        "query_deparse"
+        "invalid_cast_declaration"
       ],
       "columns": []
     }
@@ -267,8 +260,7 @@
     "sql": "CREATE CAST (uuid AS macaddr8) WITHOUT FUNCTION AS IMPLICIT",
     "expected": {
       "diagnostics": [
-        "invalid_cast_declaration",
-        "query_deparse"
+        "invalid_cast_declaration"
       ],
       "columns": []
     }

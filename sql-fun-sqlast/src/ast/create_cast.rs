@@ -30,6 +30,10 @@ pub(crate) enum CastContext {
 }
 
 impl CreateCast {
+    pub(crate) const fn types(&self) -> &CastTarget {
+        &self.types
+    }
+
     pub(crate) const fn source(&self) -> &TypeName {
         &self.types.source
     }

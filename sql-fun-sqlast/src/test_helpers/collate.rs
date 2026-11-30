@@ -27,6 +27,8 @@ pub(crate) fn context(dialect: Dialect) -> TestParseContext {
             ),
         );
     }
+    context.setup_identity_function("integer_input", &PgBuiltInType::int4());
+    context.setup_identity_function("text_input", &PgBuiltInType::text());
     for local in ["C", "POSIX"] {
         let name = FullName::from_local_name(local);
         let resolved = FullName::with_schema("pg_catalog", local);

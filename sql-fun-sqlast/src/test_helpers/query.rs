@@ -333,6 +333,7 @@ pub(crate) fn table_function_query(sql: &str, infer: bool) -> (SelectStatement, 
     let definition = CreateCompositeType::new(&name, &fields);
     context.set_get_type_impl_result(&name, &TypeDefinition::from(&definition));
     let pair = TypeReference::concrete_type_ref(&name, false);
+    context.setup_identity_function("pair_input", &pair);
     context.setup_function(
         "pair_fun",
         &[OverloadVariant::new(&Some(pair), &vec![], false, false)],

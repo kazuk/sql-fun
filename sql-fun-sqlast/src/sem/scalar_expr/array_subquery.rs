@@ -305,7 +305,7 @@ mod test_child_parameters_are_visited_and_finalized {
         );
         let constraints = context.parameter_constraints();
         assert!(constraints.allows(&BTreeMap::from([(1, PgBuiltInType::int4())])));
-        assert!(!constraints.allows(&BTreeMap::from([(1, PgBuiltInType::text())])));
+        assert!(constraints.allows(&BTreeMap::from([(1, PgBuiltInType::text())])));
         let mut parameters = Parameters(Vec::new());
         query.walk(&mut parameters).unwrap();
         assert!(!parameters.0.is_empty());

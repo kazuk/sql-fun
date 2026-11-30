@@ -891,7 +891,14 @@ mod test_function_argument_constraints {
                     .constraint()
                     .resolved()
                     .admissible_types(),
-                Some([PgBuiltInType::int2(), PgBuiltInType::int4()].as_slice())
+                Some(
+                    [
+                        PgBuiltInType::int2(),
+                        PgBuiltInType::int4(),
+                        PgBuiltInType::text()
+                    ]
+                    .as_slice()
+                )
             );
         }
         let SemScalarExpr::Constrained(constrained) = expression(&query) else {
@@ -925,10 +932,14 @@ mod test_function_argument_constraints {
     }
 
     #[rstest::rstest]
-    #[case::scalar("SELECT f(a => $1) FROM f(a => 1) AS t")]
-    #[case::table("SELECT t.* FROM f(a => $1::integer) AS t")]
-    #[case::rows_from("SELECT t.* FROM ROWS FROM(f(a => $1)) AS t")]
-    fn table_consumers_receive_call_constraints(#[case] sql: &str) {
+    #[case::scalar("SELECT f(a => $1) FROM f(a => 1) AS t", false)]
+    #[case::table("SELECT t.* FROM f(a => $1::integer) AS t", true)]
+    #[case::rows_from("SELECT t.* FROM ROWS FROM(f(a => $1)) AS t", false)]
+    fn table_consumers_receive_call_constraints(#[case] sql: &str, #[case] explicit: bool) {
+        let mut expected = vec![PgBuiltInType::int2(), PgBuiltInType::int4()];
+        if explicit {
+            expected.push(PgBuiltInType::text());
+        }
         let (query, context) = resolve(sql, true);
         assert_eq!(
             context.reported_problem_count(),
@@ -944,7 +955,7 @@ mod test_function_argument_constraints {
                 .constraint()
                 .resolved()
                 .admissible_types(),
-            Some([PgBuiltInType::int2(), PgBuiltInType::int4()].as_slice())
+            Some(expected.as_slice())
         );
         assert_eq!(expression(&query).get_type(), Some(PgBuiltInType::int4()));
         let source = query

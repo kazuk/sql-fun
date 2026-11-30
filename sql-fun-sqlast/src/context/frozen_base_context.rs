@@ -191,11 +191,6 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().cast_catalog_layer()
             }
 
-            #[cfg(test)]
-            fn has_test_cast_inventory(&self) -> bool {
-                self.$catalog().has_test_cast_inventory()
-            }
-
             fn local_declared_cast(
                 &self,
                 source: &TypeReference,

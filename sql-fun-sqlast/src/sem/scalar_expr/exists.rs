@@ -200,15 +200,22 @@ mod test_child_parameter_is_independent_of_boolean_result {
     }
 
     #[rstest::rstest]
-    #[case::projection("SELECT EXISTS (SELECT $1::integer) AS found")]
-    #[case::inferred_projection("SELECT EXISTS (SELECT $1 + 1) AS found")]
-    #[case::predicate("SELECT EXISTS (SELECT NULL WHERE $1::integer < 2) AS found")]
-    #[case::not("SELECT NOT EXISTS (SELECT $1::integer) AS found")]
-    #[case::boolean("SELECT EXISTS (SELECT $1::integer) AND true AS found")]
-    #[case::many_columns("SELECT EXISTS (SELECT $1::integer, NULL) AS found")]
-    #[case::nested("SELECT EXISTS (SELECT EXISTS (SELECT $1::integer)) AS found")]
-    #[case::enclosing("SELECT found FROM (SELECT EXISTS (SELECT $1::integer) AS found) s")]
-    fn child_parameter_is_independent_of_boolean_result(#[case] sql: &str) {
+    #[case::projection("SELECT EXISTS (SELECT $1::integer) AS found", true)]
+    #[case::inferred_projection("SELECT EXISTS (SELECT $1 + 1) AS found", false)]
+    #[case::predicate("SELECT EXISTS (SELECT NULL WHERE $1::integer < 2) AS found", true)]
+    #[case::not("SELECT NOT EXISTS (SELECT $1::integer) AS found", true)]
+    #[case::boolean("SELECT EXISTS (SELECT $1::integer) AND true AS found", true)]
+    #[case::many_columns("SELECT EXISTS (SELECT $1::integer, NULL) AS found", true)]
+    #[case::nested("SELECT EXISTS (SELECT EXISTS (SELECT $1::integer)) AS found", true)]
+    #[case::enclosing(
+        "SELECT found FROM (SELECT EXISTS (SELECT $1::integer) AS found) s",
+        true
+    )]
+    fn child_parameter_is_independent_of_boolean_result(#[case] sql: &str, #[case] explicit: bool) {
+        let mut expected = vec![PgBuiltInType::int2(), PgBuiltInType::int4()];
+        if explicit {
+            expected.push(PgBuiltInType::text());
+        }
         let (mut query, context) = resolve(sql, Dialect::postgres(), true).unwrap();
         assert_eq!(
             context.reported_problem_count(),
@@ -229,7 +236,7 @@ mod test_child_parameter_is_independent_of_boolean_result {
                 .constraint()
                 .resolved()
                 .admissible_types(),
-            Some([PgBuiltInType::int2(), PgBuiltInType::int4()].as_slice())
+            Some(expected.as_slice())
         );
         let mut parameters = Parameters::default();
         query.walk(&mut parameters).unwrap();

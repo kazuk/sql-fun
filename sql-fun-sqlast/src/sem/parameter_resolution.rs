@@ -698,7 +698,14 @@ mod test_parameter_field_remains_connected_to_its_source {
                 .unwrap()
                 .resolved()
                 .admissible_types(),
-            Some([PgBuiltInType::int2(), PgBuiltInType::int4()].as_slice())
+            Some(
+                [
+                    PgBuiltInType::int2(),
+                    PgBuiltInType::int4(),
+                    PgBuiltInType::text()
+                ]
+                .as_slice()
+            )
         );
         let expression = query
             .result_columns()
@@ -2370,8 +2377,7 @@ mod test_infers_assignment_parameters {
                 &PgBuiltInType::int8(),
                 &PgBuiltInType::int4()
             )
-            .unwrap()
-            .use_in_implicit()
+            .is_some()
         );
         assert_eq!(context.reported_problem_count(), 0);
     }

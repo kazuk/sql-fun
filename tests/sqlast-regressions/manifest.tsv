@@ -2,6 +2,8 @@
 pilot	builtin	-	2	17,18,19
 output-names	builtin	-	19	17,18,19
 casts	builtin	-	9	17,18,19
+jsonb-integer-casts	builtin	-	2	18,19
+jsonb-integer-casts-pg17	builtin	-	1	17
 vectors	builtin	-	4	18,19
 arrays-metadata	builtin	-	21	17,18,19
 arrays-names	builtin	-	5	17,18,19

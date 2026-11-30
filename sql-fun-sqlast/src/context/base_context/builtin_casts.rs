@@ -5,6 +5,7 @@ use crate::context::{
         deserialize_from_path,
     },
 };
+use ::sql_fun_core::PostgresVersion;
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
@@ -39,8 +40,11 @@ impl PgBuiltinCasts {
     pub(super) fn load<P: AsRef<Path>>(
         path: P,
         masters: &ConflictMasters,
+        postgres_version: Option<&PostgresVersion>,
     ) -> Result<LoadedCasts, AnalysisError> {
         let casts: CastMap = deserialize_from_path(path)?;
+        let jsonb_integer_may_return_null =
+            postgres_version.is_some_and(|version| matches!(version.major(), 18 | 19));
 
         let mut result = TrieMap::new();
         let mut binary_ordered = HashSet::new();
@@ -54,7 +58,13 @@ impl PgBuiltinCasts {
                     "e" => CastContext::Explicit,
                     e => panic!("unexpected cast context {e}"),
                 };
-                let def = CastDefinition::declared(cc, ci.method);
+                let mut def = CastDefinition::declared(cc, ci.method);
+                if jsonb_integer_may_return_null
+                    && source == "jsonb"
+                    && matches!(target.as_str(), "int2" | "int4" | "int8")
+                {
+                    def = def.with_nullable_result();
+                }
                 if def.is_implicit_binary()
                     && masters.type_ordered(&FullName::with_schema("pg_catalog", &target))
                 {
@@ -89,7 +99,7 @@ mod test_load {
         #[case] expected: CastContext,
     ) -> testresult::TestResult {
         let catalog = test_helpers::cast_catalog(context, preferred)?;
-        let (casts, _) = PgBuiltinCasts::load(catalog.path(), &ConflictMasters::sqlite())?;
+        let (casts, _) = PgBuiltinCasts::load(catalog.path(), &ConflictMasters::sqlite(), None)?;
         let cast = casts.get("source").unwrap().get("target").unwrap();
         assert_eq!(cast.context(), expected);
         assert_eq!(cast.use_in_implicit(), expected.use_in_implicit());
@@ -192,7 +202,11 @@ impl CastInfoRead for BaseContextBaseContext {
             && let Some(cast) = targets.get(target_local_name)
             && cast.use_in_explicit()
         {
-            return Some(cast.clone());
+            return Some(if source_array {
+                cast.through_array()
+            } else {
+                cast.clone()
+            });
         }
         if let Some(cast) = self.vector_array_cast(source_type, target_type, false) {
             return Some(cast);

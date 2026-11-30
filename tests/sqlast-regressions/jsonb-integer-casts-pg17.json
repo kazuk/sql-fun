@@ -1,0 +1,38 @@
+[
+  {
+    "name": "numeric-json",
+    "sql": "SELECT CAST('42'::jsonb AS smallint) AS smallint, CAST('42'::jsonb AS integer) AS integer, CAST('42'::jsonb AS bigint) AS bigint",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "smallint",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int2",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "integer",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "bigint",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int8",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  }
+]

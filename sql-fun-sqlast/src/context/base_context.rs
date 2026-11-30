@@ -262,7 +262,12 @@ impl BaseContext {
             operator_family_seed::load(&paths.operator_families()?)?
         };
 
-        let (casts, binary_ordered_types) = PgBuiltinCasts::load(paths.casts()?, &masters)?;
+        let postgres_version = match context_args.postgres_version(metadata) {
+            Ok(version) => version.to_string().parse().ok(),
+            Err(_) => None,
+        };
+        let (casts, binary_ordered_types) =
+            PgBuiltinCasts::load(paths.casts()?, &masters, postgres_version.as_ref())?;
         let operator_capabilities = paths
             .catalog_metadata()
             .map(deserialize_from_path)

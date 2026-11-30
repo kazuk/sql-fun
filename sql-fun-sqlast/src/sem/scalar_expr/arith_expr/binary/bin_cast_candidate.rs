@@ -166,16 +166,25 @@ impl BinaryCastCandidate {
     // ANY/ALL compare scalar elements, but retain the whole array operand.
     pub(super) fn wrap_array_implicit_cast(
         &self,
+        context: &impl ParseContext,
         left: SemScalarExpr,
         right: SemScalarExpr,
     ) -> (SemScalarExpr, SemScalarExpr) {
         let left = if self.left.is_implicit() {
-            SemScalarExpr::wrap_implicit_cast(self.operator.left_arg_type(), &left)
+            SemScalarExpr::wrap_resolved_implicit_cast(
+                context,
+                self.operator.left_arg_type(),
+                &left,
+            )
         } else {
             left
         };
         let right = if self.right.is_implicit() {
-            SemScalarExpr::wrap_implicit_cast(&self.operator.right_arg_type().array_type(), &right)
+            SemScalarExpr::wrap_resolved_implicit_cast(
+                context,
+                &self.operator.right_arg_type().array_type(),
+                &right,
+            )
         } else {
             right
         };
@@ -184,16 +193,25 @@ impl BinaryCastCandidate {
 
     pub fn wrap_implicit_cast(
         &self,
+        context: &impl ParseContext,
         lexpr: SemScalarExpr,
         rexpr: SemScalarExpr,
     ) -> (SemScalarExpr, SemScalarExpr) {
         let lexpr = if self.left.is_implicit() {
-            SemScalarExpr::wrap_implicit_cast(self.operator.left_arg_type(), &lexpr)
+            SemScalarExpr::wrap_resolved_implicit_cast(
+                context,
+                self.operator.left_arg_type(),
+                &lexpr,
+            )
         } else {
             lexpr
         };
         let rexpr = if self.right.is_implicit() {
-            SemScalarExpr::wrap_implicit_cast(self.operator.right_arg_type(), &rexpr)
+            SemScalarExpr::wrap_resolved_implicit_cast(
+                context,
+                self.operator.right_arg_type(),
+                &rexpr,
+            )
         } else {
             rexpr
         };

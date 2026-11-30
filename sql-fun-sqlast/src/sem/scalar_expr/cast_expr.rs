@@ -17,6 +17,8 @@ use crate::{
 pub struct ImplicitCastExpr {
     value: Box<SemScalarExpr>,
     cast_target: TypeReference,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    result_may_be_null: bool,
 }
 
 impl ImplicitCastExpr {
@@ -34,7 +36,17 @@ impl ImplicitCastExpr {
         Self {
             value: Box::new(value.clone()),
             cast_target: cast_target.clone(),
+            result_may_be_null: false,
         }
+    }
+
+    pub(super) fn with_conversion(mut self, conversion: Option<&CastDefinition>) -> Self {
+        self.set_conversion(conversion);
+        self
+    }
+
+    pub(super) fn set_conversion(&mut self, conversion: Option<&CastDefinition>) {
+        self.result_may_be_null = conversion.is_some_and(CastDefinition::result_may_be_null);
     }
 }
 
@@ -44,7 +56,7 @@ impl SemScalarExprNode for ImplicitCastExpr {
     }
 
     fn is_not_null(&self) -> Option<bool> {
-        self.value.is_not_null()
+        cast_nullability(self.result_may_be_null, &self.value)
     }
 }
 
@@ -187,11 +199,15 @@ impl SemScalarExprNode for TypeCastExpr {
     }
 
     fn is_not_null(&self) -> Option<bool> {
-        if self.result_may_be_null {
-            Some(false)
-        } else {
-            self.arg.is_not_null()
-        }
+        cast_nullability(self.result_may_be_null, &self.arg)
+    }
+}
+
+fn cast_nullability(result_may_be_null: bool, operand: &SemScalarExpr) -> Option<bool> {
+    if result_may_be_null {
+        Some(false)
+    } else {
+        operand.is_not_null()
     }
 }
 

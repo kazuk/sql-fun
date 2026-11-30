@@ -23,8 +23,13 @@ With PostgreSQL 18 and 19 catalogs, an explicit cast from `jsonb` to
 `smallint`, `integer` or `bigint` retains its integer result type and
 is reported as nullable, even for a non-NULL operand. PostgreSQL can
 convert the JSON value `null` to SQL NULL in these casts. PostgreSQL 17
-and earlier raise a runtime error for that JSON value. In an array cast,
-a NULL element does not make the array itself NULL.
+and earlier raise a runtime error for that JSON value.
+
+An implicit conversion defined by a PostgreSQL cast function can return SQL NULL
+from a non-NULL input. For example, a CASE arm with such a conversion can make
+the result column nullable while keeping the selected target type. Applying
+the conversion to array elements preserves a non-NULL outer array even when
+some converted elements are NULL.
 
 [CASE, COALESCE, GREATEST and LEAST](conditional.md) and ARRAY list constructors
 select common types using PostgreSQL categories, preferred-type facts and

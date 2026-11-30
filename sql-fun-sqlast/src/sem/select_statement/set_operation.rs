@@ -404,7 +404,11 @@ impl SetOperationQuery {
         Ok(())
     }
 
-    pub(crate) fn apply_constraints(&mut self, constraints: &ParameterConstraints) {
+    pub(crate) fn apply_constraints(
+        &mut self,
+        context: &impl ParseContext,
+        constraints: &ParameterConstraints,
+    ) {
         for index in 0..self.results.len() {
             let Some(inputs) = self.inputs(index) else {
                 continue;
@@ -418,6 +422,7 @@ impl SetOperationQuery {
                 result.coerce(&inputs);
             }
             self.columns.finalize_set_output(
+                context,
                 index,
                 constraints,
                 self.kind

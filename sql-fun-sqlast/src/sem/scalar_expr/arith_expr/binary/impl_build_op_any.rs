@@ -366,7 +366,7 @@ impl super::ArithExpr {
                 context, name, lexpr, rexpr,
             );
         }
-        let (left, right) = candidate.wrap_array_implicit_cast(lexpr, rexpr);
+        let (left, right) = candidate.wrap_array_implicit_cast(context, lexpr, rexpr);
         AnyBinaryCallSite::from_operator_definition_resolved(
             context,
             name,

@@ -639,7 +639,12 @@ impl SamplingInput {
         self.type_valid = Some(valid);
         if valid {
             if source != *target && self.expression.constraint_node().is_none() {
-                self.expression = SemScalarExpr::wrap_implicit_cast(target, &self.expression);
+                let conversion = context.get_assignment_cast(&source, target);
+                self.expression = SemScalarExpr::implicit_cast_with_conversion(
+                    target,
+                    &self.expression,
+                    conversion.as_ref(),
+                );
                 self.checked_type = Some(target.clone());
             }
         } else {

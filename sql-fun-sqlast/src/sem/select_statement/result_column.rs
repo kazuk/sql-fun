@@ -895,13 +895,14 @@ impl ResultColumnCollection {
 
     pub(crate) fn finalize_set_output(
         &mut self,
+        context: &impl ParseContext,
         index: usize,
         constraints: &ParameterConstraints,
         not_null: Option<bool>,
     ) {
         if let Some(column) = self.0.get_mut(index) {
             if let Some(expression) = &mut column.expression {
-                expression.apply_constraints(constraints);
+                expression.apply_constraints(context, constraints);
                 column.col_type = expression.get_type();
             }
             column.is_not_null = not_null;

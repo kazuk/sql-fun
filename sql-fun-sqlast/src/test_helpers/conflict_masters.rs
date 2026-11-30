@@ -11,8 +11,15 @@ pub(crate) fn base_without_masters(
     dialect: Dialect,
 ) -> Result<BaseContext, Box<dyn std::error::Error>> {
     let directory = ::tempfile::tempdir()?;
+    empty_base(directory.path(), dialect)
+}
+
+fn empty_base(
+    directory: &std::path::Path,
+    dialect: Dialect,
+) -> Result<BaseContext, Box<dyn std::error::Error>> {
     for file in ["pg_type.json", "functions.json", "func_detail.json"] {
-        std::fs::write(directory.path().join(file), "[]")?;
+        std::fs::write(directory.join(file), "[]")?;
     }
     for file in [
         "binary_op.json",
@@ -20,14 +27,14 @@ pub(crate) fn base_without_masters(
         "right_unary_op.json",
         "casts.json",
     ] {
-        std::fs::write(directory.path().join(file), "{}")?;
+        std::fs::write(directory.join(file), "{}")?;
     }
     std::fs::write(
-        directory.path().join("binary_op.json"),
+        directory.join("binary_op.json"),
         r#"{"+": [{"left":"int4", "right":"int4", "result":"int4", "strict":true}]}"#,
     )?;
     let args = ::sql_fun_core::SqlFunArgs::builder(&std::collections::HashMap::new())?
-        .builtin_schema_dir(directory.path())
+        .builtin_schema_dir(directory)
         .build()?;
     let metadata = TestParseContext::default().with_dialect(dialect);
     Ok(BaseContext::new(
@@ -107,7 +114,7 @@ impl Masters {
             _ => panic!("unknown fixture defect"),
         }
     }
-    pub(crate) fn load(&self) -> Result<ConflictMasters, AnalysisError> {
+    fn write_files(&self) {
         let collations = self.directory.path().join("collations.json");
         let classes = self.directory.path().join("operator_classes.json");
         std::fs::write(&collations, self.collations.to_string()).unwrap();
@@ -118,7 +125,18 @@ impl Masters {
         if self.defect.as_deref() == Some("missing") {
             std::fs::remove_file(&collations).unwrap();
         }
-        ConflictMasters::load(&collations, &classes)
+    }
+    pub(crate) fn load(&self) -> Result<ConflictMasters, AnalysisError> {
+        self.write_files();
+        ConflictMasters::load(
+            &self.directory.path().join("collations.json"),
+            &self.directory.path().join("operator_classes.json"),
+        )
+    }
+    pub(crate) fn empty_postgres_base(&self) -> Result<BaseContext, Box<dyn std::error::Error>> {
+        self.write_files();
+        std::fs::write(self.directory.path().join("operator_families.json"), "[]")?;
+        empty_base(self.directory.path(), Dialect::postgres())
     }
     pub(crate) fn context(&self) -> TestParseContext {
         let mut context = TestParseContext::default();

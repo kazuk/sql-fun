@@ -18,6 +18,7 @@ pub struct CastDefinition {
     cast_context: CastContext,
     method: Option<CastMethod>,
     result_may_be_null: bool,
+    element_result_may_be_null: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
@@ -53,6 +54,7 @@ impl CastDefinition {
             cast_context: cc,
             method: None,
             result_may_be_null: false,
+            element_result_may_be_null: None,
         }
     }
 
@@ -61,6 +63,7 @@ impl CastDefinition {
             cast_context,
             method: Some(method),
             result_may_be_null: false,
+            element_result_may_be_null: None,
         }
     }
 
@@ -74,10 +77,12 @@ impl CastDefinition {
         self.result_may_be_null
     }
 
-    pub(crate) const fn through_domain(&self) -> Self {
+    /// Retain result facts while deriving eligibility for a distinct coercion.
+    pub(crate) const fn with_derived_context(&self, context: CastContext) -> Self {
         Self {
             result_may_be_null: self.result_may_be_null,
-            ..Self::new(CastContext::explicit())
+            element_result_may_be_null: self.element_result_may_be_null,
+            ..Self::new(context)
         }
     }
 
@@ -85,8 +90,15 @@ impl CastDefinition {
     pub(crate) fn through_array(&self) -> Self {
         Self {
             result_may_be_null: false,
+            element_result_may_be_null: Some(self.result_may_be_null),
             ..self.clone()
         }
+    }
+
+    /// Whether a derived element conversion can produce NULL from a non-NULL element.
+    #[cfg(test)]
+    pub(crate) const fn element_result_may_be_null(&self) -> Option<bool> {
+        self.element_result_may_be_null
     }
 
     pub(crate) const fn is_implicit_binary(&self) -> bool {

@@ -245,7 +245,11 @@ impl CastInfoRead for BaseContextBaseContext {
         let cast_def = from_source.get(target_local_name)?;
 
         if cast_def.use_in_implicit() {
-            Some(cast_def.clone())
+            Some(if source_array {
+                cast_def.through_array()
+            } else {
+                cast_def.clone()
+            })
         } else {
             None
         }
@@ -380,6 +384,65 @@ mod test_builtin_cast_identity {
     }
 }
 
+#[cfg(test)]
+mod test_implicit_array_cast_nullability {
+    use crate::{
+        TrieMap,
+        context::CastInfoRead,
+        names::ColumnName,
+        sem::{
+            CastContext, CastDefinition, ColumnDefinition, ColumnReferenceExpr, PgBuiltInType,
+            ScalarConstExpr, SemScalarExpr, TypeDefinition,
+        },
+        test_helpers::conflict_masters::Masters,
+    };
+
+    #[rstest::rstest]
+    #[case::non_null_array(true)]
+    #[case::typed_null(false)]
+    fn preserves_outer_nullability(#[case] not_null: bool) {
+        let mut catalog = Masters::new().empty_postgres_base().unwrap();
+        let source_type = PgBuiltInType::int4();
+        let target = PgBuiltInType::int8();
+        for ty in [&source_type, &target] {
+            let name = ty.full_name().unwrap();
+            catalog.types.insert(
+                &name.to_string(),
+                TypeDefinition::builtin_with_category(name, None, None),
+            );
+        }
+        let mut conversions = TrieMap::new();
+        conversions.insert(
+            "int8",
+            CastDefinition::new(CastContext::implicit()).with_nullable_result(),
+        );
+        catalog.casts.insert("int4", conversions);
+
+        let source_array = source_type.array_type();
+        let source = if not_null {
+            let column = ColumnDefinition::new(
+                &Some(ColumnName::from("items")),
+                Some(&source_array),
+                Some(true),
+                &[],
+            );
+            SemScalarExpr::column_reference(ColumnReferenceExpr::output_column(0, &column))
+        } else {
+            SemScalarExpr::explicit_cast(&ScalarConstExpr::null(), &source_array)
+        };
+        let target_array = target.array_type();
+        let conversion = catalog
+            .get_implicit_cast(&source_array, &target_array)
+            .unwrap();
+        assert_eq!(conversion.element_result_may_be_null(), Some(true));
+        assert!(!conversion.result_may_be_null());
+        let converted =
+            SemScalarExpr::implicit_cast_with_conversion(&target_array, &source, Some(&conversion));
+        assert_eq!(converted.get_type(), Some(target_array));
+        assert_eq!(converted.is_not_null(), Some(not_null));
+    }
+}
+
 impl super::BaseContext {
     // PostgreSQL derives vector-source array conversions from the element cast;
     // the inverse conversion to a vector is deliberately not synthesized.
@@ -406,7 +469,7 @@ impl super::BaseContext {
         } else {
             cast.context()
         };
-        Some(CastDefinition::new(context))
+        Some(cast.through_array().with_derived_context(context))
     }
 
     pub(super) fn builtin_cast_type<'a>(&self, ty: &'a TypeReference) -> Option<(&'a str, bool)> {

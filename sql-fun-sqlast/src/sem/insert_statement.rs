@@ -684,10 +684,17 @@ impl<C: ParseContext> SemanticVisitorMut for AssignmentChecker<'_, C> {
         let unknown_literal = value
             .as_const()
             .is_some_and(|constant| constant.is_null() || constant.as_string().is_some());
-        if let Some(source) = value.get_type()
-            && !unknown_literal
-            && source != ty
-            && self.context.get_assignment_cast(&source, &ty).is_none()
+        let source = value.get_type();
+        let typed_source = source
+            .as_ref()
+            .filter(|source| !unknown_literal && *source != &ty);
+        let conversion = if let Some(source) = typed_source {
+            self.context.get_assignment_cast(source, &ty)
+        } else {
+            None
+        };
+        if let Some(source) = typed_source
+            && conversion.is_none()
         {
             self.context
                 .report_analysis_problem(AnalysisProblem::insert(
@@ -695,13 +702,42 @@ impl<C: ParseContext> SemanticVisitorMut for AssignmentChecker<'_, C> {
                     &format!("cannot assign {source} to {ty}"),
                 ))?;
         }
-        if (value.get_type().is_some() || unknown_literal)
-            && value.get_type().as_ref() != Some(&ty)
+        if (source.is_some() || unknown_literal)
+            && source.as_ref() != Some(&ty)
             && !value.needs_type_inference()
         {
-            *value = SemScalarExpr::wrap_implicit_cast(&ty, value);
+            *value = SemScalarExpr::implicit_cast_with_conversion(&ty, value, conversion.as_ref());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_assignment_cast_nullability {
+    use crate::{
+        sem::{PgBuiltInType, SemScalarExpr},
+        test_helpers::cast_catalog::analyze_with_nullable_assignment,
+    };
+
+    #[rstest::rstest]
+    #[case::known_operand("INSERT INTO items(label) SELECT id FROM items")]
+    #[case::parameter_operand("INSERT INTO items(label) SELECT $1::integer")]
+    fn nullable_assignment_conversion_is_retained(#[case] sql: &str) {
+        let statement = analyze_with_nullable_assignment(sql);
+        let value = statement
+            .as_insert()
+            .unwrap()
+            .source()
+            .as_query()
+            .unwrap()
+            .result_columns()
+            .get_column_at(0)
+            .unwrap()
+            .expression()
+            .unwrap();
+        assert!(matches!(value, SemScalarExpr::ImplicitCast(_)));
+        assert_eq!(value.get_type(), Some(PgBuiltInType::text()));
+        assert_eq!(value.is_not_null(), Some(false));
     }
 }
 

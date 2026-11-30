@@ -554,11 +554,15 @@ impl FuncCallExpr {
                 arg = if let Some(named) = arg.as_named_argument() {
                     SemScalarExpr::named_argument(
                         named.name(),
-                        &SemScalarExpr::wrap_implicit_cast(&arg_def_type, named.value()),
+                        &SemScalarExpr::wrap_resolved_implicit_cast(
+                            context,
+                            &arg_def_type,
+                            named.value(),
+                        ),
                         &named.source_span().copied(),
                     )
                 } else {
-                    SemScalarExpr::wrap_implicit_cast(&arg_def_type, &arg)
+                    SemScalarExpr::wrap_resolved_implicit_cast(context, &arg_def_type, &arg)
                 };
             } else if needs_cast.is_none() {
                 context.report_analysis_problem(

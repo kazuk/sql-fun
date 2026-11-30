@@ -1,6 +1,5 @@
 # priority	group
 heavy	between-17
-heavy	between-18
 heavy	between-19
 heavy	between-symmetric-17
 heavy	between-symmetric-18
@@ -8,8 +7,9 @@ heavy	between-symmetric-19
 heavy	bounded-parameter-inference-17
 heavy	bounded-parameter-inference-18
 heavy	bounded-parameter-inference-19
-heavy	create-language-18
-medium	alter-constraint-19
+heavy	create-language-19
+heavy	project-roles-17
+medium	alter-constraint-18
 medium	alter-function-parallel-17
 medium	alter-function-parallel-18
 medium	alter-function-parallel-19
@@ -28,6 +28,7 @@ medium	arrays-metadata-19
 medium	arrays-parameters-17
 medium	arrays-parameters-18
 medium	arrays-parameters-19
+medium	between-18
 medium	bundled-btree_gin-17
 medium	bundled-btree_gin-18
 medium	bundled-btree_gin-19
@@ -36,8 +37,9 @@ medium	bundled-btree_gist-18
 medium	bundled-btree_gist-19
 medium	bundled-citext-18
 medium	bundled-citext-19
-medium	bundled-cube-18
-medium	bundled-cube-19
+medium	bundled-hstore-18
+medium	bundled-hstore-19
+medium	bundled-intarray-17
 medium	bundled-isn-17
 medium	bundled-isn-18
 medium	bundled-isn-19
@@ -59,12 +61,11 @@ medium	bundled-pg_stat_statements-17
 medium	bundled-pg_stat_statements-18
 medium	bundled-pg_stat_statements-19
 medium	bundled-pg_walinspect-17
-medium	bundled-seg-17
 medium	case-common-types-17
 medium	case-common-types-18
 medium	case-common-types-19
-medium	coalesce_semantic-18
-medium	coalesce_semantic-19
+medium	case_semantic-19
+medium	coalesce_semantic-17
 medium	collate-17
 medium	collate-18
 medium	collate-19
@@ -78,7 +79,7 @@ medium	create-cast-17
 medium	create-cast-18
 medium	create-cast-19
 medium	create-language-17
-medium	create-language-19
+medium	create-language-18
 medium	create-operator-17
 medium	create-operator-18
 medium	create-operator-19
@@ -94,6 +95,7 @@ medium	document-json-19
 medium	document-json-table-17
 medium	document-json-table-18
 medium	document-json-table-19
+medium	document-xml-18
 medium	document-xml-table-17
 medium	document-xml-table-18
 medium	document-xml-table-19
@@ -106,7 +108,6 @@ medium	drop-function-19
 medium	drop-operator-17
 medium	drop-operator-18
 medium	drop-operator-19
-medium	drop-view-18
 medium	extension-membership-17
 medium	extension-membership-18
 medium	extension-membership-19
@@ -151,7 +152,6 @@ medium	postgres18-syntax-18-19
 medium	privilege-statements-17
 medium	privilege-statements-18
 medium	privilege-statements-19
-medium	project-roles-17
 medium	project-roles-18
 medium	project-roles-19
 medium	project-roles-empty-17
@@ -248,9 +248,9 @@ light	access-methods-17
 light	access-methods-18
 light	access-methods-19
 light	alter-constraint-17
-light	alter-constraint-18
 light	alter-constraint-18-18
 light	alter-constraint-18-19
+light	alter-constraint-19
 light	arrays-names-17
 light	arrays-names-18
 light	arrays-names-19
@@ -273,6 +273,8 @@ light	bundled-bloom-18
 light	bundled-bloom-19
 light	bundled-citext-17
 light	bundled-cube-17
+light	bundled-cube-18
+light	bundled-cube-19
 light	bundled-cube-1_2-17
 light	bundled-cube-1_2-18
 light	bundled-dblink-17
@@ -296,15 +298,12 @@ light	bundled-fuzzystrmatch-17
 light	bundled-fuzzystrmatch-18
 light	bundled-fuzzystrmatch-19
 light	bundled-hstore-17
-light	bundled-hstore-18
-light	bundled-hstore-19
 light	bundled-insert_username-17
 light	bundled-insert_username-18
 light	bundled-insert_username-19
 light	bundled-intagg-17
 light	bundled-intagg-18
 light	bundled-intagg-19
-light	bundled-intarray-17
 light	bundled-intarray-18
 light	bundled-intarray-19
 light	bundled-lo-17
@@ -346,6 +345,7 @@ light	bundled-postgres_fdw-1_2-19
 light	bundled-refint-17
 light	bundled-refint-18
 light	bundled-refint-19
+light	bundled-seg-17
 light	bundled-seg-18
 light	bundled-seg-19
 light	bundled-sslinfo-17
@@ -374,11 +374,11 @@ light	bundled-xml2-18
 light	bundled-xml2-19
 light	case_semantic-17
 light	case_semantic-18
-light	case_semantic-19
 light	casts-17
 light	casts-18
 light	casts-19
-light	coalesce_semantic-17
+light	coalesce_semantic-18
+light	coalesce_semantic-19
 light	deprecated-references-17
 light	deprecated-references-18
 light	deprecated-references-19
@@ -389,12 +389,12 @@ light	document-json-array-query-17
 light	document-json-array-query-18
 light	document-json-array-query-19-19
 light	document-xml-17
-light	document-xml-18
 light	document-xml-19
 light	domain-operators-default-17
 light	domain-operators-default-18
 light	domain-operators-default-19
 light	drop-view-17
+light	drop-view-18
 light	drop-view-19
 light	jsonb-integer-casts-18
 light	jsonb-integer-casts-19

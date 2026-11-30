@@ -581,17 +581,6 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
                 .map(|_| ResolvedCast::identity());
         }
 
-        if source_type.is_array() == Some(true) && target_type.is_array() == Some(true) {
-            let source_element = source_type.element_type();
-            let target_element = target_type.element_type();
-            if self.domain_base(&source_element)? != source_element
-                || self.domain_base(&target_element)? != target_element
-            {
-                let element = self.get_explicit_cast(&source_element, &target_element)?;
-                return Some(element.derived_array_elements(CastContext::explicit()));
-            }
-        }
-
         if source != *source_type || target != *target_type {
             // This is a real domain coercion, even when the bases are identical.
             // Do not expose base identity/implicit priority to other contexts.
@@ -601,7 +590,45 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
             );
         }
 
-        self.direct_explicit_cast(source_type, target_type)
+        let direct = self.direct_explicit_cast(source_type, target_type);
+        if self.layer.context.dialect() == Dialect::postgres()
+            && source_type.is_array() == Some(true)
+            && target_type.is_array() == Some(true)
+            && direct
+                .as_ref()
+                .is_none_or(|cast| cast.element_conversion().is_some())
+        {
+            return self
+                .explicit_array_element_cast(source_type, target_type)
+                .or(direct);
+        }
+        direct
+    }
+
+    fn explicit_array_element_cast(
+        &self,
+        source: &TypeReference,
+        target: &TypeReference,
+    ) -> Option<ResolvedCast> {
+        let source = source.element_type();
+        let target = target.element_type();
+        if self.domain_base(&source)? != source || self.domain_base(&target)? != target {
+            let element = self.get_explicit_cast(&source, &target)?;
+            return Some(element.derived_array_elements(CastContext::explicit()));
+        }
+
+        // The parent already derives array coercions from its own declarations.
+        let declaration = self.layer.catalog.local_declared_cast(&source, &target)?;
+        if !declaration.use_in_explicit() {
+            return None;
+        }
+        let element = ResolvedCast::direct(declaration);
+        let context = if element.use_in_implicit() {
+            CastContext::implicit()
+        } else {
+            element.context()
+        };
+        Some(element.derived_array_elements(context))
     }
 
     fn get_implicit_cast(

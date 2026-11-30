@@ -256,8 +256,15 @@ impl MembershipComparison {
             expression.walk(&mut visitor).expect("relation rename");
         }
     }
-    fn apply_constraints(&mut self, constraints: &ParameterConstraints) {
-        let mut visitor = ApplyConstraints { constraints };
+    fn apply_constraints(
+        &mut self,
+        context: &impl ParseContext,
+        constraints: &ParameterConstraints,
+    ) {
+        let mut visitor = ApplyConstraints {
+            context,
+            constraints,
+        };
         // This visitor has no fallible operations.
         self.left
             .walk(&mut visitor)
@@ -273,12 +280,13 @@ impl MembershipComparison {
     }
 }
 
-struct ApplyConstraints<'a> {
+struct ApplyConstraints<'a, C> {
+    context: &'a C,
     constraints: &'a ParameterConstraints,
 }
-impl SemanticVisitorMut for ApplyConstraints<'_> {
+impl<C: ParseContext> SemanticVisitorMut for ApplyConstraints<'_, C> {
     fn expression(&mut self, value: &mut SemScalarExpr) -> Result<(), AnalysisError> {
-        value.apply_constraints(self.constraints);
+        value.apply_constraints(self.context, self.constraints);
         Ok(())
     }
 }
@@ -589,7 +597,7 @@ impl MembershipExpr {
             let right = if common_indices.contains(&index)
                 && let Some(target) = &target
             {
-                SemScalarExpr::wrap_implicit_cast(target, value)
+                SemScalarExpr::wrap_resolved_implicit_cast(context, target, value)
             } else {
                 value.clone()
             };
@@ -713,12 +721,16 @@ impl MembershipExpr {
     pub(crate) const fn node(&self) -> Option<usize> {
         self.node
     }
-    pub(crate) fn apply_constraints(&mut self, constraints: &ParameterConstraints) {
+    pub(crate) fn apply_constraints(
+        &mut self,
+        context: &impl ParseContext,
+        constraints: &ParameterConstraints,
+    ) {
         if let Some(node) = self.node {
             self.types = constraints.node_domain(node).into();
         }
         for comparison in &mut self.comparisons {
-            comparison.apply_constraints(constraints);
+            comparison.apply_constraints(context, constraints);
         }
     }
     pub(super) fn canonicalize_grouping_key(&mut self) {

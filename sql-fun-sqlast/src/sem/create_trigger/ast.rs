@@ -298,7 +298,11 @@ impl SemCreateTrigger {
                 .as_ref()
                 .is_some_and(SemScalarExpr::ast_is_untyped_trigger_predicate)
             {
-                *predicate = SemScalarExpr::wrap_implicit_cast(&PgBuiltInType::bool(), predicate);
+                *predicate = SemScalarExpr::wrap_resolved_implicit_cast(
+                    context,
+                    &PgBuiltInType::bool(),
+                    predicate,
+                );
             } else {
                 SemScalarExpr::implicit_cast_resolved(context, &PgBuiltInType::bool(), predicate)?;
             }

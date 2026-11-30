@@ -1828,19 +1828,23 @@ impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for Collector<'_
         ty: &TypeReference,
     ) -> Result<(), AnalysisError> {
         if self.context.dialect() == Dialect::postgres() {
+            let mut conversion = None;
             if value.constraint_node().is_some() {
                 self.parameters.require_assignment(self.context, value, ty);
             } else if let Some(source) = value.get_type()
                 && &source != ty
-                && self.context.get_assignment_cast(&source, ty).is_none()
             {
-                self.context
-                    .report_analysis_problem(AnalysisProblem::parameter_constraint(&format!(
-                        "cannot assign {source} to {ty}"
-                    )))?;
+                conversion = self.context.get_assignment_cast(&source, ty);
+                if conversion.is_none() {
+                    self.context
+                        .report_analysis_problem(AnalysisProblem::parameter_constraint(
+                            &format!("cannot assign {source} to {ty}"),
+                        ))?;
+                }
             }
             if value.get_type().as_ref() != Some(ty) {
-                *value = SemScalarExpr::wrap_implicit_cast(ty, value);
+                *value =
+                    SemScalarExpr::implicit_cast_with_conversion(ty, value, conversion.as_ref());
             }
         }
         Ok(())
@@ -2057,7 +2061,7 @@ impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for Finalizer<'_
     }
 
     fn set_operation(&mut self, query: &mut SetOperationQuery) -> Result<(), AnalysisError> {
-        query.apply_constraints(self.constraints);
+        query.apply_constraints(self.context, self.constraints);
         query.validate_recursive_types(self.context)
     }
 
@@ -2082,8 +2086,28 @@ impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for Finalizer<'_
         }
         Ok(())
     }
+    fn assignment(
+        &mut self,
+        value: &mut SemScalarExpr,
+        target: &InsertTarget,
+    ) -> Result<(), AnalysisError> {
+        if let Some(ty) = target.assignment_type() {
+            self.assignment_value(value, &ty)?;
+        }
+        Ok(())
+    }
+    fn assignment_value(
+        &mut self,
+        value: &mut SemScalarExpr,
+        ty: &TypeReference,
+    ) -> Result<(), AnalysisError> {
+        if self.context.dialect() == Dialect::postgres() {
+            value.refresh_assignment_cast(self.context, ty);
+        }
+        Ok(())
+    }
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
-        expression.apply_constraints(self.constraints);
+        expression.apply_constraints(self.context, self.constraints);
         expression.finalize_bindings(self.context)?;
         expression.validate_collation(self.context)
     }

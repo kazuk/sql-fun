@@ -76,10 +76,13 @@ fn resolve_argument(
         } else if let Some(source) = argument.common_type_input()
             && &source != expected
         {
-            if source == CommonType::unknown()
-                || context.get_assignment_cast(&source, expected).is_some()
-            {
-                argument = SemScalarExpr::wrap_implicit_cast(expected, &argument);
+            let conversion = context.get_assignment_cast(&source, expected);
+            if source == CommonType::unknown() || conversion.is_some() {
+                argument = SemScalarExpr::implicit_cast_with_conversion(
+                    expected,
+                    &argument,
+                    conversion.as_ref(),
+                );
             } else {
                 context.report_analysis_problem(AnalysisProblem::query(
                     QueryProblem::InvalidDocument(DocumentProblem::XmlOperandType),
@@ -789,12 +792,17 @@ fn coerce_json_default(
                 .is_some_and(|category| matches!(category.code(), 'S' | 'V'))
         })
     {
-        if context.get_assignment_cast(&source, target).is_none() {
+        let conversion = context.get_assignment_cast(&source, target);
+        if conversion.is_none() {
             context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
                 &source, target,
             ))?;
         }
-        return Ok(SemScalarExpr::wrap_implicit_cast(target, &argument));
+        return Ok(SemScalarExpr::implicit_cast_with_conversion(
+            target,
+            &argument,
+            conversion.as_ref(),
+        ));
     }
     convert_explicit(argument, target, context)
 }

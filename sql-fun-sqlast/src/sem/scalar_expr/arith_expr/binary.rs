@@ -85,7 +85,7 @@ impl ArithExpr {
                 return Ok(ResolvedBinaryOperator::new(None, lexpr, rexpr));
             }
             let candidate = &filtered[0];
-            let (lexpr, rexpr) = candidate.wrap_implicit_cast(lexpr, rexpr);
+            let (lexpr, rexpr) = candidate.wrap_implicit_cast(context, lexpr, rexpr);
             Ok(ResolvedBinaryOperator::new(
                 Some(candidate.operator().clone()),
                 lexpr,

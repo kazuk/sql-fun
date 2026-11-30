@@ -227,7 +227,12 @@ impl XmlOperand {
             if source == CommonType::unknown()
                 || source.assignment_match_context(target, context).is_some()
             {
-                self.expression = SemScalarExpr::wrap_implicit_cast(target, &self.expression);
+                let conversion = context.get_assignment_cast(&source, target);
+                self.expression = SemScalarExpr::implicit_cast_with_conversion(
+                    target,
+                    &self.expression,
+                    conversion.as_ref(),
+                );
             } else {
                 context.report_analysis_problem(AnalysisProblem::query(
                     QueryProblem::InvalidDocument(DocumentProblem::XmlOperandType),

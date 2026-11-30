@@ -92,15 +92,22 @@ impl CastInfoRead for SchemaCatalog {
             if self.domain_base(&source_element)? != source_element
                 || self.domain_base(&target_element)? != target_element
             {
-                self.get_explicit_cast(&source_element, &target_element)?;
-                return Some(CastDefinition::new(CastContext::explicit()));
+                let element = self.get_explicit_cast(&source_element, &target_element)?;
+                return Some(
+                    element
+                        .through_array()
+                        .with_derived_context(CastContext::explicit()),
+                );
             }
         }
 
         if source != *source_type || target != *target_type {
             // This is a real domain coercion, even when the bases are identical.
             // Do not expose base identity/implicit priority to other contexts.
-            return Some(self.get_explicit_cast(&source, &target)?.through_domain());
+            return Some(
+                self.get_explicit_cast(&source, &target)?
+                    .with_derived_context(CastContext::explicit()),
+            );
         }
 
         self.direct_explicit_cast(source_type, target_type)
@@ -169,7 +176,7 @@ impl CastInfoRead for SchemaCatalog {
             } else {
                 cast.context()
             };
-            return Some(CastDefinition::new(context));
+            return Some(cast.with_derived_context(context));
         }
 
         if source_type.is_array() == Some(true) && target_type.is_array() == Some(true) {
@@ -178,8 +185,12 @@ impl CastInfoRead for SchemaCatalog {
             if self.domain_base(&source_element)? != source_element
                 || self.domain_base(&target_element)? != target_element
             {
-                self.get_implicit_cast(&source_element, &target_element)?;
-                return Some(CastDefinition::new(CastContext::implicit()));
+                let element = self.get_implicit_cast(&source_element, &target_element)?;
+                return Some(
+                    element
+                        .through_array()
+                        .with_derived_context(CastContext::implicit()),
+                );
             }
         }
 

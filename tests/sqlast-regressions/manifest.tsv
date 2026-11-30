@@ -15,7 +15,7 @@ arrays-operators	builtin	-	4	17,18,19
 minmax-metadata	builtin	-	20	17,18,19
 minmax-diagnostics	builtin	-	12	17,18,19
 metadata-overloads	builtin	-	10	17,18,19
-case-common-types	project	case-common-types.sql	21	17,18,19
+case-common-types	project	case-common-types.sql	25	17,18,19
 case_semantic	builtin	-	3	17,18,19
 coalesce_semantic	builtin	-	3	17,18,19
 array-subqueries	builtin	-	28	17,18,19

@@ -51,7 +51,7 @@ impl ArrayExpr {
                 value.fail(context, ArrayProblem::incompatible(&source, &element))?;
             } else {
                 value.types = ResolvedTypes::exact(target);
-                value.coerce(target, false);
+                value.coerce(context, target, false);
                 value.refresh_element_casts(context);
             }
         } else if values
@@ -69,7 +69,7 @@ impl ArrayExpr {
                 Ok(element) => {
                     let target = element.array_type();
                     value.types = ResolvedTypes::exact(&target);
-                    value.coerce(&target, false);
+                    value.coerce(context, &target, false);
                 }
                 Err(problem) => {
                     let Ok(problem) = ArrayProblem::try_from(problem) else {
@@ -173,7 +173,7 @@ impl ArrayExpr {
         false
     }
 
-    fn coerce(&mut self, target: &TypeReference, finalized: bool) {
+    fn coerce(&mut self, context: &impl ParseContext, target: &TypeReference, finalized: bool) {
         let element = self.operand_target(target);
         for value in &mut self.values {
             // A pending parameter must remain visible to the constraint collector.
@@ -185,7 +185,7 @@ impl ArrayExpr {
                 *value = if self.explicit_target.is_some() {
                     SemScalarExpr::explicit_cast(value, &element)
                 } else {
-                    SemScalarExpr::wrap_implicit_cast(&element, value)
+                    SemScalarExpr::wrap_resolved_implicit_cast(context, &element, value)
                 };
             }
         }
@@ -231,11 +231,15 @@ impl ArrayExpr {
         Ok(())
     }
 
-    pub(crate) fn apply_constraints(&mut self, constraints: &ParameterConstraints) {
+    pub(crate) fn apply_constraints(
+        &mut self,
+        context: &impl ParseContext,
+        constraints: &ParameterConstraints,
+    ) {
         if let Some(node) = self.node {
             self.types = constraints.node_domain(node).into();
             if let Some(target) = self.types.single_type() {
-                self.coerce(&target, true);
+                self.coerce(context, &target, true);
             }
         }
     }

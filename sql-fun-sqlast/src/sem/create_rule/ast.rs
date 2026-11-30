@@ -309,7 +309,11 @@ impl SemCreateRule {
         };
         let mut predicate = SemScalarExpr::from_ast_in(syntax, context, scope)?;
         if SemScalarExpr::ast_is_rule_boolean(syntax) {
-            predicate = SemScalarExpr::wrap_implicit_cast(&PgBuiltInType::bool(), &predicate);
+            predicate = SemScalarExpr::wrap_resolved_implicit_cast(
+                context,
+                &PgBuiltInType::bool(),
+                &predicate,
+            );
         } else {
             SemScalarExpr::implicit_cast_resolved(context, &PgBuiltInType::bool(), &mut predicate)?;
         }

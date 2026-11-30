@@ -42,7 +42,7 @@ impl MinMaxExpr {
             match Self::common_type(context, &inputs) {
                 Ok(ty) => {
                     value.types = ResolvedTypes::exact(&ty);
-                    value.coerce(&ty);
+                    value.coerce(context, &ty);
                 }
                 Err(problem) => {
                     context.report_analysis_problem(AnalysisProblem::min_max(problem))?
@@ -153,12 +153,12 @@ mod comparison_knowledge_tests {
 }
 
 impl MinMaxExpr {
-    fn coerce(&mut self, target: &TypeReference) {
+    fn coerce(&mut self, context: &impl ParseContext, target: &TypeReference) {
         for argument in &mut self.arguments {
             if argument.get_type().as_ref() != Some(target)
                 || SemScalarExpr::common_type_input(argument) == Some(CommonType::unknown())
             {
-                *argument = SemScalarExpr::wrap_implicit_cast(target, argument);
+                *argument = SemScalarExpr::wrap_resolved_implicit_cast(context, target, argument);
             }
         }
     }
@@ -197,11 +197,15 @@ impl MinMaxExpr {
     pub(super) const fn canonicalize_grouping_key(&mut self) {
         self.node = None;
     }
-    pub(crate) fn apply_constraints(&mut self, constraints: &ParameterConstraints) {
+    pub(crate) fn apply_constraints(
+        &mut self,
+        context: &impl ParseContext,
+        constraints: &ParameterConstraints,
+    ) {
         if let Some(node) = self.node {
             self.types = constraints.node_domain(node).into();
             if let Some(ty) = self.types.single_type() {
-                self.coerce(&ty);
+                self.coerce(context, &ty);
             }
         }
     }

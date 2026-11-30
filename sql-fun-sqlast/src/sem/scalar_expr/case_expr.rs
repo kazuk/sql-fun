@@ -288,7 +288,11 @@ impl CaseExpr {
         self.node
     }
 
-    pub(crate) fn apply_constraints(&mut self, constraints: &ParameterConstraints) {
+    pub(crate) fn apply_constraints(
+        &mut self,
+        context: &impl ParseContext,
+        constraints: &ParameterConstraints,
+    ) {
         let Some(node) = self.node else {
             return;
         };
@@ -304,13 +308,13 @@ impl CaseExpr {
         self.types = Some(types.into());
         if let Some(target) = &self.case_expr_type {
             let target = target.clone();
-            self.coerce_results(&target);
+            self.coerce_results(context, &target);
         }
         for (arm, node) in self.when_exprs.iter_mut().zip(&self.condition_nodes) {
             if arm.comparison.is_none()
                 && constraints.node_domain(*node).admissible_types() != Some(&[])
             {
-                Self::coerce(&mut arm.when_value, &PgBuiltInType::bool());
+                Self::coerce(context, &mut arm.when_value, &PgBuiltInType::bool());
             }
         }
         self.is_not_null = self.result_nullability();
@@ -330,20 +334,20 @@ impl CaseExpr {
         results
     }
 
-    fn coerce_results(&mut self, target: &TypeReference) {
+    fn coerce_results(&mut self, context: &impl ParseContext, target: &TypeReference) {
         for arm in &mut self.when_exprs {
-            Self::coerce(&mut arm.result, target);
+            Self::coerce(context, &mut arm.result, target);
         }
         if let Some(otherwise) = self.default_expr.as_mut() {
-            Self::coerce(otherwise, target);
+            Self::coerce(context, otherwise, target);
         }
     }
 
-    fn coerce(value: &mut SemScalarExpr, target: &TypeReference) {
+    fn coerce(context: &impl ParseContext, value: &mut SemScalarExpr, target: &TypeReference) {
         if value.get_type().as_ref() != Some(target)
             || SemScalarExpr::common_type_input(value) == Some(CommonType::unknown())
         {
-            *value = SemScalarExpr::wrap_implicit_cast(target, value);
+            *value = SemScalarExpr::wrap_resolved_implicit_cast(context, target, value);
         }
     }
 
@@ -493,7 +497,7 @@ impl CaseExpr {
                         } else {
                             None
                         };
-                        value.coerce_results(&target);
+                        value.coerce_results(context, &target);
                     }
                     Err(_) if !dependent => {
                         context.report_analysis_problem(

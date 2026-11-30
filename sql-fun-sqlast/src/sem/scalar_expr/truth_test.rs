@@ -43,7 +43,7 @@ impl TruthTestExpr {
                 } else {
                     // Normalize unknown literals before graph collection: their
                     // apparent text type is not a typed SQL text operand.
-                    result.coerce();
+                    result.coerce(context);
                 }
             } else if !Self::accepts_type(context, &ty) {
                 result.fail(context, TruthTestProblem::operand_type(&ty))?;
@@ -57,7 +57,7 @@ impl TruthTestExpr {
         }
         // Parameter-free analyses intentionally skip the inference pass.
         if !context.parameter_inference_needed() && result.types.single_type().is_some() {
-            result.coerce();
+            result.coerce(context);
         }
         Ok(result)
     }
@@ -437,19 +437,26 @@ impl TruthTestExpr {
         self.node
     }
 
-    pub(crate) fn apply_constraints(&mut self, constraints: &ParameterConstraints) {
+    pub(crate) fn apply_constraints(
+        &mut self,
+        context: &impl ParseContext,
+        constraints: &ParameterConstraints,
+    ) {
         if let Some(node) = self.node {
             self.types = constraints.node_domain(node).into();
         }
         if self.types.single_type().is_some() {
-            self.coerce();
+            self.coerce(context);
         }
     }
 
-    fn coerce(&mut self) {
+    fn coerce(&mut self, context: &impl ParseContext) {
         if self.argument.get_type() != Some(PgBuiltInType::bool()) {
-            *self.argument =
-                SemScalarExpr::wrap_implicit_cast(&PgBuiltInType::bool(), &self.argument);
+            *self.argument = SemScalarExpr::wrap_resolved_implicit_cast(
+                context,
+                &PgBuiltInType::bool(),
+                &self.argument,
+            );
         }
     }
 

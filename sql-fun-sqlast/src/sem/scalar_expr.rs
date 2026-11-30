@@ -75,7 +75,7 @@ use crate::{
         TableName as NamesTableName,
     },
     sem::{
-        AnalysisError, AnalysisProblem, BinaryOperatorDefinition,
+        AnalysisError, AnalysisProblem, BinaryOperatorDefinition, CastDefinition,
         ColumnCollection as SemColumnCollection, ColumnRename, CommonType, DeleteRowColumn,
         DeleteRowVersion, FromClause, FunctionModifiers, InputTypeConstraint, MergeRecordRole,
         OverloadVariant, ParameterConstraints, ParseContext, PgBuiltInType, QueryNameResolution,
@@ -1225,10 +1225,10 @@ mod test_get_column_def_and_name {
 }
 
 impl SemScalarExpr {
-    /// convert `value_expr` with implicit casting
+    /// Wrap an expression in an implicit cast without catalog conversion metadata.
     #[must_use]
     pub fn wrap_implicit_cast(target_type: &TypeReference, value_expr: &Self) -> Self {
-        Self::ImplicitCast(ImplicitCastExpr::new(value_expr, target_type))
+        Self::implicit_cast_with_conversion(target_type, value_expr, None)
     }
 }
 
@@ -1250,6 +1250,49 @@ mod test_wrap_implicit_cast {
                 assert_eq!(wrapped.get_type(), Some(target_type));
             }
             _ => panic!("expected implicit cast expression"),
+        }
+    }
+}
+
+impl SemScalarExpr {
+    pub(crate) fn implicit_cast_with_conversion(
+        target: &TypeReference,
+        value: &Self,
+        conversion: Option<&CastDefinition>,
+    ) -> Self {
+        Self::ImplicitCast(ImplicitCastExpr::new(value, target).with_conversion(conversion))
+    }
+
+    pub(crate) fn wrap_resolved_implicit_cast(
+        context: &impl BaseParseContext,
+        target: &TypeReference,
+        value: &Self,
+    ) -> Self {
+        let conversion = if let Some(source) = value.common_type_input()
+            && source != CommonType::unknown()
+        {
+            context.get_implicit_cast(&source, target)
+        } else {
+            None
+        };
+        Self::implicit_cast_with_conversion(target, value, conversion.as_ref())
+    }
+
+    pub(super) fn refresh_assignment_cast(
+        &mut self,
+        context: &impl BaseParseContext,
+        target: &TypeReference,
+    ) {
+        let Self::ImplicitCast(cast) = self else {
+            return;
+        };
+        let (value, cast_target) = cast.projection_operand();
+        if cast_target == target
+            && let Some(source) = value.common_type_input()
+            && source != CommonType::unknown()
+            && let Some(conversion) = context.get_assignment_cast(&source, target)
+        {
+            cast.set_conversion(Some(&conversion));
         }
     }
 }
@@ -1346,7 +1389,7 @@ impl SemScalarExpr {
             return Ok(());
         };
         if !cast.is_no_conversion() {
-            *expr = Self::wrap_implicit_cast(result_type, expr);
+            *expr = Self::implicit_cast_with_conversion(result_type, expr, Some(&cast));
         }
         Ok(())
     }
@@ -1636,18 +1679,22 @@ impl SemScalarExpr {
             _ => false,
         }
     }
-    pub(crate) fn apply_constraints(&mut self, constraints: &ParameterConstraints) {
+    pub(crate) fn apply_constraints(
+        &mut self,
+        context: &impl ParseContext,
+        constraints: &ParameterConstraints,
+    ) {
         match self {
             Self::Param(value) => value.apply_constraints(constraints),
             Self::Constrained(value) => value.apply_constraints(constraints),
-            Self::MinMax(value) => value.apply_constraints(constraints),
-            Self::Array(value) => value.apply_constraints(constraints),
+            Self::MinMax(value) => value.apply_constraints(context, constraints),
+            Self::Array(value) => value.apply_constraints(context, constraints),
             Self::ArraySubquery(value) => value.apply_constraints(constraints),
-            Self::Case(value) => value.apply_constraints(constraints),
-            Self::TruthTest(value) => value.apply_constraints(constraints),
+            Self::Case(value) => value.apply_constraints(context, constraints),
+            Self::TruthTest(value) => value.apply_constraints(context, constraints),
             Self::Distinct(value) => value.apply_constraints(constraints),
-            Self::Membership(value) => value.apply_constraints(constraints),
-            Self::Coalesce(value) => value.apply_constraints(constraints),
+            Self::Membership(value) => value.apply_constraints(context, constraints),
+            Self::Coalesce(value) => value.apply_constraints(context, constraints),
             _ => {}
         }
     }

@@ -95,7 +95,9 @@ target without gathering statistics for it. A schema-table target such as
 `VACUUM` uses `main` when the source database is omitted. `VACUUM INTO` takes a
 scalar expression that must evaluate to a text filename. For example,
 `VACUUM INTO 'copy.db'` uses a text literal. Analysis checks explicit operands
-and provides a text type for a filename parameter. The database engine evaluates
+and provides a text type for a filename parameter. A conclusively missing
+target or a statically non-text filename produces a diagnostic and analysis can
+continue with following statements. The database engine evaluates
 the destination and checks whether the file can be created. Analysis leaves the
 logical schema available to following statements. Destination expressions use
 the existing SQLite expression analyzer. For example, concatenation with

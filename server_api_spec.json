@@ -598,6 +598,37 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "An ANALYZE target is absent from the SQLite catalog.",
+                  "type": "object",
+                  "properties": {
+                    "SqliteAnalyzeTargetMissing": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "SqliteAnalyzeTargetMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An explicitly named SQLite maintenance database is absent.",
+                  "type": "object",
+                  "properties": {
+                    "SqliteMaintenanceDatabaseMissing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "SqliteMaintenanceDatabaseMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A VACUUM INTO destination is statically known to be non-text.",
+                  "type": "string",
+                  "const": "SqliteVacuumDestinationNotText"
+                },
+                {
                   "description": "Invalid ARRAY constructor typing.",
                   "type": "object",
                   "properties": {
@@ -1947,6 +1978,10 @@
                 }
               ]
             },
+            "FullName": {
+              "description": "Retained diagnostic text for `FullName`.",
+              "type": "string"
+            },
             "ArrayProblem": {
               "description": "A `PostgreSQL` ARRAY constructor type-resolution failure.",
               "oneOf": [
@@ -2354,10 +2389,6 @@
                 "target",
                 "kind"
               ]
-            },
-            "FullName": {
-              "description": "Retained diagnostic text for `FullName`.",
-              "type": "string"
             },
             "IndexProblemKind": {
               "description": "Classification of a rejected index alteration or a statistics warning.",
@@ -6414,6 +6445,37 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "An ANALYZE target is absent from the SQLite catalog.",
+                  "type": "object",
+                  "properties": {
+                    "SqliteAnalyzeTargetMissing": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "SqliteAnalyzeTargetMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An explicitly named SQLite maintenance database is absent.",
+                  "type": "object",
+                  "properties": {
+                    "SqliteMaintenanceDatabaseMissing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "SqliteMaintenanceDatabaseMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A VACUUM INTO destination is statically known to be non-text.",
+                  "type": "string",
+                  "const": "SqliteVacuumDestinationNotText"
+                },
+                {
                   "description": "Invalid ARRAY constructor typing.",
                   "type": "object",
                   "properties": {
@@ -7763,6 +7825,10 @@
                 }
               ]
             },
+            "FullName": {
+              "description": "Retained diagnostic text for `FullName`.",
+              "type": "string"
+            },
             "ArrayProblem": {
               "description": "A `PostgreSQL` ARRAY constructor type-resolution failure.",
               "oneOf": [
@@ -8170,10 +8236,6 @@
                 "target",
                 "kind"
               ]
-            },
-            "FullName": {
-              "description": "Retained diagnostic text for `FullName`.",
-              "type": "string"
             },
             "IndexProblemKind": {
               "description": "Classification of a rejected index alteration or a statistics warning.",
@@ -12122,6 +12184,37 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "An ANALYZE target is absent from the SQLite catalog.",
+                  "type": "object",
+                  "properties": {
+                    "SqliteAnalyzeTargetMissing": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "SqliteAnalyzeTargetMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An explicitly named SQLite maintenance database is absent.",
+                  "type": "object",
+                  "properties": {
+                    "SqliteMaintenanceDatabaseMissing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "SqliteMaintenanceDatabaseMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A VACUUM INTO destination is statically known to be non-text.",
+                  "type": "string",
+                  "const": "SqliteVacuumDestinationNotText"
+                },
+                {
                   "description": "Invalid ARRAY constructor typing.",
                   "type": "object",
                   "properties": {
@@ -13471,6 +13564,10 @@
                 }
               ]
             },
+            "FullName": {
+              "description": "Retained diagnostic text for `FullName`.",
+              "type": "string"
+            },
             "ArrayProblem": {
               "description": "A `PostgreSQL` ARRAY constructor type-resolution failure.",
               "oneOf": [
@@ -13878,10 +13975,6 @@
                 "target",
                 "kind"
               ]
-            },
-            "FullName": {
-              "description": "Retained diagnostic text for `FullName`.",
-              "type": "string"
             },
             "IndexProblemKind": {
               "description": "Classification of a rejected index alteration or a statistics warning.",

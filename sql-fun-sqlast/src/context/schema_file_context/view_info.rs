@@ -2,7 +2,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     TrieMap,
-    ast::ObjectKind,
+    ast::{Dialect, ObjectKind},
     context::{
         BaseParseContext, ExtensionInfoRead, ObjectInfoRead, ParseContext, RuleInfoWrite,
         TriggerInfoWrite, ViewDependents, ViewInfoRead, ViewInfoWrite,
@@ -180,6 +180,35 @@ impl ViewInformationCollection {
 }
 
 impl SchemaFileContext {
+    fn cancel_view_drop_triggers(
+        mut self,
+        name: &FullName,
+        view: &ViewLike,
+    ) -> Result<Self, AnalysisError> {
+        let sqlite = Dialect::from(self.metadata()) == Dialect::sqlite();
+        // Turso 0.8.3 removes the view entry and leaves the trigger entries.
+        if sqlite
+            && self
+                .metadata()
+                .engine()
+                .as_custom()
+                .is_some_and(|engine| engine.eq_ignore_ascii_case("turso"))
+        {
+            return Ok(self);
+        }
+        if let Some(triggers) = view.triggers() {
+            for trigger in triggers.names() {
+                let identity = if sqlite {
+                    TriggerIdentity::sqlite(trigger)
+                } else {
+                    TriggerIdentity::postgres(name, trigger)
+                };
+                self = self.cancel_trigger(&identity)?;
+            }
+        }
+        Ok(self)
+    }
+
     fn remove_operator_dependent_view(&mut self, name: &FullName) -> Result<(), AnalysisError> {
         let Some(definition) = self.get_view_impl(name).cloned() else {
             return AnalysisError::raise_unexpected_input(
@@ -303,11 +332,7 @@ impl ViewInfoWrite for SchemaFileContext {
                     self = self.cancel_rule(rule)?;
                 }
             }
-            if let Some(triggers) = tombstone.definition().triggers() {
-                for trigger in triggers.names() {
-                    self = self.cancel_trigger(&TriggerIdentity::postgres(&name, trigger))?;
-                }
-            }
+            self = self.cancel_view_drop_triggers(&name, tombstone.definition())?;
             let kind = if tombstone.definition().ordinary_definition().is_some() {
                 ObjectKind::VIEW
             } else {
@@ -433,6 +458,84 @@ impl ViewInfoWrite for SchemaFileContext {
             self.record_named_extension_member(kind, &name);
         }
         Ok(self)
+    }
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod test_sqlite_drop_view {
+    use crate::{
+        context::{BaseParseContext, ParseContext, TriggerInfoRead, ViewInfoRead},
+        names::FullName,
+        sem::{SemAst, TriggerIdentity},
+        test_helpers::column_rename::{child, sqlite, sqlite_schema},
+    };
+
+    #[test]
+    fn masks_only_the_selected_view_and_its_triggers_across_layers() -> testresult::TestResult {
+        let setup = [
+            "CREATE TABLE items(n)",
+            "CREATE VIEW v AS SELECT n FROM items",
+            "CREATE VIEW dependent AS SELECT n FROM v",
+            "CREATE TRIGGER audit INSTEAD OF INSERT ON v BEGIN SELECT 1; END",
+            "CREATE TEMP VIEW v AS SELECT 2 n",
+        ];
+        let parent = sqlite_schema(&setup)?.freeze();
+        let oracle = rusqlite::Connection::open_in_memory()?;
+        for sql in setup {
+            oracle.execute_batch(sql)?;
+        }
+        let main = FullName::with_schema("main", "v");
+        let temp = FullName::with_schema("temp", "v");
+        let trigger = TriggerIdentity::sqlite(&FullName::with_schema("main", "audit"));
+        assert!(parent.trigger(&trigger).is_some());
+        let sql = "DROP VIEW V";
+        oracle.execute_batch(sql)?;
+        let pair = sqlite(child(&parent), sql)?;
+        let SemAst::DropView(drop) = pair.ast() else {
+            unreachable!("DROP VIEW")
+        };
+        assert_eq!(drop.removals(), std::slice::from_ref(&temp));
+        let after_temp = pair.into_context().freeze();
+        assert!(after_temp.get_view_impl(&temp).is_none());
+        assert!(after_temp.get_view_impl(&main).is_some());
+        assert!(after_temp.trigger(&trigger).is_some());
+
+        let sql = "DROP VIEW MAIN.V";
+        oracle.execute_batch(sql)?;
+        let pair = sqlite(child(&after_temp), sql)?;
+        let SemAst::DropView(drop) = pair.ast() else {
+            unreachable!("DROP VIEW")
+        };
+        assert_eq!(drop.removals(), std::slice::from_ref(&main));
+        let after_main = pair.into_context().freeze();
+        assert!(after_main.trigger(&trigger).is_none());
+        assert!(
+            after_main
+                .sqlite_relation_identity(&FullName::with_schema("MAIN", "V"))
+                .is_none()
+        );
+        for name in ["items", "dependent"] {
+            assert!(
+                after_main
+                    .sqlite_relation_identity(&FullName::with_schema("main", name))
+                    .is_some()
+            );
+        }
+        let remaining: i64 = oracle.query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE name IN ('items', 'dependent', 'audit', 'v')",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(remaining, 2);
+        assert!(parent.get_view_impl(&temp).is_some());
+        assert!(parent.get_view_impl(&main).is_some());
+        assert!(parent.trigger(&trigger).is_some());
+
+        let recreated = sqlite(child(&after_main), "CREATE VIEW V AS SELECT 3 n")?.into_context();
+        assert!(recreated.problems().is_empty());
+        assert!(recreated.get_view_impl(&main).is_some());
+        assert!(after_main.get_view_impl(&main).is_none());
+        Ok(())
     }
 }
 

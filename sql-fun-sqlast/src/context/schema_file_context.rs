@@ -965,7 +965,10 @@ impl crate::context::TransformationInfoWrite for SchemaFileContext {}
 
 impl BaseParseContext for SchemaCatalog {
     fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {
-        if self.renamed_relations.contains(&name.sqlite_identity()) {
+        let identity = name.sqlite_identity();
+        if self.renamed_relations.contains(&identity)
+            || self.view_tombstones.contains_key(&identity)
+        {
             return None;
         }
         if let Some(name) = self.tables.sqlite_name(name) {

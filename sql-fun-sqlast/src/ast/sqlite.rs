@@ -5,11 +5,11 @@ mod query;
 use crate::{
     ast::{
         Access, AlterRelation, BooleanExpr, BooleanOperator, Call, CallKind, Case, CaseArm, Cast,
-        Collate, CreateTrigger, Delete, DropTable, DropTrigger, Expr, InTable, Indirection, Insert,
-        Literal, Name, NullTest, OperatorExpr, OperatorKind, Order, Parameter, Query, Raise,
-        RaiseAction, SqlValue, SqliteTypeNamePart, SqliteTypeNameTrivia, StatementNode, Subquery,
-        SubqueryKind, Table, TryFromList, TryFromOpt, TypeName, Update, Vacuum, View,
-        ViewCheckOption, Window,
+        Collate, CreateTrigger, Delete, DropBehavior, DropTable, DropTrigger, DropView, Expr,
+        InTable, Indirection, Insert, Literal, Name, NullTest, OperatorExpr, OperatorKind, Order,
+        Parameter, Query, Raise, RaiseAction, SqlValue, SqliteTypeNamePart, SqliteTypeNameTrivia,
+        StatementNode, Subquery, SubqueryKind, Table, TryFromList, TryFromOpt, TypeName, Update,
+        Vacuum, View, ViewCheckOption, Window,
     },
     stack::with_stack,
 };
@@ -60,6 +60,11 @@ impl TryFrom<&syn::Stmt> for StatementNode {
             syn::Stmt::CreateTrigger(trigger) => {
                 Ok(Self::create_trigger(CreateTrigger::try_from(trigger)?))
             }
+            syn::Stmt::DropView(view) => Ok(Self::drop_view(DropView {
+                targets: vec![Name::from(view.view_name())],
+                if_exists: *view.if_exists(),
+                behavior: DropBehavior::Restrict,
+            })),
             syn::Stmt::CreateView(view) => Ok(Self::view(View::try_from(view)?)),
             syn::Stmt::DropTable(drop_table) => Ok(Self::drop_table(DropTable::from(drop_table))),
             _ => AnalysisError::raise_unexpected_input("top-level SQLite statement"),
@@ -95,6 +100,7 @@ impl StatementNode {
             | syn::Stmt::CreateTrigger(_)
             | syn::Stmt::DropTrigger(_)
             | syn::Stmt::CreateView(_)
+            | syn::Stmt::DropView(_)
             | syn::Stmt::Select(_)
             | syn::Stmt::Update(_)
             | syn::Stmt::Delete(_)

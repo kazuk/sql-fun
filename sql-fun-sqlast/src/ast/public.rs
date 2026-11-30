@@ -121,7 +121,7 @@ pub enum StatementKind {
     AlterFunction,
     /// A PostgreSQL DROP FUNCTION statement.
     DropFunction,
-    /// A PostgreSQL DROP VIEW statement.
+    /// A DROP VIEW statement.
     DropView,
     /// A PostgreSQL extension membership change.
     AlterExtensionMembership,
@@ -292,7 +292,7 @@ impl StatementKind {
         Self::AlterFunction
     }
 
-    /// The category for a PostgreSQL DROP VIEW statement.
+    /// The category for a DROP VIEW statement.
     #[must_use]
     pub const fn drop_view() -> Self {
         Self::DropView

@@ -5,7 +5,7 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, DropDependencyBehavior, DropTrigger as SemDropTrigger, ResolutionFailure,
-        SemAst, TriggerIdentity, problem::TriggerProblem,
+        SemAst, TriggerIdentity, problem::TriggerProblem, search_path::sqlite_ddl_search_schemas,
     },
 };
 
@@ -180,19 +180,7 @@ impl SemDropTrigger {
             }
             Some(identity)
         } else {
-            let mut schemas = vec![
-                crate::names::SchemaName::from("temp"),
-                crate::names::SchemaName::from("main"),
-            ];
-            for schema in context.get_search_path() {
-                if !schemas
-                    .iter()
-                    .any(|existing| existing.as_str().eq_ignore_ascii_case(schema.as_str()))
-                {
-                    schemas.push(schema.clone());
-                }
-            }
-            for schema in schemas {
+            for schema in sqlite_ddl_search_schemas(context) {
                 let identity = TriggerIdentity::sqlite(&requested.clone().set_schema(schema));
                 if let Some(definition) = context.trigger(&identity) {
                     return Ok(Self::sqlite(

@@ -12,4 +12,8 @@ qualifier is unnecessary, use `public.items.id` or a visible alias.
 PostgreSQL rejects direct cross-database references even when the analysis
 environment knows the other database's name.
 
+Turso `DROP VIEW` also reports this error when the catalog establishes that
+the named database is absent, including with `IF EXISTS`. See
+[SQLite and Turso view removal](../sql-analysis/statements.md#sqlite-and-turso-view-removal).
+
 See [qualified column references](../sql-analysis/expressions/names.md).

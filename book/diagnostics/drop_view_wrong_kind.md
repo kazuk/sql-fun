@@ -8,7 +8,8 @@ Code: `drop_view_wrong_kind`. Severity: Error.
 
 A PostgreSQL `DROP VIEW` resolves a requested name to a different kind of
 relation, such as a table or a materialized view. This also applies with
-`IF EXISTS`.
+`IF EXISTS`. SQLite reports the same diagnostic when the visible relation
+is a table, including with `IF EXISTS`.
 
 ## What analysis knows and does not know
 
@@ -29,4 +30,5 @@ DROP VIEW IF EXISTS public.items;
 
 ## Related diagnostics
 
-See [PostgreSQL view removal](../sql-analysis/statements.md#postgresql-view-removal).
+See [PostgreSQL view removal](../sql-analysis/statements.md#postgresql-view-removal)
+and [SQLite and Turso view removal](../sql-analysis/statements.md#sqlite-and-turso-view-removal).

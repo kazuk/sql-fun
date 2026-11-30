@@ -51,7 +51,7 @@ pub enum ReindexTarget {
     /// All eligible indexes.
     All,
     /// The scope selected by a named operation.
-    Rebuild(ReindexSelection),
+    Rebuild(Box<ReindexSelection>),
     /// A rejected operation.
     Rejected(Box<RejectedMaintenance>),
 }
@@ -64,11 +64,11 @@ impl ReindexTarget {
 
     /// Record a named selection.
     pub fn named(selection: ReindexSelection) -> Self {
-        Self::Rebuild(selection)
+        Self::Rebuild(Box::new(selection))
     }
 
     /// Record an operation rejected during analysis.
-    pub fn rejected(rejection: Box<RejectedMaintenance>) -> Self {
+    pub const fn rejected(rejection: Box<RejectedMaintenance>) -> Self {
         Self::Rejected(rejection)
     }
 
@@ -78,7 +78,7 @@ impl ReindexTarget {
     }
 
     /// Inspect the named selection.
-    pub const fn selection(&self) -> Option<&ReindexSelection> {
+    pub fn selection(&self) -> Option<&ReindexSelection> {
         match self {
             Self::Rebuild(selection) => Some(selection),
             _ => None,
@@ -112,12 +112,12 @@ impl OptimizeIndexTarget {
     }
 
     /// Record a named selection.
-    pub fn named(selection: OptimizeIndexSelection) -> Self {
-        Self::Optimize(selection)
+    pub const fn named(index: FullName, eligible: bool) -> Self {
+        Self::Optimize(OptimizeIndexSelection { index, eligible })
     }
 
     /// Record an operation rejected during analysis.
-    pub fn rejected(rejection: Box<RejectedMaintenance>) -> Self {
+    pub const fn rejected(rejection: Box<RejectedMaintenance>) -> Self {
         Self::Rejected(rejection)
     }
 
@@ -304,7 +304,7 @@ impl OptimizeIndexTarget {
         if let Some(index) = context.sqlite_maintenance_index(&requested) {
             let eligible =
                 context.index_has_custom_method(&index) && !context.index_is_backing_btree(&index);
-            return Ok(Self::named(OptimizeIndexSelection { index, eligible }));
+            return Ok(Self::named(index, eligible));
         }
         let problem = AnalysisProblem::TursoOptimizeIndexMissing((&requested).into());
         RejectedMaintenance::report(name, problem, context).map(Self::rejected)
@@ -402,15 +402,7 @@ impl ReindexSelection {
         let unqualified = name.schema().is_none();
         let expressions =
             !turso && unqualified && name.name().as_str().eq_ignore_ascii_case("expressions");
-        if unqualified
-            && let Some(collation) = context.builtin_sqlite_collation(name).or_else(|| {
-                if turso {
-                    None
-                } else {
-                    context.sqlite_registered_collation(name)
-                }
-            })
-        {
+        if unqualified && let Some(collation) = Self::registered_collation(name, context) {
             return Some(Self {
                 expressions,
                 collation: Some(collation),
@@ -438,14 +430,25 @@ impl ReindexSelection {
             context.sqlite_maintenance_index(name)
         };
         let collation = locale.filter(|_| relation.is_none() && index.is_none());
-        (expressions || collation.is_some() || relation.is_some() || index.is_some()).then_some(
-            Self {
+        if expressions || collation.is_some() || relation.is_some() || index.is_some() {
+            Some(Self {
                 expressions,
                 collation,
                 relation,
                 index,
-            },
-        )
+            })
+        } else {
+            None
+        }
+    }
+
+    fn registered_collation(name: &FullName, context: &impl ParseContext) -> Option<FullName> {
+        let builtin = context.builtin_sqlite_collation(name);
+        if builtin.is_some() || is_turso(context) {
+            builtin
+        } else {
+            context.sqlite_registered_collation(name)
+        }
     }
 }
 
@@ -563,15 +566,23 @@ mod reindex_selection_tests {
             .unwrap();
         assert_eq!(
             selection.collation().as_ref(),
-            referenced.then_some(&locale)
+            if referenced { Some(&locale) } else { None }
         );
         assert_eq!(
             selection.relation().as_ref(),
-            (!referenced && table).then_some(&identity)
+            if !referenced && table {
+                Some(&identity)
+            } else {
+                None
+            }
         );
         assert_eq!(
             selection.index().as_ref(),
-            (!referenced && !table).then_some(&identity)
+            if !referenced && !table {
+                Some(&identity)
+            } else {
+                None
+            }
         );
         Ok(())
     }
@@ -773,7 +784,7 @@ impl SqliteMaintenance {
 
 impl SqliteMaintenance {
     /// Construct a rebuild operation.
-    pub fn reindex(target: ReindexTarget) -> Self {
+    pub const fn reindex(target: ReindexTarget) -> Self {
         Self::Reindex(target)
     }
 
@@ -786,7 +797,7 @@ impl SqliteMaintenance {
     }
 
     /// Construct an index optimization operation.
-    pub fn optimize_index(target: OptimizeIndexTarget) -> Self {
+    pub const fn optimize_index(target: OptimizeIndexTarget) -> Self {
         Self::OptimizeIndex(target)
     }
 

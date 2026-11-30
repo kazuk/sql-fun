@@ -87,6 +87,6 @@ Index operator-class binding is tracked in
 `CHECK` constraint remains in the analysis catalog, as tracked in
 [issue #1146](https://github.com/kazuk/sql-fun/issues/1146).
 
-Rendering a parsed `DROP OPERATOR` statement back to SQL returns an unsupported
-statement error. Rendering support is tracked in
-[issue #1269](https://github.com/kazuk/sql-fun/issues/1269).
+Rendering a parsed `DROP OPERATOR` statement to PostgreSQL preserves the target
+order, operator names, operand types, `NONE`, and `IF EXISTS`. An omitted drop
+behavior is rendered as `RESTRICT`.

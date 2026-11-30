@@ -1,10 +1,10 @@
 use crate::{
     ast::{
-        CreateTableMode, Name, PartitionBound, PartitionDatum, PartitionSpec, StatementNode,
-        SyntaxOption, Table, TableExtras, Vacuum,
+        CreateTableMode, DropBehavior, Name, PartitionBound, PartitionDatum, PartitionSpec,
+        StatementNode, SyntaxOption, Table, TableExtras, Vacuum,
         create_operator::{
-            AlterOperator, CreateOperator, OperatorOption, OperatorOptionValue,
-            valid_operator_token,
+            AlterOperator, CreateOperator, DropOperator, OperatorOption, OperatorOptionValue,
+            OperatorSignature, valid_operator_token,
         },
         deparse::{DeparseError, SqlEmit, SqlWriter},
     },
@@ -47,7 +47,7 @@ impl SqlEmit for StatementNode {
             }
             Self::AlterOperator(operator) => operator.emit(writer),
             Self::CreateAggregate(_) => writer.unsupported("CREATE AGGREGATE"),
-            Self::DropOperator(_) => writer.unsupported("DROP OPERATOR"),
+            Self::DropOperator(operator) => operator.emit(writer),
             Self::CreateCast(cast) => cast.emit(writer),
             Self::CreateLanguage(_) => writer.unsupported("CREATE LANGUAGE"),
             Self::CreateAccessMethod(_) => writer.unsupported("CREATE ACCESS METHOD"),
@@ -138,6 +138,71 @@ impl SqlEmit for AlterOperator {
             }
         }
         writer.sql(")");
+        Ok(())
+    }
+}
+
+impl SqlEmit for OperatorSignature {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        emit_operator_declaration_name(self.name(), "DROP OPERATOR", writer)?;
+        writer.sql(" (");
+        writer.list(self.operands(), ", ")?;
+        writer.sql(")");
+        Ok(())
+    }
+}
+
+impl SqlEmit for DropOperator {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("DROP OPERATOR")?;
+        writer.sql("DROP OPERATOR ");
+        if self.if_exists() {
+            writer.sql("IF EXISTS ");
+        }
+        writer.list(self.targets(), ", ")?;
+        writer.sql(match self.behavior() {
+            DropBehavior::Cascade => " CASCADE",
+            DropBehavior::Restrict => " RESTRICT",
+        });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_drop_operator_emit {
+    use crate::{
+        ast::{Dialect, StatementKind},
+        parse_statements,
+    };
+
+    #[rstest::rstest]
+    #[case::cascade(
+        r#"DROP OPERATOR IF EXISTS "My.Schema".## (NONE, app.amount[]), public.## (app.amount, app.flag) CASCADE"#,
+        r#"DROP OPERATOR IF EXISTS "My.Schema".## (NONE, "app"."amount"[]), "public".## ("app"."amount", "app"."flag") CASCADE"#
+    )]
+    #[case::restrict(
+        "DROP OPERATOR ## (app.amount, app.flag) RESTRICT",
+        r#"DROP OPERATOR ## ("app"."amount", "app"."flag") RESTRICT"#
+    )]
+    #[case::default_restrict(
+        "DROP OPERATOR ## (app.amount, app.flag)",
+        r#"DROP OPERATOR ## ("app"."amount", "app"."flag") RESTRICT"#
+    )]
+    fn renders_operator_signatures(
+        #[case] sql: &str,
+        #[case] expected: &str,
+    ) -> testresult::TestResult {
+        let dialect = Dialect::postgres();
+        let statement = parse_statements(sql, dialect)
+            .next()
+            .expect("DROP OPERATOR")?;
+        let rendered = statement.deparse_sql(dialect)?;
+        assert_eq!(rendered, expected);
+        let reparsed = parse_statements(&rendered, dialect)
+            .next()
+            .expect("DROP OPERATOR")?;
+        assert_eq!(reparsed.kind(), StatementKind::DropOperator);
+        assert_eq!(reparsed.deparse_sql(dialect)?, rendered);
         Ok(())
     }
 }

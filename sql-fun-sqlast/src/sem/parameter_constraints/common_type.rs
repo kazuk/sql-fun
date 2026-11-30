@@ -488,7 +488,8 @@ mod tests {
         }
         let domain = InputTypeConstraint::exact(&"public.amount".parse().unwrap());
         graph.restrict(right, &domain);
-        // A relation can acquire SQL context while deferred. Its witnesses
+        graph.restrict(result, &domain);
+        // A relation can acquire SQL context for an operand and the result while deferred. Its witnesses
         // must obey that context even during the bounded-default phase.
         assert!(graph.instantiate_common_types(defaults));
         assert!(graph.propagate(false, &mut crate::sem::ConstraintMemo::default()));

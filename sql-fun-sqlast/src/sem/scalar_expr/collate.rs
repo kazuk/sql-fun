@@ -170,7 +170,7 @@ mod test_collate_resolution {
     #[case::null(r#"SELECT NULL COLLATE "C""#, false)]
     #[case::text(r#"SELECT 'x'::text COLLATE "C""#, false)]
     #[case::unknown(r#"SELECT 'x' COLLATE "C""#, false)]
-    #[case::deferred(r#"SELECT $1 COLLATE "C", $1::integer"#, true)]
+    #[case::deferred(r#"SELECT $1 COLLATE "C", public.integer_input($1)"#, true)]
     fn checks_applicability_when_type_is_known(
         #[case] sql: &str,
         #[case] invalid: bool,
@@ -186,9 +186,9 @@ mod test_collate_resolution {
     }
 
     #[rstest::rstest]
-    #[case::direct(r#"SELECT $1 COLLATE "C", $1::text"#)]
-    #[case::nested(r#"SELECT ($1 COLLATE "C") COLLATE "POSIX", $1::text"#)]
-    #[case::consumed(r#"SELECT ($1 COLLATE "C")::text"#)]
+    #[case::direct(r#"SELECT $1 COLLATE "C", public.text_input($1)"#)]
+    #[case::nested(r#"SELECT ($1 COLLATE "C") COLLATE "POSIX", public.text_input($1)"#)]
+    #[case::consumed(r#"SELECT ($1 COLLATE "C")::text, public.text_input($1)"#)]
     fn operand_constraints_survive_annotations(#[case] sql: &str) -> testresult::TestResult {
         let mut context = context(Dialect::postgres());
         let query = query(sql, &mut context)?;

@@ -268,6 +268,7 @@ mod test_view_whole_row_fields_remain_accessible {
 mod domain_member_tests {
     use crate::{
         ast::Dialect,
+        context::ParameterTypeHintWrite,
         context::ParseContext,
         names::FullName,
         parse_statements,
@@ -280,21 +281,28 @@ mod domain_member_tests {
     use std::collections::BTreeMap;
 
     #[rstest::rstest]
-    #[case::known("SELECT ($1::outer_d).item", "leaf_dd")]
-    #[case::deferred("SELECT ($1).item, $1::outer_d", "leaf_dd")]
-    #[case::nested("SELECT (($1).item).n, $1::outer_d", "scalar_d")]
+    #[case::known("SELECT ($1::outer_d).item", "leaf_dd", None)]
+    #[case::deferred("SELECT ($1).item, $1::outer_d", "leaf_dd", Some("public.outer_d"))]
+    #[case::nested(
+        "SELECT (($1).item).n, $1::outer_d",
+        "scalar_d",
+        Some("public.outer_d")
+    )]
     fn domain_members_retain_analyzed_operands_and_constraints(
         #[case] sql: &str,
         #[case] field_type: &str,
+        #[case] hint: Option<&str>,
         #[values(false, true)] frozen: bool,
     ) {
         let mut cache = create_cache_context();
+        let mut context = composite_domains::context(frozen).unwrap();
+        context.setup_typehinting(&[hint]).unwrap();
         let analyzed = SemAst::from_ast(
             &parse_statements(sql, Dialect::postgres())
                 .next()
                 .unwrap()
                 .unwrap(),
-            composite_domains::context(frozen).unwrap(),
+            context,
             &mut cache,
         )
         .unwrap();

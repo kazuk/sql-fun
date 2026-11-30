@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use crate::{
+    ast::Dialect,
     context::{BaseParseContext, CastCatalogLayer, ParseContext},
     names::FullName,
     sem::{CastContext, CastDefinition, ResolvedCast, TypeReference},
@@ -16,7 +17,7 @@ pub trait CastResolution: ParseContext {
         source: &TypeReference,
         target: &TypeReference,
     ) -> Option<ResolvedCast> {
-        CastResolver(self).get_assignment_cast(source, target)
+        CastResolver::new(self).get_assignment_cast(source, target)
     }
 
     /// Resolve an operation eligible for explicit coercion.
@@ -25,7 +26,7 @@ pub trait CastResolution: ParseContext {
         source: &TypeReference,
         target: &TypeReference,
     ) -> Option<ResolvedCast> {
-        CastResolver(self).get_explicit_cast(source, target)
+        CastResolver::new(self).get_explicit_cast(source, target)
     }
 
     /// Resolve an operation eligible for implicit coercion.
@@ -34,22 +35,22 @@ pub trait CastResolution: ParseContext {
         source: &TypeReference,
         target: &TypeReference,
     ) -> Option<ResolvedCast> {
-        CastResolver(self).get_implicit_cast(source, target)
+        CastResolver::new(self).get_implicit_cast(source, target)
     }
 
     /// Enumerate finite implicit targets derived from the source type.
     fn get_implicit_castable(&self, source: &TypeReference) -> HashSet<TypeReference> {
-        CastResolver(self).get_implicit_castable(source)
+        CastResolver::new(self).get_implicit_castable(source)
     }
 
     /// Enumerate declaration-derived implicit sources for a known target.
     fn declared_implicit_cast_sources(&self, target: &TypeReference) -> HashSet<TypeReference> {
-        CastResolver(self).declared_implicit_cast_sources(target)
+        CastResolver::new(self).declared_implicit_cast_sources(target)
     }
 
     /// Enumerate eligible sources for explicit or implicit coercion.
     fn cast_sources(&self, target: &TypeReference, explicit: bool) -> HashSet<TypeReference> {
-        CastResolver(self).cast_sources(target, explicit)
+        CastResolver::new(self).cast_sources(target, explicit)
     }
 
     /// Enumerate sources that support assignment coercion to this target.
@@ -66,27 +67,39 @@ pub trait CastResolution: ParseContext {
 
 impl<T: ParseContext> CastResolution for T {}
 
-// Cursor over the declaration and type facts visible from a catalog layer.
-struct CastResolver<'a>(&'a dyn BaseParseContext);
+// Retain the shared analysis environment when a lookup visits an inherited layer.
+struct CastResolver<'a, C> {
+    context: &'a C,
+    catalog: &'a dyn BaseParseContext,
+}
 
-impl CastResolver<'_> {
+impl<'a, C: ParseContext> CastResolver<'a, C> {
+    fn new(context: &'a C) -> Self {
+        Self {
+            context,
+            catalog: context,
+        }
+    }
+
+    fn in_layer(&self, catalog: &'a dyn BaseParseContext) -> Self {
+        Self {
+            context: self.context,
+            catalog,
+        }
+    }
+
     fn get_assignment_cast(
         &self,
         source: &TypeReference,
         target: &TypeReference,
     ) -> Option<ResolvedCast> {
-        #[cfg(test)]
-        if self.0.has_test_cast_inventory() {
-            return self
-                .get_explicit_cast(source, target)
-                .filter(|cast| cast.context().use_in_assignment());
-        }
-
-        match self.0.cast_catalog_layer() {
-            CastCatalogLayer::Builtin => BuiltinCasts(self.0).get_assignment_cast(source, target),
+        match self.catalog.cast_catalog_layer() {
+            CastCatalogLayer::Builtin => {
+                BuiltinCasts(self.in_layer(self.catalog)).get_assignment_cast(source, target)
+            }
             CastCatalogLayer::Schema(parent) => SchemaCasts {
-                catalog: self.0,
-                parent: CastResolver(parent),
+                layer: self.in_layer(self.catalog),
+                parent: self.in_layer(parent),
             }
             .get_assignment_cast(source, target),
         }
@@ -97,19 +110,13 @@ impl CastResolver<'_> {
         source: &TypeReference,
         target: &TypeReference,
     ) -> Option<ResolvedCast> {
-        #[cfg(test)]
-        if self.0.has_test_cast_inventory() {
-            return self
-                .0
-                .local_declared_cast(source, target)
-                .map(ResolvedCast::direct);
-        }
-
-        match self.0.cast_catalog_layer() {
-            CastCatalogLayer::Builtin => BuiltinCasts(self.0).get_explicit_cast(source, target),
+        match self.catalog.cast_catalog_layer() {
+            CastCatalogLayer::Builtin => {
+                BuiltinCasts(self.in_layer(self.catalog)).get_explicit_cast(source, target)
+            }
             CastCatalogLayer::Schema(parent) => SchemaCasts {
-                catalog: self.0,
-                parent: CastResolver(parent),
+                layer: self.in_layer(self.catalog),
+                parent: self.in_layer(parent),
             }
             .get_explicit_cast(source, target),
         }
@@ -120,91 +127,61 @@ impl CastResolver<'_> {
         source: &TypeReference,
         target: &TypeReference,
     ) -> Option<ResolvedCast> {
-        #[cfg(test)]
-        if self.0.has_test_cast_inventory() {
-            return self
-                .0
-                .local_declared_cast(source, target)
-                .map(ResolvedCast::direct);
-        }
-
-        match self.0.cast_catalog_layer() {
-            CastCatalogLayer::Builtin => BuiltinCasts(self.0).get_implicit_cast(source, target),
+        match self.catalog.cast_catalog_layer() {
+            CastCatalogLayer::Builtin => {
+                BuiltinCasts(self.in_layer(self.catalog)).get_implicit_cast(source, target)
+            }
             CastCatalogLayer::Schema(parent) => SchemaCasts {
-                catalog: self.0,
-                parent: CastResolver(parent),
+                layer: self.in_layer(self.catalog),
+                parent: self.in_layer(parent),
             }
             .get_implicit_cast(source, target),
         }
     }
 
     fn get_implicit_castable(&self, source: &TypeReference) -> HashSet<TypeReference> {
-        #[cfg(test)]
-        if self.0.has_test_cast_inventory() {
-            return self.0.local_cast_targets(source).into_iter().collect();
-        }
-
-        match self.0.cast_catalog_layer() {
-            CastCatalogLayer::Builtin => BuiltinCasts(self.0).get_implicit_castable(source),
+        match self.catalog.cast_catalog_layer() {
+            CastCatalogLayer::Builtin => {
+                BuiltinCasts(self.in_layer(self.catalog)).get_implicit_castable(source)
+            }
             CastCatalogLayer::Schema(parent) => SchemaCasts {
-                catalog: self.0,
-                parent: CastResolver(parent),
+                layer: self.in_layer(self.catalog),
+                parent: self.in_layer(parent),
             }
             .get_implicit_castable(source),
         }
     }
 
     fn declared_implicit_cast_sources(&self, target: &TypeReference) -> HashSet<TypeReference> {
-        #[cfg(test)]
-        if self.0.has_test_cast_inventory() {
-            return self.fixture_sources(target);
-        }
-
-        match self.0.cast_catalog_layer() {
+        match self.catalog.cast_catalog_layer() {
             CastCatalogLayer::Builtin => {
-                BuiltinCasts(self.0).declared_implicit_cast_sources(target)
+                BuiltinCasts(self.in_layer(self.catalog)).declared_implicit_cast_sources(target)
             }
             CastCatalogLayer::Schema(parent) => SchemaCasts {
-                catalog: self.0,
-                parent: CastResolver(parent),
+                layer: self.in_layer(self.catalog),
+                parent: self.in_layer(parent),
             }
             .declared_implicit_cast_sources(target),
         }
     }
 
     fn cast_sources(&self, target: &TypeReference, explicit: bool) -> HashSet<TypeReference> {
-        #[cfg(test)]
-        if self.0.has_test_cast_inventory() {
-            self.0.type_references();
-            return self.fixture_sources(target);
-        }
-
-        match self.0.cast_catalog_layer() {
-            CastCatalogLayer::Builtin => BuiltinCasts(self.0).cast_sources(target, explicit),
+        match self.catalog.cast_catalog_layer() {
+            CastCatalogLayer::Builtin => {
+                BuiltinCasts(self.in_layer(self.catalog)).cast_sources(target, explicit)
+            }
             CastCatalogLayer::Schema(parent) => SchemaCasts {
-                catalog: self.0,
-                parent: CastResolver(parent),
+                layer: self.in_layer(self.catalog),
+                parent: self.in_layer(parent),
             }
             .cast_sources(target, explicit),
         }
     }
-
-    #[cfg(test)]
-    fn fixture_sources(&self, target: &TypeReference) -> HashSet<TypeReference> {
-        let mut sources = HashSet::from([target.clone()]);
-        sources.extend(
-            self.0
-                .local_cast_sources()
-                .into_iter()
-                .filter(|source| self.0.local_declared_cast(source, target).is_some()),
-        );
-        sources
-    }
 }
 
-struct BuiltinCasts<'a>(&'a dyn BaseParseContext);
+struct BuiltinCasts<'a, C>(CastResolver<'a, C>);
 
-impl BuiltinCasts<'_> {
+impl<C: ParseContext> BuiltinCasts<'_, C> {
     fn get_assignment_cast(
         &self,
         source: &TypeReference,
@@ -228,7 +205,7 @@ impl BuiltinCasts<'_> {
 
     fn cast_sources(&self, target: &TypeReference, explicit: bool) -> HashSet<TypeReference> {
         let mut sources = HashSet::from([target.clone()]);
-        for name in self.0.local_cast_sources() {
+        for name in self.0.catalog.local_cast_sources() {
             let source = if target.is_array() == Some(true) {
                 name.array_type()
             } else {
@@ -257,6 +234,7 @@ impl BuiltinCasts<'_> {
         if explicit {
             sources.extend(
                 self.0
+                    .catalog
                     .type_references()
                     .into_iter()
                     .filter(|source| self.get_explicit_cast(source, target).is_some()),
@@ -343,7 +321,7 @@ impl BuiltinCasts<'_> {
             &FullName::with_schema("pg_catalog", source_local_name),
             source_array,
         ));
-        if !source_array && let Some(element) = self.0.get_array_item_type(source_type) {
+        if !source_array && let Some(element) = self.0.catalog.get_array_item_type(source_type) {
             results.extend(
                 self.get_implicit_castable(&element)
                     .into_iter()
@@ -351,9 +329,10 @@ impl BuiltinCasts<'_> {
             );
         }
         let source = TypeReference::from_master_type_name(source_local_name);
-        for target in self.0.local_cast_targets(&source) {
+        for target in self.0.catalog.local_cast_targets(&source) {
             if self
                 .0
+                .catalog
                 .local_declared_cast(&source, &target)
                 .is_some_and(CastDefinition::use_in_implicit)
             {
@@ -373,11 +352,14 @@ impl BuiltinCasts<'_> {
         target: &TypeReference,
         implicit: bool,
     ) -> Option<ResolvedCast> {
-        if source.is_array() != Some(false) || target.is_array() != Some(true) {
+        if self.0.context.dialect() != Dialect::postgres()
+            || source.is_array() != Some(false)
+            || target.is_array() != Some(true)
+        {
             return None;
         }
-        let element = self.0.get_array_item_type(source)?;
-        let target_element = self.0.get_array_item_type(target)?;
+        let element = self.0.catalog.get_array_item_type(source)?;
+        let target_element = self.0.catalog.get_array_item_type(target)?;
         let cast = if implicit {
             self.get_implicit_cast(&element, &target_element)?
         } else {
@@ -393,7 +375,7 @@ impl BuiltinCasts<'_> {
         Some(cast.derived_array_elements(context))
     }
     fn declaration(&self, source: &str, target: &str) -> Option<&CastDefinition> {
-        self.0.local_declared_cast(
+        self.0.catalog.local_declared_cast(
             &TypeReference::from_master_type_name(source),
             &TypeReference::from_master_type_name(target),
         )
@@ -412,7 +394,7 @@ impl BuiltinCasts<'_> {
             return None;
         }
         let builtin_name = FullName::with_schema("pg_catalog", name.name().as_str());
-        self.0.get_type_impl(&builtin_name)?;
+        self.0.catalog.get_type_impl(&builtin_name)?;
         Some((name.name().as_str(), ty.is_array()?))
     }
 }
@@ -442,7 +424,10 @@ mod test_builtin_cast_identity {
         .expect("test arguments");
         let collection = args.load_metadata().expect("fixture metadata");
         let selected = collection.get("default").expect("selected test metadata");
-        let context = BaseContext::new(&args, selected).expect("builtin context");
+        let catalog =
+            FrozenBaseContext::from(BaseContext::new(&args, selected).expect("builtin context"));
+        let schema_context =
+            SchemaFileContext::new(Path::new("fixture.sql"), &catalog, &args, selected);
         let text = TypeReference::from_master_type_name("text");
         let text_array = TypeReference::from_master_type_name("_text");
         let public_text = TypeReference::from_full_name(FullName::with_schema("public", "text"));
@@ -453,7 +438,7 @@ mod test_builtin_cast_identity {
         let smallint_array = TypeReference::from_master_type_name("_int2");
         let integer_array = TypeReference::from_master_type_name("_int4");
 
-        let resolver = CastResolver(&context);
+        let resolver = CastResolver::new(&schema_context).in_layer(&catalog);
         assert!(resolver.get_implicit_cast(&text, &text).is_some());
         assert!(
             resolver
@@ -497,10 +482,6 @@ mod test_builtin_cast_identity {
         assert!(resolver.get_implicit_castable(&text).contains(&regclass));
         assert!(!resolver.get_implicit_castable(&text).contains(&xml));
 
-        let schema_context = {
-            let analysis_base = &FrozenBaseContext::from(context);
-            SchemaFileContext::new(Path::new("fixture.sql"), analysis_base, &args, selected)
-        };
         assert!(schema_context.get_implicit_cast(&mood, &mood).is_some());
         assert!(schema_context.get_explicit_cast(&mood, &mood).is_some());
         assert!(
@@ -518,12 +499,12 @@ mod test_builtin_cast_identity {
     }
 }
 
-struct SchemaCasts<'a> {
-    catalog: &'a dyn BaseParseContext,
-    parent: CastResolver<'a>,
+struct SchemaCasts<'a, C> {
+    layer: CastResolver<'a, C>,
+    parent: CastResolver<'a, C>,
 }
 
-impl SchemaCasts<'_> {
+impl<C: ParseContext> SchemaCasts<'_, C> {
     fn get_assignment_cast(
         &self,
         source: &TypeReference,
@@ -543,7 +524,7 @@ impl SchemaCasts<'_> {
 
     fn declared_implicit_cast_sources(&self, target: &TypeReference) -> HashSet<TypeReference> {
         let mut sources = self.parent.declared_implicit_cast_sources(target);
-        for source in self.catalog.local_cast_sources() {
+        for source in self.layer.catalog.local_cast_sources() {
             if self.get_implicit_cast(&source, target).is_some() {
                 sources.insert(source);
             }
@@ -554,9 +535,10 @@ impl SchemaCasts<'_> {
 
     fn cast_sources(&self, target: &TypeReference, explicit: bool) -> HashSet<TypeReference> {
         let mut sources = self.parent.cast_sources(target, explicit);
-        sources.extend(self.catalog.local_cast_sources());
+        sources.extend(self.layer.catalog.local_cast_sources());
         sources.extend(
-            self.catalog
+            self.layer
+                .catalog
                 .local_type_references()
                 .into_iter()
                 .flat_map(|source| [source.array_type(), source]),
@@ -567,7 +549,7 @@ impl SchemaCasts<'_> {
                 return HashSet::new();
             };
             sources.extend(self.parent.cast_sources(&base, true));
-            sources.extend(self.catalog.type_references());
+            sources.extend(self.layer.catalog.type_references());
             sources.extend(Self::io_string_types());
         }
         sources.retain(|source| {
@@ -676,8 +658,9 @@ impl SchemaCasts<'_> {
             self.parent.get_implicit_castable(source_type)
         };
 
-        for target in self.catalog.local_cast_targets(source_type) {
+        for target in self.layer.catalog.local_cast_targets(source_type) {
             if self
+                .layer
                 .catalog
                 .local_declared_cast(source_type, &target)
                 .is_some_and(CastDefinition::use_in_implicit)
@@ -707,7 +690,11 @@ impl SchemaCasts<'_> {
         source_type: &TypeReference,
         target_type: &TypeReference,
     ) -> Option<ResolvedCast> {
-        if let Some(t) = self.catalog.local_declared_cast(source_type, target_type) {
+        if let Some(t) = self
+            .layer
+            .catalog
+            .local_declared_cast(source_type, target_type)
+        {
             if t.use_in_implicit() {
                 Some(ResolvedCast::direct(t))
             } else {
@@ -725,7 +712,11 @@ impl SchemaCasts<'_> {
         source_type: &TypeReference,
         target_type: &TypeReference,
     ) -> Option<ResolvedCast> {
-        if let Some(t) = self.catalog.local_declared_cast(source_type, target_type) {
+        if let Some(t) = self
+            .layer
+            .catalog
+            .local_declared_cast(source_type, target_type)
+        {
             if t.use_in_explicit() {
                 Some(ResolvedCast::direct(t))
             } else {
@@ -739,7 +730,7 @@ impl SchemaCasts<'_> {
     }
 
     fn domain_base(&self, reference: &TypeReference) -> Option<TypeReference> {
-        reference.domain_base_type(self.catalog)
+        reference.domain_base_type(self.layer.catalog)
     }
 
     fn io_string_types() -> [TypeReference; 4] {
@@ -747,8 +738,8 @@ impl SchemaCasts<'_> {
     }
 
     fn io_cast(&self, source: &TypeReference, target: &TypeReference) -> Option<ResolvedCast> {
-        self.catalog.get_type_impl(source.full_name()?)?;
-        self.catalog.get_type_impl(target.full_name()?)?;
+        self.layer.catalog.get_type_impl(source.full_name()?)?;
+        self.layer.catalog.get_type_impl(target.full_name()?)?;
         let strings = Self::io_string_types();
         if strings.contains(source) || strings.contains(target) {
             return Some(ResolvedCast::in_out(CastContext::explicit()));
@@ -779,7 +770,8 @@ mod test_cast_layers {
         let (mut child, source, shared, inherited) = test_helpers::cast_layer();
         test_helpers::register(&mut child, &source, &shared, local_context);
         let catalog = child.freeze();
-        let frozen = CastResolver(&catalog);
+        let context = schema_layer(std::path::Path::new("cast-query.sql"), &catalog);
+        let frozen = CastResolver::new(&context).in_layer(&catalog);
 
         assert_eq!(
             frozen.get_implicit_cast(&source, &shared).is_some(),
@@ -804,7 +796,8 @@ mod test_cast_layers {
         test_helpers::register(&mut child, &source, &local, CastContext::implicit());
         test_helpers::register(&mut child, &source, &explicit, CastContext::explicit());
         let catalog = child.freeze();
-        let frozen = CastResolver(&catalog);
+        let context = schema_layer(std::path::Path::new("cast-query.sql"), &catalog);
+        let frozen = CastResolver::new(&context).in_layer(&catalog);
 
         assert_eq!(
             frozen.get_implicit_castable(&source),
@@ -916,7 +909,11 @@ mod test_domain_casts {
             PgBuiltInType::int8()
         };
         let cast = if frozen {
-            CastResolver(&context.freeze()).get_implicit_cast(&source, &target)
+            let catalog = context.freeze();
+            let query = schema_layer(std::path::Path::new("cast-query.sql"), &catalog);
+            CastResolver::new(&query)
+                .in_layer(&catalog)
+                .get_implicit_cast(&source, &target)
         } else {
             context.get_implicit_cast(&source, &target)
         }
@@ -1018,7 +1015,7 @@ mod test_domain_casts {
         } else {
             context
         };
-        fn verify(catalog: CastResolver<'_>, nested: &TypeReference) {
+        fn verify(catalog: CastResolver<'_, impl ParseContext>, nested: &TypeReference) {
             assert!(
                 catalog
                     .get_implicit_cast(nested, nested)
@@ -1060,9 +1057,11 @@ mod test_domain_casts {
             );
         }
         if frozen {
-            verify(CastResolver(&context.freeze()), &nested);
+            let catalog = context.freeze();
+            let query = schema_layer(std::path::Path::new("cast-query.sql"), &catalog);
+            verify(CastResolver::new(&query).in_layer(&catalog), &nested);
         } else {
-            verify(CastResolver(&context), &nested);
+            verify(CastResolver::new(&context), &nested);
         }
     }
 

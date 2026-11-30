@@ -439,7 +439,8 @@ mod test_unresolved_composite_star_retains_its_base_for_parameter_inference {
 
     #[test]
     fn inferred_composite_star_preserves_following_output_positions() {
-        let (query, context) = table_function_query("SELECT ($1).*, $2, $1::public.pair", true);
+        let (query, context) =
+            table_function_query("SELECT ($1).*, $2, public.pair_input($1)", true);
         assert!(
             context.reported_problems().is_empty(),
             "{:?}",

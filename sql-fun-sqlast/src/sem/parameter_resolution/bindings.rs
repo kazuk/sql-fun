@@ -398,16 +398,21 @@ mod test_application_bindings {
             &bytea,
             Some(CastDefinition::new(CastContext::explicit())),
         );
-        context.set_get_implicit_cast_result(
-            &PgBuiltInType::int4(),
-            &PgBuiltInType::text(),
-            Some(CastDefinition::new(CastContext::explicit())),
-        );
-        context.set_get_implicit_cast_result(
-            &PgBuiltInType::text(),
-            &PgBuiltInType::int4(),
-            Some(CastDefinition::new(CastContext::explicit())),
-        );
+        if sql == "SELECT $1::bytea" {
+            // The unique-conversion fixture has one declared source and no string type.
+            context.remove_fixture_type(&PgBuiltInType::text());
+        } else {
+            context.set_get_implicit_cast_result(
+                &PgBuiltInType::int4(),
+                &PgBuiltInType::text(),
+                Some(CastDefinition::new(CastContext::explicit())),
+            );
+            context.set_get_implicit_cast_result(
+                &PgBuiltInType::text(),
+                &PgBuiltInType::int4(),
+                Some(CastDefinition::new(CastContext::explicit())),
+            );
+        }
         context.setup_typehinting(&[hint]).unwrap();
         let result = SemAst::from_ast(
             &statement(sql, Dialect::postgres()),

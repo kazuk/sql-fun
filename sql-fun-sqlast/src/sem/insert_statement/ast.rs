@@ -126,7 +126,7 @@ mod test_inferred_composite_star_assigns_expanded_insert_columns {
         parse_statements,
         sem::{
             CompositeFieldCollection, CompositeFieldDefinition, CreateCompositeType, PgBuiltInType,
-            SemAst, TypeDefinition,
+            SemAst, TypeDefinition, TypeReference,
         },
         test_helpers::{
             create_cache_context as test_helpers_create_cache_context, insert as test_helpers,
@@ -135,10 +135,10 @@ mod test_inferred_composite_star_assigns_expanded_insert_columns {
 
     #[rstest::rstest]
     #[case::explicit(
-        "INSERT INTO expanded_items(a, b, c) SELECT ($1).*, $2 WHERE $1::public.pair IS NOT NULL"
+        "INSERT INTO expanded_items(a, b, c) SELECT ($1).*, $2 WHERE public.pair_input($1) IS NOT NULL"
     )]
     #[case::implicit(
-        "INSERT INTO expanded_items SELECT ($1).*, $2 WHERE $1::public.pair IS NOT NULL"
+        "INSERT INTO expanded_items SELECT ($1).*, $2 WHERE public.pair_input($1) IS NOT NULL"
     )]
     fn inferred_composite_star_assigns_expanded_insert_columns(#[case] sql: &str) {
         let mut cache_context = test_helpers_create_cache_context();
@@ -158,6 +158,7 @@ mod test_inferred_composite_star_assigns_expanded_insert_columns {
         ));
         let pair = CreateCompositeType::new(&pair_name, &fields);
         context.set_get_type_impl_result(&pair_name, &TypeDefinition::from(&pair));
+        context.setup_identity_function("pair_input", &TypeReference::from_full_name(pair_name));
         let table_statement = parse_statements(
             "CREATE TABLE expanded_items(a integer, b text, c integer, d integer GENERATED ALWAYS AS (1) STORED)",
             dialect,

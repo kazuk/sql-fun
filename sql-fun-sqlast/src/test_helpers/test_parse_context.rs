@@ -20,8 +20,8 @@ use crate::{
         CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper, CreateFunction,
         CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
         CreateTrigger, CreateView, CursorInfo, DataSource, DropTable, DropView,
-        ExtensionMembershipChange, FromClause, FunctionOverloadCollection, InsertArbiter,
-        InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
+        ExtensionMembershipChange, FromClause, FunctionOverloadCollection, FunctionParam,
+        InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
         OperatorFamily, OverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
         ParameterConstraints, Role, RuleIdentity, SamplingMethodLookup, SourcePathWithSpan,
         TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
@@ -56,8 +56,7 @@ pub struct TestContext<Constraints> {
     expected_conflict_modifiers: Option<Vec<InsertInferenceModifiers>>,
     conflict_arbiters: Vec<InsertArbiter>,
     metadata: Option<::sql_fun_core::SqlFunMetadata>,
-    implicit_cast_results: HashMap<TypeReference, HashMap<TypeReference, Option<CastDefinition>>>,
-    implicit_castable_results: HashMap<TypeReference, HashSet<TypeReference>>,
+    cast_declarations: HashMap<TypeReference, HashMap<TypeReference, CastDefinition>>,
     operator_op_results: HashMap<(OperatorName, bool, bool), Option<OperatorDefinition>>,
     search_path: Vec<SchemaName>,
     type_definitions: HashMap<FullName, TypeDefinition>,
@@ -901,8 +900,7 @@ impl ParseContext for TestParseContext {
             expected_conflict_modifiers: self.expected_conflict_modifiers,
             conflict_arbiters: self.conflict_arbiters,
             metadata: self.metadata,
-            implicit_cast_results: self.implicit_cast_results,
-            implicit_castable_results: self.implicit_castable_results,
+            cast_declarations: self.cast_declarations,
             operator_op_results: self.operator_op_results,
             search_path: self.search_path,
             type_definitions: self.type_definitions,
@@ -1026,6 +1024,27 @@ impl TestParseContext {
     ) {
         self.function_row_properties
             .insert((name.clone(), overload.clone()), preserves_rows);
+    }
+
+    /// Register a scalar function whose single argument and result share one type.
+    pub(crate) fn setup_identity_function(&mut self, name: &str, ty: &TypeReference) {
+        let overload = OverloadVariant::new(
+            &Some(ty.clone()),
+            &vec![FunctionParam::new_input_param(
+                &None,
+                &Some(ty.clone()),
+                &None,
+            )],
+            false,
+            false,
+        );
+        self.setup_function(name, &[overload]);
+    }
+
+    /// Remove a type fact from a deliberately minimal fixture catalog.
+    pub(crate) fn remove_fixture_type(&mut self, ty: &TypeReference) {
+        self.type_definitions
+            .remove(ty.full_name().expect("nominal type"));
     }
 
     /// setup function overload collection with variants

@@ -17,12 +17,6 @@ pub trait CastInfoRead {
     /// Provenance of the current layer.
     fn cast_catalog_layer(&self) -> CastCatalogLayer<'_>;
 
-    #[doc(hidden)]
-    #[cfg(test)]
-    fn has_test_cast_inventory(&self) -> bool {
-        false
-    }
-
     /// Exact declaration in this layer, independent of eligibility.
     fn local_declared_cast(
         &self,

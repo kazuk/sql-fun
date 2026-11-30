@@ -67,10 +67,9 @@ definitions are handled through the table-as path described at [CREATE
 TABLE](create-table.md#create-table-as). Analysis does not enforce runtime CHECK
 OPTION checks or execute the defining query.
 
-SQLite/Turso CREATE MATERIALIZED VIEW and DROP VIEW analysis remains
-unimplemented; see the [statement support
-inventory](../statements.md#unimplemented-sqlite-and-turso-statement-analysis).
-These paths do not acquire PostgreSQL semantics from similarly named commands.
+For view removal, see [SQLite and Turso DROP VIEW](../statements.md#sqlite-and-turso-view-removal).
+SQLite/Turso CREATE MATERIALIZED VIEW analysis remains unimplemented. See the
+[statement support inventory](../statements.md#unimplemented-sqlite-and-turso-statement-analysis).
 
 ## Diagnostics
 

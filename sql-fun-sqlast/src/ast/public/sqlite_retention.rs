@@ -276,7 +276,7 @@ impl RetainSqliteTypes for StatementNode {
             Self::View(value) => value.retain_types(retainer),
             Self::Table(value) => value.retain_types(retainer),
             Self::AlterRelation(value) => value.retain_types(retainer),
-            Self::DropTable(_) | Self::DropTrigger(_) => Ok(()),
+            Self::DropTable(_) | Self::DropTrigger(_) | Self::DropView(_) => Ok(()),
             Self::Reindex(_) | Self::OptimizeIndex(_) | Self::Analyze(_) => Ok(()),
             Self::Vacuum(value) => retainer.optional(&mut value.destination),
             Self::Notify(_)
@@ -285,7 +285,6 @@ impl RetainSqliteTypes for StatementNode {
             | Self::RoleMembership(_)
             | Self::AlterFunction(_)
             | Self::DropFunction(_)
-            | Self::DropView(_)
             | Self::ExtensionMembership(_)
             | Self::DefaultPrivileges(_)
             | Self::ForeignDataWrapper(_)

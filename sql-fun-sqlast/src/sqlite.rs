@@ -373,6 +373,35 @@ mod test_schema_snapshot {
     use crate::SqlFileSnapshot;
 
     #[test]
+    fn schema_snapshot_applies_drop_view_and_continues_after_rejection() -> testresult::TestResult {
+        use crate::context::{BaseParseContext, ParseContext, ViewInfoRead};
+        use crate::names::FullName;
+        use crate::test_helpers::TestParseContext;
+
+        let file = test_helpers::schema_file(
+            "CREATE VIEW main.v AS SELECT 1 n;
+             DROP VIEW main.absent;
+             DROP VIEW main.v;
+             DROP VIEW IF EXISTS main.v;
+             CREATE VIEW main.v AS SELECT 2 m;",
+        );
+        let snapshot = SqlFileSnapshot::read(file.path())?;
+        let environment = TestParseContext::default().with_index_maintenance_engine("SQLite")?;
+        let result = SqliteDialect::parse_schema_snapshot(
+            &snapshot,
+            &environment.clone().freeze(),
+            environment.get_args(),
+            environment.metadata(),
+        )?;
+        assert_eq!(result.problems().len(), 1);
+        assert_eq!(result.problems()[0].code(), "view_not_found");
+        let name = FullName::with_schema("main", "v");
+        assert!(result.base_context().get_view_impl(&name).is_some());
+        assert!(result.base_context().view_tombstone(&name).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn analyzes_snapshot_after_source_is_deleted() {
         let file = test_helpers::schema_file("CREATE TABLE retained (id);");
         let snapshot = SqlFileSnapshot::read(file.path()).unwrap();

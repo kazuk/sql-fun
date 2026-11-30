@@ -143,6 +143,24 @@ or [registered collations and Turso locale index usage](https://github.com/kazuk
 These lookup gaps can terminate analysis. Turso execution behavior was checked
 against the Turso 0.8.3 source and upstream tests without a live runtime.
 
+## SQLite and Turso view removal
+
+`DROP VIEW [IF EXISTS] [database-name.]view-name` resolves the visible
+relation by name. An unqualified name searches the temporary schema before
+the main database and attached databases. A qualified name selects only its
+named database. A successful drop removes the view from the catalog used to
+analyze subsequent statements. Base tables and dependent views keep their
+definitions. SQLite also removes triggers on the dropped view.
+
+SQLite accepts `IF EXISTS` for a missing view or an unknown database and
+reports a wrong-kind error for a table. Turso accepts `IF EXISTS` for a
+missing view or a table, and reports an error for an unknown database even
+with `IF EXISTS`. Turso v0.8.3 keeps trigger definitions on view removal.
+
+Resolution of an attached database qualifier requires catalog information
+that the production analyzer does not yet supply
+([#550](https://github.com/kazuk/sql-fun/issues/550)).
+
 ## Unimplemented SQLite and Turso statement analysis
 
 The following SQLite/Turso statements are recognized but cannot yet be analyzed
@@ -155,7 +173,6 @@ terminate analysis instead of producing a structured diagnostic.
 | Transactions | BEGIN, COMMIT, ROLLBACK, SAVEPOINT and RELEASE | [#551](https://github.com/kazuk/sql-fun/issues/551) |
 | Index lifecycle | CREATE INDEX and DROP INDEX | [#552](https://github.com/kazuk/sql-fun/issues/552) |
 | Virtual tables | CREATE VIRTUAL TABLE | [#554](https://github.com/kazuk/sql-fun/issues/554) |
-| View removal | DROP VIEW | [#556](https://github.com/kazuk/sql-fun/issues/556) |
 | Connection settings | PRAGMA statements | [#557](https://github.com/kazuk/sql-fun/issues/557) |
 | Materialized views | CREATE MATERIALIZED VIEW | [#558](https://github.com/kazuk/sql-fun/issues/558) |
 | Named types | CREATE TYPE and DROP TYPE | [#559](https://github.com/kazuk/sql-fun/issues/559) |

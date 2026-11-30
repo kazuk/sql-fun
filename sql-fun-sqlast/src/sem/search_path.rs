@@ -117,6 +117,20 @@ pub(crate) fn search_schemas(
     schemas
 }
 
+/// SQLite DDL searches temp, main, then the catalog's attached schemas.
+pub(crate) fn sqlite_ddl_search_schemas(context: &impl BaseParseContext) -> Vec<SchemaName> {
+    let mut schemas = vec![SchemaName::from("temp"), SchemaName::from("main")];
+    for schema in context.get_search_path() {
+        if !schemas
+            .iter()
+            .any(|existing| existing.as_str().eq_ignore_ascii_case(schema.as_str()))
+        {
+            schemas.push(schema.clone());
+        }
+    }
+    schemas
+}
+
 /// Operators share routine search-path rules; SQLite operator tokens are local.
 pub(crate) fn expand_operator_search_path<TContext, TResult, F>(
     context: &TContext,

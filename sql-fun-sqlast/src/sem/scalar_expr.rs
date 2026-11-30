@@ -66,6 +66,7 @@ pub(crate) use self::{
     whole_row::WholeRowFields,
 };
 use crate::sem::OperatorIdentity;
+use crate::sem::cast_resolution::CastResolution;
 use crate::{
     StringSpan,
     ast::{Dialect, Expr as AstExpr, Name, TypeName, ddl::AlterDefinition as AstAlterDefinition},

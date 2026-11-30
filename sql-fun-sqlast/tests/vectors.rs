@@ -5,8 +5,8 @@ mod test_helpers;
 
 use crate::test_helpers::heavy;
 use ::sql_fun_sqlast::{
-    context::{CastInfoRead, TypeInfoRead},
-    sem::TypeReference,
+    context::TypeInfoRead,
+    sem::{CastResolution, TypeReference},
 };
 
 #[rstest::rstest]

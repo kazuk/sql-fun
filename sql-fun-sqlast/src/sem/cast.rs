@@ -527,7 +527,7 @@ mod application_tests {
     use crate::{
         context::{CastInfoRead, ParseContext},
         names::FullName,
-        sem::TypeReference,
+        sem::{TypeReference, cast_resolution::CastResolution},
         test_helpers::{
             ownership::{apply_ownership_sql, ownership_context},
             schema_layer,

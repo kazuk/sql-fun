@@ -2,16 +2,14 @@
 //! These are inference data, not a second catalog or analysis environment.
 
 use crate::sem::CommonType;
-use crate::{
-    context::CastInfoRead,
-    sem::{
-        MinMaxExpr, ParseContext, PgBuiltInType, TypeReference,
-        parameter_constraints::{
-            ConstraintGraph, InputTypeConstraint, SignatureAlternative, default_types,
-            environment::InferenceEnvironment,
-        },
-        problem::MinMaxProblem,
+use crate::sem::cast_resolution::CastResolution;
+use crate::sem::{
+    MinMaxExpr, ParseContext, PgBuiltInType, TypeReference,
+    parameter_constraints::{
+        ConstraintGraph, InputTypeConstraint, SignatureAlternative, default_types,
+        environment::InferenceEnvironment,
     },
+    problem::MinMaxProblem,
 };
 
 use std::{

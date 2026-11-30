@@ -5,9 +5,9 @@ mod test_helpers;
 
 use crate::test_helpers::heavy::type_metadata_regressions as heavy;
 use ::sql_fun_sqlast::{
-    context::{BaseParseContext, CastInfoRead, ParseContext},
+    context::{BaseParseContext, ParseContext, SchemaFileContext},
     names::{ColumnName, FullName, ViewName},
-    sem::{PgBuiltInType, TypeReference},
+    sem::{CastResolution, PgBuiltInType, TypeReference},
 };
 
 #[test]
@@ -67,7 +67,13 @@ fn same_type_cast_retains_view_column_lineage(
 
 #[test]
 fn loaded_preferred_cast_retains_existing_priority() -> Result<(), Box<dyn std::error::Error>> {
-    let context = heavy::catalog("")?;
+    let catalog = heavy::catalog("")?;
+    let context = SchemaFileContext::new(
+        std::path::Path::new("preferred-cast.sql"),
+        &catalog,
+        catalog.get_args(),
+        catalog.metadata(),
+    );
     let preferred_type = TypeReference::from_master_type_name("float8");
     let preferred = context
         .get_implicit_cast(&PgBuiltInType::int4(), &preferred_type)

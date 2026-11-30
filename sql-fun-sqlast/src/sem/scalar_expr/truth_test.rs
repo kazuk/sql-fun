@@ -1,4 +1,5 @@
 use crate::sem::CommonType;
+use crate::sem::cast_resolution::CastResolution;
 use crate::sem::{
     AnalysisError, AnalysisProblem, InputTypeConstraint, ParameterConstraints, ParseContext,
     PgBuiltInType, ResolvedTypes, SemScalarExpr, TypeReference,

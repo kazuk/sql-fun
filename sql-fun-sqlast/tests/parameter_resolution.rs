@@ -50,9 +50,9 @@ fn real_catalog_contexts_produce_constraints(
 #[test]
 fn schema_defined_enum_supports_explicit_io_casts() -> Result<(), Box<dyn std::error::Error>> {
     use ::sql_fun_sqlast::{
-        context::{CastInfoRead, SchemaFileContext},
+        context::SchemaFileContext,
         names::FullName,
-        sem::TypeReference,
+        sem::{CastResolution, TypeReference},
     };
     let mut cache_context = create_cache_context();
     let definition = parse_statements(

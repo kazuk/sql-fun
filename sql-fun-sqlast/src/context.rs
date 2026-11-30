@@ -35,7 +35,7 @@ pub use self::{
     access_method_info::{AccessMethodInfoRead, AccessMethodInfoWrite},
     base_context::{BaseContext, PgBuiltInFunctions, PgBuiltinCasts, PgBuiltinOperators},
     base_parse_context::BaseParseContext,
-    cast_info::CastInfoRead,
+    cast_info::{CastCatalogLayer, CastInfoRead},
     conflict_info::ConflictInfoRead,
     diagnostic::DiagnosticContext,
     foreign_data_wrapper_info::{ForeignDataWrapperInfoRead, ForeignDataWrapperInfoWrite},

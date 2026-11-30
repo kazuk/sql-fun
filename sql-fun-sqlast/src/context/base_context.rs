@@ -423,6 +423,10 @@ impl BaseContext {
 mod test_metadata;
 
 impl TypeInfoRead for BaseContext {
+    fn local_type_references(&self) -> Vec<TypeReference> {
+        self.type_references()
+    }
+
     fn type_references(&self) -> Vec<TypeReference> {
         self.types
             .iter()
@@ -457,7 +461,8 @@ impl TypeInfoRead for BaseContext {
             if Dialect::from(&self.metadata) != Dialect::postgres() {
                 return None;
             }
-            let (name, _) = self.builtin_cast_type(type_name)?;
+            let name = Self::builtin_cast_key(type_name)?;
+            self.get_type_impl(&FullName::with_schema("pg_catalog", name))?;
             // pg_type.json omits typelem for these PostgreSQL catalog vectors.
             let element = match name {
                 "int2vector" => "int2",

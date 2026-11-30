@@ -334,7 +334,7 @@ impl FunctionParam {
         self.castability_one_from_catalog(context, source_type)
     }
 
-    pub(crate) fn castability_one_from_catalog<TCatalog: BaseParseContext>(
+    pub(crate) fn castability_one_from_catalog<TCatalog: ParseContext>(
         &self,
         context: &TCatalog,
         source_type: &Option<TypeReference>,
@@ -377,7 +377,7 @@ impl FunctionParam {
         self.castability_variadic_from_catalog(context, source_types)
     }
 
-    pub(crate) fn castability_variadic_from_catalog<TCatalog: BaseParseContext>(
+    pub(crate) fn castability_variadic_from_catalog<TCatalog: ParseContext>(
         &self,
         context: &TCatalog,
         source_types: &IVec<Option<TypeReference>>,

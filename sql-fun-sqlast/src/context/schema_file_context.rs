@@ -950,7 +950,7 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
         relation: &FullName,
         scope: TriggerInventoryScope,
     ) -> Vec<TriggerInventoryMember> {
-        if scope == TriggerInventoryScope::Complete {
+        if scope.includes_internal() {
             todo!("catalog retrieval of PostgreSQL internal trigger membership (#1350)");
         }
         let table = self

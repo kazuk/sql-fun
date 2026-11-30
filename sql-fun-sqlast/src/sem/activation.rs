@@ -226,9 +226,9 @@ impl ActivationChange {
                 let user_only = matches!(self.selector, ActivationSelector::UserTriggers);
                 let mut selected = Vec::new();
                 let scope = if user_only {
-                    TriggerInventoryScope::NonInternal
+                    TriggerInventoryScope::non_internal()
                 } else {
-                    TriggerInventoryScope::Complete
+                    TriggerInventoryScope::complete()
                 };
                 for member in context.relation_activation_triggers(relation, scope) {
                     if user_only && member.is_internal() {

@@ -37,14 +37,17 @@ sql-fun does not validate the syntax inside JSON path strings
 See [JSON_TABLE](clauses/from.md#document-table-sources) and
 [XMLTABLE](clauses/from.md#xmltable) for document table output columns.
 
+## SQLite literals
+
+SQLite BLOB literals use `X'…'` or `x'…'` with pairs of hexadecimal digits.
+`X''` represents an empty BLOB. Expression analysis preserves the bytes and
+reports a non-null BLOB type when the literal is projected directly. Odd-length
+payloads and non-hexadecimal characters produce syntax errors.
+
 ## SQLite literal limitations
 
-SQLite BLOB literals such as `X'4142'` are not yet supported by expression
-analysis ([#497](https://github.com/kazuk/sql-fun/issues/497)) and can terminate
-analysis instead of producing a structured diagnostic.
-
 Keyword-valued PRAGMA settings, such as `PRAGMA foreign_keys = ON` and
-`PRAGMA journal_mode = DELETE`, also lack value analysis
+`PRAGMA journal_mode = DELETE`, lack value analysis
 ([#498](https://github.com/kazuk/sql-fun/issues/498)). PRAGMA statements are
 separately [unsupported as statements](statements.md#unimplemented-sqlite-and-turso-statement-analysis);
 recognizing a keyword value does not make those settings effective in later

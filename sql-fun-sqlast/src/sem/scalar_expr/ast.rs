@@ -150,7 +150,7 @@ impl SemScalarExpr {
             Expr::Parameter(parameter) => Ok(context
                 .parameter(parameter.position())
                 .with_parameter_location(*parameter.location())),
-            Expr::Literal(value) => Ok(Self::from_ast_literal(value)),
+            Expr::Literal(value) => Self::from_ast_literal(value, context),
             Expr::Column(name) => Self::from_ast_column(name, context, scope),
             Expr::Star(name) if context.dialect() == Dialect::postgres() && !name.is_empty() => {
                 scope.resolve_whole_row(context, &FullName::from_ast_name(name)?)
@@ -400,17 +400,46 @@ impl SemScalarExpr {
 }
 
 impl SemScalarExpr {
-    pub(crate) fn from_ast_literal(ast: &Literal) -> Self {
+    fn from_ast_literal(ast: &Literal, context: &impl ParseContext) -> Result<Self, AnalysisError> {
         let value = match ast {
-            Literal::Null => return ScalarConstExpr::null(),
+            Literal::Null => return Ok(ScalarConstExpr::null()),
             Literal::Integer(value) => ScalarConstExpr::new_integer(*value),
             Literal::Numeric(value) => ScalarConstExpr::numeric(value),
             Literal::String(value) => ScalarConstExpr::string(value),
             Literal::Boolean(value) => ScalarConstExpr::boolean(*value),
             Literal::BitString(value) => ScalarConstExpr::bit_string(value),
-            Literal::Blob(_) | Literal::Keyword(_) => todo!("literal semantic analysis"),
+            Literal::Blob(value) if context.dialect() == Dialect::sqlite() => {
+                let bytes = ::hex::decode(value).map_err(|_| {
+                    AnalysisError::unexpected_input_error("invalid SQLite BLOB literal payload")
+                })?;
+                ScalarConstExpr::Blob(bytes)
+            }
+            Literal::Blob(_) => {
+                return Err(AnalysisError::unexpected_input_error(
+                    "BLOB literal requires the SQLite dialect",
+                ));
+            }
+            Literal::Keyword(_) => todo!("literal semantic analysis"),
         };
-        Self::literal(&value)
+        Ok(Self::literal(&value))
+    }
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod blob_literal_tests {
+    use crate::{
+        ast::{Dialect, Literal},
+        sem::{AnalysisError, SemScalarExpr},
+        test_helpers::TestParseContext,
+    };
+
+    #[test]
+    fn malformed_payload_returns_an_analysis_error() {
+        let context = TestParseContext::default().with_dialect(Dialect::sqlite());
+        assert!(matches!(
+            SemScalarExpr::from_ast_literal(&Literal::Blob("0".to_owned()), &context),
+            Err(AnalysisError::UnexpectedInput(_))
+        ));
     }
 }
 

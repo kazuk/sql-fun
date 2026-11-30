@@ -118,7 +118,7 @@ pub(crate) fn search_schemas(
 }
 
 /// SQLite DDL searches temp, main, then the catalog's attached schemas.
-pub(crate) fn sqlite_ddl_search_schemas(context: &impl BaseParseContext) -> Vec<SchemaName> {
+pub(crate) fn sqlite_ddl_search_schemas(context: &impl ParseContext) -> Vec<SchemaName> {
     let mut schemas = vec![SchemaName::from("temp"), SchemaName::from("main")];
     for schema in context.get_search_path() {
         if !schemas

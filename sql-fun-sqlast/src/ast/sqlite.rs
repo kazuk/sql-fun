@@ -60,11 +60,7 @@ impl TryFrom<&syn::Stmt> for StatementNode {
             syn::Stmt::CreateTrigger(trigger) => {
                 Ok(Self::create_trigger(CreateTrigger::try_from(trigger)?))
             }
-            syn::Stmt::DropView(view) => Ok(Self::drop_view(DropView {
-                targets: vec![Name::from(view.view_name())],
-                if_exists: *view.if_exists(),
-                behavior: DropBehavior::Restrict,
-            })),
+            syn::Stmt::DropView(view) => Ok(Self::drop_view(DropView::from(view))),
             syn::Stmt::CreateView(view) => Ok(Self::view(View::try_from(view)?)),
             syn::Stmt::DropTable(drop_table) => Ok(Self::drop_table(DropTable::from(drop_table))),
             _ => AnalysisError::raise_unexpected_input("top-level SQLite statement"),
@@ -106,6 +102,16 @@ impl StatementNode {
             | syn::Stmt::Delete(_)
             | syn::Stmt::Insert(_)) => Self::try_from(supported),
             _ => todo!(),
+        }
+    }
+}
+
+impl From<&syn::DropView> for DropView {
+    fn from(view: &syn::DropView) -> Self {
+        Self {
+            targets: vec![Name::from(view.view_name())],
+            if_exists: *view.if_exists(),
+            behavior: DropBehavior::Restrict,
         }
     }
 }

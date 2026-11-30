@@ -39,8 +39,6 @@ pub enum SqliteMaintenance {
     Analyze(AnalyzeTarget),
     /// Rebuild or copy a database.
     Vacuum(VacuumOperation),
-    /// A VACUUM statement whose explicit source database was not found.
-    RejectedVacuum(Box<RejectedMaintenance>),
 }
 
 /// The operand and reason retained when a maintenance name cannot be resolved.
@@ -69,8 +67,8 @@ impl RejectedMaintenance {
 /// Bound SQLite database rebuild or copy.
 #[derive(Clone, Debug, derive_getters::Getters)]
 pub struct VacuumOperation {
-    /// Source database.
-    database: SchemaName,
+    /// Resolved source database or the retained lookup rejection.
+    database: Result<SchemaName, Box<RejectedMaintenance>>,
     /// Destination expression for VACUUM INTO.
     destination: Option<Box<SemScalarExpr>>,
     /// Whether the destination passed the static filename type check.
@@ -249,14 +247,14 @@ impl SqliteMaintenance {
         let database = if let Some(name) = statement.database()
             && let Some(database) = name.parts().first()
         {
-            let Some(resolved) = context.sqlite_database(database) else {
+            if let Some(resolved) = context.sqlite_database(database) {
+                Ok(resolved)
+            } else {
                 let problem = AnalysisProblem::sqlite_maintenance_database_missing(database);
-                let rejection = RejectedMaintenance::report(name, problem, context)?;
-                return Ok(SemAst::sqlite_maintenance(Self::RejectedVacuum(rejection)));
-            };
-            resolved
+                Err(RejectedMaintenance::report(name, problem, context)?)
+            }
         } else {
-            SchemaName::from("main")
+            Ok(SchemaName::from("main"))
         };
         let destination = statement
             .destination()
@@ -375,13 +373,12 @@ mod tests {
         assert_eq!(parameter.binding_type(), Some(PgBuiltInType::text()));
         assert!(matches!(result.ast(), SemAst::SqliteMaintenance(value)
             if matches!(value.as_ref(), SqliteMaintenance::Vacuum(operation)
-                if operation.database().as_str() == "main" && operation.destination().is_some())));
+                if operation.database().as_ref().is_ok_and(|database| database.as_str() == "main") && operation.destination().is_some())));
         assert!(ast.deparse_sql(Dialect::sqlite())?.contains("?1"));
         Ok(())
     }
 
     #[rstest::rstest]
-    #[case::unknown_database("VACUUM missing", "sqlite_maintenance_database_missing")]
     #[case::numeric("VACUUM INTO 10", "sqlite_vacuum_destination_not_text")]
     #[case::null("VACUUM INTO NULL", "sqlite_vacuum_destination_not_text")]
     fn rejects_invalid_operands(#[case] sql: &str, #[case] code: &str) -> testresult::TestResult {
@@ -392,16 +389,59 @@ mod tests {
         let SemAst::SqliteMaintenance(operation) = result.ast() else {
             panic!("expected a maintenance outcome");
         };
-        match operation.as_ref() {
-            SqliteMaintenance::RejectedVacuum(rejection) => {
-                assert_eq!(rejection.problem().code(), code)
-            }
-            SqliteMaintenance::Vacuum(vacuum) => {
-                assert!(!vacuum.destination_valid());
-                assert!(vacuum.destination().is_some());
-            }
-            _ => panic!("expected a rejected maintenance operation"),
-        }
+        let SqliteMaintenance::Vacuum(vacuum) = operation.as_ref() else {
+            panic!("expected a VACUUM outcome");
+        };
+        assert!(!vacuum.destination_valid());
+        assert!(vacuum.destination().is_some());
+        let next = SemAst::from_ast(
+            &statement("SELECT 1", Dialect::sqlite()),
+            result.into_context(),
+            &mut cache,
+        )?;
+        assert!(next.ast().result_columns().is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn missing_database_keeps_destination_and_parameter_binding() -> testresult::TestResult {
+        let context = TestParseContext::default().with_dialect(Dialect::sqlite());
+        let mut cache = CacheContext::new();
+        let ast = statement("VACUUM missing INTO ?1", Dialect::sqlite());
+        let result = SemAst::from_ast(&ast, context, &mut cache)?;
+
+        let SemAst::SqliteMaintenance(operation) = result.ast() else {
+            panic!("expected a maintenance outcome");
+        };
+        let SqliteMaintenance::Vacuum(vacuum) = operation.as_ref() else {
+            panic!("expected a VACUUM outcome");
+        };
+        let rejection = vacuum.database().as_ref().expect_err("missing database");
+        assert_eq!(rejection.name(), &["missing"]);
+        assert_eq!(
+            rejection.problem().code(),
+            "sqlite_maintenance_database_missing"
+        );
+        assert!(
+            result
+                .context()
+                .has_reported_problem("sqlite_maintenance_database_missing")
+        );
+        assert_eq!(
+            vacuum
+                .destination()
+                .as_ref()
+                .expect("analyzed destination")
+                .get_type(),
+            Some(PgBuiltInType::text()),
+        );
+        let parameter = result
+            .context()
+            .parameter_constraints()
+            .parameter(1)
+            .expect("filename parameter");
+        assert_eq!(parameter.binding_type(), Some(PgBuiltInType::text()));
+
         let next = SemAst::from_ast(
             &statement("SELECT 1", Dialect::sqlite()),
             result.into_context(),

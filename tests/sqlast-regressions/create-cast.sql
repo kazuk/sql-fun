@@ -113,3 +113,10 @@ WITH FUNCTION public.to_whole_array(public.cast_source[]);
 CREATE FUNCTION public.consume_array(public.cast_array_element[]) RETURNS integer
 LANGUAGE sql AS 'SELECT 1';
 CREATE TABLE public.cast_array_outputs (items public.cast_array_element[]);
+
+CREATE FUNCTION public.consume_implicit_array(public.cast_implicit[]) RETURNS integer
+LANGUAGE sql AS 'SELECT 1';
+CREATE FUNCTION public.consume_assignment_array(public.cast_assignment[]) RETURNS integer
+LANGUAGE sql AS 'SELECT 1';
+CREATE TABLE public.cast_implicit_array_outputs (items public.cast_implicit[]);
+CREATE TABLE public.cast_assignment_array_outputs (items public.cast_assignment[]);

@@ -8,9 +8,7 @@ heavy	between-symmetric-19
 heavy	bounded-parameter-inference-17
 heavy	bounded-parameter-inference-18
 heavy	bounded-parameter-inference-19
-heavy	truth-tests-19
-medium	alter-constraint-18
-medium	alter-constraint-19
+heavy	project-roles-17
 medium	alter-function-parallel-17
 medium	alter-function-parallel-18
 medium	alter-function-parallel-19
@@ -37,7 +35,7 @@ medium	bundled-btree_gist-18
 medium	bundled-btree_gist-19
 medium	bundled-citext-18
 medium	bundled-citext-19
-medium	bundled-hstore-19
+medium	bundled-cube-19
 medium	bundled-isn-17
 medium	bundled-isn-18
 medium	bundled-isn-19
@@ -59,10 +57,10 @@ medium	bundled-pg_stat_statements-17
 medium	bundled-pg_stat_statements-18
 medium	bundled-pg_stat_statements-19
 medium	bundled-pg_walinspect-17
+medium	bundled-seg-17
 medium	case-common-types-17
 medium	case-common-types-18
 medium	case-common-types-19
-medium	coalesce_semantic-19
 medium	collate-17
 medium	collate-18
 medium	collate-19
@@ -105,6 +103,9 @@ medium	drop-function-19
 medium	drop-operator-17
 medium	drop-operator-18
 medium	drop-operator-19
+medium	drop-view-17
+medium	drop-view-18
+medium	drop-view-19
 medium	extension-membership-17
 medium	extension-membership-18
 medium	extension-membership-19
@@ -149,7 +150,6 @@ medium	postgres18-syntax-18-19
 medium	privilege-statements-17
 medium	privilege-statements-18
 medium	privilege-statements-19
-medium	project-roles-17
 medium	project-roles-18
 medium	project-roles-19
 medium	project-roles-empty-17
@@ -158,7 +158,6 @@ medium	project-roles-empty-19
 medium	recursive-ctes-17
 medium	recursive-ctes-18
 medium	recursive-ctes-19
-medium	row-security-18
 medium	rows-17
 medium	rows-18
 medium	rows-19
@@ -216,8 +215,6 @@ medium	schema-update-19
 medium	schema-views-assignments-17
 medium	schema-views-assignments-18
 medium	schema-views-assignments-19
-medium	schema-views-automatic-18
-medium	schema-views-automatic-19
 medium	schema-views-diagnostics-17
 medium	schema-views-diagnostics-18
 medium	schema-views-diagnostics-19
@@ -242,14 +239,19 @@ medium	table-checks-19
 medium	table-renames-17
 medium	table-renames-18
 medium	table-renames-19
+medium	text-search-dictionaries-18
+medium	text-search-dictionaries-19
 medium	truth-tests-17
 medium	truth-tests-18
+medium	truth-tests-19
 light	access-methods-17
 light	access-methods-18
 light	access-methods-19
 light	alter-constraint-17
+light	alter-constraint-18
 light	alter-constraint-18-18
 light	alter-constraint-18-19
+light	alter-constraint-19
 light	arrays-names-17
 light	arrays-names-18
 light	arrays-names-19
@@ -273,7 +275,6 @@ light	bundled-bloom-19
 light	bundled-citext-17
 light	bundled-cube-17
 light	bundled-cube-18
-light	bundled-cube-19
 light	bundled-cube-1_2-17
 light	bundled-cube-1_2-18
 light	bundled-dblink-17
@@ -298,6 +299,7 @@ light	bundled-fuzzystrmatch-18
 light	bundled-fuzzystrmatch-19
 light	bundled-hstore-17
 light	bundled-hstore-18
+light	bundled-hstore-19
 light	bundled-insert_username-17
 light	bundled-insert_username-18
 light	bundled-insert_username-19
@@ -346,7 +348,6 @@ light	bundled-postgres_fdw-1_2-19
 light	bundled-refint-17
 light	bundled-refint-18
 light	bundled-refint-19
-light	bundled-seg-17
 light	bundled-seg-18
 light	bundled-seg-19
 light	bundled-sslinfo-17
@@ -381,6 +382,7 @@ light	casts-18
 light	casts-19
 light	coalesce_semantic-17
 light	coalesce_semantic-18
+light	coalesce_semantic-19
 light	deprecated-references-17
 light	deprecated-references-18
 light	deprecated-references-19
@@ -396,9 +398,6 @@ light	document-xml-19
 light	domain-operators-default-17
 light	domain-operators-default-18
 light	domain-operators-default-19
-light	drop-view-17
-light	drop-view-18
-light	drop-view-19
 light	jsonb-integer-casts-18
 light	jsonb-integer-casts-19
 light	jsonb-integer-casts-pg17-17
@@ -415,6 +414,7 @@ light	project-roles-omitted-17
 light	project-roles-omitted-18
 light	project-roles-omitted-19
 light	row-security-17
+light	row-security-18
 light	row-security-19
 light	schema-base-types-array-return-19
 light	schema-base-types-array-return-legacy-17
@@ -459,6 +459,8 @@ light	schema-join-17
 light	schema-join-18
 light	schema-join-19
 light	schema-views-automatic-17
+light	schema-views-automatic-18
+light	schema-views-automatic-19
 light	schema-views-special-17
 light	schema-views-special-18
 light	schema-views-special-19
@@ -469,8 +471,6 @@ light	table-foreign-keys-17
 light	table-foreign-keys-18
 light	table-foreign-keys-19
 light	text-search-dictionaries-17
-light	text-search-dictionaries-18
-light	text-search-dictionaries-19
 light	text-search-templates-17
 light	text-search-templates-18
 light	text-search-templates-19

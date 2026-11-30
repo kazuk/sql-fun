@@ -90,3 +90,26 @@ RETURNS public.cast_source LANGUAGE sql STRICT
 AS 'SELECT NULL::public.cast_source';
 CREATE CAST (public.cast_source AS public.cast_source)
 WITH FUNCTION public.cast_source_length(public.cast_source, integer);
+
+CREATE TYPE public.cast_array_element AS ENUM ('one');
+CREATE TYPE public.cast_array_uncastable AS ENUM ('one');
+CREATE FUNCTION public.to_array_element(public.cast_source)
+RETURNS public.cast_array_element LANGUAGE sql STRICT
+AS 'SELECT NULL::public.cast_array_element';
+CREATE CAST (public.cast_source AS public.cast_array_element)
+WITH FUNCTION public.to_array_element(public.cast_source);
+
+CREATE TABLE public.cast_array_inputs (
+    items public.cast_source[] NOT NULL,
+    optional_items public.cast_source[]
+);
+
+CREATE FUNCTION public.to_whole_array(public.cast_source[])
+RETURNS public.cast_nullable[] LANGUAGE sql STRICT
+AS 'SELECT NULL::public.cast_nullable[]';
+CREATE CAST (public.cast_source[] AS public.cast_nullable[])
+WITH FUNCTION public.to_whole_array(public.cast_source[]);
+
+CREATE FUNCTION public.consume_array(public.cast_array_element[]) RETURNS integer
+LANGUAGE sql AS 'SELECT 1';
+CREATE TABLE public.cast_array_outputs (items public.cast_array_element[]);

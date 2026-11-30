@@ -19,6 +19,13 @@ without requiring an ordinary named cast entry for the anonymous row. Array
 casts retain array identity and can supply an element target to empty or nested
 [ARRAY constructors](arrays-and-rows.md).
 
+For an explicit cast between enum array columns, PostgreSQL uses a declared
+cast between the array types when one exists. Otherwise it can apply a
+project-schema cast between the enum types to each element. With an
+element-wise conversion, a non-NULL input array remains non-NULL even when
+the conversion produces NULL elements. A function that casts the whole array
+can make the result column nullable.
+
 With PostgreSQL 18 and 19 catalogs, an explicit cast from `jsonb` to
 `smallint`, `integer` or `bigint` retains its integer result type and
 is reported as nullable, even for a non-NULL operand. PostgreSQL can

@@ -485,5 +485,104 @@
         }
       ]
     }
+  },
+  {
+    "name": "explicit-array-column-element-cast",
+    "sql": "SELECT items::public.cast_array_element[] AS result FROM public.cast_array_inputs",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cast_array_element",
+            "is_array": true
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "explicit-nullable-array-column-element-cast",
+    "sql": "SELECT optional_items::public.cast_array_element[] AS result FROM public.cast_array_inputs",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cast_array_element",
+            "is_array": true
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "explicit-array-column-without-element-cast",
+    "sql": "SELECT items::public.cast_array_uncastable[] AS result FROM public.cast_array_inputs",
+    "expected": {
+      "diagnostics": [
+        "explicit_cast_not_defined"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cast_array_uncastable",
+            "is_array": true
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "explicit-whole-array-cast-takes-precedence",
+    "sql": "SELECT items::public.cast_nullable[] AS result FROM public.cast_array_inputs",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cast_nullable",
+            "is_array": true
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "explicit-array-element-cast-is-not-implicit",
+    "sql": "SELECT public.consume_array(items) AS result FROM public.cast_array_inputs",
+    "expected": {
+      "diagnostics": [
+        "function_overload_resolution_failed"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "unknown"
+        }
+      ]
+    }
+  },
+  {
+    "name": "explicit-array-element-cast-is-not-assignment",
+    "sql": "INSERT INTO public.cast_array_outputs SELECT items FROM public.cast_array_inputs",
+    "expected": {
+      "diagnostics": [
+        "insert_semantics"
+      ],
+      "columns": []
+    }
   }
 ]

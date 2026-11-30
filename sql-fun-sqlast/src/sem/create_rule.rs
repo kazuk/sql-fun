@@ -4,8 +4,8 @@ use crate::{
     context::BaseParseContext,
     names::{FullName, LocalName, TableName, ViewName},
     sem::{
-        AnalysisError, AnalysisProblem, ColumnRename, ParseContext, SelectStatement, SemAst,
-        SemScalarExpr, SourcePathWithSpan, ViewColumnLineage,
+        ActivationMode, AnalysisError, AnalysisProblem, ColumnRename, ParseContext,
+        SelectStatement, SemAst, SemScalarExpr, SourcePathWithSpan, ViewColumnLineage,
         problem::RuleProblem,
         traversal::{ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut},
         view_write::WriteEvent,
@@ -148,6 +148,7 @@ impl RuleEvent {
 /// Completed CREATE RULE semantics, independent of applying or executing it.
 #[derive(Debug, Clone)]
 pub struct CreateRule {
+    activation: ActivationMode,
     identity: RuleIdentity,
     event: RuleEvent,
     replace: bool,
@@ -159,6 +160,15 @@ pub struct CreateRule {
     select_lineage: Option<ViewColumnLineage>,
 }
 impl CreateRule {
+    /// Effective PostgreSQL activation state.
+    pub const fn activation(&self) -> ActivationMode {
+        self.activation
+    }
+
+    pub(crate) fn set_activation(&mut self, mode: ActivationMode) {
+        self.activation = mode;
+    }
+
     pub(crate) fn visit_references<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
@@ -204,6 +214,7 @@ impl CreateRule {
         context: &impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let mut definition = Self {
+            activation: ActivationMode::default(),
             identity: identity.clone(),
             event,
             replace,
@@ -408,7 +419,11 @@ impl CreateRule {
         } else {
             context
         };
-        context.register_rule(self)
+        let mut definition = self.clone();
+        if let Some(existing) = context.rule(&self.identity) {
+            definition.set_activation(existing.activation());
+        }
+        context.register_rule(&definition)
     }
 }
 

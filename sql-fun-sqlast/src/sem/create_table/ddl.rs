@@ -245,6 +245,8 @@ impl CreateTable {
             )?);
         }
         let mut table = Self::new(&name, columns, ast.mode(), ast.temporary(), source);
+        table.partitioned = ast.is_partitioned();
+        table.partition = ast.is_partition();
         table.retain_serial_sequences(serials.into_sequences());
         for definition in ast.constraints() {
             if let Some(constraint) =

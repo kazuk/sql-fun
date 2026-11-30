@@ -49,6 +49,8 @@ pub struct TestContext<Constraints> {
     text_search_dictionaries: HashMap<FullName, TextSearchDictionaryDefinition>,
     foreign_data_wrappers: HashMap<String, CreateForeignDataWrapper>,
     triggers: HashMap<TriggerIdentity, Option<CreateTrigger>>,
+    activation_triggers: HashMap<FullName, Vec<(TriggerIdentity, bool)>>,
+    partition_trigger_clones: HashMap<TriggerIdentity, Vec<TriggerIdentity>>,
     masters: Option<ConflictMasters>,
     function_set_properties: HashMap<(FullName, OverloadVariant), bool>,
     sampling_methods: Option<HashMap<FullName, SamplingMethodLookup>>,
@@ -103,6 +105,24 @@ pub fn test_context() -> TestParseContext {
 }
 
 impl TestParseContext {
+    pub(crate) fn setup_activation_triggers(
+        &mut self,
+        relation: &FullName,
+        triggers: &[(TriggerIdentity, bool)],
+    ) {
+        self.activation_triggers
+            .insert(relation.clone(), triggers.to_vec());
+    }
+
+    pub(crate) fn setup_partition_trigger_clones(
+        &mut self,
+        identity: &TriggerIdentity,
+        clones: &[TriggerIdentity],
+    ) {
+        self.partition_trigger_clones
+            .insert(identity.clone(), clones.to_vec());
+    }
+
     #[cfg(feature = "sqlite")]
     pub(crate) fn setup_sqlite_attachment(&mut self, database: SchemaName) {
         self.sqlite_attachments.push(database);
@@ -639,6 +659,18 @@ impl crate::context::RuleInfoWrite for TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> crate::context::TriggerInfoRead for TestContext<Constraints> {
+    fn relation_activation_triggers(
+        &self,
+        relation: &FullName,
+        _include_internal: bool,
+    ) -> Vec<(TriggerIdentity, bool)> {
+        self.activation_triggers[relation].clone()
+    }
+
+    fn partition_trigger_clones(&self, identity: &TriggerIdentity) -> Vec<TriggerIdentity> {
+        self.partition_trigger_clones[identity].clone()
+    }
+
     fn trigger_is_cancelled(&self, identity: &TriggerIdentity) -> bool {
         self.triggers.get(identity).is_some_and(Option::is_none)
     }
@@ -962,6 +994,8 @@ impl ParseContext for TestParseContext {
             ownership: self.ownership,
             extension_memberships: self.extension_memberships,
             triggers: self.triggers,
+            activation_triggers: self.activation_triggers,
+            partition_trigger_clones: self.partition_trigger_clones,
             access_methods: self.access_methods,
             text_search_templates: self.text_search_templates,
             text_search_dictionaries: self.text_search_dictionaries,

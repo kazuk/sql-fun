@@ -90,6 +90,7 @@ pub use self::privileges::{
     DeclaredPrivilege, ObjectPrivilegeChange, ObjectPrivilegeDeclaration, PrivilegeOperation,
     PrivilegeRole, RoleMembershipDeclaration,
 };
+mod activation;
 pub(crate) mod ownership;
 mod parameter_constraints;
 pub(crate) mod parameter_resolution;
@@ -102,6 +103,9 @@ mod relation_alteration;
 mod resolution;
 mod resolved_types;
 mod row_security;
+pub use activation::{
+    ActivationChange, ActivationIdentity, ActivationMode, ActivationOutcome, ActivationSelector,
+};
 mod sampling_method;
 mod scalar_expr;
 pub(crate) mod search_path;

@@ -6,11 +6,11 @@ use crate::{
     context::GetSourcePathWithSpan,
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
-        AlterColumnAttributes, AlterColumnDefinition, AlterColumnType, AlterConstraint,
-        AnalysisError, AnalysisProblem, ColumnAddition, ColumnConstraintTrait, ColumnDefinition,
-        ColumnDrop, ColumnRename, Constraint, ConstraintChangeOutcome, ConstraintNames,
-        CreateIndex, CreateSequence, CreateTable, CreateView, OwnerSpecification, ParseContext,
-        RelationAlteration, RowSecurityChange, SemScalarExpr, SourcePathWithSpan,
+        ActivationChange, AlterColumnAttributes, AlterColumnDefinition, AlterColumnType,
+        AlterConstraint, AnalysisError, AnalysisProblem, ColumnAddition, ColumnConstraintTrait,
+        ColumnDefinition, ColumnDrop, ColumnRename, Constraint, ConstraintChangeOutcome,
+        ConstraintNames, CreateIndex, CreateSequence, CreateTable, CreateView, OwnerSpecification,
+        ParseContext, RelationAlteration, RowSecurityChange, SemScalarExpr, SourcePathWithSpan,
         problem::ViewProblem, traversal::SemanticVisitor,
     },
 };
@@ -342,6 +342,14 @@ impl AlterTable {
             .find_map(AlterObjSubCommand::applied_owner)
     }
 
+    pub(crate) fn with_activation_commands(mut self, commands: Vec<AlterObjSubCommand>) -> Self {
+        self.applicable &= commands
+            .iter()
+            .all(AlterObjSubCommand::declaration_can_apply);
+        self.commands.extend(commands);
+        self
+    }
+
     pub(crate) fn resolved_commands(
         requested: &TableName,
         target: Option<&TableName>,
@@ -402,6 +410,8 @@ impl AlterView {
 
 #[derive(Debug, Clone)]
 pub enum AlterObjSubCommand {
+    /// Completed trigger or rule activation.
+    Activation(ActivationChange),
     /// Completed row-security action and target outcome.
     RowSecurity(RowSecurityChange),
     /// An analyzed PostgreSQL column-attribute operation.
@@ -576,6 +586,7 @@ impl AlterObjSubCommand {
     fn declaration_can_apply(&self) -> bool {
         match self {
             Self::RowSecurity(change) => change.can_apply(),
+            Self::Activation(change) => change.can_apply(),
             Self::ChangeConstraint(change) => change.outcome() != ConstraintChangeOutcome::Rejected,
             Self::ColumnAttributes(change) => change.can_apply(),
             Self::ColumnType(change) => change.is_valid(),

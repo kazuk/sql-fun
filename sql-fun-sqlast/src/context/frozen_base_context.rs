@@ -541,6 +541,22 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::TriggerInfoRead for $context {
+            fn relation_activation_triggers(
+                &self,
+                relation: &FullName,
+                include_internal: bool,
+            ) -> Vec<($crate::sem::TriggerIdentity, bool)> {
+                self.$catalog()
+                    .relation_activation_triggers(relation, include_internal)
+            }
+
+            fn partition_trigger_clones(
+                &self,
+                identity: &$crate::sem::TriggerIdentity,
+            ) -> Vec<$crate::sem::TriggerIdentity> {
+                self.$catalog().partition_trigger_clones(identity)
+            }
+
             fn trigger_is_cancelled(&self, identity: &crate::sem::TriggerIdentity) -> bool {
                 self.$catalog().trigger_is_cancelled(identity)
             }

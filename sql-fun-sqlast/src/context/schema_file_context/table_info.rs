@@ -2,13 +2,15 @@ use crate::{
     TrieMap,
     ast::ObjectKind,
     context::{
-        ParseContext, TableInfoRead, TableInfoWrite,
+        ParseContext, RuleInfoRead, RuleInfoWrite, TableInfoRead, TableInfoWrite, TriggerInfoRead,
+        TriggerInfoWrite,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
     sem::{
-        AlterTable, AnalysisError, AnalysisProblem, CreateIndex, CreateTable, DropTable,
-        ImplicitChange, Kind, problem::CreationProblem, search_path::expand_relation_search_path,
+        ActivationIdentity, ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError,
+        AnalysisProblem, CreateIndex, CreateTable, DropTable, ImplicitChange, Kind,
+        problem::CreationProblem, search_path::expand_relation_search_path,
     },
 };
 
@@ -103,6 +105,42 @@ impl SchemaFileContext {
     }
 }
 
+impl SchemaFileContext {
+    fn apply_activation_effects(mut self, table: &AlterTable) -> Result<Self, AnalysisError> {
+        for command in table.commands() {
+            let AlterObjSubCommand::Activation(change) = command else {
+                continue;
+            };
+            let ActivationOutcome::Resolved(identities) = change.outcome() else {
+                continue;
+            };
+            for identity in identities {
+                match identity {
+                    ActivationIdentity::Trigger(identity) => {
+                        let mut trigger = self.trigger(identity).cloned().ok_or_else(|| {
+                            AnalysisError::unexpected_input_error(
+                                "resolved activation trigger is absent",
+                            )
+                        })?;
+                        trigger.set_activation(change.mode());
+                        self = self.register_trigger(&trigger)?;
+                    }
+                    ActivationIdentity::Rule(identity) => {
+                        let mut rule = self.rule(identity).cloned().ok_or_else(|| {
+                            AnalysisError::unexpected_input_error(
+                                "resolved activation rule is absent",
+                            )
+                        })?;
+                        rule.set_activation(change.mode());
+                        self = self.register_rule(&rule)?;
+                    }
+                }
+            }
+        }
+        Ok(self)
+    }
+}
+
 impl TableInfoWrite for SchemaFileContext {
     #[tracing::instrument(skip(self))]
     fn apply_alter_table(mut self, alter_table: &AlterTable) -> Result<Self, AnalysisError> {
@@ -146,6 +184,7 @@ impl TableInfoWrite for SchemaFileContext {
             return Ok(self);
         };
         table.record_added_sequences(alter_table.addition_sequences());
+        self = self.apply_activation_effects(alter_table)?;
         self.catalog.store_table(&key, &table);
         if let Some(owner) = alter_table.applied_owner() {
             self.change_dependent_sequence_owners(&TableName::from(key), owner);

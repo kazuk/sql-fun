@@ -107,7 +107,9 @@ pub(crate) mod search_path;
 mod select_statement;
 mod sem_ast_analysis;
 mod source_flag;
+mod sqlite_maintenance;
 mod top_level_statement;
+pub use sqlite_maintenance::{AnalyzeTarget, SqliteMaintenance, VacuumOperation};
 pub(crate) mod traversal;
 pub use self::deprecated_lint::{DeprecatedObservation, DeprecatedObservations};
 pub(crate) mod type_system;
@@ -402,6 +404,8 @@ pub enum SemAst {
     CreateForeignDataWrapper(Box<CreateForeignDataWrapper>),
     /// Resolved DROP TRIGGER, including explicit IF EXISTS no-op outcomes.
     DropTrigger(DropTrigger),
+    /// SQLite maintenance operation.
+    SqliteMaintenance(Box<SqliteMaintenance>),
     /// Analyzed PostgreSQL CREATE RULE.
     CreateRule(Box<CreateRule>),
     /// Resolved PostgreSQL DROP RULE.
@@ -523,6 +527,7 @@ impl SemAst {
             Self::MergeStatement(merge) => merge.visit(visitor),
             Self::CreateView(view) => view.query().visit(visitor),
             Self::CreateTableAs(table) => table.query().visit(visitor),
+            Self::SqliteMaintenance(operation) => operation.visit_references(visitor),
             Self::AlterTable(table) => table.visit_references(visitor),
             Self::AlterView(view) => view.visit_references(visitor),
             Self::AlterOwner(owner) => owner.visit_references(visitor),

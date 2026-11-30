@@ -199,6 +199,7 @@ impl WalkSqlMut for StatementNode {
             Self::Delete(node) => node.walk_sql_mut(visitor),
             Self::Merge(node) => node.walk_sql_mut(visitor),
             Self::ForeignTable(node) => node.walk_sql_mut(visitor),
+            Self::Vacuum(value) => value.destination.walk_sql_mut(visitor),
             _ => {}
         }
     }

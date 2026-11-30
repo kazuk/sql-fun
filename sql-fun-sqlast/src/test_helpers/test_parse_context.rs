@@ -77,7 +77,10 @@ pub struct TestContext<Constraints> {
     drop_tables: Vec<DropTable>,
     create_indexes: Vec<CreateIndex>,
     sqlite_attachments: Vec<SchemaName>,
-    turso_optimizable_indexes: HashSet<FullName>,
+    turso_custom_method_indexes: HashSet<FullName>,
+    turso_backing_indexes: HashSet<FullName>,
+    turso_locale_collations: HashSet<FullName>,
+    index_collations: HashSet<FullName>,
     problems: Vec<AnalysisProblem>,
     cursors: CursorBindings,
     analysis_state: AnalysisState,
@@ -157,8 +160,52 @@ impl TestParseContext {
     }
 
     #[cfg(feature = "sqlite")]
-    pub(crate) fn setup_turso_optimizable_index(&mut self, name: &FullName) {
-        self.turso_optimizable_indexes.insert(name.clone());
+    pub(crate) fn with_index_maintenance_engine(
+        mut self,
+        engine: &str,
+    ) -> Result<Self, serde_json::Error> {
+        self.metadata = Some(serde_json::from_value(serde_json::json!({
+            "engine": engine, "dialect": "SQLite"
+        }))?);
+        self.set_search_path(&[SchemaName::from("main")]);
+        Ok(self)
+    }
+
+    #[cfg(feature = "sqlite")]
+    pub(crate) fn with_maintenance_index(self, index: &str) -> Result<Self, AnalysisError> {
+        self.apply_create_index(&CreateIndex::new(
+            &FullName::with_schema("main", index),
+            &TableName::from(FullName::with_schema("main", "t")),
+            &crate::sem::IndexElementCollection::default(),
+        ))
+    }
+
+    #[cfg(feature = "sqlite")]
+    pub(crate) fn setup_maintenance_table(&mut self, name: &FullName) {
+        let definition = CreateTable::new(
+            &TableName::from(name.clone()),
+            Vec::new(),
+            CreateTableMode::Default,
+            false,
+            &crate::test_helpers::source_span(),
+        );
+        self.set_get_table_impl_result(name, &Some(definition));
+    }
+
+    #[cfg(feature = "sqlite")]
+    pub(crate) fn setup_turso_method_index(&mut self, name: &FullName, backing: bool) {
+        self.turso_custom_method_indexes.insert(name.clone());
+        if backing {
+            self.turso_backing_indexes.insert(name.clone());
+        }
+    }
+
+    #[cfg(feature = "sqlite")]
+    pub(crate) fn setup_turso_locale(&mut self, name: &FullName, referenced: bool) {
+        self.turso_locale_collations.insert(name.clone());
+        if referenced {
+            self.index_collations.insert(name.clone());
+        }
     }
 
     pub(crate) fn reject_diagnostics_after(&mut self, count: usize) {
@@ -793,19 +840,24 @@ impl ParseContext for TestParseContext {
             .map(SchemaName::from)
     }
 
-    fn sqlite_reindex_collation(&self, name: &FullName) -> Option<FullName> {
-        ["binary", "nocase", "rtrim"]
-            .into_iter()
-            .find(|builtin| name.name().as_str().eq_ignore_ascii_case(builtin))
-            .map(FullName::from_local_name)
+    fn sqlite_registered_collation(&self, _name: &FullName) -> Option<FullName> {
+        None
     }
 
-    fn turso_reindex_collation(&self, name: &FullName) -> Option<(FullName, bool)> {
-        self.sqlite_reindex_collation(name).map(|name| (name, true))
+    fn turso_locale_collation(&self, name: &FullName) -> Option<FullName> {
+        self.turso_locale_collations.get(name).cloned()
     }
 
-    fn turso_index_can_optimize(&self, name: &FullName) -> bool {
-        self.turso_optimizable_indexes.contains(name)
+    fn index_uses_collation(&self, collation: &FullName) -> bool {
+        self.index_collations.contains(collation)
+    }
+
+    fn index_has_custom_method(&self, name: &FullName) -> bool {
+        self.turso_custom_method_indexes.contains(name)
+    }
+
+    fn index_is_backing_btree(&self, name: &FullName) -> bool {
+        self.turso_backing_indexes.contains(name)
     }
 
     fn sqlite_maintenance_index(&self, name: &FullName) -> Option<FullName> {
@@ -942,7 +994,10 @@ impl ParseContext for TestParseContext {
             drop_tables: self.drop_tables,
             create_indexes: self.create_indexes,
             sqlite_attachments: self.sqlite_attachments,
-            turso_optimizable_indexes: self.turso_optimizable_indexes,
+            turso_custom_method_indexes: self.turso_custom_method_indexes,
+            turso_backing_indexes: self.turso_backing_indexes,
+            turso_locale_collations: self.turso_locale_collations,
+            index_collations: self.index_collations,
             problems: self.problems,
             cursors: self.cursors,
             analysis_state: self.analysis_state,

@@ -126,10 +126,10 @@ impl SemAst {
                 CreateRule::from_ast(rule, context)?.as_ref(),
             )),
             AstStatementNode::Reindex(target) => {
-                SqliteMaintenance::index_maintenance(target.as_ref(), false, context)
+                SqliteMaintenance::analyze_reindex(target.as_ref(), context)
             }
             AstStatementNode::OptimizeIndex(target) => {
-                SqliteMaintenance::index_maintenance(target.as_ref(), true, context)
+                SqliteMaintenance::analyze_optimize_index(target.as_ref(), context)
             }
             AstStatementNode::Analyze(target) => {
                 SqliteMaintenance::analyze_statistics(target.as_ref(), context)

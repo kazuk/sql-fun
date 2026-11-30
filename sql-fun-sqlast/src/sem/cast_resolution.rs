@@ -513,13 +513,15 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
         if let Some(cast) = self.get_implicit_cast(source, target) {
             return Some(cast);
         }
-        if let Some(cast) = self.get_explicit_cast(source, target)
-            && cast.context().use_in_assignment()
-        {
-            Some(cast)
-        } else {
-            self.parent.get_assignment_cast(source, target)
+        if let Some(cast) = self.get_explicit_cast(source, target) {
+            if cast.context().use_in_assignment() {
+                return Some(cast);
+            }
+            if self.is_array_pair(source, target) {
+                return None;
+            }
         }
+        self.parent.get_assignment_cast(source, target)
     }
 
     fn declared_implicit_cast_sources(&self, target: &TypeReference) -> HashSet<TypeReference> {
@@ -590,36 +592,62 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
             );
         }
 
-        let direct = self.direct_explicit_cast(source_type, target_type);
-        if self.layer.context.dialect() == Dialect::postgres()
-            && source_type.is_array() == Some(true)
-            && target_type.is_array() == Some(true)
-            && direct
-                .as_ref()
-                .is_none_or(|cast| cast.element_conversion().is_some())
-        {
-            return self
-                .explicit_array_element_cast(source_type, target_type)
-                .or(direct);
+        if self.is_array_pair(source_type, target_type) {
+            return self.array_cast(source_type, target_type, false);
         }
-        direct
+        self.direct_explicit_cast(source_type, target_type)
     }
 
-    fn explicit_array_element_cast(
+    fn is_array_pair(&self, source: &TypeReference, target: &TypeReference) -> bool {
+        self.layer.context.dialect() == Dialect::postgres()
+            && source.is_array() == Some(true)
+            && target.is_array() == Some(true)
+    }
+
+    fn array_cast(
         &self,
         source: &TypeReference,
         target: &TypeReference,
+        implicit: bool,
     ) -> Option<ResolvedCast> {
-        let source = source.element_type();
-        let target = target.element_type();
-        if self.domain_base(&source)? != source || self.domain_base(&target)? != target {
-            let element = self.get_explicit_cast(&source, &target)?;
-            return Some(element.derived_array_elements(CastContext::explicit()));
+        let inherited_or_direct = self.direct_explicit_cast(source, target);
+        let cast = if inherited_or_direct
+            .as_ref()
+            .is_some_and(|cast| cast.element_conversion().is_none())
+        {
+            inherited_or_direct
+        } else {
+            self.array_element_cast(&source.element_type(), &target.element_type(), implicit)
+                .or(inherited_or_direct)
+        };
+        cast.filter(|cast| !implicit || cast.use_in_implicit())
+    }
+
+    fn array_element_cast(
+        &self,
+        source: &TypeReference,
+        target: &TypeReference,
+        implicit: bool,
+    ) -> Option<ResolvedCast> {
+        if self.domain_base(source)? != *source || self.domain_base(target)? != *target {
+            let (element, context) = if implicit {
+                (
+                    self.get_implicit_cast(source, target)?,
+                    CastContext::implicit(),
+                )
+            } else {
+                (
+                    self.get_explicit_cast(source, target)?,
+                    CastContext::explicit(),
+                )
+            };
+            return Some(element.derived_array_elements(context));
         }
 
         // The parent already derives array coercions from its own declarations.
-        let declaration = self.layer.catalog.local_declared_cast(&source, &target)?;
-        if !declaration.use_in_explicit() {
+        let declaration = self.layer.catalog.local_declared_cast(source, target)?;
+        // Eligibility-only facts do not describe an operation to apply to an element.
+        if !declaration.has_conversion_method() || !declaration.use_in_explicit() {
             return None;
         }
         let element = ResolvedCast::direct(declaration);
@@ -658,15 +686,8 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
             return Some(cast.domain(context));
         }
 
-        if source_type.is_array() == Some(true) && target_type.is_array() == Some(true) {
-            let source_element = source_type.element_type();
-            let target_element = target_type.element_type();
-            if self.domain_base(&source_element)? != source_element
-                || self.domain_base(&target_element)? != target_element
-            {
-                let element = self.get_implicit_cast(&source_element, &target_element)?;
-                return Some(element.derived_array_elements(CastContext::implicit()));
-            }
+        if self.is_array_pair(source_type, target_type) {
+            return self.array_cast(source_type, target_type, true);
         }
 
         self.direct_implicit_cast(source_type, target_type)
@@ -783,8 +804,74 @@ mod test_cast_layers {
         sem::CastContext,
         sem::cast_resolution::{CastResolution, CastResolver},
     };
-    use crate::{names::FullName as NamesFullName, test_helpers::schema_layer};
+    use crate::{
+        names::FullName as NamesFullName,
+        test_helpers::{TestParseContext, schema_layer},
+    };
     use std::collections::HashSet;
+
+    #[rstest::rstest]
+    #[case::inherited_whole(true, false)]
+    #[case::local_whole(false, true)]
+    #[case::local_element(false, false)]
+    fn array_cast_selects_the_declaration_across_layers(
+        #[case] inherited_whole: bool,
+        #[case] local_whole: bool,
+    ) {
+        let root = TestParseContext::default().freeze();
+        let source = test_helpers::named_type("source");
+        let target = test_helpers::named_type("target");
+        let source_array = source.array_type();
+        let target_array = target.array_type();
+        let mut parent = schema_layer(std::path::Path::new("parent.sql"), &root);
+        let (parent_source, parent_target) = if inherited_whole {
+            (&source_array, &target_array)
+        } else {
+            (&source, &target)
+        };
+        let inherited = test_helpers::register_function(
+            &mut parent,
+            parent_source,
+            parent_target,
+            CastContext::implicit(),
+            "inherited",
+        );
+        let mut child = schema_layer(std::path::Path::new("child.sql"), &parent.freeze());
+        let (local_source, local_target) = if local_whole {
+            (&source_array, &target_array)
+        } else {
+            (&source, &target)
+        };
+        let local = test_helpers::register_function(
+            &mut child,
+            local_source,
+            local_target,
+            CastContext::explicit(),
+            "local",
+        );
+        let expected = if inherited_whole { &inherited } else { &local };
+        let is_element_cast = !inherited_whole && !local_whole;
+        let explicit = child
+            .get_explicit_cast(&source_array, &target_array)
+            .unwrap();
+        let implicit = child.get_implicit_cast(&source_array, &target_array);
+        let assignment = child.get_assignment_cast(&source_array, &target_array);
+
+        assert_eq!(implicit.is_some(), inherited_whole);
+        assert_eq!(assignment.is_some(), inherited_whole);
+        for cast in [Some(explicit), implicit, assignment].into_iter().flatten() {
+            let element = cast.element_conversion();
+            assert_eq!(element.is_some(), is_element_cast);
+            assert_eq!(
+                element
+                    .unwrap_or(&cast)
+                    .declaration()
+                    .unwrap()
+                    .schema_function(),
+                Some(expected),
+            );
+        }
+    }
 
     #[rstest::rstest]
     #[case::implicit(CastContext::implicit(), true)]

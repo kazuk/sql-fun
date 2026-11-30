@@ -21,10 +21,12 @@ casts retain array identity and can supply an element target to empty or nested
 
 For an explicit cast between enum array columns, PostgreSQL uses a declared
 cast between the array types when one exists. Otherwise it can apply a
-project-schema cast between the enum types to each element. With an
-element-wise conversion, a non-NULL input array remains non-NULL even when
-the conversion produces NULL elements. A function that casts the whole array
-can make the result column nullable.
+project-schema cast between the enum types to each element. The element
+cast's declaration also determines whether the element-wise conversion is
+available for assignments or implicit coercion. With an element-wise
+conversion, a non-NULL input array remains non-NULL even when the conversion
+produces NULL elements. A function that casts the whole array can make the
+result column nullable.
 
 With PostgreSQL 18 and 19 catalogs, an explicit cast from `jsonb` to
 `smallint`, `integer` or `bigint` retains its integer result type and

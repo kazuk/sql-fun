@@ -102,6 +102,10 @@ impl CastDefinition {
         }
     }
 
+    pub(crate) const fn has_conversion_method(&self) -> bool {
+        self.method.is_some()
+    }
+
     pub(crate) const fn is_implicit_binary(&self) -> bool {
         self.use_in_implicit() && matches!(self.method, Some(CastMethod::Binary))
     }

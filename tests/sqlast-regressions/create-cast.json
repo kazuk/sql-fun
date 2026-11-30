@@ -584,5 +584,54 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "implicit-array-element-cast-in-function",
+    "sql": "SELECT public.consume_implicit_array(items) IS NULL AS result FROM public.cast_array_inputs",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bool",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "implicit-array-element-cast-in-assignment",
+    "sql": "INSERT INTO public.cast_implicit_array_outputs SELECT items FROM public.cast_array_inputs",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "assignment-array-element-cast-in-assignment",
+    "sql": "INSERT INTO public.cast_assignment_array_outputs SELECT items FROM public.cast_array_inputs",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "assignment-array-element-cast-is-not-implicit",
+    "sql": "SELECT public.consume_assignment_array(items) AS result FROM public.cast_array_inputs",
+    "expected": {
+      "diagnostics": [
+        "function_overload_resolution_failed"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "unknown"
+        }
+      ]
+    }
   }
 ]

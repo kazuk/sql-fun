@@ -98,7 +98,9 @@ impl CreateSequence {
     where
         TContext: ParseContext,
     {
-        let mut sequence = Self::new(&FullName::from_ast_name(ast.name())?)
+        let name = FullName::from_ast_name(ast.name())?;
+        name.name().lint_identifier_length(&mut context)?;
+        let mut sequence = Self::new(&name)
             .with_if_not_exists(ast.if_not_exists())
             .with_temporary(ast.temporary());
         for option in ast.options() {

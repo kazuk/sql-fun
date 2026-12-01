@@ -30,7 +30,6 @@ mod notify;
 pub(crate) mod operator_family;
 mod options;
 pub(crate) mod postgres;
-pub(crate) mod postgres_names;
 pub(crate) mod privileges;
 pub(crate) mod projection;
 mod public;

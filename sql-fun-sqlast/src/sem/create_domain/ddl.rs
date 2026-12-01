@@ -28,6 +28,7 @@ impl CreateDomain {
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let name = FullName::from_ast_name(ast.name())?;
+        name.name().lint_identifier_length(context)?;
         let base_name = FullName::from_ast_name(ast.base().name())?;
         let base = context.canonicalize_type_ref(&TypeReference::from_ast(ast.base())?);
         if base.is_none() {

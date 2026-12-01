@@ -36,20 +36,16 @@ mod trie_map;
 
 #[cfg(feature = "sqlite")]
 pub use self::sqlite::{SqliteDialect, SqliteLexer, SqliteToken};
+pub use self::{cache_context::CacheContext, sql_file::SqlFileSnapshot};
 pub use self::{
-    ast::postgres_names::AssignedName,
-    parse_statements::{
-        ParseStatementError, parse_statements, parse_statements_with_assigned_names,
-    },
+    parse_statements::{ParseStatementError, parse_statements},
     placeholdered_sql::PlaceholderedSqlRenderError,
     schema_dump_file::{ParseDumpFileError, ParsedSchemaDump},
     sql_tokens::{TokenizeSqlError, tokenize_sql},
     trie_map::TrieMap,
 };
-pub use self::{cache_context::CacheContext, sql_file::SqlFileSnapshot};
 pub use sql_fun_core::{SqlFunArgs, SqlFunArgsBuilder, SqlFunArgsError};
 
-use crate::ast::postgres_names::statement_names;
 use crate::{
     ast::{Dialect, Statement, StatementNode, TryFromWithTokens},
     context::{
@@ -121,15 +117,12 @@ impl PostgresDialect {
 
     /// scan SQL Statement
     pub fn scan(sql: &str) -> Result<IVec<ScanToken>, pg_query::Error> {
-        Ok(Self::convert_scan(::pg_query::scan(sql)?))
-    }
-
-    fn convert_scan(scan_result: ::pg_query::protobuf::ScanResult) -> IVec<ScanToken> {
+        let scan_result = ::pg_query::scan(sql)?;
         let mut tokens = Vec::new();
         for token in scan_result.tokens {
             tokens.push(ScanToken::from(token));
         }
-        tokens.into()
+        Ok(tokens.into())
     }
 
     /// Load a schema file as an ordered layer over the supplied frozen base.
@@ -225,14 +218,6 @@ mod test_schema_content_hash {
     }
 }
 
-type NameObserver<'a> = dyn FnMut(&str, usize, &[AssignedName]) + 'a;
-
-enum SchemaReplay<'a> {
-    Project(Option<&'a mut NameObserver<'a>>),
-    Builtin,
-    Extension(&'a [names::SchemaName], &'a str, Option<&'a str>),
-}
-
 impl PostgresDialect {
     /// Analyze exactly the previously read snapshot, without reopening its file.
     /// The supplied args and selected metadata configure this analysis independently
@@ -252,36 +237,30 @@ impl PostgresDialect {
             input_context,
             args,
             metadata,
-            SchemaReplay::Project(None),
+            None,
+            (false, None),
         )
     }
 
-    /// Replay the project dump and observe name assignments during syntax conversion.
-    /// The callback receives the statement text, file byte offset and decoded names.
+    /// Analyze the project dump with an identifier naming policy.
     ///
     /// # Errors
     /// Returns syntax or fatal semantic analysis failures.
-    pub fn parse_schema_snapshot_with_assigned_names(
+    pub fn parse_schema_snapshot_with_identifier_limit(
         snapshot: &SqlFileSnapshot,
         input_context: &FrozenBaseContext,
         args: &::sql_fun_core::SqlFunArgs,
         metadata: &::sql_fun_core::SqlFunMetadata,
-        mut observe: impl FnMut(&str, usize, &[AssignedName]),
+        limit: u64,
     ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
-        let mut observe_original = |source: &str, offset, names: &[AssignedName]| {
-            let original = snapshot
-                .text()
-                .get(offset..offset + source.len())
-                .expect("snapshot span");
-            observe(original, offset, names);
-        };
         Self::parse_schema_text(
             snapshot.postgres_text(),
             snapshot.path(),
             input_context,
             args,
             metadata,
-            SchemaReplay::Project(Some(&mut observe_original)),
+            None,
+            (false, Some(limit)),
         )
     }
 
@@ -304,7 +283,8 @@ impl PostgresDialect {
             input_context,
             args,
             metadata,
-            SchemaReplay::Builtin,
+            None,
+            (true, None),
         )
     }
 
@@ -327,7 +307,8 @@ impl PostgresDialect {
             input_context,
             args,
             metadata,
-            SchemaReplay::Extension(search_path, extension, schema),
+            Some((search_path, extension, schema)),
+            (false, None),
         )
     }
 
@@ -337,37 +318,28 @@ impl PostgresDialect {
         input_context: &FrozenBaseContext,
         args: &::sql_fun_core::SqlFunArgs,
         metadata: &::sql_fun_core::SqlFunMetadata,
-        mut replay: SchemaReplay<'_>,
+        extension_script: Option<(&[names::SchemaName], &str, Option<&str>)>,
+        (builtin_schema, identifier_limit): (bool, Option<u64>),
     ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
         let statements = split_postgres_statements(&sql_statements)?;
         let mut context = SchemaFileContext::new(dump_file, input_context, args, metadata);
+        context.set_dump_identifier_limit(identifier_limit);
         AnalysisError::check_dialect(Dialect::postgres(), context.dialect())?;
-        let previous_search_path = match &replay {
-            SchemaReplay::Builtin => {
-                context.mark_postgres_builtin_schema();
-                None
-            }
-            SchemaReplay::Extension(path, extension, schema) => {
-                context.enter_extension_script(extension, *schema);
-                let previous = context.get_search_path().to_vec();
-                context.set_search_path(path);
-                Some(previous)
-            }
-            SchemaReplay::Project(_) => None,
-        };
+        if builtin_schema {
+            context.mark_postgres_builtin_schema();
+        }
+        let previous_search_path = extension_script.map(|(path, extension, schema)| {
+            context.enter_extension_script(extension, schema);
+            let previous = context.get_search_path().to_vec();
+            context.set_search_path(path);
+            previous
+        });
         let mut sem_results = Vec::new();
         for statement in statements {
-            let span = StringSpan::from_str_in_str(&sql_statements, statement);
-            context.set_statement_span(span);
+            context.set_statement_span(StringSpan::from_str_in_str(&sql_statements, statement));
             context.set_diagnostic_source(statement);
-            let parsed = ::pg_query::parse(statement, ::pg_query::ParserOptions::default())?;
-            let scanned = ::pg_query::scan(statement)?;
-            if let SchemaReplay::Project(Some(observe)) = &mut replay {
-                let names = statement_names(&parsed.protobuf, statement, &scanned.tokens);
-                observe(statement, span.offset(), &names);
-            }
-            let syn = ParseResult::from(parsed.protobuf);
-            let tokens = Self::convert_scan(scanned);
+            let syn = Self::parse(statement)?;
+            let tokens = Self::scan(statement)?;
             let Some(_) = context.get_source_path_with_span() else {
                 AnalysisError::raise_unexpected_none("context get_source_path_with_span")?;
                 AnalysisError::never();

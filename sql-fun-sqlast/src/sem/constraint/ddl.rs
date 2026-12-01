@@ -1,5 +1,6 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use crate::names::LocalName;
 use crate::{
     ast::{
         AlterCommand as AstAlterCommand, ColumnConstraint as AstColumnConstraint, ForeignKeyAction,
@@ -113,6 +114,9 @@ impl Constraint {
         target: &TableName,
         pending: Option<&CreateTable>,
     ) -> Result<(Self, bool), AnalysisError> {
+        if let Some(name) = ast.name() {
+            LocalName::from(name.as_str()).lint_identifier_length(context)?;
+        }
         if ast.is_check() {
             let check =
                 CheckConstraint::from_ast_table_constraint(ast, context, target, pending, true)?;
@@ -187,6 +191,9 @@ impl Constraint {
         context: &mut impl ParseContext,
         table: &TableName,
     ) -> Result<Self, AnalysisError> {
+        if let Some(name) = ast.name() {
+            LocalName::from(name.as_str()).lint_identifier_length(context)?;
+        }
         if ast.is_check() {
             let definition = context.get_table(table).cloned();
             return CheckConstraint::from_ast_table_constraint(

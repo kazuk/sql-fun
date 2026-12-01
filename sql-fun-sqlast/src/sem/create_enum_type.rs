@@ -109,12 +109,14 @@ impl std::hash::Hash for CreateEnum {
 impl CreateEnum {
     pub(crate) fn from_ast_and_apply<TContext>(
         ast: &AstEnumType,
-        context: TContext,
+        mut context: TContext,
     ) -> Result<AstAndContextPair<TContext>, AnalysisError>
     where
         TContext: ParseContext,
     {
-        let enum_type = Self::new(&FullName::from_ast_name(ast.name())?, ast.values());
+        let name = FullName::from_ast_name(ast.name())?;
+        name.name().lint_identifier_length(&mut context)?;
+        let enum_type = Self::new(&name, ast.values());
         let context = context.apply_create_enum(&enum_type)?;
         Ok(AstAndContextPair::new(
             SemAst::from_create_enum(&enum_type),

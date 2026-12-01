@@ -195,26 +195,9 @@ pub fn parse_statements(
     sql: &str,
     dialect: Dialect,
 ) -> impl Iterator<Item = Result<Statement, ParseStatementError>> + '_ {
-    parse_with_capture(sql, dialect, false)
-}
-
-/// Parse statements and retain original PostgreSQL name assignments.
-/// SQLite statements return no PostgreSQL name assignments.
-pub fn parse_statements_with_assigned_names(
-    sql: &str,
-    dialect: Dialect,
-) -> impl Iterator<Item = Result<Statement, ParseStatementError>> + '_ {
-    parse_with_capture(sql, dialect, true)
-}
-
-fn parse_with_capture(
-    sql: &str,
-    dialect: Dialect,
-    capture_names: bool,
-) -> impl Iterator<Item = Result<Statement, ParseStatementError>> + '_ {
     let statements: Box<dyn Iterator<Item = Result<Statement, ParseStatementError>> + '_> =
         if dialect == Dialect::postgres() {
-            Box::new(parse(sql, capture_names))
+            Box::new(parse(sql))
         } else {
             #[cfg(feature = "sqlite")]
             {

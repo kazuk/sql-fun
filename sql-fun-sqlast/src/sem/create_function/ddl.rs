@@ -138,6 +138,7 @@ impl CreateFunction {
         declaration: &mut FunctionDeclarationOutcome,
     ) -> Result<Self, AnalysisError> {
         let name = FullName::from_ast_name(ast.name())?;
+        name.name().lint_identifier_length(context)?;
         if ast.procedure() || ast.result_type().is_none() {
             let mut params = Vec::new();
             let mut outputs = Vec::new();

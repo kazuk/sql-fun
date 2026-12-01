@@ -222,6 +222,3 @@ TABLESAMPLE diagnostics are:
 
 Ordinary argument expressions also emit their own function/operator and
 parameter diagnostics; unavailable metadata does not establish invalid SQL.
-
-The `long_identifier` lint currently omits aliases on `VALUES` derived tables.
-See [#1356](https://github.com/kazuk/sql-fun/issues/1356).

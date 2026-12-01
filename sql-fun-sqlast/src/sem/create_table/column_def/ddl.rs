@@ -1,5 +1,6 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use crate::names::LocalName;
 use crate::{
     ast::{Column as AstColumn, ColumnConstraint as AstColumnConstraint, Dialect as AstDialect},
     context::ParseContext,
@@ -247,6 +248,9 @@ impl ColumnDefinition {
         column: &mut Self,
     ) -> Result<(), AnalysisError> {
         for (position, constraint) in ast.constraints().iter().enumerate() {
+            if let Some(name) = constraint.name() {
+                LocalName::from(name.as_str()).lint_identifier_length(context)?;
+            }
             // CHECK needs the complete row, which is declared before expression analysis.
             if constraint.is_check() {
                 continue;

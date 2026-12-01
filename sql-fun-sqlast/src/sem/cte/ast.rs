@@ -1,3 +1,4 @@
+use crate::names::LocalName;
 use std::collections::{HashMap, HashSet};
 
 use crate::{
@@ -162,6 +163,10 @@ impl CteStatement {
         with: &WithClause,
         outer: Option<&ScalarAnalysisContext<'_>>,
     ) -> Result<Self, AnalysisError> {
+        LocalName::from(entry.name().as_str()).lint_identifier_length(context)?;
+        for column in entry.column_names() {
+            LocalName::from(column.as_str()).lint_identifier_length(context)?;
+        }
         if entry.requires_recursive() {
             return Err(AnalysisError::unexpected_input_error(
                 "SEARCH and CYCLE are not supported in recursive CTE analysis",

@@ -4,7 +4,7 @@ use crate::{
     AstAndContextPair,
     ast::ddl::{CompositeField as AstCompositeField, CompositeType as AstCompositeType},
     context::ParseContext,
-    names::{ColumnName, FullName, TableName},
+    names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CompositeFieldCollection, CompositeFieldDefinition,
         CreateCompositeType, SemAst, TypeReference, WithTypmod,
@@ -17,6 +17,7 @@ impl CreateCompositeType {
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let name = FullName::from_ast_name(ast.name())?;
+        name.name().lint_identifier_length(context)?;
         let table = TableName::from(name.clone());
         let mut fields = CompositeFieldCollection::default();
         for field in ast.fields() {
@@ -44,6 +45,7 @@ impl CompositeFieldDefinition {
         context: &mut impl ParseContext,
         composite: &TableName,
     ) -> Result<Self, AnalysisError> {
+        LocalName::from(ast.name()).lint_identifier_length(context)?;
         let requested = TypeReference::from_ast(ast.type_name())?;
         let type_ref = context.canonicalize_type_ref(&requested);
         if type_ref.is_none() {

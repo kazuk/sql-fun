@@ -35,7 +35,23 @@ impl LintConfigurations {
     pub fn load_from(path: &Path) -> Result<Self, LintConfigurationError> {
         let text = std::fs::read_to_string(path)
             .map_err(|error| LintConfigurationError::new(path, error))?;
-        toml::from_str(&text).map_err(|error| LintConfigurationError::new(path, error))
+        let configuration: Self =
+            toml::from_str(&text).map_err(|error| LintConfigurationError::new(path, error))?;
+        if configuration
+            .lint
+            .long_identifier
+            .limit
+            .is_some_and(|limit| limit >= 63)
+        {
+            return Err(LintConfigurationError::new(
+                path,
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "lint.long_identifier.limit must be below 63 bytes",
+                ),
+            ));
+        }
+        Ok(configuration)
     }
 
     /// Byte limit for the explicitly enabled PostgreSQL identifier lint.
@@ -63,11 +79,19 @@ mod test_long_identifier_configuration {
     use crate::test_helpers::parse_lint_fixture;
 
     #[rstest::rstest]
+    #[case(63)]
+    #[case(64)]
+    fn rejects_limits_at_or_above_the_parser_boundary(#[case] limit: u64) {
+        let configuration = format!("[lint.long_identifier]\nenable = true\nlimit = {limit}");
+        assert!(parse_lint_fixture(&configuration).is_err());
+    }
+
+    #[rstest::rstest]
     #[case::absent("", None)]
     #[case::missing_enable("[lint.long_identifier]\nlimit = 40", None)]
     #[case::disabled("[lint.long_identifier]\nenable = false\nlimit = 40", None)]
     #[case::default_limit("[lint.long_identifier]\nenable = true", Some(58))]
-    #[case::explicit_limit("[lint.long_identifier]\nenable = true\nlimit = 70", Some(70))]
+    #[case::explicit_limit("[lint.long_identifier]\nenable = true\nlimit = 62", Some(62))]
     fn only_explicit_opt_in_selects_a_limit(
         #[case] configuration: &str,
         #[case] limit: Option<u64>,

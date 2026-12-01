@@ -1,4 +1,10 @@
-use crate::identifier::CanonicalIdentifier;
+use crate::{
+    ast::Dialect,
+    context::ParseContext,
+    identifier::CanonicalIdentifier,
+    sem::{AnalysisError, AnalysisProblem},
+};
+use ::sql_fun_core::analysis_problem::LintProblem;
 use std::{fmt::Display, ops::Deref};
 
 /// part of name for schema specific local name
@@ -52,6 +58,22 @@ impl LocalName {
     #[must_use]
     pub fn as_str(&self) -> &str {
         self.0.as_str()
+    }
+
+    pub(crate) fn lint_identifier_length(
+        &self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if context.dialect() == Dialect::postgres()
+            && let Some(limit) = context.long_identifier_limit()
+            && self.as_str().len() as u64 > limit
+        {
+            context.report_problem(AnalysisProblem::lint(&LintProblem::long_identifier(
+                self.as_str(),
+                limit,
+            )))?;
+        }
+        Ok(())
     }
 
     /// local name is record

@@ -136,6 +136,7 @@ impl CreateIndex {
             &table.full_name().schema().cloned(),
             &LocalName::from(ast.name().as_str()),
         );
+        name.name().lint_identifier_length(context)?;
         let alias = AliasSpec::from_local_name(&table.full_name().local_name());
         let with = WithClause::default();
         let mut from = FromClause::default();

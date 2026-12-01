@@ -1,7 +1,7 @@
 use crate::{
     CacheContext,
     ast::{CreateTableMode, TableAs},
-    names::{ColumnName, FullName, TableName},
+    names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AlterView, AnalysisError, AnalysisProblem, AstAndContextPair, ColumnRename, CreateTable,
         Kind, ObjectPrivilegeDeclaration, OwnerSpecification, ParseContext, ResultColumnCollection,
@@ -168,6 +168,10 @@ impl CreateTableAs {
     ) -> Result<AstAndContextPair<TContext>, AnalysisError> {
         let mut query = SelectStatement::from_ast(ast.query(), &mut context, cache)?;
         let name = FullName::from_ast_name(ast.into().relation().name())?;
+        name.name().lint_identifier_length(&mut context)?;
+        for column in ast.into().columns() {
+            LocalName::from(column.as_str()).lint_identifier_length(&mut context)?;
+        }
         if ast.into().columns().len() > query.result_columns().len() {
             context.report_problem(AnalysisProblem::creation(CreationProblem::named(
                 &name,

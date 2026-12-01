@@ -45,7 +45,7 @@ fn anchored_names(root: &NodeEnum, sql: &str, tokens: &[ScanToken]) -> Vec<Assig
             NodeRef::AlterTableStmt(table) => {
                 for command in &table.cmds {
                     if let Some(NodeEnum::AlterTableCmd(command)) = &command.node {
-                        names.columns_and_constraints(command.def.as_deref().into_iter());
+                        names.columns_and_constraints(command.def.as_deref());
                     }
                 }
             }
@@ -59,10 +59,8 @@ fn anchored_names(root: &NodeEnum, sql: &str, tokens: &[ScanToken]) -> Vec<Assig
             }
             NodeRef::RangeSubselect(source) => {
                 if let Some(alias) = &source.alias
-                    && let Some(NodeEnum::SelectStmt(select)) = source
-                        .subquery
-                        .as_ref()
-                        .and_then(|query| query.node.as_ref())
+                    && let Some(query) = &source.subquery
+                    && let Some(NodeEnum::SelectStmt(select)) = &query.node
                     && let Some(open) = names.subquery_open(select)
                     && let Some(close) = names.matching_close(open)
                     && let Some(token) = names.optional_as_after(close.end)
@@ -74,25 +72,26 @@ fn anchored_names(root: &NodeEnum, sql: &str, tokens: &[ScanToken]) -> Vec<Assig
                 names.columns_and_constraints(&source.coldeflist);
                 if let Some(alias) = &source.alias
                     && !source.is_rowsfrom
-                    && let Some(NodeEnum::List(functions)) =
-                        source.functions.first().and_then(|node| node.node.as_ref())
-                    && let Some(NodeEnum::FuncCall(function)) =
-                        functions.items.first().and_then(|node| node.node.as_ref())
+                    && let Some(functions) = source.functions.first()
+                    && let Some(NodeEnum::List(functions)) = &functions.node
+                    && let Some(function) = functions.items.first()
+                    && let Some(NodeEnum::FuncCall(function)) = &function.node
                     && let Some(close) = names.function_end(function.location, &function.funcname)
                 {
-                    let location = if source.ordinality {
-                        names
-                            .next_token(close.end)
-                            .filter(|token| token.token() == Token::With)
-                            .and_then(|with| names.next_token(with.end))
-                            .filter(|token| token.token() == Token::Ordinality)
-                            .map(|token| token.end)
-                    } else {
-                        Some(close.end)
-                    };
-                    if let Some(token) =
-                        location.and_then(|location| names.optional_as_after(location))
-                    {
+                    let mut location = close.end;
+                    if source.ordinality {
+                        let Some(with) = names.next_token(location) else {
+                            continue;
+                        };
+                        let Some(ordinality) = names.next_token(with.end) else {
+                            continue;
+                        };
+                        if with.token() != Token::With || ordinality.token() != Token::Ordinality {
+                            continue;
+                        }
+                        location = ordinality.end;
+                    }
+                    if let Some(token) = names.optional_as_after(location) {
                         names.record_alias(token, alias);
                     }
                 }
@@ -423,11 +422,10 @@ pub fn lint_postgres_identifier_assignments(
     let [statement] = parsed.protobuf.stmts.as_slice() else {
         return Vec::new();
     };
-    let Some(root) = statement
-        .stmt
-        .as_deref()
-        .and_then(|stmt| stmt.node.as_ref())
-    else {
+    let Some(statement) = &statement.stmt else {
+        return Vec::new();
+    };
+    let Some(root) = &statement.node else {
         return Vec::new();
     };
     anchored_names(root, sql, &scanned.tokens)

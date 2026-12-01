@@ -36,13 +36,17 @@ mod trie_map;
 
 #[cfg(feature = "sqlite")]
 pub use self::sqlite::{SqliteDialect, SqliteLexer, SqliteToken};
-pub use self::{cache_context::CacheContext, sql_file::SqlFileSnapshot};
 pub use self::{
+    ast::postgres_names::lint_postgres_identifier_assignments,
     parse_statements::{ParseStatementError, parse_statements},
     placeholdered_sql::PlaceholderedSqlRenderError,
     schema_dump_file::{ParseDumpFileError, ParsedSchemaDump},
     sql_tokens::{TokenizeSqlError, tokenize_sql},
     trie_map::TrieMap,
+};
+pub use self::{
+    cache_context::CacheContext,
+    sql_file::{SnapshotIdentifierWarning, SqlFileSnapshot},
 };
 pub use sql_fun_core::{SqlFunArgs, SqlFunArgsBuilder, SqlFunArgsError};
 

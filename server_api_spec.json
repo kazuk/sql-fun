@@ -1752,12 +1752,47 @@
               ]
             },
             "LintProblemKind": {
-              "type": "string",
-              "enum": [
-                "Deprecated",
-                "Configuration",
-                "Duplicate",
-                "UnmetExpectation"
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "Deprecated",
+                    "Configuration",
+                    "Duplicate",
+                    "UnmetExpectation"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "LongIdentifier": {
+                      "$ref": "#/$defs/IdentifierLength"
+                    }
+                  },
+                  "required": [
+                    "LongIdentifier"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "IdentifierLength": {
+              "type": "object",
+              "properties": {
+                "byte_length": {
+                  "type": "integer",
+                  "format": "uint",
+                  "minimum": 0
+                },
+                "limit": {
+                  "type": "integer",
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "byte_length",
+                "limit"
               ]
             },
             "LintTarget": {
@@ -7630,12 +7665,47 @@
               ]
             },
             "LintProblemKind": {
-              "type": "string",
-              "enum": [
-                "Deprecated",
-                "Configuration",
-                "Duplicate",
-                "UnmetExpectation"
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "Deprecated",
+                    "Configuration",
+                    "Duplicate",
+                    "UnmetExpectation"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "LongIdentifier": {
+                      "$ref": "#/$defs/IdentifierLength"
+                    }
+                  },
+                  "required": [
+                    "LongIdentifier"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "IdentifierLength": {
+              "type": "object",
+              "properties": {
+                "byte_length": {
+                  "type": "integer",
+                  "format": "uint",
+                  "minimum": 0
+                },
+                "limit": {
+                  "type": "integer",
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "byte_length",
+                "limit"
               ]
             },
             "LintTarget": {
@@ -13400,12 +13470,47 @@
               ]
             },
             "LintProblemKind": {
-              "type": "string",
-              "enum": [
-                "Deprecated",
-                "Configuration",
-                "Duplicate",
-                "UnmetExpectation"
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "Deprecated",
+                    "Configuration",
+                    "Duplicate",
+                    "UnmetExpectation"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "LongIdentifier": {
+                      "$ref": "#/$defs/IdentifierLength"
+                    }
+                  },
+                  "required": [
+                    "LongIdentifier"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "IdentifierLength": {
+              "type": "object",
+              "properties": {
+                "byte_length": {
+                  "type": "integer",
+                  "format": "uint",
+                  "minimum": 0
+                },
+                "limit": {
+                  "type": "integer",
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "byte_length",
+                "limit"
               ]
             },
             "LintTarget": {

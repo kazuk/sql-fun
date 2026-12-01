@@ -20,7 +20,10 @@ use ::sql_fun_server_api::{
 use ::sql_fun_sqlast::{
     CacheContext,
     ast::{Dialect, Statement},
-    context::{BaseParseContext, ParameterTypeHintWrite, ParseContext, SchemaFileContext},
+    context::{
+        BaseParseContext, DiagnosticContext, ParameterTypeHintWrite, ParseContext,
+        SchemaFileContext,
+    },
     parse_statements,
     sem::{
         AnalysisProblem, DeprecatedObservations, QueryMetadata, SemAst, TypeReference as SqlType,
@@ -399,6 +402,18 @@ impl<'a> StatementAnalysis<'a> {
         }
         context.set_diagnostic_source(self.statement_text());
         context.set_statement_span(*self.statement.span());
+        if self.statement.dialect() == Dialect::postgres()
+            && self.schema.has_project_schema()
+            && let Some(limit) = lint_configuration.long_identifier_limit()
+        {
+            for problem in
+                ::sql_fun_sqlast::lint_postgres_identifier_assignments(self.statement_text(), limit)
+            {
+                context
+                    .report_problem(problem)
+                    .expect("schema file diagnostics are retained");
+            }
+        }
         let hints = self.bindings.type_hints();
         if let Err(error) = context.setup_typehinting(&hints) {
             result.report(self, QueryAnalysisStage::hint(), &error.to_string());

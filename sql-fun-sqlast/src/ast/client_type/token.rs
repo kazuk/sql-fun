@@ -70,59 +70,15 @@ impl TypeTokens {
         use ::pg_query::protobuf::{KeywordKind, Token};
         let scanned = ::pg_query::scan(input).map_err(|error| invalid(&error.to_string()))?;
         let mut tokens = Vec::new();
-        let mut source = scanned.tokens.into_iter().peekable();
+        let mut source = scanned.tokens.iter().peekable();
         while let Some(token) = source.next() {
             let kind = token.token();
             if matches!(kind, Token::SqlComment | Token::CComment) {
                 continue;
             }
             let raw = &input[token.start as usize..token.end as usize];
-            let result = if kind == Token::Uident {
-                let mut escape = '\\';
-                // UESCAPE belongs to this identifier, including intervening comments.
-                while source
-                    .peek()
-                    .is_some_and(|next| matches!(next.token(), Token::SqlComment | Token::CComment))
-                {
-                    source.next();
-                }
-                if source
-                    .peek()
-                    .is_some_and(|next| next.token() == Token::Uescape)
-                {
-                    source.next();
-                    while source.peek().is_some_and(|next| {
-                        matches!(next.token(), Token::SqlComment | Token::CComment)
-                    }) {
-                        source.next();
-                    }
-                    let next = source
-                        .next()
-                        .ok_or_else(|| invalid("missing UESCAPE character"))?;
-                    if next.token() != Token::Sconst {
-                        return Err(invalid("invalid UESCAPE character"));
-                    }
-                    let end = continued_literal_end(input, next.end as usize, &mut source);
-                    let decoded = escape_literal(&input[next.start as usize..end])?;
-                    let mut chars = decoded.chars();
-                    escape = chars.next().ok_or_else(|| invalid("empty UESCAPE"))?;
-                    if chars.next().is_some()
-                        || !escape.is_ascii()
-                        || escape.is_ascii_hexdigit()
-                        || escape.is_ascii_whitespace()
-                        || matches!(escape, '+' | '\'' | '"')
-                    {
-                        return Err(invalid("invalid UESCAPE character"));
-                    }
-                }
-                TypeToken::identifier(postgres_identifier(&unicode_identifier(raw, escape)?)?)
-            } else if kind == Token::Ident {
-                let name = if raw.starts_with('"') {
-                    raw[1..raw.len() - 1].replace("\"\"", "\"")
-                } else {
-                    raw.to_ascii_lowercase()
-                };
-                TypeToken::identifier(postgres_identifier(&name)?)
+            let result = if matches!(kind, Token::Uident | Token::Ident) {
+                TypeToken::identifier(&decode_postgres_identifier(input, token, &mut source)?)
             } else if token.keyword_kind() != KeywordKind::NoKeyword {
                 let mut result = TypeToken::identifier(&raw.to_ascii_lowercase());
                 result.keyword = true;
@@ -188,7 +144,58 @@ impl TypeTokens {
     }
 }
 
-fn postgres_identifier(name: &str) -> Result<&str, AnalysisError> {
+pub(in crate::ast) fn decode_postgres_identifier(
+    input: &str,
+    token: &::pg_query::protobuf::ScanToken,
+    source: &mut std::iter::Peekable<std::slice::Iter<'_, ::pg_query::protobuf::ScanToken>>,
+) -> Result<String, AnalysisError> {
+    use ::pg_query::protobuf::Token;
+    let raw = &input[token.start as usize..token.end as usize];
+    let name = if token.token() == Token::Uident {
+        let mut escape = '\\';
+        // UESCAPE belongs to this identifier, including intervening comments.
+        while source
+            .peek()
+            .is_some_and(|next| matches!(next.token(), Token::SqlComment | Token::CComment))
+        {
+            source.next();
+        }
+        if source
+            .peek()
+            .is_some_and(|next| next.token() == Token::Uescape)
+        {
+            source.next();
+            while source
+                .peek()
+                .is_some_and(|next| matches!(next.token(), Token::SqlComment | Token::CComment))
+            {
+                source.next();
+            }
+            let next = source
+                .next()
+                .ok_or_else(|| invalid("missing UESCAPE character"))?;
+            if next.token() != Token::Sconst {
+                return Err(invalid("invalid UESCAPE character"));
+            }
+            let end = continued_literal_end(input, next.end as usize, source);
+            let decoded = escape_literal(&input[next.start as usize..end])?;
+            let mut chars = decoded.chars();
+            escape = chars.next().ok_or_else(|| invalid("empty UESCAPE"))?;
+            if chars.next().is_some()
+                || !escape.is_ascii()
+                || escape.is_ascii_hexdigit()
+                || escape.is_ascii_whitespace()
+                || matches!(escape, '+' | '\'' | '"')
+            {
+                return Err(invalid("invalid UESCAPE character"));
+            }
+        }
+        unicode_identifier(raw, escape)?
+    } else if raw.starts_with('"') {
+        raw[1..raw.len() - 1].replace("\"\"", "\"")
+    } else {
+        raw.to_ascii_lowercase()
+    };
     if name.is_empty() || name.contains('\0') {
         return Err(invalid("empty or NUL identifier"));
     }
@@ -373,7 +380,7 @@ fn skip_literal_continuation_trivia(chars: &mut std::iter::Peekable<std::str::Ch
 fn continued_literal_end(
     input: &str,
     mut end: usize,
-    source: &mut std::iter::Peekable<std::vec::IntoIter<::pg_query::protobuf::ScanToken>>,
+    source: &mut std::iter::Peekable<std::slice::Iter<'_, ::pg_query::protobuf::ScanToken>>,
 ) -> usize {
     use ::pg_query::protobuf::Token;
     // Unlike the statement lexer, pg_query::scan emits line comments as tokens.

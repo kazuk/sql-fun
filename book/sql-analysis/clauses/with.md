@@ -88,3 +88,7 @@ at an unimplemented or analysis-error boundary; a structured diagnostic is not
 promised for every unsupported CTE. Rule-local OLD/NEW conflicts use the
 [rules](../statements/rules.md) diagnostics. Body expressions retain their own
 diagnostics.
+
+The `long_identifier` lint currently omits the output name introduced by
+recursive CTE `SEARCH ... SET`.
+See [#1356](https://github.com/kazuk/sql-fun/issues/1356).

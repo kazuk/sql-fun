@@ -9,6 +9,26 @@ pub struct SqlFileSnapshot {
     hash: String,
 }
 
+/// A lint finding with source presentation tied to one dump read.
+pub struct SnapshotIdentifierWarning {
+    problem: ::sql_fun_core::analysis_problem::AnalysisProblem,
+    presentation: ::sql_fun_core::DiagnosticPresentation,
+}
+
+impl SnapshotIdentifierWarning {
+    /// Structured warning with a statement-relative span.
+    #[must_use]
+    pub const fn problem(&self) -> &::sql_fun_core::analysis_problem::AnalysisProblem {
+        &self.problem
+    }
+
+    /// Diagnostic presentation mapped to the original dump text.
+    #[must_use]
+    pub const fn presentation(&self) -> &::sql_fun_core::DiagnosticPresentation {
+        &self.presentation
+    }
+}
+
 impl SqlFileSnapshot {
     /// Read the explicitly supplied file and hash exactly the bytes read.
     ///
@@ -41,6 +61,34 @@ impl SqlFileSnapshot {
     pub fn path(&self) -> &Path {
         &self.path
     }
+    /// Inspect PostgreSQL declarations in this exact dump for a project lint.
+    /// Each warning carries presentation data mapped to the original dump.
+    #[must_use]
+    pub fn lint_postgres_identifiers(&self, limit: u64) -> Vec<SnapshotIdentifierWarning> {
+        let source = self.postgres_text();
+        let Ok(statements) = crate::parse_statements::split_postgres_statements(&source) else {
+            return Vec::new();
+        };
+        let mut findings = Vec::new();
+        for statement in statements {
+            let span = crate::StringSpan::from_str_in_str(&source, statement);
+            let original = span.get_from(&self.text).expect("snapshot offset");
+            for problem in crate::lint_postgres_identifier_assignments(statement, limit) {
+                let presentation = ::sql_fun_core::DiagnosticPresentation::new(
+                    &problem,
+                    original,
+                    ::sql_fun_core::SqlDialect::PostgreSQL,
+                    span.offset(),
+                );
+                findings.push(SnapshotIdentifierWarning {
+                    problem,
+                    presentation,
+                });
+            }
+        }
+        findings
+    }
+
     pub(crate) fn text(&self) -> &str {
         &self.text
     }

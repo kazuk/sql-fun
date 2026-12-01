@@ -53,3 +53,6 @@ the [statement support inventory](../statements.md#unimplemented-sqlite-and-turs
   during initialization.
 
 Expression diagnostics from keys and predicates retain their own codes.
+
+The `long_identifier` lint currently omits explicitly assigned index names.
+See [#1356](https://github.com/kazuk/sql-fun/issues/1356).

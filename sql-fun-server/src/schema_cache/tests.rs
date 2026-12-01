@@ -1,7 +1,8 @@
 use crate::{
     Api,
     schema_cache::{
-        SchemaCacheService, SchemaContextKey, SchemaSelection, test_helpers::SchemaProject,
+        DumpIdentifierLint, FileLayer, SchemaCacheService, SchemaContextKey, SchemaSelection,
+        test_helpers::SchemaProject,
     },
     test_helpers::create_cache_context,
 };
@@ -11,6 +12,60 @@ use ::sql_fun_sqlast::{
     sem::SemAst,
 };
 use std::sync::Arc;
+
+#[tokio::test]
+async fn identifier_lint_diagnostics_belong_to_the_dump_read() {
+    let project = SchemaProject::new();
+    let service = project.service();
+    let extension = project.schema(
+        "extension.sql",
+        "CREATE TABLE long_extension_table (id int4);",
+    );
+    let dump = project.schema("dump.sql", "CREATE TABLE long_application_table (id int4);");
+    let selection = project.selection("products", &[extension], &dump, &SchemaProject::hash(&dump));
+    let mut warnings = Vec::new();
+    let first = service
+        .initialize_with_lints(
+            &selection,
+            Some(DumpIdentifierLint {
+                limit: 12,
+                warnings: &mut warnings,
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0].code(), "long_identifier");
+    assert!(
+        first
+            .base_context()
+            .get_table(&TableName::from(FullName::with_schema(
+                "public",
+                "long_application_table"
+            )))
+            .is_some()
+    );
+
+    let mut cache_hit_warnings = Vec::new();
+    let second = service
+        .initialize_with_lints(
+            &selection,
+            Some(DumpIdentifierLint {
+                limit: 100,
+                warnings: &mut cache_hit_warnings,
+            }),
+        )
+        .await
+        .unwrap();
+    assert!(cache_hit_warnings.is_empty());
+    assert!(std::ptr::eq(first.analysis(), second.analysis()));
+    assert!(second.analysis().diagnostics().iter().all(|layer| {
+        layer
+            .problems()
+            .iter()
+            .all(|problem| problem.code() != "long_identifier")
+    }));
+}
 
 #[tokio::test]
 async fn new_analysis_uses_selected_environment_over_shared_normalized_catalog() {
@@ -369,7 +424,7 @@ async fn removed_file_does_not_change_an_already_read_snapshot() {
     );
     assert!(
         service
-            .load_layer(&root, &path, None, &args, &metadata, false)
+            .load_layer(&root, &path, None, &args, &metadata, FileLayer::Extension)
             .await
             .is_err()
     );

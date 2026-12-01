@@ -50,6 +50,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 
 - [cross_database_drop_view](cross_database_drop_view.md)
 - [deprecated](deprecated.md)
+- [long_identifier](long_identifier.md)
 - [duplicate_lint_target](duplicate_lint_target.md)
 - [lint_configuration](lint_configuration.md)
 - [unmet_lint_expectation](unmet_lint_expectation.md)

@@ -7,7 +7,7 @@
 use ::sql_fun_core::{ParameterName, PlaceholderTypeHint, PlaceholderedSql, ResolvedCteCatalog};
 use ::sql_fun_sqlast::{
     ast::{CteDefinition, Dialect, HaveWithClause, Statement},
-    parse_statements,
+    parse_statements, parse_statements_with_assigned_names,
 };
 
 /// The complete successful realization and its definitive binding order.
@@ -169,17 +169,27 @@ impl CteRealizationError {
 /// prepend catalog CTEs structurally. The supplied catalog is never modified.
 /// Existing recursion flags are preserved; dependency expansion does not enable
 /// SQL recursion. Missing inputs and validation failures are returned directly.
+#[cfg(test)]
 pub(crate) fn realize_cte_catalog(
     base_query: &PlaceholderedSql,
     catalog: &ResolvedCteCatalog,
     dialect: Dialect,
 ) -> Result<RealizedCteQuery, CteRealizationError> {
+    realize_cte_catalog_with_capture(base_query, catalog, dialect, false)
+}
+
+pub(crate) fn realize_cte_catalog_with_capture(
+    base_query: &PlaceholderedSql,
+    catalog: &ResolvedCteCatalog,
+    dialect: Dialect,
+    capture_names: bool,
+) -> Result<RealizedCteQuery, CteRealizationError> {
     let bindings = OrderedBindings::from_catalog(base_query, catalog)?;
     let order = bindings.parameter_names();
-    let mut statement = parse_piece(base_query, dialect, &order, "base query")?;
+    let mut statement = parse_piece(base_query, dialect, &order, "base query", capture_names)?;
     let definitions = catalog.try_map_cte_queries(|alias, query| {
         let piece = format!("CTE {alias}");
-        let body = parse_piece(query, dialect, &order, &piece)?;
+        let body = parse_piece(query, dialect, &order, &piece, false)?;
         CteDefinition::new(alias.as_str(), &body)
             .map_err(|error| CteRealizationError::from_source(&piece, error))
     })?;
@@ -206,12 +216,18 @@ fn parse_piece(
     dialect: Dialect,
     order: &[&ParameterName],
     piece: &str,
+    capture_names: bool,
 ) -> Result<Statement, CteRealizationError> {
     let sql = dialect
         .render_placeholdered_sql(query, order)
         .map_err(|error| CteRealizationError::from_source(piece, error))?;
     let mut statement = None;
-    for parsed in parse_statements(&sql, dialect) {
+    let statements: Box<dyn Iterator<Item = _>> = if capture_names {
+        Box::new(parse_statements_with_assigned_names(&sql, dialect))
+    } else {
+        Box::new(parse_statements(&sql, dialect))
+    };
+    for parsed in statements {
         let parsed = parsed.map_err(|error| CteRealizationError::from_source(piece, error))?;
         if statement.replace(parsed).is_some() {
             return Err(CteRealizationError::invalid_input(

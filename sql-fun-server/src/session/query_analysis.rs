@@ -1,8 +1,9 @@
 //! Query-local analysis over a retained schema; no catalog discovery or inference solver.
 
+use crate::identifier_lint;
 use crate::{
     InitializedSchema,
-    cte_realization::{RealizedCteQuery, realize_cte_catalog},
+    cte_realization::{RealizedCteQuery, realize_cte_catalog_with_capture},
     session::facade::Session,
 };
 use ::sql_fun_core::{
@@ -24,7 +25,7 @@ use ::sql_fun_sqlast::{
         BaseParseContext, DiagnosticContext, ParameterTypeHintWrite, ParseContext,
         SchemaFileContext,
     },
-    parse_statements,
+    parse_statements, parse_statements_with_assigned_names,
     sem::{
         AnalysisProblem, DeprecatedObservations, QueryMetadata, SemAst, TypeReference as SqlType,
         WildcardExpansionCollection,
@@ -406,9 +407,7 @@ impl<'a> StatementAnalysis<'a> {
             && self.schema.has_project_schema()
             && let Some(limit) = lint_configuration.long_identifier_limit()
         {
-            for problem in
-                ::sql_fun_sqlast::lint_postgres_identifier_assignments(self.statement_text(), limit)
-            {
+            for problem in identifier_lint::problems(self.statement.assigned_names(), limit) {
                 context
                     .report_problem(problem)
                     .expect("schema file diagnostics are retained");
@@ -782,13 +781,15 @@ fn analyze(
             schema.base_context().metadata().sql_dialect(),
         )]
     };
+    let capture_names =
+        schema.has_project_schema() && lint_configuration.long_identifier_limit().is_some();
     let query = PlaceholderedSql::from_query(&source.text);
     if let Some(catalog) = args.resolved_cte_catalog() {
         let ctes = catalog
             .try_map_cte_queries(|_, _| Ok::<_, std::convert::Infallible>(()))
             .expect("infallible inspection");
         if !ctes.is_empty() {
-            return match realize_cte_catalog(&query, catalog, dialect) {
+            return match realize_cte_catalog_with_capture(&query, catalog, dialect, capture_names) {
                 Ok(realized) => {
                     let bindings = Bindings::from_realized(&realized);
                     if let Err(error) =
@@ -835,7 +836,15 @@ fn analyze(
             return fail(QueryAnalysisStage::realization(), &error);
         }
     };
-    parse_statements(&mapping.rendered, dialect)
+    let statements: Box<dyn Iterator<Item = _>> = if capture_names {
+        Box::new(parse_statements_with_assigned_names(
+            &mapping.rendered,
+            dialect,
+        ))
+    } else {
+        Box::new(parse_statements(&mapping.rendered, dialect))
+    };
+    statements
         .map(|statement| match statement {
             Ok(statement) => {
                 StatementAnalysis::new(&statement, &bindings, source, schema, &mapping).run(

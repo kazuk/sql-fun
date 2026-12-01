@@ -2,7 +2,9 @@
 
 #[expect(clippy::use_self)]
 mod generated;
+mod postgres_identifier;
 mod syn_ext;
+pub(crate) use self::postgres_identifier::decode_postgres_identifier;
 
 #[cfg(feature = "sqlite")]
 pub mod sqlite;

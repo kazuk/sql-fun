@@ -5,7 +5,7 @@ mod sqlite_retention;
 mod wildcard;
 
 use crate::{
-    StringSpan,
+    AssignedName, StringSpan,
     ast::{
         Cte, CteBody, DefaultPrivileges, Dialect, ForeignDataWrapper, ForeignTable, StatementNode,
         With,
@@ -25,6 +25,7 @@ pub struct Statement {
     node: StatementNode,
     dialect: Dialect,
     span: StringSpan,
+    assigned_names: Vec<AssignedName>,
 }
 
 impl Statement {
@@ -42,7 +43,18 @@ impl Statement {
             node,
             dialect,
             span,
+            assigned_names: Vec::new(),
         }
+    }
+
+    pub(crate) fn set_assigned_names(&mut self, names: Vec<AssignedName>) {
+        self.assigned_names = names;
+    }
+
+    /// Name assignments captured from the original PostgreSQL syntax when requested.
+    #[must_use]
+    pub fn assigned_names(&self) -> &[AssignedName] {
+        &self.assigned_names
     }
 
     /// Range of this statement in the original input, in UTF-8 byte offsets.

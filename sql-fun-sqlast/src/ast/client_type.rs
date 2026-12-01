@@ -2,7 +2,7 @@
 mod postgres;
 #[cfg(feature = "sqlite")]
 mod sqlite;
-pub(super) mod token;
+mod token;
 
 use self::token::TypeTokens;
 use crate::{ast::Dialect, error::AnalysisError};

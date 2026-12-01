@@ -9,6 +9,7 @@ mod core_wrapping;
 mod cte_realization;
 mod error;
 mod file_hash_cache;
+mod identifier_lint;
 mod json_rpc;
 mod panic_policy;
 mod pending_future;

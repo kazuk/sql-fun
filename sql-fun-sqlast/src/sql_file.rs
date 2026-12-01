@@ -1,3 +1,6 @@
+use crate::{
+    StringSpan, lint_postgres_identifier_assignments, parse_statements::split_postgres_statements,
+};
 use std::path::{Path, PathBuf};
 
 /// Immutable SQL file snapshot with the hash of its original UTF-8 contents.
@@ -66,14 +69,14 @@ impl SqlFileSnapshot {
     #[must_use]
     pub fn lint_postgres_identifiers(&self, limit: u64) -> Vec<SnapshotIdentifierWarning> {
         let source = self.postgres_text();
-        let Ok(statements) = crate::parse_statements::split_postgres_statements(&source) else {
+        let Ok(statements) = split_postgres_statements(&source) else {
             return Vec::new();
         };
         let mut findings = Vec::new();
         for statement in statements {
-            let span = crate::StringSpan::from_str_in_str(&source, statement);
+            let span = StringSpan::from_str_in_str(&source, statement);
             let original = span.get_from(&self.text).expect("snapshot offset");
-            for problem in crate::lint_postgres_identifier_assignments(statement, limit) {
+            for problem in lint_postgres_identifier_assignments(statement, limit) {
                 let presentation = ::sql_fun_core::DiagnosticPresentation::new(
                     &problem,
                     original,

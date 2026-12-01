@@ -8,7 +8,7 @@ heavy	between-symmetric-19
 heavy	bounded-parameter-inference-17
 heavy	bounded-parameter-inference-18
 heavy	bounded-parameter-inference-19
-heavy	parameter-bindings-19
+heavy	bundled-pg_freespacemap-19
 medium	alter-constraint-17
 medium	alter-constraint-18
 medium	alter-constraint-19
@@ -38,6 +38,7 @@ medium	bundled-btree_gist-18
 medium	bundled-btree_gist-19
 medium	bundled-citext-18
 medium	bundled-citext-19
+medium	bundled-intarray-17
 medium	bundled-isn-17
 medium	bundled-isn-18
 medium	bundled-isn-19
@@ -52,7 +53,6 @@ medium	bundled-pg_buffercache-18
 medium	bundled-pg_buffercache-19
 medium	bundled-pg_freespacemap-17
 medium	bundled-pg_freespacemap-18
-medium	bundled-pg_freespacemap-19
 medium	bundled-pg_logicalinspect-18
 medium	bundled-pg_logicalinspect-19
 medium	bundled-pg_stat_statements-17
@@ -62,7 +62,6 @@ medium	bundled-pg_walinspect-17
 medium	case-common-types-17
 medium	case-common-types-18
 medium	case-common-types-19
-medium	coalesce_semantic-17
 medium	coalesce_semantic-19
 medium	collate-17
 medium	collate-18
@@ -95,6 +94,7 @@ medium	document-json-table-17
 medium	document-json-table-18
 medium	document-json-table-19
 medium	document-xml-17
+medium	document-xml-18
 medium	document-xml-19
 medium	document-xml-table-17
 medium	document-xml-table-18
@@ -108,6 +108,7 @@ medium	drop-function-19
 medium	drop-operator-17
 medium	drop-operator-18
 medium	drop-operator-19
+medium	drop-view-17
 medium	extension-membership-17
 medium	extension-membership-18
 medium	extension-membership-19
@@ -137,6 +138,7 @@ medium	output-names-18
 medium	output-names-19
 medium	parameter-bindings-17
 medium	parameter-bindings-18
+medium	parameter-bindings-19
 medium	patterns-17
 medium	patterns-18
 medium	patterns-19
@@ -304,7 +306,6 @@ light	bundled-insert_username-19
 light	bundled-intagg-17
 light	bundled-intagg-18
 light	bundled-intagg-19
-light	bundled-intarray-17
 light	bundled-intarray-18
 light	bundled-intarray-19
 light	bundled-lo-17
@@ -379,6 +380,7 @@ light	case_semantic-19
 light	casts-17
 light	casts-18
 light	casts-19
+light	coalesce_semantic-17
 light	coalesce_semantic-18
 light	deprecated-references-17
 light	deprecated-references-18
@@ -389,16 +391,17 @@ light	do-statements-19
 light	document-json-array-query-17
 light	document-json-array-query-18
 light	document-json-array-query-19-19
-light	document-xml-18
 light	domain-operators-default-17
 light	domain-operators-default-18
 light	domain-operators-default-19
-light	drop-view-17
 light	drop-view-18
 light	drop-view-19
 light	jsonb-integer-casts-18
 light	jsonb-integer-casts-19
 light	jsonb-integer-casts-pg17-17
+light	long-identifier-17
+light	long-identifier-18
+light	long-identifier-19
 light	membership-comparisons-17
 light	membership-comparisons-18
 light	membership-comparisons-19

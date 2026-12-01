@@ -1,4 +1,6 @@
-use crate::{Api, InitializedSchema, SchemaLoadError, SchemaSelection};
+use crate::{
+    Api, InitializedSchema, SchemaLoadError, SchemaSelection, schema_cache::DumpIdentifierLint,
+};
 use std::path::PathBuf;
 
 use ::sql_fun_core::SqlFunArgs;
@@ -102,7 +104,7 @@ impl Initialization {
         let lint = self
             .lint_configuration
             .long_identifier_limit()
-            .map(|limit| crate::schema_cache::DumpIdentifierLint { limit, warnings });
+            .map(|limit| DumpIdentifierLint { limit, warnings });
         let service = api
             .schema_cache_service(&self.home)
             .map_err(SqlFunServerApiError::new_schema_context_initialize_failed)?;

@@ -132,6 +132,41 @@ struct LoadedLayer {
     outcome: Outcome,
 }
 
+pub(crate) struct DumpIdentifierLint<'a> {
+    pub(crate) limit: u64,
+    pub(crate) warnings: &'a mut Vec<::sql_fun_server_api::payloads::AnalysisProbrem>,
+}
+
+enum FileLayer<'a> {
+    Builtin,
+    Extension,
+    Project(Option<DumpIdentifierLint<'a>>),
+}
+
+fn dump_identifier_warnings(
+    snapshot: &SqlFileSnapshot,
+    limit: u64,
+) -> Vec<::sql_fun_server_api::payloads::AnalysisProbrem> {
+    use ::sql_fun_server_api::payloads::{AnalysisProbrem, DiagnosticSeverity, StatementByteRange};
+    snapshot
+        .lint_postgres_identifiers(limit)
+        .into_iter()
+        .map(|warning| {
+            let problem = warning.problem();
+            let span = problem
+                .statement_relative_span()
+                .map(|span| StatementByteRange::new(span.offset(), span.len()));
+            AnalysisProbrem::new(
+                problem.code(),
+                DiagnosticSeverity::from(problem.severity()),
+                snapshot.path(),
+                span,
+            )
+            .with_presentation(Some(warning.presentation()))
+        })
+        .collect()
+}
+
 /// An initialization failure or request-specific content mismatch.
 #[derive(Clone, Debug, thiserror::Error)]
 #[error("{message}")]
@@ -367,6 +402,14 @@ impl SchemaCacheService {
         &self,
         selection: &SchemaSelection,
     ) -> Result<InitializedSchema, SchemaLoadError> {
+        self.initialize_with_lints(selection, None).await
+    }
+
+    pub(crate) async fn initialize_with_lints(
+        &self,
+        selection: &SchemaSelection,
+        lint: Option<DumpIdentifierLint<'_>>,
+    ) -> Result<InitializedSchema, SchemaLoadError> {
         let (args, metadata) = Self::schema_environment(
             &self.home,
             &selection.version,
@@ -382,7 +425,14 @@ impl SchemaCacheService {
             .definition_base_path(&self.home)
             .join("schema.sql");
         layer = self
-            .load_layer(&layer, &builtin_sql, None, &args, &metadata, true)
+            .load_layer(
+                &layer,
+                &builtin_sql,
+                None,
+                &args,
+                &metadata,
+                FileLayer::Builtin,
+            )
             .await?;
         Self::successful(&layer.outcome)?;
         if !selection.level.includes_extensions() {
@@ -400,7 +450,14 @@ impl SchemaCacheService {
             .as_deref()
             .expect("validated project hash");
         layer = self
-            .load_layer(&layer, dump, Some(expected_hash), &args, &metadata, false)
+            .load_layer(
+                &layer,
+                dump,
+                Some(expected_hash),
+                &args,
+                &metadata,
+                FileLayer::Project(lint),
+            )
             .await?;
         // Mismatch takes precedence even over deterministic SQL failure, after publication.
         let actual_hash = layer
@@ -531,7 +588,14 @@ impl SchemaCacheService {
     ) -> Result<LoadedLayer, SchemaLoadError> {
         for extension in &selection.extensions {
             layer = self
-                .load_layer(&layer, extension, None, args, metadata, false)
+                .load_layer(
+                    &layer,
+                    extension,
+                    None,
+                    args,
+                    metadata,
+                    FileLayer::Extension,
+                )
                 .await?;
             Self::successful(&layer.outcome)?;
         }
@@ -659,7 +723,7 @@ impl SchemaCacheService {
         expected_hash: Option<&str>,
         args: &SqlFunArgs,
         metadata: &SqlFunMetadata,
-        builtin_schema: bool,
+        layer: FileLayer<'_>,
     ) -> Result<LoadedLayer, SchemaLoadError> {
         Self::successful(&parent.outcome)?;
         let requested = std::path::absolute(path).map_err(|e| SchemaLoadError::source(&e))?;
@@ -718,11 +782,23 @@ impl SchemaCacheService {
                 });
             }
         }
-        let snapshot = ::tokio::task::spawn_blocking(move || {
-            SqlFileSnapshot::read(&path).map_err(|e| SchemaLoadError::source(&e))
+        let builtin_schema = matches!(layer, FileLayer::Builtin);
+        let lint = match layer {
+            FileLayer::Project(lint) => lint,
+            _ => None,
+        };
+        let limit = lint.as_ref().map(|lint| lint.limit);
+        let (snapshot, warnings) = ::tokio::task::spawn_blocking(move || {
+            let snapshot = SqlFileSnapshot::read(&path).map_err(|e| SchemaLoadError::source(&e))?;
+            let warnings =
+                limit.map_or_else(Vec::new, |limit| dump_identifier_warnings(&snapshot, limit));
+            Ok::<_, SchemaLoadError>((snapshot, warnings))
         })
         .await
         .expect("SQL reader panicked")?;
+        if let Some(lint) = lint {
+            lint.warnings.extend(warnings);
+        }
         self.resolve_layer(parent, snapshot, token, args, metadata, builtin_schema)
             .await
     }

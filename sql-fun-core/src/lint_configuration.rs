@@ -16,6 +16,15 @@ pub struct LintConfigurations {
 struct LintItems {
     #[serde(default)]
     deprecated: Vec<DeprecatedLintItem>,
+    #[serde(default)]
+    long_identifier: LongIdentifierLint,
+}
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+struct LongIdentifierLint {
+    #[serde(default)]
+    enable: bool,
+    limit: Option<u64>,
 }
 
 impl LintConfigurations {
@@ -29,10 +38,46 @@ impl LintConfigurations {
         toml::from_str(&text).map_err(|error| LintConfigurationError::new(path, error))
     }
 
+    /// Byte limit for the explicitly enabled PostgreSQL identifier lint.
+    #[must_use]
+    pub const fn long_identifier_limit(&self) -> Option<u64> {
+        if self.lint.long_identifier.enable {
+            Some(match self.lint.long_identifier.limit {
+                Some(limit) => limit,
+                None => 58,
+            })
+        } else {
+            None
+        }
+    }
+
     /// Deprecated rules in configured order, including repeated targets.
     #[must_use]
     pub fn deprecated(&self) -> &[DeprecatedLintItem] {
         &self.lint.deprecated
+    }
+}
+
+#[cfg(test)]
+mod test_long_identifier_configuration {
+    use crate::test_helpers::parse_lint_fixture;
+
+    #[rstest::rstest]
+    #[case::absent("", None)]
+    #[case::missing_enable("[lint.long_identifier]\nlimit = 40", None)]
+    #[case::disabled("[lint.long_identifier]\nenable = false\nlimit = 40", None)]
+    #[case::default_limit("[lint.long_identifier]\nenable = true", Some(58))]
+    #[case::explicit_limit("[lint.long_identifier]\nenable = true\nlimit = 70", Some(70))]
+    fn only_explicit_opt_in_selects_a_limit(
+        #[case] configuration: &str,
+        #[case] limit: Option<u64>,
+    ) {
+        assert_eq!(
+            parse_lint_fixture(configuration)
+                .unwrap()
+                .long_identifier_limit(),
+            limit
+        );
     }
 }
 

@@ -115,7 +115,12 @@ impl<'request, 'ctx> Session<'request, 'ctx> {
         args: &InitializeSchemaArgs,
     ) -> Result<SchemaContext, SqlFunServerApiError> {
         let initialization = Initialization::from_request(args)?;
-        let schema = Arc::new(initialization.initialize(api).await?);
+        let mut dump_warnings = Vec::new();
+        let schema = Arc::new(
+            initialization
+                .initialize_with_warnings(api, &mut dump_warnings)
+                .await?,
+        );
         let (lint_expectations, warnings) = LintExpectations::new(
             &schema,
             initialization.lint_configuration(),
@@ -130,7 +135,8 @@ impl<'request, 'ctx> Session<'request, 'ctx> {
             .insert(context_handle.clone(), lint_expectations);
         let retained = self.context(&context_handle).expect("registered schema");
         let mut diagnostics = Diagnostics::from(retained);
-        diagnostics.warnings = warnings;
+        diagnostics.warnings = dump_warnings;
+        diagnostics.warnings.extend(warnings);
         let handle = self.register_collection(diagnostics, Diagnostics::len, Diagnostics::map)?;
         // Reading and decoding this page cannot fail for the mapping below. Roll
         // back its registration if serialization contracts ever change.

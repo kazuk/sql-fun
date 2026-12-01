@@ -86,15 +86,28 @@ impl Initialization {
         self.lint_path.as_deref()
     }
 
+    #[cfg(test)]
     pub(super) async fn initialize(
         &self,
         api: &Api,
     ) -> Result<InitializedSchema, SqlFunServerApiError> {
+        self.initialize_with_warnings(api, &mut Vec::new()).await
+    }
+
+    pub(super) async fn initialize_with_warnings(
+        &self,
+        api: &Api,
+        warnings: &mut Vec<::sql_fun_server_api::payloads::AnalysisProbrem>,
+    ) -> Result<InitializedSchema, SqlFunServerApiError> {
+        let lint = self
+            .lint_configuration
+            .long_identifier_limit()
+            .map(|limit| crate::schema_cache::DumpIdentifierLint { limit, warnings });
         let service = api
             .schema_cache_service(&self.home)
             .map_err(SqlFunServerApiError::new_schema_context_initialize_failed)?;
         service
-            .initialize(&self.selection)
+            .initialize_with_lints(&self.selection, lint)
             .await
             .map_err(SqlFunServerApiError::new_schema_context_initialize_failed)
     }

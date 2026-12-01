@@ -99,3 +99,20 @@ per-query deprecated warnings.
 Enum-label references are not yet distinguished by semantic analysis, so valid
 `enum_label` entries currently produce no deprecated-reference warnings. This
 limitation is tracked in [#1084](https://github.com/kazuk/sql-fun/issues/1084).
+
+## PostgreSQL identifier length
+
+Enable [`long_identifier`](diagnostics/long_identifier.md) in the selected
+lint file to warn when a new PostgreSQL identifier exceeds the naming policy:
+
+```toml
+[lint.long_identifier]
+enable = true
+limit = 58
+```
+
+Omit `limit` to use 58 bytes. Providing a limit alone leaves the rule disabled.
+The rule counts bytes in the decoded identifier and allows names exactly at the
+limit. It emits warnings for newly assigned names in SQL analysis. Project
+schema dump warnings are emitted when the dump is read. Cached schema results,
+builtin schemas and extension scripts do not emit these warnings.

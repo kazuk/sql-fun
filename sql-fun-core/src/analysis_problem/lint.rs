@@ -41,6 +41,13 @@ enum LintProblemKind {
     Configuration,
     Duplicate,
     UnmetExpectation,
+    LongIdentifier(IdentifierLength),
+}
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "openrpc-schema", derive(schemars::JsonSchema))]
+struct IdentifierLength {
+    byte_length: usize,
+    limit: u64,
 }
 impl LintProblemKind {
     const fn code(&self) -> &'static str {
@@ -49,6 +56,7 @@ impl LintProblemKind {
             Self::Configuration => "lint_configuration",
             Self::Duplicate => "duplicate_lint_target",
             Self::UnmetExpectation => "unmet_lint_expectation",
+            Self::LongIdentifier(_) => "long_identifier",
         }
     }
 }
@@ -95,6 +103,20 @@ impl LintProblem {
             "expected deprecated diagnostic has not occurred",
         )
     }
+    /// Newly assigned PostgreSQL identifier that exceeds the project's byte limit.
+    #[must_use]
+    pub fn long_identifier(name: &str, limit: u64) -> Self {
+        let target = LintTarget::new("identifier", &[name.to_owned()], None, None);
+        Self::new(
+            LintProblemKind::LongIdentifier(IdentifierLength {
+                byte_length: name.len(),
+                limit,
+            }),
+            &target,
+            "new identifier exceeds the configured byte limit",
+        )
+    }
+
     fn new(kind: LintProblemKind, target: &LintTarget, reason: &str) -> Self {
         Self {
             kind,
@@ -127,7 +149,15 @@ impl LintProblem {
 }
 impl DiagnosticMessage for LintProblem {
     fn diagnostic_message(&self) -> String {
-        format!("{}: {}", self.reason, self.target.description())
+        let target = self.target.description();
+        match self.kind {
+            LintProblemKind::LongIdentifier(IdentifierLength { byte_length, limit }) => {
+                format!(
+                    "{target} is {byte_length} bytes, exceeding the configured limit of {limit} bytes"
+                )
+            }
+            _ => format!("{}: {target}", self.reason),
+        }
     }
 }
 
@@ -142,6 +172,7 @@ mod test_lint_diagnostics {
     #[case::configuration("lint_configuration")]
     #[case::duplicate("duplicate_lint_target")]
     #[case::unmet("unmet_lint_expectation")]
+    #[case::long_identifier("long_identifier")]
     fn structured_warnings_round_trip(#[case] code: &str) {
         let target = LintTarget::new(
             "table",
@@ -155,6 +186,7 @@ mod test_lint_diagnostics {
                 LintProblem::configuration(&target, "column cannot be resolved")
             }
             "duplicate_lint_target" => LintProblem::duplicate(&target),
+            "long_identifier" => LintProblem::long_identifier("éé", 3),
             _ => LintProblem::unmet_expectation(&target),
         };
         let problem = AnalysisProblem::lint(&problem);

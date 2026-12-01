@@ -1379,7 +1379,10 @@ impl ParseContext for SchemaFileContext {
         self.catalog.source = baseline.get_source_path_with_span().cloned();
         let before = self.problems.len();
         let AstAndContextPair(ast, mut context) = operation(self)?;
-        if context.problems.len() != before {
+        if context.problems[before..]
+            .iter()
+            .any(|problem| problem.code() != "long_identifier")
+        {
             context.catalog = Self::new(&path, &baseline, &args, &metadata).catalog;
             context.catalog.source = baseline.get_source_path_with_span().cloned();
         }

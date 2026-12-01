@@ -21,7 +21,10 @@ async fn identifier_lint_diagnostics_belong_to_the_dump_read() {
         "extension.sql",
         "CREATE TABLE long_extension_table (id int4);",
     );
-    let dump = project.schema("dump.sql", "CREATE TABLE long_application_table (id int4);");
+    let dump = project.schema(
+        "dump.sql",
+        "CREATE SCHEMA app CREATE TABLE long_application_table (id int4);",
+    );
     let selection = project.selection("products", &[extension], &dump, &SchemaProject::hash(&dump));
     let mut warnings = Vec::new();
     let first = service
@@ -40,7 +43,7 @@ async fn identifier_lint_diagnostics_belong_to_the_dump_read() {
         first
             .base_context()
             .get_table(&TableName::from(FullName::with_schema(
-                "public",
+                "app",
                 "long_application_table"
             )))
             .is_some()

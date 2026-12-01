@@ -5,7 +5,7 @@ pub(crate) mod test_helpers;
 
 use crate::file_hash_cache::ReadToken;
 
-use crate::{cache::Cache, file_hash_cache::FileHashCache};
+use crate::{cache::Cache, file_hash_cache::FileHashCache, identifier_lint};
 use ::sql_fun_core::{
     ExtensionScript, Hasher, PostgresEngineVersion, ScheduledExtensionScript, SqlDialect,
     SqlFunArgs, SqlFunMetadata,
@@ -143,28 +143,54 @@ enum FileLayer<'a> {
     Project(Option<DumpIdentifierLint<'a>>),
 }
 
-fn dump_identifier_warnings(
-    snapshot: &SqlFileSnapshot,
+struct DumpWarningObserver {
     limit: u64,
-) -> Vec<::sql_fun_server_api::payloads::AnalysisProbrem> {
-    use ::sql_fun_server_api::payloads::{AnalysisProbrem, DiagnosticSeverity, StatementByteRange};
-    snapshot
-        .lint_postgres_identifiers(limit)
-        .into_iter()
-        .map(|warning| {
-            let problem = warning.problem();
-            let span = problem
-                .statement_relative_span()
-                .map(|span| StatementByteRange::new(span.offset(), span.len()));
-            AnalysisProbrem::new(
-                problem.code(),
-                DiagnosticSeverity::from(problem.severity()),
-                snapshot.path(),
-                span,
-            )
-            .with_presentation(Some(warning.presentation()))
-        })
-        .collect()
+    sender: ::tokio::sync::oneshot::Sender<Vec<::sql_fun_server_api::payloads::AnalysisProbrem>>,
+}
+
+impl DumpWarningObserver {
+    fn parse(
+        self,
+        snapshot: &SqlFileSnapshot,
+        base: &FrozenBaseContext,
+        args: &SqlFunArgs,
+        metadata: &SqlFunMetadata,
+    ) -> Result<::sql_fun_sqlast::ParsedSchemaDump, ParseDumpFileError> {
+        use ::sql_fun_server_api::payloads::{
+            AnalysisProbrem, DiagnosticSeverity, StatementByteRange,
+        };
+        let mut warnings = Vec::new();
+        let parsed = PostgresDialect::parse_schema_snapshot_with_assigned_names(
+            snapshot,
+            base,
+            args,
+            metadata,
+            |source, offset, names| {
+                for problem in identifier_lint::problems(names, self.limit) {
+                    let span = problem
+                        .statement_relative_span()
+                        .map(|span| StatementByteRange::new(span.offset(), span.len()));
+                    let presentation = ::sql_fun_core::DiagnosticPresentation::new(
+                        &problem,
+                        source,
+                        SqlDialect::PostgreSQL,
+                        offset,
+                    );
+                    warnings.push(
+                        AnalysisProbrem::new(
+                            problem.code(),
+                            DiagnosticSeverity::from(problem.severity()),
+                            snapshot.path(),
+                            span,
+                        )
+                        .with_presentation(Some(&presentation)),
+                    );
+                }
+            },
+        );
+        let _ = self.sender.send(warnings);
+        parsed
+    }
 }
 
 /// An initialization failure or request-specific content mismatch.
@@ -787,20 +813,32 @@ impl SchemaCacheService {
             FileLayer::Project(lint) => lint,
             _ => None,
         };
-        let limit = lint.as_ref().map(|lint| lint.limit);
-        let (snapshot, warnings) = ::tokio::task::spawn_blocking(move || {
-            let snapshot = SqlFileSnapshot::read(&path).map_err(|e| SchemaLoadError::source(&e))?;
-            let warnings =
-                limit.map_or_else(Vec::new, |limit| dump_identifier_warnings(&snapshot, limit));
-            Ok::<_, SchemaLoadError>((snapshot, warnings))
+        let snapshot = ::tokio::task::spawn_blocking(move || {
+            SqlFileSnapshot::read(&path).map_err(|e| SchemaLoadError::source(&e))
         })
         .await
         .expect("SQL reader panicked")?;
-        if let Some(lint) = lint {
+        let (sender, receiver) = ::tokio::sync::oneshot::channel();
+        let observer = lint.as_ref().map(|lint| DumpWarningObserver {
+            limit: lint.limit,
+            sender,
+        });
+        let loaded = self
+            .resolve_layer(
+                parent,
+                snapshot,
+                token,
+                args,
+                metadata,
+                (builtin_schema, observer),
+            )
+            .await?;
+        if let Some(lint) = lint
+            && let Ok(warnings) = receiver.await
+        {
             lint.warnings.extend(warnings);
         }
-        self.resolve_layer(parent, snapshot, token, args, metadata, builtin_schema)
-            .await
+        Ok(loaded)
     }
 
     async fn resolve_layer(
@@ -810,7 +848,7 @@ impl SchemaCacheService {
         token: ReadToken,
         args: &SqlFunArgs,
         metadata: &SqlFunMetadata,
-        builtin_schema: bool,
+        (builtin_schema, observer): (bool, Option<DumpWarningObserver>),
     ) -> Result<LoadedLayer, SchemaLoadError> {
         let path = snapshot.path().to_path_buf();
         let hash = snapshot.content_hash();
@@ -843,7 +881,11 @@ impl SchemaCacheService {
                     } else {
                         PostgresDialect::parse_schema_snapshot
                     };
-                    let parsed = parse(&snapshot, &base.base, &args, &metadata);
+                    let parsed = if let Some(observer) = observer {
+                        observer.parse(&snapshot, &base.base, &args, &metadata)
+                    } else {
+                        parse(&snapshot, &base.base, &args, &metadata)
+                    };
                     let outcome = Self::outcome(parsed, &path, &base.diagnostics)?;
                     let actual = snapshot.content_hash().to_owned();
                     let key = parent.key.layer(&actual, &path)?;

@@ -1,6 +1,6 @@
 //! PostgreSQL name assignments with direct source-token anchors.
 
-use crate::ast::client_type::token::decode_postgres_identifier;
+use crate::syn::decode_postgres_identifier;
 use ::sql_fun_core::analysis_problem::StringSpan;
 
 use ::pg_query::{
@@ -8,9 +8,26 @@ use ::pg_query::{
     protobuf::{Alias, KeywordKind, Node, RangeVar, ScanToken, Token},
 };
 
-struct AssignedName {
+/// A new PostgreSQL identifier and its source attribution.
+#[derive(Clone, Debug)]
+pub struct AssignedName {
     name: String,
     span: StringSpan,
+}
+
+pub(crate) fn statement_names(
+    parsed: &::pg_query::protobuf::ParseResult,
+    sql: &str,
+    tokens: &[ScanToken],
+) -> Vec<AssignedName> {
+    if let [statement] = parsed.stmts.as_slice()
+        && let Some(statement) = &statement.stmt
+        && let Some(root) = &statement.node
+    {
+        anchored_names(root, sql, tokens)
+    } else {
+        Vec::new()
+    }
 }
 
 fn anchored_names(root: &NodeEnum, sql: &str, tokens: &[ScanToken]) -> Vec<AssignedName> {
@@ -403,47 +420,25 @@ fn is_comment(token: &ScanToken) -> bool {
     matches!(token.token(), Token::CComment | Token::SqlComment)
 }
 
-/// Report PostgreSQL name assignments exceeding the configured byte limit.
-///
-/// The source must be an individual original statement. Returned diagnostic
-/// spans are byte offsets relative to that statement.
-#[must_use]
-pub fn lint_postgres_identifier_assignments(
-    sql: &str,
-    limit: u64,
-) -> Vec<::sql_fun_core::analysis_problem::AnalysisProblem> {
-    use ::sql_fun_core::analysis_problem::{AnalysisProblem, LintProblem};
-    let Ok(parsed) = ::pg_query::parse(sql, ::pg_query::ParserOptions::default()) else {
-        return Vec::new();
-    };
-    let Ok(scanned) = ::pg_query::scan(sql) else {
-        return Vec::new();
-    };
-    let [statement] = parsed.protobuf.stmts.as_slice() else {
-        return Vec::new();
-    };
-    let Some(statement) = &statement.stmt else {
-        return Vec::new();
-    };
-    let Some(root) = &statement.node else {
-        return Vec::new();
-    };
-    anchored_names(root, sql, &scanned.tokens)
-        .into_iter()
-        .filter(|assignment| assignment.name.len() as u64 > limit)
-        .map(|assignment| {
-            AnalysisProblem::lint(
-                &LintProblem::long_identifier(&assignment.name, limit)
-                    .with_span(Some(assignment.span)),
-            )
-        })
-        .collect()
+impl AssignedName {
+    /// The complete decoded identifier.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The statement-relative identifier span.
+    #[must_use]
+    pub const fn span(&self) -> StringSpan {
+        self.span
+    }
 }
 
 #[cfg(test)]
 mod test_lint_postgres_identifier_assignments {
-    use crate::lint_postgres_identifier_assignments;
-    use ::sql_fun_core::analysis_problem::DiagnosticMessage;
+    use crate::{
+        AssignedName, ast::Dialect, parse_statements, parse_statements_with_assigned_names,
+    };
 
     #[rstest::rstest]
     #[case("CREATE TABLE public.long_table (long_column int)", &["long_table", "long_column"])]
@@ -454,9 +449,14 @@ mod test_lint_postgres_identifier_assignments {
     #[case("SELECT 1 FROM generate_series(1, 3) AS longer_alias(longer_column)", &["longer_alias", "longer_column"])]
     #[case("WITH long_cte(long_column) AS (SELECT 1) SELECT long_column FROM long_cte", &["long_cte", "long_column"])]
     fn finds_assigned_names(#[case] sql: &str, #[case] expected: &[&str]) {
-        let mut spans: Vec<_> = lint_postgres_identifier_assignments(sql, 5)
-            .into_iter()
-            .map(|problem| problem.statement_relative_span().unwrap())
+        let statement = parse_statements_with_assigned_names(sql, Dialect::postgres())
+            .next()
+            .unwrap()
+            .unwrap();
+        let mut spans: Vec<_> = statement
+            .assigned_names()
+            .iter()
+            .map(AssignedName::span)
             .collect();
         spans.sort_by_key(|span| span.offset());
         let names: Vec<_> = spans
@@ -467,12 +467,22 @@ mod test_lint_postgres_identifier_assignments {
     }
 
     #[test]
-    fn measures_the_complete_decoded_spelling() {
+    fn captures_the_complete_decoded_spelling_only_when_requested() {
         let name = "é".repeat(35);
         let sql = format!(r#"SELECT 1 AS "{name}""#);
-        let problems = lint_postgres_identifier_assignments(&sql, 69);
-        assert_eq!(problems.len(), 1);
-        assert!(problems[0].diagnostic_message().contains("70 bytes"));
-        assert!(lint_postgres_identifier_assignments(&sql, 70).is_empty());
+        let statement = parse_statements_with_assigned_names(&sql, Dialect::postgres())
+            .next()
+            .unwrap()
+            .unwrap();
+        let [assigned] = statement.assigned_names() else {
+            panic!("expected one assignment");
+        };
+        assert_eq!(assigned.name(), name);
+
+        let statement = parse_statements(&sql, Dialect::postgres())
+            .next()
+            .unwrap()
+            .unwrap();
+        assert!(statement.assigned_names().is_empty());
     }
 }

@@ -2,6 +2,7 @@ use crate::{
     ast::Alias as AstAlias,
     names::{AliasName, ColumnName},
 };
+use crate::{context::ParseContext, names::LocalName, sem::AnalysisError};
 use ::itertools::Itertools;
 
 /// alias name in from clause
@@ -118,6 +119,19 @@ impl AliasSpec {
 }
 
 impl AliasSpec {
+    pub(crate) fn lint_ast(
+        ast: Option<&AstAlias>,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if let Some(ast) = ast {
+            LocalName::from(ast.name()).lint_identifier_length(context)?;
+            for name in ast.columns() {
+                LocalName::from(name).lint_identifier_length(context)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn from_ast(ast: &AstAlias) -> Self {
         Self::from_names(ast.name(), ast.columns())
     }

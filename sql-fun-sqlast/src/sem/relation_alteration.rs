@@ -1,5 +1,6 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use crate::names::LocalName;
 use crate::{
     AstAndContextPair,
     ast::{
@@ -386,6 +387,10 @@ impl RelationAlteration {
         }
         let original = target.as_ref().unwrap_or(&requested).full_name();
         let destination = AlterTable::rename_destination_from_ast(command, original)?;
+        destination
+            .full_name()
+            .name()
+            .lint_identifier_length(context)?;
         let destination = if context.dialect() == AstDialect::sqlite() {
             TableName::from(destination.full_name().sqlite_identity())
         } else {
@@ -524,6 +529,7 @@ impl RelationAlteration {
             return AnalysisError::raise_unexpected_input("column rename must stand alone");
         };
         let (from, to) = ColumnRename::names_from_ast(command)?;
+        LocalName::from(to.as_str()).lint_identifier_length(context)?;
         let requested = TableName::from(FullName::from_ast_name(ast.name())?);
         let (target, rename) =
             ColumnRename::resolve(context, &requested, &from, &to, ast.if_exists())?;

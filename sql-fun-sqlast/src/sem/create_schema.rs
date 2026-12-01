@@ -1,3 +1,4 @@
+use crate::names::LocalName;
 use crate::{
     CacheContext,
     ast::Schema,
@@ -90,6 +91,7 @@ impl CreateSchema {
         mut context: TContext,
         cache: &mut CacheContext,
     ) -> Result<AstAndContextPair<TContext>, AnalysisError> {
+        LocalName::from(ast.name().as_str()).lint_identifier_length(&mut context)?;
         if context.schema_definition(ast.name()).is_some() {
             let schema = Self::new(ast.name(), &[]).with_if_not_exists(ast.if_not_exists());
             let context = context.apply_create_schema(&schema)?;

@@ -5,7 +5,7 @@ pub(crate) mod test_helpers;
 
 use crate::file_hash_cache::ReadToken;
 
-use crate::{cache::Cache, file_hash_cache::FileHashCache, identifier_lint};
+use crate::{cache::Cache, file_hash_cache::FileHashCache};
 use ::sql_fun_core::{
     ExtensionScript, Hasher, PostgresEngineVersion, ScheduledExtensionScript, SqlDialect,
     SqlFunArgs, SqlFunMetadata,
@@ -156,38 +156,28 @@ impl DumpWarningObserver {
         args: &SqlFunArgs,
         metadata: &SqlFunMetadata,
     ) -> Result<::sql_fun_sqlast::ParsedSchemaDump, ParseDumpFileError> {
-        use ::sql_fun_server_api::payloads::{
-            AnalysisProbrem, DiagnosticSeverity, StatementByteRange,
-        };
+        use ::sql_fun_server_api::payloads::{AnalysisProbrem, DiagnosticSeverity};
+        let parsed = PostgresDialect::parse_schema_snapshot_with_identifier_limit(
+            snapshot, base, args, metadata, self.limit,
+        );
         let mut warnings = Vec::new();
-        let parsed = PostgresDialect::parse_schema_snapshot_with_assigned_names(
-            snapshot,
-            base,
-            args,
-            metadata,
-            |source, offset, names| {
-                for problem in identifier_lint::problems(names, self.limit) {
-                    let span = problem
-                        .statement_relative_span()
-                        .map(|span| StatementByteRange::new(span.offset(), span.len()));
-                    let presentation = ::sql_fun_core::DiagnosticPresentation::new(
-                        &problem,
-                        source,
-                        SqlDialect::PostgreSQL,
-                        offset,
-                    );
+        if let Ok(dump) = &parsed {
+            for (problem, presentation) in
+                dump.problems().iter().zip(dump.diagnostic_presentations())
+            {
+                if problem.code() == "long_identifier" {
                     warnings.push(
                         AnalysisProbrem::new(
                             problem.code(),
                             DiagnosticSeverity::from(problem.severity()),
                             snapshot.path(),
-                            span,
+                            None,
                         )
-                        .with_presentation(Some(&presentation)),
+                        .with_presentation(presentation.as_ref()),
                     );
                 }
-            },
-        );
+            }
+        }
         let _ = self.sender.send(warnings);
         parsed
     }
@@ -590,10 +580,17 @@ impl SchemaCacheService {
         let result = match parsed {
             Ok(parsed) => {
                 let mut diagnostics = prefix.to_vec();
+                let (problems, presentations) = parsed
+                    .problems()
+                    .iter()
+                    .zip(parsed.diagnostic_presentations())
+                    .filter(|(problem, _)| problem.code() != "long_identifier")
+                    .map(|(problem, presentation)| (problem.clone(), presentation.clone()))
+                    .unzip();
                 diagnostics.push(Arc::new(LayerDiagnostics {
                     path: path.to_path_buf(),
-                    problems: parsed.problems().to_vec(),
-                    presentations: parsed.diagnostic_presentations().to_vec(),
+                    problems,
+                    presentations,
                 }));
                 Ok(Arc::new(CachedSchemaAnalysis {
                     base: parsed.base_context().clone(),

@@ -1,5 +1,6 @@
 //! Completed additions and staged catalog effects, without mutating the analysis environment.
 
+use crate::names::LocalName;
 use crate::{
     ast::{
         AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation, Column as AstColumn,
@@ -101,6 +102,7 @@ impl ColumnAddition {
         }
         Self::check_ast_support(syntax);
         // Shared SQLite declarations still require catalog type names (#1069).
+        LocalName::from(syntax.name().as_str()).lint_identifier_length(context)?;
         let declaration = syntax.without_foreign_keys();
         let temporary = staged.as_ref().expect("resolved target").temporary();
         let mut definition =

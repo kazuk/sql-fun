@@ -4,7 +4,7 @@ use crate::{
     AstAndContextPair, CacheContext,
     ast::{Expr as AstExpr, SyntaxValue as AstSyntaxValue, View as AstView},
     context::ParseContext,
-    names::{FullName, ViewName},
+    names::{FullName, LocalName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, CreateRule, CreateView, FromClause, Kind,
         ScalarAnalysisContext, ScalarConstExpr, SelectStatement, SemAst, SemScalarExpr,
@@ -54,6 +54,7 @@ impl CreateView {
     {
         let mut context = context;
         let requested = FullName::from_ast_name(ast.name())?;
+        requested.name().lint_identifier_length(&mut context)?;
         if requested.schema().is_none()
             && !ast.temporary()
             && context.get_default_schema().is_none()
@@ -80,6 +81,9 @@ impl CreateView {
         }
         let outcome = SelectStatement::from_ast(ast.query(), &mut context, cache);
         let mut query = outcome?;
+        for alias in ast.aliases() {
+            LocalName::from(alias.as_str()).lint_identifier_length(&mut context)?;
+        }
         query.rename_columns(ast.aliases());
         let lineage = ViewColumnLineage::from_ast_query(ast.query(), &context, &query)?;
         let options = Self::from_ast_options(ast, &mut context)?;

@@ -203,6 +203,11 @@ where
     /// Immutable project lint declarations supplied for this analysis.
     fn lint_configuration(&self) -> &::sql_fun_core::LintConfigurations;
 
+    /// Active byte limit for newly assigned PostgreSQL identifiers.
+    fn long_identifier_limit(&self) -> Option<u64> {
+        self.lint_configuration().long_identifier_limit()
+    }
+
     /// Apply nested schema declarations as one publication group.
     /// Implementations retain diagnostics while discarding catalog writes when a
     /// nested declaration is rejected. The closure keeps using this ParseContext.

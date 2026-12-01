@@ -75,6 +75,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug)]
 pub struct SchemaFileContext {
     lint_configuration: ::sql_fun_core::LintConfigurations,
+    dump_identifier_limit: Option<u64>,
     catalog: SchemaCatalog,
     active_extension: Option<String>,
     postgres_builtin_schema: bool,
@@ -143,7 +144,12 @@ impl SchemaFileContext {
         self.postgres_builtin_schema = true;
     }
 
-    /// Supply immutable declarations for explicit project lint traversal.
+    /// Set the naming policy for a project dump read.
+    pub(crate) const fn set_dump_identifier_limit(&mut self, limit: Option<u64>) {
+        self.dump_identifier_limit = limit;
+    }
+
+    /// Supply immutable declarations for project lints.
     pub fn set_lint_configuration(&mut self, configuration: &::sql_fun_core::LintConfigurations) {
         self.lint_configuration = configuration.clone();
     }
@@ -220,6 +226,7 @@ impl SchemaFileContext {
                 source: None,
             },
             lint_configuration: Default::default(),
+            dump_identifier_limit: None,
             statement_span: StringSpan::default(),
             active_extension: None,
             postgres_builtin_schema: false,
@@ -1229,6 +1236,11 @@ mod test_parameter_type_hint_write {
 }
 
 impl ParseContext for SchemaFileContext {
+    fn long_identifier_limit(&self) -> Option<u64> {
+        self.dump_identifier_limit
+            .or(self.lint_configuration.long_identifier_limit())
+    }
+
     fn sqlite_database(&self, name: &str) -> Option<SchemaName> {
         if let Some(builtin) = ["main", "temp"]
             .into_iter()

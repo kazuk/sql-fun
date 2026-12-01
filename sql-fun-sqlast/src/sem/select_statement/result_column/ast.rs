@@ -1,3 +1,4 @@
+use crate::names::LocalName;
 use crate::{
     ast::{Dialect, Name, Target},
     context::ParseContext,
@@ -112,6 +113,9 @@ impl ResultColumnCollection {
         scope: &ScalarAnalysisContext<'_>,
         results: &mut Self,
     ) -> Result<(), AnalysisError> {
+        if let Some(alias) = ast.alias() {
+            LocalName::from(alias.as_str()).lint_identifier_length(context)?;
+        }
         if let Some(name) = ast.source_star_name() {
             return Self::ast_append_source_star(ast, name, context, with, from, scope, results);
         }

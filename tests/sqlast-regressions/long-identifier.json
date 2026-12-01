@@ -56,5 +56,23 @@
         }
       ]
     }
+  },
+  {
+    "name": "long-index-name",
+    "sql": "CREATE INDEX aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ON public.identifier_fixture(id)",
+    "expected": {
+      "diagnostics": [
+        "long_identifier"
+      ]
+    }
+  },
+  {
+    "name": "long-values-alias",
+    "sql": "SELECT value FROM (VALUES (1)) AS aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(value)",
+    "expected": {
+      "diagnostics": [
+        "long_identifier"
+      ]
+    }
   }
 ]

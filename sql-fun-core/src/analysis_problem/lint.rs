@@ -153,7 +153,7 @@ impl DiagnosticMessage for LintProblem {
         match self.kind {
             LintProblemKind::LongIdentifier(IdentifierLength { byte_length, limit }) => {
                 format!(
-                    "{target} is {byte_length} bytes, exceeding the configured limit of {limit} bytes"
+                    "{target} has a parsed length of {byte_length} bytes, exceeding the configured limit of {limit} bytes"
                 )
             }
             _ => format!("{}: {target}", self.reason),

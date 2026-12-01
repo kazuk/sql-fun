@@ -1,5 +1,6 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use crate::names::LocalName;
 use crate::{
     AstAndContextPair,
     ast::{
@@ -233,9 +234,11 @@ impl CreateTable {
             todo!()
         }
         let name = TableName::from(FullName::from_ast_name(ast.name())?);
+        name.full_name().name().lint_identifier_length(context)?;
         let mut columns = Vec::new();
         let mut serials = SerialSequences::default();
         for column in ast.columns() {
+            LocalName::from(column.name().as_str()).lint_identifier_length(context)?;
             columns.push(ColumnDefinition::from_ast_serial(
                 column,
                 context,
@@ -249,6 +252,9 @@ impl CreateTable {
         table.partition = ast.is_partition();
         table.retain_serial_sequences(serials.into_sequences());
         for definition in ast.constraints() {
+            if let Some(name) = definition.name() {
+                LocalName::from(name.as_str()).lint_identifier_length(context)?;
+            }
             if let Some(constraint) =
                 Constraint::from_ast_declared_key(definition, context, &table)?
             {

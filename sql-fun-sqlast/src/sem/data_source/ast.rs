@@ -73,6 +73,7 @@ impl DataSource {
         context: &mut impl ParseContext,
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<Self, AnalysisError> {
+        AliasSpec::lint_ast(ast.alias().as_ref(), context)?;
         if ast.rows_from() {
             return Self::from_ast_rows_from(ast, context, scope);
         }
@@ -369,6 +370,7 @@ impl DataSource {
         with: &WithClause,
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<Self, AnalysisError> {
+        AliasSpec::lint_ast(ast.alias().as_ref(), context)?;
         let name = FullName::from_ast_name(ast.name())?;
         let name = if with.resolve_name(context, &name).is_none() {
             scope.trigger_relation_name(context, &name)?
@@ -391,6 +393,7 @@ impl DataSource {
         context: &mut impl ParseContext,
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<Self, AnalysisError> {
+        AliasSpec::lint_ast(ast.alias().as_ref(), context)?;
         let non_lateral_scope;
         let scope = if ast.lateral() {
             scope
@@ -442,6 +445,7 @@ impl DataSource {
         with: &WithClause,
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<Self, AnalysisError> {
+        AliasSpec::lint_ast(ast.alias().as_ref(), context)?;
         let left = Self::from_ast_in_scope(ast.left(), context, with, scope)?;
         let kind = SemanticJoinKind::from_ast(&ast.kind());
         let visible = scope.with_added_source(&left);
@@ -525,6 +529,7 @@ impl DataSource {
         with: &WithClause,
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<Self, AnalysisError> {
+        AliasSpec::lint_ast(ast.alias().as_ref(), context)?;
         let Some((first, items)) = ast.items().split_first() else {
             return AnalysisError::raise_unexpected_input("empty FROM group");
         };

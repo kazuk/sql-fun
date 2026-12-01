@@ -8,7 +8,7 @@ heavy	between-symmetric-19
 heavy	bounded-parameter-inference-17
 heavy	bounded-parameter-inference-18
 heavy	bounded-parameter-inference-19
-heavy	bundled-pg_freespacemap-19
+heavy	bundled-pg_buffercache-19
 medium	alter-constraint-17
 medium	alter-constraint-18
 medium	alter-constraint-19
@@ -38,7 +38,7 @@ medium	bundled-btree_gist-18
 medium	bundled-btree_gist-19
 medium	bundled-citext-18
 medium	bundled-citext-19
-medium	bundled-intarray-17
+medium	bundled-cube-19
 medium	bundled-isn-17
 medium	bundled-isn-18
 medium	bundled-isn-19
@@ -50,9 +50,9 @@ medium	bundled-pageinspect-18
 medium	bundled-pageinspect-19
 medium	bundled-pg_buffercache-17
 medium	bundled-pg_buffercache-18
-medium	bundled-pg_buffercache-19
 medium	bundled-pg_freespacemap-17
 medium	bundled-pg_freespacemap-18
+medium	bundled-pg_freespacemap-19
 medium	bundled-pg_logicalinspect-18
 medium	bundled-pg_logicalinspect-19
 medium	bundled-pg_stat_statements-17
@@ -93,9 +93,6 @@ medium	document-json-19
 medium	document-json-table-17
 medium	document-json-table-18
 medium	document-json-table-19
-medium	document-xml-17
-medium	document-xml-18
-medium	document-xml-19
 medium	document-xml-table-17
 medium	document-xml-table-18
 medium	document-xml-table-19
@@ -108,7 +105,6 @@ medium	drop-function-19
 medium	drop-operator-17
 medium	drop-operator-18
 medium	drop-operator-19
-medium	drop-view-17
 medium	extension-membership-17
 medium	extension-membership-18
 medium	extension-membership-19
@@ -162,6 +158,7 @@ medium	project-roles-empty-19
 medium	recursive-ctes-17
 medium	recursive-ctes-18
 medium	recursive-ctes-19
+medium	row-security-19
 medium	rows-17
 medium	rows-18
 medium	rows-19
@@ -201,6 +198,9 @@ medium	schema-domains-variadic-precedence-reverse-19
 medium	schema-expressions-17
 medium	schema-expressions-18
 medium	schema-expressions-19
+medium	schema-expressions-composite-array-17
+medium	schema-expressions-composite-array-18
+medium	schema-expressions-composite-array-19
 medium	schema-insert-17
 medium	schema-insert-18
 medium	schema-insert-19
@@ -274,7 +274,6 @@ light	bundled-bloom-19
 light	bundled-citext-17
 light	bundled-cube-17
 light	bundled-cube-18
-light	bundled-cube-19
 light	bundled-cube-1_2-17
 light	bundled-cube-1_2-18
 light	bundled-dblink-17
@@ -306,6 +305,7 @@ light	bundled-insert_username-19
 light	bundled-intagg-17
 light	bundled-intagg-18
 light	bundled-intagg-19
+light	bundled-intarray-17
 light	bundled-intarray-18
 light	bundled-intarray-19
 light	bundled-lo-17
@@ -391,9 +391,13 @@ light	do-statements-19
 light	document-json-array-query-17
 light	document-json-array-query-18
 light	document-json-array-query-19-19
+light	document-xml-17
+light	document-xml-18
+light	document-xml-19
 light	domain-operators-default-17
 light	domain-operators-default-18
 light	domain-operators-default-19
+light	drop-view-17
 light	drop-view-18
 light	drop-view-19
 light	jsonb-integer-casts-18
@@ -416,7 +420,6 @@ light	project-roles-omitted-18
 light	project-roles-omitted-19
 light	row-security-17
 light	row-security-18
-light	row-security-19
 light	schema-base-types-array-return-19
 light	schema-base-types-array-return-legacy-17
 light	schema-base-types-array-return-legacy-18
@@ -441,9 +444,6 @@ light	schema-enums-19
 light	schema-expressions-array-catalog-shape-17
 light	schema-expressions-array-catalog-shape-18
 light	schema-expressions-array-catalog-shape-19
-light	schema-expressions-composite-array-17
-light	schema-expressions-composite-array-18
-light	schema-expressions-composite-array-19
 light	schema-expressions-record-ambiguity-17
 light	schema-expressions-record-ambiguity-18
 light	schema-expressions-record-ambiguity-19

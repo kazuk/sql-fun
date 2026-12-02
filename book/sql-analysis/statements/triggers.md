@@ -67,3 +67,7 @@ view-write capabilities.
 SQLite body statements and supported WHEN expressions can emit their shared
 statement and expression diagnostics. Unknown SQLite UPDATE OF names are
 not automatically invalid trigger definitions.
+
+The [identifier length lint](../../diagnostics/long_identifier.md) currently
+omits names assigned by PostgreSQL `CREATE TRIGGER`. See
+[#1356](https://github.com/kazuk/sql-fun/issues/1356).

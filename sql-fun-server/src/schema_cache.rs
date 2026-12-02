@@ -132,19 +132,19 @@ struct LoadedLayer {
     outcome: Outcome,
 }
 
-pub(crate) struct DumpIdentifierLint<'a> {
-    pub(crate) limit: u64,
+pub(crate) struct ProjectDumpLints<'a> {
+    pub(crate) configuration: &'a ::sql_fun_core::LintConfigurations,
     pub(crate) warnings: &'a mut Vec<::sql_fun_server_api::payloads::AnalysisProbrem>,
 }
 
 enum FileLayer<'a> {
     Builtin,
     Extension,
-    Project(Option<DumpIdentifierLint<'a>>),
+    Project(Option<ProjectDumpLints<'a>>),
 }
 
 struct DumpWarningObserver {
-    limit: u64,
+    configuration: ::sql_fun_core::LintConfigurations,
     sender: ::tokio::sync::oneshot::Sender<Vec<::sql_fun_server_api::payloads::AnalysisProbrem>>,
 }
 
@@ -157,15 +157,19 @@ impl DumpWarningObserver {
         metadata: &SqlFunMetadata,
     ) -> Result<::sql_fun_sqlast::ParsedSchemaDump, ParseDumpFileError> {
         use ::sql_fun_server_api::payloads::{AnalysisProbrem, DiagnosticSeverity};
-        let parsed = PostgresDialect::parse_schema_snapshot_with_identifier_limit(
-            snapshot, base, args, metadata, self.limit,
+        let parsed = PostgresDialect::parse_schema_snapshot_with_lint_configuration(
+            snapshot,
+            base,
+            args,
+            metadata,
+            &self.configuration,
         );
         let mut warnings = Vec::new();
         if let Ok(dump) = &parsed {
             for (problem, presentation) in
                 dump.problems().iter().zip(dump.diagnostic_presentations())
             {
-                if problem.code() == "long_identifier" {
+                if matches!(problem, AnalysisProblem::Lint(_)) {
                     warnings.push(
                         AnalysisProbrem::new(
                             problem.code(),
@@ -424,7 +428,7 @@ impl SchemaCacheService {
     pub(crate) async fn initialize_with_lints(
         &self,
         selection: &SchemaSelection,
-        lint: Option<DumpIdentifierLint<'_>>,
+        lint: Option<ProjectDumpLints<'_>>,
     ) -> Result<InitializedSchema, SchemaLoadError> {
         let (args, metadata) = Self::schema_environment(
             &self.home,
@@ -584,7 +588,7 @@ impl SchemaCacheService {
                     .problems()
                     .iter()
                     .zip(parsed.diagnostic_presentations())
-                    .filter(|(problem, _)| problem.code() != "long_identifier")
+                    .filter(|(problem, _)| !matches!(problem, AnalysisProblem::Lint(_)))
                     .map(|(problem, presentation)| (problem.clone(), presentation.clone()))
                     .unzip();
                 diagnostics.push(Arc::new(LayerDiagnostics {
@@ -817,7 +821,7 @@ impl SchemaCacheService {
         .expect("SQL reader panicked")?;
         let (sender, receiver) = ::tokio::sync::oneshot::channel();
         let observer = lint.as_ref().map(|lint| DumpWarningObserver {
-            limit: lint.limit,
+            configuration: lint.configuration.clone(),
             sender,
         });
         let loaded = self

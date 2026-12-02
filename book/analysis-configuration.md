@@ -113,7 +113,8 @@ limit = 58
 
 Omit `limit` to use 58 bytes. Providing a limit alone leaves the rule disabled.
 The rule uses byte lengths from the PostgreSQL parser and allows names exactly
-at the limit. Configured limits of 63 bytes or more are configuration errors.
+at the limit. When the rule is enabled, limits of 63 bytes or more are
+configuration errors.
 The rule emits warnings for newly assigned names in SQL analysis. Project
 schema dump warnings are emitted when the dump is read. Cached schema results,
 builtin schemas and extension scripts do not emit these warnings.

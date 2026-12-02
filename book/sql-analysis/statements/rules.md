@@ -66,3 +66,7 @@ analysis.
 
 Action analyzers can also emit their own diagnostics; resolving a rule does not
 suppress those findings.
+
+The [identifier length lint](../../diagnostics/long_identifier.md) currently
+omits names assigned by PostgreSQL `CREATE RULE`. See
+[#1356](https://github.com/kazuk/sql-fun/issues/1356).

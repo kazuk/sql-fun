@@ -1,7 +1,7 @@
 use crate::{
     Api,
     schema_cache::{
-        DumpIdentifierLint, FileLayer, SchemaCacheService, SchemaContextKey, SchemaSelection,
+        FileLayer, ProjectDumpLints, SchemaCacheService, SchemaContextKey, SchemaSelection,
         test_helpers::SchemaProject,
     },
     test_helpers::create_cache_context,
@@ -26,12 +26,17 @@ async fn identifier_lint_diagnostics_belong_to_the_dump_read() {
         "CREATE SCHEMA app CREATE TABLE long_application_table (id int4);",
     );
     let selection = project.selection("products", &[extension], &dump, &SchemaProject::hash(&dump));
+    let lint_file = project.schema(
+        "lint.toml",
+        "[lint.long_identifier]\nenable = true\nlimit = 12",
+    );
+    let configuration = ::sql_fun_core::LintConfigurations::load_from(&lint_file).unwrap();
     let mut warnings = Vec::new();
     let first = service
         .initialize_with_lints(
             &selection,
-            Some(DumpIdentifierLint {
-                limit: 12,
+            Some(ProjectDumpLints {
+                configuration: &configuration,
                 warnings: &mut warnings,
             }),
         )
@@ -53,8 +58,8 @@ async fn identifier_lint_diagnostics_belong_to_the_dump_read() {
     let second = service
         .initialize_with_lints(
             &selection,
-            Some(DumpIdentifierLint {
-                limit: 100,
+            Some(ProjectDumpLints {
+                configuration: &configuration,
                 warnings: &mut cache_hit_warnings,
             }),
         )

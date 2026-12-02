@@ -38,9 +38,7 @@ impl LintConfigurations {
         let configuration: Self =
             toml::from_str(&text).map_err(|error| LintConfigurationError::new(path, error))?;
         if configuration
-            .lint
-            .long_identifier
-            .limit
+            .long_identifier_limit()
             .is_some_and(|limit| limit >= 63)
         {
             return Err(LintConfigurationError::new(
@@ -88,8 +86,8 @@ mod test_long_identifier_configuration {
 
     #[rstest::rstest]
     #[case::absent("", None)]
-    #[case::missing_enable("[lint.long_identifier]\nlimit = 40", None)]
-    #[case::disabled("[lint.long_identifier]\nenable = false\nlimit = 40", None)]
+    #[case::missing_enable("[lint.long_identifier]\nlimit = 63", None)]
+    #[case::disabled("[lint.long_identifier]\nenable = false\nlimit = 64", None)]
     #[case::default_limit("[lint.long_identifier]\nenable = true", Some(58))]
     #[case::explicit_limit("[lint.long_identifier]\nenable = true\nlimit = 62", Some(62))]
     fn only_explicit_opt_in_selects_a_limit(

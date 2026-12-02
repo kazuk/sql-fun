@@ -1,5 +1,5 @@
 use crate::{
-    Api, InitializedSchema, SchemaLoadError, SchemaSelection, schema_cache::DumpIdentifierLint,
+    Api, InitializedSchema, SchemaLoadError, SchemaSelection, schema_cache::ProjectDumpLints,
 };
 use std::path::PathBuf;
 
@@ -101,15 +101,15 @@ impl Initialization {
         api: &Api,
         warnings: &mut Vec<::sql_fun_server_api::payloads::AnalysisProbrem>,
     ) -> Result<InitializedSchema, SqlFunServerApiError> {
-        let lint = self
-            .lint_configuration
-            .long_identifier_limit()
-            .map(|limit| DumpIdentifierLint { limit, warnings });
+        let lint = ProjectDumpLints {
+            configuration: &self.lint_configuration,
+            warnings,
+        };
         let service = api
             .schema_cache_service(&self.home)
             .map_err(SqlFunServerApiError::new_schema_context_initialize_failed)?;
         service
-            .initialize_with_lints(&self.selection, lint)
+            .initialize_with_lints(&self.selection, Some(lint))
             .await
             .map_err(SqlFunServerApiError::new_schema_context_initialize_failed)
     }

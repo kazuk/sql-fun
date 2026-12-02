@@ -242,16 +242,16 @@ impl PostgresDialect {
         )
     }
 
-    /// Analyze the project dump with an identifier naming policy.
+    /// Analyze the project dump with the supplied project lint configuration.
     ///
     /// # Errors
     /// Returns syntax or fatal semantic analysis failures.
-    pub fn parse_schema_snapshot_with_identifier_limit(
+    pub fn parse_schema_snapshot_with_lint_configuration(
         snapshot: &SqlFileSnapshot,
         input_context: &FrozenBaseContext,
         args: &::sql_fun_core::SqlFunArgs,
         metadata: &::sql_fun_core::SqlFunMetadata,
-        limit: u64,
+        configuration: &::sql_fun_core::LintConfigurations,
     ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
         Self::parse_schema_text(
             snapshot.postgres_text(),
@@ -260,7 +260,7 @@ impl PostgresDialect {
             args,
             metadata,
             None,
-            (false, Some(limit)),
+            (false, Some(configuration)),
         )
     }
 
@@ -319,11 +319,13 @@ impl PostgresDialect {
         args: &::sql_fun_core::SqlFunArgs,
         metadata: &::sql_fun_core::SqlFunMetadata,
         extension_script: Option<(&[names::SchemaName], &str, Option<&str>)>,
-        (builtin_schema, identifier_limit): (bool, Option<u64>),
+        (builtin_schema, lint_configuration): (bool, Option<&::sql_fun_core::LintConfigurations>),
     ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
         let statements = split_postgres_statements(&sql_statements)?;
         let mut context = SchemaFileContext::new(dump_file, input_context, args, metadata);
-        context.set_dump_identifier_limit(identifier_limit);
+        if let Some(configuration) = lint_configuration {
+            context.set_lint_configuration(configuration);
+        }
         AnalysisError::check_dialect(Dialect::postgres(), context.dialect())?;
         if builtin_schema {
             context.mark_postgres_builtin_schema();

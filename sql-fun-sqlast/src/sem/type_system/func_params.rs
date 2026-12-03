@@ -183,6 +183,10 @@ impl FunctionParam {
         }
     }
 
+    pub(crate) const fn is_output(&self) -> bool {
+        matches!(self, Self::Out(_) | Self::InOut(_) | Self::Table(_))
+    }
+
     pub(crate) fn new_in_out_param(
         name: &Option<String>,
         param_type: &Option<TypeReference>,

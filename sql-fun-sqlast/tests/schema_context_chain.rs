@@ -449,9 +449,10 @@ fn tablefunc_crosstab_call_resolves_after_explicit_extension_loading()
     assert_query_type(
         &composite_call,
         "row_value",
-        composite
-            .type_reference()
-            .expect("named composite reference"),
+        &TypeReference::concrete_type_ref(
+            &FullName::with_schema("public", "tablefunc_crosstab_2"),
+            false,
+        ),
     );
     let returned_type = composite_call
         .get_column_def(&ColumnName::from("row_value"))

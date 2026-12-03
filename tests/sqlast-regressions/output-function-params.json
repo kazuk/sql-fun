@@ -124,5 +124,138 @@
         }
       ]
     }
+  },
+  {
+    "name": "signature_uses_percent_type_and_array_catalog_name",
+    "sql": "SELECT public.signature_array(ARRAY[1]) AS items",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "items",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": true
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "table_output_retains_array_type",
+    "sql": "SELECT * FROM public.signature_output()",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "Array Items",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": true
+          },
+          "nullability": "unknown"
+        },
+        {
+          "name": "label",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "unknown"
+        }
+      ]
+    }
+  },
+  {
+    "name": "omitted_return_retains_output_array_type",
+    "sql": "SELECT public.signature_out() AS items",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "items",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": true
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "missing_input_type",
+    "sql": "CREATE FUNCTION public.bad_signature(x public.missing_arg[]) RETURNS integer LANGUAGE sql AS 'SELECT 1'",
+    "expected": {
+      "diagnostics": [
+        "invalid_function_signature"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing_output_type_with_omitted_return",
+    "sql": "CREATE FUNCTION public.bad_signature(OUT x public.missing_arg) LANGUAGE sql AS 'SELECT NULL'",
+    "expected": {
+      "diagnostics": [
+        "invalid_function_signature"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing_inout_type_in_procedure",
+    "sql": "CREATE PROCEDURE public.bad_signature(INOUT x public.missing_arg) LANGUAGE plpgsql AS 'BEGIN END'",
+    "expected": {
+      "diagnostics": [
+        "invalid_function_signature"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing_variadic_type",
+    "sql": "CREATE FUNCTION public.bad_signature(VARIADIC x public.missing_arg[]) RETURNS integer LANGUAGE sql AS 'SELECT 1'",
+    "expected": {
+      "diagnostics": [
+        "invalid_function_signature"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing_table_column_type",
+    "sql": "CREATE FUNCTION public.bad_signature() RETURNS TABLE (x public.missing_result, y integer) LANGUAGE sql AS 'SELECT NULL, 1'",
+    "expected": {
+      "diagnostics": [
+        "invalid_function_signature"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing_explicit_scalar_return",
+    "sql": "CREATE FUNCTION public.bad_signature() RETURNS public.missing_result LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'",
+    "expected": {
+      "diagnostics": [
+        "invalid_function_signature"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing_column_type_in_return",
+    "sql": "CREATE FUNCTION public.bad_signature() RETURNS public.signature_source.missing%TYPE LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'",
+    "expected": {
+      "diagnostics": [
+        "invalid_function_signature"
+      ],
+      "columns": []
+    }
   }
 ]

@@ -931,7 +931,7 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                 Some(syn::ObjectType::ObjectView) => {
                     Ok(Self::drop_view(DropView::try_from(&drop)?))
                 }
-                Some(syn::ObjectType::ObjectMatview) => Ok(Self::DropMaterializedView(
+                Some(syn::ObjectType::ObjectMatview) => Ok(Self::drop_materialized_view(
                     DropMaterializedView::try_from(&drop)?,
                 )),
                 _ => Ok(Self::drop_table(DropTable::try_from(&drop)?)),
@@ -1472,7 +1472,7 @@ mod test_drop_materialized_view {
         let statement = parse_statements(sql, Dialect::postgres())
             .next()
             .expect("DROP MATERIALIZED VIEW")?;
-        assert_eq!(statement.kind(), StatementKind::DropMaterializedView);
+        assert_eq!(statement.kind(), StatementKind::drop_materialized_view());
         let StatementNode::DropMaterializedView(drop) = statement.into_test_node() else {
             panic!("DROP MATERIALIZED VIEW");
         };

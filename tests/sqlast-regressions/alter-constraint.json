@@ -112,5 +112,13 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "alter-added-inline-foreign-key",
+    "sql": "ALTER TABLE constraint_child ADD COLUMN added_id integer CONSTRAINT added_fk REFERENCES constraint_parent(id), ALTER CONSTRAINT added_fk DEFERRABLE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

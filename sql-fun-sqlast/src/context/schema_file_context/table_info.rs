@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use crate::{
     TrieMap,
     ast::ObjectKind,
@@ -110,40 +108,20 @@ impl SchemaFileContext {
         &mut self,
         table: &FullName,
         statement: &AlterTable,
-    ) -> Result<bool, AnalysisError> {
-        let mut removed_dependents = HashSet::new();
+    ) -> Result<(), AnalysisError> {
         for command in statement.commands() {
-            let AlterObjSubCommand::ChangeConstraint(change) = command else {
-                continue;
-            };
-            let identity = DependencyIdentity::Constraint(table.clone(), change.name().clone());
-            if removed_dependents.contains(&identity) {
-                if matches!(change.action(), ConstraintAction::Drop(options) if options.if_exists())
-                {
-                    continue;
-                }
-                self.report_analysis_problem(AnalysisProblem::AlterConstraintNotFound(
+            if let AlterObjSubCommand::ChangeConstraint(change) = command
+                && change.outcome() == ConstraintChangeOutcome::Valid
+                && matches!(change.action(), ConstraintAction::Drop(_))
+            {
+                self.apply_dependency_removals(change.dependency_removals(), statement)?;
+                self.clear_dependencies(&DependencyIdentity::Constraint(
+                    table.clone(),
                     change.name().clone(),
-                ))?;
-                return Ok(false);
-            }
-            if change.outcome() != ConstraintChangeOutcome::Valid {
-                continue;
-            }
-            if let ConstraintAction::Drop(options) = change.action() {
-                let Some(removals) = self.dependency_removals(&identity, options.cascade()) else {
-                    self.report_analysis_problem(AnalysisProblem::AlterConstraintInvalid(
-                        change.name().clone(),
-                        sql_fun_core::analysis_problem::AlterConstraintReason::DependentObjects,
-                    ))?;
-                    return Ok(false);
-                };
-                removed_dependents.extend(removals.iter().map(|edge| edge.dependent().clone()));
-                self.apply_dependency_removals(removals, statement)?;
-                self.clear_dependencies(&identity);
+                ));
             }
         }
-        Ok(true)
+        Ok(())
     }
 
     fn apply_registered_constraint_changes(
@@ -206,10 +184,7 @@ impl TableInfoWrite for SchemaFileContext {
                 return Ok(self);
             }
             let previous = self.catalog.clone();
-            if !self.apply_registered_constraint_removals(&key, alter_table)? {
-                self.catalog = previous;
-                return Ok(self);
-            }
+            self.apply_registered_constraint_removals(&key, alter_table)?;
             if let Some(updated) = self.get_table_impl(&key) {
                 table = updated.clone();
             }

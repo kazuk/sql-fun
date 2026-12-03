@@ -1,9 +1,12 @@
 //! Direct, target-side catalog dependency registrations.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use crate::{
-    context::SchemaFileContext,
+    context::{ParseContext, SchemaFileContext},
     names::FullName,
     sem::{AlterConstraint, AlterTable, AnalysisError},
 };
@@ -134,5 +137,54 @@ impl DependencyLayer {
         dependents: Vec<DependencyRegistration>,
     ) {
         self.targets.insert(target, dependents);
+    }
+}
+
+/// Edges removed by earlier operations in the same ALTER TABLE statement.
+#[derive(Default)]
+pub(crate) struct ConstraintDropAnalysis {
+    removed: HashSet<DependencyIdentity>,
+}
+
+impl ConstraintDropAnalysis {
+    pub(crate) fn resolve(
+        &mut self,
+        context: &impl ParseContext,
+        target: DependencyIdentity,
+        cascade: bool,
+    ) -> Option<Vec<DependencyRegistration>> {
+        let mut visited = HashSet::from([target.clone()]);
+        let mut ordered = Vec::new();
+        self.collect(context, &target, cascade, &mut visited, &mut ordered);
+        if !cascade
+            && visited.iter().any(|identity| {
+                context.registered_dependents(identity).iter().any(|edge| {
+                    !self.removed.contains(edge.dependent()) && !visited.contains(edge.dependent())
+                })
+            })
+        {
+            return None;
+        }
+        self.removed.extend(visited);
+        Some(ordered)
+    }
+
+    fn collect(
+        &self,
+        context: &impl ParseContext,
+        target: &DependencyIdentity,
+        cascade: bool,
+        visited: &mut HashSet<DependencyIdentity>,
+        ordered: &mut Vec<DependencyRegistration>,
+    ) {
+        for edge in context.registered_dependents(target) {
+            if (cascade || edge.kind() == DependencyKind::Owned)
+                && !self.removed.contains(edge.dependent())
+                && visited.insert(edge.dependent().clone())
+            {
+                self.collect(context, edge.dependent(), cascade, visited, ordered);
+                ordered.push(edge.clone());
+            }
+        }
     }
 }

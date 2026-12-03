@@ -372,14 +372,10 @@ impl TextSearchDictionaryFailure {
 #[cfg(test)]
 mod tests {
     use crate::{
-        PostgresDialect, SqlFileSnapshot,
-        context::{BaseParseContext, ParseContext, TextSearchDictionaryInfoRead},
-        names::{FullName, SchemaName},
+        context::{ParseContext, TextSearchDictionaryInfoRead},
+        names::FullName,
         sem::TypeReference,
-        test_helpers::{
-            TestParseContext, schema_content_hash::schema_file, schema_creation,
-            search_path::search_path,
-        },
+        test_helpers::{TestParseContext, schema_creation, search_path::search_path},
     };
 
     #[test]

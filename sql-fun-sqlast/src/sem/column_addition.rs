@@ -7,7 +7,7 @@ use crate::{
         ColumnConstraint as AstColumnConstraint, Dialect,
         ddl::{AlterOperation, PostgresAlterCommand},
     },
-    context::ParseContext,
+    context::{ParseContext, dependency::ConstraintDropAnalysis},
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterConstraint, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
@@ -330,6 +330,7 @@ struct AdditionAnalysis {
     requested: TableName,
     target: Option<TableName>,
     staged: Option<CreateTable>,
+    constraint_drops: ConstraintDropAnalysis,
     names: ConstraintNames,
     additions: Vec<ColumnAddition>,
     commands: Vec<AlterObjSubCommand>,
@@ -377,6 +378,7 @@ impl AdditionAnalysis {
             requested,
             target,
             staged,
+            constraint_drops: ConstraintDropAnalysis::default(),
             names,
             additions: Vec::new(),
             commands: Vec::new(),
@@ -414,17 +416,15 @@ impl AdditionAnalysis {
         context: &mut impl ParseContext,
         command: &PostgresAlterCommand,
     ) -> Result<(), AnalysisError> {
-        let change = AlterConstraint::resolve(
+        let change = AlterConstraint::resolve_staged(
             command,
             context,
             self.target.as_ref(),
-            self.staged.as_ref(),
+            &mut self.staged,
             self.skip_missing,
+            &mut self.constraint_drops,
         )?
         .with_relation_options(ast);
-        if let Some(staged) = &mut self.staged {
-            staged.apply_constraint_change(&change);
-        }
         self.commands
             .push(AlterObjSubCommand::ChangeConstraint(Box::new(change)));
         Ok(())
@@ -561,6 +561,11 @@ impl AdditionAnalysis {
                 )? {
                     if context.dialect() == Dialect::postgres() {
                         constraint.validate_added_column_types(context, pending)?;
+                        if !constraint.name().is_empty()
+                            && pending.constraint(constraint.name()).is_none()
+                        {
+                            pending.record_declared_constraint(&constraint)?;
+                        }
                     }
                     addition.constraints.push(constraint);
                 }

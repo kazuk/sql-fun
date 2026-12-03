@@ -518,6 +518,10 @@ impl StatementNode {
         Self::DropView(value)
     }
 
+    const fn drop_materialized_view(value: DropMaterializedView) -> Self {
+        Self::DropMaterializedView(value)
+    }
+
     const fn alter_sequence(value: AlterSequence) -> Self {
         Self::AlterSequence(value)
     }

@@ -301,6 +301,12 @@ impl StatementKind {
         Self::DropView
     }
 
+    /// The category for a PostgreSQL DROP MATERIALIZED VIEW statement.
+    #[must_use]
+    pub const fn drop_materialized_view() -> Self {
+        Self::DropMaterializedView
+    }
+
     const fn privilege_action(is_grant: bool) -> Self {
         if is_grant { Self::Grant } else { Self::Revoke }
     }
@@ -481,7 +487,7 @@ impl StatementNode {
             Self::AlterFunction(_) => StatementKind::alter_function(),
             Self::DropFunction(_) => StatementKind::DropFunction,
             Self::DropView(_) => StatementKind::drop_view(),
-            Self::DropMaterializedView(_) => StatementKind::DropMaterializedView,
+            Self::DropMaterializedView(_) => StatementKind::drop_materialized_view(),
             Self::ExtensionMembership(_) => StatementKind::AlterExtensionMembership,
             Self::DropRule(_) => StatementKind::drop_rule(),
             Self::Extension(_) => StatementKind::extension(),

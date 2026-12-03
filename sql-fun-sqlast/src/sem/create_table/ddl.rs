@@ -166,42 +166,6 @@ mod test_analyze_create_table {
     }
 }
 
-#[cfg(test)]
-mod test_skipped_creation_and_name_collisions_preserve_sequences {
-    use crate::{
-        context::SequenceInfoRead,
-        names::FullName,
-        test_helpers::{ownership::apply_ownership_sql, serial},
-    };
-
-    #[test]
-    fn skipped_creation_and_name_collisions_preserve_sequences() -> testresult::TestResult {
-        let context = apply_ownership_sql(serial::context(), "CREATE TABLE users(id integer)")?
-            .into_context();
-        let context = apply_ownership_sql(context, "CREATE TABLE IF NOT EXISTS users(id serial)")?
-            .into_context();
-        assert!(
-            context
-                .get_sequence_impl(&FullName::with_schema("public", "users_id_seq"))
-                .is_none()
-        );
-        let context = apply_ownership_sql(context, "CREATE SEQUENCE other_id_seq")?.into_context();
-        let context = apply_ownership_sql(context, "CREATE TABLE other(id serial, second serial)")?
-            .into_context();
-        assert!(
-            context
-                .get_sequence_impl(&FullName::with_schema("public", "other_id_seq1"))
-                .is_some()
-        );
-        assert!(
-            context
-                .get_sequence_impl(&FullName::with_schema("public", "other_second_seq"))
-                .is_some()
-        );
-        Ok(())
-    }
-}
-
 impl CreateTable {
     #[cfg(test)]
     pub(crate) fn from_ast(

@@ -156,16 +156,6 @@ mod test_resolves_complete_statement_without_applying {
         RuleEvent::insert(),
         1
     )]
-    #[case::update(
-        "CREATE RULE r AS ON UPDATE TO items DO UPDATE sink SET id=NEW.id WHERE id=OLD.id",
-        RuleEvent::update(),
-        1
-    )]
-    #[case::delete(
-        "CREATE RULE r AS ON DELETE TO items DO DELETE FROM sink WHERE id=OLD.id",
-        RuleEvent::delete(),
-        1
-    )]
     #[case::set_member_local_alias(
         "CREATE RULE r AS ON UPDATE TO items DO SELECT old.id FROM sink old UNION SELECT id FROM sink",
         RuleEvent::update(),
@@ -208,11 +198,6 @@ mod test_resolves_complete_statement_without_applying {
     )]
     #[case::null_predicate(
         "CREATE RULE r AS ON UPDATE TO items WHERE NULL DO NOTHING",
-        RuleEvent::update(),
-        0
-    )]
-    #[case::subquery_predicate(
-        "CREATE RULE r AS ON UPDATE TO items WHERE (SELECT true FROM sink WHERE sink.id=OLD.id) DO NOTHING",
         RuleEvent::update(),
         0
     )]

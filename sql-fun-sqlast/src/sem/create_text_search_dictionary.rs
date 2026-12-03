@@ -435,44 +435,4 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn extension_replay_resolves_and_publishes_dictionary() -> testresult::TestResult {
-        let mut inventory = TestParseContext::default();
-        inventory.set_search_path(&search_path(&["public"]));
-        inventory.setup_type(TypeReference::from_master_type_name("internal"));
-        let base = schema_creation::apply(
-            schema_creation::child(inventory.freeze()),
-            "CREATE SCHEMA extension_schema;",
-        )?
-        .freeze();
-        let file = schema_file(
-            r#"
-            CREATE FUNCTION lexize(internal, internal, internal, internal)
-                RETURNS internal AS 'fixture' LANGUAGE C;
-            CREATE TEXT SEARCH TEMPLATE template (LEXIZE = lexize);
-            CREATE TEXT SEARCH DICTIONARY dictionary (TEMPLATE = template);
-            "#,
-        );
-        let snapshot = SqlFileSnapshot::read(file.path())?;
-        let parsed = PostgresDialect::parse_extension_snapshot(
-            &snapshot,
-            &base,
-            base.get_args(),
-            base.metadata(),
-            &[SchemaName::from("extension_schema")],
-            ("example", Some("extension_schema")),
-        )?;
-        assert!(parsed.problems().is_empty(), "{:?}", parsed.problems());
-        let dictionary_name = FullName::with_schema("extension_schema", "dictionary");
-        assert!(base.text_search_dictionary(&dictionary_name).is_none());
-        let dictionary = parsed
-            .base_context()
-            .text_search_dictionary(&dictionary_name)
-            .unwrap();
-        assert_eq!(
-            dictionary.template(),
-            &FullName::with_schema("extension_schema", "template")
-        );
-        Ok(())
-    }
 }

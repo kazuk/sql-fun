@@ -97,6 +97,8 @@ pub enum AlterConstraintReason {
     ValidationKind,
     /// The constraint is not enforced.
     NotEnforced,
+    /// A registered dependent requires CASCADE.
+    DependentObjects,
 }
 
 impl AlterConstraintReason {
@@ -104,6 +106,7 @@ impl AlterConstraintReason {
         match self {
             Self::Deferrability => "deferrability can only be changed for foreign keys",
             Self::ValidationKind => "this constraint kind cannot be validated",
+            Self::DependentObjects => "dependent objects require CASCADE",
             Self::NotEnforced => "a NOT ENFORCED constraint cannot be validated",
         }
     }

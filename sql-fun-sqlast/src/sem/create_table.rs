@@ -8,9 +8,10 @@ use crate::{
     context::{GetSourcePathWithSpan, ParseContext},
     names::{ColumnName, FullName, TableName},
     sem::{
-        AlterTable, AnalysisError, AnalysisProblem, CheckConstraint, ColumnAttributeAction,
-        ColumnConstraint, ColumnDrop, ColumnNullabilityConstraint, ColumnRename, Constraint,
-        ConstraintNames, CreateIndex, CreateSequence, ForeignKeyConstraint, ImplicitChange,
+        AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, CheckConstraint,
+        ColumnAttributeAction, ColumnConstraint, ColumnDrop, ColumnNullabilityConstraint,
+        ColumnRename, Constraint, ConstraintAction, ConstraintChangeOutcome, ConstraintNames,
+        ConstraintTarget, CreateIndex, CreateSequence, ForeignKeyConstraint, ImplicitChange,
         IndirectionExpr, InsertArbiter, Kind, ObjectPrivilegeDeclaration, OwnerSpecification,
         RuleIdentity, RuleReferences, SemScalarExpr, SourcePathWithSpan, TriggerReferences,
         TypeReference,
@@ -830,8 +831,8 @@ impl CreateTable {
                     &mut self.row_security_enabled,
                     &mut self.row_security_forced,
                 ),
-                AlterObjSubCommand::ChangeConstraint(_) => {
-                    todo!("constraint change application (#1146)")
+                AlterObjSubCommand::ChangeConstraint(change) => {
+                    self.apply_constraint_change(change)
                 }
                 AlterObjSubCommand::ColumnDefinition(_) | AlterObjSubCommand::ColumnType(_) => {
                     todo!("ALTER COLUMN TYPE catalog application (#1057)")
@@ -886,6 +887,51 @@ impl CreateTable {
             self.apply_primary_key_nullability();
         }
         Ok(implicit_changes)
+    }
+
+    pub(crate) fn apply_constraint_change(&mut self, change: &AlterConstraint) {
+        if change.outcome() != ConstraintChangeOutcome::Valid {
+            return;
+        }
+        match change.target() {
+            ConstraintTarget::Table(_) => {
+                if matches!(change.action(), ConstraintAction::Drop(_)) {
+                    if let Some(Constraint::NotNull(value, _)) =
+                        self.constraints.remove(change.name())
+                        && let Some(column) = self.columns.get_column_mut(value.column_name())
+                    {
+                        column.set_not_null(None);
+                    }
+                    return;
+                }
+                if let Some(constraint) = self.constraints.get_mut(change.name()) {
+                    match (constraint, change.action()) {
+                        (Constraint::Foreign(key), ConstraintAction::Alter(Some(value))) => {
+                            key.set_deferrability(value);
+                        }
+                        (Constraint::Foreign(key), ConstraintAction::Validate) => {
+                            key.mark_validated();
+                        }
+                        (Constraint::Check(check), ConstraintAction::Validate) => {
+                            check.set_validated(true);
+                        }
+                        (Constraint::NotNull(value, _), ConstraintAction::Validate) => {
+                            value.mark_validated();
+                            if let Some(column) = self.columns.get_column_mut(value.column_name()) {
+                                column.set_not_null(Some(true));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            ConstraintTarget::Inline(target) => {
+                if let Some(column) = self.columns.get_column_mut(target.column_name()) {
+                    column.apply_constraint_change(target, change.action());
+                }
+            }
+            _ => {}
+        }
     }
 
     pub(crate) fn apply_primary_key_nullability(&mut self) {

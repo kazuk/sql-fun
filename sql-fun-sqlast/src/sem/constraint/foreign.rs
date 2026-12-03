@@ -26,6 +26,14 @@ pub struct ForeignKeyConstraint {
 }
 
 impl ForeignKeyConstraint {
+    pub(crate) fn set_deferrability(&mut self, value: &Deferrability) {
+        self.deferrability = Some(value.clone());
+    }
+
+    pub(crate) const fn mark_validated(&mut self) {
+        self.validity = Some(Validity::new(false, true));
+    }
+
     pub(crate) fn visit_references<V: SemanticVisitor>(
         &self,
         visitor: &mut V,

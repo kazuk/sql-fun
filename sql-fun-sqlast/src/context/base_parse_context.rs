@@ -14,6 +14,7 @@ use crate::{
         OperatorInfoRead, RuleInfoRead, SearchPathRead, SequenceInfoRead, TableInfoRead,
         TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead, TransformationInfoRead,
         TriggerInfoRead, TypeInfoRead, ViewInfoRead,
+        dependency::{DependencyIdentity, DependencyRegistration},
     },
     names::{FullName, OperatorName, TableName, ViewName},
     sem::{
@@ -62,6 +63,16 @@ pub trait BaseParseContext:
     + GetSourcePathWithSpanOpt
     + std::fmt::Debug
 {
+    /// Direct dependency registrations for a canonical target.
+    fn registered_dependents(&self, _target: &DependencyIdentity) -> &[DependencyRegistration] {
+        &[]
+    }
+
+    /// Targets on which the given dependent is directly registered.
+    fn dependency_targets(&self, _dependent: &DependencyIdentity) -> &[DependencyIdentity] {
+        &[]
+    }
+
     /// Resolve an exact SQLite relation key using ASCII case-insensitive identifiers.
     fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName>;
 

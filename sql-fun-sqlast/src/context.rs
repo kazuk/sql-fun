@@ -7,6 +7,7 @@ mod cast_info;
 mod conflict_info;
 mod conflict_masters;
 mod cursor_bindings;
+pub mod dependency;
 mod diagnostic;
 mod foreign_data_wrapper_info;
 mod frozen_base_context;

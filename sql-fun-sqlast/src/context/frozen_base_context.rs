@@ -586,6 +586,20 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::BaseParseContext for $context {
+            fn dependency_targets(
+                &self,
+                dependent: &crate::context::dependency::DependencyIdentity,
+            ) -> &[crate::context::dependency::DependencyIdentity] {
+                self.$catalog().dependency_targets(dependent)
+            }
+
+            fn registered_dependents(
+                &self,
+                target: &crate::context::dependency::DependencyIdentity,
+            ) -> &[crate::context::dependency::DependencyRegistration] {
+                self.$catalog().registered_dependents(target)
+            }
+
             fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {
                 self.$catalog().sqlite_relation_identity(name)
             }

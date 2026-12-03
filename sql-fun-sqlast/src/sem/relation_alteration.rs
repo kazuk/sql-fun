@@ -12,9 +12,9 @@ use crate::{
     sem::{
         ActivationChange, AlterColumnDefinition, AlterColumnType, AlterConstraint, AlterIndex,
         AlterObjSubCommand, AlterSequence, AlterTable, AlterView, AnalysisError, AnalysisProblem,
-        ColumnAddition, ColumnAttributeAction, ColumnDrop, ColumnRename, EngineFeatureValidation,
-        IndexAlteration, Kind, ResolutionFailure, RowSecurityChange, SemAst, SourcePathWithSpan,
-        problem::ViewProblem, search_path::expand_relation_search_path,
+        ColumnAddition, ColumnAttributeAction, ColumnDrop, ColumnRename, Constraint,
+        EngineFeatureValidation, IndexAlteration, Kind, ResolutionFailure, RowSecurityChange,
+        SemAst, SourcePathWithSpan, problem::ViewProblem, search_path::expand_relation_search_path,
     },
 };
 
@@ -116,6 +116,14 @@ impl RelationAlteration {
             return Ok(rename);
         }
         if ast.kind().supports_table_column_attributes() && AlterConstraint::is_ast_relation(ast) {
+            if ColumnAddition::is_ast_relation(ast)
+                || ast
+                    .commands()
+                    .iter()
+                    .any(|command| Constraint::added_ast_constraint(command).is_some())
+            {
+                return ColumnAddition::analyze_relation(ast, context, source);
+            }
             return AlterConstraint::analyze_relation(ast, context, source);
         }
         if RowSecurityChange::is_ast_relation(ast) {

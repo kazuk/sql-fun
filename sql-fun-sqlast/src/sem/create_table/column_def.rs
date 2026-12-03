@@ -4,9 +4,9 @@ use crate::{
     names::{ColumnName, FullName as NamesFullName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, ColumnConstraint, ColumnDrop,
-        ColumnNullabilityConstraint, ColumnRename, ConstraintNames, DeclarationCollation,
-        DefaultColumnConstraint, DropDependencyKind, GeneratedColumnConstraint, ParseContext,
-        SemScalarExpr, TypeReference, WithTypmod,
+        ColumnNullabilityConstraint, ColumnRename, ConstraintAction, ConstraintNames,
+        DeclarationCollation, DefaultColumnConstraint, DropDependencyKind,
+        GeneratedColumnConstraint, ParseContext, SemScalarExpr, TypeReference, WithTypmod,
         traversal::{ColumnRenamer, SemanticVisitor, SemanticVisitorMut},
     },
 };
@@ -408,6 +408,36 @@ impl ColumnDefinition {
     #[expect(deprecated)]
     pub const fn set_not_null(&mut self, not_null: Option<bool>) {
         self.is_not_null = not_null;
+    }
+
+    pub(super) fn apply_constraint_change(
+        &mut self,
+        target: &ColumnConstraint,
+        action: &ConstraintAction,
+    ) {
+        let Some(index) = self.constraints.iter().position(|value| value == target) else {
+            return;
+        };
+        if matches!(action, ConstraintAction::Drop(_)) {
+            if matches!(
+                self.constraints.remove(index),
+                ColumnConstraint::Nullability(_)
+            ) {
+                self.set_not_null(None);
+            }
+            return;
+        }
+        match (&mut self.constraints[index], action) {
+            (ColumnConstraint::ForeignKey(key), ConstraintAction::Alter(Some(value))) => {
+                key.set_deferrability(value);
+            }
+            (ColumnConstraint::ForeignKey(key), ConstraintAction::Validate) => key.mark_validated(),
+            (ColumnConstraint::Nullability(value), ConstraintAction::Validate) => {
+                value.mark_validated();
+                self.set_not_null(Some(true));
+            }
+            _ => {}
+        }
     }
 
     pub(crate) fn apply_primary_key_nullability(&mut self) {

@@ -31,7 +31,6 @@ Default steps:
   markdown-lint
   doc
   typos
-  graphify
   skill-lint
 
 Optional steps (explicit --step required):
@@ -55,7 +54,6 @@ DEFAULT_STEPS=(
   markdown-lint
   doc
   typos
-  graphify
   skill-lint
 )
 
@@ -67,7 +65,7 @@ function list_steps() {
 
 function normalize_step() {
   case "$1" in
-    affected|workspace|proc-macro-tests|fmt|lint|package-metadata|server-api-spec|verify-server-api-spec|deny|dependency-updates|doc|typos|graphify|skill-lint|markdown-lint|packaging|cli-contract|cli-e2e|semver)
+    affected|workspace|proc-macro-tests|fmt|lint|package-metadata|server-api-spec|verify-server-api-spec|deny|dependency-updates|doc|typos|skill-lint|markdown-lint|packaging|cli-contract|cli-e2e|semver)
       printf '%s\n' "$1"
       ;;
     format)
@@ -403,12 +401,6 @@ function run_cli_e2e() {
     "${GIT_ROOT}/cli/tests/scrut/run.sh" cli/tests/scrut
 }
 
-function run_graphify() {
-  require_command graphify
-  echo "== Update graph index"
-  graphify update .
-}
-
 function run_skill_validator() {
   require_command skill-validator
   echo "== Linting skills"
@@ -452,7 +444,6 @@ for step in "${ALL_STEPS[@]}"; do
       dependency-updates) run_dependency_updates ;;
       doc) run_doc ;;
       typos) run_typos ;;
-      graphify) run_graphify ;;
       skill-lint) run_skill_validator ;;
       markdown-lint) run_rumdl ;;
       packaging) run_packaging ;;

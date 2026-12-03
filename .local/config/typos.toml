@@ -3,7 +3,6 @@ extend-exclude = [
     "postgres",
     "sql-fun-sqlast/src/syn/generated.rs",
     "**/*.svg",
-    "graphify-out/"
 ]
 
 [default]

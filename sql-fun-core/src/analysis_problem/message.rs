@@ -325,7 +325,7 @@ impl DiagnosticMessage for UpdateProblem {
 impl DiagnosticMessage for QueryProblem {
     fn diagnostic_message(&self) -> String {
         match self {
-            Self::SetWidth(_) | Self::SetType(_) | Self::InvalidDocument(_) | Self::WindowAggregateOrder => self.render_metadata().message().to_owned(),
+            Self::SetWidth(_) | Self::SetType(_) | Self::InvalidDocument(_) | Self::WindowAggregateOrder | Self::PredicateType(_) => self.render_metadata().message().to_owned(),
             Self::ScalarValueRequired => "expression requires a scalar value".to_owned(),
             Self::UnknownDatabase(reference) => format!("unknown database in reference: {reference}"),
             Self::ColumnCrossDatabase(reference) => format!("cross-database column reference is not supported: {reference}"),

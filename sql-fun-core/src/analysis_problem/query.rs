@@ -1,4 +1,4 @@
-use crate::analysis_problem::{DiagnosticMetadata, MinMaxProblem};
+use crate::analysis_problem::{DiagnosticMetadata, MinMaxProblem, TypeReference};
 
 /// Invalid SQL/JSON or SQL/XML options and operands.
 #[derive(Clone, Debug, Eq, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -109,6 +109,8 @@ pub enum QueryProblem {
     SetType(SetTypeProblem),
     /// An internal list or dialect-specific row value cannot be consumed as a scalar.
     ScalarValueRequired,
+    /// A SELECT predicate operand cannot be implicitly converted to boolean.
+    PredicateType(PredicateTypeProblem),
     /// A document expression violates a static SQL requirement.
     InvalidDocument(DocumentProblem),
     /// A window aggregate supplies an internal ordering clause.
@@ -150,6 +152,14 @@ pub enum QueryProblem {
     StarProjectionRequiresCompositeType,
     /// Row expansion appears outside a projection target.
     InvalidStarProjectionPlacement,
+}
+
+/// A rejected SELECT predicate's clause and resolved operand type.
+#[derive(Clone, Debug, Eq, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+pub struct PredicateTypeProblem {
+    clause: String,
+    operand: TypeReference,
 }
 
 /// Operand shape retained for a rejected set operation.
@@ -194,6 +204,15 @@ impl QueryProblem {
     #[must_use]
     pub const fn scalar_value_required() -> Self {
         Self::ScalarValueRequired
+    }
+
+    /// Reports a SELECT predicate operand that cannot be used as boolean.
+    #[must_use]
+    pub fn predicate_type(clause: &str, operand: impl Into<TypeReference>) -> Self {
+        Self::PredicateType(PredicateTypeProblem {
+            clause: clause.to_owned(),
+            operand: operand.into(),
+        })
     }
 
     /// The database qualifier does not identify a configured database.
@@ -288,6 +307,7 @@ impl QueryProblem {
             Self::SetWidth(_) => "query_set_column_count",
             Self::SetType(_) => "query_set_column_type",
             Self::ScalarValueRequired => "query_scalar_value_required",
+            Self::PredicateType(_) => "query_predicate_type",
             Self::InvalidDocument(_) => "query_invalid_document",
             Self::WindowAggregateOrder => "query_window_aggregate_order",
             Self::UnknownDatabase(_) => "unknown_database",
@@ -318,6 +338,7 @@ impl QueryProblem {
             Self::SetWidth(problem) => format!("{} requires equal column counts (left {}, right {})", problem.operation, problem.left, problem.right),
             Self::SetType(problem) => format!("{} column {}: {}", problem.operation, problem.column, problem.problem.message_for(&problem.operation)),
             Self::ScalarValueRequired => "expression requires a scalar value".to_owned(),
+            Self::PredicateType(problem) => format!("argument of {} must be type boolean, not {}", problem.clause, problem.operand),
             Self::InvalidDocument(problem) => problem.message(),
             Self::WindowAggregateOrder => "aggregate ORDER BY is not supported in window calls".to_owned(),
             Self::UnknownDatabase(reference) => format!("unknown database in reference: {reference}"),

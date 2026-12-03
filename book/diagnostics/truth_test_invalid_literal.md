@@ -6,8 +6,8 @@ Code: `truth_test_invalid_literal`. Severity: Error.
 
 ## When it is reported
 
-An unknown string literal in a PostgreSQL truth predicate is not accepted as
-boolean input.
+PostgreSQL boolean input rejects the spelling of an untyped string literal
+in a truth test or a SELECT WHERE, HAVING, or JOIN ON predicate.
 
 ## What analysis knows and does not know
 

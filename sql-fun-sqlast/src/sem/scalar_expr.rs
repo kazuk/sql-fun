@@ -85,6 +85,7 @@ use crate::{
         WildcardRewriteError, WithClause,
         create_table::ColumnDefinition,
         parameter_resolution::ParameterResolution,
+        problem::TruthTestProblem,
         traversal::{SemanticVisitor, SemanticVisitorMut},
         with_stack,
     },
@@ -391,6 +392,54 @@ pub enum SemScalarExpr {
 
     /// Unexpected syntax node in expression
     Unexpected(String),
+}
+
+impl SemScalarExpr {
+    fn resolve_predicate(
+        self,
+        context: &mut impl ParseContext,
+        clause: &str,
+    ) -> Result<Self, AnalysisError> {
+        // SQLite applies numeric truthiness at execution and retains the operand's type.
+        if context.dialect() != Dialect::postgres() {
+            return Ok(self);
+        }
+        if self.constraint_node().is_some() {
+            return Ok(self);
+        }
+        let Some(operand_type) = self.common_type_input() else {
+            // Deferred inputs are constrained by parameter inference. An unresolved
+            // name or operation already carries its own diagnostic.
+            return Ok(self);
+        };
+        let boolean = PgBuiltInType::bool();
+        if operand_type == boolean {
+            return Ok(self);
+        }
+        if operand_type == CommonType::unknown() {
+            if let Some(text) = self.predicate_string_literal()
+                && !TruthTestExpr::valid_boolean_input(text)
+            {
+                context.report_analysis_problem(AnalysisProblem::truth_test(
+                    TruthTestProblem::invalid_literal(text),
+                ))?;
+                return Ok(self);
+            }
+        } else if !TruthTestExpr::accepts_type(context, &operand_type) {
+            context.report_analysis_problem(AnalysisProblem::query(
+                QueryProblem::predicate_type(clause, &operand_type),
+            ))?;
+            return Ok(self);
+        }
+        Ok(Self::wrap_resolved_implicit_cast(context, &boolean, &self))
+    }
+
+    fn predicate_string_literal(&self) -> Option<&str> {
+        if let Some(collate) = self.as_collate() {
+            return collate.argument().predicate_string_literal();
+        }
+        self.as_const()?.as_string()
+    }
 }
 
 impl SemScalarExpr {

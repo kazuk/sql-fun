@@ -1,5 +1,6 @@
 # fixture	schema-level	schema-file	case-count	versions
 pilot	builtin	-	2	17,18,19
+select-predicates	builtin	-	12	17,18,19
 output-names	builtin	-	19	17,18,19
 casts	builtin	-	9	17,18,19
 jsonb-integer-casts	builtin	-	2	18,19

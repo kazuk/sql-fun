@@ -384,6 +384,21 @@ impl SemScalarExpr {
 }
 
 impl SemScalarExpr {
+    pub(crate) fn from_ast_predicate(
+        expression: &Option<Expr>,
+        context: &mut impl ParseContext,
+        scope: &ScalarAnalysisContext<'_>,
+        clause: &str,
+    ) -> Result<Option<Self>, AnalysisError> {
+        let Some(expression) = expression else {
+            return Ok(None);
+        };
+        let operand = Self::from_ast_in(expression, context, scope)?;
+        Ok(Some(operand.resolve_predicate(context, clause)?))
+    }
+}
+
+impl SemScalarExpr {
     pub(crate) const fn ast_is_named_argument(ast: &Expr) -> bool {
         matches!(ast, Expr::NamedArgument(_))
     }

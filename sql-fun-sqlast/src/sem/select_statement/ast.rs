@@ -695,10 +695,11 @@ impl SelectStatement {
         context: &mut impl ParseContext,
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<Option<SemScalarExpr>, AnalysisError> {
-        SemScalarExpr::from_ast_optional(
+        SemScalarExpr::from_ast_predicate(
             ast.predicate(),
             context,
             &scope.with_grouping_placement("WHERE"),
+            "WHERE",
         )
     }
 }
@@ -781,7 +782,7 @@ impl SelectStatement {
         context: &mut impl ParseContext,
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<Option<SemScalarExpr>, AnalysisError> {
-        SemScalarExpr::from_ast_optional(ast.having(), context, scope)
+        SemScalarExpr::from_ast_predicate(ast.having(), context, scope, "HAVING")
     }
 }
 

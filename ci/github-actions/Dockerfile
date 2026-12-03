@@ -217,12 +217,6 @@ RUN git config --system --add safe.directory '*'
 RUN curl -LsSf https://astral.sh/uv/install.sh \
     | env UV_UNMANAGED_INSTALL="/usr/local/bin" sh
 
-# install graphify
-RUN UV_TOOL_DIR=/opt/uv-tools \
-    UV_TOOL_BIN_DIR=/usr/local/bin \
-    uv --no-cache tool install graphifyy \
-    && graphify --version
-
 RUN curl -LsSf https://github.com/rvben/rumdl/releases/download/v0.2.76/rumdl-v0.2.76-x86_64-unknown-linux-gnu.tar.gz \
     | tar xzf - -C /usr/local/bin \
     && rumdl --version

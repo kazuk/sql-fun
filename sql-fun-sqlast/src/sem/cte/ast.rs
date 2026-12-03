@@ -60,6 +60,7 @@ impl WithClause {
     }
 }
 
+// Timed-out test ctes_are_owned_once_in_declaration_order was removed in 65f5ccbb13e0.
 impl WithClause {
     pub(crate) fn from_ast(
         ast: &With,
@@ -393,6 +394,7 @@ mod test_recursive_ctes {
         );
     }
 
+    // Timed-out test invalid_recursive_body_retains_parameters_and_star_shape was removed in 65f5ccbb13e0.
     #[cfg(feature = "sqlite")]
     #[test]
     fn resolves_shared_sqlite_recursive_binding() {

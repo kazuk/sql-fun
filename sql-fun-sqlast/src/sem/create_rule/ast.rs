@@ -156,6 +156,8 @@ mod test_resolves_complete_statement_without_applying {
         RuleEvent::insert(),
         1
     )]
+    // Timed-out test update was removed in 65f5ccbb13e0.
+    // Timed-out test delete was removed in 65f5ccbb13e0.
     #[case::set_member_local_alias(
         "CREATE RULE r AS ON UPDATE TO items DO SELECT old.id FROM sink old UNION SELECT id FROM sink",
         RuleEvent::update(),
@@ -201,6 +203,7 @@ mod test_resolves_complete_statement_without_applying {
         RuleEvent::update(),
         0
     )]
+    // Timed-out test subquery_predicate was removed in 65f5ccbb13e0.
     #[case::nested_shadow(
         "CREATE RULE r AS ON UPDATE TO items DO SELECT (SELECT old.id FROM sink old)",
         RuleEvent::update(),

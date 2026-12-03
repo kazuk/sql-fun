@@ -2786,6 +2786,7 @@ mod test_table_output_validation {
     }
 
     #[rstest::rstest]
+    // Timed-out test missing was removed in 65f5ccbb13e0.
     #[case::duplicate("SELECT 1 FROM record_fun('') r(a int,a text)")]
     #[case::unknown_type("SELECT 1 FROM record_fun('') r(a missing)")]
     #[case::deferred_missing("SELECT 1 FROM record_fun(src => '') r")]

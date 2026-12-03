@@ -351,7 +351,11 @@ mod serial_catalog_tests {
         "smallserial",
         TypeReference::from_full_name(FullName::with_schema("pg_catalog", "int2"))
     )]
+    // Timed-out test serial2 was removed in 65f5ccbb13e0.
     #[case::serial("serial", PgBuiltInType::int4())]
+    // Timed-out test serial4 was removed in 65f5ccbb13e0.
+    // Timed-out test bigserial was removed in 65f5ccbb13e0.
+    // Timed-out test serial8 was removed in 65f5ccbb13e0.
     #[case::quoted(r#""serial""#, PgBuiltInType::int4())]
     fn retains_serial_effects(
         #[case] spelling: &str,

@@ -138,13 +138,13 @@ mod tests {
     {
         let mut context = checks::apply(
             checks::context(Dialect::postgres()),
-            "CREATE TABLE items (id integer, CONSTRAINT positive CHECK (id = 1), CONSTRAINT second CHECK (id = 1))",
+            "CREATE TABLE items (id integer, CONSTRAINT positive CHECK (id = 1), CONSTRAINT second CHECK (id = 1), CONSTRAINT indirect CHECK (id = 1))",
         )?
         .into_context();
         let name = FullName::with_schema("public", "items");
         let target = DependencyIdentity::Constraint(name.clone(), "positive".to_owned());
         let owned = DependencyIdentity::Index(FullName::with_schema("public", "owned"));
-        let other = DependencyIdentity::Index(FullName::with_schema("public", "other"));
+        let other = DependencyIdentity::Constraint(name.clone(), "indirect".to_owned());
         let removals = Arc::new(AtomicUsize::new(0));
         context.register_dependency(
             target.clone(),
@@ -199,6 +199,22 @@ mod tests {
         assert_eq!(context.registered_dependents(&target).len(), 1);
         assert_eq!(context.registered_dependents(&owned).len(), 1);
         assert_eq!(context.registered_dependents(&second).len(), 1);
+        assert_eq!(removals.swap(0, Ordering::Relaxed), 2);
+
+        context = checks::apply(
+            context,
+            "ALTER TABLE items DROP CONSTRAINT positive CASCADE, DROP CONSTRAINT indirect",
+        )?
+        .into_context();
+        assert!(
+            context
+                .get_table(&name)
+                .unwrap()
+                .alter_statements()
+                .is_empty()
+        );
+        assert_eq!(context.registered_dependents(&target).len(), 1);
+        assert_eq!(context.registered_dependents(&owned).len(), 1);
         assert_eq!(removals.swap(0, Ordering::Relaxed), 2);
 
         context = checks::apply(

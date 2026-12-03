@@ -48,7 +48,7 @@ jobs:
     needs: pr-freshness
     runs-on: ubuntu-24.04
     container: &ci-builder-container
-      image: ghcr.io/kazuk/ci-builder@sha256:9d645aa36d9e5b91a6c488869f8c925efe1ac26ba42462aa130012d612200ca3
+      image: ghcr.io/kazuk/ci-builder@sha256:eb761f3a2da0fa650237f1c63946075935663b89cb75d7683ace5f2210a38dbe
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

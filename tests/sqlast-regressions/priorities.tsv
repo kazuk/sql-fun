@@ -38,7 +38,7 @@ medium	bundled-btree_gist-18
 medium	bundled-btree_gist-19
 medium	bundled-citext-18
 medium	bundled-citext-19
-medium	bundled-cube-17
+medium	bundled-cube-19
 medium	bundled-isn-17
 medium	bundled-isn-18
 medium	bundled-isn-19
@@ -106,13 +106,13 @@ medium	drop-function-19
 medium	drop-operator-17
 medium	drop-operator-18
 medium	drop-operator-19
-medium	drop-view-19
 medium	extension-membership-17
 medium	extension-membership-18
 medium	extension-membership-19
 medium	foreign-data-wrapper-17
 medium	foreign-data-wrapper-18
 medium	foreign-data-wrapper-19
+medium	long-identifier-18
 medium	membership-17
 medium	membership-18
 medium	membership-19
@@ -162,7 +162,6 @@ medium	project-roles-empty-19
 medium	recursive-ctes-17
 medium	recursive-ctes-18
 medium	recursive-ctes-19
-medium	row-security-19
 medium	rows-17
 medium	rows-18
 medium	rows-19
@@ -229,7 +228,8 @@ medium	schema-views-mechanisms-19
 medium	schema-views-precedence-17
 medium	schema-views-precedence-18
 medium	schema-views-precedence-19
-medium	select-predicates-19
+medium	select-predicates-17
+medium	select-predicates-18
 medium	serial-family-17
 medium	serial-family-18
 medium	serial-family-19
@@ -274,8 +274,8 @@ light	bundled-bloom-17
 light	bundled-bloom-18
 light	bundled-bloom-19
 light	bundled-citext-17
+light	bundled-cube-17
 light	bundled-cube-18
-light	bundled-cube-19
 light	bundled-cube-1_2-17
 light	bundled-cube-1_2-18
 light	bundled-dblink-17
@@ -403,11 +403,11 @@ light	domain-operators-default-18
 light	domain-operators-default-19
 light	drop-view-17
 light	drop-view-18
+light	drop-view-19
 light	jsonb-integer-casts-18
 light	jsonb-integer-casts-19
 light	jsonb-integer-casts-pg17-17
 light	long-identifier-17
-light	long-identifier-18
 light	long-identifier-19
 light	membership-comparisons-17
 light	membership-comparisons-18
@@ -420,6 +420,7 @@ light	project-roles-omitted-18
 light	project-roles-omitted-19
 light	row-security-17
 light	row-security-18
+light	row-security-19
 light	schema-base-types-array-return-19
 light	schema-base-types-array-return-legacy-17
 light	schema-base-types-array-return-legacy-18
@@ -468,8 +469,7 @@ light	schema-views-automatic-19
 light	schema-views-special-17
 light	schema-views-special-18
 light	schema-views-special-19
-light	select-predicates-17
-light	select-predicates-18
+light	select-predicates-19
 light	serial-original-17
 light	serial-original-18
 light	serial-original-19

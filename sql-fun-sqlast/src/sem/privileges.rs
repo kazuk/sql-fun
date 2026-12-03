@@ -269,13 +269,90 @@ fn parse_large_object_oid(id: &str) -> Option<u32> {
         [b'0', ..] => (digits, 8),
         _ => (digits, 10),
     };
-    let magnitude = u32::from_str_radix(digits, radix).ok()?;
-    if negative {
-        // PostgreSQL also accepts the signed int32 spelling of an OID.
-        let signed = i32::try_from(-i64::from(magnitude)).ok()?;
-        Some(signed.cast_unsigned())
+    let magnitude = u64::from_str_radix(digits, radix).ok()?;
+    // PostgreSQL's unsigned input applies the sign at the input width and
+    // accepts both zero- and sign-extended 32-bit results.
+    let value = if negative {
+        magnitude.wrapping_neg()
     } else {
-        Some(magnitude)
+        magnitude
+    };
+    if let Ok(oid) = u32::try_from(value) {
+        return Some(oid);
+    }
+    let signed = i32::try_from(value.cast_signed()).ok()?;
+    Some(signed.cast_unsigned())
+}
+
+#[cfg(test)]
+mod test_large_object_oid_conversion {
+    use ::sql_fun_core::analysis_problem::PrivilegeProblem;
+
+    use crate::{
+        sem::SemAst,
+        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+    };
+
+    // Exercise parser normalization as well as OID input. In-range int32
+    // literals arrive as integers, while larger values keep their spelling.
+    #[rstest::rstest]
+    #[case::zero("0", Some(0))]
+    #[case::signed_max("2147483647", Some(2147483647))]
+    #[case::signed_min("-2147483648", Some(2147483648))]
+    #[case::below_signed_min("-2147483649", None)]
+    #[case::negative_one("-1", Some(u32::MAX))]
+    #[case::explicit_plus("+2147483648", Some(2147483648))]
+    #[case::unsigned_max("4294967295", Some(u32::MAX))]
+    #[case::decimal_overflow("4294967296", None)]
+    #[case::decimal_separator("2_147_483_647", Some(2147483647))]
+    #[case::decimal_separator_in_large_literal("2_147_483_648", None)]
+    #[case::negative_decimal_separator("-2_147_483_648", None)]
+    #[case::hex_signed_max("0x7fff_ffff", Some(2147483647))]
+    #[case::hex_unsigned_max("0xffffffff", Some(u32::MAX))]
+    #[case::hex_separator_in_large_literal("0xffff_ffff", None)]
+    #[case::hex_overflow("0x100000000", None)]
+    #[case::binary_separator("0b111_111", Some(63))]
+    #[case::binary_first_unsigned("0b10000000000000000000000000000000", Some(2147483648))]
+    #[case::binary_unsigned_max("0b11111111111111111111111111111111", Some(u32::MAX))]
+    #[case::binary_separator_in_large_literal("0b1111_1111111111111111111111111111", None)]
+    #[case::binary_overflow("0b100000000000000000000000000000000", None)]
+    #[case::prefixed_octal_separator("0o1_777", Some(1023))]
+    #[case::prefixed_octal_signed_max("0o17777777777", Some(2147483647))]
+    #[case::prefixed_octal_first_unsigned("0o20000000000", None)]
+    #[case::prefixed_octal_unsigned_max("0o37777777777", None)]
+    #[case::prefixed_octal_overflow("0o40000000000", None)]
+    #[case::leading_zero_normalization("012", Some(12))]
+    #[case::legacy_octal_unsigned_max("037777777777", Some(u32::MAX))]
+    #[case::legacy_octal_overflow("040000000000", None)]
+    #[case::extended_sign_boundary("18446744071562067968", Some(2147483648))]
+    #[case::outside_extended_sign_boundary("18446744071562067967", None)]
+    #[case::unsigned_input_max("18446744073709551615", Some(u32::MAX))]
+    #[case::negative_unsigned_input_max("-18446744073709551615", Some(1))]
+    #[case::unsigned_input_overflow("-18446744073709551616", None)]
+    fn resolves_postgres_oid_literals(
+        #[case] literal: &str,
+        #[case] expected: Option<u32>,
+    ) -> ::testresult::TestResult {
+        let sql = format!("GRANT SELECT ON LARGE OBJECT {literal} TO PUBLIC");
+        let analysis = apply_ownership_sql(ownership_context(), &sql)?;
+        let SemAst::ObjectPrivileges(change) = analysis.ast() else {
+            panic!("expected large-object privileges");
+        };
+        match expected {
+            Some(oid) => {
+                assert!(change.is_applicable(), "{:?}", change.problems());
+                assert_eq!(change.large_object_targets(), &[oid]);
+            }
+            None => {
+                assert!(!change.is_applicable());
+                assert!(change.large_object_targets().is_empty());
+                assert_eq!(
+                    change.problems(),
+                    &[PrivilegeProblem::invalid_large_object_id(literal)]
+                );
+            }
+        }
+        Ok(())
     }
 }
 

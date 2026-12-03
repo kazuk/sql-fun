@@ -97,18 +97,6 @@ artifact validation, see [Linux packaging](docs/internal-rules/linux-packaging.m
 Some tools, especially `cargo-deny`, may require a recent stable Rust toolchain
 to install. If installation fails, update stable first and try again.
 
-Install `graphify` for the graph-index update performed by the standard check
-flow. The package name has two trailing `y` characters, while the installed
-command is `graphify`:
-
-```sh
-uv tool install graphifyy
-```
-
-Make sure the tool's executable directory is available on `PATH`. See the
-[Graphify installation instructions](https://github.com/Graphify-Labs/graphify#install)
-for platform-specific setup.
-
 The repository's Codex pre-tool-use policy also uses `jq` to read hook input.
 
 The full `check-test-flow` includes a `skill-lint` step that validates repository
@@ -282,8 +270,7 @@ The standard local verification flow is:
 ```
 
 The script runs the workspace checks, tests, formatting, linting, documentation
-build, dependency checks, API spec generation, and typo checks. After all other
-steps pass, it updates the repository graph index with `graphify update .`.
+build, dependency checks, API spec generation, and typo checks.
 
 A successful local workspace regression pass also refreshes the tracked
 `tests/sqlast-regressions/priorities.tsv`. Include any generated changes in your
@@ -323,7 +310,6 @@ For faster iteration, run only selected steps:
 .local/bin/check-test-flow --step=lint
 .local/bin/check-test-flow --step=package-metadata
 .local/bin/check-test-flow --step=doc
-.local/bin/check-test-flow --step=graphify
 .local/bin/check-test-flow --step=packaging
 ```
 
@@ -367,7 +353,7 @@ List available steps with:
 
 Some checks require extra tools, such as `cargo-nextest`, `cargo-deny`,
 `cargo-sort`, `cargo-llvm-cov`, `cargo-edit`, `cargo-expand`, `taplo`, `typos`,
-`jq`, and `graphify`.
+and `jq`.
 
 ## PostgreSQL extraction integration
 

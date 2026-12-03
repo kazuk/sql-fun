@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::{
     TrieMap,
     ast::ObjectKind,
@@ -109,15 +111,26 @@ impl SchemaFileContext {
         table: &FullName,
         statement: &AlterTable,
     ) -> Result<bool, AnalysisError> {
+        let mut removed_dependents = HashSet::new();
         for command in statement.commands() {
             let AlterObjSubCommand::ChangeConstraint(change) = command else {
                 continue;
             };
+            let identity = DependencyIdentity::Constraint(table.clone(), change.name().clone());
+            if removed_dependents.contains(&identity) {
+                if matches!(change.action(), ConstraintAction::Drop(options) if options.if_exists())
+                {
+                    continue;
+                }
+                self.report_analysis_problem(AnalysisProblem::AlterConstraintNotFound(
+                    change.name().clone(),
+                ))?;
+                return Ok(false);
+            }
             if change.outcome() != ConstraintChangeOutcome::Valid {
                 continue;
             }
             if let ConstraintAction::Drop(options) = change.action() {
-                let identity = DependencyIdentity::Constraint(table.clone(), change.name().clone());
                 let Some(removals) = self.dependency_removals(&identity, options.cascade()) else {
                     self.report_analysis_problem(AnalysisProblem::AlterConstraintInvalid(
                         change.name().clone(),
@@ -125,6 +138,7 @@ impl SchemaFileContext {
                     ))?;
                     return Ok(false);
                 };
+                removed_dependents.extend(removals.iter().map(|edge| edge.dependent().clone()));
                 self.apply_dependency_removals(removals, statement)?;
                 self.clear_dependencies(&identity);
             }

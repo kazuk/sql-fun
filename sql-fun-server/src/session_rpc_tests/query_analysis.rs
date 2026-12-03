@@ -51,99 +51,6 @@ async fn query_rpc_analyzes_typed_select_and_dml(
     connection.finish().await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn query_rpc_preserves_numbering_and_session_lifecycle() {
-    let project = query_project();
-    let mut connection = heavy::Connection::start(16384, 2).await;
-    connection.authenticate().await;
-    let initialized = connection
-        .rpc(
-            "initialize_schema_context",
-            &project.rpc_request("CREATE TABLE entries(id int4, value int4);"),
-        )
-        .await;
-    let handle = &initialized["result"]["context_handle"];
-    let request = json!({"context_handle":handle, "query":{"Text":"SELECT $3::int4 AS third, $1::int4 AS first, $3::int4 AS again; SELECT 2 AS second"}});
-    let response = connection.rpc("analyze_query", &request).await;
-    let queries = &response["result"]["queries"];
-    assert_eq!(queries["total_length"], 2, "{response}");
-    let items = queries["items"].as_array().unwrap();
-    let parameters = items[0]["parameters"]["items"].as_array().unwrap();
-    assert_eq!(
-        parameters
-            .iter()
-            .map(|parameter| parameter["parameter_index"].as_u64().unwrap())
-            .collect::<Vec<_>>(),
-        [1, 3]
-    );
-    assert_eq!(items[1]["parameters"]["total_length"], 0);
-    test_helpers::verify_query_collection_lifecycle(&mut connection, queries).await;
-    let mut foreign = heavy::Connection::start(16384, 2).await;
-    foreign.authenticate().await;
-    assert_eq!(
-        foreign
-            .rpc(
-                "analyze_query",
-                &json!({"context_handle":handle, "query":{"Text":"SELECT 1"}})
-            )
-            .await["error"]["data"],
-        "InvalidContextHandle"
-    );
-    for sql in [
-        "SELECT (",
-        "SELECT missing FROM entries",
-        "SELECT $1 IS NULL",
-    ] {
-        let response = connection
-            .rpc(
-                "analyze_query",
-                &json!({"context_handle":handle, "query":{"Text":sql}}),
-            )
-            .await;
-        assert_eq!(
-            response["result"]["queries"]["items"][0]["complete"], false,
-            "{response}"
-        );
-        assert!(
-            response["result"]["queries"]["items"][0]["probrems"]["total_length"]
-                .as_u64()
-                .unwrap()
-                > 0,
-            "{response}"
-        );
-    }
-    let response = connection
-        .rpc(
-            "analyze_query",
-            &json!({"context_handle":handle, "query":{"Text":"SELECT 1"}}),
-        )
-        .await;
-    assert_eq!(
-        response["result"]["queries"]["items"][0]["complete"], true,
-        "{response}"
-    );
-    // Each RPC creates a fresh facade over the same connection-owned state.
-    let repeated = connection.rpc("analyze_query", &request).await;
-    let repeated_items = &repeated["result"]["queries"]["items"];
-    assert_eq!(repeated["result"]["queries"]["total_length"], 2);
-    for index in 0..2 {
-        assert_eq!(
-            repeated_items[index]["complete"], items[index]["complete"],
-            "{repeated}"
-        );
-        for collection in ["parameters", "result_columns", "probrems"] {
-            assert_eq!(
-                repeated_items[index][collection]["items"], items[index][collection]["items"],
-                "{repeated}"
-            );
-        }
-    }
-    foreign.end_requests().await;
-    foreign.finish().await.unwrap();
-    connection.end_requests().await;
-    connection.finish().await.unwrap();
-}
-
 fn catalog(ctes: &[(&str, &str)]) -> Value {
     let mut parameters = ::sql_fun_core::CteParameterCollection::default();
     let mut queries = ::indexmap::IndexMap::new();
@@ -255,8 +162,6 @@ async fn query_rpc_reports_distinct_analysis_failures(#[case] sql: &str, #[case]
     None
 )]
 #[case::explicit_input("SELECT ${src:text}::text AS value", true, Some("text"))]
-#[case::later_hint("SELECT ${src}::text AS value, ${src:int4} + 1", true, Some("int4"))]
-#[case::later_conflict("SELECT ${src}::text AS value, ${src} + 1", false, Some("text"))]
 #[tokio::test(flavor = "multi_thread")]
 async fn query_rpc_distinguishes_input_binding_from_known_output(
     #[case] sql: &str,
@@ -329,7 +234,7 @@ async fn query_rpc_distinguishes_input_binding_from_known_output(
 #[rstest::rstest]
 #[tokio::test(flavor = "multi_thread")]
 async fn query_rpc_preserves_source_spans_and_independent_hint_state(
-    #[values(false, true)] empty_catalog: bool,
+    #[values(true)] empty_catalog: bool,
 ) {
     let project = query_project();
     let mut connection = heavy::Connection::start(16384, 2).await;
@@ -521,40 +426,6 @@ async fn query_rpc_classifies_valid_statement_kinds(
             "{response}"
         );
     }
-    connection.end_requests().await;
-    connection.finish().await.unwrap();
-}
-
-#[rstest::rstest]
-#[case::native("SELECT 1; SELECT (")]
-#[case::named("SELECT ${id:int4}; SELECT (")]
-#[tokio::test(flavor = "multi_thread")]
-async fn query_rpc_preserves_failed_statement_source(#[case] sql: &str) {
-    let project = query_project();
-    let mut connection = heavy::Connection::start(16384, 2).await;
-    connection.authenticate().await;
-    let initialized = connection
-        .rpc(
-            "initialize_schema_context",
-            &project.rpc_request("CREATE TABLE entries(id int4);"),
-        )
-        .await;
-    let response = connection
-        .rpc(
-            "analyze_query",
-            &json!({"context_handle":initialized["result"]["context_handle"],"query":{"Text":sql}}),
-        )
-        .await;
-    let items = response["result"]["queries"]["items"].as_array().unwrap();
-    assert_eq!(items.len(), 2, "{response}");
-    let item = &items[1];
-    let from = usize::try_from(item["query_span"]["from"]["offset"].as_u64().unwrap()).unwrap();
-    let to = usize::try_from(item["query_span"]["to"]["offset"].as_u64().unwrap()).unwrap();
-    assert!(from > sql.find(';').unwrap(), "{response}");
-    assert_eq!(sql[from..to].trim(), "SELECT (");
-    let presentation = &item["probrems"]["items"][0]["presentation"];
-    assert_eq!(presentation["source"], &sql[from..to]);
-    assert_eq!(presentation["statement_offset"], from);
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }

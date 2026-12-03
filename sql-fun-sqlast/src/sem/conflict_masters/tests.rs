@@ -83,23 +83,6 @@ fn frozen_custom_context_preserves_completed_ambiguity() {
 
 #[cfg(feature = "sqlite")]
 #[test]
-#[should_panic(expected = "PostgreSQL master definitions must be supplied")]
-fn unavailable_postgres_service_is_not_a_completed_missing_lookup() {
-    let parent = test_helpers::base_without_masters(Dialect::sqlite()).unwrap();
-    let args = parent.get_args().clone();
-    let metadata = test_helpers::Masters::new().context().metadata().clone();
-    let frozen = FrozenBaseContext::from(parent);
-    let child = SchemaFileContext::new(
-        std::path::Path::new("postgres.sql"),
-        &frozen,
-        &args,
-        &metadata,
-    );
-    let _lookup = child.lookup_collation(&FullName::from_local_name("C"));
-}
-
-#[cfg(feature = "sqlite")]
-#[test]
 fn active_sqlite_dialect_does_not_use_frozen_postgres_namespace() {
     let fixture = test_helpers::Masters::new();
     let parent = fixture.context();

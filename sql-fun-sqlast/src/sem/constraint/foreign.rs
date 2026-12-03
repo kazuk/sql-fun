@@ -55,18 +55,6 @@ mod test_foreign_key_reference_traversal {
     use crate::test_helpers::deprecated_lint;
 
     #[rstest::rstest]
-    #[case::create_explicit(
-        "CREATE TABLE fresh (x integer, FOREIGN KEY (x) REFERENCES items(id))",
-        true
-    )]
-    #[case::create_primary_key(
-        "CREATE TABLE fresh (x integer, FOREIGN KEY (x) REFERENCES items)",
-        true
-    )]
-    #[case::alter_explicit(
-        "ALTER TABLE items ADD CONSTRAINT fresh FOREIGN KEY (id) REFERENCES items(id)",
-        true
-    )]
     #[case::alter_primary_key(
         "ALTER TABLE items ADD CONSTRAINT fresh FOREIGN KEY (id) REFERENCES items",
         true

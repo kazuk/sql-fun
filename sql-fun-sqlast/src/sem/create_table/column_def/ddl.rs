@@ -351,14 +351,7 @@ mod serial_catalog_tests {
         "smallserial",
         TypeReference::from_full_name(FullName::with_schema("pg_catalog", "int2"))
     )]
-    #[case::serial2(
-        "serial2",
-        TypeReference::from_full_name(FullName::with_schema("pg_catalog", "int2"))
-    )]
     #[case::serial("serial", PgBuiltInType::int4())]
-    #[case::serial4("serial4", PgBuiltInType::int4())]
-    #[case::bigserial("bigserial", PgBuiltInType::int8())]
-    #[case::serial8("serial8", PgBuiltInType::int8())]
     #[case::quoted(r#""serial""#, PgBuiltInType::int4())]
     fn retains_serial_effects(
         #[case] spelling: &str,

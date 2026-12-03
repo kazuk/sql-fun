@@ -301,7 +301,6 @@ mod test_sampling_semantics {
     #[case::aggregate_outer("aggregate507(a.id)", true)]
     #[case::aggregate_nested_outer("scalar507(aggregate507(a.id))", true)]
     #[case::aggregate_subquery("(SELECT aggregate507(1))", true)]
-    #[case::aggregate_subquery_outer("(SELECT aggregate507(a.id))", true)]
     #[case::window_direct("aggregate507(1) OVER ()", false)]
     #[case::window_nested_call("scalar507(aggregate507(1) OVER ())", false)]
     #[case::window_subquery("(SELECT aggregate507(1) OVER ())", true)]

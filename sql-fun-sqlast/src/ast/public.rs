@@ -123,6 +123,8 @@ pub enum StatementKind {
     DropFunction,
     /// A DROP VIEW statement.
     DropView,
+    /// A PostgreSQL DROP MATERIALIZED VIEW statement.
+    DropMaterializedView,
     /// A PostgreSQL extension membership change.
     AlterExtensionMembership,
     /// An unresolved CREATE TRIGGER definition. Analysis awaits #602 / #555.
@@ -234,6 +236,7 @@ impl std::fmt::Display for StatementKind {
             Self::AlterFunction => "ALTER FUNCTION",
             Self::DropFunction => "DROP FUNCTION",
             Self::DropView => "DROP VIEW",
+            Self::DropMaterializedView => "DROP MATERIALIZED VIEW",
             Self::AlterExtensionMembership => "ALTER EXTENSION",
             Self::CreateTrigger => "CREATE TRIGGER",
             Self::CreateRule => "CREATE RULE",
@@ -478,6 +481,7 @@ impl StatementNode {
             Self::AlterFunction(_) => StatementKind::alter_function(),
             Self::DropFunction(_) => StatementKind::DropFunction,
             Self::DropView(_) => StatementKind::drop_view(),
+            Self::DropMaterializedView(_) => StatementKind::DropMaterializedView,
             Self::ExtensionMembership(_) => StatementKind::AlterExtensionMembership,
             Self::DropRule(_) => StatementKind::drop_rule(),
             Self::Extension(_) => StatementKind::extension(),

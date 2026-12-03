@@ -4,15 +4,15 @@ use crate::{
         Access, AlterFunction, AlterOwner, AlterRelation, AlterSequence, AlterTypeSettings,
         BooleanExpr, BooleanOperator, Call, CallKind, Case, CaseArm, Cast, CastTarget, Collate,
         Comment, CompositeType, CreateOperator, CreateRule, CreateTrigger, CreateType, CurrentOf,
-        DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior, DropFunction, DropRule,
-        DropTable, DropTrigger, DropView, EnumType, Expr, Extension, ExtensionMembership,
-        ForeignDataWrapper, ForeignTable, Indirection, Insert, Literal, Merge, Name, NamedArgument,
-        Notify, NullTest, ObjectArgument, ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr,
-        OperatorKind, Order, Parameter, Query, Role, RoleMembership, Sequence, Slice, SqlValue,
-        StatementNode, Subquery, SubqueryKind, SyntaxOption, Table, TableConstraint,
-        TransformTarget, TruthTest, TryCollectFromWithTokens, TryFromWithTokens,
-        TryFromWithTokensOpt, TypeName, Update, VariableSet, VariableSetKind as AstVariableSetKind,
-        View, ViewCheckOption, Window,
+        DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior, DropFunction,
+        DropMaterializedView, DropRule, DropTable, DropTrigger, DropView, EnumType, Expr,
+        Extension, ExtensionMembership, ForeignDataWrapper, ForeignTable, Indirection, Insert,
+        Literal, Merge, Name, NamedArgument, Notify, NullTest, ObjectArgument, ObjectKind,
+        ObjectPrivileges, ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter, Query, Role,
+        RoleMembership, Sequence, Slice, SqlValue, StatementNode, Subquery, SubqueryKind,
+        SyntaxOption, Table, TableConstraint, TransformTarget, TruthTest, TryCollectFromWithTokens,
+        TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update, VariableSet,
+        VariableSetKind as AstVariableSetKind, View, ViewCheckOption, Window,
         create_access_method::CreateAccessMethod,
         create_aggregate::CreateAggregate,
         create_cast::CreateCast,
@@ -931,6 +931,9 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                 Some(syn::ObjectType::ObjectView) => {
                     Ok(Self::drop_view(DropView::try_from(&drop)?))
                 }
+                Some(syn::ObjectType::ObjectMatview) => Ok(Self::DropMaterializedView(
+                    DropMaterializedView::try_from(&drop)?,
+                )),
                 _ => Ok(Self::drop_table(DropTable::try_from(&drop)?)),
             };
         }
@@ -1426,6 +1429,52 @@ mod test_drop_view {
         assert_eq!(statement.kind(), StatementKind::drop_view());
         let StatementNode::DropView(drop) = statement.into_test_node() else {
             panic!("DROP VIEW");
+        };
+        assert_eq!(drop.targets.len(), targets.len());
+        for (name, expected) in drop.targets.iter().zip(targets) {
+            assert_eq!(name.0.as_slice(), *expected);
+        }
+        assert_eq!(drop.if_exists, if_exists);
+        assert_eq!(drop.behavior, behavior);
+        Ok(())
+    }
+}
+
+impl TryFrom<&syn::DropStmt> for DropMaterializedView {
+    type Error = AnalysisError;
+
+    fn try_from(value: &syn::DropStmt) -> Result<Self, Self::Error> {
+        Ok(Self {
+            targets: drop_relation_names(value)?,
+            if_exists: value.get_missing_ok(),
+            behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,
+        })
+    }
+}
+
+#[cfg(test)]
+mod test_drop_materialized_view {
+    use crate::{
+        ast::{Dialect, DropBehavior, StatementKind, StatementNode},
+        parse_statements,
+    };
+
+    #[rstest::rstest]
+    #[case::default_behavior("DROP MATERIALIZED VIEW mv;", &[["mv"].as_slice()], false, DropBehavior::Restrict)]
+    #[case::restrict(r#"DROP MATERIALIZED VIEW IF EXISTS "My.Schema".First, public."Second" RESTRICT"#, &[["My.Schema", "first"].as_slice(), ["public", "Second"].as_slice()], true, DropBehavior::Restrict)]
+    #[case::cascade("DROP MATERIALIZED VIEW app.public.v CASCADE", &[["app", "public", "v"].as_slice()], false, DropBehavior::Cascade)]
+    fn retains_drop_materialized_view(
+        #[case] sql: &str,
+        #[case] targets: &[&[&str]],
+        #[case] if_exists: bool,
+        #[case] behavior: DropBehavior,
+    ) -> testresult::TestResult {
+        let statement = parse_statements(sql, Dialect::postgres())
+            .next()
+            .expect("DROP MATERIALIZED VIEW")?;
+        assert_eq!(statement.kind(), StatementKind::DropMaterializedView);
+        let StatementNode::DropMaterializedView(drop) = statement.into_test_node() else {
+            panic!("DROP MATERIALIZED VIEW");
         };
         assert_eq!(drop.targets.len(), targets.len());
         for (name, expected) in drop.targets.iter().zip(targets) {

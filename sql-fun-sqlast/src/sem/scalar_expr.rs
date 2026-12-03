@@ -21,6 +21,7 @@ mod membership;
 mod min_max;
 mod named_arg;
 mod param_ref;
+mod raise;
 mod resolved;
 mod source_column;
 mod sql_value;
@@ -54,6 +55,7 @@ pub use self::{
     min_max::MinMaxExpr,
     named_arg::NamedArgExpr,
     param_ref::ParamRef,
+    raise::RaiseExpr,
     source_column::SourceColumnExpr,
     sql_value::SqlValueExpr,
     sub_link::SubLinkExpr,
@@ -392,6 +394,9 @@ pub enum SemScalarExpr {
 
     /// Unexpected syntax node in expression
     Unexpected(String),
+
+    /// SQLite trigger control flow with an analyzed error message where applicable.
+    Raise(RaiseExpr),
 }
 
 impl SemScalarExpr {
@@ -513,6 +518,7 @@ impl SemScalarExpr {
             Self::ImplicitCast(_) => "implicitly cast expression",
             Self::List(_) => "expression list",
             Self::MergeAction => "MERGE action",
+            Self::Raise(_) => "RAISE expression",
             Self::Unexpected(_) => "unrecognized expression",
         }
     }
@@ -1025,7 +1031,7 @@ impl SemScalarExpr {
             Self::MergeAction => Some(PgBuiltInType::text()),
             Self::Unexpected(_node) => None,
             Self::ColumnRef(cr) => cr.get_type(),
-            Self::List(_) => None,
+            Self::List(_) | Self::Raise(_) => None,
         }
     }
 
@@ -1063,7 +1069,7 @@ impl SemScalarExpr {
             Self::Grouping(_) | Self::MergeAction => Some(true),
             Self::Unexpected(_node) => None,
             Self::ColumnRef(cr) => cr.is_not_null(),
-            Self::List(_) => None,
+            Self::List(_) | Self::Raise(_) => None,
         }
     }
 }
@@ -1121,6 +1127,7 @@ impl SemScalarExpr {
             | Self::TruthTest(_)
             | Self::Grouping(_)
             | Self::MergeAction
+            | Self::Raise(_)
             | Self::WholeRow(_)
             | Self::Row(_)
             | Self::List(_) => None,
@@ -1212,7 +1219,7 @@ impl SemScalarExpr {
             Self::Array(_) | Self::ArraySubquery(_) => "array".to_owned(),
             Self::Grouping(_) => "grouping".to_owned(),
             Self::MergeAction => "merge_action".to_owned(),
-            Self::Unexpected(_) | Self::List(_) => String::new(),
+            Self::Unexpected(_) | Self::List(_) | Self::Raise(_) => String::new(),
         }
     }
 }
@@ -1647,6 +1654,11 @@ impl SemScalarExpr {
             Self::Indirection(v) => v.walk(visitor)?,
             Self::ImplicitCast(v) => v.walk(visitor)?,
             Self::List(v) => v.walk(visitor)?,
+            Self::Raise(value) => {
+                if let Some(message) = value.message_mut() {
+                    message.walk(visitor)?;
+                }
+            }
             Self::Const(_)
             | Self::ColumnRef(_)
             | Self::SqlValue(_)
@@ -1688,6 +1700,11 @@ impl SemScalarExpr {
             Self::Indirection(v) => v.visit(visitor)?,
             Self::ImplicitCast(v) => v.visit(visitor)?,
             Self::List(v) => v.visit(visitor)?,
+            Self::Raise(value) => {
+                if let Some(message) = value.message() {
+                    message.visit(visitor)?;
+                }
+            }
             Self::Const(_)
             | Self::ColumnRef(_)
             | Self::SqlValue(_)

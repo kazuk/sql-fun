@@ -1390,7 +1390,7 @@ pub(crate) struct SqlValue {
     precision: Option<i32>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct Raise {
     action: RaiseAction,
     message: Option<Expr>,

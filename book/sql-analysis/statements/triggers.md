@@ -20,9 +20,8 @@ an eligible existing definition.
 
 SQLite accepts unknown `UPDATE OF` column names. Analysis determines a column's
 type only when it exists in the target relation. Trigger expressions and SQLite
-body commands share the existing expression/DML support limits. SQLite RAISE
-expression analysis ([#495](https://github.com/kazuk/sql-fun/issues/495)) and
-whole-row expressions such as PostgreSQL `WHEN (NEW IS NOT NULL)`
+body commands share the existing expression/DML support limits. Whole-row
+expressions such as PostgreSQL `WHEN (NEW IS NOT NULL)`
 ([#614](https://github.com/kazuk/sql-fun/issues/614)) remain unsupported. An
 invalid trigger definition does not become available to subsequent schema
 analysis. PostgreSQL `DROP TRIGGER` resolves the ON relation and its trigger
@@ -56,6 +55,23 @@ paths, as described above. Registering or dropping a definition updates only the
 effective analysis catalog; it never installs or removes a database trigger. See
 [CREATE VIEW](create-view.md#writable-views) for the separate evaluation of
 view-write capabilities.
+
+### SQLite RAISE
+
+Use `RAISE(IGNORE)` or `RAISE(ROLLBACK, message)`, `RAISE(ABORT, message)`,
+and `RAISE(FAIL, message)` in a SQLite trigger's WHEN expression or command
+body. A message can be a SQL expression, including references to the OLD and
+NEW columns available for the event. SQLite 3.47.0 and later support expression
+messages. Valid SQLite messages such as `'invalid id: ' || NEW.id` and
+`printf('invalid id: %d', NEW.id)` still encounter the existing gaps in
+[operator analysis](https://github.com/kazuk/sql-fun/issues/504) and
+[scalar function analysis](https://github.com/kazuk/sql-fun/issues/505),
+respectively.
+
+RAISE outside a trigger program produces an analysis error. When SQLite
+evaluates a RAISE expression, it applies the corresponding
+[trigger action](https://www.sqlite.org/lang_createtrigger.html#the_raise_function)
+without producing a scalar value.
 
 ## Diagnostics
 

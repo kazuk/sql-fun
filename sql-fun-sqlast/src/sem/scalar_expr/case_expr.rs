@@ -34,6 +34,9 @@ impl SqliteCaseBuilder {
     }
 
     fn collect_result(&mut self, result: &SemScalarExpr) {
+        if matches!(result, SemScalarExpr::Raise(_)) {
+            return;
+        }
         if let Some(result_type) = result.get_type() {
             self.result_types.insert(result_type);
         }
@@ -43,7 +46,9 @@ impl SqliteCaseBuilder {
 
 impl SqliteCaseBuilder {
     fn is_not_null(&self) -> Option<bool> {
-        if self.nullabilities.iter().any(|n| n == &Some(false)) {
+        if self.nullabilities.is_empty() {
+            None
+        } else if self.nullabilities.iter().any(|n| n == &Some(false)) {
             Some(false)
         } else if self.nullabilities.iter().all(std::option::Option::is_some) {
             Some(true)
@@ -170,6 +175,13 @@ impl SqliteCaseBuilder {
     pub(crate) fn set_default(&mut self, value: &Option<SemScalarExpr>) {
         if let Some(value) = value {
             self.collect_result(value);
+        } else if self
+            .when_exprs
+            .iter()
+            .any(|arm| matches!(arm.result, SemScalarExpr::Raise(_)))
+        {
+            // With no ELSE, falling through a CASE still produces NULL.
+            self.nullabilities.push(Some(false));
         }
         self.default_expr = value.clone();
     }
@@ -188,6 +200,46 @@ impl SqliteCaseBuilder {
             nullable,
         );
         SemScalarExpr::case(&value)
+    }
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod test_sqlite_case_raise {
+    use crate::{ast::Dialect, sem::PgBuiltInType, test_helpers::trigger as test_helpers};
+
+    #[rstest::rstest]
+    #[case("CASE WHEN NEW.id IS NULL THEN RAISE(IGNORE) ELSE 42 END", Some(true))]
+    #[case("CASE WHEN NEW.id IS NULL THEN 42 ELSE RAISE(IGNORE) END", Some(true))]
+    #[case(
+        "CASE WHEN NEW.id IS NULL THEN 42 WHEN NEW.id IS NOT NULL THEN RAISE(IGNORE) END",
+        Some(false)
+    )]
+    #[case(
+        "CASE WHEN NEW.id IS NULL THEN RAISE(IGNORE) ELSE RAISE(IGNORE) END",
+        None
+    )]
+    fn reports_only_value_producing_case_results(
+        #[case] expression: &str,
+        #[case] is_not_null: Option<bool>,
+    ) -> testresult::TestResult {
+        let sql =
+            format!("CREATE TRIGGER audit AFTER INSERT ON items BEGIN SELECT {expression}; END");
+        let mut context = test_helpers::catalog(Dialect::sqlite());
+        let statement = test_helpers::resolve(&sql, &mut context)?;
+        let command = &statement.trigger().unwrap().body().statements()[0];
+        let expression = command
+            .result_columns()
+            .unwrap()
+            .get_column_at(0)
+            .unwrap()
+            .expression()
+            .unwrap();
+        assert_eq!(
+            expression.get_type(),
+            is_not_null.map(|_| PgBuiltInType::int4())
+        );
+        assert_eq!(expression.is_not_null(), is_not_null);
+        Ok(())
     }
 }
 
@@ -447,11 +499,13 @@ impl CaseExpr {
         otherwise: &Option<SemScalarExpr>,
     ) -> Result<Option<SemScalarExpr>, AnalysisError> {
         let unknown = |value: &SemScalarExpr| value.get_type().is_none();
+        let untyped_result =
+            |value: &SemScalarExpr| !matches!(value, SemScalarExpr::Raise(_)) && unknown(value);
         let untyped = argument.as_ref().is_some_and(unknown)
-            || otherwise.as_ref().is_some_and(unknown)
+            || otherwise.as_ref().is_some_and(untyped_result)
             || arms
                 .iter()
-                .any(|(condition, result)| unknown(condition) || unknown(result));
+                .any(|(condition, result)| unknown(condition) || untyped_result(result));
         if context.dialect() != Dialect::postgres() && !untyped {
             return Ok(None);
         }

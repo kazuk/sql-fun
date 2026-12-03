@@ -92,23 +92,17 @@ complete agreement between explicit return declarations and output-parameter
 result shapes. Lack of sql-fun body validation does not determine when
 PostgreSQL validates a language-specific body.
 
-Unknown parameter type references and some missing scalar return types can
-remain unresolved in overload metadata without the required missing-type
-diagnostic ([#566](https://github.com/kazuk/sql-fun/issues/566)). An unresolved
-set-returning result type rejects the declaration.
-A returned declaration is therefore not proof that all declared type references
-and explicit-versus-derived outputs were validated. The OUT/INOUT/TABLE and
-procedure metadata support described above remains distinct from these gaps.
-
 ## Diagnostics
 
 - [invalid_function_signature](../../diagnostics/invalid_function_signature.md)
-  reports a rejected routine signature during implicit shell analysis.
+  reports unresolved declared parameter and return types, including unresolved
+  column type references written with `%TYPE`. The declaration leaves the
+  routine catalog unchanged. The implicit shell rules above apply to eligible
+  return declarations.
 - [conflicting_creation](../../diagnostics/conflicting_creation.md): a routine
   signature conflicts with an existing routine identity or replacement kind.
 
-Defaults use shared expression diagnostics. A missing set-returning result type
-reports `invalid_function_signature` when the declaration cannot create a shell.
+Defaults use shared expression diagnostics.
 
 ## ALTER FUNCTION
 

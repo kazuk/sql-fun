@@ -8,7 +8,7 @@ use crate::{
         ddl::{Function as AstFunction, FunctionOption as AstFunctionOption},
     },
     context::ParseContext,
-    names::{ColumnName, FullName, SchemaName},
+    names::{FullName, SchemaName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, CreateFunction,
         FunctionOverloadCollection, FunctionParam, FunctionVolatility, OverloadVariant,
@@ -139,74 +139,82 @@ impl CreateFunction {
     ) -> Result<Self, AnalysisError> {
         let name = FullName::from_ast_name(ast.name())?;
         name.name().lint_identifier_length(context)?;
-        if ast.procedure() || ast.result_type().is_none() {
-            let mut params = Vec::new();
-            let mut outputs = Vec::new();
-            for param in ast.parameters() {
-                let resolved = FunctionParam::from_ast(param, context)?;
-                if param.mode().is_output() {
-                    outputs.push(resolved.get_type().cloned());
-                }
-                params.push(resolved);
-            }
-            let ret_type = if ast.procedure() {
-                None
-            } else if outputs.len() == 1 {
-                outputs.pop().flatten()
-            } else if !outputs.is_empty() {
-                Some(TypeReference::concrete_type_ref(
-                    &FullName::with_schema("pg_catalog", "record"),
-                    false,
-                ))
-            } else {
-                return AnalysisError::raise_unexpected_none("create_function.return_type");
-            };
-            let strict = ast.options().iter().any(AstFunctionOption::is_strict);
-            let overload = OverloadVariant::new(&ret_type, &params, strict, false);
-            return Ok(
-                Self::new(&name, &FunctionOverloadCollection::new(&[overload]), &None)
-                    .with_procedure_kind(ast.procedure()),
-            );
-        }
-        let Some(result_type) = &ast.result_type() else {
-            return AnalysisError::raise_unexpected_none("create_function.return_type");
+        let params = Self::resolve_parameters(ast, &name, declaration, context)?;
+        let strict = ast.options().iter().any(AstFunctionOption::is_strict);
+        let (ret_type, returning) = if let Some(result_type) = ast.result_type().as_ref() {
+            let shell_policy = ShellPolicy::for_function(ast, context.dialect());
+            let ret_type =
+                Self::resolve_return_type(result_type, &name, shell_policy, declaration, context)?;
+            let returning =
+                Self::returning_columns(&params, result_type, ret_type.as_ref(), context);
+            (ret_type, returning)
+        } else {
+            (Self::derive_return_type(ast, &params)?, None)
         };
-        let shell_policy = ShellPolicy::for_function(ast, context.dialect());
-        let mut params = Vec::new();
-        for param in ast.parameters() {
-            let resolved = FunctionParam::from_ast(param, context)?;
-            if shell_policy == ShellPolicy::Create && resolved.get_type().is_none() {
-                let missing = param.type_name().name().parts().join(".");
-                declaration.reject(
-                    &name,
-                    format!("argument type {missing} does not exist"),
-                    context,
-                )?;
-            }
-            params.push(resolved);
-        }
-        let ret_type =
-            Self::resolve_return_type(result_type, &name, shell_policy, declaration, context)?;
-        if declaration.shell().is_some()
-            && ast
-                .parameters()
-                .iter()
-                .any(|param| param.mode().is_output())
-        {
+        if declaration.shell().is_some() && params.iter().any(FunctionParam::is_output) {
             declaration.reject(
                 &name,
                 "return type does not match the OUT parameters".to_owned(),
                 context,
             )?;
         }
-        let returning = Self::returning_columns(ast, result_type, ret_type.as_ref(), context)?;
-        let strict = ast.options().iter().any(AstFunctionOption::is_strict);
         let overload = OverloadVariant::new(&ret_type, &params, strict, false);
         Ok(Self::new(
             &name,
             &FunctionOverloadCollection::new(&[overload]),
             &returning,
-        ))
+        )
+        .with_procedure_kind(ast.procedure()))
+    }
+
+    fn resolve_parameters(
+        ast: &AstFunction,
+        routine: &FullName,
+        declaration: &mut FunctionDeclarationOutcome,
+        context: &mut impl ParseContext,
+    ) -> Result<Vec<FunctionParam>, AnalysisError> {
+        let mut params = Vec::new();
+        for param in ast.parameters() {
+            let resolved = FunctionParam::from_ast(param, context)?;
+            if resolved.get_type().is_none() {
+                declaration.reject(
+                    routine,
+                    Self::missing_type_reason("argument", param.type_name()),
+                    context,
+                )?;
+            }
+            params.push(resolved);
+        }
+        Ok(params)
+    }
+
+    fn derive_return_type(
+        ast: &AstFunction,
+        params: &[FunctionParam],
+    ) -> Result<Option<TypeReference>, AnalysisError> {
+        if ast.procedure() {
+            return Ok(None);
+        }
+        let mut outputs = params.iter().filter(|param| param.is_output());
+        let Some(first) = outputs.next() else {
+            return AnalysisError::raise_unexpected_none("create_function.return_type");
+        };
+        if outputs.next().is_some() {
+            Ok(Some(Self::record_type()))
+        } else {
+            Ok(first.get_type().cloned())
+        }
+    }
+
+    fn missing_type_reason(position: &str, ty: &TypeName) -> String {
+        let mut name = ty.name().parts().join(".");
+        if ty.percent_type() {
+            name.push_str("%TYPE");
+        }
+        if !ty.array_bounds().is_empty() {
+            name.push_str("[]");
+        }
+        format!("{position} type {name} does not exist")
     }
 }
 
@@ -221,11 +229,10 @@ impl CreateFunction {
         let array = !result.array_bounds().is_empty();
         if result.percent_type() {
             let reference = TypeReference::from_percent_type(result, context)?;
-            if (shell_policy != ShellPolicy::Reuse || result.set_of()) && reference.is_none() {
-                let name = result.name().parts().join(".");
+            if reference.is_none() {
                 declaration.reject(
                     function,
-                    format!("column type {name}%TYPE does not exist"),
+                    Self::missing_type_reason("return", result),
                     context,
                 )?;
             }
@@ -254,35 +261,22 @@ impl CreateFunction {
                     return Ok(None);
                 }
             }
-            if definition.is_domain() {
-                // The definition can retain an unqualified name from CREATE DOMAIN.
-                return Ok(Some(reference));
-            }
-            return Ok(definition.type_reference().cloned());
+            return Ok(Some(reference));
         }
-        if matches!(declaration, FunctionDeclarationOutcome::Rejected(_)) {
-            return Ok(None);
-        }
-        if shell_policy != ShellPolicy::Create {
-            if shell_policy == ShellPolicy::Reject || result.set_of() {
-                declaration.reject(
-                    function,
-                    format!("return type {name} does not exist"),
-                    context,
-                )?;
-            }
-            return Ok(None);
-        }
-        if array
-            && context
-                .postgres_version()
-                .is_some_and(|version| version.major() >= 19)
+        if shell_policy != ShellPolicy::Create
+            || (array
+                && context
+                    .postgres_version()
+                    .is_some_and(|version| version.major() >= 19))
         {
             declaration.reject(
                 function,
-                format!("return type {name}[] does not exist"),
+                Self::missing_type_reason("return", result),
                 context,
             )?;
+            return Ok(None);
+        }
+        if matches!(declaration, FunctionDeclarationOutcome::Rejected(_)) {
             return Ok(None);
         }
         if !result.modifiers().is_empty() {
@@ -343,53 +337,46 @@ impl CreateFunction {
         Ok(None)
     }
 
+    fn record_type() -> TypeReference {
+        TypeReference::concrete_type_ref(&FullName::with_schema("pg_catalog", "record"), false)
+    }
+
+    fn output_columns(params: &[FunctionParam]) -> ColumnCollection {
+        let mut columns = ColumnCollection::new(Vec::new());
+        for param in params {
+            param.append_returning_column(&mut columns);
+        }
+        columns
+    }
+
     fn returning_columns(
-        ast: &AstFunction,
+        params: &[FunctionParam],
         result: &TypeName,
         reference: Option<&TypeReference>,
-        context: &mut impl ParseContext,
-    ) -> Result<Option<ColumnCollection>, AnalysisError> {
+        context: &impl ParseContext,
+    ) -> Option<ColumnCollection> {
         if !result.set_of() {
-            return Ok(None);
+            return None;
         }
         let Some(reference) = reference else {
-            return Ok(Some(ColumnCollection::new(Vec::new())));
+            return Some(ColumnCollection::new(Vec::new()));
         };
-        if reference
-            == &TypeReference::concrete_type_ref(
-                &FullName::with_schema("pg_catalog", "record"),
-                false,
-            )
-        {
-            let mut columns = Vec::new();
-            for param in ast.parameters() {
-                if param.mode().is_output() {
-                    let ty = TypeReference::from_full_name(FullName::from_ast_name(
-                        param.type_name().name(),
-                    )?);
-                    columns.push(ColumnDefinition::new(
-                        &Some(ColumnName::from(param.name().as_str())),
-                        Some(&ty),
-                        None,
-                        &[],
-                    ));
-                }
-            }
-            return Ok(Some(ColumnCollection::new(columns)));
+        if reference == &Self::record_type() {
+            return Some(Self::output_columns(params));
         }
         if let Some(name) = reference.full_name()
             && reference.is_array() != Some(true)
             && let Some(ty) = context.get_type(name)
             && ty.is_composite_type()
         {
-            return Ok(Some(ty.get_composite_type_columns()));
+            return Some(ty.get_composite_type_columns());
         }
-        Ok(Some(ColumnCollection::new(vec![ColumnDefinition::new(
+        Some(ColumnCollection::new(vec![ColumnDefinition::new(
             &None,
             Some(reference),
             None,
             &[],
-        )])))
+        )]))
     }
 }
 
@@ -572,20 +559,20 @@ mod implicit_shell_tests {
     }
 
     #[rstest::rstest]
-    #[case("shell_type")]
-    #[case("integer")]
-    fn suppressed_diagnostics_cannot_publish_rejected_shells(
-        #[case] argument: &str,
+    #[case("CREATE FUNCTION f(shell_type) RETURNS shell_type LANGUAGE internal AS 'int4in'")]
+    #[case("CREATE FUNCTION f(integer) RETURNS shell_type LANGUAGE internal AS 'int4in'")]
+    #[case(
+        "CREATE OR REPLACE FUNCTION f(integer) RETURNS shell_type LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'"
+    )]
+    fn suppressed_diagnostics_cannot_publish_rejected_declarations(
+        #[case] declaration: &str,
     ) -> testresult::TestResult {
         let mut context = apply_ownership_sql(
             ownership_context(),
             "CREATE FUNCTION f(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1'",
         )?
         .into_context();
-        let StatementNode::Function(ast) = ownership_statement(&format!(
-            "CREATE FUNCTION f({argument}) RETURNS shell_type LANGUAGE internal AS 'int4in'"
-        ))?
-        else {
+        let StatementNode::Function(ast) = ownership_statement(declaration)? else {
             panic!("expected function declaration");
         };
         context.begin_parameter_type_analysis();
@@ -601,6 +588,13 @@ mod implicit_shell_tests {
         assert_eq!(definitions.len(), 1);
         let overload = definitions[0].overloads().get_at(0).unwrap();
         assert!(context.function_preserves_view_rows(&function, overload));
+        assert_eq!(
+            overload.ret_type(),
+            &Some(TypeReference::concrete_type_ref(
+                &FullName::with_schema("pg_catalog", "int4"),
+                false,
+            )),
+        );
         assert!(
             context
                 .get_declared_type(&FullName::with_schema("public", "shell_type"))

@@ -10,7 +10,6 @@ heavy	bounded-parameter-inference-18
 heavy	bounded-parameter-inference-19
 heavy	parameter-bindings-19
 medium	alter-constraint-18
-medium	alter-constraint-19
 medium	alter-function-parallel-17
 medium	alter-function-parallel-18
 medium	alter-function-parallel-19
@@ -35,9 +34,10 @@ medium	bundled-btree_gin-19
 medium	bundled-btree_gist-17
 medium	bundled-btree_gist-18
 medium	bundled-btree_gist-19
+medium	bundled-citext-17
 medium	bundled-citext-18
 medium	bundled-citext-19
-medium	bundled-intarray-19
+medium	bundled-cube-18
 medium	bundled-isn-17
 medium	bundled-isn-18
 medium	bundled-isn-19
@@ -59,10 +59,10 @@ medium	bundled-pg_stat_statements-17
 medium	bundled-pg_stat_statements-18
 medium	bundled-pg_stat_statements-19
 medium	bundled-pg_walinspect-17
+medium	bundled-seg-18
 medium	case-common-types-17
 medium	case-common-types-18
 medium	case-common-types-19
-medium	coalesce_semantic-17
 medium	coalesce_semantic-19
 medium	collate-17
 medium	collate-18
@@ -94,7 +94,7 @@ medium	document-json-19
 medium	document-json-table-17
 medium	document-json-table-18
 medium	document-json-table-19
-medium	document-xml-17
+medium	document-xml-19
 medium	document-xml-table-17
 medium	document-xml-table-18
 medium	document-xml-table-19
@@ -107,7 +107,6 @@ medium	drop-function-19
 medium	drop-operator-17
 medium	drop-operator-18
 medium	drop-operator-19
-medium	drop-view-17
 medium	extension-membership-17
 medium	extension-membership-18
 medium	extension-membership-19
@@ -132,6 +131,9 @@ medium	operator-classes-19
 medium	operator-names-17
 medium	operator-names-18
 medium	operator-names-19
+medium	output-function-params-17
+medium	output-function-params-18
+medium	output-function-params-19
 medium	output-names-17
 medium	output-names-18
 medium	output-names-19
@@ -160,7 +162,6 @@ medium	project-roles-empty-19
 medium	recursive-ctes-17
 medium	recursive-ctes-18
 medium	recursive-ctes-19
-medium	row-security-18
 medium	rows-17
 medium	rows-18
 medium	rows-19
@@ -227,7 +228,6 @@ medium	schema-views-mechanisms-19
 medium	schema-views-precedence-17
 medium	schema-views-precedence-18
 medium	schema-views-precedence-19
-medium	select-predicates-17
 medium	select-predicates-19
 medium	serial-family-17
 medium	serial-family-18
@@ -253,6 +253,7 @@ light	access-methods-19
 light	alter-constraint-17
 light	alter-constraint-18-18
 light	alter-constraint-18-19
+light	alter-constraint-19
 light	arrays-names-17
 light	arrays-names-18
 light	arrays-names-19
@@ -273,9 +274,7 @@ light	bundled-autoinc-19
 light	bundled-bloom-17
 light	bundled-bloom-18
 light	bundled-bloom-19
-light	bundled-citext-17
 light	bundled-cube-17
-light	bundled-cube-18
 light	bundled-cube-19
 light	bundled-cube-1_2-17
 light	bundled-cube-1_2-18
@@ -310,6 +309,7 @@ light	bundled-intagg-18
 light	bundled-intagg-19
 light	bundled-intarray-17
 light	bundled-intarray-18
+light	bundled-intarray-19
 light	bundled-lo-17
 light	bundled-lo-18
 light	bundled-lo-19
@@ -350,7 +350,6 @@ light	bundled-refint-17
 light	bundled-refint-18
 light	bundled-refint-19
 light	bundled-seg-17
-light	bundled-seg-18
 light	bundled-seg-19
 light	bundled-sslinfo-17
 light	bundled-sslinfo-18
@@ -382,6 +381,7 @@ light	case_semantic-19
 light	casts-17
 light	casts-18
 light	casts-19
+light	coalesce_semantic-17
 light	coalesce_semantic-18
 light	deprecated-references-17
 light	deprecated-references-18
@@ -392,11 +392,12 @@ light	do-statements-19
 light	document-json-array-query-17
 light	document-json-array-query-18
 light	document-json-array-query-19-19
+light	document-xml-17
 light	document-xml-18
-light	document-xml-19
 light	domain-operators-default-17
 light	domain-operators-default-18
 light	domain-operators-default-19
+light	drop-view-17
 light	drop-view-18
 light	drop-view-19
 light	jsonb-integer-casts-18
@@ -411,13 +412,11 @@ light	membership-comparisons-19
 light	metadata-overloads-17
 light	metadata-overloads-18
 light	metadata-overloads-19
-light	output-function-params-17
-light	output-function-params-18
-light	output-function-params-19
 light	project-roles-omitted-17
 light	project-roles-omitted-18
 light	project-roles-omitted-19
 light	row-security-17
+light	row-security-18
 light	row-security-19
 light	schema-base-types-array-return-19
 light	schema-base-types-array-return-legacy-17
@@ -467,6 +466,7 @@ light	schema-views-automatic-19
 light	schema-views-special-17
 light	schema-views-special-18
 light	schema-views-special-19
+light	select-predicates-17
 light	select-predicates-18
 light	serial-original-17
 light	serial-original-18

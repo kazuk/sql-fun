@@ -608,12 +608,6 @@ impl FunctionParameter {
     }
 }
 
-impl ParameterMode {
-    pub(crate) const fn is_output(self) -> bool {
-        matches!(self, Self::Out | Self::InOut | Self::Table)
-    }
-}
-
 impl Function {
     pub(crate) const fn new(
         name: Name,

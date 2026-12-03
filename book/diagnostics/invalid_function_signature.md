@@ -7,9 +7,9 @@ The error code is `invalid_function_signature`.
 ## When it is reported
 
 PostgreSQL function analysis reports this error when a declaration has an
-invalid signature. Examples include an unresolved parameter type in an
-implicit shell declaration, a missing schema for the shell, a type modifier
-on a shell return type, or a SQL-language function returning a shell.
+invalid signature. Examples include an unresolved parameter or explicit
+return type, a missing schema for an implicit shell, a type modifier on a
+shell return type, or a SQL-language function returning a shell.
 
 ## What analysis knows and does not know
 

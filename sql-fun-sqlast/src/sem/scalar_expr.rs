@@ -425,13 +425,22 @@ impl SemScalarExpr {
                 ))?;
                 return Ok(self);
             }
-        } else if !TruthTestExpr::accepts_type(context, &operand_type) {
+            return Ok(Self::wrap_resolved_implicit_cast(context, &boolean, &self));
+        }
+
+        // Parameter inference enumerates sources using the same catalog lookup.
+        let Some(conversion) = context.get_implicit_cast(&operand_type, &boolean) else {
             context.report_analysis_problem(AnalysisProblem::query(
                 QueryProblem::predicate_type(clause, &operand_type),
             ))?;
             return Ok(self);
-        }
-        Ok(Self::wrap_resolved_implicit_cast(context, &boolean, &self))
+        };
+        Ok(Self::implicit_cast_with_conversion(
+            context,
+            &boolean,
+            &self,
+            Some(&conversion),
+        ))
     }
 
     fn predicate_string_literal(&self) -> Option<&str> {

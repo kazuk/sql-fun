@@ -32,7 +32,7 @@ schema-domains-extra-arguments	project	schema-domains-extra-arguments.sql	1	17,1
 schema-domains-order-forward	project	schema-domains-order-forward.sql	2	17,18,19
 schema-domains-order-reverse	project	schema-domains-order-reverse.sql	2	17,18,19
 schema-domains-out-parameters	project	schema-domains-out-parameters.sql	2	17,18,19
-schema-domains-project	project	schema-domains.sql	12	17,18,19
+schema-domains-project	project	schema-domains.sql	13	17,18,19
 schema-domains-variadic-precedence	project	schema-domains-variadic-precedence.sql	2	17,18,19
 schema-domains-variadic-precedence-reverse	project	schema-domains-variadic-precedence-reverse.sql	2	17,18,19
 schema-domains-variadic	project	schema-domains-variadic.sql	3	17,18,19
@@ -56,7 +56,7 @@ schema-views-mechanisms	project	schema-views-mechanisms.sql	20	17,18,19
 schema-views-precedence	project	schema-views-precedence.sql	24	17,18,19
 schema-views-special	project	schema-views-special.sql	8	17,18,19
 view-conflict-rules	project	view-conflict-rules.sql	6	17,18,19
-parameter-bindings	project	schema-table-functions.sql	19	17,18,19
+parameter-bindings	project	schema-table-functions.sql	20	17,18,19
 truth-tests	project	truth-tests.sql	101	17,18,19
 between-symmetric	project	between-symmetric.sql	55	17,18,19
 distinctness	project	distinctness.sql	55	17,18,19

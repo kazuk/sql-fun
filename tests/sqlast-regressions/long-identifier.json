@@ -85,5 +85,41 @@
         }
       ]
     }
+  },
+  {
+    "name": "long-function-input-parameter",
+    "sql": "CREATE FUNCTION lint_input(parameter_name_that_exceeds_the_default_identifier_byte_limit integer) RETURNS integer LANGUAGE sql AS 'SELECT $1'",
+    "expected": {
+      "diagnostics": [
+        "long_identifier"
+      ]
+    }
+  },
+  {
+    "name": "long-function-output-parameter",
+    "sql": "CREATE FUNCTION lint_output(OUT parameter_name_that_exceeds_the_default_identifier_byte_limit integer) LANGUAGE sql AS 'SELECT 1'",
+    "expected": {
+      "diagnostics": [
+        "long_identifier"
+      ]
+    }
+  },
+  {
+    "name": "long-function-table-output-column",
+    "sql": "CREATE FUNCTION lint_table() RETURNS TABLE (parameter_name_that_exceeds_the_default_identifier_byte_limit integer) LANGUAGE sql AS 'SELECT 1'",
+    "expected": {
+      "diagnostics": [
+        "long_identifier"
+      ]
+    }
+  },
+  {
+    "name": "long-procedure-parameter",
+    "sql": "CREATE PROCEDURE lint_procedure(parameter_name_that_exceeds_the_default_identifier_byte_limit integer) LANGUAGE sql AS 'SELECT $1'",
+    "expected": {
+      "diagnostics": [
+        "long_identifier"
+      ]
+    }
   }
 ]

@@ -13,7 +13,7 @@ use self::{
 use crate::{
     ast::ddl::{FunctionParameter as AstFunctionParameter, ParameterMode as AstParameterMode},
     context::BaseParseContext,
-    names::{FullName, TableName},
+    names::{FullName, LocalName, TableName},
     sem::{
         AnalysisError, ColumnCollection, ParseContext, ScalarAnalysisContext, SemScalarExpr,
         TypeReference,
@@ -533,6 +533,7 @@ impl FunctionParam {
         ast: &AstFunctionParameter,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
+        LocalName::from(ast.name()).lint_identifier_length(context)?;
         let name = Some(ast.name().clone());
         let type_name = ast.type_name();
         let param_type = if type_name.percent_type() {

@@ -10,6 +10,10 @@ and RETURNS NULL ON NULL INPUT mark strict calls; CALLED ON NULL INPUT does not.
 OUT/INOUT/TABLE outputs can determine an omitted return declaration; procedures
 have no function result type.
 
+When enabled, the [identifier length lint](../../diagnostics/long_identifier.md)
+checks routine parameter names, including OUT parameters and RETURNS TABLE
+column names.
+
 ```sql
 CREATE FUNCTION public.identity_integer(value integer)
 RETURNS integer LANGUAGE sql STRICT AS 'SELECT value';

@@ -205,6 +205,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [query_realization](query_realization.md)
 - [query_reference_ambiguous](query_reference_ambiguous.md)
 - [query_reference_not_found](query_reference_not_found.md)
+- [query_predicate_type](query_predicate_type.md)
 - [query_scalar_value_required](query_scalar_value_required.md)
 - [query_window_aggregate_order](query_window_aggregate_order.md)
 - [query_set_column_count](query_set_column_count.md)

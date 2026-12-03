@@ -4258,6 +4258,19 @@
                   "const": "ScalarValueRequired"
                 },
                 {
+                  "description": "A SELECT predicate operand cannot be implicitly converted to boolean.",
+                  "type": "object",
+                  "properties": {
+                    "PredicateType": {
+                      "$ref": "#/$defs/PredicateTypeProblem"
+                    }
+                  },
+                  "required": [
+                    "PredicateType"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A document expression violates a static SQL requirement.",
                   "type": "object",
                   "properties": {
@@ -4508,6 +4521,22 @@
                 "operation",
                 "column",
                 "problem"
+              ]
+            },
+            "PredicateTypeProblem": {
+              "description": "A rejected SELECT predicate's clause and resolved operand type.",
+              "type": "object",
+              "properties": {
+                "clause": {
+                  "type": "string"
+                },
+                "operand": {
+                  "$ref": "#/$defs/TypeReference"
+                }
+              },
+              "required": [
+                "clause",
+                "operand"
               ]
             },
             "DocumentProblem": {
@@ -10171,6 +10200,19 @@
                   "const": "ScalarValueRequired"
                 },
                 {
+                  "description": "A SELECT predicate operand cannot be implicitly converted to boolean.",
+                  "type": "object",
+                  "properties": {
+                    "PredicateType": {
+                      "$ref": "#/$defs/PredicateTypeProblem"
+                    }
+                  },
+                  "required": [
+                    "PredicateType"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A document expression violates a static SQL requirement.",
                   "type": "object",
                   "properties": {
@@ -10421,6 +10463,22 @@
                 "operation",
                 "column",
                 "problem"
+              ]
+            },
+            "PredicateTypeProblem": {
+              "description": "A rejected SELECT predicate's clause and resolved operand type.",
+              "type": "object",
+              "properties": {
+                "clause": {
+                  "type": "string"
+                },
+                "operand": {
+                  "$ref": "#/$defs/TypeReference"
+                }
+              },
+              "required": [
+                "clause",
+                "operand"
               ]
             },
             "DocumentProblem": {
@@ -15976,6 +16034,19 @@
                   "const": "ScalarValueRequired"
                 },
                 {
+                  "description": "A SELECT predicate operand cannot be implicitly converted to boolean.",
+                  "type": "object",
+                  "properties": {
+                    "PredicateType": {
+                      "$ref": "#/$defs/PredicateTypeProblem"
+                    }
+                  },
+                  "required": [
+                    "PredicateType"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A document expression violates a static SQL requirement.",
                   "type": "object",
                   "properties": {
@@ -16226,6 +16297,22 @@
                 "operation",
                 "column",
                 "problem"
+              ]
+            },
+            "PredicateTypeProblem": {
+              "description": "A rejected SELECT predicate's clause and resolved operand type.",
+              "type": "object",
+              "properties": {
+                "clause": {
+                  "type": "string"
+                },
+                "operand": {
+                  "$ref": "#/$defs/TypeReference"
+                }
+              },
+              "required": [
+                "clause",
+                "operand"
               ]
             },
             "DocumentProblem": {

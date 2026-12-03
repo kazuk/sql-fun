@@ -463,10 +463,11 @@ impl DataSource {
             .namespace()
             .validate_against(&left.namespace(), context)?;
         let scope = visible.with_added_source(&right);
-        let condition = SemScalarExpr::from_ast_optional(
+        let condition = SemScalarExpr::from_ast_predicate(
             ast.condition(),
             context,
             &scope.with_grouping_placement("JOIN condition"),
+            "JOIN/ON",
         )?;
         Ok(Self::resolved_join(
             &left,

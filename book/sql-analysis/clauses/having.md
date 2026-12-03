@@ -25,9 +25,9 @@ legality and type-affinity checks remain incomplete. PostgreSQL aggregate/window
 legality is also not completely validated merely because names and GROUPING
 arguments resolve.
 
-Parameter-free PostgreSQL HAVING operands share the
-[boolean-validation gap](where.md#parameter-free-boolean-validation) tracked in
-[#575](https://github.com/kazuk/sql-fun/issues/575).
+PostgreSQL HAVING requires a boolean expression or an operand implicitly
+convertible to boolean. A non-boolean operand such as `HAVING 1` raises
+[query_predicate_type](../../diagnostics/query_predicate_type.md).
 
 ## Diagnostics
 

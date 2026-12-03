@@ -16,13 +16,17 @@ functions.
 
 ### Joins and merged columns
 
+PostgreSQL JOIN ON requires a boolean expression or an operand implicitly
+convertible to boolean. An integer operand raises
+[query_predicate_type](../../diagnostics/query_predicate_type.md). SQLite uses
+its own truthiness rules, so `ON 1` is accepted.
+
 Analysis supports source and condition lookup for INNER/CROSS, LEFT, RIGHT and
 FULL joins.
 Outer joins can make source columns nullable. ON expressions participate in
-parameter analysis, but parameter-free PostgreSQL ON operands share the
-[boolean-validation gap](where.md#parameter-free-boolean-validation). USING and
-NATURAL joins merge matching columns for an unqualified star; qualified stars
-retain each source's columns and its outer-join nullability.
+parameter analysis. USING and NATURAL joins merge matching columns for an
+unqualified star. Qualified stars retain each source's columns and its
+outer-join nullability.
 
 SQLite access-purpose reports can omit USING key columns when the USING name
 uses different ASCII case from the source declaration, such as `USING(A)` for

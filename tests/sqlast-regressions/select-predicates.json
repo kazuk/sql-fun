@@ -1,0 +1,243 @@
+[
+  {
+    "name": "where_integer",
+    "sql": "SELECT 1 AS result WHERE 1",
+    "expected": {
+      "diagnostics": [
+        "query_predicate_type"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "having_integer",
+    "sql": "SELECT 1 AS result GROUP BY 1 HAVING 1",
+    "expected": {
+      "diagnostics": [
+        "query_predicate_type"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "join_integer",
+    "sql": "SELECT 1 AS result FROM (VALUES (1)) a(x) JOIN (VALUES (2)) b(y) ON 1",
+    "expected": {
+      "diagnostics": [
+        "query_predicate_type"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "nested_integer",
+    "sql": "SELECT 1 AS result FROM (SELECT 1 WHERE 1) s",
+    "expected": {
+      "diagnostics": [
+        "query_predicate_type"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "parameter_elsewhere",
+    "sql": "SELECT 1 AS result, $1::int AS input WHERE 1",
+    "expected": {
+      "diagnostics": [
+        "query_predicate_type"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        },
+        {
+          "name": "input",
+          "nullability": "unknown",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "typed_text",
+    "sql": "SELECT 1 AS result WHERE 'true'::text",
+    "expected": {
+      "diagnostics": [
+        "query_predicate_type"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid_boolean_literal",
+    "sql": "SELECT 1 AS result WHERE 'maybe'",
+    "expected": {
+      "diagnostics": [
+        "truth_test_invalid_literal"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid_collated_boolean_literal",
+    "sql": "SELECT 1 AS result WHERE 'maybe' COLLATE \"C\"",
+    "expected": {
+      "diagnostics": [
+        "truth_test_invalid_literal"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "boolean",
+    "sql": "SELECT 1 AS result WHERE TRUE",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "boolean_literal",
+    "sql": "SELECT 1 AS result WHERE 'yes'",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "null",
+    "sql": "SELECT 1 AS result WHERE NULL",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "parameter",
+    "sql": "SELECT 1 AS result WHERE $1",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  }
+]

@@ -141,15 +141,12 @@ impl CreateFunction {
         name.name().lint_identifier_length(context)?;
         let params = Self::resolve_parameters(ast, &name, declaration, context)?;
         let strict = ast.options().iter().any(AstFunctionOption::is_strict);
-        let (ret_type, returning) = if let Some(result_type) = ast.result_type().as_ref() {
+        let result_type = ast.result_type().as_ref();
+        let ret_type = if let Some(result_type) = result_type {
             let shell_policy = ShellPolicy::for_function(ast, context.dialect());
-            let ret_type =
-                Self::resolve_return_type(result_type, &name, shell_policy, declaration, context)?;
-            let returning =
-                Self::returning_columns(&params, result_type, ret_type.as_ref(), context);
-            (ret_type, returning)
+            Self::resolve_return_type(result_type, &name, shell_policy, declaration, context)?
         } else {
-            (Self::derive_return_type(ast, &params)?, None)
+            Self::derive_return_type(ast, &params)?
         };
         if declaration.shell().is_some() && params.iter().any(FunctionParam::is_output) {
             declaration.reject(
@@ -159,6 +156,11 @@ impl CreateFunction {
             )?;
         }
         let overload = OverloadVariant::new(&ret_type, &params, strict, false);
+        let returning = if let Some(result_type) = result_type {
+            Self::returning_columns(result_type, &overload, context)
+        } else {
+            None
+        };
         Ok(Self::new(
             &name,
             &FunctionOverloadCollection::new(&[overload]),
@@ -341,28 +343,19 @@ impl CreateFunction {
         TypeReference::concrete_type_ref(&FullName::with_schema("pg_catalog", "record"), false)
     }
 
-    fn output_columns(params: &[FunctionParam]) -> ColumnCollection {
-        let mut columns = ColumnCollection::new(Vec::new());
-        for param in params {
-            param.append_returning_column(&mut columns);
-        }
-        columns
-    }
-
     fn returning_columns(
-        params: &[FunctionParam],
         result: &TypeName,
-        reference: Option<&TypeReference>,
+        overload: &OverloadVariant,
         context: &impl ParseContext,
     ) -> Option<ColumnCollection> {
         if !result.set_of() {
             return None;
         }
-        let Some(reference) = reference else {
+        let Some(reference) = overload.ret_type().as_ref() else {
             return Some(ColumnCollection::new(Vec::new()));
         };
         if reference == &Self::record_type() {
-            return Some(Self::output_columns(params));
+            return Some(overload.returning_table());
         }
         if let Some(name) = reference.full_name()
             && reference.is_array() != Some(true)

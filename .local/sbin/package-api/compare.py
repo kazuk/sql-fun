@@ -168,14 +168,55 @@ def validate_json(artifact, name, version, target):
     return schema
 
 
+def normalize_impl_self(artifact, destination):
+    """Canonicalize concrete Self types in trait impl signatures for public-api."""
+    document = json.loads(artifact.read_text())
+    index = document["index"]
+    for item in index.values():
+        impl = item["inner"].get("impl")
+        if not impl or impl["trait"] is None or impl["blanket_impl"] is not None:
+            continue
+        owner = impl["for"].get("resolved_path")
+        if owner is None or owner["args"] is not None:
+            continue
+        for member in impl["items"]:
+            entry = index.get(str(member))
+            if entry is None:
+                continue
+            function = entry["inner"].get("function")
+            if function is None:
+                continue
+            sig = function["sig"]
+            sig["output"] = canonical_self_type(sig["output"], owner["id"])
+            for parameter in sig["inputs"]:
+                if parameter[0] != "self":
+                    parameter[1] = canonical_self_type(parameter[1], owner["id"])
+    destination.write_text(json.dumps(document))
+    return destination
+
+
+def canonical_self_type(value, owner_id):
+    if isinstance(value, dict):
+        path = value.get("resolved_path")
+        if path is not None and path["id"] == owner_id and path["args"] is None:
+            return {"generic": "Self"}
+        return {key: canonical_self_type(child, owner_id) for key, child in value.items()}
+    if isinstance(value, list):
+        return [canonical_self_type(child, owner_id) for child in value]
+    return value
+
+
 def analyze(artifacts, coverage, wrapper, semver, scratch, env):
     try:
         result = run([str(semver), "check-release", "--baseline-rustdoc", str(artifacts["old"]),
                       "--current-rustdoc", str(artifacts["new"]), "--release-type", "patch", "--color", "never"],
                      scratch, env, allowed=(0, 100))
         findings = parse_semver(result.stdout + "\n" + result.stderr, result.returncode)
-        diff = json.loads(run([str(wrapper), "public-api-diff", "--old", str(artifacts["old"]),
-                               "--new", str(artifacts["new"])], scratch, env).stdout)
+        old = normalize_impl_self(artifacts["old"], scratch / "old-public-api.json")
+        new = old if artifacts["old"] == artifacts["new"] else normalize_impl_self(
+            artifacts["new"], scratch / "new-public-api.json")
+        diff = json.loads(run([str(wrapper), "public-api-diff", "--old", str(old),
+                               "--new", str(new)], scratch, env).stdout)
         require(set(diff) == {"public_api_version", "added", "removed", "changed"} and
                 diff["public_api_version"] == "0.52.0" and
                 all(isinstance(diff[k], list) for k in ("added", "removed", "changed")), "invalid diff wrapper output")

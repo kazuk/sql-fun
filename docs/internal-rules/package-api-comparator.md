@@ -87,10 +87,13 @@ allows #360 to validate already generated release candidates before adoption.
 
 ## Analyzers and verdicts
 
-Both analyzers consume the saved old JSON and current JSON directly:
+Both analyzers use the old and current rustdoc JSON:
 
 - `public-api` 0.52.0 through `xbuild public-api-diff` retains auto, blanket and
-  derived impls and omits value-parameter names;
+  derived impls and omits value-parameter names. Before diffing, the comparator
+  writes temporary copies that spell a concrete, unparameterized trait impl's
+  own type as `Self` in method parameter and return types. It uses rustdoc item
+  IDs to identify the type within each artifact;
 - corrected `cargo-semver-checks 0.51.0-sqlfun.1` compares JSON directly with an
   explicit Patch release type. Stock 0.51.0 is rejected because of #826.
 

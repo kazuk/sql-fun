@@ -27,9 +27,9 @@ mod type_info;
 mod view_info;
 
 use self::{
-    func_info::FunctionDefinitionCollection, sequence_info::SequenceInfoCollection,
-    table_info::TableDefinitionCollection, type_info::TypeDefinitionCollection,
-    view_info::ViewInformationCollection,
+    func_info::FunctionDefinitionCollection, ownership::LargeObjectDeclarations,
+    sequence_info::SequenceInfoCollection, table_info::TableDefinitionCollection,
+    type_info::TypeDefinitionCollection, view_info::ViewInformationCollection,
 };
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
@@ -102,6 +102,7 @@ pub(super) struct SchemaCatalog {
     renamed_types: std::collections::HashSet<FullName>,
     rules: std::collections::HashMap<RuleIdentity, Option<CreateRule>>,
     ownership: OwnershipCatalog,
+    large_objects: std::collections::HashMap<u32, LargeObjectDeclarations>,
     foreign_data_wrappers: std::collections::HashMap<String, CreateForeignDataWrapper>,
     configured_roles: ConfiguredRoles,
     base: FrozenBaseContext,
@@ -188,6 +189,7 @@ impl SchemaFileContext {
                 renamed_types: std::collections::HashSet::new(),
                 rules: std::collections::HashMap::new(),
                 ownership: Default::default(),
+                large_objects: Default::default(),
                 foreign_data_wrappers: Default::default(),
                 configured_roles: metadata.into(),
                 base: base.clone(),

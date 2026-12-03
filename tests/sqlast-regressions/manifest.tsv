@@ -99,7 +99,7 @@ postgres18-dump-constraints	project	postgres18-dump-constraints.sql	10	18,19
 alter-constraint	project	alter-constraint.sql	14	17,18,19
 alter-constraint-18	project	postgres18-dump-constraints.sql	6	18,19
 constraint-application-18	project	constraint-application-18.sql	2	18,19
-privilege-statements	project	privilege-statements.sql	10	17,18,19
+privilege-statements	project	privilege-statements.sql	17	17,18,19
 foreign-data-wrapper	project	foreign-data-wrapper.sql	15	17,18,19
 access-methods	project	access-methods.sql	3	17,18,19
 drop-function	project	drop-function.sql	9	17,18,19

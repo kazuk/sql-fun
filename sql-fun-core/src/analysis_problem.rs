@@ -126,6 +126,8 @@ pub enum PrivilegeProblem {
     MissingRelation(FullName),
     /// A schema selector is absent.
     MissingSchema(String),
+    /// Target spelling cannot be represented as a PostgreSQL OID.
+    InvalidLargeObjectId(String),
     /// No catalog definition is available for this class of targets.
     UnsupportedTargets(UnsupportedPrivilegeTargets),
     /// No catalog target matches the identity and signature.
@@ -235,6 +237,12 @@ impl MissingPrivilegeColumn {
 }
 
 impl PrivilegeProblem {
+    /// Construct an invalid large-object identifier diagnostic.
+    #[must_use]
+    pub fn invalid_large_object_id(id: &str) -> Self {
+        Self::InvalidLargeObjectId(id.to_owned())
+    }
+
     /// Construct the `UnsupportedTargets` privilege diagnostic.
     #[must_use]
     pub fn unsupported_targets(target_kind: &str, targets: &[String]) -> Self {
@@ -280,6 +288,7 @@ impl DiagnosticMessage for PrivilegeProblem {
             Self::GrantedRoleColumns(name) => format!("invalid granted role: {name}"),
             Self::MissingRelation(name) => format!("relation does not exist: {name}"),
             Self::MissingSchema(name) => format!("schema does not exist: {name}"),
+            Self::InvalidLargeObjectId(id) => format!("invalid large object OID: {id}"),
             Self::UnsupportedTargets(problem) => {
                 let target_kind = problem.target_kind();
                 format!("analysis catalog does not contain {target_kind} privilege targets")

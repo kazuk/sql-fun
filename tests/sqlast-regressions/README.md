@@ -297,8 +297,11 @@ source history, layer isolation, FK identities and SQLite oracle comparisons.
 The `privilege-statements` fixture selects its extension through datasource
 metadata and uses the fixture-owned `.extensions` directory for the script.
 It checks target and sibling builtin overloads, builtin type lookup, and
-privilege diagnostics after extension initialization on PostgreSQL 17/18.
-Declaration history and layer isolation are covered by Rust tests.
+privilege diagnostics after extension initialization on PostgreSQL 17/18/19.
+The extension script declares privileges on a previously unseen large object.
+The large-object cases cover first-use OIDs, unsigned OIDs above the signed
+32-bit range, multiple targets, and invalid declarations. Rust tests cover
+declaration history by OID and layer isolation.
 
 The `create-language` fixture explicitly sets `extension_install_owner = "postgres"`
 and includes `postgres` in its role inventory. When rerunning the bundled

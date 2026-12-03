@@ -160,6 +160,16 @@ macro_rules! forward_catalog_reads {
             }
         }
         impl crate::context::OwnershipInfoRead for $context {
+            fn large_object_privilege_declarations(
+                &self,
+                oid: u32,
+            ) -> &[crate::sem::ObjectPrivilegeDeclaration] {
+                crate::context::OwnershipInfoRead::large_object_privilege_declarations(
+                    self.$catalog(),
+                    oid,
+                )
+            }
+
             fn schema_definition(&self, name: &str) -> Option<&crate::sem::CreateSchema> {
                 crate::context::OwnershipInfoRead::schema_definition(self.$catalog(), name)
             }

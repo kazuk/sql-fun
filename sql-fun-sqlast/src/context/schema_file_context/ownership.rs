@@ -53,7 +53,19 @@ mod test_roles_are_retained_in_the_selected_catalog {
         assert_eq!(frozen.role_by_name("alice").map(Role::name), Some("alice"));
     }
 }
+#[derive(Clone, Debug, Default)]
+pub(super) struct LargeObjectDeclarations {
+    privileges: Vec<ObjectPrivilegeDeclaration>,
+}
+
 impl OwnershipInfoRead for SchemaCatalog {
+    fn large_object_privilege_declarations(&self, oid: u32) -> &[ObjectPrivilegeDeclaration] {
+        self.large_objects.get(&oid).map_or_else(
+            || self.base.large_object_privilege_declarations(oid),
+            |declarations| declarations.privileges.as_slice(),
+        )
+    }
+
     fn routine_names(&self) -> Vec<FullName> {
         let mut names = self.base.routine_names();
         self.functions.append_names(&mut names);
@@ -534,6 +546,20 @@ impl SchemaFileContext {
             return self;
         }
         let declaration = change.declaration();
+        for &oid in change.large_object_targets() {
+            let declarations =
+                self.catalog
+                    .large_objects
+                    .entry(oid)
+                    .or_insert_with(|| LargeObjectDeclarations {
+                        privileges: self
+                            .catalog
+                            .base
+                            .large_object_privilege_declarations(oid)
+                            .to_vec(),
+                    });
+            declarations.privileges.push(declaration.clone());
+        }
         for identity in change.targets() {
             let name = identity.name();
             match identity.kind() {
@@ -651,14 +677,73 @@ mod test_privilege_catalog_layers {
     use std::path::Path;
 
     use crate::{
-        context::{ParseContext, TableInfoRead},
+        ast::StatementNode,
+        context::{OwnershipInfoRead, ParseContext, TableInfoRead},
         names::FullName,
-        sem::{PrivilegeOperation, SemAst},
+        sem::{ObjectPrivilegeChange, PrivilegeOperation, SemAst},
         test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
+            ownership::{apply_ownership_sql, ownership_context, ownership_statement},
             schema_layer,
         },
     };
+
+    #[test]
+    fn retains_large_object_declarations_by_oid_across_layers() -> testresult::TestResult {
+        let granted = apply_ownership_sql(
+            ownership_context(),
+            "GRANT SELECT ON LARGE OBJECT 4294967295, 7, -1, 0xffffffff, 037777777777 TO alice WITH GRANT OPTION",
+        )?;
+        let SemAst::ObjectPrivileges(change) = granted.ast() else {
+            panic!("expected large-object privileges");
+        };
+        assert!(change.is_applicable());
+        assert_eq!(change.large_object_targets(), &[u32::MAX, 7]);
+        let parent = granted.into_context().freeze();
+
+        let child = schema_layer(Path::new("large_objects.sql"), &parent);
+        let child = apply_ownership_sql(
+            child,
+            "REVOKE GRANT OPTION FOR SELECT ON LARGE OBJECT 4294967295 FROM alice CASCADE",
+        )?
+        .into_context();
+        let frozen = child.freeze();
+        let original = parent.large_object_privilege_declarations(u32::MAX);
+        let history = frozen.large_object_privilege_declarations(u32::MAX);
+        assert_eq!(original.len(), 1);
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0], original[0]);
+        assert_eq!(*history[0].operation(), PrivilegeOperation::Grant(true));
+        assert_eq!(
+            *history[1].operation(),
+            PrivilegeOperation::Revoke(true, true)
+        );
+        assert_eq!(frozen.large_object_privilege_declarations(7), original);
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_large_object_statement_never_updates_any_target() -> testresult::TestResult {
+        let mut context = apply_ownership_sql(
+            ownership_context(),
+            "GRANT SELECT ON LARGE OBJECT 7 TO alice",
+        )?
+        .into_context();
+        let syntax =
+            ownership_statement("REVOKE SELECT ON LARGE OBJECT 7, 8, 4294967296 FROM alice")?;
+        let StatementNode::ObjectPrivileges(privileges) = syntax else {
+            panic!("expected large-object privileges");
+        };
+        context.begin_parameter_type_analysis();
+        let change = ObjectPrivilegeChange::analyze(&privileges, &mut context)?;
+        assert_eq!(context.analysis_state_mut().take_problems().len(), 1);
+        assert!(context.problems().is_empty());
+        assert_eq!(change.large_object_targets(), &[7, 8]);
+        assert!(!change.is_applicable());
+        let context = context.apply_object_privileges(&change);
+        assert_eq!(context.large_object_privilege_declarations(7).len(), 1);
+        assert!(context.large_object_privilege_declarations(8).is_empty());
+        Ok(())
+    }
 
     #[test]
     fn appends_revocations_without_mutating_ancestors_or_applying_rejected_statements()

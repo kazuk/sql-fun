@@ -96,6 +96,7 @@ impl ObjectPrivilegeDeclaration {
 #[derive(Clone, Debug)]
 pub struct ObjectPrivilegeChange {
     targets: Vec<OwnershipIdentity>,
+    large_object_targets: Vec<u32>,
     schemas: Option<Vec<String>>,
     declaration: ObjectPrivilegeDeclaration,
     problems: Vec<PrivilegeProblem>,
@@ -120,10 +121,16 @@ impl ObjectPrivilegeChange {
         self.schemas.as_deref()
     }
 
-    /// The retained targets.
+    /// The retained named targets.
     #[must_use]
     pub fn targets(&self) -> &[OwnershipIdentity] {
         &self.targets
+    }
+
+    /// The retained database-local large-object OIDs.
+    #[must_use]
+    pub fn large_object_targets(&self) -> &[u32] {
+        &self.large_object_targets
     }
 
     /// The retained declaration.
@@ -250,32 +257,36 @@ impl PrivilegeTargetKind {
     }
 }
 
+fn parse_large_object_oid(id: &str) -> Option<u32> {
+    let (negative, digits) = id
+        .strip_prefix('-')
+        .map_or((false, id), |digits| (true, digits));
+    // The syntax AST normalizes int32 literals to decimal. Larger literals
+    // retain the spelling that PostgreSQL passes to its OID input routine.
+    let (digits, radix) = match digits.as_bytes() {
+        [b'0', b'x' | b'X', ..] => (&digits[2..], 16),
+        [b'0', b'b' | b'B', ..] => (&digits[2..], 2),
+        [b'0', ..] => (digits, 8),
+        _ => (digits, 10),
+    };
+    let magnitude = u32::from_str_radix(digits, radix).ok()?;
+    if negative {
+        // PostgreSQL also accepts the signed int32 spelling of an OID.
+        let signed = i32::try_from(-i64::from(magnitude)).ok()?;
+        Some(signed.cast_unsigned())
+    } else {
+        Some(magnitude)
+    }
+}
+
 impl ObjectPrivilegeChange {
     pub(crate) fn analyze(
         ast: &ObjectPrivileges,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let mut problems = Vec::new();
-        let targets = if let Some(kind) = ast.kind().object_kind() {
-            Self::resolve_targets(ast.targets(), kind, context, &mut problems)?
-        } else {
-            let targets: Vec<_> = match ast.targets() {
-                PrivilegeTargets::Objects(targets) => targets
-                    .iter()
-                    .filter_map(|target| match target {
-                        PrivilegeTarget::LargeObjectId(id) => Some(id.clone()),
-                        PrivilegeTarget::Name(name) => Some(name.parts().join(".")),
-                        PrivilegeTarget::Routine(_) => None,
-                    })
-                    .collect(),
-                PrivilegeTargets::AllInSchemas(schemas) => schemas.clone(),
-            };
-            problems.push(PrivilegeProblem::unsupported_targets(
-                &format!("{:?}", ast.kind()),
-                &targets,
-            ));
-            Vec::new()
-        };
+        let (targets, large_object_targets) =
+            Self::resolve_privilege_targets(ast, context, &mut problems)?;
         let grantees = ast
             .grantees()
             .iter()
@@ -303,6 +314,7 @@ impl ObjectPrivilegeChange {
         report(context, &problems)?;
         Ok(Self {
             targets,
+            large_object_targets,
             schemas: match ast.targets() {
                 PrivilegeTargets::AllInSchemas(schemas) => Some(schemas.clone()),
                 PrivilegeTargets::Objects(_) => None,
@@ -315,6 +327,63 @@ impl ObjectPrivilegeChange {
             },
             problems,
         })
+    }
+
+    fn resolve_privilege_targets(
+        ast: &ObjectPrivileges,
+        context: &mut impl ParseContext,
+        problems: &mut Vec<PrivilegeProblem>,
+    ) -> Result<(Vec<OwnershipIdentity>, Vec<u32>), AnalysisError> {
+        Ok(match (ast.kind(), ast.kind().object_kind()) {
+            (PrivilegeTargetKind::LargeObject, _) => (
+                Vec::new(),
+                Self::resolve_large_object_targets(ast.targets(), problems),
+            ),
+            (_, Some(kind)) => (
+                Self::resolve_targets(ast.targets(), kind, context, problems)?,
+                Vec::new(),
+            ),
+            (kind, None) => {
+                let targets: Vec<_> = match ast.targets() {
+                    PrivilegeTargets::Objects(targets) => targets
+                        .iter()
+                        .filter_map(|target| match target {
+                            PrivilegeTarget::Name(name) => Some(name.parts().join(".")),
+                            _ => None,
+                        })
+                        .collect(),
+                    PrivilegeTargets::AllInSchemas(schemas) => schemas.clone(),
+                };
+                problems.push(PrivilegeProblem::unsupported_targets(
+                    &format!("{kind:?}"),
+                    &targets,
+                ));
+                (Vec::new(), Vec::new())
+            }
+        })
+    }
+
+    fn resolve_large_object_targets(
+        targets: &PrivilegeTargets,
+        problems: &mut Vec<PrivilegeProblem>,
+    ) -> Vec<u32> {
+        let PrivilegeTargets::Objects(targets) = targets else {
+            unreachable!("large object privileges always list explicit OIDs");
+        };
+        let mut oids = Vec::new();
+        for target in targets {
+            let PrivilegeTarget::LargeObjectId(id) = target else {
+                unreachable!("large object privileges only target OIDs");
+            };
+            if let Some(oid) = parse_large_object_oid(id) {
+                if !oids.contains(&oid) {
+                    oids.push(oid);
+                }
+            } else {
+                problems.push(PrivilegeProblem::invalid_large_object_id(id));
+            }
+        }
+        oids
     }
 
     fn validate_privileges(

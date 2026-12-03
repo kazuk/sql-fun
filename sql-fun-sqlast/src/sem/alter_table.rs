@@ -220,9 +220,7 @@ impl AlterTable {
     /// Whether final dependency validation remains with schema application.
     pub fn requires_application_validation(&self) -> bool {
         self.commands.iter().any(|command| {
-            command.column_type_change().is_some()
-                || command.column_drop().is_some()
-                || matches!(command, AlterObjSubCommand::ChangeConstraint(_))
+            command.column_type_change().is_some() || command.column_drop().is_some()
         })
     }
     pub(crate) fn adds_primary_key(&self) -> bool {

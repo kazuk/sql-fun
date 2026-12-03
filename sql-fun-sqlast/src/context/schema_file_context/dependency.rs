@@ -1,9 +1,9 @@
-use std::{collections::HashSet, sync::Arc};
+use std::sync::Arc;
 
 use crate::{
     context::{
         BaseParseContext, SchemaFileContext,
-        dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
+        dependency::{DependencyIdentity, DependencyRegistration},
     },
     sem::{AlterTable, AnalysisError},
 };
@@ -43,40 +43,6 @@ impl SchemaFileContext {
         dependencies.replace_sources(dependent.clone(), targets);
     }
 
-    pub(super) fn dependency_removals(
-        &self,
-        target: &DependencyIdentity,
-        cascade: bool,
-    ) -> Option<Vec<DependencyRegistration>> {
-        let mut visited = HashSet::from([target.clone()]);
-        let mut ordered = Vec::new();
-        self.collect_dependency_removals(target, cascade, &mut visited, &mut ordered);
-        let blocked = !cascade
-            && visited.iter().any(|identity| {
-                self.registered_dependents(identity)
-                    .iter()
-                    .any(|edge| !visited.contains(edge.dependent()))
-            });
-        if blocked { None } else { Some(ordered) }
-    }
-
-    fn collect_dependency_removals(
-        &self,
-        target: &DependencyIdentity,
-        cascade: bool,
-        visited: &mut HashSet<DependencyIdentity>,
-        ordered: &mut Vec<DependencyRegistration>,
-    ) {
-        for edge in self.registered_dependents(target) {
-            if (cascade || edge.kind() == DependencyKind::Owned)
-                && visited.insert(edge.dependent().clone())
-            {
-                self.collect_dependency_removals(edge.dependent(), cascade, visited, ordered);
-                ordered.push(edge.clone());
-            }
-        }
-    }
-
     pub(super) fn clear_dependencies(&mut self, identity: &DependencyIdentity) {
         for target in self.dependency_targets(identity).to_vec() {
             self.unregister_dependency(&target, identity);
@@ -88,7 +54,7 @@ impl SchemaFileContext {
 
     pub(super) fn apply_dependency_removals(
         &mut self,
-        removals: Vec<DependencyRegistration>,
+        removals: &[DependencyRegistration],
         statement: &AlterTable,
     ) -> Result<(), AnalysisError> {
         for edge in removals {
@@ -179,7 +145,9 @@ mod tests {
             "ALTER TABLE items DROP CONSTRAINT positive RESTRICT",
             "ALTER TABLE items DROP CONSTRAINT positive CASCADE, DROP CONSTRAINT missing",
         ] {
-            context = checks::apply(context, sql)?.into_context();
+            let applied = checks::apply(context, sql)?;
+            assert!(!applied.ast().alter_table_statement().unwrap().can_apply());
+            context = applied.into_context();
             let table = context.get_table(&name).unwrap();
             assert!(table.constraint("positive").is_some());
             assert!(table.alter_statements().is_empty());
@@ -187,11 +155,12 @@ mod tests {
             assert_eq!(context.registered_dependents(&owned).len(), 1);
             assert_eq!(removals.load(Ordering::Relaxed), 0);
         }
-        context = checks::apply(
+        let applied = checks::apply(
             context,
             "ALTER TABLE items DROP CONSTRAINT positive CASCADE, DROP CONSTRAINT second RESTRICT",
-        )?
-        .into_context();
+        )?;
+        assert!(!applied.ast().alter_table_statement().unwrap().can_apply());
+        context = applied.into_context();
         let table = context.get_table(&name).unwrap();
         assert!(table.constraint("positive").is_some());
         assert!(table.constraint("second").is_some());
@@ -199,13 +168,14 @@ mod tests {
         assert_eq!(context.registered_dependents(&target).len(), 1);
         assert_eq!(context.registered_dependents(&owned).len(), 1);
         assert_eq!(context.registered_dependents(&second).len(), 1);
-        assert_eq!(removals.swap(0, Ordering::Relaxed), 2);
+        assert_eq!(removals.load(Ordering::Relaxed), 0);
 
-        context = checks::apply(
+        let applied = checks::apply(
             context,
             "ALTER TABLE items DROP CONSTRAINT positive CASCADE, DROP CONSTRAINT indirect",
-        )?
-        .into_context();
+        )?;
+        assert!(!applied.ast().alter_table_statement().unwrap().can_apply());
+        context = applied.into_context();
         assert!(
             context
                 .get_table(&name)
@@ -215,7 +185,7 @@ mod tests {
         );
         assert_eq!(context.registered_dependents(&target).len(), 1);
         assert_eq!(context.registered_dependents(&owned).len(), 1);
-        assert_eq!(removals.swap(0, Ordering::Relaxed), 2);
+        assert_eq!(removals.load(Ordering::Relaxed), 0);
 
         context = checks::apply(
             context,

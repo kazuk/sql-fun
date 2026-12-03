@@ -893,17 +893,12 @@ impl CreateTable {
         if change.outcome() != ConstraintChangeOutcome::Valid {
             return;
         }
+        if matches!(change.action(), ConstraintAction::Drop(_)) {
+            self.remove_constraint(change.name(), change.target());
+            return;
+        }
         match change.target() {
             ConstraintTarget::Table(_) => {
-                if matches!(change.action(), ConstraintAction::Drop(_)) {
-                    if let Some(Constraint::NotNull(value, _)) =
-                        self.constraints.remove(change.name())
-                        && let Some(column) = self.columns.get_column_mut(value.column_name())
-                    {
-                        column.set_not_null(Some(false));
-                    }
-                    return;
-                }
                 if let Some(constraint) = self.constraints.get_mut(change.name()) {
                     match (constraint, change.action()) {
                         (Constraint::Foreign(key), ConstraintAction::Alter(Some(value))) => {
@@ -928,6 +923,27 @@ impl CreateTable {
             ConstraintTarget::Inline(target) => {
                 if let Some(column) = self.columns.get_column_mut(target.column_name()) {
                     column.apply_constraint_change(target, change.action());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn remove_constraint(&mut self, name: &str, target: &ConstraintTarget) {
+        match target {
+            ConstraintTarget::Table(_) => {
+                if let Some(Constraint::NotNull(value, _)) = self.constraints.remove(name)
+                    && let Some(column) = self.columns.get_column_mut(value.column_name())
+                {
+                    column.set_not_null(Some(false));
+                }
+            }
+            ConstraintTarget::Inline(target) => {
+                if let Some(column) = self.columns.get_column_mut(target.column_name()) {
+                    column.apply_constraint_change(
+                        target,
+                        &ConstraintAction::drop_constraint(false, false),
+                    );
                 }
             }
             _ => {}

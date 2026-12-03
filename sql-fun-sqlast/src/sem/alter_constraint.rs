@@ -7,7 +7,10 @@ use crate::{
         AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation, Deferrability,
         ddl::{AlterDefinition, AlterOperation, PostgresAlterCommand},
     },
-    context::ParseContext,
+    context::{
+        ParseContext,
+        dependency::{ConstraintDropAnalysis, DependencyIdentity, DependencyRegistration},
+    },
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnAttributeAction,
@@ -25,6 +28,8 @@ pub struct AlterConstraint {
     target: ConstraintTarget,
     columns: Vec<ColumnDefinition>,
     owned_index: Option<FullName>,
+    #[getter(skip)]
+    dependency_removals: Vec<DependencyRegistration>,
     #[getter(copy)]
     only: bool,
     #[getter(copy)]
@@ -274,13 +279,20 @@ impl AlterConstraint {
             return Ok(None);
         }
         let table = context.resolve_table_name(requested);
-        let definition = if let Some(table) = &table {
+        let mut definition = if let Some(table) = &table {
             context.get_table_impl(table.full_name()).cloned()
         } else {
             context.report_analysis_problem(AnalysisProblem::relation_not_found(requested))?;
             None
         };
-        let change = Self::resolve(command, context, table.as_ref(), definition.as_ref(), false)?;
+        let change = Self::resolve_staged(
+            command,
+            context,
+            table.as_ref(),
+            &mut definition,
+            false,
+            &mut ConstraintDropAnalysis::default(),
+        )?;
         Ok(Some(AlterObjSubCommand::ChangeConstraint(Box::new(change))))
     }
 
@@ -327,6 +339,7 @@ impl AlterConstraint {
             context.report_analysis_problem(AnalysisProblem::relation_not_found(&requested))?;
         }
         let mut commands = Vec::new();
+        let mut drops = ConstraintDropAnalysis::default();
         let mut ordered: Vec<_> = ast.commands().iter().collect();
         ordered.sort_by_key(|command| {
             Self::ast_command(command).map_or_else(
@@ -340,17 +353,15 @@ impl AlterConstraint {
         });
         for command in ordered {
             if let Some(command) = Self::ast_command(command) {
-                let change = Self::resolve(
+                let change = Self::resolve_staged(
                     command,
                     context,
                     table.as_ref(),
-                    definition.as_ref(),
+                    &mut definition,
                     skipped,
+                    &mut drops,
                 )?
                 .with_relation_options(ast);
-                if let Some(definition) = &mut definition {
-                    definition.apply_constraint_change(&change);
-                }
                 commands.push(AlterObjSubCommand::ChangeConstraint(Box::new(change)));
             } else if ColumnAttributeAction::phase_from_ast_command(command).is_some() {
                 commands.push(AlterObjSubCommand::from_ast_column_attribute(
@@ -382,7 +393,52 @@ impl AlterConstraint {
         self
     }
 
-    pub(crate) fn resolve(
+    pub(crate) fn dependency_removals(&self) -> &[DependencyRegistration] {
+        &self.dependency_removals
+    }
+
+    pub(crate) fn resolve_staged(
+        command: &PostgresAlterCommand,
+        context: &mut impl ParseContext,
+        table: Option<&TableName>,
+        definition: &mut Option<CreateTable>,
+        skipped: bool,
+        drops: &mut ConstraintDropAnalysis,
+    ) -> Result<Self, AnalysisError> {
+        let mut change = Self::resolve(command, context, table, definition.as_ref(), skipped)?;
+        if let ConstraintAction::Drop(options) = change.action()
+            && change.outcome == ConstraintChangeOutcome::Valid
+            && let Some(table) = table
+        {
+            let identity =
+                DependencyIdentity::Constraint(table.full_name().clone(), change.name.clone());
+            let Some(removals) = drops.resolve(context, identity, options.cascade()) else {
+                context.report_analysis_problem(AnalysisProblem::AlterConstraintInvalid(
+                    change.name.clone(),
+                    AlterConstraintReason::DependentObjects,
+                ))?;
+                change.outcome = ConstraintChangeOutcome::Rejected;
+                return Ok(change);
+            };
+            if let Some(definition) = definition {
+                for edge in &removals {
+                    if let DependencyIdentity::Constraint(owner, name) = edge.dependent()
+                        && owner == table.full_name()
+                    {
+                        let target = ConstraintTarget::lookup(definition, name, context);
+                        definition.remove_constraint(name, &target);
+                    }
+                }
+            }
+            change.dependency_removals = removals;
+        }
+        if let Some(definition) = definition {
+            definition.apply_constraint_change(&change);
+        }
+        Ok(change)
+    }
+
+    fn resolve(
         command: &PostgresAlterCommand,
         context: &mut impl ParseContext,
         table: Option<&TableName>,
@@ -438,6 +494,7 @@ impl AlterConstraint {
             target,
             columns,
             owned_index,
+            dependency_removals: Vec::new(),
             only: false,
             relation_if_exists: false,
             outcome,
@@ -558,7 +615,7 @@ mod tests {
         .unwrap()?;
         let analyzed = AlterTable::analyze(&statement, context)?;
         let alter = analyzed.ast().alter_table_statement().unwrap();
-        assert!(alter.requires_application_validation());
+        assert!(!alter.requires_application_validation());
         let AlterObjSubCommand::ChangeConstraint(change) = &alter.commands()[0] else {
             panic!("expected constraint change");
         };

@@ -401,6 +401,24 @@
     }
   },
   {
+    "name": "parameter_binding::indirect_predicate_boolean",
+    "sql": "SELECT ${src}::int8 AS value WHERE binding_predicate(${src})",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int8",
+            "is_array": false
+          },
+          "nullability": "unknown"
+        }
+      ]
+    }
+  },
+  {
     "name": "parameter_binding::indirect_predicate_conflict",
     "sql": "SELECT ${src}::int4 AS value WHERE binding_predicate(${src})",
     "expected": {

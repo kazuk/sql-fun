@@ -933,9 +933,10 @@ mod test_boolean_context_constrains_input {
     };
 
     #[rstest::rstest]
-    #[case::boolean("select $1 as flag where $1")]
-    #[case::not("select not $1 as flag")]
-    fn boolean_context_constrains_input(#[case] sql: &str) {
+    #[case::predicate_only("select 1 as result where $1", true)]
+    #[case::boolean("select $1 as flag where $1", false)]
+    #[case::not("select not $1 as flag", false)]
+    fn boolean_context_constrains_input(#[case] sql: &str, #[case] check_binding: bool) {
         let mut cache_context = create_cache_context();
         let result = SemAst::from_ast(
             &parse_statements(sql, Dialect::postgres())
@@ -946,12 +947,15 @@ mod test_boolean_context_constrains_input {
             &mut cache_context,
         )
         .unwrap();
-        let input = result
+        let parameter = result
             .context()
             .parameter_constraints()
             .parameter(1)
-            .unwrap()
-            .constraint();
+            .unwrap();
+        if check_binding {
+            assert_eq!(parameter.binding_type(), Some(PgBuiltInType::bool()));
+        }
+        let input = parameter.constraint();
         assert!(input.allows(&PgBuiltInType::bool()));
         assert!(!input.allows(&PgBuiltInType::int4()));
     }

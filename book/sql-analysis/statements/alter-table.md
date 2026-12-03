@@ -84,7 +84,7 @@ This increment does not implement all ADD COLUMN definitions:
   operator path remain [#504](https://github.com/kazuk/sql-fun/issues/504).
   Supported truth/null tests and logical expressions use SQLite truth semantics.
 
-### Analyzing changes to existing PostgreSQL constraints
+### Changing existing PostgreSQL constraints
 
 `ALTER CONSTRAINT` resolves the named constraint and analyzes changes to
 foreign-key deferrability and initial timing. `VALIDATE CONSTRAINT` accepts
@@ -97,11 +97,26 @@ A NOT ENFORCED constraint cannot be validated.
 uses the names retained from the schema declarations. PostgreSQL-generated
 names absent from those declarations are not reconstructed.
 
-These commands produce semantic results for the named targets. Catalog updates,
-dependency handling, and history are tracked in
-[#1146](https://github.com/kazuk/sql-fun/issues/1146). PostgreSQL 18 ALTER
-CONSTRAINT enforcement and inheritance attribute changes remain tracked in
-[#887](https://github.com/kazuk/sql-fun/issues/887).
+During schema loading, these commands update the retained constraint for later
+statements. A validated named NOT NULL constraint contributes to query result
+nullability. Dropping a primary key preserves its column's existing NOT NULL
+property. Validation updates schema metadata without reading stored rows.
+Supported mixed operations follow PostgreSQL's execution phases. For example,
+DROP runs before adding a constraint with the same name, and VALIDATE can
+then validate the replacement. A rejected operation leaves the entire
+statement unapplied. State-changing statements are recorded in applied source
+history.
+
+Dependency propagation uses relationships registered in the schema catalog.
+Foreign-key registration and index ownership registration remain separate
+work ([#1362](https://github.com/kazuk/sql-fun/issues/1362),
+[#1363](https://github.com/kazuk/sql-fun/issues/1363)). Until those paths
+register their relationships, a drop can leave its owned index or referencing
+foreign key in the analysis catalog. A foreign key with an unregistered
+dependency also cannot block a RESTRICT drop. Inheritance and partition
+propagation remain [#546](https://github.com/kazuk/sql-fun/issues/546).
+PostgreSQL 18 ALTER CONSTRAINT enforcement and inheritance attribute changes
+remain [#887](https://github.com/kazuk/sql-fun/issues/887).
 
 ### Adding table CHECK constraints
 
@@ -347,7 +362,6 @@ The analysis-only capabilities above do not imply catalog application support.
 | Operation | Missing behavior | Tracking issue |
 | --- | --- | --- |
 | DROP COLUMN | Catalog application and complete dependent catalog changes; standalone analysis is described above | [#1076](https://github.com/kazuk/sql-fun/issues/1076) |
-| ALTER / VALIDATE / DROP CONSTRAINT | Constraint state, deferrability and removal changes | [#533](https://github.com/kazuk/sql-fun/issues/533) |
 | Relation physical/storage settings | DROP CLUSTER, SET LOGGED/UNLOGGED, version-applicable DROP OIDS, access method, tablespace and relation options | [#534](https://github.com/kazuk/sql-fun/issues/534) |
 | INHERIT / NO INHERIT and OF / NOT OF | Inheritance and typed-table associations | [#536](https://github.com/kazuk/sql-fun/issues/536) |
 | REPLICA IDENTITY | Mode and optional index binding/application | [#537](https://github.com/kazuk/sql-fun/issues/537) |

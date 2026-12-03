@@ -5460,6 +5460,11 @@
                   "description": "The constraint is not enforced.",
                   "type": "string",
                   "const": "NotEnforced"
+                },
+                {
+                  "description": "A registered dependent requires CASCADE.",
+                  "type": "string",
+                  "const": "DependentObjects"
                 }
               ]
             },
@@ -11402,6 +11407,11 @@
                   "description": "The constraint is not enforced.",
                   "type": "string",
                   "const": "NotEnforced"
+                },
+                {
+                  "description": "A registered dependent requires CASCADE.",
+                  "type": "string",
+                  "const": "DependentObjects"
                 }
               ]
             },
@@ -17236,6 +17246,11 @@
                   "description": "The constraint is not enforced.",
                   "type": "string",
                   "const": "NotEnforced"
+                },
+                {
+                  "description": "A registered dependent requires CASCADE.",
+                  "type": "string",
+                  "const": "DependentObjects"
                 }
               ]
             },

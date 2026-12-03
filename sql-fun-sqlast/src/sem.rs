@@ -756,7 +756,6 @@ impl SemAst {
     ) -> Result<TContext, AnalysisError> {
         match self {
             Self::UnresolvedStatement => Ok(context),
-            Self::AlterTable(table) if table.has_constraint_changes() => Ok(context),
             Self::AlterTable(table) => context.apply_alter_table(table),
             Self::AlterView(view) => context.apply_alter_view(view),
             Self::AlterSequence(sequence) => context.apply_alter_sequence(sequence),

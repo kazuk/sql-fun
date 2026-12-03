@@ -2,13 +2,15 @@ use crate::{
     TrieMap,
     ast::ObjectKind,
     context::{
-        ParseContext, TableInfoRead, TableInfoWrite,
+        BaseParseContext, ParseContext, TableInfoRead, TableInfoWrite,
+        dependency::DependencyIdentity,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
     sem::{
-        AlterTable, AnalysisError, AnalysisProblem, CreateIndex, CreateTable, DropTable,
-        ImplicitChange, Kind, problem::CreationProblem, search_path::expand_relation_search_path,
+        AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ConstraintAction,
+        ConstraintChangeOutcome, CreateIndex, CreateTable, DropTable, ImplicitChange, Kind,
+        problem::CreationProblem, search_path::expand_relation_search_path,
     },
 };
 
@@ -101,12 +103,64 @@ impl SchemaFileContext {
         }
         Ok(Some(indexes))
     }
+
+    fn apply_registered_constraint_removals(
+        &mut self,
+        table: &FullName,
+        statement: &AlterTable,
+    ) -> Result<bool, AnalysisError> {
+        for command in statement.commands() {
+            let AlterObjSubCommand::ChangeConstraint(change) = command else {
+                continue;
+            };
+            if change.outcome() != ConstraintChangeOutcome::Valid {
+                continue;
+            }
+            if let ConstraintAction::Drop(options) = change.action() {
+                let identity = DependencyIdentity::Constraint(table.clone(), change.name().clone());
+                let Some(removals) = self.dependency_removals(&identity, options.cascade()) else {
+                    self.report_analysis_problem(AnalysisProblem::AlterConstraintInvalid(
+                        change.name().clone(),
+                        sql_fun_core::analysis_problem::AlterConstraintReason::DependentObjects,
+                    ))?;
+                    return Ok(false);
+                };
+                self.apply_dependency_removals(removals, statement)?;
+                self.clear_dependencies(&identity);
+            }
+        }
+        Ok(true)
+    }
+
+    fn apply_registered_constraint_changes(
+        &mut self,
+        alter_table: &AlterTable,
+    ) -> Result<(), AnalysisError> {
+        for command in alter_table.commands() {
+            let AlterObjSubCommand::ChangeConstraint(change) = command else {
+                continue;
+            };
+            if change.outcome() == ConstraintChangeOutcome::Valid
+                && !matches!(change.action(), ConstraintAction::Drop(_))
+                && let Some(target) = change.table()
+            {
+                let identity = DependencyIdentity::Constraint(
+                    target.full_name().clone(),
+                    change.name().clone(),
+                );
+                for edge in self.registered_dependents(&identity).to_vec() {
+                    edge.change_constraint(self, alter_table, change)?;
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 impl TableInfoWrite for SchemaFileContext {
     #[tracing::instrument(skip(self))]
     fn apply_alter_table(mut self, alter_table: &AlterTable) -> Result<Self, AnalysisError> {
-        if !alter_table.can_apply() || alter_table.has_constraint_changes() {
+        if !alter_table.can_apply() {
             return Ok(self);
         }
         if let Some(destination) = alter_table.rename_destination() {
@@ -127,6 +181,29 @@ impl TableInfoWrite for SchemaFileContext {
             return Ok(self);
         };
 
+        let previous = if alter_table.has_constraint_changes() {
+            if !alter_table.commands().iter().any(|command| match command {
+                AlterObjSubCommand::ChangeConstraint(change) => {
+                    change.outcome() == ConstraintChangeOutcome::Valid
+                }
+                AlterObjSubCommand::AddColumn(addition) => !addition.is_skipped(),
+                _ => true,
+            }) {
+                return Ok(self);
+            }
+            let previous = self.catalog.clone();
+            if !self.apply_registered_constraint_removals(&key, alter_table)? {
+                self.catalog = previous;
+                return Ok(self);
+            }
+            if let Some(updated) = self.get_table_impl(&key) {
+                table = updated.clone();
+            }
+            Some(previous)
+        } else {
+            None
+        };
+
         if alter_table.addition_indexes().is_none()
             && let Some(name) = alter_table.conflicting_constraint(&table)
         {
@@ -135,6 +212,9 @@ impl TableInfoWrite for SchemaFileContext {
                 &FullName::from_local_name(&name),
                 &self.creation_span(),
             )))?;
+            if let Some(previous) = previous {
+                self.catalog = previous;
+            }
             return Ok(self);
         }
         let implicit_changes = table.apply_alter(alter_table)?;
@@ -143,6 +223,9 @@ impl TableInfoWrite for SchemaFileContext {
             table.retain_primary_key_not_null_names(&self, &key)?;
         }
         let Some(indexes) = self.alter_indexes(alter_table, &key, implicit_changes)? else {
+            if let Some(previous) = previous {
+                self.catalog = previous;
+            }
             return Ok(self);
         };
         table.record_added_sequences(alter_table.addition_sequences());
@@ -157,6 +240,7 @@ impl TableInfoWrite for SchemaFileContext {
         for sequence in alter_table.addition_sequences() {
             self.catalog.store_sequence(sequence.name(), sequence);
         }
+        self.apply_registered_constraint_changes(alter_table)?;
         Ok(self)
     }
 

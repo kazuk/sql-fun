@@ -102,5 +102,15 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "dropped-replacement-is-absent",
+    "sql": "ALTER TABLE constraint_replacement VALIDATE CONSTRAINT replace_check",
+    "expected": {
+      "diagnostics": [
+        "alter_constraint_not_found"
+      ],
+      "columns": []
+    }
   }
 ]

@@ -10,6 +10,7 @@ mod column_rename;
 mod column_rename_tests;
 #[cfg(test)]
 mod creation_tests;
+mod dependency;
 mod func_info;
 #[cfg(test)]
 mod name_identity_tests;
@@ -39,6 +40,7 @@ use crate::{
         OperatorInfoRead, OwnershipInfoRead, ParameterTypeHints, ParseContext, RuleInfoRead,
         SearchPathRead, SourceAccessService, TableInfoRead, TriggerInventoryMember,
         TriggerInventoryScope, ViewInfoRead,
+        dependency::{DependencyIdentity, DependencyLayer, DependencyRegistration},
         ownership::{ConfiguredRoles, OwnershipCatalog},
     },
     names::{FullName, OperatorName, SchemaName, TableName as NamesTableName},
@@ -91,6 +93,7 @@ pub struct SchemaFileContext {
 
 #[derive(Clone, Debug)]
 pub(super) struct SchemaCatalog {
+    dependencies: std::sync::Arc<DependencyLayer>,
     function_tombstones: std::collections::HashMap<OwnershipIdentity, FunctionTombstone>,
     view_tombstones: std::collections::HashMap<FullName, ViewTombstone>,
     replaced_routines: std::collections::HashSet<FullName>,
@@ -176,6 +179,7 @@ impl SchemaFileContext {
         let search_path = base.get_search_path().to_vec();
         Self {
             catalog: SchemaCatalog {
+                dependencies: Default::default(),
                 function_tombstones: std::collections::HashMap::new(),
                 view_tombstones: std::collections::HashMap::new(),
                 replaced_routines: std::collections::HashSet::new(),
@@ -989,6 +993,18 @@ impl crate::context::TransformationInfoRead for SchemaCatalog {}
 impl crate::context::TransformationInfoWrite for SchemaFileContext {}
 
 impl BaseParseContext for SchemaCatalog {
+    fn dependency_targets(&self, dependent: &DependencyIdentity) -> &[DependencyIdentity] {
+        self.dependencies
+            .sources(dependent)
+            .unwrap_or_else(|| self.base.dependency_targets(dependent))
+    }
+
+    fn registered_dependents(&self, target: &DependencyIdentity) -> &[DependencyRegistration] {
+        self.dependencies
+            .get(target)
+            .unwrap_or_else(|| self.base.registered_dependents(target))
+    }
+
     fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {
         let identity = name.sqlite_identity();
         if self.renamed_relations.contains(&identity)

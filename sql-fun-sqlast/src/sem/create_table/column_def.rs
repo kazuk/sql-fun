@@ -423,7 +423,7 @@ impl ColumnDefinition {
                 self.constraints.remove(index),
                 ColumnConstraint::Nullability(_)
             ) {
-                self.set_not_null(None);
+                self.set_not_null(Some(false));
             }
             return;
         }

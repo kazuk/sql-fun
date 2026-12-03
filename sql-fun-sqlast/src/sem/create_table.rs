@@ -900,7 +900,7 @@ impl CreateTable {
                         self.constraints.remove(change.name())
                         && let Some(column) = self.columns.get_column_mut(value.column_name())
                     {
-                        column.set_not_null(None);
+                        column.set_not_null(Some(false));
                     }
                     return;
                 }

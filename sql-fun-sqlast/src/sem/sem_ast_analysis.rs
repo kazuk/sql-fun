@@ -47,6 +47,9 @@ impl SemAst {
                 DropFunction::analyze(ast, context).map(Self::DropFunction)
             }
             AstStatementNode::DropView(ast) => DropView::analyze(ast, context).map(Self::DropView),
+            AstStatementNode::DropMaterializedView(_) => {
+                todo!("DROP MATERIALIZED VIEW analysis (#1359)")
+            }
             AstStatementNode::CreateAggregate(aggregate) => Ok(Self::create_function(
                 &CreateFunction::from_aggregate(aggregate, context)?,
             )),
@@ -292,6 +295,9 @@ impl SemAst {
                 let statement = DropView::analyze(ast, &mut context)?;
                 let context = context.apply_drop_view(&statement)?;
                 Ok(AstAndContextPair::new(Self::DropView(statement), context))
+            }
+            AstStatementNode::DropMaterializedView(_) => {
+                todo!("DROP MATERIALIZED VIEW analysis and catalog application (#1359)")
             }
             AstStatementNode::DropTable(drop_table) => {
                 DropTable::from_ast_and_apply(drop_table, context)

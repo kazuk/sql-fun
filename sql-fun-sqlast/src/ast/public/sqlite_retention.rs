@@ -280,6 +280,7 @@ impl RetainSqliteTypes for StatementNode {
             Self::Reindex(_) | Self::OptimizeIndex(_) | Self::Analyze(_) => Ok(()),
             Self::Vacuum(value) => retainer.optional(&mut value.destination),
             Self::Notify(_)
+            | Self::DropMaterializedView(_)
             | Self::Do(_)
             | Self::ObjectPrivileges(_)
             | Self::RoleMembership(_)

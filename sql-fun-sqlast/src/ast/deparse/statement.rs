@@ -59,6 +59,7 @@ impl SqlEmit for StatementNode {
             Self::Sequence(v) => v.emit(writer),
             Self::DropTable(v) => v.emit(writer),
             Self::DropView(_) => writer.unsupported("DROP VIEW"),
+            Self::DropMaterializedView(_) => writer.unsupported("DROP MATERIALIZED VIEW"),
             Self::AlterSequence(v) => v.emit(writer),
             Self::Comment(v) => v.emit(writer),
             Self::AlterOwner(v) => v.emit(writer),

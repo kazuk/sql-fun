@@ -352,6 +352,11 @@ pub(crate) enum StatementNode {
     Sequence(Sequence),
     DropTable(DropTable),
     DropView(DropView),
+    #[allow(
+        dead_code,
+        reason = "DROP MATERIALIZED VIEW interpretation is deferred to #1359"
+    )]
+    DropMaterializedView(DropMaterializedView),
     AlterSequence(AlterSequence),
     Comment(Comment),
     AlterOwner(AlterOwner),
@@ -689,6 +694,13 @@ pub(crate) struct DropView {
     #[getter(copy)]
     if_exists: bool,
     #[getter(copy)]
+    behavior: DropBehavior,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct DropMaterializedView {
+    targets: Vec<Name>,
+    if_exists: bool,
     behavior: DropBehavior,
 }
 

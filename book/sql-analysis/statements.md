@@ -84,6 +84,10 @@ Further dependency coverage is tracked in
 [#1197](https://github.com/kazuk/sql-fun/issues/1197). Commands requiring
 standalone SQL rendering still report `query_deparse` for `DROP VIEW`.
 
+On PostgreSQL, sql-fun recognizes `DROP MATERIALIZED VIEW` as a distinct
+statement. Analyzing a schema script that contains this statement stops at the
+unimplemented removal. See [#1359](https://github.com/kazuk/sql-fun/issues/1359).
+
 ## SQLite maintenance statements
 
 `ANALYZE` and `VACUUM` produce no result columns. Bare `ANALYZE` represents a

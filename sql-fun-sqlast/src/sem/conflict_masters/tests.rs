@@ -1,7 +1,5 @@
 #[cfg(feature = "sqlite")]
 use crate::ast::Dialect;
-#[cfg(feature = "sqlite")]
-use crate::context::FrozenBaseContext;
 use crate::{
     context::{BaseParseContext, ConflictInfoRead, SchemaFileContext},
     names::{FullName, SchemaName},

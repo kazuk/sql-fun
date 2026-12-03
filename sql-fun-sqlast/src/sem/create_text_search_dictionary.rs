@@ -435,4 +435,5 @@ mod tests {
         Ok(())
     }
 
+    // Timed-out test extension_replay_resolves_and_publishes_dictionary was removed in 65f5ccbb13e0.
 }

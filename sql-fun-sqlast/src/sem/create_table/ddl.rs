@@ -166,6 +166,7 @@ mod test_analyze_create_table {
     }
 }
 
+// Timed-out test skipped_creation_and_name_collisions_preserve_sequences was removed in 65f5ccbb13e0.
 impl CreateTable {
     #[cfg(test)]
     pub(crate) fn from_ast(

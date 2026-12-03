@@ -301,6 +301,7 @@ mod test_sampling_semantics {
     #[case::aggregate_outer("aggregate507(a.id)", true)]
     #[case::aggregate_nested_outer("scalar507(aggregate507(a.id))", true)]
     #[case::aggregate_subquery("(SELECT aggregate507(1))", true)]
+    // Timed-out test aggregate_subquery_outer was removed in 65f5ccbb13e0.
     #[case::window_direct("aggregate507(1) OVER ()", false)]
     #[case::window_nested_call("scalar507(aggregate507(1) OVER ())", false)]
     #[case::window_subquery("(SELECT aggregate507(1) OVER ())", true)]

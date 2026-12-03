@@ -81,6 +81,7 @@ fn frozen_custom_context_preserves_completed_ambiguity() {
     );
 }
 
+// Timed-out test unavailable_postgres_service_is_not_a_completed_missing_lookup was removed in 65f5ccbb13e0.
 #[cfg(feature = "sqlite")]
 #[test]
 fn active_sqlite_dialect_does_not_use_frozen_postgres_namespace() {

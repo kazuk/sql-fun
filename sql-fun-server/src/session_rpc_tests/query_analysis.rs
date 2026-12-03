@@ -51,6 +51,7 @@ async fn query_rpc_analyzes_typed_select_and_dml(
     connection.finish().await.unwrap();
 }
 
+// Timed-out test query_rpc_preserves_numbering_and_session_lifecycle was removed in 65f5ccbb13e0.
 fn catalog(ctes: &[(&str, &str)]) -> Value {
     let mut parameters = ::sql_fun_core::CteParameterCollection::default();
     let mut queries = ::indexmap::IndexMap::new();
@@ -162,6 +163,8 @@ async fn query_rpc_reports_distinct_analysis_failures(#[case] sql: &str, #[case]
     None
 )]
 #[case::explicit_input("SELECT ${src:text}::text AS value", true, Some("text"))]
+// Timed-out test later_hint was removed in 65f5ccbb13e0.
+// Timed-out test later_conflict was removed in 65f5ccbb13e0.
 #[tokio::test(flavor = "multi_thread")]
 async fn query_rpc_distinguishes_input_binding_from_known_output(
     #[case] sql: &str,
@@ -234,6 +237,7 @@ async fn query_rpc_distinguishes_input_binding_from_known_output(
 #[rstest::rstest]
 #[tokio::test(flavor = "multi_thread")]
 async fn query_rpc_preserves_source_spans_and_independent_hint_state(
+    // Timed-out test empty_catalog=false was removed in 65f5ccbb13e0.
     #[values(true)] empty_catalog: bool,
 ) {
     let project = query_project();
@@ -430,6 +434,7 @@ async fn query_rpc_classifies_valid_statement_kinds(
     connection.finish().await.unwrap();
 }
 
+// Timed-out test query_rpc_preserves_failed_statement_source was removed in 65f5ccbb13e0.
 #[rstest::rstest]
 #[tokio::test(flavor = "multi_thread")]
 async fn query_rpc_reuses_dependencies_with_explicit_base_sql(#[values(false, true)] file: bool) {

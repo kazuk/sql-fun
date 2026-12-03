@@ -55,6 +55,9 @@ mod test_foreign_key_reference_traversal {
     use crate::test_helpers::deprecated_lint;
 
     #[rstest::rstest]
+    // Timed-out test create_explicit was removed in 65f5ccbb13e0.
+    // Timed-out test create_primary_key was removed in 65f5ccbb13e0.
+    // Timed-out test alter_explicit was removed in 65f5ccbb13e0.
     #[case::alter_primary_key(
         "ALTER TABLE items ADD CONSTRAINT fresh FOREIGN KEY (id) REFERENCES items",
         true

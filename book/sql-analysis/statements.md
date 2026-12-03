@@ -200,10 +200,13 @@ including grant options and membership options. Analysis does not compute
 effective permissions or execute cascading revocations. SQL rendering is
 tracked separately.
 
-For `GRANT` and `REVOKE` on large objects, SQL analysis cannot resolve
-the target OID or record its privilege declarations because the analysis
-catalog has no large-object definitions. See
-[#1177](https://github.com/kazuk/sql-fun/issues/1177).
+For `GRANT` and `REVOKE` on PostgreSQL large objects, SQL analysis checks
+privileges, roles, and options and records the declarations in order by
+database-local OID. A valid OID can be used on its first occurrence, including
+values above the signed 32-bit range. The search path does not affect OID
+identity. Analysis does not verify that a large object exists, infer its
+owner or initial privileges, or track creation and deletion through functions
+such as `lo_create` and `lo_unlink`.
 
 The shipped catalogs lack privilege targets for configuration parameters,
 databases, foreign-data wrappers and servers, procedural languages, and

@@ -1,7 +1,10 @@
 use crate::{
     ast::ObjectKind,
     names::FullName,
-    sem::{CreateFunction, CreateSchema, OwnedObjectDefinition, OwnershipIdentity, Role},
+    sem::{
+        CreateFunction, CreateSchema, ObjectPrivilegeDeclaration, OwnedObjectDefinition,
+        OwnershipIdentity, Role,
+    },
 };
 
 /// Exact-name role lookup supplied by the explicitly selected analysis environment.
@@ -23,6 +26,11 @@ pub trait RoleInfoRead {
 
 /// Exact catalog reads used for ownership analysis (no search-path expansion here).
 pub trait OwnershipInfoRead {
+    /// Ordered privilege declarations for a database-local large-object OID.
+    fn large_object_privilege_declarations(&self, _oid: u32) -> &[ObjectPrivilegeDeclaration] {
+        &[]
+    }
+
     /// Exact names available for schema-wide routine declarations.
     fn routine_names(&self) -> Vec<FullName> {
         Vec::new()

@@ -126,5 +126,80 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "large-object-first-use",
+    "sql": "GRANT ALL PRIVILEGES ON LARGE OBJECT 7, 4294967295 TO reader WITH GRANT OPTION",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "large-object-revoke-option",
+    "sql": "REVOKE GRANT OPTION FOR UPDATE ON LARGE OBJECT 4294967294 FROM reader CASCADE",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "large-object-out-of-range",
+    "sql": "GRANT SELECT ON LARGE OBJECT 4294967296 TO PUBLIC",
+    "expected": {
+      "diagnostics": [
+        "invalid_privilege_declaration",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "large-object-column-privilege",
+    "sql": "GRANT SELECT (id) ON LARGE OBJECT 7 TO PUBLIC",
+    "expected": {
+      "diagnostics": [
+        "invalid_privilege_declaration",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "large-object-invalid-privilege",
+    "sql": "GRANT EXECUTE ON LARGE OBJECT 7 TO reader",
+    "expected": {
+      "diagnostics": [
+        "invalid_privilege_declaration",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "large-object-unknown-role",
+    "sql": "GRANT SELECT ON LARGE OBJECT 7 TO missing",
+    "expected": {
+      "diagnostics": [
+        "invalid_privilege_declaration",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "large-object-public-grant-option",
+    "sql": "GRANT SELECT ON LARGE OBJECT 7 TO PUBLIC WITH GRANT OPTION",
+    "expected": {
+      "diagnostics": [
+        "invalid_privilege_declaration",
+        "query_deparse"
+      ],
+      "columns": []
+    }
   }
 ]

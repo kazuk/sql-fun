@@ -3451,6 +3451,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "Target spelling cannot be represented as a PostgreSQL OID.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidLargeObjectId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidLargeObjectId"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "No catalog definition is available for this class of targets.",
                   "type": "object",
                   "properties": {
@@ -9398,6 +9411,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "Target spelling cannot be represented as a PostgreSQL OID.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidLargeObjectId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidLargeObjectId"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "No catalog definition is available for this class of targets.",
                   "type": "object",
                   "properties": {
@@ -15233,6 +15259,19 @@
                   },
                   "required": [
                     "MissingSchema"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Target spelling cannot be represented as a PostgreSQL OID.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidLargeObjectId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidLargeObjectId"
                   ],
                   "additionalProperties": false
                 },

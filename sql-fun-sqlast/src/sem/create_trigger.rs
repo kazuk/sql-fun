@@ -746,7 +746,7 @@ impl CreateTrigger {
 #[cfg(test)]
 mod test_named_lookup_and_target_links_agree_across_layers {
     #[cfg(feature = "sqlite")]
-    use crate::context::ViewInfoRead as ContextViewInfoRead;
+    use crate::{context::ViewInfoRead as ContextViewInfoRead, sem::SemAst};
 
     use crate::{
         ast::Dialect,
@@ -852,6 +852,49 @@ mod test_named_lookup_and_target_links_agree_across_layers {
                 pair.ast(),
                 crate::sem::SemAst::UnresolvedStatement
             ) && !pair.context().problems().is_empty())
+        );
+        Ok(())
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn sqlite_raise_catalog_registration_requires_resolved_message() -> testresult::TestResult {
+        let valid = "CREATE TRIGGER audit AFTER INSERT ON items BEGIN SELECT (SELECT RAISE(ABORT, (SELECT id FROM other))); END";
+        let invalid = "CREATE TRIGGER audit AFTER INSERT ON items BEGIN SELECT RAISE(ABORT, NEW.missing); END";
+        let oracle = test_helpers::sqlite_oracle()?;
+        oracle.execute("INSERT INTO other VALUES (42)", [])?;
+        oracle.execute_batch(valid)?;
+        assert_eq!(
+            oracle
+                .execute("INSERT INTO items VALUES (1)", [])
+                .unwrap_err()
+                .to_string(),
+            "42"
+        );
+        oracle.execute_batch("DROP TRIGGER audit")?;
+        oracle.execute_batch(invalid)?;
+        assert!(
+            oracle
+                .execute("INSERT INTO items VALUES (1)", [])
+                .unwrap_err()
+                .to_string()
+                .contains("NEW.missing")
+        );
+
+        let root = test_helpers::catalog(Dialect::sqlite()).freeze();
+        let key = TriggerIdentity::sqlite(&FullName::with_schema("main", "audit"));
+        let invalid = test_helpers::apply(invalid, test_helpers::layer(&root))?;
+        assert!(matches!(invalid.ast(), SemAst::UnresolvedStatement));
+        assert!(!invalid.context().problems().is_empty());
+        assert!(invalid.context().trigger(&key).is_none());
+
+        let context = test_helpers::apply(valid, test_helpers::layer(&root))?.into_context();
+        let trigger = context.trigger(&key).unwrap();
+        assert!(
+            trigger
+                .dependencies()
+                .relations()
+                .contains(&FullName::with_schema("main", "other"))
         );
         Ok(())
     }

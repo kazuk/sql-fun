@@ -179,6 +179,7 @@ impl SemScalarExpr {
                 Self::from_ast_indirection(indirection.as_ref(), context, scope)
             }
             Expr::SqlValue(value) => Self::from_ast_sql_value(value),
+            Expr::Raise(raise) => Self::from_ast_raise(raise, context, scope),
             Expr::MergeAction => Self::from_ast_merge_action(scope),
             Expr::Collate(collate) => Self::from_ast_collate(collate.as_ref(), context, scope),
             Expr::Document(document) => document.analyze(context, scope),
@@ -189,7 +190,7 @@ impl SemScalarExpr {
                 AnalysisError::raise_unexpected_input("unsupported raw scalar expression")
             }
             // Preserve existing explicit unimplemented markers as well.
-            Expr::Default | Expr::Raise(_) | Expr::InTable(_) => {
+            Expr::Default | Expr::InTable(_) => {
                 todo!("expression semantic analysis")
             }
         }

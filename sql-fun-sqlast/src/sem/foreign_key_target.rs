@@ -56,6 +56,7 @@ impl ForeignKeyTarget {
         requested: &TableName,
         explicit: Option<&[ColumnName]>,
         pending: &CreateTable,
+        inline: bool,
     ) -> Result<(Self, Option<Vec<ColumnName>>, bool), AnalysisError> {
         let identity = context.creation_name(pending.name().full_name(), pending.temporary())?;
         let lookup = if context.dialect() == Dialect::sqlite() {
@@ -81,7 +82,12 @@ impl ForeignKeyTarget {
         });
         let target = Self(canonical.map(|name| Self::canonical_relation(context, name)));
         if target.relation().is_none() && context.dialect() == Dialect::postgres() {
-            context.report_analysis_problem(AnalysisProblem::relation_not_found(requested))?;
+            let problem = if inline {
+                AnalysisProblem::table_not_found(requested)
+            } else {
+                AnalysisProblem::relation_not_found(requested)
+            };
+            context.report_analysis_problem(problem)?;
         }
         let (columns, valid) = if target.references_identity(context, &identity) {
             let (columns, valid) =
@@ -148,6 +154,53 @@ impl ForeignKeyTarget {
                 context.dialect() == Dialect::sqlite(),
             ))
         }
+    }
+
+    pub(crate) fn select_supporting_index(
+        &self,
+        context: &mut impl ParseContext,
+        columns: &[ColumnName],
+        omitted: bool,
+    ) -> Result<Option<NamesFullName>, AnalysisError> {
+        let Some(table) = self.relation() else {
+            return Ok(None);
+        };
+        let primary = if omitted {
+            let Some(definition) = context.get_table_impl(table.full_name()) else {
+                return Ok(None);
+            };
+            let Some(name) = definition.retained_primary_key_name() else {
+                return Ok(None);
+            };
+            Some(name)
+        } else {
+            None
+        };
+        let mut candidates = context
+            .indexes_for_table(table)
+            .into_iter()
+            .filter(|index| {
+                index.can_support_foreign_key(columns)
+                    && primary.is_none_or(|name| {
+                        index
+                            .owning_constraint()
+                            .is_some_and(|(_, owner)| owner == name)
+                    })
+            });
+        let first = candidates.next();
+        let second = candidates.next();
+        let selected = first
+            .into_iter()
+            .chain(second)
+            .chain(candidates)
+            .min_by_key(|index| index.name().to_string())
+            .map(|index| index.name().clone());
+        if !omitted && second.is_some() {
+            context.report_analysis_problem(
+                AnalysisProblem::foreign_key_supporting_index_ambiguous(table),
+            )?;
+        }
+        Ok(selected)
     }
 
     pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {

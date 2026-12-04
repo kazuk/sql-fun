@@ -1149,7 +1149,14 @@ impl CreateTable {
         let key = if constraint.name().is_empty() {
             // An internal map slot identifies an unnamed declaration; it is never
             // exposed as a fabricated SQL constraint/index name.
-            format!("<unnamed:{}>", self.constraints.len())
+            let mut slot = self.constraints.len();
+            loop {
+                let candidate = format!("<unnamed:{slot}>");
+                if !self.constraints.contains_key(&candidate) {
+                    break candidate;
+                }
+                slot += 1;
+            }
         } else {
             constraint.name().to_owned()
         };
@@ -1236,6 +1243,88 @@ impl CreateTable {
             .filter_map(Constraint::as_foreign_key)
     }
 
+    pub(crate) fn catalog_foreign_keys(
+        &self,
+    ) -> impl Iterator<Item = (&str, &ForeignKeyConstraint)> {
+        self.constraints
+            .iter()
+            .filter_map(|(identity, constraint)| {
+                Some((identity.as_str(), constraint.as_foreign_key()?))
+            })
+    }
+
+    pub(crate) fn remove_catalog_foreign_key(
+        &mut self,
+        identity: &str,
+        source: &AlterTable,
+        record_history: bool,
+    ) -> bool {
+        if self
+            .constraints
+            .get(identity)
+            .is_some_and(|entry| entry.as_foreign_key().is_some())
+        {
+            self.constraints.remove(identity);
+            if record_history {
+                self.record_cascade_source(source);
+            }
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn catalog_inline_foreign_keys(
+        &self,
+    ) -> impl Iterator<Item = &crate::sem::ForeignKeyColumnConstraint> {
+        self.columns
+            .0
+            .iter()
+            .flat_map(ColumnDefinition::constraints)
+            .filter_map(ColumnConstraint::as_foreign_key)
+    }
+
+    pub(crate) fn remove_catalog_inline_foreign_key(
+        &mut self,
+        name: Option<&str>,
+        slot: Option<usize>,
+        source: &AlterTable,
+        record_history: bool,
+    ) -> bool {
+        let target = self
+            .columns
+            .0
+            .iter()
+            .flat_map(ColumnDefinition::constraints)
+            .find(|entry| {
+                entry.as_foreign_key().is_some_and(|key| {
+                    key.name() == name && (name.is_some() || key.catalog_slot() == slot)
+                })
+            })
+            .cloned();
+        if let Some(target) = target {
+            self.remove_constraint(
+                name.unwrap_or_default(),
+                &ConstraintTarget::Inline(Box::new(target)),
+            );
+            if record_history {
+                self.record_cascade_source(source);
+            }
+            return true;
+        }
+        false
+    }
+
+    fn record_cascade_source(&mut self, source: &AlterTable) {
+        let location = source.source_span();
+        if self.alter_statements.last().is_some_and(|previous| {
+            let previous = previous.source_span();
+            previous.source_path() == location.source_path() && previous.span() == location.span()
+        }) {
+            return;
+        }
+        self.alter_statements.push(source.clone());
+    }
+
     pub(crate) fn named_inline_constraints(
         &self,
         name: &str,
@@ -1307,6 +1396,14 @@ impl CreateTable {
             })
             .map(|(identity, _)| identity.as_str())
             .min()
+    }
+
+    pub(crate) fn retained_primary_key_name(&self) -> Option<&str> {
+        self.constraints
+            .values()
+            .filter_map(Constraint::as_primary_key_constraint)
+            .map(|key| key.name())
+            .find(|name| !name.is_empty())
     }
 
     /// get primary key column names

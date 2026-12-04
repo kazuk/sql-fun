@@ -138,6 +138,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [expression_type_not_known](expression_type_not_known.md)
 - [foreign_data_wrapper_invalid_definition](foreign_data_wrapper_invalid_definition.md)
 - [foreign_key_referenced_primary_key_missing](foreign_key_referenced_primary_key_missing.md)
+- [foreign_key_supporting_index_ambiguous](foreign_key_supporting_index_ambiguous.md)
 - [foreign_key_period_mismatch](foreign_key_period_mismatch.md)
 - [foreign_key_temporal_action](foreign_key_temporal_action.md)
 - [foreign_key_temporal_key_missing](foreign_key_temporal_key_missing.md)

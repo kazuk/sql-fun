@@ -1262,6 +1262,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "More than one index can support the foreign key.",
+                  "type": "object",
+                  "properties": {
+                    "ForeignKeySupportingIndexAmbiguous": {
+                      "$ref": "#/$defs/TableName"
+                    }
+                  },
+                  "required": [
+                    "ForeignKeySupportingIndexAmbiguous"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A PERIOD foreign key has no matching WITHOUT OVERLAPS target key.",
                   "type": "object",
                   "properties": {
@@ -7227,6 +7240,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "More than one index can support the foreign key.",
+                  "type": "object",
+                  "properties": {
+                    "ForeignKeySupportingIndexAmbiguous": {
+                      "$ref": "#/$defs/TableName"
+                    }
+                  },
+                  "required": [
+                    "ForeignKeySupportingIndexAmbiguous"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A PERIOD foreign key has no matching WITHOUT OVERLAPS target key.",
                   "type": "object",
                   "properties": {
@@ -13080,6 +13106,19 @@
                   },
                   "required": [
                     "ForeignKeyReferencedPrimaryKeyMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "More than one index can support the foreign key.",
+                  "type": "object",
+                  "properties": {
+                    "ForeignKeySupportingIndexAmbiguous": {
+                      "$ref": "#/$defs/TableName"
+                    }
+                  },
+                  "required": [
+                    "ForeignKeySupportingIndexAmbiguous"
                   ],
                   "additionalProperties": false
                 },

@@ -25,6 +25,10 @@ pub struct ForeignKeyColumnConstraint {
     validity: Option<Validity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    catalog_slot: Option<usize>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    target_columns_omitted: bool,
 }
 
 impl ForeignKeyColumnConstraint {
@@ -95,6 +99,8 @@ impl ForeignKeyColumnConstraint {
             deferrablity,
             validity,
             name: None,
+            catalog_slot: None,
+            target_columns_omitted: false,
         }
     }
 }
@@ -139,6 +145,29 @@ mod test_foreign_key_serialization {
 }
 
 impl ForeignKeyColumnConstraint {
+    pub(crate) const fn retain_catalog_binding(&mut self, slot: usize, omitted: bool) {
+        self.catalog_slot = Some(slot);
+        self.target_columns_omitted = omitted;
+    }
+
+    pub(crate) const fn catalog_slot(&self) -> Option<usize> {
+        self.catalog_slot
+    }
+
+    pub(crate) fn select_supporting_index(
+        &self,
+        context: &mut impl crate::context::ParseContext,
+    ) -> Result<Option<crate::names::FullName>, AnalysisError> {
+        if self.primary_key_column_type.is_none() {
+            return Ok(None);
+        }
+        self.primary_key_table.select_supporting_index(
+            context,
+            std::slice::from_ref(&self.primary_key_column),
+            self.target_columns_omitted,
+        )
+    }
+
     pub(crate) fn retain_name(&mut self, name: Option<&str>) {
         self.name = name.map(str::to_owned);
     }

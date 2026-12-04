@@ -381,6 +381,7 @@ impl Constraint {
                 &requested,
                 explicit.as_deref(),
                 pending,
+                false,
             )?
         } else {
             let binding = ForeignKeyTarget::resolve_relation(context, &requested)?;
@@ -402,6 +403,7 @@ impl Constraint {
                     ast.deferrability().as_ref(),
                     ast.validity().as_ref(),
                 );
+        constraint.retain_omitted_target_columns(explicit.is_none());
         constraint.restrict_reference_application(source_valid && target_valid);
         Ok(Self::foreign(&constraint))
     }

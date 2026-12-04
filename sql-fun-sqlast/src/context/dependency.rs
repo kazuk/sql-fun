@@ -18,6 +18,8 @@ pub enum DependencyIdentity {
     Constraint(FullName, String),
     /// An index identified by its canonical catalog name.
     Index(FullName),
+    /// An unnamed inline foreign key and its retained declaration slot.
+    InlineForeignKey(FullName, usize),
 }
 
 /// Whether deletion of the target requires explicit permission to propagate.

@@ -43,7 +43,7 @@ impl SchemaFileContext {
                 self.catalog
                     .rename_extension_member(kind, &key, destination.full_name());
             }
-            self.catalog.renamed_types.insert(key);
+            self.catalog.renamed_types.insert(key.clone());
             self.catalog.types.insert_table_ref(destination);
         }
         self.catalog
@@ -60,6 +60,7 @@ impl SchemaFileContext {
                 self.register_index_owner(index);
             }
         }
+        self.rename_foreign_key_owners(&key, destination.full_name(), &definition);
         updates.commit(&mut self.catalog, destination);
         Ok(self)
     }

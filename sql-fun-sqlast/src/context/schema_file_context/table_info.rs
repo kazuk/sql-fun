@@ -206,6 +206,15 @@ impl TableInfoWrite for SchemaFileContext {
             }
             return Ok(self);
         }
+        let mut previous_table = table.clone();
+        for command in alter_table.commands() {
+            if let AlterObjSubCommand::ChangeConstraint(change) = command
+                && change.outcome() == ConstraintChangeOutcome::Valid
+                && matches!(change.action(), ConstraintAction::Drop(_))
+            {
+                previous_table.apply_constraint_change(change);
+            }
+        }
         let implicit_changes = table.apply_alter(alter_table)?;
         table.name_explicit_not_null_constraints(&self, &key);
         if alter_table.adds_primary_key() {
@@ -221,7 +230,7 @@ impl TableInfoWrite for SchemaFileContext {
         self = alter_table.apply_activation_effects(self)?;
         self.catalog.store_table(&key, &table);
         if let Some(owner) = alter_table.applied_owner() {
-            self.change_dependent_sequence_owners(&TableName::from(key), owner);
+            self.change_dependent_sequence_owners(&TableName::from(key.clone()), owner);
         }
         for index in indexes {
             self.store_created_index(&index);
@@ -229,6 +238,7 @@ impl TableInfoWrite for SchemaFileContext {
         for sequence in alter_table.addition_sequences() {
             self.catalog.store_sequence(sequence.name(), sequence);
         }
+        self.register_new_foreign_keys(&key, &table, Some(&previous_table))?;
         self.apply_registered_constraint_changes(alter_table)?;
         Ok(self)
     }
@@ -245,6 +255,14 @@ impl TableInfoWrite for SchemaFileContext {
             self.catalog.store_table(&key, &table);
         }
         Ok(self)
+    }
+
+    fn register_created_table_dependencies(
+        &mut self,
+        name: &FullName,
+        table: &CreateTable,
+    ) -> Result<(), AnalysisError> {
+        self.register_new_foreign_keys(name, table, None)
     }
 
     fn insert_create_table(&mut self, name: &FullName, create_table: &CreateTable) {

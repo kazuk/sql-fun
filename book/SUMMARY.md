@@ -237,6 +237,7 @@
   - [explicit_cast_not_defined](diagnostics/explicit_cast_not_defined.md)
   - [expression_type_not_known](diagnostics/expression_type_not_known.md)
   - [foreign_key_referenced_primary_key_missing](diagnostics/foreign_key_referenced_primary_key_missing.md)
+  - [foreign_key_supporting_index_ambiguous](diagnostics/foreign_key_supporting_index_ambiguous.md)
   - [function_arg_implicit_cast_not_found](diagnostics/function_arg_implicit_cast_not_found.md)
   - [function_not_found](diagnostics/function_not_found.md)
   - [call_argument_unknown_name](diagnostics/call_argument_unknown_name.md)

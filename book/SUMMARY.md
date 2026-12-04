@@ -224,6 +224,7 @@
   - [duplicate_lint_target](diagnostics/duplicate_lint_target.md)
   - [base_type_invalid_definition](diagnostics/base_type_invalid_definition.md)
   - [foreign_data_wrapper_invalid_definition](diagnostics/foreign_data_wrapper_invalid_definition.md)
+  - [invalid_foreign_server](diagnostics/invalid_foreign_server.md)
   - [foreign_key_period_mismatch](diagnostics/foreign_key_period_mismatch.md)
   - [foreign_key_temporal_action](diagnostics/foreign_key_temporal_action.md)
   - [foreign_key_temporal_key_missing](diagnostics/foreign_key_temporal_key_missing.md)

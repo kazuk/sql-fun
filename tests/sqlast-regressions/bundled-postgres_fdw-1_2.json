@@ -34,5 +34,13 @@
         }
       ]
     }
+  },
+  {
+    "name": "create-server",
+    "sql": "CREATE SERVER audit_remote FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host 'example.invalid');",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

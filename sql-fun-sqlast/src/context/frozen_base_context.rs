@@ -481,6 +481,12 @@ macro_rules! forward_catalog_reads {
             }
         }
 
+        impl crate::context::ForeignServerInfoRead for $context {
+            fn foreign_server(&self, name: &str) -> Option<&crate::sem::ForeignServerDefinition> {
+                self.$catalog().foreign_server(name)
+            }
+        }
+
         impl crate::context::ForeignDataWrapperInfoRead for $context {
             fn foreign_data_wrapper(
                 &self,

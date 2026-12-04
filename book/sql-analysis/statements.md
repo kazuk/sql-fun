@@ -292,16 +292,28 @@ columns, or publish a foreign-table definition for later analysis
 forms, analysis can still terminate without a structured semantic diagnostic.
 These limitations do not make the corresponding SQL invalid in PostgreSQL.
 
-The CLI reports standalone PostgreSQL `CREATE SERVER` as
-`unsupported_statement`, including when the referenced foreign-data wrapper
-was loaded from a bundled extension
-([#1306](https://github.com/kazuk/sql-fun/issues/1306)).
-
 Standalone PostgreSQL `NOTIFY` retains its channel and optional payload during
 syntax conversion, but semantic analysis is unimplemented and can terminate
 analysis ([#1098](https://github.com/kazuk/sql-fun/issues/1098)). Notification
 delivery and SQL rendering are not supported. For NOTIFY within a rule, see
 [CREATE RULE](statements/rules.md).
+
+## PostgreSQL CREATE SERVER
+
+sql-fun analyzes PostgreSQL `CREATE SERVER` in standalone SQL and schema
+scripts. The named foreign-data wrapper must already be declared in the
+analysis catalog, for example by a selected extension. A successful schema
+declaration makes the server name available to subsequent schema statements.
+
+Server names are database-wide. If the server already exists,
+`IF NOT EXISTS` preserves its definition and skips checking the requested
+wrapper and options. An unguarded duplicate name, a missing wrapper for a new
+server, or repeated option names produce
+[`invalid_foreign_server`](../diagnostics/invalid_foreign_server.md).
+
+`TYPE`, `VERSION`, and `OPTIONS` are accepted. PostgreSQL checks runtime
+privileges and extension-specific options. Offline analysis does not access
+server-side files or connect to a remote server.
 
 ## PostgreSQL text search templates
 

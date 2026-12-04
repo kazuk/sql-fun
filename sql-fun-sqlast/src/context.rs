@@ -10,6 +10,7 @@ mod cursor_bindings;
 pub mod dependency;
 mod diagnostic;
 mod foreign_data_wrapper_info;
+mod foreign_server_info;
 mod frozen_base_context;
 mod function_info;
 mod index_info;
@@ -40,6 +41,7 @@ pub use self::{
     conflict_info::ConflictInfoRead,
     diagnostic::DiagnosticContext,
     foreign_data_wrapper_info::{ForeignDataWrapperInfoRead, ForeignDataWrapperInfoWrite},
+    foreign_server_info::{ForeignServerInfoRead, ForeignServerInfoWrite},
     frozen_base_context::FrozenBaseContext,
     function_info::{FunctionInfoRead, FunctionInfoWrite},
     index_info::IndexInfoRead,
@@ -104,6 +106,7 @@ pub trait ParseContext:
     + ParameterTypeHintWrite
     + RuleInfoWrite
     + ForeignDataWrapperInfoWrite
+    + ForeignServerInfoWrite
     + TransformationInfoWrite
     + AccessMethodInfoWrite
     + TextSearchTemplateInfoWrite

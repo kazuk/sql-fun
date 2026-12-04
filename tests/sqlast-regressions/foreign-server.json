@@ -1,0 +1,40 @@
+[
+  {
+    "name": "missing-wrapper",
+    "sql": "CREATE SERVER new_server FOREIGN DATA WRAPPER absent",
+    "expected": {
+      "diagnostics": [
+        "invalid_foreign_server"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "duplicate",
+    "sql": "CREATE SERVER existing FOREIGN DATA WRAPPER absent",
+    "expected": {
+      "diagnostics": [
+        "invalid_foreign_server"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "guarded-skip",
+    "sql": "CREATE SERVER IF NOT EXISTS existing FOREIGN DATA WRAPPER absent OPTIONS (a '1', a '2')",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "duplicate-option",
+    "sql": "CREATE SERVER new_server FOREIGN DATA WRAPPER wrapper OPTIONS (a '1', a '2')",
+    "expected": {
+      "diagnostics": [
+        "invalid_foreign_server"
+      ],
+      "columns": []
+    }
+  }
+]

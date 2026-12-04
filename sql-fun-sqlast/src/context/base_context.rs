@@ -582,6 +582,7 @@ impl GetSourcePathWithSpanOpt for BaseContext {
 }
 
 impl crate::context::ForeignDataWrapperInfoRead for BaseContext {}
+impl crate::context::ForeignServerInfoRead for BaseContext {}
 
 impl crate::context::AccessMethodInfoRead for BaseContext {
     fn access_method_can_exclude(&self, name: &str) -> Option<bool> {

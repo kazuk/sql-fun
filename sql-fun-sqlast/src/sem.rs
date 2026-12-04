@@ -44,6 +44,7 @@ mod create_comp_type;
 mod create_domain;
 mod create_enum_type;
 mod create_foreign_data_wrapper;
+mod create_foreign_server;
 mod create_function;
 mod create_operator;
 pub use create_operator::{
@@ -146,6 +147,10 @@ pub use self::{
     column_rename::ColumnRename,
     create_access_method::{AccessMethodDefinition, CreateAccessMethod},
     create_foreign_data_wrapper::{CreateForeignDataWrapper, FdwRoutineBinding, FdwRoutineOutcome},
+    create_foreign_server::{
+        CreateForeignServer, ForeignServerDeclaration, ForeignServerDefinition,
+        ServerWrapperResolution,
+    },
     create_rule::{CreateRule, RuleDependencies, RuleEvent, RuleIdentity, RuleReferences},
     create_text_search_dictionary::{
         CreateTextSearchDictionary, TextSearchDictionaryDefinition, TextSearchDictionaryFailure,
@@ -413,6 +418,8 @@ pub enum SemAst {
     AlterOperatorFamily(Box<AlterOperatorFamily>),
     /// An analyzed PostgreSQL foreign-data wrapper declaration.
     CreateForeignDataWrapper(Box<CreateForeignDataWrapper>),
+    /// PostgreSQL foreign server declaration.
+    CreateForeignServer(Box<CreateForeignServer>),
     /// Resolved DROP TRIGGER, including explicit IF EXISTS no-op outcomes.
     DropTrigger(DropTrigger),
     /// SQLite maintenance operation.
@@ -713,6 +720,9 @@ impl SemAst {
         }
     }
 
+    pub(crate) fn create_foreign_server(server: CreateForeignServer) -> Self {
+        Self::CreateForeignServer(Box::new(server))
+    }
     pub(crate) fn create_table(table: &CreateTable) -> Self {
         Self::CreateTable(table.clone())
     }

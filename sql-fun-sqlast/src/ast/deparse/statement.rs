@@ -72,6 +72,7 @@ impl SqlEmit for StatementNode {
             Self::Table(v) => v.emit(writer),
             Self::DefaultPrivileges(v) => v.emit(writer),
             Self::ForeignDataWrapper(v) => v.emit(writer),
+            Self::ForeignServer(v) => v.emit(writer),
             Self::ForeignTable(v) => v.emit(writer),
             Self::AlterRelation(v) => v.emit(writer),
         })

@@ -6,13 +6,13 @@ use crate::{
         Comment, CompositeType, CreateOperator, CreateRule, CreateTrigger, CreateType, CurrentOf,
         DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior, DropFunction,
         DropMaterializedView, DropRule, DropTable, DropTrigger, DropView, EnumType, Expr,
-        Extension, ExtensionMembership, ForeignDataWrapper, ForeignTable, Indirection, Insert,
-        Literal, Merge, Name, NamedArgument, Notify, NullTest, ObjectArgument, ObjectKind,
-        ObjectPrivileges, ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter, Query, Role,
-        RoleMembership, Sequence, Slice, SqlValue, StatementNode, Subquery, SubqueryKind,
-        SyntaxOption, Table, TableConstraint, TransformTarget, TruthTest, TryCollectFromWithTokens,
-        TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update, VariableSet,
-        VariableSetKind as AstVariableSetKind, View, ViewCheckOption, Window,
+        Extension, ExtensionMembership, ForeignDataWrapper, ForeignServer, ForeignTable,
+        Indirection, Insert, Literal, Merge, Name, NamedArgument, Notify, NullTest, ObjectArgument,
+        ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter,
+        Query, Role, RoleMembership, Sequence, Slice, SqlValue, StatementNode, Subquery,
+        SubqueryKind, SyntaxOption, Table, TableConstraint, TransformTarget, TruthTest,
+        TryCollectFromWithTokens, TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update,
+        VariableSet, VariableSetKind as AstVariableSetKind, View, ViewCheckOption, Window,
         create_access_method::CreateAccessMethod,
         create_aggregate::CreateAggregate,
         create_cast::CreateCast,
@@ -782,6 +782,11 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
         if let Some(value) = value.as_create_fdw_stmt().as_inner() {
             let wrapper = ForeignDataWrapper::try_from(&value)?;
             return Ok(Self::foreign_data_wrapper(wrapper));
+        }
+        if let Some(value) = value.as_create_foreign_server_stmt().as_inner() {
+            return Ok(Self::foreign_server(ForeignServer::try_from_with_tokens(
+                &value, tokens,
+            )?));
         }
         if let Some(value) = value.as_create_foreign_table_stmt().as_inner() {
             let value = ForeignTable::try_from_with_tokens(&value, tokens)?;

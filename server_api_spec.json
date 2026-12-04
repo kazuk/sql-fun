@@ -870,6 +870,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "Invalid foreign server declaration.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidForeignServer": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidForeignServer"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A rejected PostgreSQL base type definition.",
                   "type": "object",
                   "properties": {
@@ -6975,6 +6988,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "Invalid foreign server declaration.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidForeignServer": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidForeignServer"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A rejected PostgreSQL base type definition.",
                   "type": "object",
                   "properties": {
@@ -12968,6 +12994,19 @@
                   },
                   "required": [
                     "ForeignDataWrapper"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Invalid foreign server declaration.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidForeignServer": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidForeignServer"
                   ],
                   "additionalProperties": false
                 },

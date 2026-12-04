@@ -7,8 +7,8 @@ mod wildcard;
 use crate::{
     StringSpan,
     ast::{
-        Cte, CteBody, DefaultPrivileges, Dialect, ForeignDataWrapper, ForeignTable, StatementNode,
-        With,
+        Cte, CteBody, DefaultPrivileges, Dialect, ForeignDataWrapper, ForeignServer, ForeignTable,
+        StatementNode, With,
         deparse::{DeparseError, FailureKind, SqlEmit, SqlWriter},
         mutation::{AstMutationError, CteDefinition, HaveWithClause, WithClauseMut},
         projection::ScopedSourceEdit,
@@ -219,6 +219,8 @@ pub enum StatementKind {
     DefaultPrivileges,
     /// CREATE FOREIGN DATA WRAPPER syntax.
     ForeignDataWrapper,
+    /// CREATE SERVER syntax.
+    ForeignServer,
     /// CREATE FOREIGN TABLE syntax; interpretation is separate.
     ForeignTable,
     /// ALTER TABLE or a related relation change.
@@ -283,6 +285,7 @@ impl std::fmt::Display for StatementKind {
             Self::Table => "CREATE TABLE",
             Self::DefaultPrivileges => "ALTER DEFAULT PRIVILEGES",
             Self::ForeignDataWrapper => "CREATE FOREIGN DATA WRAPPER",
+            Self::ForeignServer => "CREATE SERVER",
             Self::ForeignTable => "CREATE FOREIGN TABLE",
             Self::AlterRelation => "relation alteration",
         })
@@ -521,6 +524,7 @@ impl StatementNode {
             Self::Table(_) => StatementKind::table(),
             Self::DefaultPrivileges(_) => StatementKind::default_privileges(),
             Self::ForeignDataWrapper(_) => StatementKind::foreign_data_wrapper(),
+            Self::ForeignServer(_) => StatementKind::ForeignServer,
             Self::ForeignTable(_) => StatementKind::foreign_table(),
             Self::AlterRelation(_) => StatementKind::alter_relation(),
         }
@@ -912,6 +916,14 @@ impl Statement {
     /// Inspect a foreign-data wrapper definition before semantic analysis.
     pub const fn foreign_data_wrapper(&self) -> Option<&ForeignDataWrapper> {
         self.node.foreign_data_wrapper_node()
+    }
+    /// Inspect a foreign-server definition before semantic analysis.
+    pub const fn foreign_server(&self) -> Option<&ForeignServer> {
+        if let StatementNode::ForeignServer(value) = &self.node {
+            Some(value)
+        } else {
+            None
+        }
     }
     /// Inspect a foreign-table definition without analysis or LIKE expansion.
     pub const fn foreign_table(&self) -> Option<&ForeignTable> {

@@ -7,9 +7,9 @@ use crate::{
     sem::{
         AlterFunction, AlterOperator, AlterOperatorFamily, AlterOwner, AlterSequence,
         AnalysisError, AnalysisProblem, Comment, CreateAccessMethod, CreateCompositeType,
-        CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper, CreateFunction,
-        CreateIndex, CreateLanguage, CreateOperator, CreateOperatorClass, CreateOperatorFamily,
-        CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
+        CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper, CreateForeignServer,
+        CreateFunction, CreateIndex, CreateLanguage, CreateOperator, CreateOperatorClass,
+        CreateOperatorFamily, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
         CreateTextSearchDictionary, CreateTextSearchTemplate, CreateTrigger, CreateView,
         DeleteStatement, DropFunction, DropOperator, DropRule, DropTable, DropTrigger, DropView,
         EngineFeatureValidation, ExtensionMembershipChange, InsertStatement, MergeStatement,
@@ -104,6 +104,9 @@ impl SemAst {
             AstStatementNode::DefaultPrivileges(_) => {
                 todo!("ALTER DEFAULT PRIVILEGES interpretation (#955)")
             }
+            AstStatementNode::ForeignServer(ast) => Ok(Self::create_foreign_server(
+                CreateForeignServer::analyze(ast, context)?,
+            )),
             AstStatementNode::ForeignDataWrapper(ast) => Ok(Self::CreateForeignDataWrapper(
                 Box::new(CreateForeignDataWrapper::analyze(ast, context)?),
             )),
@@ -202,15 +205,11 @@ impl SemAst {
             )?)),
         }
     }
-    pub(crate) fn apply_ast_node<TContext>(
+    pub(crate) fn apply_ast_node<TContext: ParseContext>(
         ast: &AstStatementNode,
-        context: TContext,
+        mut context: TContext,
         cache: &mut CacheContext,
-    ) -> Result<AstAndContextPair<TContext>, AnalysisError>
-    where
-        TContext: ParseContext,
-    {
-        let mut context = context;
+    ) -> Result<AstAndContextPair<TContext>, AnalysisError> {
         context.set_parameter_constraints(&ParameterConstraints::default());
         if !EngineFeatureValidation::statement(ast, &mut context)? {
             return Ok(AstAndContextPair::new(
@@ -218,6 +217,20 @@ impl SemAst {
                 context,
             ));
         }
+        // Schema elements re-enter this function. Keep the general dispatcher
+        // off the stack while applying a schema group.
+        if let AstStatementNode::Schema(schema) = ast {
+            return CreateSchema::from_ast_and_apply(schema, context, cache);
+        }
+        Self::apply_non_schema_ast_node(ast, context, cache)
+    }
+
+    #[inline(never)]
+    fn apply_non_schema_ast_node<TContext: ParseContext>(
+        ast: &AstStatementNode,
+        mut context: TContext,
+        cache: &mut CacheContext,
+    ) -> Result<AstAndContextPair<TContext>, AnalysisError> {
         match ast {
             AstStatementNode::CreateType(ast) => ast.analyze_and_apply(context),
             AstStatementNode::AlterTypeSettings(ast) => ast.analyze_and_apply(context),
@@ -253,6 +266,9 @@ impl SemAst {
                     Self::ObjectPrivileges(change),
                     context,
                 ))
+            }
+            AstStatementNode::ForeignServer(ast) => {
+                CreateForeignServer::analyze_and_apply(ast, context)
             }
             AstStatementNode::ForeignDataWrapper(ast) => {
                 CreateForeignDataWrapper::analyze_and_apply(ast, context)
@@ -386,9 +402,6 @@ impl SemAst {
             }
             AstStatementNode::Function(function) => {
                 CreateFunction::from_ast_and_apply(function, context)
-            }
-            AstStatementNode::Schema(schema) => {
-                CreateSchema::from_ast_and_apply(schema, context, cache)
             }
             AstStatementNode::Index(index) => CreateIndex::from_ast_and_apply(index, context),
             AstStatementNode::TableAs(table_as) => {

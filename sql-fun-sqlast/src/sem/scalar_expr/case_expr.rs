@@ -8,10 +8,30 @@ use crate::{
         parameter_resolution::ParameterResolution,
         scalar_expr::SemScalarExprNode,
         traversal::{SemanticVisitor, SemanticVisitorMut, optional, visit_optional},
+        with_stack,
     },
 };
 
 use std::collections::HashSet;
+
+#[derive(PartialEq, Eq)]
+enum SqliteCaseResult {
+    NoValue,
+    NullOnly,
+    Other,
+}
+
+impl SqliteCaseResult {
+    fn from_expression(result: &SemScalarExpr) -> Self {
+        match result {
+            SemScalarExpr::Raise(_) => Self::NoValue,
+            SemScalarExpr::Case(value) if value.case_expr_type.is_none() => {
+                with_stack(|| value.sqlite_result())
+            }
+            _ => Self::Other,
+        }
+    }
+}
 
 /// Builder for fully typed SQLite CASE; PostgreSQL uses ordered common types.
 pub(crate) struct SqliteCaseBuilder {
@@ -34,13 +54,16 @@ impl SqliteCaseBuilder {
     }
 
     fn collect_result(&mut self, result: &SemScalarExpr) {
-        if matches!(result, SemScalarExpr::Raise(_)) {
-            return;
+        match SqliteCaseResult::from_expression(result) {
+            SqliteCaseResult::NoValue => {}
+            SqliteCaseResult::NullOnly => self.nullabilities.push(Some(false)),
+            SqliteCaseResult::Other => {
+                if let Some(result_type) = result.get_type() {
+                    self.result_types.insert(result_type);
+                }
+                self.nullabilities.push(result.is_not_null());
+            }
         }
-        if let Some(result_type) = result.get_type() {
-            self.result_types.insert(result_type);
-        }
-        self.nullabilities.push(result.is_not_null());
     }
 }
 
@@ -153,6 +176,29 @@ impl CaseExpr {
     }
 }
 
+impl CaseExpr {
+    fn sqlite_result(&self) -> SqliteCaseResult {
+        let mut has_null = self.default_expr.is_none();
+        let results = self
+            .when_exprs
+            .iter()
+            .map(|arm| &arm.result)
+            .chain(self.default_expr.iter());
+        for result in results {
+            match SqliteCaseResult::from_expression(result) {
+                SqliteCaseResult::NoValue => {}
+                SqliteCaseResult::NullOnly => has_null = true,
+                SqliteCaseResult::Other => return SqliteCaseResult::Other,
+            }
+        }
+        if has_null {
+            SqliteCaseResult::NullOnly
+        } else {
+            SqliteCaseResult::NoValue
+        }
+    }
+}
+
 impl SemScalarExprNode for CaseExpr {
     fn get_type(&self) -> Option<TypeReference> {
         self.case_expr_type.clone()
@@ -178,7 +224,7 @@ impl SqliteCaseBuilder {
         } else if self
             .when_exprs
             .iter()
-            .any(|arm| matches!(arm.result, SemScalarExpr::Raise(_)))
+            .any(|arm| SqliteCaseResult::from_expression(&arm.result) != SqliteCaseResult::Other)
         {
             // With no ELSE, falling through a CASE still produces NULL.
             self.nullabilities.push(Some(false));
@@ -239,6 +285,46 @@ mod test_sqlite_case_raise {
             is_not_null.map(|_| PgBuiltInType::int4())
         );
         assert_eq!(expression.is_not_null(), is_not_null);
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::all_raise("CASE WHEN NEW.id BETWEEN 1 AND 1 THEN RAISE(IGNORE) ELSE RAISE(IGNORE) END", true, &[Some(42)])]
+    #[case::integer_else("CASE WHEN NEW.id BETWEEN 1 AND 1 THEN RAISE(IGNORE) ELSE 7 END", true, &[Some(42), Some(7)])]
+    #[case::implicit_null("CASE WHEN NEW.id BETWEEN 1 AND 1 THEN RAISE(IGNORE) END", false, &[Some(42), None])]
+    fn propagates_nested_raise_results(
+        #[case] inner: &str,
+        #[case] not_null: bool,
+        #[case] expected: &[Option<i64>],
+    ) -> testresult::TestResult {
+        let expression = format!("CASE WHEN NEW.id THEN {inner} ELSE 42 END");
+        let sql = format!(
+            "CREATE TRIGGER audit BEFORE INSERT ON items BEGIN INSERT INTO other(id) VALUES({expression}); END"
+        );
+        let oracle = test_helpers::sqlite_oracle()?;
+        oracle.execute_batch(&sql)?;
+        oracle.execute("INSERT INTO items VALUES (0), (1), (2)", [])?;
+        let mut query = oracle.prepare("SELECT id FROM other ORDER BY rowid")?;
+        let values = query
+            .query_map([], |row| row.get::<_, Option<i64>>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(values, expected);
+
+        let sql =
+            format!("CREATE TRIGGER audit BEFORE INSERT ON items BEGIN SELECT {expression}; END");
+        let mut context = test_helpers::catalog(Dialect::sqlite());
+        let statement = test_helpers::resolve(&sql, &mut context)?;
+        assert_eq!(context.reported_problem_count(), 0);
+        let command = &statement.trigger().unwrap().body().statements()[0];
+        let expression = command
+            .result_columns()
+            .unwrap()
+            .get_column_at(0)
+            .unwrap()
+            .expression()
+            .unwrap();
+        assert_eq!(expression.get_type(), Some(PgBuiltInType::int4()));
+        assert_eq!(expression.is_not_null(), Some(not_null));
         Ok(())
     }
 }
@@ -491,6 +577,22 @@ impl CaseExpr {
         Ok(())
     }
 
+    fn sqlite_has_untyped_inputs(
+        argument: &Option<SemScalarExpr>,
+        arms: &[(SemScalarExpr, SemScalarExpr)],
+        otherwise: &Option<SemScalarExpr>,
+    ) -> bool {
+        let unknown = |value: &SemScalarExpr| value.get_type().is_none();
+        let untyped_result = |value: &SemScalarExpr| {
+            unknown(value) && SqliteCaseResult::from_expression(value) == SqliteCaseResult::Other
+        };
+        argument.as_ref().is_some_and(unknown)
+            || otherwise.as_ref().is_some_and(untyped_result)
+            || arms
+                .iter()
+                .any(|(condition, result)| unknown(condition) || untyped_result(result))
+    }
+
     // SQLite's fully typed expressions retain their dialect-specific resolver.
     pub(crate) fn resolve_postgres_or_untyped(
         context: &mut impl ParseContext,
@@ -498,15 +600,9 @@ impl CaseExpr {
         arms: &[(SemScalarExpr, SemScalarExpr)],
         otherwise: &Option<SemScalarExpr>,
     ) -> Result<Option<SemScalarExpr>, AnalysisError> {
-        let unknown = |value: &SemScalarExpr| value.get_type().is_none();
-        let untyped_result =
-            |value: &SemScalarExpr| !matches!(value, SemScalarExpr::Raise(_)) && unknown(value);
-        let untyped = argument.as_ref().is_some_and(unknown)
-            || otherwise.as_ref().is_some_and(untyped_result)
-            || arms
-                .iter()
-                .any(|(condition, result)| unknown(condition) || untyped_result(result));
-        if context.dialect() != Dialect::postgres() && !untyped {
+        if context.dialect() != Dialect::postgres()
+            && !Self::sqlite_has_untyped_inputs(argument, arms, otherwise)
+        {
             return Ok(None);
         }
         let mut when_exprs = Vec::new();

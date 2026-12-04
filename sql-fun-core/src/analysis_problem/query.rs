@@ -152,6 +152,8 @@ pub enum QueryProblem {
     StarProjectionRequiresCompositeType,
     /// Row expansion appears outside a projection target.
     InvalidStarProjectionPlacement,
+    /// SQLite RAISE appears outside a trigger program.
+    InvalidRaisePlacement,
 }
 
 /// A rejected SELECT predicate's clause and resolved operand type.
@@ -301,6 +303,11 @@ impl QueryProblem {
     pub const fn invalid_star_projection_placement() -> Self {
         Self::InvalidStarProjectionPlacement
     }
+    /// Diagnostic SQLite RAISE outside a trigger program.
+    #[must_use]
+    pub const fn invalid_raise_placement() -> Self {
+        Self::InvalidRaisePlacement
+    }
     /// Diagnostic code.
     pub(super) const fn code(&self) -> &'static str {
         match self {
@@ -330,6 +337,7 @@ impl QueryProblem {
                 "query_star_projection_requires_composite_type"
             }
             Self::InvalidStarProjectionPlacement => "query_invalid_star_projection_placement",
+            Self::InvalidRaisePlacement => "query_invalid_raise_placement",
         }
     }
     /// Diagnostic presentation data.
@@ -367,6 +375,9 @@ impl QueryProblem {
             }
             Self::InvalidStarProjectionPlacement => {
                 "row expansion is only valid in a projection target".to_owned()
+            }
+            Self::InvalidRaisePlacement => {
+                "RAISE() may only be used within a SQLite trigger program".to_owned()
             }
         };
         DiagnosticMetadata::from(message)

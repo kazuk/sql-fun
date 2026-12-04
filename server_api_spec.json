@@ -4487,6 +4487,11 @@
                   "description": "Row expansion appears outside a projection target.",
                   "type": "string",
                   "const": "InvalidStarProjectionPlacement"
+                },
+                {
+                  "description": "SQLite RAISE appears outside a trigger program.",
+                  "type": "string",
+                  "const": "InvalidRaisePlacement"
                 }
               ]
             },
@@ -10447,6 +10452,11 @@
                   "description": "Row expansion appears outside a projection target.",
                   "type": "string",
                   "const": "InvalidStarProjectionPlacement"
+                },
+                {
+                  "description": "SQLite RAISE appears outside a trigger program.",
+                  "type": "string",
+                  "const": "InvalidRaisePlacement"
                 }
               ]
             },
@@ -16299,6 +16309,11 @@
                   "description": "Row expansion appears outside a projection target.",
                   "type": "string",
                   "const": "InvalidStarProjectionPlacement"
+                },
+                {
+                  "description": "SQLite RAISE appears outside a trigger program.",
+                  "type": "string",
+                  "const": "InvalidRaisePlacement"
                 }
               ]
             },

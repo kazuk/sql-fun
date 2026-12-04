@@ -52,6 +52,73 @@ impl CreateIndex {
     }
 }
 
+#[cfg(test)]
+mod test_analyze_index_elem_collects_column_order_and_alias {
+    use crate::{
+        names::{ColumnName, FullName},
+        sem::{
+            ScalarConstExpr, SemScalarExpr,
+            create_index::{IndexElement, SortOrder},
+        },
+        test_helpers::index_layers,
+    };
+
+    #[test]
+    fn analyze_index_elem_collects_column_order_and_alias() {
+        let keys = index_layers::aliased_index_keys().expect("index syntax");
+        let collection = index_layers::analyze_index_elements(&keys).expect("analyze index elem");
+
+        assert_eq!(collection.0.len(), 2);
+
+        let first = &collection.0[0];
+        assert!(matches!(first.order, SortOrder::Desc));
+        assert_eq!(first.col_name.as_deref(), Some("id_alias"));
+        match &first.element {
+            IndexElement::BoundColumn(binding) => {
+                let column = binding
+                    .table_column_reference()
+                    .expect("bound table column");
+                assert_eq!(column.relation(), &FullName::with_schema("public", "items"));
+                assert_eq!(column.bound_column(), Some(&ColumnName::from("id")));
+            }
+            _ => panic!("expected column name"),
+        }
+
+        let second = &collection.0[1];
+        assert!(matches!(second.order, SortOrder::Asc));
+        assert!(second.col_name.is_none());
+        match &second.element {
+            IndexElement::BoundColumn(binding) => {
+                let column = binding
+                    .table_column_reference()
+                    .expect("bound table column");
+                assert_eq!(column.relation(), &FullName::with_schema("public", "items"));
+                assert_eq!(column.bound_column(), Some(&ColumnName::from("name")));
+            }
+            _ => panic!("expected column name"),
+        }
+    }
+
+    #[test]
+    fn analyze_index_elem_collects_expression() {
+        let keys = index_layers::expression_index_key().expect("index syntax");
+        let collection = index_layers::analyze_index_elements(&keys).expect("analyze index elem");
+
+        assert_eq!(collection.0.len(), 1);
+        let item = &collection.0[0];
+        assert!(matches!(item.order, SortOrder::Asc));
+        match &item.element {
+            IndexElement::Expr(expr) => match expr.as_ref() {
+                SemScalarExpr::Const(ScalarConstExpr::Integer(value)) => {
+                    assert_eq!(*value, 42);
+                }
+                _ => panic!("expected integer const expr"),
+            },
+            _ => panic!("expected expression element"),
+        }
+    }
+}
+
 impl CreateIndex {
     pub(crate) fn from_ast(
         ast: &AstIndex,
@@ -125,15 +192,14 @@ impl CreateIndex {
 }
 
 #[cfg(test)]
-mod test_analyze_index_stmt_collects_keys_including_order_and_includes {
+mod test_analyze_index_stmt {
     use crate::{
         ast::{Dialect, StatementNode},
         context::IndexInfoRead,
         names::{ColumnName, FullName},
         sem::{
-            AstAndContextPair, ColumnReferenceExpr, ParseContext, ScalarConstExpr, SemAst,
-            SemScalarExpr,
-            create_index::{CreateIndex, IndexElement, SortOrder},
+            AstAndContextPair, ColumnReferenceExpr, ParseContext, SemAst,
+            create_index::{CreateIndex, IndexElement},
         },
         test_helpers::{
             TestParseContext, column_rename, index_layers, merge_views::column_definition,
@@ -142,9 +208,7 @@ mod test_analyze_index_stmt_collects_keys_including_order_and_includes {
     };
 
     #[rstest::rstest]
-    fn analyze_index_stmt_collects_keys_including_order_and_includes(
-        mut test_context: TestParseContext,
-    ) {
+    fn analyze_index_stmt_composes_keys_and_applies_index(mut test_context: TestParseContext) {
         let columns = ["id", "name", "metadata"].map(column_definition);
         test_context.setup_table("items", &columns, &source_span());
         let syntax = index_layers::index_statement().expect("index syntax");
@@ -164,44 +228,8 @@ mod test_analyze_index_stmt_collects_keys_including_order_and_includes {
             Some(schema) if schema.as_str() == "public"
         ));
         assert!(!create_index.unique);
-        assert_eq!(create_index.key_columns.0.len(), 3);
+        assert_eq!(create_index.key_columns.0.len(), 2);
         assert_eq!(create_index.include_columns.0.len(), 1);
-
-        let first_key = &create_index.key_columns.0[0];
-        assert!(matches!(first_key.order, SortOrder::Desc));
-        assert_eq!(first_key.col_name.as_deref(), Some("id_alias"));
-        match &first_key.element {
-            IndexElement::BoundColumn(binding) => {
-                assert_eq!(binding.index_column_name(), Some(&ColumnName::from("id")))
-            }
-            _ => panic!("expected column name"),
-        }
-
-        let second_key = &create_index.key_columns.0[1];
-        assert!(matches!(second_key.order, SortOrder::Asc));
-        match &second_key.element {
-            IndexElement::BoundColumn(binding) => {
-                assert_eq!(binding.index_column_name(), Some(&ColumnName::from("name")))
-            }
-            _ => panic!("expected column name"),
-        }
-
-        assert!(matches!(
-            &create_index.key_columns.0[2].element,
-            IndexElement::Expr(expression)
-                if matches!(expression.as_ref(), SemScalarExpr::Const(
-                    ScalarConstExpr::Integer(42)
-                ))
-        ));
-
-        let include_key = &create_index.include_columns.0[0];
-        match &include_key.element {
-            IndexElement::BoundColumn(binding) => assert_eq!(
-                binding.index_column_name(),
-                Some(&ColumnName::from("metadata"))
-            ),
-            _ => panic!("expected column name"),
-        }
 
         assert_eq!(context.create_indexes_len(), 1);
         let applied = context.last_create_index().expect("applied create index");

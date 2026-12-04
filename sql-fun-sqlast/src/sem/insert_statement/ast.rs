@@ -1345,6 +1345,11 @@ mod test_validates_conflict_index {
         "(id) WHERE id IS NOT NULL",
         true
     )]
+    #[case::partial_literal(
+        "CREATE UNIQUE INDEX ix ON items(id) WHERE 'yes'",
+        "(id) WHERE 'yes'",
+        true
+    )]
     #[case::partial_without_predicate(
         "CREATE UNIQUE INDEX ix ON items(id) WHERE id IS NOT NULL",
         "(id)",

@@ -86,5 +86,46 @@
         "index_invalid_expression"
       ]
     }
+  },
+  {
+    "name": "system-include",
+    "sql": "CREATE INDEX idx_system ON public.index_items (x) INCLUDE (ctid)",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ]
+    }
+  },
+  {
+    "name": "system-expression",
+    "sql": "CREATE INDEX idx_system ON public.index_items ((tableoid IS NOT NULL))",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ]
+    }
+  },
+  {
+    "name": "integer-predicate",
+    "sql": "CREATE INDEX idx_invalid ON public.index_items (x) WHERE x",
+    "expected": {
+      "diagnostics": [
+        "query_predicate_type"
+      ]
+    }
+  },
+  {
+    "name": "boolean-domain-predicate",
+    "sql": "CREATE INDEX idx_domain ON public.index_items (x) WHERE enabled",
+    "expected": {
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "boolean-literal-predicate",
+    "sql": "CREATE INDEX idx_literal ON public.index_items (x) WHERE 'yes'",
+    "expected": {
+      "diagnostics": []
+    }
   }
 ]

@@ -16,8 +16,10 @@ CREATE UNIQUE INDEX items_label ON public.items (label) WITH (fillfactor = 90);
 ```
 
 Expression keys and predicates use shared [expression](../expressions.md)
-analysis. A column reference that fails to resolve prevents the definition from
-being added to the analysis catalog. PostgreSQL checks effective immutability
+analysis. A partial-index predicate accepts boolean expressions and expressions
+that PostgreSQL can implicitly convert to boolean. An unresolved column
+prevents the definition from being added to the analysis catalog.
+PostgreSQL checks effective immutability
 when creating an index. sql-fun leaves that validation to PostgreSQL
 ([#1378](https://github.com/kazuk/sql-fun/issues/1378)). Retained keys can
 inform supported INSERT conflict inference. See the
@@ -58,5 +60,7 @@ Expression diagnostics from keys and predicates retain their own codes.
 
 A missing bare key or INCLUDE column reports
 [column_not_found_in_source](../../diagnostics/column_not_found_in_source.md).
+A predicate that cannot be implicitly converted to boolean reports
+[query_predicate_type](../../diagnostics/query_predicate_type.md).
 Prohibited index expressions and system-column references report
 [index_invalid_expression](../../diagnostics/index_invalid_expression.md).

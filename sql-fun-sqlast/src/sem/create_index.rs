@@ -7,7 +7,7 @@ pub use self::settings::IndexStorageValue;
 use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, ColumnDrop, ColumnRename, ParseContext, SemScalarExpr,
+        AnalysisError, ColumnDrop, ColumnReferenceExpr, ColumnRename, ParseContext, SemScalarExpr,
         problem::IndexProblemKind,
         traversal::{
             ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut, optional,
@@ -29,10 +29,11 @@ pub enum SortOrder {
 /// `IndexElement` has column or expression
 #[derive(Debug, Clone)]
 pub enum IndexElement {
-    /// column valiant
+    /// Column already supplied by a semantic constructor, such as an implicit constraint index.
+    /// Consumers pair this name with the owning table.
     ColumnName(ColumnName),
-    /// Named column with its completed lookup outcome.
-    BoundColumn(Box<SemScalarExpr>),
+    /// Named column from CREATE INDEX syntax, with its completed lookup outcome.
+    BoundColumn(Box<ColumnReferenceExpr>),
     /// expression variant
     Expr(Box<SemScalarExpr>),
 }
@@ -45,26 +46,30 @@ impl IndexElement {
     ) -> Result<(), AnalysisError> {
         match self {
             Self::ColumnName(column) => visitor.schema_column(table.full_name(), false, column),
-            Self::BoundColumn(expression) | Self::Expr(expression) => expression.visit(visitor),
+            Self::BoundColumn(binding) => binding.visit_reference(visitor),
+            Self::Expr(expression) => expression.visit(visitor),
         }
     }
 
     fn rename_column(&mut self, rename: &ColumnRename) -> Result<(), AnalysisError> {
         match self {
             Self::ColumnName(name) => rename.rename_name(name),
-            Self::BoundColumn(value) | Self::Expr(value) => {
-                value.walk(&mut ColumnRenamer::new(rename))?
-            }
+            Self::BoundColumn(binding) => binding.rename_column(rename),
+            Self::Expr(value) => value.walk(&mut ColumnRenamer::new(rename))?,
         }
         Ok(())
     }
 
     fn rename_relation(
         &mut self,
+        old: &TableName,
+        new: &TableName,
         visitor: &mut impl SemanticVisitorMut,
     ) -> Result<(), AnalysisError> {
-        if let Self::BoundColumn(expression) | Self::Expr(expression) = self {
-            expression.walk(visitor)?;
+        match self {
+            Self::BoundColumn(binding) => binding.rename_relation(old, new),
+            Self::Expr(expression) => expression.walk(visitor)?,
+            Self::ColumnName(_) => {}
         }
         Ok(())
     }
@@ -124,10 +129,12 @@ impl IndexElementCollection {
 
     fn rename_relation(
         &mut self,
+        old: &TableName,
+        new: &TableName,
         visitor: &mut impl SemanticVisitorMut,
     ) -> Result<(), AnalysisError> {
         for column in &mut self.0 {
-            column.element.rename_relation(visitor)?;
+            column.element.rename_relation(old, new, visitor)?;
         }
         Ok(())
     }
@@ -252,8 +259,9 @@ impl CreateIndex {
     ) -> Result<(), AnalysisError> {
         self.table.rename_reference(old, new);
         let mut visitor = RelationRenamer::new(old, new);
-        self.key_columns.rename_relation(&mut visitor)?;
-        self.include_columns.rename_relation(&mut visitor)?;
+        self.key_columns.rename_relation(old, new, &mut visitor)?;
+        self.include_columns
+            .rename_relation(old, new, &mut visitor)?;
         optional(&mut self.predicate, &mut visitor)
     }
 
@@ -549,9 +557,10 @@ impl IndexElement {
     ) -> Result<bool, AnalysisError> {
         match self {
             Self::ColumnName(name) => Ok(change.matches_name(context, name)),
-            Self::BoundColumn(expression) | Self::Expr(expression) => {
-                change.expression_dependency(context, expression)
-            }
+            Self::BoundColumn(binding) => Ok(binding
+                .index_column_name()
+                .is_some_and(|name| change.matches_name(context, name))),
+            Self::Expr(expression) => change.expression_dependency(context, expression),
         }
     }
 }

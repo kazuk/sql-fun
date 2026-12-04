@@ -152,7 +152,7 @@ fn local_keys_indexes_and_cross_table_foreign_keys_have_distinct_decisions()
 -> testresult::TestResult {
     let context = column_rename::schema(&[
         "CREATE TABLE t(a integer PRIMARY KEY,b integer)",
-        "CREATE INDEX ix ON t(a,b)",
+        "CREATE INDEX ix ON t(b) INCLUDE (a)",
         "CREATE TABLE child(c integer REFERENCES t(a))",
     ])?;
     let statement = public_analysis::statement("ALTER TABLE t DROP a", Dialect::postgres());
@@ -165,6 +165,7 @@ fn local_keys_indexes_and_cross_table_foreign_keys_have_distinct_decisions()
             .dependencies()
             .iter()
             .any(|dep| dep.kind() == DropDependencyKind::Index
+                && dep.object() == Some(&column_rename::name("ix"))
                 && dep.decision() == DropDependencyDecision::Automatic)
     );
     assert!(

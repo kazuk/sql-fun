@@ -823,29 +823,95 @@ impl CreateTable {
     pub const fn replica_identity(&self) -> &ReplicaIdentity {
         &self.replica_identity
     }
+}
 
+impl CreateTable {
     pub(crate) fn rename_owned_index(
         &mut self,
         old: &FullName,
         new: &FullName,
         constraint: Option<&str>,
     ) -> Result<(), AnalysisError> {
-        if self.clear_replica_identity_index(old) {
-            self.replica_identity = ReplicaIdentity::using_index(Some(new));
-        }
         if let Some(name) = constraint {
-            let Some(mut definition) = self.constraints.remove(name) else {
+            let Some(mut definition) = self.constraints.get(name).cloned() else {
                 return AnalysisError::raise_unexpected_none("index owning constraint");
             };
             if !definition.rename_index_backed_constraint(new.name().as_str()) {
-                return AnalysisError::raise_unexpected_input("index owning constraint kind");
+                return Err(AnalysisError::unexpected_input_error(
+                    "index owning constraint kind",
+                ));
             }
+            self.constraints.remove(name);
             self.constraints
                 .insert(new.name().as_str().to_owned(), definition);
         }
+        self.replica_identity.rename_index(old, new);
         Ok(())
     }
+}
 
+#[cfg(test)]
+mod test_rename_owned_index {
+    use crate::{
+        context::BaseParseContext, names::FullName, sem::ReplicaIdentity,
+        test_helpers::column_attributes as catalog,
+    };
+
+    #[rstest::rstest]
+    #[case::owned(Some("t_key"), true)]
+    #[case::standalone(None, true)]
+    #[case::missing(Some("missing"), false)]
+    #[case::wrong_kind(Some("checked"), false)]
+    fn updates_constraint_and_selection_only_on_success(
+        #[case] constraint: Option<&str>,
+        #[case] applicable: bool,
+    ) -> testresult::TestResult {
+        let context = catalog::seed(
+            "CREATE TABLE t (id integer CONSTRAINT t_key PRIMARY KEY, CONSTRAINT checked CHECK (TRUE))",
+            "17",
+        )?;
+        let selected = if constraint.is_none() {
+            "standalone"
+        } else {
+            "t_key"
+        };
+        let context =
+            catalog::apply(context, "CREATE UNIQUE INDEX standalone ON t (id)")?.into_context();
+        let old = FullName::with_schema("public", selected);
+        let new = FullName::with_schema("public", "renamed");
+        let result = catalog::apply(
+            context,
+            &format!("ALTER TABLE t REPLICA IDENTITY USING INDEX {selected}"),
+        )?;
+        let mut table = result
+            .context()
+            .get_table(&catalog::table_name())
+            .unwrap()
+            .clone();
+        let original = table.clone();
+
+        assert_eq!(
+            table.rename_owned_index(&old, &new, constraint).is_ok(),
+            applicable
+        );
+        if applicable {
+            assert_eq!(
+                table.replica_identity(),
+                &ReplicaIdentity::using_index(Some(&new))
+            );
+            assert_eq!(table.constraint("renamed").is_some(), constraint.is_some());
+            assert_eq!(table.constraint("t_key").is_some(), constraint.is_none());
+        } else {
+            assert_eq!(table.replica_identity(), original.replica_identity());
+            assert_eq!(table.constraint("t_key").unwrap().name(), "t_key");
+            assert!(table.constraint("renamed").is_none());
+        }
+        assert_eq!(table.constraint("checked").unwrap().name(), "checked");
+        Ok(())
+    }
+}
+
+impl CreateTable {
     pub(crate) fn rename_supporting_index(&mut self, old: &FullName, new: &FullName) {
         for constraint in self.constraints.values_mut() {
             if let Constraint::Foreign(key) = constraint {

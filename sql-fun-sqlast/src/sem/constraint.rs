@@ -241,7 +241,9 @@ impl Constraint {
             None
         }
     }
+}
 
+impl Constraint {
     pub(crate) fn rename_index_backed_constraint(&mut self, name: &str) -> bool {
         match self {
             Self::PrimaryKey(key) => key.rename(name),
@@ -250,7 +252,44 @@ impl Constraint {
         }
         true
     }
+}
 
+#[cfg(test)]
+mod test_rename_index_backed_constraint {
+    use crate::names::{ColumnName, FullName, TableName};
+    use crate::sem::constraint::{Constraint, PrimaryKeyConstraint, UniqueConstraint};
+
+    #[rstest::rstest]
+    #[case::primary_key(true)]
+    #[case::unique(false)]
+    fn preserves_kind_and_renames_the_backing_index(
+        #[case] primary: bool,
+    ) -> testresult::TestResult {
+        let table = TableName::from(FullName::with_schema("public", "items"));
+        let keys = [ColumnName::from("id")];
+        let mut constraint = if primary {
+            Constraint::PrimaryKey(PrimaryKeyConstraint::new("old", &table, &keys))
+        } else {
+            Constraint::Unique(UniqueConstraint::new("old", &table, &keys))
+        };
+
+        assert!(constraint.rename_index_backed_constraint("new"));
+        assert_eq!(constraint.name(), "new");
+        assert_eq!(constraint.is_primary_key_constraint(), primary);
+        let indexes = constraint.addition_indexes(&table)?;
+        let [index] = indexes.as_slice() else {
+            panic!("expected one backing index");
+        };
+        assert_eq!(index.name(), &FullName::with_schema("public", "new"));
+        assert_eq!(
+            index.key_column_names().collect::<Vec<_>>(),
+            keys.iter().collect::<Vec<_>>()
+        );
+        Ok(())
+    }
+}
+
+impl Constraint {
     /// get constraint name
     #[must_use]
     pub fn name(&self) -> &str {

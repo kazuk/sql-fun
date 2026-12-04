@@ -127,7 +127,7 @@ impl SchemaFileContext {
         // Stage table definitions before publishing catalog and dependency changes.
         for (name, mut definition) in tables {
             definition.rename_supporting_index(old, new);
-            self.catalog.store_table(&name, &definition);
+            self.inner.catalog.store_table(&name, &definition);
         }
         let destination = DependencyIdentity::Index(new.clone());
         for edge in dependents {
@@ -140,7 +140,7 @@ impl SchemaFileContext {
                 &original,
             );
         }
-        Arc::make_mut(&mut self.catalog.dropped_indexes).insert(old.clone());
+        Arc::make_mut(&mut self.inner.catalog.dropped_indexes).insert(old.clone());
         self.store_created_index(replacement);
         Ok(())
     }
@@ -328,8 +328,19 @@ mod tests {
         test_helpers::{SynBuilder, checks, schema_layer, source_span},
     };
 
-    #[test]
-    fn index_rename_moves_constraint_and_foreign_key_dependencies() -> testresult::TestResult {
+    #[rstest::rstest]
+    #[case::inline(
+        "CREATE TABLE child (id integer CONSTRAINT child_fk REFERENCES t (id))",
+        true
+    )]
+    #[case::table(
+        "CREATE TABLE child (id integer, CONSTRAINT child_fk FOREIGN KEY (id) REFERENCES t (id))",
+        false
+    )]
+    fn index_rename_moves_constraint_and_foreign_key_dependencies(
+        #[case] declaration: &str,
+        #[case] inline: bool,
+    ) -> testresult::TestResult {
         use crate::{
             context::{IndexInfoRead, ObjectInfoRead},
             names::{FullName, TableName},
@@ -343,7 +354,7 @@ mod tests {
             "17",
         )?;
         for sql in [
-            "CREATE TABLE child (id integer CONSTRAINT child_fk REFERENCES t (id))",
+            declaration,
             "ALTER TABLE t REPLICA IDENTITY USING INDEX t_key",
             "ALTER INDEX t_key SET (fillfactor = 85)",
         ] {
@@ -403,14 +414,18 @@ mod tests {
             &ReplicaIdentity::using_index(Some(&new))
         );
         let child = context.get_table(&child_table).unwrap();
-        assert_eq!(
+        let supporting_index = if inline {
             child
                 .catalog_inline_foreign_keys()
                 .next()
                 .unwrap()
-                .supporting_index(),
-            Some(&new)
-        );
+                .supporting_index()
+        } else {
+            let (name, key) = child.catalog_foreign_keys().next().unwrap();
+            assert_eq!(name, "child_fk");
+            key.supporting_index()
+        };
+        assert_eq!(supporting_index, Some(&new));
         assert!(parent.get_index(&old).is_some());
         assert!(parent.get_index(&new).is_none());
         assert_eq!(
@@ -431,15 +446,9 @@ mod tests {
         );
         assert!(dropped.context().get_index(&new).is_none());
         assert!(dropped.context().get_index(&old).is_some());
-        assert_eq!(
-            dropped
-                .context()
-                .get_table(&child_table)
-                .unwrap()
-                .catalog_inline_foreign_keys()
-                .count(),
-            0
-        );
+        let child = dropped.context().get_table(&child_table).unwrap();
+        assert!(child.catalog_inline_foreign_keys().next().is_none());
+        assert!(child.catalog_foreign_keys().next().is_none());
         Ok(())
     }
 

@@ -242,6 +242,15 @@ impl Constraint {
         }
     }
 
+    pub(crate) fn rename_index_backed_constraint(&mut self, name: &str) -> bool {
+        match self {
+            Self::PrimaryKey(key) => key.rename(name),
+            Self::Unique(key) => key.rename(name),
+            _ => return false,
+        }
+        true
+    }
+
     /// get constraint name
     #[must_use]
     pub fn name(&self) -> &str {

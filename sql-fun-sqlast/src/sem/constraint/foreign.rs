@@ -182,6 +182,10 @@ impl ForeignKeyConstraint {
         self.supporting_index.selected()
     }
 
+    pub(crate) fn rename_supporting_index(&mut self, old: &FullName, new: &FullName) {
+        self.supporting_index.rename(old, new);
+    }
+
     pub(crate) fn with_attributes(
         mut self,
         match_type: Option<&ForeignKeyMatchType>,

@@ -18,6 +18,10 @@ pub struct UniqueConstraint {
 }
 
 impl UniqueConstraint {
+    pub(super) fn rename(&mut self, name: &str) {
+        self.name = name.to_owned();
+    }
+
     pub(crate) fn rename_column(&mut self, rename: &ColumnRename, owned: bool) {
         if owned {
             let mut keys: Vec<_> = self.keys.iter().cloned().collect();

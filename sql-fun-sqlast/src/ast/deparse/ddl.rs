@@ -516,15 +516,16 @@ impl SqlEmit for AlterRelation {
 }
 
 #[cfg(test)]
-mod test_deparse_type_introducing_rename {
+mod test_deparse_relation_rename {
     use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
 
     #[rstest::rstest]
     #[case::table("ALTER TABLE public.demo RENAME TO _demo")]
     #[case::view("ALTER VIEW public.demo RENAME TO _demo")]
+    #[case::index(r#"ALTER INDEX IF EXISTS "public"."Old Index" RENAME TO "New.Index""#)]
     #[case::named_type("ALTER TYPE public.demo RENAME TO _demo")]
     #[case::domain("ALTER DOMAIN public.demo RENAME TO _demo")]
-    fn preserves_underscore_prefixed_destination(#[case] sql: &str) {
+    fn preserves_rename_target_and_destination(#[case] sql: &str) {
         assert_native_deparse_round_trip(sql);
     }
 }

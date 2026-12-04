@@ -1608,7 +1608,15 @@ impl ParseContext for SchemaFileContext {
 
     fn apply_alter_index(mut self, index: &AlterIndex) -> Result<Self, AnalysisError> {
         if let Some(replacement) = index.replacement() {
-            self.inner.catalog.store_index(replacement);
+            let original = index
+                .target()
+                .index_name()
+                .ok_or_else(|| AnalysisError::unexpected_input_error("applicable index target"))?;
+            if original != replacement.name() {
+                self.apply_index_rename(original, replacement)?;
+            } else {
+                self.inner.catalog.store_index(replacement);
+            }
         }
         Ok(self)
     }

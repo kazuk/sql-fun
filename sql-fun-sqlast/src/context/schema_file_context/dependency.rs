@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     ast::Dialect,
@@ -97,6 +97,54 @@ impl CatalogDependent for RegisteredForeignKey {
 }
 
 impl SchemaFileContext {
+    pub(super) fn apply_index_rename(
+        &mut self,
+        old: &FullName,
+        replacement: &CreateIndex,
+    ) -> Result<(), AnalysisError> {
+        let new = replacement.name();
+        let table_name = replacement.table().full_name();
+        let mut table = self
+            .get_table_impl(table_name)
+            .cloned()
+            .ok_or_else(|| AnalysisError::unexpected_input_error("renamed index table"))?;
+        let constraint = replacement.owning_constraint().map(|_| old.name().as_str());
+        table.rename_owned_index(old, new, constraint)?;
+        let mut tables = HashMap::from([(table_name.clone(), table)]);
+        let original = DependencyIdentity::Index(old.clone());
+        let dependents = self.registered_dependents(&original).to_vec();
+        for edge in &dependents {
+            if let DependencyIdentity::Constraint(name, _)
+            | DependencyIdentity::InlineForeignKey(name, _) = edge.dependent()
+                && let std::collections::hash_map::Entry::Vacant(entry) = tables.entry(name.clone())
+            {
+                let definition = self.get_table_impl(name).cloned().ok_or_else(|| {
+                    AnalysisError::unexpected_input_error("dependent foreign key table")
+                })?;
+                entry.insert(definition);
+            }
+        }
+        // Stage table definitions before publishing catalog and dependency changes.
+        for (name, mut definition) in tables {
+            definition.rename_supporting_index(old, new);
+            self.catalog.store_table(&name, &definition);
+        }
+        let destination = DependencyIdentity::Index(new.clone());
+        for edge in dependents {
+            self.unregister_dependency(&original, edge.dependent());
+            self.register_dependency(destination.clone(), edge);
+        }
+        if let Some(name) = constraint {
+            self.unregister_dependency(
+                &DependencyIdentity::Constraint(table_name.clone(), name.to_owned()),
+                &original,
+            );
+        }
+        Arc::make_mut(&mut self.catalog.dropped_indexes).insert(old.clone());
+        self.store_created_index(replacement);
+        Ok(())
+    }
+
     pub(super) fn store_created_index(&mut self, index: &CreateIndex) {
         self.inner.catalog.store_index(index);
         self.register_index_owner(index);
@@ -279,6 +327,121 @@ mod tests {
         sem::{AlterTable, AnalysisError, CreateTable},
         test_helpers::{SynBuilder, checks, schema_layer, source_span},
     };
+
+    #[test]
+    fn index_rename_moves_constraint_and_foreign_key_dependencies() -> testresult::TestResult {
+        use crate::{
+            context::{IndexInfoRead, ObjectInfoRead},
+            names::{FullName, TableName},
+            sem::ReplicaIdentity,
+            test_helpers::column_attributes as catalog,
+        };
+
+        let mut context = catalog::seed(
+            "CREATE TABLE t (id integer CONSTRAINT t_key PRIMARY KEY, \
+             CONSTRAINT occupied CHECK (TRUE))",
+            "17",
+        )?;
+        for sql in [
+            "CREATE TABLE child (id integer CONSTRAINT child_fk REFERENCES t (id))",
+            "ALTER TABLE t REPLICA IDENTITY USING INDEX t_key",
+            "ALTER INDEX t_key SET (fillfactor = 85)",
+        ] {
+            let result = catalog::apply(context, sql)?;
+            assert!(
+                result.context().problems().is_empty(),
+                "{sql}: {:?}",
+                result.context().problems()
+            );
+            context = result.into_context();
+        }
+        let old = FullName::with_schema("public", "t_key");
+        let new = FullName::with_schema("public", "New.Key");
+        let table = catalog::table_name();
+        let child_table = TableName::from(FullName::with_schema("public", "child"));
+        let parent = context.freeze();
+        let rejected = catalog::apply(
+            catalog::child(parent.clone()),
+            "ALTER INDEX t_key RENAME TO occupied",
+        )?;
+        assert!(!rejected.ast().as_alter_index().unwrap().is_applicable());
+        assert!(rejected.context().get_index(&old).is_some());
+        assert!(
+            rejected
+                .context()
+                .get_table(&table)
+                .unwrap()
+                .constraint("t_key")
+                .is_some()
+        );
+
+        let renamed = catalog::apply(
+            catalog::child(parent.clone()),
+            r#"ALTER INDEX t_key RENAME TO "New.Key""#,
+        )?;
+        let statement = renamed.ast().as_alter_index().unwrap();
+        assert!(statement.is_applicable());
+        assert_eq!(statement.target().index_name(), Some(&old));
+        let context = renamed.into_context();
+        assert!(context.get_index(&old).is_none());
+        assert!(context.object_kind(&old).is_none());
+        let index = context.get_index(&new).unwrap();
+        assert_eq!(index.table(), &table);
+        assert_eq!(context.indexes_for_table(&table).len(), 1);
+        assert_eq!(
+            index.storage_parameter("fillfactor"),
+            parent
+                .get_index(&old)
+                .unwrap()
+                .storage_parameter("fillfactor")
+        );
+        let definition = context.get_table(&table).unwrap();
+        assert!(definition.constraint("t_key").is_none());
+        assert!(definition.constraint("New.Key").is_some());
+        assert_eq!(
+            definition.replica_identity(),
+            &ReplicaIdentity::using_index(Some(&new))
+        );
+        let child = context.get_table(&child_table).unwrap();
+        assert_eq!(
+            child
+                .catalog_inline_foreign_keys()
+                .next()
+                .unwrap()
+                .supporting_index(),
+            Some(&new)
+        );
+        assert!(parent.get_index(&old).is_some());
+        assert!(parent.get_index(&new).is_none());
+        assert_eq!(
+            parent.get_table(&table).unwrap().replica_identity(),
+            &ReplicaIdentity::using_index(Some(&old))
+        );
+
+        let result = catalog::apply(context, "CREATE INDEX t_key ON t (id)")?;
+        assert!(result.context().get_index(&old).is_some());
+        let dropped = catalog::apply(
+            result.into_context(),
+            r#"ALTER TABLE t DROP CONSTRAINT "New.Key" CASCADE"#,
+        )?;
+        assert!(
+            dropped.context().problems().is_empty(),
+            "{:?}",
+            dropped.context().problems()
+        );
+        assert!(dropped.context().get_index(&new).is_none());
+        assert!(dropped.context().get_index(&old).is_some());
+        assert_eq!(
+            dropped
+                .context()
+                .get_table(&child_table)
+                .unwrap()
+                .catalog_inline_foreign_keys()
+                .count(),
+            0
+        );
+        Ok(())
+    }
 
     #[test]
     fn dropping_an_owned_index_masks_a_frozen_definition() -> testresult::TestResult {

@@ -413,6 +413,14 @@ impl ColumnDefinition {
         self.is_not_null = not_null;
     }
 
+    pub(super) fn rename_supporting_index(&mut self, old: &NamesFullName, new: &NamesFullName) {
+        for constraint in &mut self.constraints {
+            if let ColumnConstraint::ForeignKey(key) = constraint {
+                key.rename_supporting_index(old, new);
+            }
+        }
+    }
+
     pub(super) fn apply_constraint_change(
         &mut self,
         target: &ColumnConstraint,

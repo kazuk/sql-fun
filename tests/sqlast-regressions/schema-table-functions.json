@@ -406,7 +406,7 @@
   },
   {
     "name": "ast::resolve::query::tests::table_functions::resolves_declared_record_fields::rows_ordinality",
-    "sql": "SELECT r.a,r.b FROM ROWS FROM(record_fun('') AS(a int,b text)) WITH ORDINALITY r",
+    "sql": "SELECT r.a,r.b,r.ordinality FROM ROWS FROM(record_fun('') AS(a int,b text)) WITH ORDINALITY r",
     "expected": {
       "diagnostics": [],
       "columns": [
@@ -427,6 +427,15 @@
             "is_array": false
           },
           "nullability": "unknown"
+        },
+        {
+          "name": "ordinality",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int8",
+            "is_array": false
+          },
+          "nullability": "not_null"
         }
       ]
     }

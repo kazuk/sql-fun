@@ -2647,7 +2647,7 @@ mod test_rejected_create_retains_analysis_without_publishing_table {
         )?;
         let table = pair.ast().as_create_table().unwrap();
         let constraint = table.constraint("fk").unwrap().as_foreign_key().unwrap();
-        assert!(!constraint.references_can_apply());
+        assert!(!constraint.can_publish_to_postgres_catalog());
         assert_eq!(
             constraint.target_table(),
             if bound {

@@ -123,7 +123,7 @@ impl Constraint {
             return Ok((Self::check(&check), check.can_apply()));
         }
         if let Some(constraint) = Self::from_ast_added_not_null(ast, context, target, pending)? {
-            let applicable = constraint.references_can_apply();
+            let applicable = constraint.declaration_validation_passed();
             return Ok((constraint, applicable));
         }
         if let Some(pending) = pending {
@@ -148,12 +148,12 @@ impl Constraint {
                 Self::from_ast_declared_foreign_key(ast, context, pending)?
             {
                 constraint.validate_added_column_types(context, pending)?;
-                let valid = constraint.references_can_apply();
+                let valid = constraint.declaration_validation_passed();
                 return Ok((constraint, valid));
             }
         }
         let result = Self::from_ast_table(ast, context, target)?;
-        let valid = result.references_can_apply();
+        let valid = result.declaration_validation_passed();
         Ok((result, valid))
     }
 
@@ -505,7 +505,7 @@ impl Constraint {
             return Ok(());
         }
         if identity.is_none()
-            && key.references_can_apply()
+            && key.reference_validation_passed()
             && let Some(target) = key.target_table()
         {
             context.report_analysis_problem(AnalysisProblem::ForeignKeyTemporalKeyMissing(

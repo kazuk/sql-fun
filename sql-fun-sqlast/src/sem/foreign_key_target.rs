@@ -497,7 +497,7 @@ mod test_foreign_key_bindings {
             } else {
                 let key = table.foreign_keys().next().expect("retained table FK");
                 assert_eq!(key.target_table(), canonical.as_ref());
-                assert!(!key.catalog_references_can_apply());
+                assert!(!key.can_publish_to_postgres_catalog());
             }
         } else {
             let statement = result
@@ -518,7 +518,7 @@ mod test_foreign_key_bindings {
                 })
                 .expect("retained ALTER foreign key");
             assert_eq!(key.target_table(), canonical.as_ref());
-            assert!(!key.catalog_references_can_apply());
+            assert!(!key.can_publish_to_postgres_catalog());
         }
         let mut context = result.into_context();
         let expected = if declaration == "inline" {
@@ -561,7 +561,7 @@ mod test_foreign_key_bindings {
             key.supporting_index(),
             Some(&FullName::with_schema("a", "parent_pk")),
         );
-        assert!(key.catalog_references_can_apply());
+        assert!(key.can_publish_to_postgres_catalog());
         Ok(())
     }
 

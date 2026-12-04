@@ -589,9 +589,9 @@ impl CreateTable {
         self.columns.declarations_can_apply()
             && self.constraints.values().all(|constraint| {
                 if let Constraint::Foreign(key) = constraint {
-                    key.catalog_references_can_apply()
+                    key.can_publish_to_postgres_catalog()
                 } else {
-                    constraint.references_can_apply()
+                    constraint.declaration_validation_passed()
                 }
             })
     }
@@ -1612,7 +1612,7 @@ mod test_foreign_key_reference_columns {
                 .unwrap()
                 .as_foreign_key()
                 .unwrap()
-                .references_can_apply()
+                .reference_validation_passed()
         );
         let oracle = ::rusqlite::Connection::open_in_memory()?;
         oracle.execute_batch("CREATE TABLE parent(id PRIMARY KEY)")?;

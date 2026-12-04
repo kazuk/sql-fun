@@ -8,7 +8,7 @@ heavy	between-symmetric-19
 heavy	bounded-parameter-inference-17
 heavy	bounded-parameter-inference-18
 heavy	bounded-parameter-inference-19
-heavy	parameter-bindings-18
+heavy	bundled-pg_logicalinspect-18
 medium	alter-constraint-17
 medium	alter-constraint-18
 medium	alter-constraint-19
@@ -38,6 +38,7 @@ medium	bundled-btree_gist-18
 medium	bundled-btree_gist-19
 medium	bundled-citext-18
 medium	bundled-citext-19
+medium	bundled-hstore-18
 medium	bundled-isn-17
 medium	bundled-isn-18
 medium	bundled-isn-19
@@ -53,12 +54,12 @@ medium	bundled-pg_buffercache-19
 medium	bundled-pg_freespacemap-17
 medium	bundled-pg_freespacemap-18
 medium	bundled-pg_freespacemap-19
-medium	bundled-pg_logicalinspect-18
 medium	bundled-pg_logicalinspect-19
 medium	bundled-pg_stat_statements-17
 medium	bundled-pg_stat_statements-18
 medium	bundled-pg_stat_statements-19
 medium	bundled-pg_walinspect-17
+medium	bundled-seg-19
 medium	case-common-types-17
 medium	case-common-types-18
 medium	case-common-types-19
@@ -92,7 +93,6 @@ medium	document-json-19
 medium	document-json-table-17
 medium	document-json-table-18
 medium	document-json-table-19
-medium	document-xml-19
 medium	document-xml-table-17
 medium	document-xml-table-18
 medium	document-xml-table-19
@@ -139,6 +139,7 @@ medium	output-names-17
 medium	output-names-18
 medium	output-names-19
 medium	parameter-bindings-17
+medium	parameter-bindings-18
 medium	parameter-bindings-19
 medium	patterns-17
 medium	patterns-18
@@ -163,7 +164,6 @@ medium	project-roles-empty-19
 medium	recursive-ctes-17
 medium	recursive-ctes-18
 medium	recursive-ctes-19
-medium	row-security-17
 medium	rows-17
 medium	rows-18
 medium	rows-19
@@ -300,7 +300,6 @@ light	bundled-fuzzystrmatch-17
 light	bundled-fuzzystrmatch-18
 light	bundled-fuzzystrmatch-19
 light	bundled-hstore-17
-light	bundled-hstore-18
 light	bundled-hstore-19
 light	bundled-insert_username-17
 light	bundled-insert_username-18
@@ -352,7 +351,6 @@ light	bundled-refint-18
 light	bundled-refint-19
 light	bundled-seg-17
 light	bundled-seg-18
-light	bundled-seg-19
 light	bundled-sslinfo-17
 light	bundled-sslinfo-18
 light	bundled-sslinfo-19
@@ -399,6 +397,7 @@ light	document-json-array-query-18
 light	document-json-array-query-19-19
 light	document-xml-17
 light	document-xml-18
+light	document-xml-19
 light	domain-operators-default-17
 light	domain-operators-default-18
 light	domain-operators-default-19
@@ -417,6 +416,7 @@ light	metadata-overloads-19
 light	project-roles-omitted-17
 light	project-roles-omitted-18
 light	project-roles-omitted-19
+light	row-security-17
 light	row-security-18
 light	row-security-19
 light	schema-base-types-array-return-19

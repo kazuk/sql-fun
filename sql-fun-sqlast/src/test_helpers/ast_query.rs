@@ -12,7 +12,9 @@ use crate::syn::Opt;
 use crate::syn::sqlite::Stmt;
 #[cfg(feature = "sqlite")]
 use crate::test_helpers::SqliteSynBuilder;
-use crate::test_helpers::{SynBuilder, TestParseContext, source_span};
+use crate::test_helpers::{
+    SynBuilder, TestParseContext, merge_views::column_definition, source_span,
+};
 
 use ::sql_fun_core::IVec;
 
@@ -88,7 +90,8 @@ impl AnalysisFixture {
     pub(crate) fn with_index_table() -> TestParseContext {
         let mut catalog = Self::context();
         catalog.set_get_search_path_result(&[SchemaName::from("public")]);
-        catalog.setup_table("items", &[], &source_span());
+        let columns = ["id", "extra"].map(column_definition);
+        catalog.setup_table("items", &columns, &source_span());
         catalog
     }
 

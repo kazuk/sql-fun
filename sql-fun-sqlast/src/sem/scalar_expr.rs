@@ -756,7 +756,7 @@ impl SemScalarExpr {
         }
     }
 
-    pub(crate) fn is_invalid_sampling_function(&self, context: &impl BaseParseContext) -> bool {
+    pub(crate) fn is_window_or_set_returning_call(&self, context: &impl BaseParseContext) -> bool {
         if let Self::FuncCall(call) = self {
             call.modifiers().over().is_some() || call.returns_set(context) == Some(true)
         } else if let Self::Constrained(value) = self {

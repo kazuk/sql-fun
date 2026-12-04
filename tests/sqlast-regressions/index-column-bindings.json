@@ -1,0 +1,90 @@
+[
+  {
+    "name": "expression-key-and-include",
+    "sql": "CREATE INDEX idx_expr ON public.index_items ((x + 1)) INCLUDE (\"TABLEOID\") WHERE x > 0",
+    "expected": {
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "missing-key",
+    "sql": "CREATE INDEX idx_missing ON public.index_items (missing)",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_source"
+      ]
+    }
+  },
+  {
+    "name": "missing-include",
+    "sql": "CREATE INDEX idx_missing ON public.index_items (x) INCLUDE (missing)",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_source"
+      ]
+    }
+  },
+  {
+    "name": "missing-expression-operand",
+    "sql": "CREATE INDEX idx_missing ON public.index_items ((missing + 1))",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_source"
+      ]
+    }
+  },
+  {
+    "name": "system-key",
+    "sql": "CREATE INDEX idx_system ON public.index_items (tableoid)",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ]
+    }
+  },
+  {
+    "name": "system-predicate",
+    "sql": "CREATE INDEX idx_system ON public.index_items (x) WHERE index_items.tableoid IS NOT NULL",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ]
+    }
+  },
+  {
+    "name": "aggregate-key",
+    "sql": "CREATE INDEX idx_aggregate ON public.index_items ((sum(x)))",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ]
+    }
+  },
+  {
+    "name": "subquery-key",
+    "sql": "CREATE INDEX idx_invalid ON public.index_items (((SELECT 1)))",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ]
+    }
+  },
+  {
+    "name": "window-key",
+    "sql": "CREATE INDEX idx_invalid ON public.index_items ((row_number() OVER ()))",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ]
+    }
+  },
+  {
+    "name": "set-returning-key",
+    "sql": "CREATE INDEX idx_invalid ON public.index_items ((generate_series(1, x)))",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_expression"
+      ]
+    }
+  }
+]

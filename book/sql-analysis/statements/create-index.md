@@ -3,11 +3,12 @@
 ## Overview
 
 PostgreSQL index analysis resolves the owning table and analyzes expression
-keys and a partial-index predicate against that table's source scope. Plain key
-and INCLUDE column names, key ordering, uniqueness and supported B-tree storage
-settings are retained for later schema
-analysis, including [ALTER INDEX](alter-index.md). An index name uses its owning
-table's schema. IF NOT EXISTS follows the [shared relation-creation
+keys and a partial-index predicate against that table's source scope. Plain
+key and INCLUDE column names are resolved against the same table.
+The resolved columns, key ordering, uniqueness and supported B-tree storage
+settings are retained for later schema analysis, including
+[ALTER INDEX](alter-index.md). An index name uses its owning table's schema.
+IF NOT EXISTS follows the [shared relation-creation
 policy](../statements.md).
 
 ```sql
@@ -15,12 +16,13 @@ CREATE UNIQUE INDEX items_label ON public.items (label) WITH (fillfactor = 90);
 ```
 
 Expression keys and predicates use shared [expression](../expressions.md)
-analysis. Plain key and INCLUDE names are retained without the same column
-existence lookup; their presence does not establish that those columns were
-validated. Retaining an index does not build it, check current data for
-uniqueness, or establish that every runtime access-method property was
-validated. Its retained keys can inform supported INSERT conflict inference; the
-[INSERT catalog-service boundary](insert.md) still applies.
+analysis. A column reference that fails to resolve prevents the definition from
+being added to the analysis catalog. PostgreSQL checks effective immutability
+when creating an index. sql-fun leaves that validation to PostgreSQL
+([#1378](https://github.com/kazuk/sql-fun/issues/1378)). Retained keys can
+inform supported INSERT conflict inference. See the
+[INSERT catalog-service boundary](insert.md). Index construction, data
+uniqueness checks and runtime access-method validation occur in PostgreSQL.
 
 ## Dialect and engine-specific behavior
 
@@ -53,3 +55,8 @@ the [statement support inventory](../statements.md#unimplemented-sqlite-and-turs
   during initialization.
 
 Expression diagnostics from keys and predicates retain their own codes.
+
+A missing bare key or INCLUDE column reports
+[column_not_found_in_source](../../diagnostics/column_not_found_in_source.md).
+Prohibited index expressions and system-column references report
+[index_invalid_expression](../../diagnostics/index_invalid_expression.md).

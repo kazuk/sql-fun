@@ -267,6 +267,7 @@
   - [incompatible_case_values](diagnostics/incompatible_case_values.md)
   - [incompatible_engine_version](diagnostics/incompatible_engine_version.md)
   - [index_invalid_alteration](diagnostics/index_invalid_alteration.md)
+  - [index_invalid_expression](diagnostics/index_invalid_expression.md)
   - [index_not_found](diagnostics/index_not_found.md)
   - [index_statistics_clamped](diagnostics/index_statistics_clamped.md)
   - [inference_candidate_space_unsupported](diagnostics/inference_candidate_space_unsupported.md)

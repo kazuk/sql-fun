@@ -2552,6 +2552,11 @@
                   "const": "InvalidColumn"
                 },
                 {
+                  "description": "An expression or column is prohibited in an index definition.",
+                  "type": "string",
+                  "const": "InvalidExpression"
+                },
+                {
                   "description": "An ordinary key column cannot have index statistics.",
                   "type": "string",
                   "const": "NonExpressionColumn"
@@ -8569,6 +8574,11 @@
                   "const": "InvalidColumn"
                 },
                 {
+                  "description": "An expression or column is prohibited in an index definition.",
+                  "type": "string",
+                  "const": "InvalidExpression"
+                },
+                {
                   "description": "An ordinary key column cannot have index statistics.",
                   "type": "string",
                   "const": "NonExpressionColumn"
@@ -14476,6 +14486,11 @@
                   "description": "The column ordinal is outside the index layout.",
                   "type": "string",
                   "const": "InvalidColumn"
+                },
+                {
+                  "description": "An expression or column is prohibited in an index definition.",
+                  "type": "string",
+                  "const": "InvalidExpression"
                 },
                 {
                   "description": "An ordinary key column cannot have index statistics.",

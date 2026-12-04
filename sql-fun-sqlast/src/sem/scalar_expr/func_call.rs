@@ -122,6 +122,13 @@ mod implementation {
         }
     }
     impl FuncCallExpr {
+        pub(crate) fn is_aggregate(&self, context: &impl ParseContext) -> bool {
+            self.name_resolution
+                .function_identity()
+                .zip(self.overload.as_ref())
+                .is_some_and(|(name, overload)| aggregate_overload(context, name, overload))
+        }
+
         pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
             self.name_resolution.rename_relation(old, new);
             if let Some(overload) = &mut self.overload {

@@ -31,6 +31,8 @@ pub enum SortOrder {
 pub enum IndexElement {
     /// column valiant
     ColumnName(ColumnName),
+    /// Named column with its completed lookup outcome.
+    BoundColumn(Box<SemScalarExpr>),
     /// expression variant
     Expr(Box<SemScalarExpr>),
 }
@@ -43,14 +45,16 @@ impl IndexElement {
     ) -> Result<(), AnalysisError> {
         match self {
             Self::ColumnName(column) => visitor.schema_column(table.full_name(), false, column),
-            Self::Expr(expression) => expression.visit(visitor),
+            Self::BoundColumn(expression) | Self::Expr(expression) => expression.visit(visitor),
         }
     }
 
     fn rename_column(&mut self, rename: &ColumnRename) -> Result<(), AnalysisError> {
         match self {
             Self::ColumnName(name) => rename.rename_name(name),
-            Self::Expr(value) => value.walk(&mut ColumnRenamer::new(rename))?,
+            Self::BoundColumn(value) | Self::Expr(value) => {
+                value.walk(&mut ColumnRenamer::new(rename))?
+            }
         }
         Ok(())
     }
@@ -59,7 +63,7 @@ impl IndexElement {
         &mut self,
         visitor: &mut impl SemanticVisitorMut,
     ) -> Result<(), AnalysisError> {
-        if let Self::Expr(expression) = self {
+        if let Self::BoundColumn(expression) | Self::Expr(expression) = self {
             expression.walk(visitor)?;
         }
         Ok(())
@@ -207,6 +211,7 @@ pub struct CreateIndex {
     unique: bool,
     constraint_owned: bool,
     deferrable: bool,
+    applicable: bool,
     predicate: Option<SemScalarExpr>,
 }
 
@@ -305,6 +310,7 @@ impl CreateIndex {
             .iter()
             .filter_map(|key| match &key.element {
                 IndexElement::ColumnName(name) => Some(name),
+                IndexElement::BoundColumn(binding) => binding.index_column_name(),
                 IndexElement::Expr(_) => None,
             })
     }
@@ -357,6 +363,11 @@ impl CreateIndex {
         self
     }
 
+    /// Whether analyzed elements permit catalog application.
+    pub const fn is_applicable(&self) -> bool {
+        self.applicable
+    }
+
     pub(crate) const fn if_not_exists(&self) -> bool {
         self.if_not_exists
     }
@@ -391,6 +402,7 @@ impl CreateIndex {
             unique,
             constraint_owned: false,
             deferrable: false,
+            applicable: true,
             predicate: None,
         }
     }
@@ -409,6 +421,7 @@ impl CreateIndex {
             unique: true,
             constraint_owned: false,
             deferrable: false,
+            applicable: true,
             predicate: None,
         }
     }
@@ -462,6 +475,7 @@ impl CreateIndex {
             unique: true,
             constraint_owned: false,
             deferrable: false,
+            applicable: true,
             predicate: None,
         }
     }
@@ -535,7 +549,9 @@ impl IndexElement {
     ) -> Result<bool, AnalysisError> {
         match self {
             Self::ColumnName(name) => Ok(change.matches_name(context, name)),
-            Self::Expr(expression) => change.expression_dependency(context, expression),
+            Self::BoundColumn(expression) | Self::Expr(expression) => {
+                change.expression_dependency(context, expression)
+            }
         }
     }
 }

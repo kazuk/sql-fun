@@ -1,4 +1,4 @@
-use crate::ast::{IndexExpression, ddl::Index};
+use crate::ast::ddl::Index;
 use crate::context::ParseContext as _;
 use crate::sem::AnalysisError;
 use crate::test_helpers::schema_layer;
@@ -34,38 +34,10 @@ pub(crate) fn layer(
     Ok(context)
 }
 
-/// Parser-built index fixtures, converted before semantic analysis.
-pub(crate) fn aliased_index_keys() -> Result<Vec<IndexExpression>, AnalysisError> {
-    use crate::{ast::TryFromWithTokens, syn::SortByDir, test_helpers::SynBuilder};
-    let builder = SynBuilder::new();
-    [
-        builder.index_elem_column("id", SortByDir::SortbyDesc.into(), Some("id_alias")),
-        builder.index_elem_column("name", SortByDir::SortbyDefault.into(), None),
-    ]
-    .iter()
-    .map(|key| IndexExpression::try_from_with_tokens(key, &::sql_fun_core::IVec::default()))
-    .collect()
-}
-
-pub(crate) fn expression_index_key() -> Result<Vec<IndexExpression>, AnalysisError> {
-    use crate::{
-        ast::TryFromWithTokens,
-        syn::{Node, NodeInner, SortByDir},
-        test_helpers::SynBuilder,
-    };
-    let builder = SynBuilder::new();
-    let expression = Node::from(NodeInner::AConst(builder.const_int4(42)));
-    let key = builder.index_elem_expr(expression, SortByDir::SortbyDefault.into(), None);
-    Ok(vec![IndexExpression::try_from_with_tokens(
-        &key,
-        &::sql_fun_core::IVec::default(),
-    )?])
-}
-
 pub(crate) fn index_statement() -> Result<Index, AnalysisError> {
     use crate::{
         ast::TryFromWithTokens,
-        syn::{AliasOpt, RangeVarOpt, SortByDir},
+        syn::{AliasOpt, Node, NodeInner, RangeVarOpt, SortByDir},
         test_helpers::SynBuilder,
     };
     let builder = SynBuilder::new();
@@ -73,8 +45,13 @@ pub(crate) fn index_statement() -> Result<Index, AnalysisError> {
         builder.range_var(&FullName::with_schema("public", "items"), &AliasOpt::none()),
     );
     let keys = builder.index_elem_list(vec![
-        builder.index_elem_column("id", SortByDir::SortbyDesc.into(), None),
+        builder.index_elem_column("id", SortByDir::SortbyDesc.into(), Some("id_alias")),
         builder.index_elem_column("name", SortByDir::SortbyDefault.into(), None),
+        builder.index_elem_expr(
+            Node::from(NodeInner::AConst(builder.const_int4(42))),
+            SortByDir::SortbyDefault.into(),
+            None,
+        ),
     ]);
     let included = builder.index_elem_list(vec![builder.index_elem_column(
         "metadata",

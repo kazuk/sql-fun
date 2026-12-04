@@ -78,7 +78,7 @@ impl SequenceInfoWrite for SchemaFileContext {
             return Ok(self);
         };
         seq.apply_alter(alter_seq)?;
-        self.catalog.store_sequence(&key, &seq);
+        self.inner.catalog.store_sequence(&key, &seq);
         Ok(self)
     }
 
@@ -95,7 +95,8 @@ impl SequenceInfoWrite for SchemaFileContext {
         )? {
             return Ok(self);
         }
-        self.catalog
+        self.inner
+            .catalog
             .store_sequence(&name, &create_sequence.with_catalog_name(&name));
         self.record_named_extension_member(ObjectKind::SEQUENCE, &name);
         Ok(self)

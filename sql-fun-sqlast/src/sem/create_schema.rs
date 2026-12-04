@@ -115,7 +115,7 @@ impl CreateSchema {
         context.set_search_path(&schema_path);
         let mut elements = Vec::new();
         for element in ast.elements() {
-            let AstAndContextPair(element, next) = SemAst::apply_ast_node(element, context, cache)?;
+            let (element, next) = SemAst::apply_ast_node(element, context, cache)?.into_parts();
             context = next;
             elements.push(element);
         }

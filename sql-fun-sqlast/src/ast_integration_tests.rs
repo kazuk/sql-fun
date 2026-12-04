@@ -2,7 +2,6 @@
 
 #[cfg(feature = "sqlite")]
 use crate::{
-    AstAndContextPair,
     ast::Dialect,
     names::{FullName, SchemaName},
     parse_statements,
@@ -171,8 +170,8 @@ fn public_sqlite_table_dispatch_preserves_column_semantics(
         .set_get_search_path_result(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
     context.setup_type(PgBuiltInType::text());
     context.set_source_path_with_span(&source_span);
-    let AstAndContextPair(statement, context) =
-        SemAst::from_ast(&parsed, context, &mut create_cache_context())?;
+    let (statement, context) =
+        SemAst::from_ast(&parsed, context, &mut create_cache_context())?.into_parts();
     let SemAst::CreateTable(table) = statement else {
         panic!("semantic table");
     };
@@ -401,7 +400,6 @@ fn context_free_dml_expression_syntax(#[case] sql: &str) -> testresult::TestResu
 #[cfg(feature = "sqlite")]
 mod sqlite {
     use crate::{
-        AstAndContextPair,
         ast::{Dialect, Expr},
         context::MutSourcePathWithSpan,
         names::ColumnName,
@@ -504,8 +502,8 @@ mod sqlite {
         )
         .next()
         .unwrap()?;
-        let AstAndContextPair(ast, context) =
-            SemAst::from_ast(&statement, context, &mut create_cache_context())?;
+        let (ast, context) =
+            SemAst::from_ast(&statement, context, &mut create_cache_context())?.into_parts();
         let query = ast.into_select_statemtnt().expect("SELECT result");
         let column = query
             .result_columns()
@@ -668,8 +666,8 @@ fn sqlite_blob_literals_reach_projection_and_nested_expression() -> testresult::
     let dialect = Dialect::sqlite();
     let statement = parse_statements(sql, dialect).next().expect("statement")?;
     let context = TestParseContext::default().with_dialect(dialect);
-    let AstAndContextPair(analyzed, context) =
-        SemAst::from_ast(&statement, context, &mut create_cache_context())?;
+    let (analyzed, context) =
+        SemAst::from_ast(&statement, context, &mut create_cache_context())?.into_parts();
     assert_eq!(context.reported_problem_count(), 0);
     let query = analyzed.into_select_statemtnt().expect("select");
     let blob_type = TypeReference::concrete_type_ref(&FullName::from_local_name("blob"), false);

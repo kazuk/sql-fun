@@ -97,7 +97,6 @@ impl CreateTable {
 #[cfg(test)]
 mod test_analyze_create_table {
     use crate::{
-        AstAndContextPair,
         ast::{CreateTableMode, Dialect},
         context::BaseParseContext,
         names::{FullName, SchemaName, TableName},
@@ -144,8 +143,9 @@ mod test_analyze_create_table {
         test_context.set_get_search_path_result(&[SchemaName::from("main")]);
 
         let syntax = parse_create_table(sql);
-        let AstAndContextPair(sem_ast, result_context) =
-            CreateTableCreateTable::from_ast_and_apply_at(&syntax, test_context, &source_span)?;
+        let (sem_ast, result_context) =
+            CreateTableCreateTable::from_ast_and_apply_at(&syntax, test_context, &source_span)?
+                .into_parts();
         assert_matches!(sem_ast, SemAst::CreateTable(_));
         let Some(create_table) = sem_ast.as_create_table() else {
             panic!("expect CreateTable")
@@ -545,7 +545,6 @@ impl DropTable {
 #[cfg(test)]
 mod test_analyze_drop_stmt {
     use crate::{
-        AstAndContextPair,
         ast::{Dialect, StatementNode},
         parse_statements,
         sem::DropTable,
@@ -572,8 +571,8 @@ mod test_analyze_drop_stmt {
         let StatementNode::DropTable(node) = statement else {
             panic!("expect DropTable")
         };
-        let AstAndContextPair(ast, _result_context) =
-            DropTable::from_ast_and_apply(&node, test_context)?;
+        let (ast, _result_context) =
+            DropTable::from_ast_and_apply(&node, test_context)?.into_parts();
         let Some(drop_table) = ast.as_drop_table() else {
             panic!("{ast:?} is not DropTable");
         };
@@ -590,7 +589,6 @@ mod test_analyze_drop_stmt {
 #[cfg(test)]
 mod test_analyze_drop_table {
     use crate::{
-        AstAndContextPair,
         ast::{Dialect, StatementNode},
         parse_statements,
         sem::create_table::DropTable,
@@ -608,8 +606,8 @@ mod test_analyze_drop_table {
         let StatementNode::DropTable(node) = statement else {
             panic!("expect DropTable")
         };
-        let AstAndContextPair(ast, result_context) =
-            DropTable::from_ast_and_apply(&node, test_context)?;
+        let (ast, result_context) =
+            DropTable::from_ast_and_apply(&node, test_context)?.into_parts();
         let Some(drop_table) = ast.as_drop_table() else {
             panic!("{ast:?} is not DropTable")
         };

@@ -78,8 +78,12 @@ use std::path::{Path, PathBuf};
 /// rendering state. Schema-file loaders retain problems on their parsed result.
 #[derive(Debug)]
 pub struct SchemaFileContext {
+    inner: Box<SchemaFileContextInner>,
+}
+
+#[derive(Debug)]
+struct SchemaFileContextInner {
     lint_configuration: ::sql_fun_core::LintConfigurations,
-    // The dispatcher moves this context by value through its application branches.
     catalog: Box<SchemaCatalog>,
     active_extension: Option<String>,
     postgres_builtin_schema: bool,
@@ -149,12 +153,12 @@ pub(super) struct SchemaCatalog {
 
 impl SchemaFileContext {
     pub(crate) const fn mark_postgres_builtin_schema(&mut self) {
-        self.postgres_builtin_schema = true;
+        self.inner.postgres_builtin_schema = true;
     }
 
     /// Supply immutable declarations for project lints.
     pub fn set_lint_configuration(&mut self, configuration: &::sql_fun_core::LintConfigurations) {
-        self.lint_configuration = configuration.clone();
+        self.inner.lint_configuration = configuration.clone();
     }
 
     /// Create a context with explicit current-analysis configuration.
@@ -182,68 +186,80 @@ impl SchemaFileContext {
         args: &SqlFunArgs,
         metadata: &::sql_fun_core::SqlFunMetadata,
     ) -> Self {
-        let search_path = base.get_search_path().to_vec();
         Self {
-            catalog: Box::new(SchemaCatalog {
-                dependencies: Default::default(),
-                function_tombstones: std::collections::HashMap::new(),
-                view_tombstones: std::collections::HashMap::new(),
-                replaced_routines: std::collections::HashSet::new(),
-                renamed_relations: std::collections::HashSet::new(),
-                dropped_indexes: Default::default(),
-                renamed_tables: std::collections::HashSet::new(),
-                renamed_types: std::collections::HashSet::new(),
-                rules: std::collections::HashMap::new(),
-                ownership: Default::default(),
-                large_objects: Default::default(),
-                foreign_data_wrappers: Default::default(),
-                foreign_servers: Default::default(),
-                configured_roles: metadata.into(),
-                base: base.clone(),
-                access_methods: Default::default(),
-                text_search_templates: Default::default(),
-                text_search_dictionaries: Default::default(),
-                operator_classes: Default::default(),
-                removed_operator_classes: Default::default(),
-                operator_families: Default::default(),
-                triggers: std::collections::HashMap::new(),
-                args: args.clone(),
-                metadata: metadata.clone(),
-                search_path,
-                sql_source_path: sql_source_path.to_path_buf(),
-                types: TypeDefinitionCollection::default(),
-                tables: TableDefinitionCollection::default(),
-                functions: FunctionDefinitionCollection::default(),
-                function_view_rows: std::collections::HashMap::default(),
-                extensions: TrieMap::default(),
-                installed_extensions: std::collections::HashMap::new(),
-                extension_memberships: std::collections::HashMap::new(),
-                variables: TrieMap::default(),
-                schemas: TrieMap::default(),
-                sequences: SequenceInfoCollection::default(),
-                comments: TrieMap::default(),
-                views: ViewInformationCollection::default(),
-                casts: TrieMap::default(),
-                binary_operators: TrieMap::default(),
-                operator_links: Default::default(),
-                left_unary_operators: TrieMap::default(),
-                right_unary_operators: TrieMap::default(),
-                indexes: TrieMap::default(),
-                objects: TrieMap::default(),
-                source: None,
+            inner: Box::new(SchemaFileContextInner {
+                catalog: Box::new(SchemaCatalog::new(sql_source_path, base, args, metadata)),
+                lint_configuration: Default::default(),
+                statement_span: StringSpan::default(),
+                active_extension: None,
+                postgres_builtin_schema: false,
+                source_access_service: None,
+                diagnostic_source: None,
+                presentations: Vec::new(),
+                problems: Vec::new(),
+                cursors: CursorBindings::default(),
+                analysis_state: AnalysisState::default(),
+                parameter_constraints: ParameterConstraints::default(),
+                parameter_type_hints: Default::default(),
             }),
-            lint_configuration: Default::default(),
-            statement_span: StringSpan::default(),
-            active_extension: None,
-            postgres_builtin_schema: false,
-            source_access_service: None,
-            diagnostic_source: None,
-            presentations: Vec::new(),
-            problems: Vec::new(),
-            cursors: CursorBindings::default(),
-            analysis_state: AnalysisState::default(),
-            parameter_constraints: ParameterConstraints::default(),
-            parameter_type_hints: Default::default(),
+        }
+    }
+}
+
+impl SchemaCatalog {
+    fn new(
+        sql_source_path: &Path,
+        base: &FrozenBaseContext,
+        args: &SqlFunArgs,
+        metadata: &::sql_fun_core::SqlFunMetadata,
+    ) -> Self {
+        Self {
+            dependencies: Default::default(),
+            function_tombstones: std::collections::HashMap::new(),
+            view_tombstones: std::collections::HashMap::new(),
+            replaced_routines: std::collections::HashSet::new(),
+            renamed_relations: std::collections::HashSet::new(),
+            dropped_indexes: Default::default(),
+            renamed_tables: std::collections::HashSet::new(),
+            renamed_types: std::collections::HashSet::new(),
+            rules: std::collections::HashMap::new(),
+            ownership: Default::default(),
+            large_objects: Default::default(),
+            foreign_data_wrappers: Default::default(),
+            foreign_servers: Default::default(),
+            configured_roles: metadata.into(),
+            base: base.clone(),
+            access_methods: Default::default(),
+            text_search_templates: Default::default(),
+            text_search_dictionaries: Default::default(),
+            operator_classes: Default::default(),
+            removed_operator_classes: Default::default(),
+            operator_families: Default::default(),
+            triggers: std::collections::HashMap::new(),
+            args: args.clone(),
+            metadata: metadata.clone(),
+            search_path: base.get_search_path().to_vec(),
+            sql_source_path: sql_source_path.to_path_buf(),
+            types: TypeDefinitionCollection::default(),
+            tables: TableDefinitionCollection::default(),
+            functions: FunctionDefinitionCollection::default(),
+            function_view_rows: std::collections::HashMap::default(),
+            extensions: TrieMap::default(),
+            installed_extensions: std::collections::HashMap::new(),
+            extension_memberships: std::collections::HashMap::new(),
+            variables: TrieMap::default(),
+            schemas: TrieMap::default(),
+            sequences: SequenceInfoCollection::default(),
+            comments: TrieMap::default(),
+            views: ViewInformationCollection::default(),
+            casts: TrieMap::default(),
+            binary_operators: TrieMap::default(),
+            operator_links: Default::default(),
+            left_unary_operators: TrieMap::default(),
+            right_unary_operators: TrieMap::default(),
+            indexes: TrieMap::default(),
+            objects: TrieMap::default(),
+            source: None,
         }
     }
 }
@@ -268,27 +284,27 @@ impl SchemaFileContext {
     ///
     /// Collection does not access a terminal, theme, or source file.
     pub fn problems(&self) -> &[AnalysisProblem] {
-        &self.problems
+        &self.inner.problems
     }
 
     pub(super) const fn catalog(&self) -> &SchemaCatalog {
-        &self.catalog
+        &self.inner.catalog
     }
 
     /// Retained diagnostic presentations aligned with problems.
     #[must_use]
     pub fn diagnostic_presentations(&self) -> &[Option<::sql_fun_core::DiagnosticPresentation>] {
-        &self.presentations
+        &self.inner.presentations
     }
 
     /// Retain the explicitly analyzed statement for diagnostic presentation.
     pub fn set_diagnostic_source(&mut self, source: &str) {
-        self.diagnostic_source = Some(source.to_owned());
+        self.inner.diagnostic_source = Some(source.to_owned());
     }
 
     pub(crate) fn into_parsed(mut self, sem_results: Vec<SemAst>) -> ParsedSchemaDump {
-        let problems = std::mem::take(&mut self.problems);
-        let presentations = std::mem::take(&mut self.presentations);
+        let problems = std::mem::take(&mut self.inner.problems);
+        let presentations = std::mem::take(&mut self.inner.presentations);
         ParsedSchemaDump::new(sem_results, self.freeze(), problems, presentations)
     }
 
@@ -311,7 +327,7 @@ impl GetSourcePathWithSpanOpt for SchemaCatalog {
 
 impl MutSourcePathWithSpan for SchemaFileContext {
     fn set_source_path_with_span(&mut self, value: &SourcePathWithSpan) {
-        self.catalog.source = Some(value.clone())
+        self.inner.catalog.source = Some(value.clone())
     }
 }
 
@@ -518,14 +534,16 @@ impl SchemaFileContext {
     ) {
         let method = &family.key.method;
         for name in classes {
-            self.catalog
+            self.inner
+                .catalog
                 .operator_classes
                 .retain(|class| class.access_method() != method || !class.matches_name(name));
-            self.catalog
+            self.inner
+                .catalog
                 .removed_operator_classes
                 .insert((name.clone(), method.clone()));
         }
-        self.catalog.store_operator_family(family);
+        self.inner.catalog.store_operator_family(family);
     }
 
     pub(crate) fn remove_operator(
@@ -540,33 +558,37 @@ impl SchemaFileContext {
         };
         identity.remove_from(&mut definition);
         let definitions = if identity.binary() {
-            &mut self.catalog.binary_operators
+            &mut self.inner.catalog.binary_operators
         } else {
-            &mut self.catalog.right_unary_operators
+            &mut self.inner.catalog.right_unary_operators
         };
         definitions.insert(&identity.name().to_name_string(), definition);
-        if let Some(links) = self.catalog.operator_links(identity).cloned() {
+        if let Some(links) = self.inner.catalog.operator_links(identity).cloned() {
             for related in [links.target(true), links.target(false)]
                 .into_iter()
                 .flatten()
             {
-                if let Some(reciprocal) = self.catalog.operator_links(related).cloned() {
-                    self.catalog
+                if let Some(reciprocal) = self.inner.catalog.operator_links(related).cloned() {
+                    self.inner
+                        .catalog
                         .operator_links
                         .insert(related.clone(), Some(reciprocal.without_target(identity)));
                 }
             }
         }
-        self.catalog.operator_links.insert(identity.clone(), None);
+        self.inner
+            .catalog
+            .operator_links
+            .insert(identity.clone(), None);
         if let Some(member) = identity.extension_member()
             && let Some(extension) = self.extension_membership(&member)
         {
             let change = ExtensionMembershipChange::removed(
                 extension,
                 &member,
-                self.catalog.source.as_ref(),
+                self.inner.catalog.source.as_ref(),
             );
-            self.catalog.apply_extension_membership(&change);
+            self.inner.catalog.apply_extension_membership(&change);
         }
         Ok(())
     }
@@ -691,16 +713,16 @@ impl SearchPathRead for SchemaCatalog {
 
 impl DiagnosticContext for SchemaFileContext {
     fn report_problem(&mut self, problem: AnalysisProblem) -> Result<(), AnalysisError> {
-        let presentation = self.diagnostic_source.as_deref().map(|source| {
+        let presentation = self.inner.diagnostic_source.as_deref().map(|source| {
             ::sql_fun_core::DiagnosticPresentation::new(
                 &problem,
                 source,
                 self.metadata().sql_dialect(),
-                self.statement_span.offset(),
+                self.inner.statement_span.offset(),
             )
         });
-        self.presentations.push(presentation);
-        self.problems.push(problem);
+        self.inner.presentations.push(presentation);
+        self.inner.problems.push(problem);
         Ok(())
     }
 }
@@ -775,12 +797,13 @@ impl crate::context::RuleInfoRead for SchemaCatalog {
 }
 impl crate::context::RuleInfoWrite for SchemaFileContext {
     fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&CreateRule>) {
-        self.catalog
+        self.inner
+            .catalog
             .rules
             .insert(identity.clone(), definition.cloned());
     }
     fn store_rule_view(&mut self, target: &FullName, view: &ViewLike) {
-        self.catalog.views.insert(target, view);
+        self.inner.catalog.views.insert(target, view);
     }
 }
 
@@ -796,7 +819,8 @@ impl crate::context::ForeignServerInfoRead for SchemaCatalog {
 
 impl crate::context::ForeignServerInfoWrite for SchemaFileContext {
     fn register_foreign_server(&mut self, definition: &ForeignServerDefinition) {
-        self.catalog
+        self.inner
+            .catalog
             .foreign_servers
             .insert(definition.name().to_owned(), definition.clone());
         self.record_named_extension_member(
@@ -818,7 +842,8 @@ impl crate::context::ForeignDataWrapperInfoRead for SchemaCatalog {
 
 impl crate::context::ForeignDataWrapperInfoWrite for SchemaFileContext {
     fn register_foreign_data_wrapper(mut self, definition: &CreateForeignDataWrapper) -> Self {
-        self.catalog
+        self.inner
+            .catalog
             .foreign_data_wrappers
             .insert(definition.name().to_owned(), definition.clone());
         self.record_named_extension_member(
@@ -908,12 +933,12 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
         class: &OperatorClassDefinition,
         family: &OperatorFamily,
     ) -> Self {
-        self.catalog.operator_classes.push(class.clone());
+        self.inner.catalog.operator_classes.push(class.clone());
         self.publish_operator_family(family)
     }
 
     fn publish_operator_family(mut self, family: &OperatorFamily) -> Self {
-        self.catalog.store_operator_family(family);
+        self.inner.catalog.store_operator_family(family);
         self
     }
 }
@@ -954,7 +979,8 @@ impl crate::context::TextSearchDictionaryInfoRead for SchemaCatalog {
 
 impl crate::context::AccessMethodInfoWrite for SchemaFileContext {
     fn register_access_method(mut self, definition: &AccessMethodDefinition) -> Self {
-        self.catalog
+        self.inner
+            .catalog
             .access_methods
             .insert(definition.name().to_owned(), definition.clone());
         self
@@ -963,7 +989,8 @@ impl crate::context::AccessMethodInfoWrite for SchemaFileContext {
 
 impl crate::context::TextSearchTemplateInfoWrite for SchemaFileContext {
     fn register_text_search_template(mut self, definition: &TextSearchTemplateDefinition) -> Self {
-        self.catalog
+        self.inner
+            .catalog
             .text_search_templates
             .insert(definition.name().to_owned(), definition.clone());
         self
@@ -975,7 +1002,8 @@ impl crate::context::TextSearchDictionaryInfoWrite for SchemaFileContext {
         mut self,
         definition: &TextSearchDictionaryDefinition,
     ) -> Self {
-        self.catalog
+        self.inner
+            .catalog
             .text_search_dictionaries
             .insert(definition.name().to_owned(), definition.clone());
         self
@@ -1070,7 +1098,8 @@ impl BaseParseContext for SchemaCatalog {
 
 impl crate::context::TriggerInfoWrite for SchemaFileContext {
     fn register_trigger(mut self, trigger: &CreateTrigger) -> Result<Self, AnalysisError> {
-        self.catalog
+        self.inner
+            .catalog
             .triggers
             .insert(trigger.identity().clone(), Some(trigger.clone()));
         Ok(self)
@@ -1082,10 +1111,13 @@ impl crate::context::TriggerInfoWrite for SchemaFileContext {
     ) -> Result<Self, AnalysisError> {
         if let Some(mut table) = self.get_table_impl(target).cloned() {
             table.associate_trigger(name);
-            self.catalog.tables.insert_create_table(target, &table);
+            self.inner
+                .catalog
+                .tables
+                .insert_create_table(target, &table);
         } else if let Some(mut view) = self.get_view_impl(target).cloned() {
             view.associate_trigger(name);
-            self.catalog.views.insert(target, &view);
+            self.inner.catalog.views.insert(target, &view);
         } else {
             self.report_analysis_problem(AnalysisProblem::trigger(&TriggerProblem::target(
                 target,
@@ -1094,7 +1126,7 @@ impl crate::context::TriggerInfoWrite for SchemaFileContext {
         Ok(self)
     }
     fn cancel_trigger(mut self, identity: &TriggerIdentity) -> Result<Self, AnalysisError> {
-        self.catalog.triggers.insert(identity.clone(), None);
+        self.inner.catalog.triggers.insert(identity.clone(), None);
         Ok(self)
     }
     fn dissociate_trigger(
@@ -1104,10 +1136,13 @@ impl crate::context::TriggerInfoWrite for SchemaFileContext {
     ) -> Result<Self, AnalysisError> {
         if let Some(mut table) = self.get_table_impl(target).cloned() {
             table.dissociate_trigger(name);
-            self.catalog.tables.insert_create_table(target, &table);
+            self.inner
+                .catalog
+                .tables
+                .insert_create_table(target, &table);
         } else if let Some(mut view) = self.get_view_impl(target).cloned() {
             view.dissociate_trigger(name);
-            self.catalog.views.insert(target, &view);
+            self.inner.catalog.views.insert(target, &view);
         } else {
             self.report_analysis_problem(AnalysisProblem::trigger(&TriggerProblem::target(
                 target,
@@ -1119,7 +1154,7 @@ impl crate::context::TriggerInfoWrite for SchemaFileContext {
 
 impl crate::context::ParameterTypeHintRead for SchemaFileContext {
     fn get_parameter_typehint(&self, index: usize) -> Option<TypeReference> {
-        self.parameter_type_hints.lookup(index)
+        self.inner.parameter_type_hints.lookup(index)
     }
 }
 
@@ -1153,7 +1188,7 @@ mod test_parameter_type_hint_read {
 
 impl crate::context::ParameterTypeHintWrite for SchemaFileContext {
     fn setup_typehinting(&mut self, hints: &[Option<&str>]) -> Result<(), AnalysisError> {
-        self.parameter_type_hints = ParameterTypeHints::resolve(hints, self)?;
+        self.inner.parameter_type_hints = ParameterTypeHints::resolve(hints, self)?;
         Ok(())
     }
 }
@@ -1321,7 +1356,7 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn is_postgres_builtin_schema(&self) -> bool {
-        self.postgres_builtin_schema
+        self.inner.postgres_builtin_schema
     }
 
     fn apply_create_cast(mut self, statement: &CreateCast) -> Result<Self, AnalysisError> {
@@ -1336,6 +1371,7 @@ impl ParseContext for SchemaFileContext {
         };
         let name = identity.name().to_name_string();
         let previous = self
+            .inner
             .catalog
             .get_operator_op(identity.name(), identity.binary(), true);
         match (&mut definition, previous) {
@@ -1348,12 +1384,19 @@ impl ParseContext for SchemaFileContext {
             _ => {}
         }
         if identity.binary() {
-            self.catalog.binary_operators.insert(&name, definition);
+            self.inner
+                .catalog
+                .binary_operators
+                .insert(&name, definition);
         } else {
-            self.catalog.right_unary_operators.insert(&name, definition);
+            self.inner
+                .catalog
+                .right_unary_operators
+                .insert(&name, definition);
         }
         let links = statement.links();
-        self.catalog
+        self.inner
+            .catalog
             .operator_links
             .insert(identity.clone(), Some(links.clone()));
         for commutator in [true, false] {
@@ -1361,11 +1404,12 @@ impl ParseContext for SchemaFileContext {
                 && related != identity
             {
                 let links = self
+                    .inner
                     .catalog
                     .operator_links(related)
                     .cloned()
                     .unwrap_or_default();
-                self.catalog.operator_links.insert(
+                self.inner.catalog.operator_links.insert(
                     related.clone(),
                     Some(links.with_reciprocal(commutator, identity)),
                 );
@@ -1383,7 +1427,7 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn apply_alter_operator(mut self, statement: &AlterOperator) -> Result<Self, AnalysisError> {
-        self.catalog.operator_links.extend(
+        self.inner.catalog.operator_links.extend(
             statement
                 .updates()
                 .iter()
@@ -1393,11 +1437,11 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn active_extension(&self) -> Option<&str> {
-        self.active_extension.as_deref()
+        self.inner.active_extension.as_deref()
     }
 
     fn lint_configuration(&self) -> &::sql_fun_core::LintConfigurations {
-        &self.lint_configuration
+        &self.inner.lint_configuration
     }
     fn apply_creation_group<F>(
         mut self,
@@ -1408,34 +1452,33 @@ impl ParseContext for SchemaFileContext {
     {
         // Stage a sparse child layer. Failed groups discard only their writes;
         // sharing the baseline avoids cloning catalog tries or definition bodies.
-        let path = self.catalog.sql_source_path.clone();
-        let args = self.catalog.args.clone();
-        let metadata = self.catalog.metadata.clone();
-        let empty = Self::new(&path, &self.catalog.base, &args, &metadata).catalog;
-        let previous = std::mem::replace(&mut self.catalog, empty);
-        let baseline = FrozenBaseContext::from_boxed(previous);
-        self.catalog = Self::new(&path, &baseline, &args, &metadata).catalog;
-        self.catalog.source = baseline.get_source_path_with_span().cloned();
-        let before = self.problems.len();
-        let AstAndContextPair(ast, mut context) = operation(self)?;
-        if context.problems[before..]
+        let path = self.inner.catalog.sql_source_path.clone();
+        let args = self.inner.catalog.args.clone();
+        let metadata = self.inner.catalog.metadata.clone();
+        let baseline = FrozenBaseContext::from_boxed(self.inner.catalog);
+        self.inner.catalog = Box::new(SchemaCatalog::new(&path, &baseline, &args, &metadata));
+        self.inner.catalog.source = baseline.get_source_path_with_span().cloned();
+        let before = self.inner.problems.len();
+        let mut result = operation(self)?;
+        let context = result.context_mut();
+        if context.inner.problems[before..]
             .iter()
             .any(|problem| !matches!(problem, AnalysisProblem::Lint(_)))
         {
-            context.catalog = Self::new(&path, &baseline, &args, &metadata).catalog;
-            context.catalog.source = baseline.get_source_path_with_span().cloned();
+            *context.inner.catalog = SchemaCatalog::new(&path, &baseline, &args, &metadata);
+            context.inner.catalog.source = baseline.get_source_path_with_span().cloned();
         }
-        Ok(AstAndContextPair::new(ast, context))
+        Ok(result)
     }
     fn insert_role(&mut self, role: &Role) {
-        self.catalog.ownership.insert_role(role);
+        self.inner.catalog.ownership.insert_role(role);
     }
     fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange) {
-        self.catalog.apply_extension_membership(change);
+        self.inner.catalog.apply_extension_membership(change);
     }
 
     fn insert_owned_object(&mut self, definition: &OwnedObjectDefinition) {
-        self.catalog.ownership.insert(definition);
+        self.inner.catalog.ownership.insert(definition);
     }
     fn apply_alter_owner(self, alteration: &AlterOwner) -> Result<Self, AnalysisError> {
         self.apply_ownership_change(alteration)
@@ -1456,51 +1499,51 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn resolve_cursor(&self, name: &str) -> Option<&CursorInfo> {
-        self.cursors.cursor(name)
+        self.inner.cursors.cursor(name)
     }
     fn bind_cursor(&mut self, name: &str, info: &CursorInfo) {
-        self.cursors.bind(name, info);
+        self.inner.cursors.bind(name, info);
     }
     fn remove_cursor(&mut self, name: &str) {
-        self.cursors.remove(name);
+        self.inner.cursors.remove(name);
     }
     fn analysis_state(&self) -> &AnalysisState {
-        &self.analysis_state
+        &self.inner.analysis_state
     }
     fn analysis_state_mut(&mut self) -> &mut AnalysisState {
-        &mut self.analysis_state
+        &mut self.inner.analysis_state
     }
 
     fn parameter_constraints(&self) -> &ParameterConstraints {
-        &self.parameter_constraints
+        &self.inner.parameter_constraints
     }
 
     fn set_parameter_constraints(&mut self, constraints: &ParameterConstraints) {
-        self.parameter_constraints = constraints.clone();
+        self.inner.parameter_constraints = constraints.clone();
     }
 
     fn retain_catalog(&self) -> FrozenBaseContext {
-        FrozenBaseContext::from_boxed(self.catalog.clone())
+        FrozenBaseContext::from_boxed(self.inner.catalog.clone())
     }
 
     fn freeze(self) -> FrozenBaseContext {
-        FrozenBaseContext::from_boxed(self.catalog)
+        FrozenBaseContext::from_boxed(self.inner.catalog)
     }
 
     fn set_search_path(&mut self, search_path: &[SchemaName]) {
-        self.catalog.search_path = search_path.to_vec();
+        self.inner.catalog.search_path = search_path.to_vec();
     }
 
     fn set_statement_span(&mut self, statement_span: StringSpan) {
-        self.statement_span = statement_span;
-        self.catalog.source = Some(SourcePathWithSpan::new(
-            &self.catalog.sql_source_path,
+        self.inner.statement_span = statement_span;
+        self.inner.catalog.source = Some(SourcePathWithSpan::new(
+            &self.inner.catalog.sql_source_path,
             &statement_span,
         ));
     }
 
     fn set_source_file(&mut self, source_access_service: Box<dyn SourceAccessService>) {
-        self.source_access_service = Some(source_access_service);
+        self.inner.source_access_service = Some(source_access_service);
     }
 
     fn apply_create_extension(
@@ -1518,7 +1561,8 @@ impl ParseContext for SchemaFileContext {
             }
             return Ok(self);
         }
-        self.catalog
+        self.inner
+            .catalog
             .extensions
             .insert(name, create_extension.clone());
         Ok(self)
@@ -1526,7 +1570,8 @@ impl ParseContext for SchemaFileContext {
 
     fn apply_variable_set(mut self, variable_set: &VariableSet) -> Result<Self, AnalysisError> {
         let name = variable_set.name();
-        self.catalog
+        self.inner
+            .catalog
             .variables
             .insert(name, variable_set.value().clone());
         Ok(self)
@@ -1544,14 +1589,17 @@ impl ParseContext for SchemaFileContext {
             }
             return Ok(self);
         }
-        self.catalog.schemas.insert(name, create_schema.clone());
+        self.inner
+            .catalog
+            .schemas
+            .insert(name, create_schema.clone());
         self.record_named_extension_member(ObjectKind::SCHEMA, &FullName::from_local_name(name));
         Ok(self)
     }
 
     fn apply_comment(mut self, comment: &Comment) -> Result<Self, AnalysisError> {
         let target = comment.target();
-        self.catalog.comments.insert(
+        self.inner.catalog.comments.insert(
             target,
             (*comment.object_type(), String::from(comment.comment())),
         );
@@ -1560,7 +1608,7 @@ impl ParseContext for SchemaFileContext {
 
     fn apply_alter_index(mut self, index: &AlterIndex) -> Result<Self, AnalysisError> {
         if let Some(replacement) = index.replacement() {
-            self.catalog.store_index(replacement);
+            self.inner.catalog.store_index(replacement);
         }
         Ok(self)
     }
@@ -1601,6 +1649,7 @@ mod test_extension_record {
 
         assert_eq!(
             context
+                .inner
                 .catalog
                 .extensions
                 .get(extension.name())
@@ -1882,12 +1931,15 @@ impl SchemaFileContext {
         target: &TypeReference,
         cast: CastDefinition,
     ) {
-        if let Some(targets) = self.catalog.casts.get_mut(&source.to_string()) {
+        if let Some(targets) = self.inner.catalog.casts.get_mut(&source.to_string()) {
             targets.insert(&target.to_string(), cast);
         } else {
             let mut targets = TrieMap::new();
             targets.insert(&target.to_string(), cast);
-            self.catalog.casts.insert(&source.to_string(), targets);
+            self.inner
+                .catalog
+                .casts
+                .insert(&source.to_string(), targets);
         }
     }
 }
@@ -1906,13 +1958,19 @@ impl SchemaFileContext {
         let name = OperatorName::from_parts(Some("pg_catalog"), name).to_name_string();
         match operator {
             OperatorDefinition::Binary(_) => {
-                self.catalog.binary_operators.insert(&name, operator);
+                self.inner.catalog.binary_operators.insert(&name, operator);
             }
             OperatorDefinition::LeftUnary(_) => {
-                self.catalog.left_unary_operators.insert(&name, operator);
+                self.inner
+                    .catalog
+                    .left_unary_operators
+                    .insert(&name, operator);
             }
             OperatorDefinition::RightUnary(_) => {
-                self.catalog.right_unary_operators.insert(&name, operator);
+                self.inner
+                    .catalog
+                    .right_unary_operators
+                    .insert(&name, operator);
             }
         }
     }

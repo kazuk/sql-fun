@@ -113,7 +113,7 @@ fn rejected_create_retains_expression_and_does_not_publish(
         "{:?}",
         context.problems()
     );
-    context.problems.clear();
+    context.inner.problems.clear();
     let context = context.apply_create_table(&rejected)?;
     assert!(
         context

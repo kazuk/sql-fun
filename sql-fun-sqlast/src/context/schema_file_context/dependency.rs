@@ -26,10 +26,10 @@ impl CatalogDependent for OwnedIndex {
             if let Some(mut table) = context.get_table_impl(&table_name).cloned()
                 && table.clear_replica_identity_index(&self.0)
             {
-                context.catalog.store_table(&table_name, &table);
+                context.inner.catalog.store_table(&table_name, &table);
             }
         }
-        Arc::make_mut(&mut context.catalog.dropped_indexes).insert(self.0.clone());
+        Arc::make_mut(&mut context.inner.catalog.dropped_indexes).insert(self.0.clone());
         Ok(())
     }
 }
@@ -91,14 +91,14 @@ impl CatalogDependent for RegisteredForeignKey {
         if !removed {
             return AnalysisError::raise_unexpected_none("dependent foreign key");
         }
-        context.catalog.store_table(&self.table, &table);
+        context.inner.catalog.store_table(&self.table, &table);
         Ok(())
     }
 }
 
 impl SchemaFileContext {
     pub(super) fn store_created_index(&mut self, index: &CreateIndex) {
-        self.catalog.store_index(index);
+        self.inner.catalog.store_index(index);
         self.register_index_owner(index);
     }
 
@@ -218,7 +218,7 @@ impl SchemaFileContext {
             targets.push(target.clone());
         }
         dependents.push(registration);
-        let dependencies = Arc::make_mut(&mut self.catalog.dependencies);
+        let dependencies = Arc::make_mut(&mut self.inner.catalog.dependencies);
         dependencies.replace_sources(dependent, targets);
         dependencies.replace(target, dependents);
     }
@@ -233,7 +233,7 @@ impl SchemaFileContext {
         dependents.retain(|edge| edge.dependent() != dependent);
         let mut targets = self.dependency_targets(dependent).to_vec();
         targets.retain(|candidate| candidate != target);
-        let dependencies = Arc::make_mut(&mut self.catalog.dependencies);
+        let dependencies = Arc::make_mut(&mut self.inner.catalog.dependencies);
         dependencies.replace(target.clone(), dependents);
         dependencies.replace_sources(dependent.clone(), targets);
     }

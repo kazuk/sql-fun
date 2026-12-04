@@ -183,7 +183,7 @@ impl TableInfoWrite for SchemaFileContext {
             }) {
                 return Ok(self);
             }
-            let previous = self.catalog.clone();
+            let previous = self.inner.catalog.clone();
             self.apply_registered_constraint_removals(&key, alter_table)?;
             if let Some(updated) = self.get_table_impl(&key) {
                 table = updated.clone();
@@ -202,7 +202,7 @@ impl TableInfoWrite for SchemaFileContext {
                 &self.creation_span(),
             )))?;
             if let Some(previous) = previous {
-                self.catalog = previous;
+                self.inner.catalog = previous;
             }
             return Ok(self);
         }
@@ -222,13 +222,13 @@ impl TableInfoWrite for SchemaFileContext {
         }
         let Some(indexes) = self.alter_indexes(alter_table, &key, implicit_changes)? else {
             if let Some(previous) = previous {
-                self.catalog = previous;
+                self.inner.catalog = previous;
             }
             return Ok(self);
         };
         table.record_added_sequences(alter_table.addition_sequences());
         self = alter_table.apply_activation_effects(self)?;
-        self.catalog.store_table(&key, &table);
+        self.inner.catalog.store_table(&key, &table);
         if let Some(owner) = alter_table.applied_owner() {
             self.change_dependent_sequence_owners(&TableName::from(key.clone()), owner);
         }
@@ -236,7 +236,7 @@ impl TableInfoWrite for SchemaFileContext {
             self.store_created_index(&index);
         }
         for sequence in alter_table.addition_sequences() {
-            self.catalog.store_sequence(sequence.name(), sequence);
+            self.inner.catalog.store_sequence(sequence.name(), sequence);
         }
         self.apply_registered_constraint_changes(alter_table)?;
         self.register_new_foreign_keys(&key, &table, Some(&previous_table));
@@ -252,7 +252,7 @@ impl TableInfoWrite for SchemaFileContext {
             };
             let mut table = table;
             table.push_drop_statement(drop_table);
-            self.catalog.store_table(&key, &table);
+            self.inner.catalog.store_table(&key, &table);
         }
         Ok(self)
     }
@@ -267,7 +267,7 @@ impl TableInfoWrite for SchemaFileContext {
     }
 
     fn insert_create_table(&mut self, name: &FullName, create_table: &CreateTable) {
-        self.catalog.store_table(name, create_table);
+        self.inner.catalog.store_table(name, create_table);
         self.record_named_extension_member(ObjectKind::TABLE, name);
     }
 }
@@ -395,9 +395,10 @@ mod test_drop_catalog_key {
         // DROP records a statement without removing the table. Verify that its
         // local copy shadows the resolved key, not the unqualified declaration.
         let key = FullName::with_schema(selected, "items");
-        assert!(context.catalog.tables.get(&key).is_some());
+        assert!(context.inner.catalog.tables.get(&key).is_some());
         assert!(
             context
+                .inner
                 .catalog
                 .tables
                 .get(&"items".parse::<FullName>()?)

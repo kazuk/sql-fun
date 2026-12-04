@@ -66,34 +66,34 @@ impl TypeInfoRead for SchemaCatalog {
 
 impl TypeInfoRead for SchemaFileContext {
     fn local_type_references(&self) -> Vec<TypeReference> {
-        self.catalog.local_type_references()
+        self.inner.catalog.local_type_references()
     }
 
     fn type_references(&self) -> Vec<TypeReference> {
-        self.catalog.type_references()
+        self.inner.catalog.type_references()
     }
 
     fn builtin_type_ordered(&self, name: &FullName) -> Option<bool> {
-        self.catalog.builtin_type_ordered(name)
+        self.inner.catalog.builtin_type_ordered(name)
     }
 
     fn get_type_impl(&self, key: &FullName) -> Option<&TypeDefinition> {
-        self.catalog.get_type_impl(key)
+        self.inner.catalog.get_type_impl(key)
     }
 
     fn array_type_by_catalog_name(&self, key: &FullName) -> Option<TypeReference> {
-        self.catalog.array_type_by_catalog_name(key)
+        self.inner.catalog.array_type_by_catalog_name(key)
     }
 
     fn get_array_item_type(&self, type_name: &TypeReference) -> Option<TypeReference> {
-        self.catalog.get_array_item_type(type_name)
+        self.inner.catalog.get_array_item_type(type_name)
     }
 }
 
 impl TypeInfoWrite for SchemaFileContext {
     fn insert_table_ref_type(&mut self, name: &TableName) {
-        self.catalog.renamed_types.remove(name.full_name());
-        self.catalog.types.insert_table_ref(name);
+        self.inner.catalog.renamed_types.remove(name.full_name());
+        self.inner.catalog.types.insert_table_ref(name);
     }
 
     fn insert_create_composite_type(
@@ -101,38 +101,52 @@ impl TypeInfoWrite for SchemaFileContext {
         name: &FullName,
         create_comp_type: &CreateCompositeType,
     ) {
-        self.catalog.renamed_types.remove(name);
-        self.catalog
+        self.inner.catalog.renamed_types.remove(name);
+        self.inner
+            .catalog
             .types
             .insert_create_composite_type(name, create_comp_type);
-        self.catalog.view_tombstones.remove(name);
-        self.catalog
+        self.inner.catalog.view_tombstones.remove(name);
+        self.inner
+            .catalog
             .objects
             .insert(&name.to_string(), Kind::composite_type());
         self.record_named_extension_member(ObjectKind::TYPE, name);
     }
 
     fn insert_create_domain(&mut self, name: &FullName, create_domain: &CreateDomain) {
-        self.catalog.renamed_types.remove(name);
-        self.catalog.types.insert_create_domain(name, create_domain);
+        self.inner.catalog.renamed_types.remove(name);
+        self.inner
+            .catalog
+            .types
+            .insert_create_domain(name, create_domain);
         self.record_named_extension_member(ObjectKind::DOMAIN, name);
     }
 
     fn insert_shell_or_base_type(&mut self, name: &FullName, definition: &TypeDefinition) {
-        self.catalog.renamed_types.remove(name);
-        self.catalog.types.replace_definition(name, definition);
+        self.inner.catalog.renamed_types.remove(name);
+        self.inner
+            .catalog
+            .types
+            .replace_definition(name, definition);
         if definition.is_shell() {
             self.record_named_extension_member(ObjectKind::TYPE, name);
         }
     }
 
     fn replace_type_settings(&mut self, name: &FullName, definition: &TypeDefinition) {
-        self.catalog.types.replace_definition(name, definition);
+        self.inner
+            .catalog
+            .types
+            .replace_definition(name, definition);
     }
 
     fn insert_create_enum(&mut self, name: &FullName, create_enum: &CreateEnum) {
-        self.catalog.renamed_types.remove(name);
-        self.catalog.types.insert_create_enum(name, create_enum);
+        self.inner.catalog.renamed_types.remove(name);
+        self.inner
+            .catalog
+            .types
+            .insert_create_enum(name, create_enum);
         self.record_named_extension_member(ObjectKind::TYPE, name);
     }
 }

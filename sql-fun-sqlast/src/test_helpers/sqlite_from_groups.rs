@@ -1,6 +1,6 @@
 use crate::context::{BaseParseContext as _, MutSourcePathWithSpan as _};
 use crate::{
-    AstAndContextPair, CacheContext, StringSpan,
+    CacheContext, StringSpan,
     ast::{Dialect, Statement, StatementNode},
 };
 
@@ -47,8 +47,8 @@ pub(crate) fn analyze(sql: &str) -> Result<(SelectStatement, TestParseContext), 
         Dialect::sqlite(),
         StringSpan::new(0, sql.len()),
     );
-    let AstAndContextPair(ast, context) =
-        SemAst::from_ast(&statement, context, &mut CacheContext::new())?;
+    let (ast, context) =
+        SemAst::from_ast(&statement, context, &mut CacheContext::new())?.into_parts();
     assert_eq!(
         context.metadata().connector().as_deref(),
         Some("selected-connector")

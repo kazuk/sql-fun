@@ -236,7 +236,9 @@ impl SchemaFileContext {
     ) {
         for mut sequence in self.sequences_owned_by(table) {
             sequence.change_owner(owner);
-            self.catalog.store_sequence(sequence.name(), &sequence);
+            self.inner
+                .catalog
+                .store_sequence(sequence.name(), &sequence);
         }
     }
 }
@@ -355,7 +357,7 @@ impl SchemaFileContext {
         let name = identity.name();
         if let Some(mut definition) = self.get_table_impl(name).cloned() {
             definition.change_owner(owner);
-            self.catalog.store_table(name, &definition);
+            self.inner.catalog.store_table(name, &definition);
             self.change_dependent_sequence_owners(&TableName::from(name.clone()), owner);
         }
     }
@@ -364,7 +366,7 @@ impl SchemaFileContext {
         let name = identity.name();
         if let Some(mut definition) = self.get_sequence_impl(name).cloned() {
             definition.change_owner(owner);
-            self.catalog.store_sequence(name, &definition);
+            self.inner.catalog.store_sequence(name, &definition);
         }
     }
 
@@ -376,7 +378,7 @@ impl SchemaFileContext {
         let name = identity.name();
         if let Some(mut definition) = self.get_view_impl(name).cloned() {
             definition.change_owner(owner);
-            self.catalog.store_view(name, &definition)?;
+            self.inner.catalog.store_view(name, &definition)?;
         }
         Ok(())
     }
@@ -385,7 +387,10 @@ impl SchemaFileContext {
         let name = identity.name();
         if let Some(mut definition) = self.get_type_impl(name).cloned() {
             if definition.change_owner(owner) {
-                self.catalog.types.replace_definition(name, &definition);
+                self.inner
+                    .catalog
+                    .types
+                    .replace_definition(name, &definition);
             } else {
                 self.retain_owner_override(identity, owner);
             }
@@ -431,7 +436,8 @@ impl SchemaFileContext {
         let name = identity.name();
         if let Some(mut definition) = self.schema_definition(name.name().as_str()).cloned() {
             definition.change_owner(owner);
-            self.catalog
+            self.inner
+                .catalog
                 .schemas
                 .insert(name.name().as_str(), definition);
         } else {
@@ -443,7 +449,7 @@ impl SchemaFileContext {
         let name = identity.name();
         if let Some(mut definition) = self.exact_routine_definition(identity) {
             definition.change_owner(owner);
-            self.catalog.functions.insert(name, &definition);
+            self.inner.catalog.functions.insert(name, &definition);
         } else {
             self.retain_owner_override(identity, owner);
         }
@@ -534,7 +540,8 @@ mod test_exact_overload_changes_survive_freezing_without_changing_base_or_siblin
 
 impl SchemaFileContext {
     fn retain_owner_override(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
-        self.catalog
+        self.inner
+            .catalog
             .ownership
             .insert(&OwnedObjectDefinition::new(identity, Some(owner)));
     }
@@ -547,17 +554,19 @@ impl SchemaFileContext {
         }
         let declaration = change.declaration();
         for &oid in change.large_object_targets() {
-            let declarations =
-                self.catalog
-                    .large_objects
-                    .entry(oid)
-                    .or_insert_with(|| LargeObjectDeclarations {
-                        privileges: self
-                            .catalog
-                            .base
-                            .large_object_privilege_declarations(oid)
-                            .to_vec(),
-                    });
+            let declarations = self
+                .inner
+                .catalog
+                .large_objects
+                .entry(oid)
+                .or_insert_with(|| LargeObjectDeclarations {
+                    privileges: self
+                        .inner
+                        .catalog
+                        .base
+                        .large_object_privilege_declarations(oid)
+                        .to_vec(),
+                });
             declarations.privileges.push(declaration.clone());
         }
         for identity in change.targets() {
@@ -588,7 +597,7 @@ impl SchemaFileContext {
     ) {
         if let Some(mut definition) = self.get_table_impl(name).cloned() {
             definition.append_privilege(declaration);
-            self.catalog.store_table(name, &definition);
+            self.inner.catalog.store_table(name, &definition);
         }
     }
 
@@ -598,7 +607,7 @@ impl SchemaFileContext {
                 ViewLike::View(view) => view.append_privilege(declaration),
                 ViewLike::MaterializedView(view) => view.append_privilege(declaration),
             }
-            self.catalog.views.insert(name, &definition);
+            self.inner.catalog.views.insert(name, &definition);
         }
     }
 
@@ -609,7 +618,7 @@ impl SchemaFileContext {
     ) {
         if let Some(mut definition) = self.get_sequence_impl(name).cloned() {
             definition.append_privilege(declaration);
-            self.catalog.store_sequence(name, &definition);
+            self.inner.catalog.store_sequence(name, &definition);
         }
     }
 
@@ -625,19 +634,22 @@ impl SchemaFileContext {
             .find(|definition| definition.ownership_identity(name) == *identity)
         {
             definition.append_privilege(declaration);
-            self.catalog.functions.insert(name, &definition);
+            self.inner.catalog.functions.insert(name, &definition);
         }
     }
 
     fn append_type_privilege(&mut self, name: &FullName, declaration: &ObjectPrivilegeDeclaration) {
         if let Some(mut definition) = self.get_type_impl(name).cloned() {
             if definition.append_privilege(declaration) {
-                self.catalog.types.replace_definition(name, &definition);
+                self.inner
+                    .catalog
+                    .types
+                    .replace_definition(name, &definition);
             } else if matches!(definition, TypeDefinition::TableRef(..))
                 && let Some(mut table) = self.get_table_impl(name).cloned()
             {
                 table.append_row_type_privilege(declaration);
-                self.catalog.store_table(name, &table);
+                self.inner.catalog.store_table(name, &table);
             }
         }
     }
@@ -649,7 +661,8 @@ impl SchemaFileContext {
     ) {
         if let Some(mut definition) = self.schema_definition(name.name().as_str()).cloned() {
             definition.append_privilege(declaration);
-            self.catalog
+            self.inner
+                .catalog
                 .schemas
                 .insert(name.name().as_str(), definition);
         }
@@ -667,7 +680,7 @@ impl SchemaFileContext {
             .find(|definition| definition.identity() == identity)
         {
             definition.append_privilege(declaration);
-            self.catalog.ownership.insert(&definition);
+            self.inner.catalog.ownership.insert(&definition);
         }
     }
 }
@@ -800,9 +813,9 @@ impl SchemaFileContext {
             if let Some(mut role) = self.role_by_name(name).cloned() {
                 role.append_membership(declaration);
                 if self.registered_role_by_name(name).is_some() {
-                    self.catalog.ownership.insert_role(&role);
+                    self.inner.catalog.ownership.insert_role(&role);
                 } else {
-                    self.catalog.configured_roles.insert(role);
+                    self.inner.catalog.configured_roles.insert(role);
                 }
             }
         }

@@ -62,7 +62,7 @@ use sql_fun_core::IVec;
 use std::{io::SeekFrom, path::Path, string::String as StdString};
 
 /// Semantic AST and parse context result
-pub struct AstAndContextPair<TParseContext>(SemAst, TParseContext)
+pub struct AstAndContextPair<TParseContext>(Box<SemAst>, TParseContext)
 where
     TParseContext: ParseContext;
 
@@ -77,9 +77,9 @@ where
         self.0.lint_deprecated(&mut self.1)
     }
 
-    /// create instance
-    pub const fn new(ast: SemAst, context: TParseContext) -> Self {
-        Self(ast, context)
+    /// Store an analyzed statement and its updated context.
+    pub fn new(ast: SemAst, context: TParseContext) -> Self {
+        Self(Box::new(ast), context)
     }
 
     /// Analyzed statement produced by the selected parse context.
@@ -91,6 +91,14 @@ where
     /// Consume the analysis result and continue with its updated catalog context.
     pub fn into_context(self) -> TParseContext {
         self.1
+    }
+
+    pub(crate) fn into_parts(self) -> (SemAst, TParseContext) {
+        (*self.0, self.1)
+    }
+
+    pub(crate) const fn context_mut(&mut self) -> &mut TParseContext {
+        &mut self.1
     }
 
     /// Context containing diagnostics and catalog updates from analysis.
@@ -353,8 +361,8 @@ impl PostgresDialect {
                 Dialect::postgres(),
                 StringSpan::new(0, statement.len()),
             );
-            let AstAndContextPair(sem, rcontext) =
-                SemAst::from_ast(&statement, context, &mut CacheContext::new())?;
+            let (sem, rcontext) =
+                SemAst::from_ast(&statement, context, &mut CacheContext::new())?.into_parts();
             sem_results.push(sem);
             context = rcontext;
         }

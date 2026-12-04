@@ -35,18 +35,20 @@ impl SchemaFileContext {
         definition.rename_expressions(original, destination)?;
         let updates = RenameUpdates::prepare(&self, original, destination)?;
         // All fallible work precedes the commit. A frozen parent is never changed.
-        let key = self.catalog.relation_identity(original.full_name());
-        self.catalog.renamed_relations.insert(key.clone());
-        self.catalog.renamed_tables.insert(key.clone());
+        let key = self.inner.catalog.relation_identity(original.full_name());
+        self.inner.catalog.renamed_relations.insert(key.clone());
+        self.inner.catalog.renamed_tables.insert(key.clone());
         if self.dialect() == Dialect::postgres() {
             for kind in [ObjectKind::TABLE, ObjectKind::TYPE] {
-                self.catalog
+                self.inner
+                    .catalog
                     .rename_extension_member(kind, &key, destination.full_name());
             }
-            self.catalog.renamed_types.insert(key.clone());
-            self.catalog.types.insert_table_ref(destination);
+            self.inner.catalog.renamed_types.insert(key.clone());
+            self.inner.catalog.types.insert_table_ref(destination);
         }
-        self.catalog
+        self.inner
+            .catalog
             .store_table(destination.full_name(), &definition);
         for index in &updates.indexes {
             if let Some((_, constraint)) = index.owning_constraint() {
@@ -61,7 +63,7 @@ impl SchemaFileContext {
             }
         }
         self.rename_foreign_key_owners(&key, destination.full_name(), &definition);
-        updates.commit(&mut self.catalog, destination);
+        updates.commit(&mut self.inner.catalog, destination);
         Ok(self)
     }
 }

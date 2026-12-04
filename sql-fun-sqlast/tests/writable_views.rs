@@ -589,6 +589,9 @@ fn invalid_view_declarations_are_structured(
     Ok(())
 }
 
+// The timed-out incomplete view metadata test was removed in
+// b04e9b56d62f6692b17947ef4fdf61fb9832faa9.
+
 #[cfg(feature = "sqlite")]
 #[test]
 fn sqlite_trigger_namespace_and_column_case_match_engine() -> Result<(), Box<dyn std::error::Error>>

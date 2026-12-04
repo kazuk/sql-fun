@@ -342,6 +342,7 @@ impl CreateIndex {
                     && self.key_columns.0.iter().any(|key| {
                         let name = match &key.element {
                             IndexElement::ColumnName(name) => Some(name),
+                            IndexElement::BoundColumn(binding) => binding.index_column_name(),
                             IndexElement::Expr(expr) => expr.index_column_name(),
                         };
                         name == Some(column)

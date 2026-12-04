@@ -91,4 +91,4 @@ diagnostics.
 
 The `long_identifier` lint currently omits the output name introduced by
 recursive CTE `SEARCH ... SET`.
-See [#1356](https://github.com/kazuk/sql-fun/issues/1356).
+See [#1140](https://github.com/kazuk/sql-fun/issues/1140).

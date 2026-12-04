@@ -303,7 +303,8 @@ delivery and SQL rendering are not supported. For NOTIFY within a rule, see
 sql-fun analyzes PostgreSQL `CREATE SERVER` in standalone SQL and schema
 scripts. The named foreign-data wrapper must already be declared in the
 analysis catalog, for example by a selected extension. A successful schema
-declaration makes the server name available to subsequent schema statements.
+declaration makes the server available to subsequent schema statements,
+including ownership changes and privilege declarations.
 
 Server names are database-wide. If the server already exists,
 `IF NOT EXISTS` preserves its definition and skips checking the requested

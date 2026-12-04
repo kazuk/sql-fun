@@ -3,7 +3,7 @@
 // Leave room for the largest frame between checkpoints, including debug builds
 // and semantic factories that clone their inputs. Keep the checkpoint wrappers
 // small and the recursive bodies out of line so the check precedes those frames.
-const RED_ZONE: usize = 256 * 1024;
+const RED_ZONE: usize = 1024 * 1024;
 const SEGMENT_SIZE: usize = 2 * 1024 * 1024;
 
 #[inline]

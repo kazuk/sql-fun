@@ -10,6 +10,7 @@ mod distinct;
 mod engine_version;
 mod facts;
 mod foreign_data_wrapper;
+mod foreign_server;
 mod index;
 mod insert;
 mod lint;
@@ -45,6 +46,7 @@ pub use self::{
         OptionalExpression, SemScalarExpr, TypeList,
     },
     foreign_data_wrapper::{FdwRoutineKind, ForeignDataWrapperFailure, ForeignDataWrapperProblem},
+    foreign_server::{ForeignServerFailure, ForeignServerProblem},
     index::{IndexProblem, IndexProblemKind},
     insert::{InsertProblem, InsertProblemKind},
     lint::{LintProblem, LintTarget},
@@ -523,7 +525,7 @@ pub enum AnalysisProblem {
     /// Invalid foreign-data wrapper declaration.
     ForeignDataWrapper(ForeignDataWrapperProblem),
     /// Invalid foreign server declaration.
-    InvalidForeignServer(String),
+    InvalidForeignServer(ForeignServerProblem),
     /// A rejected PostgreSQL base type definition.
     InvalidBaseType(BaseTypeProblem),
     /// A function declaration has an invalid signature.
@@ -831,6 +833,12 @@ impl AnalysisProblem {
     #[must_use]
     pub fn foreign_data_wrapper(problem: &ForeignDataWrapperProblem) -> Self {
         Self::ForeignDataWrapper(problem.clone())
+    }
+
+    /// Report an invalid PostgreSQL foreign server declaration.
+    #[must_use]
+    pub fn invalid_foreign_server(problem: &ForeignServerProblem) -> Self {
+        Self::InvalidForeignServer(problem.clone())
     }
 
     /// Diagnostic ownership target.
@@ -1343,8 +1351,8 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::Rule(problem) => problem.diagnostic_message(),
             Self::ForeignDataWrapper(problem) => problem.diagnostic_message(),
             Self::InvalidFunctionSignature(problem) => problem.diagnostic_message(),
-            Self::InvalidForeignServer(message)
-            | Self::InvalidTextSearchTemplate(message, _)
+            Self::InvalidForeignServer(problem) => problem.diagnostic_message(),
+            Self::InvalidTextSearchTemplate(message, _)
             | Self::InvalidTextSearchDictionary(message, _)
             | Self::InvalidOperatorDeclaration(message, _)
             | Self::InvalidLanguageDeclaration(message, _)

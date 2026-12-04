@@ -1,12 +1,16 @@
 //! Analyze foreign server declarations and apply their completed outcomes.
 
-use std::collections::HashSet;
+use ::sql_fun_core::analysis_problem::{ForeignServerFailure, ForeignServerProblem};
 
 use crate::{
     AstAndContextPair,
-    ast::ForeignServer,
+    ast::{FdwOption, ForeignServer, ObjectKind},
     context::ParseContext,
-    sem::{AnalysisError, AnalysisProblem, SemAst},
+    names::FullName,
+    sem::{
+        AnalysisError, AnalysisProblem, OwnedObjectDefinition, OwnerSpecification,
+        OwnershipIdentity, SemAst,
+    },
 };
 
 /// The database-wide identity and wrapper binding of a foreign server.
@@ -45,7 +49,7 @@ pub enum ForeignServerDeclaration {
     /// Register the completed definition.
     Register(ForeignServerDefinition),
     /// The declaration failed offline validation.
-    Reject,
+    Reject(ForeignServerFailure),
     /// An existing server was preserved by IF NOT EXISTS.
     Skip,
 }
@@ -84,66 +88,39 @@ impl CreateForeignServer {
         syntax: &ForeignServer,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
-        let (resolution, declaration, problem) = Self::resolve(syntax, context);
-        let statement = Self {
+        let (resolution, declaration) = Self::resolve(syntax, context);
+        if let ForeignServerDeclaration::Reject(failure) = &declaration {
+            let problem = ForeignServerProblem::new(syntax.name(), failure);
+            context.report_analysis_problem(AnalysisProblem::invalid_foreign_server(&problem))?;
+        }
+        Ok(Self {
             name: syntax.name().to_owned(),
             wrapper_reference: syntax.wrapper().to_owned(),
             resolution,
             declaration,
-        };
-        if let Some(problem) = problem {
-            context.report_analysis_problem(AnalysisProblem::InvalidForeignServer(problem))?;
-        }
-        Ok(statement)
+        })
     }
 
     fn resolve(
         syntax: &ForeignServer,
         context: &impl ParseContext,
-    ) -> (
-        ServerWrapperResolution,
-        ForeignServerDeclaration,
-        Option<String>,
-    ) {
+    ) -> (ServerWrapperResolution, ForeignServerDeclaration) {
         use ForeignServerDeclaration::{Register, Reject, Skip};
+        use ForeignServerFailure::{DuplicateOption, DuplicateServer, MissingWrapper};
         use ServerWrapperResolution::{Missing, Resolved, Skipped};
 
         if context.foreign_server(syntax.name()).is_some() {
             if syntax.if_not_exists() {
-                return (Skipped, Skip, None);
+                return (Skipped, Skip);
             }
-            return (
-                Skipped,
-                Reject,
-                Some(format!(
-                    "Foreign server \"{}\" already exists",
-                    syntax.name()
-                )),
-            );
+            return (Skipped, Reject(DuplicateServer));
         }
         let Some(wrapper) = context.foreign_data_wrapper(syntax.wrapper()) else {
-            return (
-                Missing,
-                Reject,
-                Some(format!(
-                    "Foreign-data wrapper \"{}\" does not exist",
-                    syntax.wrapper()
-                )),
-            );
+            return (Missing, Reject(MissingWrapper(syntax.wrapper().to_owned())));
         };
         let resolution = Resolved(wrapper.name().to_owned());
-        let mut options = HashSet::new();
-        for option in syntax.options() {
-            if !options.insert(option.name()) {
-                return (
-                    resolution,
-                    Reject,
-                    Some(format!(
-                        "Foreign server option \"{}\" provided more than once",
-                        option.name()
-                    )),
-                );
-            }
+        if let Some(name) = FdwOption::duplicate_names(syntax.options()).next() {
+            return (resolution, Reject(DuplicateOption(name.to_owned())));
         }
         (
             resolution,
@@ -151,12 +128,19 @@ impl CreateForeignServer {
                 name: syntax.name().to_owned(),
                 wrapper: wrapper.name().to_owned(),
             }),
-            None,
         )
     }
 
     fn apply(&self, context: &mut impl ParseContext) {
         if let ForeignServerDeclaration::Register(definition) = self.declaration() {
+            let identity = OwnershipIdentity::named(
+                ObjectKind::FOREIGN_SERVER,
+                &FullName::from_local_name(definition.name()),
+            );
+            context.insert_owned_object(&OwnedObjectDefinition::new(
+                &identity,
+                Some(&OwnerSpecification::current_user()),
+            ));
             context.register_foreign_server(definition);
         }
     }
@@ -176,12 +160,14 @@ impl CreateForeignServer {
 
 #[cfg(test)]
 mod tests {
+    use ::sql_fun_core::analysis_problem::{AnalysisProblem, ForeignServerFailure};
     use std::path::Path;
 
     use crate::{
         ast::{Dialect, ObjectKind},
         context::{
-            ExtensionInfoRead, ForeignDataWrapperInfoRead, ForeignServerInfoRead, ParseContext,
+            ExtensionInfoRead, ForeignDataWrapperInfoRead, ForeignServerInfoRead,
+            OwnershipInfoRead, ParseContext,
         },
         names::FullName,
         parse_statements::parse_statements,
@@ -231,6 +217,35 @@ mod tests {
     }
 
     #[test]
+    fn registers_server_for_ownership_and_privilege_analysis() -> testresult::TestResult {
+        let mut context =
+            apply_ownership_sql(ownership_context(), "CREATE FOREIGN DATA WRAPPER wrapper")?
+                .into_context();
+        for sql in [
+            "CREATE SERVER server_one FOREIGN DATA WRAPPER wrapper",
+            "ALTER SERVER server_one OWNER TO alice",
+            "GRANT USAGE ON FOREIGN SERVER server_one TO PUBLIC",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        assert!(context.problems().is_empty());
+        let definitions = context.ownership_definitions(
+            ObjectKind::FOREIGN_SERVER,
+            &FullName::from_local_name("server_one"),
+        );
+        let definition = &definitions[0];
+        assert_eq!(
+            definition.owner().unwrap().resolved_role().unwrap().name(),
+            "alice"
+        );
+        assert_eq!(
+            definition.privilege_declarations()[0].privileges()[0].name(),
+            "usage"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn rejected_and_skipped_declarations_preserve_catalog_and_history() -> testresult::TestResult {
         let mut context = ownership_context();
         context.enter_extension_script("server_probe", Some("public"));
@@ -253,7 +268,7 @@ mod tests {
                 "CREATE SERVER existing FOREIGN DATA WRAPPER absent",
                 "absent",
                 ServerWrapperResolution::Skipped,
-                ForeignServerDeclaration::Reject,
+                ForeignServerDeclaration::Reject(ForeignServerFailure::DuplicateServer),
                 1,
             ),
             (
@@ -267,14 +282,18 @@ mod tests {
                 "CREATE SERVER rejected FOREIGN DATA WRAPPER absent",
                 "absent",
                 ServerWrapperResolution::Missing,
-                ForeignServerDeclaration::Reject,
+                ForeignServerDeclaration::Reject(ForeignServerFailure::MissingWrapper(
+                    "absent".to_owned(),
+                )),
                 1,
             ),
             (
                 "CREATE SERVER rejected FOREIGN DATA WRAPPER wrapper OPTIONS (a '1', a '2')",
                 "wrapper",
                 ServerWrapperResolution::Resolved("wrapper".to_owned()),
-                ForeignServerDeclaration::Reject,
+                ForeignServerDeclaration::Reject(ForeignServerFailure::DuplicateOption(
+                    "a".to_owned(),
+                )),
                 1,
             ),
         ] {
@@ -290,11 +309,13 @@ mod tests {
             assert_eq!(server.declaration(), &declaration);
             let problems = context.analysis_state_mut().take_problems();
             assert_eq!(problems.len(), diagnostics);
-            assert!(
-                problems
-                    .iter()
-                    .all(|problem| problem.code() == "invalid_foreign_server")
-            );
+            if let ForeignServerDeclaration::Reject(failure) = &declaration {
+                let [AnalysisProblem::InvalidForeignServer(problem)] = problems.as_slice() else {
+                    panic!("expected a structured foreign server problem");
+                };
+                assert_eq!(problem.server(), server.name());
+                assert_eq!(problem.failure(), failure);
+            }
             context.finish_analysis(Ok(()))?;
             assert!(context.problems().is_empty());
 
@@ -302,6 +323,14 @@ mod tests {
             assert_eq!(context.foreign_server("existing"), Some(&original));
             assert_eq!(context.extension_membership_history(&member).len(), 1);
             assert!(context.foreign_server("rejected").is_none());
+            assert!(
+                context
+                    .ownership_definitions(
+                        ObjectKind::FOREIGN_SERVER,
+                        &FullName::from_local_name("rejected"),
+                    )
+                    .is_empty()
+            );
             let rejected = OwnershipIdentity::named(
                 ObjectKind::FOREIGN_SERVER,
                 &FullName::from_local_name("rejected"),

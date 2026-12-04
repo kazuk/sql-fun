@@ -16,6 +16,7 @@ use crate::{
         ObjectPrivilegeChange, ParameterConstraints, RelationAlteration, RoleMembershipDeclaration,
         SelectStatement, SemAst, SqliteMaintenance, UpdateStatement, VariableSet, cast::CreateCast,
     },
+    stack::with_stack,
 };
 
 impl SemAst {
@@ -207,6 +208,15 @@ impl SemAst {
     }
     pub(crate) fn apply_ast_node<TContext: ParseContext>(
         ast: &AstStatementNode,
+        context: TContext,
+        cache: &mut CacheContext,
+    ) -> Result<AstAndContextPair<TContext>, AnalysisError> {
+        with_stack(|| Self::apply_ast_node_body(ast, context, cache))
+    }
+
+    #[inline(never)]
+    fn apply_ast_node_body<TContext: ParseContext>(
+        ast: &AstStatementNode,
         mut context: TContext,
         cache: &mut CacheContext,
     ) -> Result<AstAndContextPair<TContext>, AnalysisError> {
@@ -217,20 +227,6 @@ impl SemAst {
                 context,
             ));
         }
-        // Schema elements re-enter this function. Keep the general dispatcher
-        // off the stack while applying a schema group.
-        if let AstStatementNode::Schema(schema) = ast {
-            return CreateSchema::from_ast_and_apply(schema, context, cache);
-        }
-        Self::apply_non_schema_ast_node(ast, context, cache)
-    }
-
-    #[inline(never)]
-    fn apply_non_schema_ast_node<TContext: ParseContext>(
-        ast: &AstStatementNode,
-        mut context: TContext,
-        cache: &mut CacheContext,
-    ) -> Result<AstAndContextPair<TContext>, AnalysisError> {
         match ast {
             AstStatementNode::CreateType(ast) => ast.analyze_and_apply(context),
             AstStatementNode::AlterTypeSettings(ast) => ast.analyze_and_apply(context),
@@ -402,6 +398,9 @@ impl SemAst {
             }
             AstStatementNode::Function(function) => {
                 CreateFunction::from_ast_and_apply(function, context)
+            }
+            AstStatementNode::Schema(schema) => {
+                CreateSchema::from_ast_and_apply(schema, context, cache)
             }
             AstStatementNode::Index(index) => CreateIndex::from_ast_and_apply(index, context),
             AstStatementNode::TableAs(table_as) => {

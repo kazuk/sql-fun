@@ -105,14 +105,11 @@ impl CreateForeignDataWrapper {
             statement.reject(context, &ForeignDataWrapperFailure::DuplicateWrapper)?;
         }
         statement.resolve_routines(syntax, context)?;
-        let mut options = HashSet::new();
-        for option in syntax.options() {
-            if !options.insert(option.name()) {
-                statement.reject(
-                    context,
-                    &ForeignDataWrapperFailure::DuplicateOption(option.name().to_owned()),
-                )?;
-            }
+        for name in FdwOption::duplicate_names(syntax.options()) {
+            statement.reject(
+                context,
+                &ForeignDataWrapperFailure::DuplicateOption(name.to_owned()),
+            )?;
         }
         Ok(statement)
     }

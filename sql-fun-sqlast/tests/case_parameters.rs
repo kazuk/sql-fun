@@ -121,6 +121,8 @@ fn condition_parameters_preserve_result_selection(
 // Removed the multiple-comparisons variant; restore from 81568731f391becc60f90cbeac057ddd96c0baa6.
 // Removed the selector and when_operand cases after parallel timeouts; restore from
 // 32821bde6474fd62d2cf5ae6919d1ef2d6be0ed4.
+// The last simple_case_retains_equality_binding case timed out and was removed with its test in 5415b780865b90d2d4d9f0f1afc8eeeb914818c7.
+
 // Removed the two-results joint-constraint variant; restore from 81568731f391becc60f90cbeac057ddd96c0baa6.
 // Removed repeated_inputs_remain_jointly_constrained::simple_comparison after a
 // parallel timeout; restore from 32821bde6474fd62d2cf5ae6919d1ef2d6be0ed4.

@@ -63,8 +63,8 @@ This increment does not implement all ADD COLUMN definitions:
 - IDENTITY declarations remain explicitly unimplemented and can terminate
   analysis ([#1061](https://github.com/kazuk/sql-fun/issues/1061)); their sequence
   options and dependent objects are not supplied by ordinary-column analysis.
-- DEFERRABLE unique/primary keys and other incomplete constraint modifiers remain
-  [#563](https://github.com/kazuk/sql-fun/issues/563). The existing CREATE
+- Constraint modifiers beyond the retained deferrability of named primary and
+  unique keys remain [#563](https://github.com/kazuk/sql-fun/issues/563). The existing CREATE
   [declaration limitations](create-table.md#remaining-declaration-limitations)
   also apply to the corresponding added-column definitions.
 - Combinations with other unimplemented ALTER operations, such as
@@ -113,7 +113,9 @@ Dropping a key with RESTRICT is rejected if an ordinary foreign key depends on
 its backing index. CASCADE removes foreign keys bound to that index, including references
 from other schemas. Foreign keys bound to another index remain in the catalog.
 
-An omitted referenced column list uses the retained primary key. When multiple
+An omitted referenced column list uses the retained non-deferrable primary key.
+An explicit list can use an eligible immediate unique index even if a
+deferrable key covers the same columns. When multiple
 eligible catalog indexes match an explicit list, analysis reports
 [foreign_key_supporting_index_ambiguous](../../diagnostics/foreign_key_supporting_index_ambiguous.md)
 and continues with one deterministic binding. Migration or index creation

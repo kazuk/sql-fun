@@ -259,9 +259,6 @@ impl ColumnDefinition {
             if matches!(constraint.constraint(), AstColumnConstraint::Enforcement(_)) {
                 continue;
             }
-            if constraint.constraint().is_unique_key() && constraint.extras().deferrable() {
-                todo!("deferrable unique-key catalog representation");
-            }
             let mut resolved =
                 ColumnConstraint::from_ast(constraint.constraint(), context, table, name)?;
             if let ColumnConstraint::Nullability(nullability) = &mut resolved {
@@ -285,17 +282,13 @@ impl ColumnDefinition {
             } else if let Some(fk) = constraint.as_foreign_key()
                 && let Some(col_type) = column.get_type()
                 && let Some(pk_table) = fk.primary_key_table()
+                && let Some(pk_column) = fk.primary_key_column()
                 && let Some(pk_type) = fk.primary_key_column_type()
                 && col_type != pk_type
             {
                 context.report_analysis_problem(
                     AnalysisProblem::foreign_key_column_type_mismatch(
-                        table,
-                        name,
-                        col_type,
-                        pk_table,
-                        fk.primary_key_column(),
-                        pk_type,
+                        table, name, col_type, pk_table, pk_column, pk_type,
                     ),
                 )?;
             }

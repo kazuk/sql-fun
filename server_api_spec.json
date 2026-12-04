@@ -1275,6 +1275,32 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "An inline foreign key cannot reference a composite primary key.",
+                  "type": "object",
+                  "properties": {
+                    "InlineForeignKeyTargetArity": {
+                      "$ref": "#/$defs/TableName"
+                    }
+                  },
+                  "required": [
+                    "InlineForeignKeyTargetArity"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A foreign key requires immediate uniqueness enforcement.",
+                  "type": "object",
+                  "properties": {
+                    "ForeignKeyTargetNotImmediate": {
+                      "$ref": "#/$defs/TableName"
+                    }
+                  },
+                  "required": [
+                    "ForeignKeyTargetNotImmediate"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A PERIOD foreign key has no matching WITHOUT OVERLAPS target key.",
                   "type": "object",
                   "properties": {
@@ -7253,6 +7279,32 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "An inline foreign key cannot reference a composite primary key.",
+                  "type": "object",
+                  "properties": {
+                    "InlineForeignKeyTargetArity": {
+                      "$ref": "#/$defs/TableName"
+                    }
+                  },
+                  "required": [
+                    "InlineForeignKeyTargetArity"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A foreign key requires immediate uniqueness enforcement.",
+                  "type": "object",
+                  "properties": {
+                    "ForeignKeyTargetNotImmediate": {
+                      "$ref": "#/$defs/TableName"
+                    }
+                  },
+                  "required": [
+                    "ForeignKeyTargetNotImmediate"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A PERIOD foreign key has no matching WITHOUT OVERLAPS target key.",
                   "type": "object",
                   "properties": {
@@ -13119,6 +13171,32 @@
                   },
                   "required": [
                     "ForeignKeySupportingIndexAmbiguous"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An inline foreign key cannot reference a composite primary key.",
+                  "type": "object",
+                  "properties": {
+                    "InlineForeignKeyTargetArity": {
+                      "$ref": "#/$defs/TableName"
+                    }
+                  },
+                  "required": [
+                    "InlineForeignKeyTargetArity"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A foreign key requires immediate uniqueness enforcement.",
+                  "type": "object",
+                  "properties": {
+                    "ForeignKeyTargetNotImmediate": {
+                      "$ref": "#/$defs/TableName"
+                    }
+                  },
+                  "required": [
+                    "ForeignKeyTargetNotImmediate"
                   ],
                   "additionalProperties": false
                 },

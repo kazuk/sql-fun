@@ -177,6 +177,9 @@ impl ColumnDefinition {
             constraint
                 .as_check()
                 .is_some_and(|check| !check.can_apply())
+                || constraint
+                    .as_foreign_key()
+                    .is_some_and(|key| !key.references_can_apply())
         }) {
             return false;
         }
@@ -527,7 +530,9 @@ impl ColumnDefinition {
             if let Some(key) = constraint.as_foreign_key()
                 && !sqlite
                 && key.primary_key_table() == Some(change.table())
-                && change.matches_name(context, key.primary_key_column())
+                && key
+                    .primary_key_column()
+                    .is_some_and(|column| change.matches_name(context, column))
             {
                 change.dependency(
                     owner.clone(),

@@ -206,6 +206,7 @@ pub struct CreateIndex {
     include_columns: IndexElementCollection,
     unique: bool,
     constraint_owned: bool,
+    deferrable: bool,
     predicate: Option<SemScalarExpr>,
 }
 
@@ -308,6 +309,14 @@ impl CreateIndex {
             })
     }
 
+    pub(crate) const fn retain_deferrability(&mut self, deferrable: bool) {
+        self.deferrable = deferrable;
+    }
+
+    pub(crate) const fn is_immediate(&self) -> bool {
+        !self.deferrable
+    }
+
     pub(crate) fn can_support_foreign_key(&self, columns: &[ColumnName]) -> bool {
         self.unique
             && self.access_method == "btree"
@@ -381,6 +390,7 @@ impl CreateIndex {
             include_columns: includes.clone(),
             unique,
             constraint_owned: false,
+            deferrable: false,
             predicate: None,
         }
     }
@@ -398,6 +408,7 @@ impl CreateIndex {
             include_columns: IndexElementCollection::default(),
             unique: true,
             constraint_owned: false,
+            deferrable: false,
             predicate: None,
         }
     }
@@ -450,6 +461,7 @@ impl CreateIndex {
             include_columns: include_columns.clone(),
             unique: true,
             constraint_owned: false,
+            deferrable: false,
             predicate: None,
         }
     }

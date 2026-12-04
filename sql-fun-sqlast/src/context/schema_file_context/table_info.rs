@@ -238,8 +238,8 @@ impl TableInfoWrite for SchemaFileContext {
         for sequence in alter_table.addition_sequences() {
             self.catalog.store_sequence(sequence.name(), sequence);
         }
-        self.register_new_foreign_keys(&key, &table, Some(&previous_table))?;
         self.apply_registered_constraint_changes(alter_table)?;
+        self.register_new_foreign_keys(&key, &table, Some(&previous_table));
         Ok(self)
     }
 
@@ -262,7 +262,8 @@ impl TableInfoWrite for SchemaFileContext {
         name: &FullName,
         table: &CreateTable,
     ) -> Result<(), AnalysisError> {
-        self.register_new_foreign_keys(name, table, None)
+        self.register_new_foreign_keys(name, table, None);
+        Ok(())
     }
 
     fn insert_create_table(&mut self, name: &FullName, create_table: &CreateTable) {

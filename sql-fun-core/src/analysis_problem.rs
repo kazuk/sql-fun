@@ -462,6 +462,10 @@ pub enum AnalysisProblem {
     ForeignKeyReferencedPrimaryKeyMissing(TableName),
     /// More than one index can support the foreign key.
     ForeignKeySupportingIndexAmbiguous(TableName),
+    /// An inline foreign key cannot reference a composite primary key.
+    InlineForeignKeyTargetArity(TableName),
+    /// A foreign key requires immediate uniqueness enforcement.
+    ForeignKeyTargetNotImmediate(TableName),
     /// A PERIOD foreign key has no matching WITHOUT OVERLAPS target key.
     ForeignKeyTemporalKeyMissing(TableName),
     /// A temporal key period column has an incompatible type.
@@ -561,6 +565,18 @@ impl AnalysisProblem {
     #[must_use]
     pub const fn serial(problem: SerialProblem) -> Self {
         Self::Serial(problem)
+    }
+
+    /// Report an FK with a matching but deferrable referenced key.
+    #[must_use]
+    pub fn foreign_key_target_not_immediate(table: impl Into<TableName>) -> Self {
+        Self::ForeignKeyTargetNotImmediate(table.into())
+    }
+
+    /// Report an inline foreign key resolving to multiple referenced columns.
+    #[must_use]
+    pub fn inline_foreign_key_target_arity(table: impl Into<TableName>) -> Self {
+        Self::InlineForeignKeyTargetArity(table.into())
     }
 
     /// Warn when PostgreSQL instances may choose different supporting indexes.
@@ -919,6 +935,8 @@ impl AnalysisProblem {
             Self::ForeignKeyReferencedPrimaryKeyMissing(_) => {
                 "foreign_key_referenced_primary_key_missing"
             }
+            Self::ForeignKeyTargetNotImmediate(_) => "foreign_key_target_not_immediate",
+            Self::InlineForeignKeyTargetArity(_) => "inline_foreign_key_target_arity",
             Self::ForeignKeyTemporalKeyMissing(_) => "foreign_key_temporal_key_missing",
             Self::ForeignKeySupportingIndexAmbiguous(_) => "foreign_key_supporting_index_ambiguous",
             Self::TemporalPeriodType(_) => "temporal_period_type",
@@ -983,6 +1001,8 @@ impl AnalysisProblem {
             Self::RowSecurityRequiresTable
             | Self::IncompatibleEngineVersion(_)
             | Self::ForeignKeyReferencedPrimaryKeyMissing(_)
+            | Self::InlineForeignKeyTargetArity(_)
+            | Self::ForeignKeyTargetNotImmediate(_)
             | Self::ForeignKeyTemporalKeyMissing(_)
             | Self::ForeignKeySupportingIndexAmbiguous(_)
             | Self::TemporalPeriodType(_)
@@ -1212,6 +1232,8 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::NameResolution(problem) => problem.diagnostic_message(),
             Self::OverloadResolution(problem) => problem.diagnostic_message(),
             Self::ForeignKeyReferencedPrimaryKeyMissing(_)
+            | Self::InlineForeignKeyTargetArity(_)
+            | Self::ForeignKeyTargetNotImmediate(_)
             | Self::ForeignKeyTemporalKeyMissing(_)
             | Self::ForeignKeySupportingIndexAmbiguous(_)
             | Self::TemporalPeriodType(_)
@@ -1282,6 +1304,14 @@ impl DiagnosticMessage for AnalysisProblem {
                 "referenced table ".into(),
                 table.into(),
                 " has no primary key".into(),
+            ],
+            Self::ForeignKeyTargetNotImmediate(table) => vec![
+                "foreign key requires a non-deferrable referenced key on ".into(),
+                table.into(),
+            ],
+            Self::InlineForeignKeyTargetArity(table) => vec![
+                "inline foreign key requires a single referenced column on ".into(),
+                table.into(),
             ],
             Self::ForeignKeySupportingIndexAmbiguous(table) => vec![
                 "more than one index can support the foreign key referencing ".into(),

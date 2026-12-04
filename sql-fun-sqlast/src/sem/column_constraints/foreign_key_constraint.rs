@@ -7,7 +7,8 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnConstraint, ColumnConstraintKind, ColumnConstraintTrait, ColumnRename,
-        ForeignKeyTarget, TypeReference, traversal::SemanticVisitor,
+        ForeignKeyIndexScope, ForeignKeyTarget, SupportingIndex, TypeReference,
+        traversal::SemanticVisitor,
     },
 };
 
@@ -17,7 +18,7 @@ pub struct ForeignKeyColumnConstraint {
     table_name: TableName,
     column_name: ColumnName,
     primary_key_table: ForeignKeyTarget,
-    primary_key_column: ColumnName,
+    primary_key_column: Option<ColumnName>,
     primary_key_column_type: Option<TypeReference>,
     match_type: Option<ForeignKeyMatchType>,
     delete_action: Option<ForeignKeyAction>,
@@ -30,6 +31,8 @@ pub struct ForeignKeyColumnConstraint {
     catalog_slot: Option<usize>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     target_columns_omitted: bool,
+    #[serde(default, skip_serializing_if = "SupportingIndex::is_unresolved")]
+    supporting_index: SupportingIndex,
 }
 
 impl ForeignKeyColumnConstraint {
@@ -47,8 +50,10 @@ impl ForeignKeyColumnConstraint {
     ) -> Result<(), AnalysisError> {
         if let Some(table) = self.primary_key_table.relation() {
             visitor.schema_relation(table.full_name(), false)?;
-            if self.primary_key_column_type.is_some() {
-                visitor.schema_column(table.full_name(), false, &self.primary_key_column)?;
+            if self.primary_key_column_type.is_some()
+                && let Some(column) = &self.primary_key_column
+            {
+                visitor.schema_column(table.full_name(), false, column)?;
             }
         }
         Ok(())
@@ -62,8 +67,9 @@ impl ForeignKeyColumnConstraint {
             .primary_key_table
             .relation()
             .is_some_and(|table| rename.matches_table(table))
+            && let Some(column) = &mut self.primary_key_column
         {
-            rename.rename_name(&mut self.primary_key_column);
+            rename.rename_name(column);
         }
     }
 
@@ -80,7 +86,7 @@ impl ForeignKeyColumnConstraint {
         table_name: &TableName,
         column_name: &ColumnName,
         primary_key_table: Option<&TableName>,
-        primary_key_column: &ColumnName,
+        primary_key_column: Option<&ColumnName>,
         primary_key_column_type: Option<&TypeReference>,
         match_type: Option<&ForeignKeyMatchType>,
         delete_action: Option<ForeignKeyAction>,
@@ -92,7 +98,7 @@ impl ForeignKeyColumnConstraint {
             table_name: table_name.clone(),
             column_name: column_name.clone(),
             primary_key_table: ForeignKeyTarget::new(primary_key_table),
-            primary_key_column: primary_key_column.clone(),
+            primary_key_column: primary_key_column.cloned(),
             primary_key_column_type: primary_key_column_type.cloned(),
             match_type: match_type.cloned(),
             delete_action,
@@ -102,6 +108,7 @@ impl ForeignKeyColumnConstraint {
             name: None,
             catalog_slot: None,
             target_columns_omitted: false,
+            supporting_index: SupportingIndex::default(),
         }
     }
 }
@@ -128,7 +135,10 @@ mod test_foreign_key_serialization {
             constraint.primary_key_column_type(),
             Some(&PgBuiltInType::int4())
         );
-        assert_eq!(constraint.primary_key_column(), &ColumnName::from("id"));
+        assert_eq!(
+            constraint.primary_key_column(),
+            Some(&ColumnName::from("id"))
+        );
         let json = ::serde_json::to_value(&constraint)?;
         assert_eq!(json["delete_action"], "Cascade");
         assert_eq!(json["deferrablity"]["deferrable"], false);
@@ -155,18 +165,33 @@ impl ForeignKeyColumnConstraint {
         self.catalog_slot
     }
 
-    pub(crate) fn select_supporting_index(
-        &self,
+    pub(crate) fn resolve_supporting_index(
+        &mut self,
         context: &mut impl ParseContext,
-    ) -> Result<Option<FullName>, AnalysisError> {
-        if self.primary_key_column_type.is_none() {
-            return Ok(None);
-        }
-        self.primary_key_table.select_supporting_index(
-            context,
-            std::slice::from_ref(&self.primary_key_column),
-            self.target_columns_omitted,
-        )
+        scope: &ForeignKeyIndexScope<'_>,
+    ) -> Result<(), AnalysisError> {
+        self.supporting_index = if self.primary_key_column_type.is_some()
+            && let Some(column) = &self.primary_key_column
+        {
+            self.primary_key_table.select_supporting_index(
+                context,
+                std::slice::from_ref(column),
+                self.target_columns_omitted,
+                scope,
+            )?
+        } else {
+            SupportingIndex::Missing
+        };
+        Ok(())
+    }
+
+    pub(crate) const fn references_can_apply(&self) -> bool {
+        self.primary_key_column.is_some() && self.supporting_index.can_apply()
+    }
+
+    /// Supporting index selected during semantic analysis.
+    pub fn supporting_index(&self) -> Option<&FullName> {
+        self.supporting_index.selected()
     }
 
     pub(crate) fn retain_name(&mut self, name: Option<&str>) {
@@ -215,9 +240,9 @@ impl ForeignKeyColumnConstraint {
         self.primary_key_table.relation()
     }
 
-    /// get primary key column name
-    pub const fn primary_key_column(&self) -> &ColumnName {
-        &self.primary_key_column
+    /// Referenced column, if the declaration identifies a single target column.
+    pub const fn primary_key_column(&self) -> Option<&ColumnName> {
+        self.primary_key_column.as_ref()
     }
 
     /// get primary key column type

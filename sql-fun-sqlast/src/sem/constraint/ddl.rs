@@ -128,9 +128,6 @@ impl Constraint {
         }
         if let Some(pending) = pending {
             if ast.constraint().is_unique_key() {
-                if ast.extras().deferrable() {
-                    todo!("deferrable unique-key catalog representation (#563)");
-                }
                 let keys = Self::columns_from_ast(ast);
                 let mut valid = pending.check_reference_columns(context, target, &keys)?;
                 let mut result = Self::from_ast_column_table(
@@ -140,6 +137,7 @@ impl Constraint {
                     ast.name().as_deref().unwrap_or_default(),
                     &keys,
                 )?;
+                result.retain_key_deferrability(ast.extras().deferrable());
                 if ast.extras().without_overlaps() {
                     valid &= Self::validate_temporal_key(context, pending, &keys)?;
                     result.mark_temporal_key(valid);
@@ -159,6 +157,23 @@ impl Constraint {
         Ok((result, valid))
     }
 
+    pub(crate) fn ast_inline_key_is_deferrable(
+        key: &AstTableConstraint,
+        following: &[AstTableConstraint],
+    ) -> bool {
+        let mut deferrable = None;
+        let mut deferred = key.extras().initially_deferred();
+        for attribute in following {
+            match attribute.constraint() {
+                AstColumnConstraint::Deferrability(value) => deferrable = Some(*value),
+                AstColumnConstraint::Deferred => deferred = true,
+                AstColumnConstraint::Immediate => deferred = false,
+                _ => break,
+            }
+        }
+        deferrable.unwrap_or(key.extras().deferrable() || deferred)
+    }
+
     pub(crate) fn from_ast_declared_key(
         ast: &AstTableConstraint,
         context: &mut impl ParseContext,
@@ -167,9 +182,7 @@ impl Constraint {
         if !ast.constraint().is_unique_key() {
             return Ok(None);
         }
-        if ast.extras().deferrable() {
-            todo!("deferrable unique-key catalog representation");
-        }
+
         let keys = Self::columns_from_ast(ast);
         let valid = table.check_reference_columns(context, table.name(), &keys)?;
         let mut constraint = Self::from_ast_column_table(
@@ -179,6 +192,7 @@ impl Constraint {
             ast.name().as_deref().unwrap_or_default(),
             &keys,
         )?;
+        constraint.retain_key_deferrability(ast.extras().deferrable());
         if ast.extras().without_overlaps() {
             let valid = Self::validate_temporal_key(context, table, &keys)? && valid;
             constraint.mark_temporal_key(valid);
@@ -223,12 +237,11 @@ impl Constraint {
         for key in &keys {
             AlterObjSubCommand::check_ast_missing_column(context, table, key)?;
         }
-        if ast.constraint().is_unique_key() && ast.extras().deferrable() {
-            todo!("deferrable unique-key catalog representation");
-        }
+
         let name = ast.name().as_deref().unwrap_or_default();
         let mut constraint =
             Self::from_ast_column_table(ast.constraint(), context, table, name, &keys)?;
+        constraint.retain_key_deferrability(ast.extras().deferrable());
         if ast.extras().without_overlaps() {
             let definition = context.get_table(table).cloned();
             let valid = if let Some(definition) = &definition {

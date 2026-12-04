@@ -232,5 +232,51 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "self-cascade-preserves-other-column-addition",
+    "sql": "SELECT retained FROM fk_self",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "retained",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "omitted-reference-rejects-deferrable-primary",
+    "sql": "CREATE TABLE test_fk_review (id integer REFERENCES fk_review_parent)",
+    "expected": {
+      "diagnostics": [
+        "foreign_key_target_not_immediate"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "explicit-reference-rejects-deferrable-unique",
+    "sql": "CREATE TABLE test_fk_review (id integer REFERENCES fk_review_parent(payload))",
+    "expected": {
+      "diagnostics": [
+        "foreign_key_target_not_immediate"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "explicit-reference-finds-immediate-include-index",
+    "sql": "CREATE TABLE test_fk_review (id integer REFERENCES fk_review_parent(id))",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

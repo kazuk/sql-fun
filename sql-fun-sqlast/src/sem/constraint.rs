@@ -161,6 +161,14 @@ impl Constraint {
         }
     }
 
+    pub(crate) const fn retain_key_deferrability(&mut self, deferrable: bool) {
+        match self {
+            Self::PrimaryKey(key) => key.retain_deferrability(deferrable),
+            Self::Unique(key) => key.retain_deferrability(deferrable),
+            _ => {}
+        }
+    }
+
     pub(crate) const fn mark_temporal_key(&mut self, valid: bool) {
         match self {
             Self::PrimaryKey(key) => key.mark_temporal(valid),

@@ -435,7 +435,7 @@ mod test_column_constraint_trait_for_column_constraint {
             &sem_builder.table_name("table_one"),
             &sem_builder.column_name("column_one"),
             None,
-            &sem_builder.column_name("pk_col"),
+            Some(&sem_builder.column_name("pk_col")),
             None,
             None,
             None,

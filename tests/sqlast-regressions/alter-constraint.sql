@@ -51,4 +51,12 @@ CREATE TABLE fk_self (
     id integer CONSTRAINT fk_self_pk PRIMARY KEY,
     parent_id integer CONSTRAINT fk_self_ref REFERENCES fk_self
 );
-ALTER TABLE fk_self DROP CONSTRAINT fk_self_pk CASCADE;
+ALTER TABLE fk_self DROP CONSTRAINT fk_self_pk CASCADE, ADD COLUMN retained integer;
+
+CREATE TABLE fk_review_parent (
+    id integer CONSTRAINT fk_review_pk PRIMARY KEY DEFERRABLE,
+    payload integer CONSTRAINT fk_review_unique UNIQUE DEFERRABLE
+);
+CREATE UNIQUE INDEX fk_review_partial ON fk_review_parent (id) WHERE payload IS NOT NULL;
+CREATE UNIQUE INDEX fk_review_expr ON fk_review_parent ((id IS NULL));
+CREATE UNIQUE INDEX fk_review_include ON fk_review_parent (id) INCLUDE (payload);

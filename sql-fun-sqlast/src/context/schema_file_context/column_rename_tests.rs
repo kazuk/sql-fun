@@ -345,6 +345,11 @@ fn table_keys_indexes_and_fk_source_columns_follow_the_rename() -> testresult::T
             .all(|index| index.name().name().as_str() == "pk"
                 || index.name().name().as_str() == "idx")
     );
+    let explicit_index = context.get_index_impl(&name("idx")).unwrap();
+    assert_eq!(
+        explicit_index.key_column_names().collect::<Vec<_>>(),
+        [&ColumnName::from("c")]
+    );
     let result = apply_ownership_sql(
         context,
         "INSERT INTO t(c, included) VALUES (1, 2) ON CONFLICT(c) DO NOTHING",

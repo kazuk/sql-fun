@@ -8,7 +8,7 @@ impl CreateIndex {
         &self,
         conflict: &InsertConflict,
     ) -> Result<Option<bool>, AnalysisError> {
-        if !self.unique {
+        if !self.is_applicable() || !self.unique {
             return Ok(Some(false));
         }
         let mut keys = Vec::new();
@@ -34,6 +34,11 @@ impl CreateIndex {
             };
             // Exact predicates are sufficient for both dialects. More general
             // PostgreSQL implication rules need a predicate prover.
+            // Conflict inference retains the operand before predicate coercion.
+            let predicate = match predicate {
+                SemScalarExpr::ImplicitCast(cast) => cast.projection_operand().0,
+                _ => predicate,
+            };
             if canonical(predicate)? != canonical(inferred)? {
                 return Ok(None);
             }
@@ -65,9 +70,11 @@ impl super::IndexElement {
     fn comparison_key(&self) -> Result<IndexKey, AnalysisError> {
         match self {
             Self::ColumnName(name) => Ok(IndexKey::column(name)),
-            Self::BoundColumn(expression) | Self::Expr(expression) => {
-                IndexKey::from_expression(expression)
-            }
+            Self::BoundColumn(binding) => match binding.index_column_name() {
+                Some(name) => Ok(IndexKey::column(name)),
+                None => AnalysisError::raise_unexpected_input("unresolved index key binding"),
+            },
+            Self::Expr(expression) => IndexKey::from_expression(expression),
         }
     }
 }

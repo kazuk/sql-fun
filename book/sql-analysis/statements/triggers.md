@@ -68,13 +68,14 @@ messages. Valid SQLite messages such as `'invalid id: ' || NEW.id` and
 [scalar function analysis](https://github.com/kazuk/sql-fun/issues/505),
 respectively.
 
-RAISE outside a trigger program produces an analysis error. When SQLite
-evaluates a RAISE expression, it applies the corresponding
+When SQLite evaluates a RAISE expression, it applies the corresponding
 [trigger action](https://www.sqlite.org/lang_createtrigger.html#the_raise_function)
 without producing a scalar value.
 
 ## Diagnostics
 
+- [query_invalid_raise_placement](../../diagnostics/query_invalid_raise_placement.md):
+  RAISE appears outside a SQLite trigger program.
 - [trigger_invalid_definition](../../diagnostics/trigger_invalid_definition.md):
   a checked target, duplicate identity, timing/event/option combination,
   event-column binding, WHEN condition, trigger function or drop requirement is

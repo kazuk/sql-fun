@@ -199,6 +199,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [query_invalid_document](query_invalid_document.md)
 - [query_invalid_recursive_cte](query_invalid_recursive_cte.md)
 - [query_invalid_grouping_placement](query_invalid_grouping_placement.md)
+- [query_invalid_raise_placement](query_invalid_raise_placement.md)
 - [query_invalid_star_projection_placement](query_invalid_star_projection_placement.md)
 - [query_parse](query_parse.md)
 - [query_position_out_of_range](query_position_out_of_range.md)

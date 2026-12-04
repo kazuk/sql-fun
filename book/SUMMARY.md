@@ -295,6 +295,7 @@
   - [query_invalid_document](diagnostics/query_invalid_document.md)
   - [query_invalid_recursive_cte](diagnostics/query_invalid_recursive_cte.md)
   - [query_invalid_grouping_placement](diagnostics/query_invalid_grouping_placement.md)
+  - [query_invalid_raise_placement](diagnostics/query_invalid_raise_placement.md)
   - [query_invalid_star_projection_placement](diagnostics/query_invalid_star_projection_placement.md)
   - [query_parse](diagnostics/query_parse.md)
   - [query_position_out_of_range](diagnostics/query_position_out_of_range.md)

@@ -349,6 +349,9 @@ impl DiagnosticMessage for QueryProblem {
             Self::InvalidStarProjectionPlacement => {
                 "row expansion is only valid in a projection target".to_owned()
             }
+            Self::InvalidRaisePlacement => {
+                "RAISE() may only be used within a SQLite trigger program".to_owned()
+            }
         }
     }
 }

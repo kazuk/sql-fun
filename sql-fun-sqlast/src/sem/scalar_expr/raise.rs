@@ -1,7 +1,7 @@
 use crate::{
     ast::{Dialect, Raise, RaiseAction},
     context::ParseContext,
-    sem::{AnalysisError, ScalarAnalysisContext, SemScalarExpr},
+    sem::{AnalysisError, AnalysisProblem, QueryProblem, ScalarAnalysisContext, SemScalarExpr},
 };
 
 /// SQLite trigger control flow. Error actions carry their resolved message expression.
@@ -42,9 +42,10 @@ impl SemScalarExpr {
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<Self, AnalysisError> {
         if context.dialect() != Dialect::sqlite() || scope.trigger_scope().is_none() {
-            return Err(AnalysisError::unexpected_input_error(
-                "RAISE() may only be used within a SQLite trigger program",
-            ));
+            context.report_analysis_problem(AnalysisProblem::query(
+                QueryProblem::invalid_raise_placement(),
+            ))?;
+            return Ok(Self::Unexpected("invalid RAISE placement".to_owned()));
         }
 
         let (raise, message): (fn(Box<Self>) -> RaiseExpr, _) = match (ast.action(), ast.message())
@@ -133,13 +134,22 @@ mod test_from_ast_raise {
         );
 
         let mut context = test_helpers::catalog(Dialect::sqlite());
-        assert!(
-            test_helpers::resolve(sql, &mut context)
-                .unwrap_err()
-                .to_string()
-                .contains("SQLite trigger program")
+        let statement = test_helpers::resolve(sql, &mut context)?;
+        assert_eq!(context.reported_problem_count(), 1);
+        assert_eq!(
+            context.reported_problems()[0].code(),
+            "query_invalid_raise_placement"
         );
-        test_helpers::resolve("SELECT 1", &mut context)?;
+        let expression = statement
+            .result_columns()
+            .unwrap()
+            .get_column_at(0)
+            .unwrap()
+            .expression()
+            .unwrap();
+        assert!(matches!(expression, SemScalarExpr::Unexpected(_)));
+        let next = test_helpers::resolve("SELECT 1", &mut context)?;
+        assert!(next.result_columns().is_some());
         Ok(())
     }
 }

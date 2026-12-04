@@ -30,11 +30,11 @@ impl ObjectInfoRead for SchemaCatalog {
         if self.renamed_relations.contains(&name) || self.view_tombstones.contains_key(&name) {
             return None;
         }
-        let kind = self
-            .objects
-            .get(&name.to_string())
-            .copied()
-            .or_else(|| self.base.object_kind(&name));
+        let kind = if let Some(kind) = self.objects.get(&name.to_string()) {
+            Some(*kind)
+        } else {
+            self.base.object_kind(&name)
+        };
         kind.filter(|kind| *kind != Kind::index() || !self.dropped_indexes.contains(&name))
     }
 }

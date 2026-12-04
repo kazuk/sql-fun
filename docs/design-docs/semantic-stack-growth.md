@@ -26,13 +26,16 @@ These are internal tuning values. Linux x86_64 debug builds have approximately
 approximately 5 KiB in expression conversion and resolution, and smaller
 query-entry frames.
 
-The statement dispatcher moves `SchemaFileContext` by value through its match
-arms. With an inline catalog, the debug dispatcher copied 6,312-byte contexts
-and 7,304-byte results into branch-local stack slots. Boxing the catalog reduces
-those values to 1,064 and 2,056 bytes respectively. The dispatcher prologue
-reserves 182,872 bytes after boxing, down from 760,152 bytes. The application
-checkpoint precedes that frame and runs again for each contained statement.
-Headroom also covers intermediate payload conversions and semantic factories.
+The statement dispatcher moves `SchemaFileContext` and
+`AstAndContextPair<SchemaFileContext>` by value through its match arms. Linux
+x86_64 debug disassembly showed a 760,152-byte dispatcher frame with both
+values stored inline. Boxing the schema catalog alone reduced the frame to
+182,872 bytes. Boxing the remaining context state and the returned `SemAst`
+reduced it further to 52,184 bytes. The context handle and its paired result
+are 8 and 16 bytes respectively. Payload construction can still use shared
+semantic stack space before the payload is boxed. The application checkpoint
+precedes the frame and runs again for each contained statement. Headroom also
+covers intermediate payload conversions and semantic factories.
 Recheck headroom when changing large locals or helper call chains.
 
 ## Compatibility and limits

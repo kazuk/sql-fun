@@ -2,7 +2,6 @@
 #[cfg(feature = "sqlite")]
 use crate::test_helpers::TestParseContext;
 use crate::{
-    AstAndContextPair,
     ast::Dialect as AstDialect,
     parse_statements,
     sem::SemAst,
@@ -19,8 +18,8 @@ fn retains_selected_postgres_metadata_without_reloading_default()
     let syntax = parse_statements("select 42 as n", AstDialect::postgres())
         .next()
         .expect("SELECT")?;
-    let AstAndContextPair(_, context) =
-        SemAst::from_ast(&syntax, context, &mut create_cache_context())?;
+    let (_, context) =
+        SemAst::from_ast(&syntax, context, &mut create_cache_context())?.into_parts();
     test_helpers::assert_selected_metadata(&context, &metadata);
     Ok(())
 }
@@ -38,8 +37,8 @@ fn retains_selected_sqlite_metadata_through_group_resolution()
     .next()
     .expect("statement")?;
     test_helpers::assert_selected_metadata(&context, &metadata);
-    let AstAndContextPair(ast, context) =
-        SemAst::from_ast(&statement, context, &mut create_cache_context())?;
+    let (ast, context) =
+        SemAst::from_ast(&statement, context, &mut create_cache_context())?.into_parts();
     let query = ast.into_select_statemtnt().expect("SELECT");
     assert_eq!(
         query

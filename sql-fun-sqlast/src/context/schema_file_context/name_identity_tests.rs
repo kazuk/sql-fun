@@ -57,9 +57,10 @@ fn comment_targets_preserve_quoted_names_and_function_signatures() -> testresult
     ] {
         context = test_helpers::apply_sql(context, sql)?;
     }
-    assert_eq!(context.catalog.comments.iter().count(), 4);
+    assert_eq!(context.inner.catalog.comments.iter().count(), 4);
     assert_eq!(
         context
+            .inner
             .catalog
             .comments
             .get(r#""a.b"."c""#)
@@ -69,6 +70,7 @@ fn comment_targets_preserve_quoted_names_and_function_signatures() -> testresult
     );
     assert_eq!(
         context
+            .inner
             .catalog
             .comments
             .get(r#""a"."b.c""#)

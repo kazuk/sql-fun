@@ -198,7 +198,7 @@ mod test_analyze_index_stmt {
         context::IndexInfoRead,
         names::{ColumnName, FullName},
         sem::{
-            AstAndContextPair, ColumnReferenceExpr, ParseContext, SemAst,
+            ColumnReferenceExpr, ParseContext, SemAst,
             create_index::{CreateIndex, IndexElement},
         },
         test_helpers::{
@@ -212,8 +212,9 @@ mod test_analyze_index_stmt {
         let columns = ["id", "name", "metadata"].map(column_definition);
         test_context.setup_table("items", &columns, &source_span());
         let syntax = index_layers::index_statement().expect("index syntax");
-        let AstAndContextPair(ast, context) =
-            CreateIndex::from_ast_and_apply(&syntax, test_context).expect("analyze index");
+        let (ast, context) = CreateIndex::from_ast_and_apply(&syntax, test_context)
+            .expect("analyze index")
+            .into_parts();
 
         let SemAst::CreateIndex(create_index) = ast else {
             panic!("expected create index ast");
@@ -270,7 +271,7 @@ mod test_analyze_index_stmt {
         let StatementNode::Index(syntax) = valid.node() else {
             panic!("expected index syntax");
         };
-        let AstAndContextPair(_, context) = CreateIndex::from_ast_and_apply(syntax, context)?;
+        let (_, context) = CreateIndex::from_ast_and_apply(syntax, context)?.into_parts();
         assert!(context.get_index_impl(index.name()).is_some());
         Ok(())
     }
@@ -284,7 +285,7 @@ mod test_analyze_index_stmt {
         let StatementNode::Index(syntax) = statement.node() else {
             panic!("expected index syntax");
         };
-        let AstAndContextPair(ast, context) = CreateIndex::from_ast_and_apply(syntax, context)?;
+        let (ast, context) = CreateIndex::from_ast_and_apply(syntax, context)?.into_parts();
         let SemAst::CreateIndex(index) = ast else {
             panic!("expected retained index");
         };

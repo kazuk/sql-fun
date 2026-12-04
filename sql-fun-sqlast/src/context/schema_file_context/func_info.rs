@@ -245,7 +245,10 @@ impl FunctionInfoWrite for SchemaFileContext {
             );
         };
         definition.apply_attributes(statement);
-        self.catalog.functions.insert(identity.name(), &definition);
+        self.inner
+            .catalog
+            .functions
+            .insert(identity.name(), &definition);
         Ok(self)
     }
 
@@ -276,9 +279,9 @@ impl FunctionInfoWrite for SchemaFileContext {
             ));
         }
         for (name, tombstone) in views {
-            self.catalog.mask_view(name, tombstone)?;
+            self.inner.catalog.mask_view(name, tombstone)?;
         }
-        self.catalog.function_tombstones.extend(removals);
+        self.inner.catalog.function_tombstones.extend(removals);
         Ok(self)
     }
 
@@ -288,7 +291,7 @@ impl FunctionInfoWrite for SchemaFileContext {
         preserves_rows: bool,
     ) -> Result<Self, AnalysisError> {
         let name = self.apply_default_schema(function.name())?;
-        self.catalog.function_view_rows.extend(
+        self.inner.catalog.function_view_rows.extend(
             function
                 .overloads()
                 .view_row_properties(&name, preserves_rows),
@@ -324,10 +327,11 @@ impl FunctionInfoWrite for SchemaFileContext {
             self.insert_shell_or_base_type(shell.full_name().expect("named shell"), shell);
         }
         for candidate in candidates {
-            self.catalog
+            self.inner
+                .catalog
                 .function_tombstones
                 .remove(&candidate.ownership_identity(name));
-            self.catalog.functions.insert(name, &candidate);
+            self.inner.catalog.functions.insert(name, &candidate);
         }
         for member in new_members {
             self.record_extension_member(&member);

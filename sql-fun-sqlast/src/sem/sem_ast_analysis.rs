@@ -456,7 +456,7 @@ impl SemAst {
 mod tests {
 
     use crate::{
-        AstAndContextPair, CacheContext,
+        CacheContext,
         ast::Dialect,
         context::{BaseContext, FrozenBaseContext, MutSourcePathWithSpan, SchemaFileContext},
         parse_statements,
@@ -506,8 +506,8 @@ LANGUAGE C STRICT IMMUTABLE PARALLEL SAFE;"#
             SchemaFileContext::new(path, analysis_base, &context_args, selected)
         };
         file_context.set_source_path_with_span(&source_span);
-        let AstAndContextPair(_ast, _context) =
-            SemAst::from_ast(&parsed, file_context, &mut CacheContext::new())?;
+        let (_ast, _context) =
+            SemAst::from_ast(&parsed, file_context, &mut CacheContext::new())?.into_parts();
 
         Ok(())
     }

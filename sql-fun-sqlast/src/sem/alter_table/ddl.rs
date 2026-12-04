@@ -87,7 +87,6 @@ impl AlterObjSubCommand {
 mod test_analyze_sqlite_alter_table_reports_drop_missing_column {
     #[cfg(feature = "sqlite")]
     use crate::{
-        AstAndContextPair,
         sem::{RelationAlteration, SourcePathWithSpan},
         test_helpers::{
             alter_table::{make_column, parse_sqlite_alter_table, sqlite_context},
@@ -104,9 +103,10 @@ mod test_analyze_sqlite_alter_table_reports_drop_missing_column {
         let mut context = sqlite_context();
         context.setup_table("users", &[make_column("name")], &source_span);
 
-        let AstAndContextPair(_, context) =
+        let (_, context) =
             RelationAlteration::from_ast_and_apply_at(&alter_table, context, &source_span)
-                .expect("sqlite alter table should analyze");
+                .expect("sqlite alter table should analyze")
+                .into_parts();
         assert_eq!(context.reported_problem_count(), 1);
     }
 }
@@ -115,7 +115,6 @@ mod test_analyze_sqlite_alter_table_reports_drop_missing_column {
 mod test_analyze_sqlite_alter_table_reports_existing_column {
     #[cfg(feature = "sqlite")]
     use crate::{
-        AstAndContextPair,
         sem::{RelationAlteration, SourcePathWithSpan},
         test_helpers::{
             alter_table::{make_column, parse_sqlite_alter_table, sqlite_context},
@@ -130,9 +129,10 @@ mod test_analyze_sqlite_alter_table_reports_existing_column {
         let mut context = sqlite_context();
         context.setup_table("users", &[make_column("name")], &source_span);
 
-        let AstAndContextPair(_, context) =
+        let (_, context) =
             RelationAlteration::from_ast_and_apply_at(&alter_table, context, &source_span)
-                .expect("sqlite alter table should analyze");
+                .expect("sqlite alter table should analyze")
+                .into_parts();
         assert_eq!(context.reported_problem_count(), 1);
     }
 }

@@ -78,7 +78,6 @@ impl RelationAlteration {
 #[cfg(test)]
 mod test_analyze_alter_table_statement {
     use crate::{
-        AstAndContextPair,
         sem::{RelationAlteration, SemAst, SourcePathWithSpan},
         test_helpers::{TestParseContext, alter_syntax, source_span, test_context},
     };
@@ -93,8 +92,9 @@ mod test_analyze_alter_table_statement {
         test_context.setup_table("table1", &[], &source_span);
 
         let syntax = alter_syntax::default_statement()?;
-        let AstAndContextPair(res, ctx) =
-            RelationAlteration::from_ast_and_apply_at(&syntax, test_context, &source_span)?;
+        let (res, ctx) =
+            RelationAlteration::from_ast_and_apply_at(&syntax, test_context, &source_span)?
+                .into_parts();
         let SemAst::AlterTable(at) = res else {
             panic!("unexpected type {res:?}")
         };
@@ -443,7 +443,6 @@ impl RelationAlteration {
 mod test_analyze_sqlite_alter_table_reports_missing_relation {
     #[cfg(feature = "sqlite")]
     use crate::{
-        AstAndContextPair,
         ast::Dialect,
         sem::{RelationAlteration, SemAst, SourcePathWithSpan},
         test_helpers::{
@@ -459,9 +458,10 @@ mod test_analyze_sqlite_alter_table_reports_missing_relation {
         let alter_table = parse_sqlite_alter_table("alter table users rename to members");
         let context = TestParseContext::default().with_dialect(Dialect::sqlite());
 
-        let AstAndContextPair(res, context) =
+        let (res, context) =
             RelationAlteration::from_ast_and_apply_at(&alter_table, context, &source_span)
-                .expect("sqlite alter table should analyze");
+                .expect("sqlite alter table should analyze")
+                .into_parts();
         let SemAst::AlterTable(at) = res else {
             panic!("unexpected type {res:?}")
         };
@@ -477,9 +477,10 @@ mod test_analyze_sqlite_alter_table_reports_missing_relation {
         context.setup_table("users", &[], &source_span);
         context.setup_table("members", &[], &source_span);
 
-        let AstAndContextPair(_, context) =
+        let (_, context) =
             RelationAlteration::from_ast_and_apply_at(&alter_table, context, &source_span)
-                .expect("sqlite alter table should analyze");
+                .expect("sqlite alter table should analyze")
+                .into_parts();
         assert_eq!(context.reported_problem_count(), 1);
     }
 }
@@ -569,7 +570,6 @@ impl RelationAlteration {
 mod test_analyze_sqlite_alter_table_reports_missing_column {
     #[cfg(feature = "sqlite")]
     use crate::{
-        AstAndContextPair,
         sem::{RelationAlteration, SourcePathWithSpan},
         test_helpers::{
             alter_table::{make_column, parse_sqlite_alter_table, sqlite_context},
@@ -585,9 +585,10 @@ mod test_analyze_sqlite_alter_table_reports_missing_column {
         let mut context = sqlite_context();
         context.setup_table("users", &[make_column("name")], &source_span);
 
-        let AstAndContextPair(_, context) =
+        let (_, context) =
             RelationAlteration::from_ast_and_apply_at(&alter_table, context, &source_span)
-                .expect("sqlite alter table should analyze");
+                .expect("sqlite alter table should analyze")
+                .into_parts();
         assert_eq!(context.reported_problem_count(), 1);
     }
 
@@ -604,9 +605,10 @@ mod test_analyze_sqlite_alter_table_reports_missing_column {
             &source_span,
         );
 
-        let AstAndContextPair(_, context) =
+        let (_, context) =
             RelationAlteration::from_ast_and_apply_at(&alter_table, context, &source_span)
-                .expect("sqlite alter table should analyze");
+                .expect("sqlite alter table should analyze")
+                .into_parts();
         assert_eq!(context.reported_problem_count(), 1);
     }
 }

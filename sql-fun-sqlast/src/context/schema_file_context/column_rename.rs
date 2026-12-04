@@ -19,8 +19,8 @@ impl SchemaFileContext {
         table.apply_alter(alteration)?;
         table.rename_column_dependencies(rename, true)?;
         let updates = RenameUpdates::prepare_column(&self, rename)?;
-        self.catalog.store_table(target.full_name(), &table);
-        updates.commit(&mut self.catalog, target);
+        self.inner.catalog.store_table(target.full_name(), &table);
+        updates.commit(&mut self.inner.catalog, target);
         Ok(self)
     }
 }

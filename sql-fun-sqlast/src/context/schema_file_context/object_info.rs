@@ -137,7 +137,7 @@ impl SchemaCatalog {
 }
 impl SchemaFileContext {
     pub(super) const fn creation_span(&self) -> StringSpan {
-        self.statement_span
+        self.inner.statement_span
     }
 }
 
@@ -171,23 +171,27 @@ impl SchemaCatalog {
 
 impl SchemaFileContext {
     pub(crate) fn enter_extension_script(&mut self, name: &str, schema: Option<&str>) {
-        self.catalog
+        self.inner
+            .catalog
             .installed_extensions
             .insert(name.to_owned(), schema.map(str::to_owned));
-        self.active_extension = Some(name.to_owned());
+        self.inner.active_extension = Some(name.to_owned());
     }
 
     pub(super) fn record_named_extension_member(&mut self, kind: ObjectKind, name: &FullName) {
-        if self.active_extension.is_some() {
+        if self.inner.active_extension.is_some() {
             self.record_extension_member(&OwnershipIdentity::named(kind, name));
         }
     }
 
     pub(super) fn record_extension_member(&mut self, member: &OwnershipIdentity) {
-        if let Some(extension) = &self.active_extension {
-            let change =
-                ExtensionMembershipChange::created(extension, member, self.catalog.source.as_ref());
-            self.catalog.apply_extension_membership(&change);
+        if let Some(extension) = &self.inner.active_extension {
+            let change = ExtensionMembershipChange::created(
+                extension,
+                member,
+                self.inner.catalog.source.as_ref(),
+            );
+            self.inner.catalog.apply_extension_membership(&change);
         }
     }
 }

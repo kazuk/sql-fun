@@ -186,7 +186,8 @@ impl SchemaFileContext {
                 "resolved dependent view missing from catalog",
             );
         };
-        self.catalog
+        self.inner
+            .catalog
             .mask_view(name.clone(), ViewTombstone::for_operator_drop(definition))?;
         Ok(())
     }
@@ -318,9 +319,9 @@ impl ViewInfoWrite for SchemaFileContext {
                     &member,
                     statement.source().as_ref(),
                 );
-                self.catalog.apply_extension_membership(&change);
+                self.inner.catalog.apply_extension_membership(&change);
             }
-            self.catalog.mask_view(name, tombstone)?;
+            self.inner.catalog.mask_view(name, tombstone)?;
         }
         Ok(self)
     }
@@ -344,7 +345,7 @@ impl ViewInfoWrite for SchemaFileContext {
         if !view.apply_alter(&mut self, alter_view)? {
             return Ok(self);
         }
-        self.catalog.store_view(&key, &view)?;
+        self.inner.catalog.store_view(&key, &view)?;
         Ok(self)
     }
 
@@ -366,7 +367,8 @@ impl ViewInfoWrite for SchemaFileContext {
                 )? {
                     return Ok(self);
                 }
-                self.catalog
+                self.inner
+                    .catalog
                     .store_view(&name, &ViewLike::from(create_table_as))?;
                 self.record_named_extension_member(ObjectKind::MATERIALIZED_VIEW, &name);
                 Ok(self)
@@ -421,7 +423,7 @@ impl ViewInfoWrite for SchemaFileContext {
                 definition.change_owner(owner);
             }
         }
-        self.catalog.store_view(&name, &definition)?;
+        self.inner.catalog.store_view(&name, &definition)?;
         if is_new {
             let kind = if create_view.is_materialized() {
                 ObjectKind::MATERIALIZED_VIEW

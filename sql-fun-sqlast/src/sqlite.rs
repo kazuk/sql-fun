@@ -11,7 +11,7 @@ use crate::{
 };
 
 use crate::{
-    AstAndContextPair, ParseDumpFileError, ParsedSchemaDump, StringSpan,
+    ParseDumpFileError, ParsedSchemaDump, StringSpan,
     context::{FrozenBaseContext, ParseContext, SchemaFileContext},
     sem::{AnalysisError, SemAst},
     syn::sqlite::Cmd,
@@ -351,8 +351,8 @@ impl SqliteDialect {
             let _tokens = Self::scan(statement_text)?;
             let node = StatementNode::from_schema_statement(&syn.into_statement())?;
             let statement = Statement::from_node(node, AstDialect::sqlite(), statement_span);
-            let AstAndContextPair(sem, rcontext) =
-                SemAst::from_ast(&statement, context, &mut CacheContext::new())?;
+            let (sem, rcontext) =
+                SemAst::from_ast(&statement, context, &mut CacheContext::new())?.into_parts();
             sem_results.push(sem);
             context = rcontext;
         }

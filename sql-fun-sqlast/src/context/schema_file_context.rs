@@ -79,7 +79,8 @@ use std::path::{Path, PathBuf};
 #[derive(Debug)]
 pub struct SchemaFileContext {
     lint_configuration: ::sql_fun_core::LintConfigurations,
-    catalog: SchemaCatalog,
+    // The dispatcher moves this context by value through its application branches.
+    catalog: Box<SchemaCatalog>,
     active_extension: Option<String>,
     postgres_builtin_schema: bool,
     statement_span: StringSpan,
@@ -183,7 +184,7 @@ impl SchemaFileContext {
     ) -> Self {
         let search_path = base.get_search_path().to_vec();
         Self {
-            catalog: SchemaCatalog {
+            catalog: Box::new(SchemaCatalog {
                 dependencies: Default::default(),
                 function_tombstones: std::collections::HashMap::new(),
                 view_tombstones: std::collections::HashMap::new(),
@@ -230,7 +231,7 @@ impl SchemaFileContext {
                 indexes: TrieMap::default(),
                 objects: TrieMap::default(),
                 source: None,
-            },
+            }),
             lint_configuration: Default::default(),
             statement_span: StringSpan::default(),
             active_extension: None,
@@ -1411,7 +1412,8 @@ impl ParseContext for SchemaFileContext {
         let args = self.catalog.args.clone();
         let metadata = self.catalog.metadata.clone();
         let empty = Self::new(&path, &self.catalog.base, &args, &metadata).catalog;
-        let baseline = FrozenBaseContext::new(std::mem::replace(&mut self.catalog, empty));
+        let previous = std::mem::replace(&mut self.catalog, empty);
+        let baseline = FrozenBaseContext::from_boxed(previous);
         self.catalog = Self::new(&path, &baseline, &args, &metadata).catalog;
         self.catalog.source = baseline.get_source_path_with_span().cloned();
         let before = self.problems.len();
@@ -1478,11 +1480,11 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn retain_catalog(&self) -> FrozenBaseContext {
-        FrozenBaseContext::new(self.catalog.clone())
+        FrozenBaseContext::from_boxed(self.catalog.clone())
     }
 
     fn freeze(self) -> FrozenBaseContext {
-        FrozenBaseContext::new(self.catalog)
+        FrozenBaseContext::from_boxed(self.catalog)
     }
 
     fn set_search_path(&mut self, search_path: &[SchemaName]) {

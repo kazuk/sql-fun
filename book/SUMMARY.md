@@ -161,6 +161,7 @@
   - [alter_column_invalid_typmod](diagnostics/alter_column_invalid_typmod.md)
   - [alter_column_duplicate_option](diagnostics/alter_column_duplicate_option.md)
   - [alter_column_identity](diagnostics/alter_column_identity.md)
+  - [alter_column_replica_identity](diagnostics/alter_column_replica_identity.md)
   - [alter_column_invalid_option](diagnostics/alter_column_invalid_option.md)
   - [alter_column_missing_column](diagnostics/alter_column_missing_column.md)
   - [alter_column_missing_relation](diagnostics/alter_column_missing_relation.md)

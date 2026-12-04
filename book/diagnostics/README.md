@@ -72,6 +72,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [alter_column_invalid_typmod](alter_column_invalid_typmod.md)
 - [alter_column_duplicate_option](alter_column_duplicate_option.md)
 - [alter_column_identity](alter_column_identity.md)
+- [alter_column_replica_identity](alter_column_replica_identity.md)
 - [alter_column_invalid_option](alter_column_invalid_option.md)
 - [alter_column_missing_column](alter_column_missing_column.md)
 - [alter_column_missing_relation](alter_column_missing_relation.md)

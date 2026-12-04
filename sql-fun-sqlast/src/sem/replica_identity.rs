@@ -3,10 +3,10 @@
 use crate::{
     ast::{AlterCommand, AlterRelation, ddl::ReplicaIdentity as AstReplicaIdentity},
     context::ParseContext,
-    names::{FullName, LocalName, TableName},
+    names::{ColumnName, FullName, LocalName, TableName},
     sem::{
-        AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, CreateTable, Kind, SemAst,
-        SourcePathWithSpan, problem::ReplicaIdentityProblem,
+        AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, CreateIndex, CreateTable,
+        Kind, SemAst, SourcePathWithSpan, problem::ReplicaIdentityProblem,
         search_path::expand_relation_search_path,
     },
 };
@@ -39,6 +39,19 @@ impl ReplicaIdentity {
     /// Configure USING INDEX, retaining the index identity if one is selected.
     pub fn using_index(index: Option<&FullName>) -> Self {
         Self::UsingIndex(index.cloned().map(Box::new))
+    }
+
+    pub(crate) fn requires_not_null(
+        &self,
+        column: &ColumnName,
+        context: &impl ParseContext,
+    ) -> bool {
+        match self {
+            Self::UsingIndex(Some(index)) => context
+                .get_index_impl(index)
+                .is_some_and(|index| index.key_column_names().any(|key| key == column)),
+            _ => false,
+        }
     }
 
     pub(crate) fn clear_index(&mut self, index: &FullName) -> bool {
@@ -211,6 +224,36 @@ impl ReplicaIdentityChange {
         ReplicaIdentityOutcome::applicable()
     }
 
+    fn index_problem(
+        index: &CreateIndex,
+        name: &TableName,
+        table: &CreateTable,
+    ) -> Option<ReplicaIdentityProblem> {
+        if !index.belongs_to(name) {
+            return Some(ReplicaIdentityProblem::wrong_index_owner());
+        }
+        if !index.is_unique() {
+            return Some(ReplicaIdentityProblem::nonunique_index());
+        }
+        if !index.is_immediate() {
+            return Some(ReplicaIdentityProblem::deferrable_index());
+        }
+        if index.has_expression_keys() {
+            return Some(ReplicaIdentityProblem::expression_index());
+        }
+        if index.is_partial() {
+            return Some(ReplicaIdentityProblem::partial_index());
+        }
+        if index.key_column_names().any(|name| {
+            !table
+                .get_column_def(name)
+                .is_some_and(|column| column.is_not_null() == Some(true))
+        }) {
+            return Some(ReplicaIdentityProblem::nullable_key());
+        }
+        None
+    }
+
     fn analyze_action(
         action: &AstReplicaIdentity,
         name: &TableName,
@@ -236,7 +279,7 @@ impl ReplicaIdentityChange {
                     resolved_index = index.map(|index| index.name().clone());
                     let problem = index
                         .map_or(Some(ReplicaIdentityProblem::missing_index()), |index| {
-                            index.replica_identity_problem(name, table)
+                            Self::index_problem(index, name, table)
                         });
                     if let Some(problem) = problem {
                         context.report_analysis_problem(AnalysisProblem::replica_identity(
@@ -255,5 +298,73 @@ impl ReplicaIdentityChange {
             resolved_index,
             resolved_relation_kind,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        ast::ddl::ReplicaIdentity as AstReplicaIdentity,
+        context::BaseParseContext,
+        names::FullName,
+        sem::{
+            Kind, ReplicaIdentity, ReplicaIdentityChange, ReplicaIdentityOutcome,
+            problem::ReplicaIdentityProblem,
+        },
+        test_helpers::column_attributes as catalog,
+    };
+
+    #[test]
+    fn eligibility_distinguishes_nullable_keys_from_included_columns() -> testresult::TestResult {
+        let name = catalog::table_name();
+        let mut context = catalog::seed(
+            "CREATE TABLE t (id integer NOT NULL, payload integer)",
+            "17",
+        )?;
+        for sql in [
+            "CREATE UNIQUE INDEX eligible ON t (id) INCLUDE (payload)",
+            "CREATE UNIQUE INDEX nullable ON t (payload)",
+        ] {
+            context = catalog::apply(context, sql)?.into_context();
+        }
+        let table = context.get_table(&name).unwrap();
+        for (index, expected) in [
+            ("eligible", None),
+            ("nullable", Some(ReplicaIdentityProblem::nullable_key())),
+        ] {
+            let index = context
+                .get_index(&FullName::with_schema("public", index))
+                .unwrap();
+            assert_eq!(
+                ReplicaIdentityChange::index_problem(index, &name, table),
+                expected
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn analysis_retains_missing_index_without_an_applicable_change() -> testresult::TestResult {
+        let mut context = catalog::seed("CREATE TABLE t (id integer NOT NULL)", "17")?;
+        let name = catalog::table_name();
+        let table = context.get_table(&name).unwrap().clone();
+        let change = ReplicaIdentityChange::analyze_action(
+            &AstReplicaIdentity::new("i", "missing"),
+            &name,
+            Some(&table),
+            Some(Kind::table()),
+            ReplicaIdentityOutcome::applicable(),
+            &mut context,
+        )?;
+        assert_eq!(
+            change.outcome(),
+            ReplicaIdentityOutcome::rejected(ReplicaIdentityProblem::missing_index())
+        );
+        assert_eq!(
+            change.identity(),
+            &ReplicaIdentity::using_index(Some(&FullName::with_schema("public", "missing")))
+        );
+        assert!(change.resolved_index().is_none());
+        Ok(())
     }
 }

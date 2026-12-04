@@ -139,3 +139,33 @@ fn table_rename_preserves_the_selected_index() -> testresult::TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn selected_key_stays_not_null_after_a_rejected_alter() -> testresult::TestResult {
+    let mut context = catalog::seed(
+        "CREATE TABLE t (id integer NOT NULL, payload integer NOT NULL)",
+        "17",
+    )?;
+    for sql in [
+        "CREATE UNIQUE INDEX selected ON t (id) INCLUDE (payload)",
+        "ALTER TABLE t REPLICA IDENTITY USING INDEX selected",
+        "ALTER TABLE t ALTER COLUMN payload DROP NOT NULL",
+    ] {
+        context = catalog::apply(context, sql)?.into_context();
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+    }
+    let rejected = catalog::apply(context, "ALTER TABLE t ALTER COLUMN id DROP NOT NULL")?;
+    assert_eq!(
+        rejected.context().problems()[0].code(),
+        "alter_column_replica_identity"
+    );
+    assert_eq!(
+        catalog::column(rejected.context(), "id").is_not_null(),
+        Some(true)
+    );
+    assert_eq!(
+        catalog::column(rejected.context(), "payload").is_not_null(),
+        Some(false)
+    );
+    Ok(())
+}

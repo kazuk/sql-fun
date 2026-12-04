@@ -463,6 +463,11 @@ impl AlterConstraint {
                 .is_some_and(ColumnDefinition::has_identity)
             {
                 Some(AlterColumnProblem::identity())
+            } else if definition
+                .replica_identity()
+                .requires_not_null(column, context)
+            {
+                Some(AlterColumnProblem::replica_identity())
             } else {
                 None
             };

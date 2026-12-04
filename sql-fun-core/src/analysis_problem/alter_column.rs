@@ -40,6 +40,8 @@ pub enum AlterColumnProblem {
     NotNullConflict(String),
     /// An identity column must remain NOT NULL.
     Identity,
+    /// A replica identity index requires the column to remain NOT NULL.
+    ReplicaIdentity,
     /// DROP EXPRESSION requires a stored generated column.
     NotStoredGenerated,
     /// A virtual generated column does not support this operation.
@@ -142,6 +144,11 @@ impl AlterColumnProblem {
     pub fn not_null_conflict(name: &str) -> Self {
         Self::NotNullConflict(name.to_owned())
     }
+    /// A replica identity index requires the column to remain NOT NULL.
+    #[must_use]
+    pub const fn replica_identity() -> Self {
+        Self::ReplicaIdentity
+    }
     /// Diagnostic identity.
     #[must_use]
     pub const fn identity() -> Self {
@@ -228,6 +235,7 @@ impl AlterColumnProblem {
             Self::PrimaryKey => "alter_column_primary_key",
             Self::NotNullConflict(_) => "alter_column_not_null_conflict",
             Self::Identity => "alter_column_identity",
+            Self::ReplicaIdentity => "alter_column_replica_identity",
             Self::NotStoredGenerated => "alter_column_not_stored_generated",
             Self::VirtualGenerated => "alter_column_virtual_generated",
             Self::Version => "alter_column_version",
@@ -264,6 +272,7 @@ impl AlterColumnProblem {
             Self::PrimaryKey => "a primary-key column must remain NOT NULL".to_owned(),
             Self::NotNullConflict(name) => format!("cannot add NOT NULL constraint {name} because a conflicting NOT NULL constraint already exists"),
             Self::Identity => "an identity column must remain NOT NULL".to_owned(),
+            Self::ReplicaIdentity => "a replica identity key column must remain NOT NULL".to_owned(),
             Self::NotStoredGenerated => {
                 "DROP EXPRESSION requires a stored generated column".to_owned()
             }

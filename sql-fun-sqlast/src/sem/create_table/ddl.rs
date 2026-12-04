@@ -319,6 +319,11 @@ impl CreateTable {
                 };
                 let requested = TableName::from(FullName::from_ast_name(reference.table())?);
                 let explicit = Constraint::referenced_columns_from_ast(reference);
+                if explicit.as_ref().is_some_and(|columns| columns.len() != 1) {
+                    return AnalysisError::raise_unexpected_input(
+                        "foreign key target column count != 1",
+                    );
+                }
                 let (target, columns, _) = ForeignKeyTarget::resolve_declared_reference(
                     context,
                     &requested,

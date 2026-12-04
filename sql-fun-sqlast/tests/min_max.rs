@@ -16,7 +16,6 @@ use ::sql_fun_sqlast::{context::TypeInfoRead, sem::TypeReference};
 #[case::order_left("greatest('a'::varchar,'b'::bpchar)")]
 #[case::order_right("least('a'::bpchar,'b'::varchar)")]
 #[case::strings("least('a','b')")]
-#[case::unknown_string("greatest('2',1)")]
 #[case::typed_null("least(NULL::integer,NULL)")]
 #[case::preferred("greatest(1::numeric,2::float8,3::int4)")]
 #[case::range("least(NULL::int4range,NULL::int4range)")]

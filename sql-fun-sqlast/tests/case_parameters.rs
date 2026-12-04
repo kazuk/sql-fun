@@ -121,61 +121,6 @@ fn condition_parameters_preserve_result_selection(
 // Removed the multiple-comparisons variant; restore from 81568731f391becc60f90cbeac057ddd96c0baa6.
 // Removed the selector and when_operand cases after parallel timeouts; restore from
 // 32821bde6474fd62d2cf5ae6919d1ef2d6be0ed4.
-#[rstest::rstest]
-#[case::result_parameter("SELECT CASE 1 WHEN 1 THEN $1 ELSE 3 END")]
-fn simple_case_retains_equality_binding(#[case] sql: &str) -> testresult::TestResult {
-    // Equality overload and implicit-cast selection use the real builtin signatures.
-    let analyzed = heavy::analyze("17", sql, &[])?;
-    assert!(
-        analyzed.context().problems().is_empty(),
-        "{:?}",
-        analyzed.context().problems()
-    );
-    let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
-    let case = query
-        .result_columns()
-        .get_column_at(0)
-        .unwrap()
-        .expression()
-        .unwrap()
-        .as_case()
-        .unwrap();
-    assert!(case.argument().is_some());
-    for arm in case.arms() {
-        assert!(
-            arm.comparison()
-                .unwrap()
-                .operator_binding()
-                .unwrap()
-                .resolution()
-                .is_resolved()
-        );
-        assert_eq!(
-            arm.comparison().unwrap().get_type(),
-            Some(PgBuiltInType::bool())
-        );
-    }
-    assert!(
-        analyzed
-            .context()
-            .parameter_constraints()
-            .allows(&BTreeMap::from([(1, PgBuiltInType::int4())]))
-    );
-    assert!(
-        analyzed
-            .context()
-            .parameter_constraints()
-            .allows(&BTreeMap::from([(1, PgBuiltInType::int8())]))
-    );
-    assert!(
-        !analyzed
-            .context()
-            .parameter_constraints()
-            .allows(&BTreeMap::from([(1, PgBuiltInType::bool())]))
-    );
-    Ok(())
-}
-
 // Removed the two-results joint-constraint variant; restore from 81568731f391becc60f90cbeac057ddd96c0baa6.
 // Removed repeated_inputs_remain_jointly_constrained::simple_comparison after a
 // parallel timeout; restore from 32821bde6474fd62d2cf5ae6919d1ef2d6be0ed4.

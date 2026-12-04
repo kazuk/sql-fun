@@ -96,7 +96,7 @@ recursive-ctes	builtin	-	18	17,18,19
 deprecated-references	project	deprecated-references.sql	3	17,18,19
 long-identifier	project	long-identifier.sql	13	17,18,19
 postgres18-dump-constraints	project	postgres18-dump-constraints.sql	10	18,19
-alter-constraint	project	alter-constraint.sql	19	17,18,19
+alter-constraint	project	alter-constraint.sql	26	17,18,19
 alter-constraint-18	project	postgres18-dump-constraints.sql	6	18,19
 constraint-application-18	project	constraint-application-18.sql	2	18,19
 privilege-statements	project	privilege-statements.sql	17	17,18,19

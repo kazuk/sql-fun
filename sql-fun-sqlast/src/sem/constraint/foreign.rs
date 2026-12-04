@@ -22,6 +22,7 @@ pub struct ForeignKeyConstraint {
     validity: Option<Validity>,
     delete_columns: Vec<ColumnName>,
     references_valid: bool,
+    target_columns_omitted: bool,
     temporal_key: Option<Option<String>>,
 }
 
@@ -149,6 +150,24 @@ impl ForeignKeyConstraint {
         self.target_columns.as_deref()
     }
 
+    pub(crate) const fn retain_omitted_target_columns(&mut self, omitted: bool) {
+        self.target_columns_omitted = omitted;
+    }
+
+    pub(crate) fn select_supporting_index(
+        &self,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<crate::names::FullName>, AnalysisError> {
+        let Some(columns) = self.target_columns() else {
+            return Ok(None);
+        };
+        if !self.references_valid || self.temporal_key.is_some() {
+            return Ok(None);
+        }
+        self.target_table
+            .select_supporting_index(context, columns, self.target_columns_omitted)
+    }
+
     pub(crate) fn with_attributes(
         mut self,
         match_type: Option<&ForeignKeyMatchType>,
@@ -251,6 +270,7 @@ impl ForeignKeyConstraint {
             validity: None,
             delete_columns: Vec::new(),
             references_valid: true,
+            target_columns_omitted: false,
             temporal_key: None,
         }
     }

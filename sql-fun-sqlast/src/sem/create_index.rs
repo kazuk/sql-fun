@@ -308,6 +308,24 @@ impl CreateIndex {
             })
     }
 
+    pub(crate) fn can_support_foreign_key(&self, columns: &[ColumnName]) -> bool {
+        self.unique
+            && self.access_method == "btree"
+            && self.predicate.is_none()
+            && !columns.is_empty()
+            && self.key_columns.0.len() == columns.len()
+            && columns.iter().enumerate().all(|(position, column)| {
+                !columns[..position].contains(column)
+                    && self.key_columns.0.iter().any(|key| {
+                        let name = match &key.element {
+                            IndexElement::ColumnName(name) => Some(name),
+                            IndexElement::Expr(expr) => expr.index_column_name(),
+                        };
+                        name == Some(column)
+                    })
+            })
+    }
+
     pub(crate) fn owning_constraint(&self) -> Option<(&FullName, &str)> {
         // Implicit key indexes are created with their owning constraint's name.
         if self.constraint_owned {

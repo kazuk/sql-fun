@@ -460,6 +460,8 @@ pub enum AnalysisProblem {
 
     /// An omitted foreign-key column list requires a referenced primary key.
     ForeignKeyReferencedPrimaryKeyMissing(TableName),
+    /// More than one index can support the foreign key.
+    ForeignKeySupportingIndexAmbiguous(TableName),
     /// A PERIOD foreign key has no matching WITHOUT OVERLAPS target key.
     ForeignKeyTemporalKeyMissing(TableName),
     /// A temporal key period column has an incompatible type.
@@ -561,6 +563,12 @@ impl AnalysisProblem {
         Self::Serial(problem)
     }
 
+    /// Warn when PostgreSQL instances may choose different supporting indexes.
+    #[must_use]
+    pub fn foreign_key_supporting_index_ambiguous(table: impl Into<TableName>) -> Self {
+        Self::ForeignKeySupportingIndexAmbiguous(table.into())
+    }
+
     /// Report an omitted foreign-key column list without a referenced primary key.
     #[must_use]
     pub fn foreign_key_referenced_primary_key_missing(table: impl Into<TableName>) -> Self {
@@ -615,7 +623,8 @@ impl AnalysisProblem {
             | Self::UnreachableCoalesceArgument(..)
             | Self::IgnoredDomainCast(..)
             | Self::UnverifiedBinaryCastCompatibility(_)
-            | Self::OpaqueDoBody(_) => DiagnosticSeverity::Warning,
+            | Self::OpaqueDoBody(_)
+            | Self::ForeignKeySupportingIndexAmbiguous(_) => DiagnosticSeverity::Warning,
             _ => DiagnosticSeverity::Error,
         }
     }
@@ -911,6 +920,7 @@ impl AnalysisProblem {
                 "foreign_key_referenced_primary_key_missing"
             }
             Self::ForeignKeyTemporalKeyMissing(_) => "foreign_key_temporal_key_missing",
+            Self::ForeignKeySupportingIndexAmbiguous(_) => "foreign_key_supporting_index_ambiguous",
             Self::TemporalPeriodType(_) => "temporal_period_type",
             Self::TemporalKeyTooShort => "temporal_key_too_short",
             Self::AlterConstraintInvalid(..) => "alter_constraint_invalid",
@@ -974,6 +984,7 @@ impl AnalysisProblem {
             | Self::IncompatibleEngineVersion(_)
             | Self::ForeignKeyReferencedPrimaryKeyMissing(_)
             | Self::ForeignKeyTemporalKeyMissing(_)
+            | Self::ForeignKeySupportingIndexAmbiguous(_)
             | Self::TemporalPeriodType(_)
             | Self::TemporalKeyTooShort
             | Self::AlterConstraintInvalid(..)
@@ -1202,6 +1213,7 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::OverloadResolution(problem) => problem.diagnostic_message(),
             Self::ForeignKeyReferencedPrimaryKeyMissing(_)
             | Self::ForeignKeyTemporalKeyMissing(_)
+            | Self::ForeignKeySupportingIndexAmbiguous(_)
             | Self::TemporalPeriodType(_)
             | Self::TemporalKeyTooShort
             | Self::AlterConstraintInvalid(..)
@@ -1270,6 +1282,11 @@ impl DiagnosticMessage for AnalysisProblem {
                 "referenced table ".into(),
                 table.into(),
                 " has no primary key".into(),
+            ],
+            Self::ForeignKeySupportingIndexAmbiguous(table) => vec![
+                "more than one index can support the foreign key referencing ".into(),
+                table.into(),
+                ". PostgreSQL instances with different migration or index creation histories may choose different indexes, which can change RESTRICT and CASCADE outcomes".into(),
             ],
             Self::ForeignKeyTemporalKeyMissing(table) => vec![
                 "referenced table ".into(),

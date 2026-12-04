@@ -109,11 +109,25 @@ history.
 
 Dropping a primary key or unique constraint removes its registered backing
 index. An independently created index on the same columns remains available.
-Foreign-key dependencies are tracked in
-[#1362](https://github.com/kazuk/sql-fun/issues/1362). Until that work lands,
-a referencing foreign key can remain in the analysis catalog after CASCADE
-or fail to block a RESTRICT drop. Inheritance and partition propagation
-remain [#546](https://github.com/kazuk/sql-fun/issues/546).
+Dropping a key with RESTRICT is rejected if an ordinary foreign key depends on
+its backing index. CASCADE removes foreign keys bound to that index, including references
+from other schemas. Foreign keys bound to another index remain in the catalog.
+
+An omitted referenced column list uses the retained primary key. When multiple
+eligible catalog indexes match an explicit list, analysis reports
+[foreign_key_supporting_index_ambiguous](../../diagnostics/foreign_key_supporting_index_ambiguous.md)
+and continues with one deterministic binding. Migration or index creation
+history can lead PostgreSQL instances to choose different indexes, so their
+RESTRICT and CASCADE outcomes may differ.
+
+The catalog currently omits backing indexes for unnamed primary key and unique
+constraints ([#1375](https://github.com/kazuk/sql-fun/issues/1375)). An omitted
+column list referencing such a primary key has no registered index dependency.
+An explicit list can miss an ambiguity diagnostic or bind to another catalog
+index because the unnamed index is absent from the candidates. PostgreSQL
+`PERIOD` foreign keys do not contribute index dependencies to these drops
+([#887](https://github.com/kazuk/sql-fun/issues/887)). Inheritance and
+partition propagation remain [#546](https://github.com/kazuk/sql-fun/issues/546).
 PostgreSQL 18 ALTER CONSTRAINT enforcement and inheritance attribute changes
 remain [#887](https://github.com/kazuk/sql-fun/issues/887).
 

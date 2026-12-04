@@ -30,3 +30,25 @@ ALTER TABLE owned_index_renamed
 ALTER TABLE owned_index_renamed DROP CONSTRAINT owned_added_unique;
 ALTER TABLE owned_index_renamed ADD COLUMN extra integer CONSTRAINT owned_added_column UNIQUE;
 ALTER TABLE owned_index_renamed DROP CONSTRAINT owned_added_column;
+
+CREATE SCHEMA fk_dependency;
+CREATE TABLE fk_parent (id integer);
+CREATE UNIQUE INDEX fk_alternative ON fk_parent (id);
+CREATE TABLE fk_dependency.child (
+    id integer,
+    CONSTRAINT fk_explicit FOREIGN KEY (id) REFERENCES public.fk_parent(id),
+    CONSTRAINT fk_unrelated CHECK (id >= 0)
+);
+ALTER TABLE fk_parent ADD CONSTRAINT fk_parent_pk PRIMARY KEY (id);
+ALTER TABLE fk_dependency.child
+    ADD COLUMN parent_id integer CONSTRAINT fk_implicit REFERENCES public.fk_parent;
+ALTER TABLE fk_parent DROP CONSTRAINT fk_parent_pk CASCADE;
+
+CREATE TABLE fk_ambiguity_parent (id integer CONSTRAINT z_fk_ambiguity_pk PRIMARY KEY);
+CREATE UNIQUE INDEX a_fk_ambiguity_alternative ON fk_ambiguity_parent (id);
+
+CREATE TABLE fk_self (
+    id integer CONSTRAINT fk_self_pk PRIMARY KEY,
+    parent_id integer CONSTRAINT fk_self_ref REFERENCES fk_self
+);
+ALTER TABLE fk_self DROP CONSTRAINT fk_self_pk CASCADE;

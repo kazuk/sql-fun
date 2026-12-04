@@ -4,14 +4,15 @@ use crate::names::LocalName;
 use crate::{
     AstAndContextPair,
     ast::{
-        Dialect as AstDialect, DropTable as AstDropTable, Table as AstTable,
-        TableConstraint as AstTableConstraint,
+        ColumnConstraint as AstColumnConstraint, Dialect as AstDialect, DropTable as AstDropTable,
+        Table as AstTable, TableConstraint as AstTableConstraint,
     },
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CheckColumnConstraint, CheckConstraint, ColumnDefinition,
-        Constraint, ConstraintNames, CreateTable, DropTable, EngineFeatureValidation, Kind,
+        AnalysisError, AnalysisProblem, CheckColumnConstraint, CheckConstraint, ColumnConstraint,
+        ColumnDefinition, Constraint, ConstraintNames, CreateTable, DropTable,
+        EngineFeatureValidation, ForeignKeyColumnConstraint, ForeignKeyTarget, Kind,
         ScalarAnalysisContext, SemAst, SourcePathWithSpan, create_table::serial::SerialSequences,
         problem::CreationProblem,
     },
@@ -204,8 +205,13 @@ impl CreateTable {
         let mut serials = SerialSequences::default();
         for column in ast.columns() {
             LocalName::from(column.name().as_str()).lint_identifier_length(context)?;
+            let declaration = if context.dialect() == AstDialect::postgres() {
+                column.without_foreign_keys()
+            } else {
+                column.clone()
+            };
             columns.push(ColumnDefinition::from_ast_serial(
-                column,
+                &declaration,
                 context,
                 &name,
                 ast.temporary(),
@@ -251,6 +257,7 @@ impl CreateTable {
         }
         Self::resolve_ast_foreign_keys(ast, context, &mut table)?;
         if context.dialect() == AstDialect::postgres() {
+            table.resolve_postgres_inline_foreign_keys(ast, context)?;
             table.apply_primary_key_nullability();
         }
         Self::resolve_ast_inline_checks(ast, context, &mut table, names)?;
@@ -298,6 +305,88 @@ mod test_preserves_explicit_creation_mode {
 }
 
 impl CreateTable {
+    fn resolve_postgres_inline_foreign_keys(
+        &mut self,
+        ast: &AstTable,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        let mut slot = 0;
+        for column in ast.columns() {
+            let name = ColumnName::from(column.name().as_str());
+            for (position, constraint) in column.constraints().iter().enumerate() {
+                let AstColumnConstraint::ForeignKey(reference) = constraint.constraint() else {
+                    continue;
+                };
+                let requested = TableName::from(FullName::from_ast_name(reference.table())?);
+                let explicit = Constraint::referenced_columns_from_ast(reference);
+                let (target, columns, _) = ForeignKeyTarget::resolve_declared_reference(
+                    context,
+                    &requested,
+                    explicit.as_deref(),
+                    self,
+                    true,
+                )?;
+                let Some([referenced_column]) = columns.as_deref() else {
+                    continue;
+                };
+                let identity = context.creation_name(self.name().full_name(), self.temporary())?;
+                let target_type = if let Some(target) = target.relation() {
+                    let definition = if target.full_name() == &identity {
+                        Some(&*self)
+                    } else {
+                        context.get_table_impl(target.full_name())
+                    };
+                    if let Some(definition) = definition
+                        && let Some(column) = definition.get_column_def(referenced_column)
+                    {
+                        column.get_type_cloned()
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                let mut key = ForeignKeyColumnConstraint::new(
+                    self.name(),
+                    &name,
+                    target.relation(),
+                    referenced_column,
+                    target_type.as_ref(),
+                    reference.match_type().as_ref(),
+                    reference.delete_action().clone(),
+                    reference.update_action().clone(),
+                    reference.deferrability().clone(),
+                    reference.validity().clone(),
+                );
+                key.retain_name(constraint.name().as_deref());
+                key.retain_postgres_deferrability(&column.constraints()[position + 1..]);
+                key.retain_catalog_binding(slot, explicit.is_none());
+                slot += 1;
+                if let Some(declaration) = self.get_column_def(&name)
+                    && let Some(source) = declaration.get_type()
+                    && let Some(target_type) = &target_type
+                    && let Some(target) = target.relation()
+                    && source != target_type
+                {
+                    context.report_analysis_problem(
+                        AnalysisProblem::foreign_key_column_type_mismatch(
+                            self.name(),
+                            &name,
+                            source,
+                            target,
+                            referenced_column,
+                            target_type,
+                        ),
+                    )?;
+                }
+                if let Some(declaration) = self.columns.get_column_mut(&name) {
+                    declaration.push_constraint(ColumnConstraint::foreign_key(key));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn resolve_ast_foreign_keys(
         ast: &AstTable,
         context: &mut impl ParseContext,

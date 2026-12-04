@@ -27,6 +27,15 @@ where
     ///
     fn apply_drop_table(self, drop_table: &DropTable) -> Result<Self, AnalysisError>;
 
+    /// Register dependencies for the new table after its indexes become visible.
+    fn register_created_table_dependencies(
+        &mut self,
+        _name: &FullName,
+        _table: &CreateTable,
+    ) -> Result<(), AnalysisError> {
+        Ok(())
+    }
+
     /// insert create table statement
     fn insert_create_table(&mut self, name: &FullName, create_table: &CreateTable);
 }

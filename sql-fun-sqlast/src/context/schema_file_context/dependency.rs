@@ -3,13 +3,13 @@ use std::sync::Arc;
 use crate::{
     ast::Dialect,
     context::{
-        BaseParseContext, ParseContext, SchemaFileContext,
+        BaseParseContext, ParseContext, SchemaFileContext, TableInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
         },
     },
     names::FullName,
-    sem::{AlterTable, AnalysisError, CreateIndex},
+    sem::{AlterTable, AnalysisError, CreateIndex, CreateTable, ForeignKeyColumnConstraint},
 };
 
 #[derive(Debug)]
@@ -22,6 +22,68 @@ impl CatalogDependent for OwnedIndex {
         _source: &AlterTable,
     ) -> Result<(), AnalysisError> {
         Arc::make_mut(&mut context.catalog.dropped_indexes).insert(self.0.clone());
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum ForeignKeyIdentity {
+    Table(String),
+    Inline(String),
+    UnnamedInline(usize),
+}
+
+impl ForeignKeyIdentity {
+    fn inline(key: &ForeignKeyColumnConstraint) -> Option<Self> {
+        match key.name() {
+            Some(name) => Some(Self::Inline(name.to_owned())),
+            None => key.catalog_slot().map(Self::UnnamedInline),
+        }
+    }
+
+    fn dependency(&self, table: &FullName) -> DependencyIdentity {
+        match self {
+            Self::Table(name) | Self::Inline(name) => {
+                DependencyIdentity::Constraint(table.clone(), name.clone())
+            }
+            Self::UnnamedInline(slot) => DependencyIdentity::InlineForeignKey(table.clone(), *slot),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct RegisteredForeignKey {
+    table: FullName,
+    identity: ForeignKeyIdentity,
+}
+
+impl CatalogDependent for RegisteredForeignKey {
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: &AlterTable,
+    ) -> Result<(), AnalysisError> {
+        let Some(mut table) = context.get_table_impl(&self.table).cloned() else {
+            return AnalysisError::raise_unexpected_none("dependent foreign key table");
+        };
+        let record_history = source
+            .resolved_target()
+            .is_none_or(|target| target.full_name() != &self.table);
+        let removed = match &self.identity {
+            ForeignKeyIdentity::Inline(name) => {
+                table.remove_catalog_inline_foreign_key(Some(name), None, source, record_history)
+            }
+            ForeignKeyIdentity::UnnamedInline(slot) => {
+                table.remove_catalog_inline_foreign_key(None, Some(*slot), source, record_history)
+            }
+            ForeignKeyIdentity::Table(name) => {
+                table.remove_catalog_foreign_key(name, source, record_history)
+            }
+        };
+        if !removed {
+            return AnalysisError::raise_unexpected_none("dependent foreign key");
+        }
+        context.catalog.store_table(&self.table, &table);
         Ok(())
     }
 }
@@ -44,6 +106,94 @@ impl SchemaFileContext {
                     Arc::new(OwnedIndex(index.name().clone())),
                 ),
             );
+        }
+    }
+
+    pub(super) fn register_new_foreign_keys(
+        &mut self,
+        name: &FullName,
+        table: &CreateTable,
+        previous: Option<&CreateTable>,
+    ) -> Result<(), AnalysisError> {
+        if self.dialect() != Dialect::postgres() {
+            return Ok(());
+        }
+        for (identity, key) in table.catalog_foreign_keys() {
+            if previous.is_some_and(|previous| {
+                previous
+                    .catalog_foreign_keys()
+                    .any(|(existing, _)| existing == identity)
+            }) {
+                continue;
+            }
+            if let Some(index) = key.select_supporting_index(self)? {
+                self.register_foreign_key(
+                    index,
+                    name,
+                    ForeignKeyIdentity::Table(identity.to_owned()),
+                );
+            }
+        }
+        for key in table.catalog_inline_foreign_keys() {
+            let Some(identity) = ForeignKeyIdentity::inline(key) else {
+                continue;
+            };
+            if previous.is_some_and(|previous| {
+                previous
+                    .catalog_inline_foreign_keys()
+                    .filter_map(ForeignKeyIdentity::inline)
+                    .any(|existing| existing == identity)
+            }) {
+                continue;
+            }
+            if let Some(index) = key.select_supporting_index(self)? {
+                self.register_foreign_key(index, name, identity);
+            }
+        }
+        Ok(())
+    }
+
+    fn register_foreign_key(
+        &mut self,
+        index: FullName,
+        name: &FullName,
+        identity: ForeignKeyIdentity,
+    ) {
+        self.register_dependency(
+            DependencyIdentity::Index(index),
+            DependencyRegistration::new(
+                identity.dependency(name),
+                DependencyKind::Normal,
+                Arc::new(RegisteredForeignKey {
+                    table: name.clone(),
+                    identity,
+                }),
+            ),
+        );
+    }
+
+    pub(super) fn rename_foreign_key_owners(
+        &mut self,
+        old: &FullName,
+        new: &FullName,
+        table: &CreateTable,
+    ) {
+        for identity in table
+            .catalog_foreign_keys()
+            .map(|(name, _)| ForeignKeyIdentity::Table(name.to_owned()))
+            .chain(
+                table
+                    .catalog_inline_foreign_keys()
+                    .filter_map(ForeignKeyIdentity::inline),
+            )
+        {
+            let dependent = identity.dependency(old);
+            for target in self.dependency_targets(&dependent).to_vec() {
+                if let DependencyIdentity::Index(index) = &target {
+                    self.unregister_dependency(&target, &dependent);
+                    self.register_foreign_key(index.clone(), new, identity.clone());
+                }
+            }
         }
     }
 
@@ -282,6 +432,76 @@ mod tests {
         assert!(context.get_index_impl(&index).is_none());
         assert!(context.registered_dependents(&owner).is_empty());
         assert!(context.dependency_targets(&dependent).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_and_implicit_references_use_distinct_supporting_indexes() -> testresult::TestResult
+    {
+        let context = checks::apply(
+            checks::context(Dialect::postgres()),
+            "CREATE TABLE parent (id integer CONSTRAINT z_parent_pk PRIMARY KEY)",
+        )?
+        .into_context();
+        let context = checks::apply(context, "CREATE UNIQUE INDEX a_parent_unique ON parent(id)")?
+            .into_context();
+        let child = FullName::with_schema("public", "child");
+        let context = checks::apply(
+            context,
+            "CREATE TABLE child (id integer, CONSTRAINT fk_explicit FOREIGN KEY (id) REFERENCES parent(id), CONSTRAINT fk_implicit FOREIGN KEY (id) REFERENCES parent)",
+        )?.into_context();
+        assert_eq!(
+            context
+                .problems()
+                .iter()
+                .map(|problem| problem.code())
+                .collect::<Vec<_>>(),
+            ["foreign_key_supporting_index_ambiguous"],
+        );
+        for (constraint, index) in [
+            ("fk_explicit", "a_parent_unique"),
+            ("fk_implicit", "z_parent_pk"),
+        ] {
+            assert_eq!(
+                context.dependency_targets(&DependencyIdentity::Constraint(
+                    child.clone(),
+                    constraint.to_owned()
+                )),
+                &[DependencyIdentity::Index(FullName::with_schema(
+                    "public", index
+                ))],
+            );
+        }
+        let rejected = checks::apply(
+            context,
+            "ALTER TABLE parent DROP CONSTRAINT z_parent_pk CASCADE, ADD COLUMN id integer",
+        )?;
+        assert!(!rejected.ast().alter_table_statement().unwrap().can_apply());
+        let context = rejected.into_context();
+        let original = context.get_table(&TableName::from(child.clone())).unwrap();
+        assert!(original.constraint("fk_implicit").is_some());
+        assert!(original.alter_statements().is_empty());
+
+        let restricted = checks::apply(
+            context,
+            "ALTER TABLE parent DROP CONSTRAINT z_parent_pk RESTRICT",
+        )?;
+        assert!(
+            !restricted
+                .ast()
+                .alter_table_statement()
+                .unwrap()
+                .can_apply()
+        );
+        let context = checks::apply(
+            restricted.into_context(),
+            "ALTER TABLE parent DROP CONSTRAINT z_parent_pk CASCADE",
+        )?
+        .into_context();
+        let table = context.get_table(&TableName::from(child)).expect("child");
+        assert!(table.constraint("fk_explicit").is_some());
+        assert!(table.constraint("fk_implicit").is_none());
+        assert_eq!(table.alter_statements().len(), 1);
         Ok(())
     }
 

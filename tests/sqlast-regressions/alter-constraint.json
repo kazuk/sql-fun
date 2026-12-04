@@ -168,5 +168,69 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "foreign-key-blocks-restrict",
+    "sql": "ALTER TABLE constraint_parent DROP CONSTRAINT parent_pk RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "alter_constraint_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "retains-foreign-key-bound-to-independent-index",
+    "sql": "ALTER TABLE fk_dependency.child ALTER CONSTRAINT fk_explicit DEFERRABLE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "cascade-removes-cross-schema-foreign-key",
+    "sql": "ALTER TABLE fk_dependency.child DROP CONSTRAINT fk_implicit",
+    "expected": {
+      "diagnostics": [
+        "alter_constraint_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cascade-preserves-unrelated-constraint",
+    "sql": "ALTER TABLE fk_dependency.child VALIDATE CONSTRAINT fk_unrelated",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "explicit-foreign-key-warns-on-ambiguity",
+    "sql": "CREATE TABLE fk_ambiguity_child (id integer REFERENCES fk_ambiguity_parent(id))",
+    "expected": {
+      "diagnostics": [
+        "foreign_key_supporting_index_ambiguous"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "omitted-foreign-key-binds-primary-key-without-warning",
+    "sql": "CREATE TABLE fk_implicit_child (id integer REFERENCES fk_ambiguity_parent)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "cascade-removes-self-reference",
+    "sql": "ALTER TABLE fk_self DROP CONSTRAINT fk_self_ref",
+    "expected": {
+      "diagnostics": [
+        "alter_constraint_not_found"
+      ],
+      "columns": []
+    }
   }
 ]

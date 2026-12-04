@@ -34,12 +34,7 @@ impl CreateIndex {
             };
             // Exact predicates are sufficient for both dialects. More general
             // PostgreSQL implication rules need a predicate prover.
-            // Conflict inference retains the operand before predicate coercion.
-            let predicate = match predicate {
-                SemScalarExpr::ImplicitCast(cast) => cast.projection_operand().0,
-                _ => predicate,
-            };
-            if canonical(predicate)? != canonical(inferred)? {
+            if canonical(predicate.predicate_operand())? != canonical(inferred)? {
                 return Ok(None);
             }
         }

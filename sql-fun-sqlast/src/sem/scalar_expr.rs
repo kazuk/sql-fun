@@ -448,6 +448,14 @@ impl SemScalarExpr {
         ))
     }
 
+    /// Return the predicate operand before its outer implicit coercion.
+    pub(crate) fn predicate_operand(&self) -> &Self {
+        match self {
+            Self::ImplicitCast(cast) => cast.projection_operand().0,
+            _ => self,
+        }
+    }
+
     fn predicate_string_literal(&self) -> Option<&str> {
         if let Some(collate) = self.as_collate() {
             return collate.argument().predicate_string_literal();

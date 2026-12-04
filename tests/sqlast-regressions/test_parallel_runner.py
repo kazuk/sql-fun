@@ -3,6 +3,7 @@
 import copy
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import time
 import unittest
@@ -239,6 +240,25 @@ class PriorityContracts(unittest.TestCase):
                 self.assertEqual(priorities, {"a": 2, "b": 2})
                 self.assertEqual([g["id"] for g in subject.ordered_tasks(groups, priorities)], ["a", "b"])
 
+    def test_restore_uses_the_downloaded_hints_and_falls_back_on_failure(self):
+        groups = [dict(id="current"), dict(id="new")]
+
+        def download(command, *, check):
+            self.assertEqual(command[1], "example/repo")
+            self.assertTrue(check)
+            (Path(command[2]) / "priorities.tsv").write_text("heavy\tcurrent\nlight\tretired\n")
+
+        with patch.object(scheduling.subprocess, "run", side_effect=download):
+            self.assertEqual(scheduling.restore("example/repo", groups), {"current": 3, "new": 2})
+        for error in (FileNotFoundError(), subprocess.CalledProcessError(1, "restore")):
+            with self.subTest(error=error), patch.object(scheduling.subprocess, "run", side_effect=error):
+                self.assertEqual(scheduling.restore("example/repo", groups), {"current": 2, "new": 2})
+
+    def test_runner_rejects_nonpositive_worker_count(self):
+        with self.assertRaises(SystemExit) as error:
+            run_once.main(["--workers", "0", "--output", str(self.path)])
+        self.assertEqual(error.exception.code, 2)
+
     def test_ci_runner_executes_current_inventory_and_refreshes_only_on_success(self):
         reports = self.path / "reports"
         refreshed = self.path / "refreshed.tsv"
@@ -249,13 +269,13 @@ class PriorityContracts(unittest.TestCase):
              patch.object(subject, "validate_environment"), \
              patch.object(subject, "record_environment"), \
              patch.object(subject, "run_suite", side_effect=[{"ok": False}, success, success]) as run_suite:
-            args = ["--priorities", str(self.output), "--output", str(reports),
+            args = ["--workers", "4", "--priorities", str(self.output), "--output", str(reports),
                     "--refresh-priorities", str(refreshed)]
             self.assertEqual(run_once.main(args), 1)
             self.assertFalse(refreshed.exists())
             self.assertEqual(run_once.main(args), 0)
             groups, workers, weights, evidence, _ = run_suite.call_args.args
-            self.assertEqual(workers, 2)
+            self.assertEqual(workers, 4)
             self.assertEqual([g["id"] for g in groups], sorted(self.durations))
             self.assertEqual(set(weights), set(self.durations))
             self.assertEqual(weights["group-000"], 1)

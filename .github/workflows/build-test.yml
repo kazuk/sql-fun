@@ -275,19 +275,6 @@ jobs:
     container: *ci-builder-container
     steps:
       - uses: actions/checkout@v5
-      - name: Restore main-branch SQLAST regression priorities
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          destination=$(mktemp -d "${RUNNER_TEMP}/sqlast-priorities.XXXXXX")
-          if .local/sbin/restore-sqlast-priorities "$GITHUB_REPOSITORY" "$destination"; then
-            if [[ -f "$destination/priorities.tsv" ]]; then
-              echo "SQL_FUN_REGRESSION_PRIORITIES=$destination/priorities.tsv" >> "$GITHUB_ENV"
-            fi
-          else
-            echo "::warning::Could not restore SQLAST regression priorities. Using default scheduling."
-          fi
       - uses: actions/download-artifact@v7
         with:
           name: workspace-cli
@@ -296,8 +283,10 @@ jobs:
         with:
           name: workspace-server
           path: ${{ runner.temp }}/workspace-server
-      - name: Run default-feature SQLAST regressions with two tier-prioritized workers
+      - name: Run default-feature SQLAST regressions
         env:
+          GH_TOKEN: ${{ github.token }}
+          SQL_FUN_REGRESSION_WORKERS: '4'
           SQL_FUN_REGRESSION_REFRESH_PRIORITIES: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('{0}/sqlast-refreshed/priorities.tsv', runner.temp) || '' }}
           SQL_FUN_BIN: ${{ runner.temp }}/workspace-cli/sql-fun
           SQL_FUN_TEST_SERVER_BIN: ${{ runner.temp }}/workspace-server/sql-fun-server
@@ -553,19 +542,6 @@ jobs:
     container: *ci-builder-container
     steps:
       - uses: actions/checkout@v5
-      - name: Restore main-branch SQLAST regression priorities
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          destination=$(mktemp -d "${RUNNER_TEMP}/sqlast-priorities.XXXXXX")
-          if .local/sbin/restore-sqlast-priorities "$GITHUB_REPOSITORY" "$destination"; then
-            if [[ -f "$destination/priorities.tsv" ]]; then
-              echo "SQL_FUN_REGRESSION_PRIORITIES=$destination/priorities.tsv" >> "$GITHUB_ENV"
-            fi
-          else
-            echo "::warning::Could not restore SQLAST regression priorities. Using default scheduling."
-          fi
       - uses: actions/download-artifact@v7
         with:
           name: workspace-all-features-cli
@@ -574,8 +550,10 @@ jobs:
         with:
           name: workspace-all-features-server
           path: ${{ runner.temp }}/workspace-server
-      - name: Run all-features SQLAST regressions with two tier-prioritized workers
+      - name: Run all-features SQLAST regressions
         env:
+          GH_TOKEN: ${{ github.token }}
+          SQL_FUN_REGRESSION_WORKERS: '4'
           SQL_FUN_BIN: ${{ runner.temp }}/workspace-cli/sql-fun
           SQL_FUN_TEST_SERVER_BIN: ${{ runner.temp }}/workspace-server/sql-fun-server
         run: |
@@ -976,6 +954,9 @@ jobs:
     needs: [packaging, postgres-extraction-version]
     # This required check must fail even if a matrix dependency failed.
     if: ${{ always() }}
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-24.04
     steps:
       - name: Require every dependency to succeed
@@ -1048,12 +1029,13 @@ jobs:
 
       - name: Validate installed SQLAST regression contracts
         env:
+          GH_TOKEN: ${{ github.token }}
           SQL_FUN_BIN: /usr/bin/sql-fun
           SQL_FUN_TEST_SERVER_BIN: /usr/bin/sql-fun-server
         run: |
           SQL_FUN_HOME="$RUNNER_TEMP/sql-fun-postgres" \
-            SQL_FUN_REGRESSION_REPORT_DIR="$RUNNER_TEMP/sqlast-regressions" \
-            tests/sqlast-regressions/run.sh
+            python3 -B tests/sqlast-regressions/run_once.py --workers 4 \
+            --restore-priorities "$GITHUB_REPOSITORY" --output "$RUNNER_TEMP/sqlast-regressions"
 
       - uses: actions/upload-artifact@v7
         if: ${{ always() }}

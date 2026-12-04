@@ -18,6 +18,9 @@ Options:
   --list-steps           Print available step names.
   -h, --help
 
+Set SQL_FUN_REGRESSION_WORKERS to override the local SQLAST worker count
+(default: 8).
+
 Default steps:
   affected
   workspace

@@ -118,7 +118,7 @@ mod tests {
                 CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             },
         },
-        names::{FullName, TableName},
+        names::{ColumnName, FullName, TableName},
         sem::{AlterTable, AnalysisError},
         test_helpers::{checks, schema_layer},
     };
@@ -160,6 +160,128 @@ mod tests {
         );
         assert!(base.get_index_impl(&index).is_some());
         assert_eq!(base.dependency_targets(&dependent), &[owner]);
+        Ok(())
+    }
+
+    #[test]
+    fn ownership_follows_table_rename_and_same_name_replacement() -> testresult::TestResult {
+        let context = checks::apply(
+            checks::context(Dialect::postgres()),
+            "CREATE TABLE items (id integer, code integer, CONSTRAINT items_key UNIQUE (id))",
+        )?
+        .into_context();
+        let original = FullName::with_schema("public", "items");
+        let renamed = FullName::with_schema("public", "renamed_items");
+        let old_owner = DependencyIdentity::Constraint(original, "items_key".to_owned());
+        let new_owner = DependencyIdentity::Constraint(renamed, "items_key".to_owned());
+        let index = FullName::with_schema("public", "items_key");
+        let dependent = DependencyIdentity::Index(index.clone());
+        assert_eq!(
+            context.dependency_targets(&dependent),
+            std::slice::from_ref(&old_owner)
+        );
+
+        let context =
+            checks::apply(context, "ALTER TABLE items RENAME TO renamed_items")?.into_context();
+        assert!(context.registered_dependents(&old_owner).is_empty());
+        assert_eq!(
+            context.dependency_targets(&dependent),
+            std::slice::from_ref(&new_owner)
+        );
+        assert_eq!(
+            context.registered_dependents(&new_owner)[0].dependent(),
+            &dependent
+        );
+
+        let replacement = checks::apply(
+            context,
+            "ALTER TABLE renamed_items DROP CONSTRAINT items_key, ADD CONSTRAINT items_key UNIQUE (code)",
+        )?;
+        assert!(
+            replacement
+                .ast()
+                .alter_table_statement()
+                .unwrap()
+                .can_apply()
+        );
+        let context = replacement.into_context();
+        let definition = context.get_index_impl(&index).expect("replacement index");
+        assert_eq!(
+            definition.key_column_names().collect::<Vec<_>>(),
+            vec![&ColumnName::from("code")],
+        );
+        let edges = context.registered_dependents(&new_owner);
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].dependent(), &dependent);
+        assert_eq!(edges[0].kind(), DependencyKind::Owned);
+        assert_eq!(
+            context.dependency_targets(&dependent),
+            std::slice::from_ref(&new_owner)
+        );
+        assert!(context.registered_dependents(&old_owner).is_empty());
+
+        let context = checks::apply(
+            context,
+            "ALTER TABLE renamed_items DROP CONSTRAINT items_key",
+        )?
+        .into_context();
+        assert!(context.get_index_impl(&index).is_none());
+        assert!(context.registered_dependents(&new_owner).is_empty());
+        assert!(context.dependency_targets(&dependent).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_mixed_alter_preserves_owned_index_and_source_history() -> testresult::TestResult {
+        let context = checks::apply(
+            checks::context(Dialect::postgres()),
+            "CREATE TABLE items (id integer, CONSTRAINT items_key UNIQUE (id))",
+        )?
+        .into_context();
+        let context =
+            checks::apply(context, "ALTER TABLE items ADD COLUMN code integer")?.into_context();
+        let table = TableName::from(FullName::with_schema("public", "items"));
+        let owner =
+            DependencyIdentity::Constraint(table.full_name().clone(), "items_key".to_owned());
+        let index = FullName::with_schema("public", "items_key");
+        let dependent = DependencyIdentity::Index(index.clone());
+        let prior_table = context.get_table(&table).unwrap();
+        let prior_history = prior_table.alter_statements();
+        assert_eq!(prior_history.len(), 1);
+        let prior_source = prior_history[0].source_span().clone();
+        let rejected = checks::apply(
+            context,
+            "ALTER TABLE items DROP CONSTRAINT items_key, ADD COLUMN code integer",
+        )?;
+        assert!(!rejected.ast().alter_table_statement().unwrap().can_apply());
+        let context = rejected.into_context();
+        let definition = context.get_table(&table).unwrap();
+        assert!(definition.constraint("items_key").is_some());
+        assert!(context.get_index_impl(&index).is_some());
+        assert_eq!(
+            context.registered_dependents(&owner)[0].dependent(),
+            &dependent
+        );
+        assert_eq!(
+            context.dependency_targets(&dependent),
+            std::slice::from_ref(&owner)
+        );
+        let history = definition.alter_statements();
+        assert_eq!(history.len(), 1);
+        assert_eq!(
+            history[0].source_span().source_path(),
+            prior_source.source_path()
+        );
+        assert_eq!(history[0].source_span().span(), prior_source.span());
+
+        let context =
+            checks::apply(context, "ALTER TABLE items DROP CONSTRAINT items_key")?.into_context();
+        let definition = context.get_table(&table).unwrap();
+        assert!(definition.constraint("items_key").is_none());
+        assert_eq!(definition.alter_statements().len(), 2);
+        assert!(context.get_index_impl(&index).is_none());
+        assert!(context.registered_dependents(&owner).is_empty());
+        assert!(context.dependency_targets(&dependent).is_empty());
         Ok(())
     }
 

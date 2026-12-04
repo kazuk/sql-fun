@@ -118,7 +118,7 @@ mod test_foreign_key_serialization {
     use crate::{
         names::{ColumnName, FullName},
         sem::{ForeignKeyColumnConstraint, PgBuiltInType},
-        test_helpers::foreign_keys as fk,
+        test_helpers::{foreign_keys as fk, ownership::apply_ownership_sql},
     };
 
     #[test]
@@ -144,13 +144,22 @@ mod test_foreign_key_serialization {
         assert_eq!(json["deferrablity"]["deferrable"], false);
         let restored: ForeignKeyColumnConstraint = ::serde_json::from_value(json)?;
         assert_eq!(restored, constraint);
-        let context = fk::bind(context, "unresolved", "missing(id)", false);
-        let unresolved = fk::inline(&context, &FullName::with_schema("a", "unresolved"));
+        let result = apply_ownership_sql(
+            context,
+            "CREATE TABLE a.unresolved(id integer REFERENCES missing(id))",
+        )?;
+        let unresolved = result
+            .ast()
+            .as_create_table()
+            .unwrap()
+            .catalog_inline_foreign_keys()
+            .next()
+            .unwrap();
         assert!(unresolved.primary_key_table().is_none());
         let json = ::serde_json::to_value(&unresolved)?;
         assert!(json["primary_key_table"].is_null());
         let restored: ForeignKeyColumnConstraint = ::serde_json::from_value(json)?;
-        assert_eq!(restored, unresolved);
+        assert_eq!(&restored, unresolved);
         Ok(())
     }
 }
@@ -180,13 +189,14 @@ impl ForeignKeyColumnConstraint {
                 scope,
             )?
         } else {
-            SupportingIndex::Missing
+            SupportingIndex::Rejected
         };
         Ok(())
     }
 
     pub(crate) const fn references_can_apply(&self) -> bool {
-        self.primary_key_column.is_some() && self.supporting_index.can_apply()
+        self.primary_key_column.is_some()
+            && (self.catalog_slot.is_none() || self.supporting_index.can_apply())
     }
 
     /// Supporting index selected during semantic analysis.

@@ -160,10 +160,11 @@ impl ForeignKeyConstraint {
         context: &mut impl ParseContext,
         scope: &ForeignKeyIndexScope<'_>,
     ) -> Result<(), AnalysisError> {
-        self.supporting_index = if self.references_valid
-            && self.temporal_key.is_none()
-            && let Some(columns) = self.target_columns()
-        {
+        self.supporting_index = if !self.references_valid {
+            SupportingIndex::Rejected
+        } else if self.temporal_key.is_some() {
+            SupportingIndex::UnmodeledTemporalKey
+        } else if let Some(columns) = self.target_columns() {
             self.target_table.select_supporting_index(
                 context,
                 columns,
@@ -171,7 +172,7 @@ impl ForeignKeyConstraint {
                 scope,
             )?
         } else {
-            SupportingIndex::Missing
+            SupportingIndex::Rejected
         };
         Ok(())
     }
@@ -230,6 +231,10 @@ impl ForeignKeyConstraint {
 
     /// Whether the analyzed references allow this CREATE TABLE constraint to be applied.
     pub const fn references_can_apply(&self) -> bool {
+        self.references_valid && !matches!(self.supporting_index, SupportingIndex::Rejected)
+    }
+
+    pub(crate) const fn catalog_references_can_apply(&self) -> bool {
         self.references_valid && self.supporting_index.can_apply()
     }
 

@@ -466,6 +466,8 @@ pub enum AnalysisProblem {
     InlineForeignKeyTargetArity(TableName),
     /// A foreign key requires immediate uniqueness enforcement.
     ForeignKeyTargetNotImmediate(TableName),
+    /// No unique key supports the foreign key’s referenced columns.
+    ForeignKeyTargetNotUnique(TableName),
     /// A PERIOD foreign key has no matching WITHOUT OVERLAPS target key.
     ForeignKeyTemporalKeyMissing(TableName),
     /// A temporal key period column has an incompatible type.
@@ -565,6 +567,12 @@ impl AnalysisProblem {
     #[must_use]
     pub const fn serial(problem: SerialProblem) -> Self {
         Self::Serial(problem)
+    }
+
+    /// Report referenced columns without an eligible unique key.
+    #[must_use]
+    pub fn foreign_key_target_not_unique(table: impl Into<TableName>) -> Self {
+        Self::ForeignKeyTargetNotUnique(table.into())
     }
 
     /// Report an FK with a matching but deferrable referenced key.
@@ -935,6 +943,7 @@ impl AnalysisProblem {
             Self::ForeignKeyReferencedPrimaryKeyMissing(_) => {
                 "foreign_key_referenced_primary_key_missing"
             }
+            Self::ForeignKeyTargetNotUnique(_) => "foreign_key_target_not_unique",
             Self::ForeignKeyTargetNotImmediate(_) => "foreign_key_target_not_immediate",
             Self::InlineForeignKeyTargetArity(_) => "inline_foreign_key_target_arity",
             Self::ForeignKeyTemporalKeyMissing(_) => "foreign_key_temporal_key_missing",
@@ -1003,6 +1012,7 @@ impl AnalysisProblem {
             | Self::ForeignKeyReferencedPrimaryKeyMissing(_)
             | Self::InlineForeignKeyTargetArity(_)
             | Self::ForeignKeyTargetNotImmediate(_)
+            | Self::ForeignKeyTargetNotUnique(_)
             | Self::ForeignKeyTemporalKeyMissing(_)
             | Self::ForeignKeySupportingIndexAmbiguous(_)
             | Self::TemporalPeriodType(_)
@@ -1234,6 +1244,7 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::ForeignKeyReferencedPrimaryKeyMissing(_)
             | Self::InlineForeignKeyTargetArity(_)
             | Self::ForeignKeyTargetNotImmediate(_)
+            | Self::ForeignKeyTargetNotUnique(_)
             | Self::ForeignKeyTemporalKeyMissing(_)
             | Self::ForeignKeySupportingIndexAmbiguous(_)
             | Self::TemporalPeriodType(_)
@@ -1304,6 +1315,10 @@ impl DiagnosticMessage for AnalysisProblem {
                 "referenced table ".into(),
                 table.into(),
                 " has no primary key".into(),
+            ],
+            Self::ForeignKeyTargetNotUnique(table) => vec![
+                "no unique key matches the foreign key's referenced columns on ".into(),
+                table.into(),
             ],
             Self::ForeignKeyTargetNotImmediate(table) => vec![
                 "foreign key requires a non-deferrable referenced key on ".into(),

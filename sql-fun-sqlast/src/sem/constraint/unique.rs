@@ -14,6 +14,7 @@ pub struct UniqueConstraint {
     without_overlaps: bool,
     applicable: bool,
     deferrable: bool,
+    inline: bool,
 }
 
 impl UniqueConstraint {
@@ -47,10 +48,23 @@ impl UniqueConstraint {
             without_overlaps: false,
             applicable: true,
             deferrable: false,
+            inline: false,
         }
     }
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    pub(super) const fn mark_inline(&mut self) {
+        self.inline = true;
+    }
+
+    pub(super) const fn is_inline(&self) -> bool {
+        self.inline
+    }
+
+    pub(super) const fn is_immediate(&self) -> bool {
+        !self.deferrable
     }
 
     pub(super) const fn retain_deferrability(&mut self, deferrable: bool) {

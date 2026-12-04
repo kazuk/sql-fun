@@ -532,7 +532,9 @@ impl AdditionAnalysis {
                 continue;
             }
             for (position, definition) in addition.requested.constraints().iter().enumerate() {
-                if definition.constraint().is_unique_key() && definition.name().is_some() {
+                if definition.constraint().is_unique_key()
+                    && (context.dialect() == Dialect::postgres() || definition.name().is_some())
+                {
                     let mut constraint = Constraint::from_ast_column_table(
                         definition.constraint(),
                         context,
@@ -540,6 +542,7 @@ impl AdditionAnalysis {
                         definition.name().as_deref().unwrap_or_default(),
                         &[addition.name()],
                     )?;
+                    constraint.mark_inline_key();
                     constraint.retain_key_deferrability(Constraint::ast_inline_key_is_deferrable(
                         definition,
                         &addition.requested.constraints()[position + 1..],
@@ -711,14 +714,9 @@ impl AdditionAnalysis {
             }
         }
         if context.dialect() == Dialect::postgres() {
-            let primary = if let Some(staged) = &self.staged {
-                staged.retained_primary_key_name()
-            } else {
-                None
-            };
             let scope = ForeignKeyIndexScope {
                 table: table.full_name(),
-                primary,
+                definition: self.staged.as_ref(),
                 indexes: &self.indexes,
                 drops: Some(&self.constraint_drops),
             };
@@ -726,11 +724,13 @@ impl AdditionAnalysis {
                 match command {
                     AlterObjSubCommand::AddConstraint(Constraint::Foreign(key)) => {
                         key.resolve_supporting_index(context, &scope)?;
+                        self.applicable &= key.catalog_references_can_apply();
                     }
                     AlterObjSubCommand::AddColumn(addition) => {
                         for constraint in &mut addition.constraints {
                             if let Constraint::Foreign(key) = constraint {
                                 key.resolve_supporting_index(context, &scope)?;
+                                self.applicable &= key.catalog_references_can_apply();
                             }
                         }
                     }

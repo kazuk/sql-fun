@@ -14,7 +14,8 @@ use crate::{
 pub(crate) enum SupportingIndex {
     #[default]
     Unresolved,
-    Missing,
+    UnmodeledUnnamedKey,
+    UnmodeledTemporalKey,
     Rejected,
     Bound(Box<NamesFullName>),
     Ambiguous(Box<NamesFullName>),
@@ -24,12 +25,15 @@ impl SupportingIndex {
     pub(crate) fn selected(&self) -> Option<&NamesFullName> {
         match self {
             Self::Bound(index) | Self::Ambiguous(index) => Some(index.as_ref()),
-            Self::Unresolved | Self::Missing | Self::Rejected => None,
+            Self::Unresolved
+            | Self::UnmodeledUnnamedKey
+            | Self::UnmodeledTemporalKey
+            | Self::Rejected => None,
         }
     }
 
     pub(crate) const fn can_apply(&self) -> bool {
-        !matches!(self, Self::Rejected)
+        !matches!(self, Self::Rejected | Self::Unresolved)
     }
 
     pub(crate) const fn is_unresolved(&self) -> bool {
@@ -39,7 +43,7 @@ impl SupportingIndex {
 
 pub(crate) struct ForeignKeyIndexScope<'a> {
     pub(crate) table: &'a NamesFullName,
-    pub(crate) primary: Option<&'a str>,
+    pub(crate) definition: Option<&'a CreateTable>,
     pub(crate) indexes: &'a [CreateIndex],
     pub(crate) drops: Option<&'a ConstraintDropAnalysis>,
 }
@@ -198,19 +202,27 @@ impl ForeignKeyTarget {
         scope: &ForeignKeyIndexScope<'_>,
     ) -> Result<SupportingIndex, AnalysisError> {
         let Some(table) = self.relation() else {
-            return Ok(SupportingIndex::Missing);
+            return Ok(SupportingIndex::Rejected);
         };
         let local = table.full_name() == scope.table;
+        let definition = if local {
+            scope.definition
+        } else {
+            context.get_table_impl(table.full_name())
+        };
+        let Some(definition) = definition else {
+            return Ok(SupportingIndex::Rejected);
+        };
+        let unnamed = definition.has_unnamed_foreign_key_target(columns, omitted);
         let primary = if omitted {
-            let name = if local {
-                scope.primary
-            } else if let Some(definition) = context.get_table_impl(table.full_name()) {
-                definition.retained_primary_key_name()
-            } else {
-                None
-            };
-            let Some(name) = name else {
-                return Ok(SupportingIndex::Missing);
+            let Some(name) = definition.retained_primary_key_name() else {
+                if unnamed {
+                    return Ok(SupportingIndex::UnmodeledUnnamedKey);
+                }
+                context.report_analysis_problem(AnalysisProblem::foreign_key_target_not_unique(
+                    table,
+                ))?;
+                return Ok(SupportingIndex::Rejected);
             };
             Some(name)
         } else {
@@ -247,13 +259,18 @@ impl ForeignKeyTarget {
             .chain(eligible)
             .min_by_key(|index| index.name().to_string());
         let Some(selected) = selected else {
+            if unnamed {
+                return Ok(SupportingIndex::UnmodeledUnnamedKey);
+            }
             if non_immediate {
                 context.report_analysis_problem(
                     AnalysisProblem::foreign_key_target_not_immediate(table),
                 )?;
                 return Ok(SupportingIndex::Rejected);
             }
-            return Ok(SupportingIndex::Missing);
+            context
+                .report_analysis_problem(AnalysisProblem::foreign_key_target_not_unique(table))?;
+            return Ok(SupportingIndex::Rejected);
         };
         let name = Box::new(selected.name().clone());
         if !omitted && second.is_some() {
@@ -380,6 +397,12 @@ mod test_foreign_key_bindings {
     }
 
     #[rstest::rstest]
+    #[case::nonunique(
+        "nonunique(id)",
+        Some("nonunique"),
+        "foreign_key_target_not_unique",
+        "foreign_key_target_not_unique"
+    )]
     #[case::missing_relation("missing(id)", None, "table_not_found", "relation_not_found")]
     #[case::missing_column(
         "parent(absent)",
@@ -387,41 +410,182 @@ mod test_foreign_key_bindings {
         "column_not_found_in_table",
         "column_not_found_in_table"
     )]
-    fn failed_lookup_is_retained_without_retroactive_resolution(
+    fn failed_reference_is_retained_without_publishing(
         #[case] reference: &str,
         #[case] resolved: Option<&str>,
         #[case] inline_code: &str,
         #[case] table_code: &str,
-        #[values(fk::Declaration::inline(), fk::Declaration::alter())] declaration: fk::Declaration,
-    ) {
-        let mut context = declaration.bind(fk::parents(), "child", reference);
-        assert_eq!(
-            declaration.target(&context, "child"),
-            resolved.map(|name| fk::name("a", name))
-        );
-        assert_eq!(context.problems().len(), 1);
-        let expected_code = if declaration.is_table() {
-            table_code
-        } else {
-            inline_code
+        #[values("inline", "table", "alter", "add-column")] declaration: &str,
+        #[values(false, true)] suppress: bool,
+    ) -> testresult::TestResult {
+        use crate::{
+            AstAndContextPair,
+            ast::StatementNode,
+            context::TableInfoWrite,
+            sem::{
+                AlterObjSubCommand, Constraint, CreateTable, SemAst,
+                relation_alteration::RelationAlteration,
+            },
+            test_helpers::{
+                ownership::{apply_ownership_sql, ownership_statement},
+                source_span,
+            },
         };
-        assert_eq!(context.problems()[0].code(), expected_code);
-        fk::reversed_path(&mut context);
-        let context = fk::apply(context, "CREATE TABLE b.missing(id integer PRIMARY KEY)");
-        let context = fk::apply(context, "ALTER TABLE b.missing RENAME TO appeared");
-        assert_eq!(
-            declaration.target(&context, "child"),
-            resolved.map(|name| fk::name("a", name))
+        let context = fk::apply(fk::parents(), "CREATE TABLE a.nonunique(id integer)");
+        let (mut context, sql) = match declaration {
+            "inline" => (
+                context,
+                format!("CREATE TABLE a.child(id integer REFERENCES {reference})"),
+            ),
+            "table" => (
+                context,
+                format!(
+                    "CREATE TABLE a.child(id integer, CONSTRAINT fk FOREIGN KEY(id) REFERENCES {reference})"
+                ),
+            ),
+            "alter" => (
+                fk::apply(context, "CREATE TABLE a.child(id integer)"),
+                format!(
+                    "ALTER TABLE a.child ADD CONSTRAINT fk FOREIGN KEY(id) REFERENCES {reference}"
+                ),
+            ),
+            _ => (
+                fk::apply(context, "CREATE TABLE a.child(id integer)"),
+                format!(
+                    "ALTER TABLE a.child ADD COLUMN added integer CONSTRAINT fk REFERENCES {reference}"
+                ),
+            ),
+        };
+        let (result, suppressed) = if suppress {
+            let source = source_span();
+            context.begin_parameter_type_analysis();
+            let analyzed = match ownership_statement(&sql)? {
+                StatementNode::Table(table) => {
+                    let mut names = CreateTable::constraint_names_from_ast(&table, &context);
+                    SemAst::create_table(&CreateTable::from_ast_inner(
+                        &table,
+                        &mut context,
+                        &source,
+                        &mut names,
+                    )?)
+                }
+                StatementNode::AlterRelation(alteration) => {
+                    RelationAlteration::from_ast_inner(&alteration, &mut context, Some(&source))?
+                }
+                _ => panic!("foreign key declaration"),
+            };
+            let suppressed = context.analysis_state_mut().take_problems();
+            let context = if let Some(table) = analyzed.as_create_table() {
+                context.apply_create_table(table)?
+            } else {
+                context.apply_alter_table(analyzed.alter_table_statement().unwrap())?
+            };
+            (AstAndContextPair::new(analyzed, context), suppressed)
+        } else {
+            (apply_ownership_sql(context, &sql)?, Vec::new())
+        };
+        let canonical = resolved.map(|name| fk::name("a", name));
+        if let Some(table) = result.ast().as_create_table() {
+            assert!(!table.declarations_can_apply());
+            if declaration == "inline" {
+                let key = table
+                    .catalog_inline_foreign_keys()
+                    .next()
+                    .expect("retained inline FK");
+                assert_eq!(key.primary_key_table(), canonical.as_ref());
+                assert!(!key.references_can_apply());
+            } else {
+                let key = table.foreign_keys().next().expect("retained table FK");
+                assert_eq!(key.target_table(), canonical.as_ref());
+                assert!(!key.catalog_references_can_apply());
+            }
+        } else {
+            let statement = result
+                .ast()
+                .alter_table_statement()
+                .expect("retained ALTER");
+            assert!(!statement.can_apply());
+            let key = statement
+                .commands()
+                .iter()
+                .find_map(|command| match command {
+                    AlterObjSubCommand::AddConstraint(constraint) => constraint.as_foreign_key(),
+                    AlterObjSubCommand::AddColumn(addition) => addition
+                        .constraints()
+                        .iter()
+                        .find_map(Constraint::as_foreign_key),
+                    _ => None,
+                })
+                .expect("retained ALTER foreign key");
+            assert_eq!(key.target_table(), canonical.as_ref());
+            assert!(!key.catalog_references_can_apply());
+        }
+        let mut context = result.into_context();
+        let expected = if declaration == "inline" {
+            inline_code
+        } else {
+            table_code
+        };
+        if suppress {
+            assert_eq!(suppressed.len(), 1, "{suppressed:?}");
+            assert_eq!(suppressed[0].code(), expected);
+            assert!(context.problems().is_empty());
+        } else {
+            assert_eq!(context.problems().len(), 1, "{:?}", context.problems());
+            assert_eq!(context.problems()[0].code(), expected);
+        }
+        let name = fk::name("a", "child");
+        if declaration == "alter" || declaration == "add-column" {
+            let table = context
+                .get_table_impl(name.full_name())
+                .expect("original child");
+            assert!(table.constraint("fk").is_none());
+            assert!(table.get_column_def(&ColumnName::from("added")).is_none());
+            assert!(table.alter_statements().is_empty());
+        } else {
+            assert!(context.get_table_impl(name.full_name()).is_none());
+            context = fk::apply(context, "CREATE TABLE a.child(id integer)");
+        }
+        context = fk::apply(
+            context,
+            "ALTER TABLE a.child ADD CONSTRAINT fk FOREIGN KEY(id) REFERENCES a.parent(id)",
         );
-        let context = fk::apply(context, "SELECT id FROM a.child");
-        assert_eq!(context.problems().len(), 1);
-        let parent = context.freeze();
-        let context = fk::child(&parent);
-        assert!(context.problems().is_empty());
+        let key = context
+            .get_table_impl(name.full_name())
+            .unwrap()
+            .constraint("fk")
+            .unwrap()
+            .as_foreign_key()
+            .unwrap();
         assert_eq!(
-            declaration.target(&context, "child"),
-            resolved.map(|name| fk::name("a", name))
+            key.supporting_index(),
+            Some(&FullName::with_schema("a", "parent_pk")),
         );
+        assert!(key.catalog_references_can_apply());
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::inline_primary("id integer PRIMARY KEY", "parent")]
+    #[case::table_primary("id integer, PRIMARY KEY(id)", "parent")]
+    #[case::inline_unique("id integer UNIQUE", "parent(id)")]
+    #[case::table_unique("id integer, UNIQUE(id)", "parent(id)")]
+    fn accepts_unnamed_keys_without_inventing_a_supporting_index(
+        #[case] declaration: &str,
+        #[case] reference: &str,
+    ) {
+        let context = fk::apply(
+            fk::context(),
+            &format!("CREATE TABLE a.parent({declaration})"),
+        );
+        let context = fk::apply(
+            context,
+            &format!("CREATE TABLE a.child(id integer REFERENCES {reference})"),
+        );
+        let key = fk::inline(&context, &FullName::with_schema("a", "child"));
+        assert!(key.references_can_apply());
+        assert!(key.supporting_index().is_none());
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
     }
 
     #[rstest::rstest]
@@ -434,7 +598,12 @@ mod test_foreign_key_bindings {
         );
         let context = fk::apply(context, "CREATE VIEW a.parent AS SELECT 1 AS id");
         let context = declaration.bind(context, "child", "parent(id)");
-        assert!(declaration.target(&context, "child").is_none());
+        let child = context.get_table_impl(fk::name("a", "child").full_name());
+        if declaration.is_table() {
+            assert!(child.unwrap().constraint("fk").is_none());
+        } else {
+            assert!(child.is_none());
+        }
         assert_eq!(context.problems().len(), 1);
     }
 

@@ -60,3 +60,5 @@ CREATE TABLE fk_review_parent (
 CREATE UNIQUE INDEX fk_review_partial ON fk_review_parent (id) WHERE payload IS NOT NULL;
 CREATE UNIQUE INDEX fk_review_expr ON fk_review_parent ((id IS NULL));
 CREATE UNIQUE INDEX fk_review_include ON fk_review_parent (id) INCLUDE (payload);
+
+CREATE TABLE fk_nonunique_parent (id integer);

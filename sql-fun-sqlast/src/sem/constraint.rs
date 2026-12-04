@@ -161,6 +161,30 @@ impl Constraint {
         }
     }
 
+    pub(crate) const fn mark_inline_key(&mut self) {
+        match self {
+            Self::PrimaryKey(key) => key.mark_inline(),
+            Self::Unique(key) => key.mark_inline(),
+            _ => {}
+        }
+    }
+
+    pub(crate) const fn is_inline_key(&self) -> bool {
+        match self {
+            Self::PrimaryKey(key) => key.is_inline(),
+            Self::Unique(key) => key.is_inline(),
+            _ => false,
+        }
+    }
+
+    pub(crate) const fn is_immediate_key(&self) -> bool {
+        match self {
+            Self::PrimaryKey(key) => key.is_immediate(),
+            Self::Unique(key) => key.is_immediate(),
+            _ => false,
+        }
+    }
+
     pub(crate) const fn retain_key_deferrability(&mut self, deferrable: bool) {
         match self {
             Self::PrimaryKey(key) => key.retain_deferrability(deferrable),

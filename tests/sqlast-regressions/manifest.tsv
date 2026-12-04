@@ -172,3 +172,4 @@ document-json-array-query-19	builtin	-	5	19
 document-json-table	builtin	-	15	17,18,19
 document-xml-table	builtin	-	18	17,18,19
 document-xml	builtin	-	14	17,18,19
+index-column-bindings	project	index-column-bindings.sql	10	17,18,19

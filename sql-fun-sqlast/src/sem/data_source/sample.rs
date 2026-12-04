@@ -691,7 +691,7 @@ impl<C: ParseContext> SemanticVisitorMut for SamplingPlacement<'_, C> {
         self.depth -= 1;
     }
     fn expression(&mut self, value: &mut SemScalarExpr) -> Result<(), AnalysisError> {
-        if self.depth == 0 && value.is_invalid_sampling_function(self.context) {
+        if self.depth == 0 && value.is_window_or_set_returning_call(self.context) {
             self.invalid = true;
         }
         Ok(())

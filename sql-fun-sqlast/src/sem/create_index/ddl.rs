@@ -9,18 +9,13 @@ use crate::{
         AliasSpec, AnalysisError, AnalysisProblem, CreateIndex, DataSource, FromClause,
         IndexElement, IndexElementCollection, IndexElementWithOrder, IndexStorageChange,
         IndexStorageParameter, ScalarAnalysisContext, SemAst, SemScalarExpr, SortOrder, WithClause,
+        traversal::SemanticVisitor,
     },
 };
 
-impl CreateIndex {
-    #[cfg(test)]
-    pub(crate) fn elements_from_ast(
-        elements: &[AstIndexExpression],
-        context: &mut impl ParseContext,
-    ) -> Result<IndexElementCollection, AnalysisError> {
-        Self::elements_from_ast_in(elements, context, &ScalarAnalysisContext::default())
-    }
+use ::sql_fun_core::analysis_problem::{IndexProblem, IndexProblemKind};
 
+impl CreateIndex {
     pub(crate) fn elements_from_ast_in(
         elements: &[AstIndexExpression],
         context: &mut impl ParseContext,
@@ -34,9 +29,12 @@ impl CreateIndex {
             let value = if let Some(expr) = &element.expression() {
                 IndexElement::from(&SemScalarExpr::from_ast_in(expr, context, scope)?)
             } else {
-                IndexElement::from(&ColumnName::from(
-                    element.name().as_deref().unwrap_or_default(),
-                ))
+                let Some(name) = element.name() else {
+                    return AnalysisError::raise_unexpected_input("missing index column name");
+                };
+                let (binding, _) =
+                    scope.resolve_column(context, None, &ColumnName::from(name.as_str()))?;
+                IndexElement::BoundColumn(Box::new(binding))
             };
             let order = if element.descending() == Some(true) {
                 SortOrder::Desc
@@ -46,68 +44,6 @@ impl CreateIndex {
             collection.push(IndexElementWithOrder::new(&value, order, element.alias()));
         }
         Ok(collection)
-    }
-}
-
-#[cfg(test)]
-mod test_analyze_index_elem_collects_column_order_and_alias {
-    use crate::{
-        context::ParseContext,
-        names::ColumnName,
-        sem::{
-            ScalarConstExpr, SemScalarExpr,
-            create_index::{CreateIndex, IndexElement, SortOrder},
-        },
-        test_helpers::{TestParseContext, index_layers},
-    };
-
-    #[test]
-    fn analyze_index_elem_collects_column_order_and_alias() {
-        let keys = index_layers::aliased_index_keys().expect("index syntax");
-        let mut context = TestParseContext::default();
-        context.begin_parameter_type_analysis();
-        let result = CreateIndex::elements_from_ast(&keys, &mut context);
-        let collection = context.finish_analysis(result).expect("analyze index elem");
-
-        assert_eq!(collection.0.len(), 2);
-
-        let first = &collection.0[0];
-        assert!(matches!(first.order, SortOrder::Desc));
-        assert_eq!(first.col_name.as_deref(), Some("id_alias"));
-        match &first.element {
-            IndexElement::ColumnName(name) => assert_eq!(name, &ColumnName::from("id")),
-            _ => panic!("expected column name"),
-        }
-
-        let second = &collection.0[1];
-        assert!(matches!(second.order, SortOrder::Asc));
-        assert!(second.col_name.is_none());
-        match &second.element {
-            IndexElement::ColumnName(name) => assert_eq!(name, &ColumnName::from("name")),
-            _ => panic!("expected column name"),
-        }
-    }
-
-    #[test]
-    fn analyze_index_elem_collects_expression() {
-        let keys = index_layers::expression_index_key().expect("index syntax");
-        let mut context = TestParseContext::default();
-        context.begin_parameter_type_analysis();
-        let result = CreateIndex::elements_from_ast(&keys, &mut context);
-        let collection = context.finish_analysis(result).expect("analyze index elem");
-
-        assert_eq!(collection.0.len(), 1);
-        let item = &collection.0[0];
-        assert!(matches!(item.order, SortOrder::Asc));
-        match &item.element {
-            IndexElement::Expr(expr) => match expr.as_ref() {
-                SemScalarExpr::Const(ScalarConstExpr::Integer(value)) => {
-                    assert_eq!(*value, 42);
-                }
-                _ => panic!("expected integer const expr"),
-            },
-            _ => panic!("expected expression element"),
-        }
     }
 }
 
@@ -153,9 +89,8 @@ impl CreateIndex {
         let mut index = Self::from_resolved(&name, &table, &keys, &includes, ast.unique());
         index = index.with_if_not_exists(ast.if_not_exists());
         index.set_predicate(predicate);
-        if !Self::retain_ast_storage(ast, context, &mut index)? {
-            return Ok(None);
-        }
+        index.applicable = index.validate_elements(context)?;
+        index.applicable &= Self::retain_ast_storage(ast, context, &mut index)?;
         Ok(Some(index))
     }
 
@@ -169,7 +104,9 @@ impl CreateIndex {
                 context,
             ));
         };
-        let context = context.apply_create_index(&index)?;
+        if index.is_applicable() {
+            context = context.apply_create_index(&index)?;
+        }
         Ok(AstAndContextPair::new(
             SemAst::create_index(&index),
             context,
@@ -180,19 +117,25 @@ impl CreateIndex {
 #[cfg(test)]
 mod test_analyze_index_stmt_collects_keys_including_order_and_includes {
     use crate::{
+        ast::{Dialect, StatementNode},
         names::{ColumnName, FullName},
         sem::{
-            AstAndContextPair, SemAst,
+            AstAndContextPair, ColumnReferenceExpr, ParseContext, ScalarConstExpr, SemAst,
+            SemScalarExpr,
             create_index::{CreateIndex, IndexElement, SortOrder},
         },
-        test_helpers::{TestParseContext, index_layers, source_span, test_context},
+        test_helpers::{
+            TestParseContext, index_layers, merge_views::column_definition,
+            public_analysis::statement, source_span, test_context,
+        },
     };
 
     #[rstest::rstest]
     fn analyze_index_stmt_collects_keys_including_order_and_includes(
         mut test_context: TestParseContext,
     ) {
-        test_context.setup_table("items", &[], &source_span());
+        let columns = ["id", "name", "metadata"].map(column_definition);
+        test_context.setup_table("items", &columns, &source_span());
         let syntax = index_layers::index_statement().expect("index syntax");
         let AstAndContextPair(ast, context) =
             CreateIndex::from_ast_and_apply(&syntax, test_context).expect("analyze index");
@@ -210,26 +153,42 @@ mod test_analyze_index_stmt_collects_keys_including_order_and_includes {
             Some(schema) if schema.as_str() == "public"
         ));
         assert!(!create_index.unique);
-        assert_eq!(create_index.key_columns.0.len(), 2);
+        assert_eq!(create_index.key_columns.0.len(), 3);
         assert_eq!(create_index.include_columns.0.len(), 1);
 
         let first_key = &create_index.key_columns.0[0];
         assert!(matches!(first_key.order, SortOrder::Desc));
+        assert_eq!(first_key.col_name.as_deref(), Some("id_alias"));
         match &first_key.element {
-            IndexElement::ColumnName(name) => assert_eq!(name, &ColumnName::from("id")),
+            IndexElement::BoundColumn(binding) => {
+                assert_eq!(binding.index_column_name(), Some(&ColumnName::from("id")))
+            }
             _ => panic!("expected column name"),
         }
 
         let second_key = &create_index.key_columns.0[1];
         assert!(matches!(second_key.order, SortOrder::Asc));
         match &second_key.element {
-            IndexElement::ColumnName(name) => assert_eq!(name, &ColumnName::from("name")),
+            IndexElement::BoundColumn(binding) => {
+                assert_eq!(binding.index_column_name(), Some(&ColumnName::from("name")))
+            }
             _ => panic!("expected column name"),
         }
 
+        assert!(matches!(
+            &create_index.key_columns.0[2].element,
+            IndexElement::Expr(expression)
+                if matches!(expression.as_ref(), SemScalarExpr::Const(
+                    ScalarConstExpr::Integer(42)
+                ))
+        ));
+
         let include_key = &create_index.include_columns.0[0];
         match &include_key.element {
-            IndexElement::ColumnName(name) => assert_eq!(name, &ColumnName::from("metadata")),
+            IndexElement::BoundColumn(binding) => assert_eq!(
+                binding.index_column_name(),
+                Some(&ColumnName::from("metadata"))
+            ),
             _ => panic!("expected column name"),
         }
 
@@ -237,9 +196,76 @@ mod test_analyze_index_stmt_collects_keys_including_order_and_includes {
         let applied = context.last_create_index().expect("applied create index");
         assert_eq!(applied.name, create_index.name);
     }
+    #[test]
+    fn missing_include_retains_binding_without_applying_index() -> testresult::TestResult {
+        let mut context = TestParseContext::default();
+        context.setup_table("items", &[column_definition("id")], &source_span());
+        let invalid = statement(
+            "CREATE INDEX idx_items ON public.items (id) INCLUDE (missing)",
+            Dialect::postgres(),
+        );
+        let StatementNode::Index(syntax) = invalid.node() else {
+            panic!("expected index syntax");
+        };
+        context.begin_parameter_type_analysis();
+        let result = CreateIndex::from_ast_inner(syntax, &mut context);
+        let problems = context.analysis_state_mut().take_problems();
+        let index = context.finish_analysis(result)?.expect("retained index");
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].code(), "column_not_found_in_source");
+        assert_eq!(context.reported_problem_count(), 0);
+
+        let AstAndContextPair(ast, context) = CreateIndex::from_ast_and_apply(syntax, context)?;
+        let SemAst::CreateIndex(applied) = ast else {
+            panic!("expected retained index");
+        };
+        assert!(!index.is_applicable());
+        assert!(!applied.is_applicable());
+        assert_eq!(context.create_indexes_len(), 0);
+        assert!(context.has_reported_problem("column_not_found_in_source"));
+        assert!(matches!(
+            &index.include_columns.0[0].element,
+            IndexElement::BoundColumn(binding)
+                if matches!(binding.as_ref(), SemScalarExpr::ColumnRef(
+                    ColumnReferenceExpr::UndefinedColumn(name)
+                ) if name == &ColumnName::from("missing"))
+        ));
+
+        let valid = statement(
+            "CREATE INDEX idx_items ON public.items (id)",
+            Dialect::postgres(),
+        );
+        let StatementNode::Index(syntax) = valid.node() else {
+            panic!("expected index syntax");
+        };
+        let AstAndContextPair(_, context) = CreateIndex::from_ast_and_apply(syntax, context)?;
+        assert_eq!(context.create_indexes_len(), 1);
+        Ok(())
+    }
 }
 
 impl CreateIndex {
+    fn validate_elements(&self, context: &mut impl ParseContext) -> Result<bool, AnalysisError> {
+        let mut validation = IndexValidation {
+            context,
+            valid: true,
+            illegal: self
+                .include_columns
+                .0
+                .iter()
+                .any(|item| item.element.is_expression()),
+        };
+        self.visit_references(&mut validation)?;
+        let valid = validation.valid && !validation.illegal;
+        if validation.illegal {
+            context.report_analysis_problem(AnalysisProblem::index(&IndexProblem::target(
+                self.name(),
+                IndexProblemKind::InvalidExpression,
+            )))?;
+        }
+        Ok(valid)
+    }
+
     pub(crate) fn retain_ast_storage(
         ast: &AstIndex,
         context: &mut impl ParseContext,
@@ -259,5 +285,32 @@ impl CreateIndex {
             context.report_analysis_problem(AnalysisProblem::index(&problem))?;
         }
         Ok(valid)
+    }
+}
+
+struct IndexValidation<'a, C> {
+    context: &'a C,
+    valid: bool,
+    illegal: bool,
+}
+
+impl<C: ParseContext> SemanticVisitor for IndexValidation<'_, C> {
+    fn enter_query(&mut self) {
+        self.illegal = true;
+    }
+
+    fn walk_source_column_values(&self) -> bool {
+        false
+    }
+
+    fn enter_expression(&mut self, value: &SemScalarExpr) -> Result<(), AnalysisError> {
+        self.valid &= value.check_references_resolved();
+        self.illegal |= value.system_column_reference().is_some()
+            || value.is_window_or_set_returning_call(self.context)
+            || matches!(value, SemScalarExpr::Grouping(_) | SemScalarExpr::Param(_));
+        if let SemScalarExpr::FuncCall(call) = value {
+            self.illegal |= call.is_aggregate(self.context);
+        }
+        Ok(())
     }
 }

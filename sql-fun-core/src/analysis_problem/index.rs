@@ -22,6 +22,8 @@ pub enum IndexProblemKind {
     ResetValue,
     /// The column ordinal is outside the index layout.
     InvalidColumn,
+    /// An expression or column is prohibited in an index definition.
+    InvalidExpression,
     /// An ordinary key column cannot have index statistics.
     NonExpressionColumn,
     /// An included column cannot have index statistics.
@@ -97,6 +99,27 @@ impl IndexProblemKind {
     pub const fn is_warning(self) -> bool {
         matches!(self, Self::StatisticsClamped)
     }
+    #[expect(
+        clippy::match_same_arms,
+        reason = "the diagnostic reference checker reads one variant per arm"
+    )]
+    const fn code(self) -> &'static str {
+        match self {
+            Self::MissingTarget => "index_invalid_alteration",
+            Self::WrongKind => "index_invalid_alteration",
+            Self::InvalidNamespace => "index_invalid_alteration",
+            Self::UnknownParameter => "index_invalid_alteration",
+            Self::DuplicateParameter => "index_invalid_alteration",
+            Self::InvalidValue => "index_invalid_alteration",
+            Self::ResetValue => "index_invalid_alteration",
+            Self::InvalidColumn => "index_invalid_alteration",
+            Self::InvalidExpression => "index_invalid_expression",
+            Self::NonExpressionColumn => "index_invalid_alteration",
+            Self::IncludedColumn => "index_invalid_alteration",
+            Self::StatisticsTooLow => "index_invalid_alteration",
+            Self::StatisticsClamped => "index_statistics_clamped",
+        }
+    }
     pub(super) const fn message(self) -> &'static str {
         match self {
             Self::MissingTarget => "index does not exist",
@@ -106,6 +129,7 @@ impl IndexProblemKind {
             Self::DuplicateParameter => "index parameter specified more than once",
             Self::InvalidValue => "invalid index storage parameter value",
             Self::ResetValue => "RESET must not include values for parameters",
+            Self::InvalidExpression => "index definition uses a prohibited column or expression",
             Self::InvalidColumn => "index column number is out of range",
             Self::NonExpressionColumn => "cannot alter statistics on a non-expression index column",
             Self::IncludedColumn => "cannot alter statistics on an included index column",
@@ -195,11 +219,7 @@ impl IndexProblem {
     }
     /// Diagnostic code.
     pub(super) const fn code(&self) -> &'static str {
-        if self.is_warning() {
-            "index_statistics_clamped"
-        } else {
-            "index_invalid_alteration"
-        }
+        self.kind.code()
     }
     /// Diagnostic severity.
     pub(super) const fn severity(&self) -> DiagnosticSeverity {

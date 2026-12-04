@@ -1537,6 +1537,9 @@ impl ParseContext for SchemaFileContext {
         Ok(self)
     }
     fn apply_create_index(mut self, create_index: &CreateIndex) -> Result<Self, AnalysisError> {
+        if !create_index.is_applicable() {
+            return Ok(self);
+        }
         let name = create_index.name();
         if !self.permits_relation_creation(
             name,

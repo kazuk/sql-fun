@@ -65,7 +65,9 @@ impl super::IndexElement {
     fn comparison_key(&self) -> Result<IndexKey, AnalysisError> {
         match self {
             Self::ColumnName(name) => Ok(IndexKey::column(name)),
-            Self::Expr(expression) => IndexKey::from_expression(expression),
+            Self::BoundColumn(expression) | Self::Expr(expression) => {
+                IndexKey::from_expression(expression)
+            }
         }
     }
 }

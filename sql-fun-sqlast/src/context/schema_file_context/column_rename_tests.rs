@@ -525,19 +525,7 @@ fn an_unresolved_foreign_key_is_not_bound_by_a_later_rename() -> testresult::Tes
     )?
     .into_context();
     let result = apply_ownership_sql(context, "ALTER TABLE missing RENAME id TO changed")?;
-    let column = result
-        .context()
-        .get_table_impl(&name("child"))
-        .unwrap()
-        .get_column_at(0)
-        .unwrap();
-    let fk = column
-        .constraints()
-        .iter()
-        .find_map(ColumnConstraint::as_foreign_key)
-        .unwrap();
-    assert!(fk.primary_key_table().is_none());
-    assert_eq!(fk.primary_key_column().unwrap().as_str(), "id");
+    assert!(result.context().get_table_impl(&name("child")).is_none());
     Ok(())
 }
 

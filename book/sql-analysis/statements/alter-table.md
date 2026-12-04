@@ -113,6 +113,10 @@ Dropping a key with RESTRICT is rejected if an ordinary foreign key depends on
 its backing index. CASCADE removes foreign keys bound to that index, including references
 from other schemas. Foreign keys bound to another index remain in the catalog.
 
+PostgreSQL rejects foreign-key declarations with a missing target table,
+missing target column, or no eligible unique key. A rejected declaration
+leaves the analysis catalog unchanged.
+
 An omitted referenced column list uses the retained non-deferrable primary key.
 An explicit list can use an eligible immediate unique index even if a
 deferrable key covers the same columns. When multiple

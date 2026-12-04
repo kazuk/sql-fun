@@ -278,5 +278,35 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "reject-inline-reference-to-nonunique-column",
+    "sql": "CREATE TABLE rejected_fk (id integer REFERENCES fk_nonunique_parent(id))",
+    "expected": {
+      "diagnostics": [
+        "foreign_key_target_not_unique"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "reject-table-reference-to-missing-table",
+    "sql": "CREATE TABLE rejected_fk (id integer, CONSTRAINT fk FOREIGN KEY (id) REFERENCES absent_fk_table(id))",
+    "expected": {
+      "diagnostics": [
+        "relation_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "reject-added-reference-to-missing-column",
+    "sql": "ALTER TABLE constraint_child ADD CONSTRAINT bad_fk FOREIGN KEY (id) REFERENCES constraint_parent(absent)",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_table"
+      ],
+      "columns": []
+    }
   }
 ]

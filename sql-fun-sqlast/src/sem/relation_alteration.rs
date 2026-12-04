@@ -5,7 +5,8 @@ use crate::{
     AstAndContextPair,
     ast::{
         AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation,
-        AlterRelationKind as AstAlterRelationKind, Dialect as AstDialect,
+        AlterRelationKind as AstAlterRelationKind, ColumnConstraint as AstColumnConstraint,
+        Dialect as AstDialect,
     },
     context::ParseContext,
     names::{FullName, TableName, ViewName},
@@ -132,7 +133,17 @@ impl RelationAlteration {
         if ast.kind().supports_table_column_attributes() && ColumnDrop::is_ast_relation(ast) {
             return ColumnDrop::analyze_relation(ast, context, source);
         }
-        if ast.kind().supports_table_column_attributes() && ColumnAddition::is_ast_relation(ast) {
+        if ast.kind().supports_table_column_attributes()
+            && (ColumnAddition::is_ast_relation(ast)
+                || (context.dialect() == AstDialect::postgres()
+                    && ast
+                        .commands()
+                        .iter()
+                        .filter_map(Constraint::added_ast_constraint)
+                        .any(|constraint| {
+                            matches!(constraint.constraint(), AstColumnConstraint::ForeignKey(_))
+                        })))
+        {
             return ColumnAddition::analyze_relation(ast, context, source);
         }
         if ast.kind().supports_table_column_attributes()

@@ -1301,6 +1301,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "No unique key supports the foreign key’s referenced columns.",
+                  "type": "object",
+                  "properties": {
+                    "ForeignKeyTargetNotUnique": {
+                      "$ref": "#/$defs/TableName"
+                    }
+                  },
+                  "required": [
+                    "ForeignKeyTargetNotUnique"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A PERIOD foreign key has no matching WITHOUT OVERLAPS target key.",
                   "type": "object",
                   "properties": {
@@ -7305,6 +7318,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "No unique key supports the foreign key’s referenced columns.",
+                  "type": "object",
+                  "properties": {
+                    "ForeignKeyTargetNotUnique": {
+                      "$ref": "#/$defs/TableName"
+                    }
+                  },
+                  "required": [
+                    "ForeignKeyTargetNotUnique"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A PERIOD foreign key has no matching WITHOUT OVERLAPS target key.",
                   "type": "object",
                   "properties": {
@@ -13197,6 +13223,19 @@
                   },
                   "required": [
                     "ForeignKeyTargetNotImmediate"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "No unique key supports the foreign key’s referenced columns.",
+                  "type": "object",
+                  "properties": {
+                    "ForeignKeyTargetNotUnique": {
+                      "$ref": "#/$defs/TableName"
+                    }
+                  },
+                  "required": [
+                    "ForeignKeyTargetNotUnique"
                   ],
                   "additionalProperties": false
                 },

@@ -242,15 +242,18 @@ impl CreateTable {
         }
         for column in ast.columns() {
             for (position, definition) in column.constraints().iter().enumerate() {
-                if definition.name().is_some() && definition.constraint().is_unique_key() {
+                if definition.constraint().is_unique_key()
+                    && (context.dialect() == AstDialect::postgres() || definition.name().is_some())
+                {
                     let keys = [ColumnName::from(column.name().as_str())];
                     let mut constraint = Constraint::from_ast_column_table(
                         definition.constraint(),
                         context,
                         &name,
-                        definition.name().as_deref().expect("named inline key"),
+                        definition.name().as_deref().unwrap_or_default(),
                         &keys,
                     )?;
+                    constraint.mark_inline_key();
                     constraint.retain_key_deferrability(Constraint::ast_inline_key_is_deferrable(
                         definition,
                         &column.constraints()[position + 1..],
@@ -270,10 +273,10 @@ impl CreateTable {
                 let identity =
                     context.creation_name(table.name().full_name(), table.temporary())?;
                 let indexes = table.declared_indexes(&identity)?;
-                let primary = table.retained_primary_key_name().map(str::to_owned);
+                let definition = table.clone();
                 let scope = ForeignKeyIndexScope {
                     table: &identity,
-                    primary: primary.as_deref(),
+                    definition: Some(&definition),
                     indexes: &indexes,
                     drops: None,
                 };

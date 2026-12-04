@@ -587,10 +587,13 @@ impl CreateTable {
     /// Whether analyzed column and foreign-key declarations permit catalog application.
     pub(crate) fn declarations_can_apply(&self) -> bool {
         self.columns.declarations_can_apply()
-            && self
-                .constraints
-                .values()
-                .all(Constraint::references_can_apply)
+            && self.constraints.values().all(|constraint| {
+                if let Constraint::Foreign(key) = constraint {
+                    key.catalog_references_can_apply()
+                } else {
+                    constraint.references_can_apply()
+                }
+            })
     }
 
     pub(crate) fn rename_expressions(
@@ -1360,7 +1363,9 @@ impl CreateTable {
     ) -> Vec<InsertArbiter> {
         let mut arbiters = Vec::new();
         for constraint in self.constraints.values() {
-            if constraint.matches_unique_columns(columns) {
+            if constraint.matches_unique_columns(columns)
+                && !(constraint.is_inline_key() && constraint.name().is_empty())
+            {
                 arbiters.push(InsertArbiter::table_constraint(destination, constraint));
             }
         }
@@ -1396,6 +1401,20 @@ impl CreateTable {
             })
             .map(|(identity, _)| identity.as_str())
             .min()
+    }
+
+    pub(crate) fn has_unnamed_foreign_key_target(
+        &self,
+        columns: &[ColumnName],
+        primary_only: bool,
+    ) -> bool {
+        !columns.is_empty()
+            && self.constraints.values().any(|constraint| {
+                constraint.name().is_empty()
+                    && (!primary_only || constraint.is_primary_key_constraint())
+                    && constraint.matches_unique_columns(columns)
+                    && constraint.is_immediate_key()
+            })
     }
 
     pub(crate) fn retained_primary_key_name(&self) -> Option<&str> {

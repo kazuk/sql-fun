@@ -30,11 +30,12 @@ impl ObjectInfoRead for SchemaCatalog {
         if self.renamed_relations.contains(&name) || self.view_tombstones.contains_key(&name) {
             return None;
         }
-        if let Some(kind) = self.objects.get(&name.to_string()) {
-            Some(*kind)
-        } else {
-            self.base.object_kind(&name)
-        }
+        let kind = self
+            .objects
+            .get(&name.to_string())
+            .copied()
+            .or_else(|| self.base.object_kind(&name));
+        kind.filter(|kind| *kind != Kind::index() || !self.dropped_indexes.contains(&name))
     }
 }
 impl ExtensionInfoRead for SchemaCatalog {
@@ -125,6 +126,7 @@ impl SchemaCatalog {
         self.objects.insert(&name.to_string(), Kind::sequence());
     }
     pub(super) fn store_index(&mut self, definition: &CreateIndex) {
+        std::sync::Arc::make_mut(&mut self.dropped_indexes).remove(definition.name());
         self.renamed_relations.remove(definition.name());
         self.view_tombstones.remove(definition.name());
         self.indexes

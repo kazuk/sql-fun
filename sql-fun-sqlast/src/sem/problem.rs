@@ -6,8 +6,9 @@ pub use ::sql_fun_core::analysis_problem::{
     DistinctProblem, DomainBaseTypeNameNotFound, FunctionNotFound, IndexProblem, IndexProblemKind,
     InsertProblem, InsertProblemKind, MembershipProblem, MinMaxProblem, NameResolution,
     OverloadResolution, OwnershipProblem, ParameterConstraintProblem, QueryProblem,
-    RuleDefinitionProblem, RuleProblem, TableFunctionProblem, TableSampleProblem, TriggerProblem,
-    TruthTestProblem, UpdateProblem, UpdateProblemKind, ViewProblem,
+    ReplicaIdentityProblem, RuleDefinitionProblem, RuleProblem, TableFunctionProblem,
+    TableSampleProblem, TriggerProblem, TruthTestProblem, UpdateProblem, UpdateProblemKind,
+    ViewProblem,
 };
 
 use crate::{

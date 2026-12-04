@@ -512,6 +512,11 @@ application; successful DROP application remains #1076. Post-drop project-schema
 and result-column fixtures therefore belong to that follow-up, rather than
 sending applicable DROP statements to the shared regression server now.
 
+Issue #537 adds `replica-identity` against the PostgreSQL 17, 18 and 19
+builtin catalogs through source-tree and installed checks. The project schema
+applies all four modes. CLI cases verify legal and rejected index selections.
+Rust schema-chain tests verify the resulting catalog and frozen layers.
+
 Issue #538 adds `row-security` on PostgreSQL 17/18 through both source and
 installed checks. The project schema applies all four row-security operations;
 CLI cases verify legal actions, missing/invalid-target diagnostics and subsequent

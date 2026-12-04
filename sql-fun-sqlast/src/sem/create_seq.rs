@@ -113,6 +113,7 @@ impl CreateSequence {
                 }
                 AlterObjSubCommand::Activation(_)
                 | AlterObjSubCommand::RowSecurity(_)
+                | AlterObjSubCommand::ReplicaIdentity(_)
                 | AlterObjSubCommand::ColumnDefinition(_)
                 | AlterObjSubCommand::ColumnType(_)
                 | AlterObjSubCommand::ColumnAttributes(_)

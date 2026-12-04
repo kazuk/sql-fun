@@ -475,6 +475,29 @@
                   "const": "RowSecurityRequiresTable"
                 },
                 {
+                  "description": "A replica-identity operation failed relation or index validation.",
+                  "type": "object",
+                  "properties": {
+                    "ReplicaIdentity": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/FullName"
+                        },
+                        {
+                          "$ref": "#/$defs/ReplicaIdentityProblem"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "ReplicaIdentity"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Project lint finding or configuration warning.",
                   "type": "object",
                   "properties": {
@@ -1773,6 +1796,65 @@
                 }
               ]
             },
+            "FullName": {
+              "description": "Retained diagnostic text for `FullName`.",
+              "type": "string"
+            },
+            "ReplicaIdentityProblem": {
+              "description": "Reason PostgreSQL cannot apply a replica-identity action.",
+              "oneOf": [
+                {
+                  "description": "The target must be a supported relation.",
+                  "type": "string",
+                  "const": "InvalidTarget"
+                },
+                {
+                  "description": "Materialized-view catalog application is unsupported.",
+                  "type": "string",
+                  "const": "MaterializedViewUnsupported"
+                },
+                {
+                  "description": "Phase-ordered composition with another ALTER operation is unsupported.",
+                  "type": "string",
+                  "const": "MixedOperationsUnsupported"
+                },
+                {
+                  "description": "The requested index does not exist in the target schema.",
+                  "type": "string",
+                  "const": "MissingIndex"
+                },
+                {
+                  "description": "The index belongs to a different relation.",
+                  "type": "string",
+                  "const": "WrongIndexOwner"
+                },
+                {
+                  "description": "The index is not unique.",
+                  "type": "string",
+                  "const": "NonuniqueIndex"
+                },
+                {
+                  "description": "The index's uniqueness constraint is deferrable.",
+                  "type": "string",
+                  "const": "DeferrableIndex"
+                },
+                {
+                  "description": "The index contains an expression key.",
+                  "type": "string",
+                  "const": "ExpressionIndex"
+                },
+                {
+                  "description": "The index is partial.",
+                  "type": "string",
+                  "const": "PartialIndex"
+                },
+                {
+                  "description": "An index key is nullable.",
+                  "type": "string",
+                  "const": "NullableKey"
+                }
+              ]
+            },
             "LintProblem": {
               "description": "Structured warning produced by project semantic linting.",
               "type": "object",
@@ -2095,10 +2177,6 @@
                   "const": "deparse"
                 }
               ]
-            },
-            "FullName": {
-              "description": "Retained diagnostic text for `FullName`.",
-              "type": "string"
             },
             "ArrayProblem": {
               "description": "A `PostgreSQL` ARRAY constructor type-resolution failure.",
@@ -6497,6 +6575,29 @@
                   "const": "RowSecurityRequiresTable"
                 },
                 {
+                  "description": "A replica-identity operation failed relation or index validation.",
+                  "type": "object",
+                  "properties": {
+                    "ReplicaIdentity": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/FullName"
+                        },
+                        {
+                          "$ref": "#/$defs/ReplicaIdentityProblem"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "ReplicaIdentity"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Project lint finding or configuration warning.",
                   "type": "object",
                   "properties": {
@@ -7795,6 +7896,65 @@
                 }
               ]
             },
+            "FullName": {
+              "description": "Retained diagnostic text for `FullName`.",
+              "type": "string"
+            },
+            "ReplicaIdentityProblem": {
+              "description": "Reason PostgreSQL cannot apply a replica-identity action.",
+              "oneOf": [
+                {
+                  "description": "The target must be a supported relation.",
+                  "type": "string",
+                  "const": "InvalidTarget"
+                },
+                {
+                  "description": "Materialized-view catalog application is unsupported.",
+                  "type": "string",
+                  "const": "MaterializedViewUnsupported"
+                },
+                {
+                  "description": "Phase-ordered composition with another ALTER operation is unsupported.",
+                  "type": "string",
+                  "const": "MixedOperationsUnsupported"
+                },
+                {
+                  "description": "The requested index does not exist in the target schema.",
+                  "type": "string",
+                  "const": "MissingIndex"
+                },
+                {
+                  "description": "The index belongs to a different relation.",
+                  "type": "string",
+                  "const": "WrongIndexOwner"
+                },
+                {
+                  "description": "The index is not unique.",
+                  "type": "string",
+                  "const": "NonuniqueIndex"
+                },
+                {
+                  "description": "The index's uniqueness constraint is deferrable.",
+                  "type": "string",
+                  "const": "DeferrableIndex"
+                },
+                {
+                  "description": "The index contains an expression key.",
+                  "type": "string",
+                  "const": "ExpressionIndex"
+                },
+                {
+                  "description": "The index is partial.",
+                  "type": "string",
+                  "const": "PartialIndex"
+                },
+                {
+                  "description": "An index key is nullable.",
+                  "type": "string",
+                  "const": "NullableKey"
+                }
+              ]
+            },
             "LintProblem": {
               "description": "Structured warning produced by project semantic linting.",
               "type": "object",
@@ -8117,10 +8277,6 @@
                   "const": "deparse"
                 }
               ]
-            },
-            "FullName": {
-              "description": "Retained diagnostic text for `FullName`.",
-              "type": "string"
             },
             "ArrayProblem": {
               "description": "A `PostgreSQL` ARRAY constructor type-resolution failure.",
@@ -12411,6 +12567,29 @@
                   "const": "RowSecurityRequiresTable"
                 },
                 {
+                  "description": "A replica-identity operation failed relation or index validation.",
+                  "type": "object",
+                  "properties": {
+                    "ReplicaIdentity": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/FullName"
+                        },
+                        {
+                          "$ref": "#/$defs/ReplicaIdentityProblem"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "ReplicaIdentity"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Project lint finding or configuration warning.",
                   "type": "object",
                   "properties": {
@@ -13709,6 +13888,65 @@
                 }
               ]
             },
+            "FullName": {
+              "description": "Retained diagnostic text for `FullName`.",
+              "type": "string"
+            },
+            "ReplicaIdentityProblem": {
+              "description": "Reason PostgreSQL cannot apply a replica-identity action.",
+              "oneOf": [
+                {
+                  "description": "The target must be a supported relation.",
+                  "type": "string",
+                  "const": "InvalidTarget"
+                },
+                {
+                  "description": "Materialized-view catalog application is unsupported.",
+                  "type": "string",
+                  "const": "MaterializedViewUnsupported"
+                },
+                {
+                  "description": "Phase-ordered composition with another ALTER operation is unsupported.",
+                  "type": "string",
+                  "const": "MixedOperationsUnsupported"
+                },
+                {
+                  "description": "The requested index does not exist in the target schema.",
+                  "type": "string",
+                  "const": "MissingIndex"
+                },
+                {
+                  "description": "The index belongs to a different relation.",
+                  "type": "string",
+                  "const": "WrongIndexOwner"
+                },
+                {
+                  "description": "The index is not unique.",
+                  "type": "string",
+                  "const": "NonuniqueIndex"
+                },
+                {
+                  "description": "The index's uniqueness constraint is deferrable.",
+                  "type": "string",
+                  "const": "DeferrableIndex"
+                },
+                {
+                  "description": "The index contains an expression key.",
+                  "type": "string",
+                  "const": "ExpressionIndex"
+                },
+                {
+                  "description": "The index is partial.",
+                  "type": "string",
+                  "const": "PartialIndex"
+                },
+                {
+                  "description": "An index key is nullable.",
+                  "type": "string",
+                  "const": "NullableKey"
+                }
+              ]
+            },
             "LintProblem": {
               "description": "Structured warning produced by project semantic linting.",
               "type": "object",
@@ -14031,10 +14269,6 @@
                   "const": "deparse"
                 }
               ]
-            },
-            "FullName": {
-              "description": "Retained diagnostic text for `FullName`.",
-              "type": "string"
             },
             "ArrayProblem": {
               "description": "A `PostgreSQL` ARRAY constructor type-resolution failure.",

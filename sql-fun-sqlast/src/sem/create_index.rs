@@ -7,8 +7,9 @@ pub use self::settings::IndexStorageValue;
 use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, ColumnDrop, ColumnReferenceExpr, ColumnRename, ParseContext, SemScalarExpr,
-        problem::IndexProblemKind,
+        AnalysisError, ColumnDrop, ColumnReferenceExpr, ColumnRename, CreateTable, ParseContext,
+        SemScalarExpr,
+        problem::{IndexProblemKind, ReplicaIdentityProblem},
         traversal::{
             ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut, optional,
         },
@@ -311,7 +312,6 @@ impl CreateIndex {
         self.constraint_owned = true;
     }
 
-    #[cfg(test)]
     pub(crate) fn key_column_names(&self) -> impl Iterator<Item = &ColumnName> {
         self.key_columns
             .0
@@ -319,8 +319,38 @@ impl CreateIndex {
             .filter_map(|key| match &key.element {
                 IndexElement::ColumnName(name) => Some(name),
                 IndexElement::BoundColumn(binding) => binding.index_column_name(),
-                IndexElement::Expr(_) => None,
+                IndexElement::Expr(expr) => expr.index_column_name(),
             })
+    }
+
+    pub(crate) fn replica_identity_problem(
+        &self,
+        name: &TableName,
+        table: &CreateTable,
+    ) -> Option<ReplicaIdentityProblem> {
+        if !self.belongs_to(name) {
+            return Some(ReplicaIdentityProblem::wrong_index_owner());
+        }
+        if !self.unique {
+            return Some(ReplicaIdentityProblem::nonunique_index());
+        }
+        if !self.is_immediate() {
+            return Some(ReplicaIdentityProblem::deferrable_index());
+        }
+        if self.key_column_names().count() != self.key_columns.0.len() {
+            return Some(ReplicaIdentityProblem::expression_index());
+        }
+        if self.predicate.is_some() {
+            return Some(ReplicaIdentityProblem::partial_index());
+        }
+        if self.key_column_names().any(|name| {
+            !table
+                .get_column_def(name)
+                .is_some_and(|column| column.is_not_null() == Some(true))
+        }) {
+            return Some(ReplicaIdentityProblem::nullable_key());
+        }
+        None
     }
 
     pub(crate) const fn retain_deferrability(&mut self, deferrable: bool) {
@@ -339,14 +369,7 @@ impl CreateIndex {
             && self.key_columns.0.len() == columns.len()
             && columns.iter().enumerate().all(|(position, column)| {
                 !columns[..position].contains(column)
-                    && self.key_columns.0.iter().any(|key| {
-                        let name = match &key.element {
-                            IndexElement::ColumnName(name) => Some(name),
-                            IndexElement::BoundColumn(binding) => binding.index_column_name(),
-                            IndexElement::Expr(expr) => expr.index_column_name(),
-                        };
-                        name == Some(column)
-                    })
+                    && self.key_column_names().any(|name| name == column)
             })
     }
 
@@ -387,6 +410,10 @@ impl CreateIndex {
 
     pub(crate) fn set_predicate(&mut self, predicate: Option<SemScalarExpr>) {
         self.predicate = predicate;
+    }
+
+    pub(crate) const fn table(&self) -> &TableName {
+        &self.table
     }
 
     pub(crate) fn belongs_to(&self, table: &TableName) -> bool {

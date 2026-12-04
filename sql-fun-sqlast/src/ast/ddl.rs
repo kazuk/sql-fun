@@ -345,7 +345,25 @@ impl GenericOption {
         }
     }
 }
+impl PostgresAlterCommand {
+    pub(crate) const fn replica_identity(&self) -> Option<&ReplicaIdentity> {
+        if let AlterDefinition::Replica(identity) = &self.definition {
+            Some(identity)
+        } else {
+            None
+        }
+    }
+}
+
 impl ReplicaIdentity {
+    pub(crate) fn mode(&self) -> &str {
+        &self.kind
+    }
+
+    pub(crate) fn index(&self) -> &str {
+        &self.index
+    }
+
     pub(crate) fn new(kind: &str, index: &str) -> Self {
         Self {
             kind: kind.to_owned(),

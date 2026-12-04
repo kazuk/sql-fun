@@ -13,8 +13,8 @@ use crate::{
         ColumnRename, Constraint, ConstraintAction, ConstraintChangeOutcome, ConstraintNames,
         ConstraintTarget, CreateIndex, CreateSequence, ForeignKeyColumnConstraint,
         ForeignKeyConstraint, ImplicitChange, IndirectionExpr, InsertArbiter, Kind,
-        ObjectPrivilegeDeclaration, OwnerSpecification, RuleIdentity, RuleReferences,
-        SemScalarExpr, SourcePathWithSpan, TriggerReferences, TypeReference,
+        ObjectPrivilegeDeclaration, OwnerSpecification, ReplicaIdentity, RuleIdentity,
+        RuleReferences, SemScalarExpr, SourcePathWithSpan, TriggerReferences, TypeReference,
         alter_table::AlterObjSubCommand,
         problem::{AlterColumnProblem, CreationProblem},
         traversal::{RelationRenamer, SemanticVisitor, SemanticVisitorMut},
@@ -375,6 +375,7 @@ pub struct CreateTable {
     partitioned: bool,
     partition: bool,
     row_security_enabled: bool,
+    replica_identity: ReplicaIdentity,
     row_security_forced: bool,
     constraints: HashMap<String, Constraint>,
     mode: CreateTableMode,
@@ -683,6 +684,7 @@ impl CreateTable {
             partitioned: false,
             partition: false,
             row_security_enabled: false,
+            replica_identity: ReplicaIdentity::default(),
             row_security_forced: false,
             constraints: Default::default(),
             mode,
@@ -817,6 +819,15 @@ impl CreateTable {
         self.row_security_forced
     }
 
+    /// The configured PostgreSQL replica identity.
+    pub const fn replica_identity(&self) -> &ReplicaIdentity {
+        &self.replica_identity
+    }
+
+    pub(crate) fn clear_replica_identity_index(&mut self, index: &FullName) -> bool {
+        self.replica_identity.clear_index(index)
+    }
+
     /// apply `alter table` statement
     pub fn apply_alter(
         &mut self,
@@ -830,6 +841,9 @@ impl CreateTable {
         for cmd in alter_table.commands() {
             match cmd {
                 AlterObjSubCommand::Activation(_) => {}
+                AlterObjSubCommand::ReplicaIdentity(change) => {
+                    self.replica_identity = change.identity().clone();
+                }
                 AlterObjSubCommand::RowSecurity(change) => change.action().apply(
                     &mut self.row_security_enabled,
                     &mut self.row_security_forced,

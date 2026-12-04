@@ -100,6 +100,7 @@ mod query;
 mod query_access;
 mod query_metadata;
 mod relation_alteration;
+mod replica_identity;
 mod resolution;
 mod resolved_types;
 mod row_security;
@@ -167,6 +168,7 @@ pub use self::{
     },
     query_access::{AccessObjectKind, AccessRecord, QueryAccess},
     query_metadata::QueryMetadata,
+    replica_identity::{ReplicaIdentity, ReplicaIdentityChange, ReplicaIdentityOutcome},
     resolved_types::ResolvedTypes,
     row_security::{RowSecurityAction, RowSecurityChange, RowSecurityOutcome},
     scalar_expr::DocumentScalarExpr,

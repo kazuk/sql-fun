@@ -76,7 +76,7 @@ column-renames	project	column-renames.sql	6	17,18,19
 rows	project	rows.sql	36	17,18,19
 postgres18-syntax-17	project	postgres18-syntax.sql	39	17
 postgres18-syntax-18	project	postgres18-syntax.sql	31	18,19
-rows-from	project	rows-from.sql	44	17,18,19
+rows-from	project	rows-from.sql	47	17,18,19
 patterns	builtin	-	39	17,18,19
 set-operations	project	set-operations.sql	76	17,18,19
 output-function-params	project	output-function-params.sql	15	17,18,19

@@ -60,11 +60,21 @@ FROM ROWS FROM (generate_series(1, 2), CURRENT_DATE)
 WITH ORDINALITY AS r(value, today, position);
 ```
 
-Shorter results are padded with NULL, so combined columns are nullable. The
-final ordinality column is a non-null bigint unless an outer join null-extends
-it. Column aliases rename outputs by position; references must identify a unique
-visible column. For a single scalar element, a source alias supplies its default
-column name. Named-composite elements expose their fields.
+Shorter results are padded with NULL, so combined columns are nullable.
+For a single scalar element, a source alias supplies its default column name.
+Named-composite elements expose their fields.
+
+WITH ORDINALITY appends one bigint column to an ordinary table function or to
+the combined ROWS FROM output. The column is named `ordinality` by default.
+Column aliases rename outputs by position, including the final column. The
+column appears in wildcard output. A reference by name must identify a unique
+visible column. The ordinality column is non-null unless an outer join
+null-extends it.
+
+```sql
+SELECT g.position
+FROM generate_series(1, 2) WITH ORDINALITY AS g(value, position);
+```
 
 Aggregate calls and nested set-returning calls in FROM elements produce errors;
 aggregates in a scalar subquery keep that subquery's scope.

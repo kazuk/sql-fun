@@ -1062,5 +1062,68 @@
         }
       ]
     }
+  },
+  {
+    "name": "table_function::ordinality_default",
+    "sql": "SELECT g.* FROM generate_series(7,7) WITH ORDINALITY g",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "g",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "unknown"
+        },
+        {
+          "name": "ordinality",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int8",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "table_function::ordinality_alias",
+    "sql": "SELECT g.n FROM generate_series(7,7) WITH ORDINALITY g(value,n)",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int8",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "table_function::ordinality_left_join",
+    "sql": "SELECT g.n FROM (VALUES (1)) s(i) LEFT JOIN generate_series(7,7) WITH ORDINALITY g(value,n) ON false",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int8",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
   }
 ]

@@ -20,8 +20,13 @@ its types from a routine signature and the signature is unavailable, specify
 the associated types explicitly. PostgreSQL checks the named routine and its
 native calling contract.
 
-The PostgreSQL 18 parser rejects the legacy `RECHECK` clause even when analysis
-uses a PostgreSQL 17 catalog. Remove the clause from older scripts before
-analysis. PostgreSQL 17 accepts it as a no-op.
-[Issue #1221](https://github.com/kazuk/sql-fun/issues/1221) tracks parser
-compatibility for legacy dumps.
+## Parser limitation
+
+PostgreSQL 17 accepts the legacy `RECHECK` clause on an operator entry in
+`CREATE OPERATOR CLASS` and ignores it. PostgreSQL 18 rejects the clause as a
+syntax error. sql-fun uses a PostgreSQL 18-based parser even when you select the
+PostgreSQL 17 catalog, so parsing fails before SQL analysis begins.
+
+To analyze a legacy dump, remove the `RECHECK` clause from the affected
+operator-class declarations. This preserves their meaning in PostgreSQL 17.
+[Issue #1221](https://github.com/kazuk/sql-fun/issues/1221) records this limitation.

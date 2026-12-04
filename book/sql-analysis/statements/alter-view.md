@@ -43,3 +43,8 @@ Recognizing other ALTER VIEW syntax does not establish a catalog transition.
   alteration such as enabling/disabling a trigger or rule is invalid.
 
 Default expressions can emit the shared expression diagnostics.
+
+### PostgreSQL materialized view replica identity
+
+sql-fun does not apply `ALTER MATERIALIZED VIEW ... REPLICA IDENTITY` to
+the schema catalog ([#1381](https://github.com/kazuk/sql-fun/issues/1381)).

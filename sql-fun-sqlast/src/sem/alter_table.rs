@@ -10,8 +10,8 @@ use crate::{
         AlterConstraint, AnalysisError, AnalysisProblem, ColumnAddition, ColumnConstraintTrait,
         ColumnDefinition, ColumnDrop, ColumnRename, Constraint, ConstraintChangeOutcome,
         ConstraintNames, CreateIndex, CreateSequence, CreateTable, CreateView, OwnerSpecification,
-        ParseContext, RelationAlteration, RowSecurityChange, SemScalarExpr, SourcePathWithSpan,
-        problem::ViewProblem, traversal::SemanticVisitor,
+        ParseContext, RelationAlteration, ReplicaIdentityChange, RowSecurityChange, SemScalarExpr,
+        SourcePathWithSpan, problem::ViewProblem, traversal::SemanticVisitor,
     },
 };
 
@@ -145,7 +145,7 @@ mod analysis_only_tests {
 }
 
 impl AlterTable {
-    pub(crate) fn row_security(
+    pub(crate) fn analyzed_table_actions(
         table: &TableName,
         target: Option<&TableName>,
         commands: &[AlterObjSubCommand],
@@ -421,6 +421,8 @@ pub enum AlterObjSubCommand {
     Activation(ActivationChange),
     /// Completed row-security action and target outcome.
     RowSecurity(RowSecurityChange),
+    /// Change the table replica identity.
+    ReplicaIdentity(ReplicaIdentityChange),
     /// An analyzed PostgreSQL column-attribute operation.
     ColumnAttributes(Box<AlterColumnAttributes>),
     /// Analyzed column type conversion, without catalog application.
@@ -463,6 +465,19 @@ impl AlterObjSubCommand {
     /// Analyzed row-security operation, including skipped and rejected targets.
     pub const fn row_security_change(&self) -> Option<&RowSecurityChange> {
         if let Self::RowSecurity(change) = self {
+            Some(change)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn replica_identity(change: &ReplicaIdentityChange) -> Self {
+        Self::ReplicaIdentity(change.clone())
+    }
+
+    /// Replica identity change retained by this action.
+    pub const fn replica_identity_change(&self) -> Option<&ReplicaIdentityChange> {
+        if let Self::ReplicaIdentity(change) = self {
             Some(change)
         } else {
             None
@@ -521,6 +536,12 @@ impl AlterObjSubCommand {
                 Ok(())
             }
             Self::ColumnDefinition(change) => change.requested().visit_references(visitor),
+            Self::ReplicaIdentity(change) => {
+                if let Some(index) = change.resolved_index() {
+                    visitor.schema_relation_identity(index)?;
+                }
+                Ok(())
+            }
             Self::RenameColumn(change) => {
                 if let Some(source) = change.source()
                     && let Some(column) = source.name()
@@ -604,6 +625,7 @@ impl AlterObjSubCommand {
     fn declaration_can_apply(&self) -> bool {
         match self {
             Self::RowSecurity(change) => change.can_apply(),
+            Self::ReplicaIdentity(change) => change.can_apply(),
             Self::Activation(change) => change.can_apply(),
             Self::ChangeConstraint(change) => change.outcome() != ConstraintChangeOutcome::Rejected,
             Self::ColumnAttributes(change) => change.can_apply(),

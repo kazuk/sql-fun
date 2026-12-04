@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::{
     ast::Dialect,
     context::{
-        BaseParseContext, ParseContext, SchemaFileContext, TableInfoRead,
+        BaseParseContext, IndexInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
         },
@@ -21,6 +21,14 @@ impl CatalogDependent for OwnedIndex {
         context: &mut SchemaFileContext,
         _source: &AlterTable,
     ) -> Result<(), AnalysisError> {
+        if let Some(index) = context.get_index_impl(&self.0) {
+            let table_name = index.table().full_name().clone();
+            if let Some(mut table) = context.get_table_impl(&table_name).cloned()
+                && table.clear_replica_identity_index(&self.0)
+            {
+                context.catalog.store_table(&table_name, &table);
+            }
+        }
         Arc::make_mut(&mut context.catalog.dropped_indexes).insert(self.0.clone());
         Ok(())
     }

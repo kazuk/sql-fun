@@ -1,0 +1,122 @@
+[
+  {
+    "name": "default",
+    "sql": "ALTER TABLE identity_items REPLICA IDENTITY DEFAULT",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "full",
+    "sql": "ALTER TABLE identity_items REPLICA IDENTITY FULL",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "nothing",
+    "sql": "ALTER TABLE identity_items REPLICA IDENTITY NOTHING",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "using-index",
+    "sql": "ALTER TABLE identity_items REPLICA IDENTITY USING INDEX identity_key",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "nullable-key",
+    "sql": "ALTER TABLE identity_items REPLICA IDENTITY USING INDEX identity_nullable",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-index",
+    "sql": "ALTER TABLE identity_items REPLICA IDENTITY USING INDEX missing_index",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "partial-index",
+    "sql": "ALTER TABLE identity_items REPLICA IDENTITY USING INDEX identity_partial",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "expression-index",
+    "sql": "ALTER TABLE identity_items REPLICA IDENTITY USING INDEX identity_expression",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "deferred-index",
+    "sql": "ALTER TABLE identity_items REPLICA IDENTITY USING INDEX identity_deferred",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "nonunique-index",
+    "sql": "ALTER TABLE identity_items REPLICA IDENTITY USING INDEX identity_nonunique",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "wrong-table",
+    "sql": "ALTER TABLE identity_items REPLICA IDENTITY USING INDEX identity_wrong_table",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-table",
+    "sql": "ALTER TABLE missing_identity_items REPLICA IDENTITY FULL",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "skipped-table",
+    "sql": "ALTER TABLE IF EXISTS missing_identity_items REPLICA IDENTITY USING INDEX missing_index",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  }
+]

@@ -195,7 +195,7 @@ impl RowSecurityChange {
                 action, outcome,
             )));
         }
-        Ok(SemAst::alter_table(&AlterTable::row_security(
+        Ok(SemAst::alter_table(&AlterTable::analyzed_table_actions(
             &table,
             target.as_ref(),
             &commands,

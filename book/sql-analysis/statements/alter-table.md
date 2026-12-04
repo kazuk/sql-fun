@@ -373,6 +373,28 @@ operation families remain unimplemented ([#1104](https://github.com/kazuk/sql-fu
 These flags are schema metadata. Analysis does not evaluate policies or runtime
 permissions, filter result rows, or change result-column types and nullability.
 
+### PostgreSQL replica identity
+
+`ALTER TABLE` supports `REPLICA IDENTITY DEFAULT`, `FULL`, `NOTHING`, and
+`USING INDEX`. New tables start in DEFAULT mode. DEFAULT uses the primary
+key if one exists. FULL identifies the old row by all its columns, and
+NOTHING records no old-row identity. These settings describe schema metadata
+for logical replication and leave query result columns unchanged.
+
+The named index must belong to the target table and be unique, immediate,
+non-partial, and free of expression keys. Every key column must be marked
+NOT NULL. Nullable INCLUDE columns are permitted. The index name is looked up
+in the table's schema. A missing or ineligible index leaves the catalog
+unchanged. Dropping the selected index through a supported constraint drop
+clears the association and leaves the configured mode as USING INDEX. Changing
+a partitioned parent affects only that parent.
+
+Repeated replica-identity changes in one ALTER TABLE statement apply in order.
+Combining the action with other ALTER TABLE operations remains unsupported
+([#1382](https://github.com/kazuk/sql-fun/issues/1382)). Replica-identity
+changes on a materialized view remain unsupported
+([#1381](https://github.com/kazuk/sql-fun/issues/1381)).
+
 ### Other unimplemented alterations
 
 The following retained PostgreSQL operations still have unimplemented paths.
@@ -383,7 +405,6 @@ The analysis-only capabilities above do not imply catalog application support.
 | DROP COLUMN | Catalog application and complete dependent catalog changes; standalone analysis is described above | [#1076](https://github.com/kazuk/sql-fun/issues/1076) |
 | Relation physical/storage settings | DROP CLUSTER, SET LOGGED/UNLOGGED, version-applicable DROP OIDS, access method, tablespace and relation options | [#534](https://github.com/kazuk/sql-fun/issues/534) |
 | INHERIT / NO INHERIT and OF / NOT OF | Inheritance and typed-table associations | [#536](https://github.com/kazuk/sql-fun/issues/536) |
-| REPLICA IDENTITY | Mode and optional index binding/application | [#537](https://github.com/kazuk/sql-fun/issues/537) |
 | ATTACH / DETACH PARTITION and DETACH PARTITION FINALIZE | Bounds, concurrency and parent/child relationships | [#539](https://github.com/kazuk/sql-fun/issues/539) |
 | ADD / SET / DROP IDENTITY | Identity-column transitions and sequence options | [#540](https://github.com/kazuk/sql-fun/issues/540) |
 

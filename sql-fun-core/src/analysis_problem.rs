@@ -344,6 +344,113 @@ pub struct InferenceCandidateSpaceProblem {
     operation: String,
 }
 
+/// Reason PostgreSQL cannot apply a replica-identity action.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+pub enum ReplicaIdentityProblem {
+    /// The target must be a supported relation.
+    InvalidTarget,
+    /// Materialized-view catalog application is unsupported.
+    MaterializedViewUnsupported,
+    /// Phase-ordered composition with another ALTER operation is unsupported.
+    MixedOperationsUnsupported,
+    /// The requested index does not exist in the target schema.
+    MissingIndex,
+    /// The index belongs to a different relation.
+    WrongIndexOwner,
+    /// The index is not unique.
+    NonuniqueIndex,
+    /// The index's uniqueness constraint is deferrable.
+    DeferrableIndex,
+    /// The index contains an expression key.
+    ExpressionIndex,
+    /// The index is partial.
+    PartialIndex,
+    /// An index key is nullable.
+    NullableKey,
+}
+
+impl ReplicaIdentityProblem {
+    /// The target relation is unsuitable.
+    #[must_use]
+    pub const fn invalid_target() -> Self {
+        Self::InvalidTarget
+    }
+
+    /// Materialized-view application is unsupported.
+    #[must_use]
+    pub const fn materialized_view_unsupported() -> Self {
+        Self::MaterializedViewUnsupported
+    }
+
+    /// Composition with another ALTER operation is unsupported.
+    #[must_use]
+    pub const fn mixed_operations_unsupported() -> Self {
+        Self::MixedOperationsUnsupported
+    }
+
+    /// The named index is absent.
+    #[must_use]
+    pub const fn missing_index() -> Self {
+        Self::MissingIndex
+    }
+
+    /// The index belongs to a different relation.
+    #[must_use]
+    pub const fn wrong_index_owner() -> Self {
+        Self::WrongIndexOwner
+    }
+
+    /// The index is not unique.
+    #[must_use]
+    pub const fn nonunique_index() -> Self {
+        Self::NonuniqueIndex
+    }
+
+    /// The index is deferrable.
+    #[must_use]
+    pub const fn deferrable_index() -> Self {
+        Self::DeferrableIndex
+    }
+
+    /// The index contains an expression key.
+    #[must_use]
+    pub const fn expression_index() -> Self {
+        Self::ExpressionIndex
+    }
+
+    /// The index is partial.
+    #[must_use]
+    pub const fn partial_index() -> Self {
+        Self::PartialIndex
+    }
+
+    /// A key column is nullable.
+    #[must_use]
+    pub const fn nullable_key() -> Self {
+        Self::NullableKey
+    }
+
+    const fn message(self) -> &'static str {
+        match self {
+            Self::InvalidTarget => "requires an existing table",
+            Self::MaterializedViewUnsupported => {
+                "materialized-view replica identity is unsupported (#1381)"
+            }
+            Self::MixedOperationsUnsupported => {
+                "replica identity combined with other alterations is unsupported (#1382)"
+            }
+            Self::MissingIndex => "index does not exist",
+            Self::WrongIndexOwner => "index belongs to another relation",
+            Self::NonuniqueIndex => "index is not unique",
+            Self::DeferrableIndex => "index uniqueness is deferrable",
+            Self::ExpressionIndex => "index contains an expression key",
+            Self::PartialIndex => "index is partial",
+            Self::NullableKey => "index has a nullable key column",
+        }
+    }
+}
+
 /// Semantic analysis problems
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, ::serde::Serialize, ::serde::Deserialize)]
@@ -351,6 +458,8 @@ pub struct InferenceCandidateSpaceProblem {
 pub enum AnalysisProblem {
     /// Row-security actions were requested through a non-table ALTER statement.
     RowSecurityRequiresTable,
+    /// A replica-identity operation failed relation or index validation.
+    ReplicaIdentity(FullName, ReplicaIdentityProblem),
     /// Project lint finding or configuration warning.
     Lint(LintProblem),
     /// An invalid CHECK constraint definition.
@@ -551,6 +660,12 @@ pub enum AnalysisProblem {
 }
 
 impl AnalysisProblem {
+    /// Report a completed replica-identity validation failure.
+    #[must_use]
+    pub fn replica_identity(name: impl Into<FullName>, problem: ReplicaIdentityProblem) -> Self {
+        Self::ReplicaIdentity(name.into(), problem)
+    }
+
     /// Report a row-security action outside ALTER TABLE.
     #[must_use]
     pub const fn row_security_requires_table() -> Self {
@@ -888,6 +1003,7 @@ impl AnalysisProblem {
     pub fn code(&self) -> &str {
         match self {
             Self::RowSecurityRequiresTable => "row_security_requires_table",
+            Self::ReplicaIdentity(..) => "replica_identity_invalid",
             Self::Lint(problem) => problem.code(),
             Self::IncompatibleEngineVersion(_) => "incompatible_engine_version",
             Self::ParameterTypeUnresolved(_) => "parameter_type_unresolved",
@@ -1008,6 +1124,7 @@ impl AnalysisProblem {
         Some(match self {
             Self::Lint(problem) => problem.render_metadata(),
             Self::RowSecurityRequiresTable
+            | Self::ReplicaIdentity(..)
             | Self::IncompatibleEngineVersion(_)
             | Self::ForeignKeyReferencedPrimaryKeyMissing(_)
             | Self::InlineForeignKeyTargetArity(_)
@@ -1178,6 +1295,9 @@ impl DiagnosticMessage for AnalysisProblem {
     fn diagnostic_message(&self) -> String {
         match self {
             Self::RowSecurityRequiresTable => "row-security actions require ALTER TABLE".to_owned(),
+            Self::ReplicaIdentity(name, reason) => {
+                format!("invalid replica identity for {name}: {}", reason.message())
+            }
             Self::Lint(problem) => problem.diagnostic_message(),
             Self::IncompatibleEngineVersion(problem) => problem.diagnostic_message(),
             Self::InferenceCandidateSpaceUnsupported(problem) => format!(

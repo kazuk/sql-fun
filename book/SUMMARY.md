@@ -238,6 +238,8 @@
   - [expression_type_not_known](diagnostics/expression_type_not_known.md)
   - [foreign_key_referenced_primary_key_missing](diagnostics/foreign_key_referenced_primary_key_missing.md)
   - [foreign_key_supporting_index_ambiguous](diagnostics/foreign_key_supporting_index_ambiguous.md)
+  - [foreign_key_target_not_immediate](diagnostics/foreign_key_target_not_immediate.md)
+  - [inline_foreign_key_target_arity](diagnostics/inline_foreign_key_target_arity.md)
   - [function_arg_implicit_cast_not_found](diagnostics/function_arg_implicit_cast_not_found.md)
   - [function_not_found](diagnostics/function_not_found.md)
   - [call_argument_unknown_name](diagnostics/call_argument_unknown_name.md)

@@ -3,8 +3,8 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, ColumnRename, CreateTable, ForeignKeyTarget,
-        ImplicitChange, traversal::SemanticVisitor,
+        AnalysisError, AnalysisProblem, ColumnRename, CreateTable, ForeignKeyIndexScope,
+        ForeignKeyTarget, ImplicitChange, SupportingIndex, traversal::SemanticVisitor,
     },
 };
 
@@ -23,6 +23,7 @@ pub struct ForeignKeyConstraint {
     delete_columns: Vec<ColumnName>,
     references_valid: bool,
     target_columns_omitted: bool,
+    supporting_index: SupportingIndex,
     temporal_key: Option<Option<String>>,
 }
 
@@ -154,18 +155,30 @@ impl ForeignKeyConstraint {
         self.target_columns_omitted = omitted;
     }
 
-    pub(crate) fn select_supporting_index(
-        &self,
+    pub(crate) fn resolve_supporting_index(
+        &mut self,
         context: &mut impl ParseContext,
-    ) -> Result<Option<FullName>, AnalysisError> {
-        let Some(columns) = self.target_columns() else {
-            return Ok(None);
+        scope: &ForeignKeyIndexScope<'_>,
+    ) -> Result<(), AnalysisError> {
+        self.supporting_index = if self.references_valid
+            && self.temporal_key.is_none()
+            && let Some(columns) = self.target_columns()
+        {
+            self.target_table.select_supporting_index(
+                context,
+                columns,
+                self.target_columns_omitted,
+                scope,
+            )?
+        } else {
+            SupportingIndex::Missing
         };
-        if !self.references_valid || self.temporal_key.is_some() {
-            return Ok(None);
-        }
-        self.target_table
-            .select_supporting_index(context, columns, self.target_columns_omitted)
+        Ok(())
+    }
+
+    /// Supporting index selected during semantic analysis.
+    pub fn supporting_index(&self) -> Option<&FullName> {
+        self.supporting_index.selected()
     }
 
     pub(crate) fn with_attributes(
@@ -217,7 +230,7 @@ impl ForeignKeyConstraint {
 
     /// Whether the analyzed references allow this CREATE TABLE constraint to be applied.
     pub const fn references_can_apply(&self) -> bool {
-        self.references_valid
+        self.references_valid && self.supporting_index.can_apply()
     }
 
     pub(crate) const fn restrict_reference_application(&mut self, valid: bool) {
@@ -271,6 +284,7 @@ impl ForeignKeyConstraint {
             delete_columns: Vec::new(),
             references_valid: true,
             target_columns_omitted: false,
+            supporting_index: SupportingIndex::default(),
             temporal_key: None,
         }
     }

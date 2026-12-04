@@ -2,13 +2,47 @@
 
 use crate::{
     ast::Dialect,
-    context::ParseContext,
+    context::{ParseContext, dependency::ConstraintDropAnalysis},
     names::{ColumnName, FullName as NamesFullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateTable, TypeReference,
+        AnalysisError, AnalysisProblem, CreateIndex, CreateTable, TypeReference,
         search_path::expand_relation_search_path,
     },
 };
+
+#[derive(Debug, Clone, Default, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum SupportingIndex {
+    #[default]
+    Unresolved,
+    Missing,
+    Rejected,
+    Bound(Box<NamesFullName>),
+    Ambiguous(Box<NamesFullName>),
+}
+
+impl SupportingIndex {
+    pub(crate) fn selected(&self) -> Option<&NamesFullName> {
+        match self {
+            Self::Bound(index) | Self::Ambiguous(index) => Some(index.as_ref()),
+            Self::Unresolved | Self::Missing | Self::Rejected => None,
+        }
+    }
+
+    pub(crate) const fn can_apply(&self) -> bool {
+        !matches!(self, Self::Rejected)
+    }
+
+    pub(crate) const fn is_unresolved(&self) -> bool {
+        matches!(self, Self::Unresolved)
+    }
+}
+
+pub(crate) struct ForeignKeyIndexScope<'a> {
+    pub(crate) table: &'a NamesFullName,
+    pub(crate) primary: Option<&'a str>,
+    pub(crate) indexes: &'a [CreateIndex],
+    pub(crate) drops: Option<&'a ConstraintDropAnalysis>,
+}
 
 /// A completed target lookup: `None` means the relation was unresolved.
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -161,24 +195,37 @@ impl ForeignKeyTarget {
         context: &mut impl ParseContext,
         columns: &[ColumnName],
         omitted: bool,
-    ) -> Result<Option<NamesFullName>, AnalysisError> {
+        scope: &ForeignKeyIndexScope<'_>,
+    ) -> Result<SupportingIndex, AnalysisError> {
         let Some(table) = self.relation() else {
-            return Ok(None);
+            return Ok(SupportingIndex::Missing);
         };
+        let local = table.full_name() == scope.table;
         let primary = if omitted {
-            let Some(definition) = context.get_table_impl(table.full_name()) else {
-                return Ok(None);
+            let name = if local {
+                scope.primary
+            } else if let Some(definition) = context.get_table_impl(table.full_name()) {
+                definition.retained_primary_key_name()
+            } else {
+                None
             };
-            let Some(name) = definition.retained_primary_key_name() else {
-                return Ok(None);
+            let Some(name) = name else {
+                return Ok(SupportingIndex::Missing);
             };
             Some(name)
         } else {
             None
         };
-        let mut candidates = context
-            .indexes_for_table(table)
+        let existing = context.indexes_for_table(table);
+        let candidates = existing
             .into_iter()
+            .filter(|index| {
+                !scope
+                    .drops
+                    .is_some_and(|drops| drops.removes_index(index.name()))
+                    && (!local || !CreateIndex::contains_name(scope.indexes, index.name()))
+            })
+            .chain(scope.indexes.iter().filter(|_| local))
             .filter(|index| {
                 index.can_support_foreign_key(columns)
                     && primary.is_none_or(|name| {
@@ -187,20 +234,36 @@ impl ForeignKeyTarget {
                             .is_some_and(|(_, owner)| owner == name)
                     })
             });
-        let first = candidates.next();
-        let second = candidates.next();
+        let mut non_immediate = false;
+        let mut eligible = candidates.filter(|index| {
+            non_immediate |= !index.is_immediate();
+            index.is_immediate()
+        });
+        let first = eligible.next();
+        let second = eligible.next();
         let selected = first
             .into_iter()
             .chain(second)
-            .chain(candidates)
-            .min_by_key(|index| index.name().to_string())
-            .map(|index| index.name().clone());
+            .chain(eligible)
+            .min_by_key(|index| index.name().to_string());
+        let Some(selected) = selected else {
+            if non_immediate {
+                context.report_analysis_problem(
+                    AnalysisProblem::foreign_key_target_not_immediate(table),
+                )?;
+                return Ok(SupportingIndex::Rejected);
+            }
+            return Ok(SupportingIndex::Missing);
+        };
+        let name = Box::new(selected.name().clone());
         if !omitted && second.is_some() {
             context.report_analysis_problem(
                 AnalysisProblem::foreign_key_supporting_index_ambiguous(table),
             )?;
+            Ok(SupportingIndex::Ambiguous(name))
+        } else {
+            Ok(SupportingIndex::Bound(name))
         }
-        Ok(selected)
     }
 
     pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {

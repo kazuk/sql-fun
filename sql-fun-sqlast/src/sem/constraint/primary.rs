@@ -14,6 +14,7 @@ pub struct PrimaryKeyConstraint {
     keys: IVec<ColumnName>,
     without_overlaps: bool,
     applicable: bool,
+    deferrable: bool,
 }
 
 impl PrimaryKeyConstraint {
@@ -38,12 +39,17 @@ impl PrimaryKeyConstraint {
             keys: keys.to_vec().into(),
             without_overlaps: false,
             applicable: true,
+            deferrable: false,
         }
     }
     /// primary key name
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    pub(super) const fn retain_deferrability(&mut self, deferrable: bool) {
+        self.deferrable = deferrable;
     }
 
     pub(crate) const fn mark_temporal(&mut self, valid: bool) {
@@ -81,6 +87,7 @@ impl PrimaryKeyConstraint {
             &key_columns,
         );
         index.mark_constraint_owned();
+        index.retain_deferrability(self.deferrable);
         if self.without_overlaps {
             index.set_access_method("gist");
         }

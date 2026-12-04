@@ -12,7 +12,7 @@ use crate::{
     sem::{
         AlterConstraint, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
         ColumnAttributeAction, ColumnDefinition, Constraint, ConstraintNames, CreateIndex,
-        CreateTable, Kind, SemAst, SourcePathWithSpan,
+        CreateTable, ForeignKeyIndexScope, Kind, SemAst, SourcePathWithSpan,
         create_table::SerialSequences,
         problem::{AlterColumnProblem, CreationProblem},
     },
@@ -531,15 +531,19 @@ impl AdditionAnalysis {
             if addition.definition.is_none() {
                 continue;
             }
-            for definition in addition.requested.constraints() {
+            for (position, definition) in addition.requested.constraints().iter().enumerate() {
                 if definition.constraint().is_unique_key() && definition.name().is_some() {
-                    let constraint = Constraint::from_ast_column_table(
+                    let mut constraint = Constraint::from_ast_column_table(
                         definition.constraint(),
                         context,
                         pending.name(),
                         definition.name().as_deref().unwrap_or_default(),
                         &[addition.name()],
                     )?;
+                    constraint.retain_key_deferrability(Constraint::ast_inline_key_is_deferrable(
+                        definition,
+                        &addition.requested.constraints()[position + 1..],
+                    ));
                     if pending.constraint(constraint.name()).is_none() {
                         pending.record_declared_constraint(&constraint)?;
                     }
@@ -704,6 +708,34 @@ impl AdditionAnalysis {
                     Kind::index(),
                     source.span(),
                 )))?;
+            }
+        }
+        if context.dialect() == Dialect::postgres() {
+            let primary = if let Some(staged) = &self.staged {
+                staged.retained_primary_key_name()
+            } else {
+                None
+            };
+            let scope = ForeignKeyIndexScope {
+                table: table.full_name(),
+                primary,
+                indexes: &self.indexes,
+                drops: Some(&self.constraint_drops),
+            };
+            for command in &mut self.commands {
+                match command {
+                    AlterObjSubCommand::AddConstraint(Constraint::Foreign(key)) => {
+                        key.resolve_supporting_index(context, &scope)?;
+                    }
+                    AlterObjSubCommand::AddColumn(addition) => {
+                        for constraint in &mut addition.constraints {
+                            if let Constraint::Foreign(key) = constraint {
+                                key.resolve_supporting_index(context, &scope)?;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
         if let Some(table) = &mut self.staged {

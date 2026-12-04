@@ -114,9 +114,9 @@ impl SchemaFileContext {
         name: &FullName,
         table: &CreateTable,
         previous: Option<&CreateTable>,
-    ) -> Result<(), AnalysisError> {
+    ) {
         if self.dialect() != Dialect::postgres() {
-            return Ok(());
+            return;
         }
         for (identity, key) in table.catalog_foreign_keys() {
             if previous.is_some_and(|previous| {
@@ -126,7 +126,7 @@ impl SchemaFileContext {
             }) {
                 continue;
             }
-            if let Some(index) = key.select_supporting_index(self)? {
+            if let Some(index) = key.supporting_index().cloned() {
                 self.register_foreign_key(
                     index,
                     name,
@@ -146,11 +146,10 @@ impl SchemaFileContext {
             }) {
                 continue;
             }
-            if let Some(index) = key.select_supporting_index(self)? {
+            if let Some(index) = key.supporting_index().cloned() {
                 self.register_foreign_key(index, name, identity);
             }
         }
-        Ok(())
     }
 
     fn register_foreign_key(
@@ -261,7 +260,7 @@ mod tests {
     };
 
     use crate::{
-        ast::Dialect,
+        ast::{Dialect, StatementNode, TryFromWithTokens},
         context::{
             BaseParseContext, IndexInfoRead, ParseContext, SchemaFileContext,
             dependency::{
@@ -269,8 +268,8 @@ mod tests {
             },
         },
         names::{ColumnName, FullName, TableName},
-        sem::{AlterTable, AnalysisError},
-        test_helpers::{checks, schema_layer},
+        sem::{AlterTable, AnalysisError, CreateTable},
+        test_helpers::{SynBuilder, checks, schema_layer, source_span},
     };
 
     #[test]
@@ -446,10 +445,30 @@ mod tests {
         let context = checks::apply(context, "CREATE UNIQUE INDEX a_parent_unique ON parent(id)")?
             .into_context();
         let child = FullName::with_schema("public", "child");
-        let context = checks::apply(
-            context,
-            "CREATE TABLE child (id integer, CONSTRAINT fk_explicit FOREIGN KEY (id) REFERENCES parent(id), CONSTRAINT fk_implicit FOREIGN KEY (id) REFERENCES parent)",
-        )?.into_context();
+        let mut context = context;
+        let syntax = StatementNode::try_from_with_tokens(
+            &SynBuilder::new().parse(
+                "CREATE TABLE child (id integer, CONSTRAINT fk_explicit FOREIGN KEY (id) REFERENCES parent(id), CONSTRAINT fk_implicit FOREIGN KEY (id) REFERENCES parent)",
+            ),
+            &Default::default(),
+        )?;
+        let StatementNode::Table(syntax) = syntax else {
+            panic!("CREATE TABLE syntax");
+        };
+        let analyzed = CreateTable::from_ast(&syntax, &mut context, &source_span())?;
+        assert!(context.get_table(&TableName::from(child.clone())).is_none());
+        for (name, index) in [
+            ("fk_explicit", "a_parent_unique"),
+            ("fk_implicit", "z_parent_pk"),
+        ] {
+            let key = analyzed.constraint(name).unwrap().as_foreign_key().unwrap();
+            assert_eq!(
+                key.supporting_index(),
+                Some(&FullName::with_schema("public", index))
+            );
+        }
+        assert_eq!(context.problems().len(), 1);
+        let context = context.apply_create_table(&analyzed)?;
         assert_eq!(
             context
                 .problems()
@@ -502,6 +521,185 @@ mod tests {
         assert!(table.constraint("fk_explicit").is_some());
         assert!(table.constraint("fk_implicit").is_none());
         assert_eq!(table.alter_statements().len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn supporting_index_excludes_deferrable_partial_and_expression_keys() -> testresult::TestResult
+    {
+        let mut context = checks::context(Dialect::postgres());
+        for sql in [
+            "CREATE TABLE parent (id integer, payload integer, CONSTRAINT parent_pk PRIMARY KEY (id) DEFERRABLE, CONSTRAINT parent_unique UNIQUE (payload) DEFERRABLE)",
+            "CREATE UNIQUE INDEX parent_partial ON parent (id) WHERE payload IS NOT NULL",
+            "CREATE UNIQUE INDEX parent_expression ON parent ((id IS NULL))",
+        ] {
+            context = checks::apply(context, sql)?.into_context();
+        }
+        context = checks::apply(
+            context,
+            "CREATE TABLE rejected (id integer CONSTRAINT fk REFERENCES parent(id))",
+        )?
+        .into_context();
+        let rejected = TableName::from(FullName::with_schema("public", "rejected"));
+        assert!(context.get_table(&rejected).is_none());
+        assert_eq!(
+            context.problems().last().unwrap().code(),
+            "foreign_key_target_not_immediate"
+        );
+
+        context = checks::apply(
+            context,
+            "CREATE UNIQUE INDEX parent_include ON parent (id) INCLUDE (payload)",
+        )?
+        .into_context();
+        context = checks::apply(
+            context,
+            "CREATE TABLE child (id integer CONSTRAINT fk REFERENCES parent(id))",
+        )?
+        .into_context();
+        let child = FullName::with_schema("public", "child");
+        let definition = context.get_table(&TableName::from(child.clone())).unwrap();
+        let key = definition.catalog_inline_foreign_keys().next().unwrap();
+        let expected = FullName::with_schema("public", "parent_include");
+        assert_eq!(key.supporting_index(), Some(&expected));
+        assert_eq!(
+            context.dependency_targets(&DependencyIdentity::Constraint(child, "fk".to_owned())),
+            &[DependencyIdentity::Index(expected)],
+        );
+        assert_eq!(context.problems().len(), 1);
+
+        context = checks::apply(
+            context,
+            "CREATE TABLE rejected (id integer CONSTRAINT fk REFERENCES parent)",
+        )?
+        .into_context();
+        assert!(context.get_table(&rejected).is_none());
+        assert_eq!(context.problems().len(), 2);
+        assert_eq!(
+            context.problems().last().unwrap().code(),
+            "foreign_key_target_not_immediate"
+        );
+        context = checks::apply(
+            context, "CREATE TABLE rejected (id integer, CONSTRAINT fk FOREIGN KEY (id) REFERENCES parent(payload))",
+        )?.into_context();
+        assert!(context.get_table(&rejected).is_none());
+        assert_eq!(context.problems().len(), 3);
+        assert_eq!(
+            context.problems().last().unwrap().code(),
+            "foreign_key_target_not_immediate"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn replacement_and_owner_rename_preserve_only_the_new_foreign_key_edge()
+    -> testresult::TestResult {
+        let mut context = checks::context(Dialect::postgres());
+        for sql in [
+            "CREATE TABLE old_parent (id integer CONSTRAINT old_pk PRIMARY KEY)",
+            "CREATE TABLE new_parent (id integer CONSTRAINT new_pk PRIMARY KEY)",
+            "CREATE TABLE child (id integer, CONSTRAINT fk FOREIGN KEY (id) REFERENCES old_parent(id))",
+            "ALTER TABLE child DROP CONSTRAINT fk, ADD CONSTRAINT fk FOREIGN KEY (id) REFERENCES new_parent(id)",
+            "ALTER TABLE child RENAME TO renamed_child",
+        ] {
+            context = checks::apply(context, sql)?.into_context();
+        }
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let old = DependencyIdentity::Index(FullName::with_schema("public", "old_pk"));
+        let new = DependencyIdentity::Index(FullName::with_schema("public", "new_pk"));
+        let child = FullName::with_schema("public", "renamed_child");
+        let fk = DependencyIdentity::Constraint(child.clone(), "fk".to_owned());
+        assert!(context.registered_dependents(&old).is_empty());
+        assert!(
+            context
+                .dependency_targets(&DependencyIdentity::Constraint(
+                    FullName::with_schema("public", "child"),
+                    "fk".to_owned()
+                ))
+                .is_empty()
+        );
+        assert_eq!(context.dependency_targets(&fk), std::slice::from_ref(&new));
+        assert_eq!(context.registered_dependents(&new)[0].dependent(), &fk);
+        let restricted = checks::apply(
+            context,
+            "ALTER TABLE new_parent DROP CONSTRAINT new_pk RESTRICT",
+        )?;
+        assert!(
+            !restricted
+                .ast()
+                .alter_table_statement()
+                .unwrap()
+                .can_apply()
+        );
+        let context = checks::apply(
+            restricted.into_context(),
+            "ALTER TABLE new_parent DROP CONSTRAINT new_pk CASCADE",
+        )?
+        .into_context();
+        let child = context.get_table(&TableName::from(child)).unwrap();
+        assert!(child.constraint("fk").is_none());
+        assert!(context.registered_dependents(&new).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn same_statement_dropped_index_is_excluded_from_self_reference() -> testresult::TestResult {
+        let mut context = checks::context(Dialect::postgres());
+        for sql in [
+            "CREATE TABLE items (id integer CONSTRAINT a_old_pk PRIMARY KEY)",
+            "CREATE UNIQUE INDEX z_remaining ON items(id)",
+            "ALTER TABLE items DROP CONSTRAINT a_old_pk, ADD CONSTRAINT fk FOREIGN KEY (id) REFERENCES items(id)",
+        ] {
+            context = checks::apply(context, sql)?.into_context();
+        }
+        let table = FullName::with_schema("public", "items");
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        assert_eq!(
+            context.dependency_targets(&DependencyIdentity::Constraint(table, "fk".to_owned())),
+            &[DependencyIdentity::Index(FullName::with_schema(
+                "public",
+                "z_remaining"
+            ))],
+        );
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::missing_key("id integer", "foreign_key_referenced_primary_key_missing")]
+    #[case::composite_key(
+        "id integer, region integer, PRIMARY KEY(id, region)",
+        "inline_foreign_key_target_arity"
+    )]
+    fn rejected_inline_reference_retains_failure_without_publishing(
+        #[case] parent: &str,
+        #[case] code: &str,
+    ) -> testresult::TestResult {
+        let context = checks::apply(
+            checks::context(Dialect::postgres()),
+            &format!("CREATE TABLE parent ({parent})"),
+        )?
+        .into_context();
+        let result = checks::apply(
+            context,
+            "CREATE TABLE child (id integer CONSTRAINT fk REFERENCES parent)",
+        )?;
+        let child = FullName::with_schema("public", "child");
+        let analyzed = result
+            .ast()
+            .as_create_table()
+            .expect("retained declaration");
+        let key = analyzed
+            .catalog_inline_foreign_keys()
+            .next()
+            .expect("retained foreign key");
+        assert!(key.primary_key_table().is_some());
+        assert!(key.primary_key_column().is_none());
+        assert!(!key.references_can_apply());
+        let context = result.into_context();
+        assert_eq!(context.problems().last().unwrap().code(), code);
+        assert!(context.get_table(&TableName::from(child.clone())).is_none());
+        let context = checks::apply(context, "CREATE TABLE child (id integer)")?.into_context();
+        assert!(context.get_table(&TableName::from(child)).is_some());
         Ok(())
     }
 

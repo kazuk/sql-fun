@@ -193,7 +193,7 @@ fn unqualified_foreign_keys_keep_creation_time_identity(
         .iter()
         .find_map(|constraint| constraint.as_foreign_key())
         .unwrap();
-    assert_eq!(fk.primary_key_column().as_str(), "renamed");
+    assert_eq!(fk.primary_key_column().unwrap().as_str(), "renamed");
     if let Some(parent) = &parent {
         let original = parent
             .get_table_impl(&name("child"))
@@ -204,7 +204,7 @@ fn unqualified_foreign_keys_keep_creation_time_identity(
             .iter()
             .find_map(ColumnConstraint::as_foreign_key)
             .unwrap();
-        assert_eq!(original.primary_key_column().as_str(), "id");
+        assert_eq!(original.primary_key_column().unwrap().as_str(), "id");
     }
 
     let table_fk = child.constraint("fk").unwrap().as_foreign_key().unwrap();
@@ -537,7 +537,7 @@ fn an_unresolved_foreign_key_is_not_bound_by_a_later_rename() -> testresult::Tes
         .find_map(ColumnConstraint::as_foreign_key)
         .unwrap();
     assert!(fk.primary_key_table().is_none());
-    assert_eq!(fk.primary_key_column().as_str(), "id");
+    assert_eq!(fk.primary_key_column().unwrap().as_str(), "id");
     Ok(())
 }
 

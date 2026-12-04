@@ -113,8 +113,7 @@ TABLE AS currently reaches an unimplemented table-query analysis path;
 PostgreSQL table-as support does not establish SQLite support.
 
 Inheritance/partition analysis remains incomplete
-([#546](https://github.com/kazuk/sql-fun/issues/546)), and deferrable unique-key
-catalog definitions are unimplemented. PostgreSQL 18 VIRTUAL declarations are
+([#546](https://github.com/kazuk/sql-fun/issues/546)). PostgreSQL 18 VIRTUAL declarations are
 recognized and version-gated. Temporal and new constraint
 enforcement/inheritance forms have retained syntax and explicit unsupported
 paths; grammar acceptance is not full constraint validation.
@@ -149,7 +148,8 @@ Constraint modifier analysis is incomplete
 ([#563](https://github.com/kazuk/sql-fun/issues/563)): initial deferral,
 validation/NO INHERIT flags, NULLS NOT DISTINCT, included columns and constraint
 index/storage options are not all retained and validated as analyzed constraint
-properties. Deferrable unique keys remain explicitly unimplemented. Retained
+properties. Schema analysis retains whether named PostgreSQL primary and unique
+keys are deferrable when checking foreign-key eligibility. Retained
 foreign-key delete-column lists are supported metadata; that does not complete
 the other modifiers. Column declaration collations are analyzed as described
 above, but column compression and storage attributes are not yet applied by

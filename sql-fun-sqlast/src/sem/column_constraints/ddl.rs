@@ -192,7 +192,7 @@ impl ColumnConstraint {
             table,
             column,
             binding.relation(),
-            &target_column,
+            Some(&target_column),
             target_type.as_ref(),
             ast.match_type().as_ref(),
             ast.delete_action().clone(),

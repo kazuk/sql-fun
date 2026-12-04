@@ -18,4 +18,4 @@ around 55–58 bytes can leave room for generated names. Longer suffixes such as
 `_<column>_seq` can still cause shortening, depending on the names involved.
 
 The rule currently omits the output name introduced by recursive CTE
-`SEARCH ... SET`. See [#1356](https://github.com/kazuk/sql-fun/issues/1356).
+`SEARCH ... SET`. See [#1140](https://github.com/kazuk/sql-fun/issues/1140).

@@ -82,6 +82,7 @@ impl SemCreateRule {
             return Err(ResolutionFailure::rule(&RuleProblem::target(&target)));
         }
         let name = FullName::from_ast_name(ast.name())?;
+        name.name().lint_identifier_length(context)?;
         let identity = RuleIdentity::new(&target, name.name().as_str());
         Self::validate_ast_shape(ast, context, &identity)?;
         let event = SemRuleEvent::ast_semantic(&ast.event());

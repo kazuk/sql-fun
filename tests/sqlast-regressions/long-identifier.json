@@ -121,5 +121,40 @@
         "long_identifier"
       ]
     }
+  },
+  {
+    "name": "rule-name-over-limit",
+    "sql": "CREATE RULE \"ééééééééééééééééééééééééééééér\" AS ON UPDATE TO public.identifier_fixture DO INSTEAD NOTHING",
+    "expected": {
+      "diagnostics": [
+        "long_identifier",
+        "query_deparse"
+      ]
+    }
+  },
+  {
+    "name": "rule-name-exact-limit",
+    "sql": "CREATE RULE \"ééééééééééééééééééééééééééééé\" AS ON UPDATE TO public.identifier_fixture DO INSTEAD NOTHING",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ]
+    }
+  },
+  {
+    "name": "trigger-name-over-limit",
+    "sql": "CREATE TRIGGER ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt AFTER INSERT ON public.identifier_fixture FOR EACH ROW EXECUTE FUNCTION public.identifier_trigger()",
+    "expected": {
+      "diagnostics": [
+        "long_identifier"
+      ]
+    }
+  },
+  {
+    "name": "trigger-name-exact-limit",
+    "sql": "CREATE TRIGGER tttttttttttttttttttttttttttttttttttttttttttttttttttttttttt AFTER INSERT ON public.identifier_fixture FOR EACH ROW EXECUTE FUNCTION public.identifier_trigger()",
+    "expected": {
+      "diagnostics": []
+    }
   }
 ]

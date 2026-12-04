@@ -408,7 +408,7 @@ impl SemCreateTrigger {
 impl SemCreateTrigger {
     pub(crate) fn from_ast_identity(
         ast: &CreateTrigger,
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         target: &FullName,
     ) -> Result<TriggerIdentity, ResolutionFailure> {
         let supplied = FullName::from_ast_name(ast.name())?;
@@ -419,6 +419,7 @@ impl SemCreateTrigger {
                     "PostgreSQL trigger names cannot be schema qualified",
                 );
             }
+            supplied.name().lint_identifier_length(context)?;
             let name = FullName::new(
                 &target.catalog().cloned(),
                 &target.schema().cloned(),

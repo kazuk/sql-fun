@@ -7,3 +7,5 @@
 .serena
 .zed
 .vscode
+
+/tests/sqlast-regressions/priorities.tsv

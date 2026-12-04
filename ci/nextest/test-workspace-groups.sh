@@ -136,26 +136,30 @@ function uv() {
       echo contracts >> "$scratch/order"
       [[ "$failed" != contracts ]]
       ;;
-    "$prefix/run_once.py --priorities $GIT_ROOT/tests/sqlast-regressions/priorities.tsv --output $scratch/target/sqlast-regressions")
+    "$prefix/run_once.py --output $scratch/target/sqlast-regressions"|\
+    "$prefix/run_once.py --priorities /explicit/priorities --refresh-priorities /explicit/refresh --output $scratch/target/sqlast-regressions")
       [[ "$SQL_FUN_BIN" == /explicit/cli && "$SQL_FUN_TEST_SERVER_BIN" == /explicit/server ]] || return 96
       [[ "$SQL_FUN_HOME" == "$GIT_ROOT/sql-fun-home" ]] || return 96
+      if [[ -n "${SQL_FUN_REGRESSION_PRIORITIES:-}" ]]; then
+        [[ "$*" == *'--priorities /explicit/priorities --refresh-priorities /explicit/refresh'* ]] || return 96
+      fi
       echo regressions >> "$scratch/order"
       [[ "$failed" != regressions ]]
-      ;;
-    "$prefix/scheduling.py --timings $scratch/target/sqlast-regressions/timings.tsv --output $GIT_ROOT/tests/sqlast-regressions/priorities.tsv")
-      [[ "$WORKSPACE_PHASE" == all && -s "$scratch/target/sqlast-regressions/timings.tsv" ]] || return 96
-      echo generation >> "$scratch/order"
-      [[ "$failed" != generation ]]
       ;;
     *) echo unexpected-uv >> "$scratch/order"; return 96 ;;
   esac
 }
 export scratch failed
-for failed in none contracts regressions; do
+for failed in none with-hints contracts regressions; do
   : > "$scratch/order"
   (
     export GIT_ROOT="$scratch/root"
     unset SQL_FUN_CI_ARTIFACT_DIR SQL_FUN_CI_TEST_GROUPS
+    unset SQL_FUN_REGRESSION_PRIORITIES SQL_FUN_REGRESSION_REFRESH_PRIORITIES
+    if [[ "$failed" == with-hints ]]; then
+      export SQL_FUN_REGRESSION_PRIORITIES=/explicit/priorities
+      export SQL_FUN_REGRESSION_REFRESH_PRIORITIES=/explicit/refresh
+    fi
     WORKSPACE_PHASE=sqlast-test
     SQL_FUN_BIN=/explicit/cli
     SQL_FUN_TEST_SERVER_BIN=/explicit/server
@@ -164,7 +168,7 @@ for failed in none contracts regressions; do
   expected=contracts
   [[ "$failed" == contracts ]] || expected+=$'\nregressions'
   [[ "$(cat "$scratch/order")" == "$expected" ]]
-  if [[ "$failed" == none ]]; then [[ "$status" == 0 ]]; else [[ "$status" != 0 ]]; fi
+  if [[ "$failed" == none || "$failed" == with-hints ]]; then [[ "$status" == 0 ]]; else [[ "$status" != 0 ]]; fi
 done
 for missing in SQL_FUN_BIN SQL_FUN_TEST_SERVER_BIN; do
   : > "$scratch/order"
@@ -177,7 +181,7 @@ for missing in SQL_FUN_BIN SQL_FUN_TEST_SERVER_BIN; do
   ) > "$scratch/missing" 2>&1 && status=0 || status=$?
   [[ "$status" != 0 && ! -s "$scratch/order" ]]
 done
-# Local verification generates classifications only after a successful serial run.
+# Local verification keeps serial timing evidence without generating hints.
 mkdir -p "$scratch/root/tests/sqlast-regressions"
 cat > "$scratch/root/tests/sqlast-regressions/run.sh" <<'RUNNER'
 #!/usr/bin/env bash
@@ -189,7 +193,7 @@ mkdir -p "$SQL_FUN_REGRESSION_REPORT_DIR"
 echo timing > "$SQL_FUN_REGRESSION_REPORT_DIR/timings.tsv"
 RUNNER
 chmod +x "$scratch/root/tests/sqlast-regressions/run.sh"
-for failed in none contracts serial generation; do
+for failed in none contracts serial; do
   : > "$scratch/order"
   set +e
   (set -e
@@ -203,7 +207,6 @@ for failed in none contracts serial generation; do
   set -e
   expected=$'build-local\ncontracts'
   [[ "$failed" == contracts ]] || expected+=$'\nserial'
-  [[ "$failed" == contracts || "$failed" == serial ]] || expected+=$'\ngeneration'
   [[ "$(cat "$scratch/order")" == "$expected" ]]
   if [[ "$failed" == none ]]; then [[ "$status" == 0 ]]; else [[ "$status" != 0 ]]; fi
 done
@@ -223,8 +226,8 @@ for prefix in workspace workspace-all-features; do
   [[ "$rust_job" == *'--workspace-phase=rust-test'* ]]
   [[ "$sqlast_job" == *"needs: [$prefix-cli-build, $prefix-server-build]"* ]]
   [[ "$sqlast_job" != *nextest* && "$sqlast_job" == *'--workspace-phase=sqlast-test'* ]]
-  before_download=${sqlast_job%%actions/download-artifact@v7*}
-  [[ "$before_download" == *'scheduling.py --check tests/sqlast-regressions/priorities.tsv'* ]]
+  [[ "$sqlast_job" == *'.local/sbin/restore-sqlast-priorities'* ]]
+  [[ "$sqlast_job" == *'SQL_FUN_REGRESSION_PRIORITIES'* ]]
 done
 gate=$(workflow_job build)
 [[ "$gate" == *'if: ${{ always() }}'* ]]

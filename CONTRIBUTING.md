@@ -272,12 +272,11 @@ The standard local verification flow is:
 The script runs the workspace checks, tests, formatting, linting, documentation
 build, dependency checks, API spec generation, and typo checks.
 
-A successful local workspace regression pass also refreshes the tracked
-`tests/sqlast-regressions/priorities.tsv`. Include any generated changes in your
-pull request. CI validates and consumes those committed priority tiers to start
-two workers directly, without a serial calibration run. See the
-[regression suite README](tests/sqlast-regressions/README.md#committed-ci-scheduling)
-for the classification and report contract.
+Local SQLAST regression verification records timings under
+`target/sqlast-regressions/`. CI stores scheduling hints as workflow artifacts
+from successful main-branch runs. See the
+[regression suite README](tests/sqlast-regressions/README.md#ci-scheduling)
+for how CI uses those hints.
 
 The `doc` step builds the documentation and explicitly runs
 `cargo test --doc -p sql-fun-sqlast` with both default features and

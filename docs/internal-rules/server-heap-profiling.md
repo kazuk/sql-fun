@@ -48,8 +48,8 @@ profile-server-heap --features all \
 For path overrides, use absolute paths without quotes, backslashes, percent
 signs or newlines in their names (heaptrack interprets percent placeholders in
 output paths).
-The command uses the current checkout's committed fixture manifest and priority
-file. It validates PostgreSQL 17/18 catalog metadata in the installation you
+The command uses the current checkout's fixture manifest and starts groups in
+name order. It validates PostgreSQL 17/18 catalog metadata in the installation you
 use. It never attaches to a developer's existing server.
 
 Run again with `--features all` to measure the all-features CI variant. Each
@@ -146,4 +146,4 @@ The coordinator lives under `.local/sbin/heap-profile/`. It reuses the existing
 workload functions without changing CI's server lifecycle or execution paths.
 Its short sequence of full groups, isolation revisits and controls must be
 reviewed against `tests/sqlast-regressions/parallel_runner.py` when that workload
-coordination changes. It does not regenerate committed priorities.
+coordination changes.

@@ -174,17 +174,17 @@ class PriorityContracts(unittest.TestCase):
         self.path = Path(self.temp.name)
         self.groups = [dict(id=f"group-{n:03}") for n in range(140)]
         self.durations = {group["id"]: float(n) for n, group in enumerate(self.groups)}
-        self.timings = self.path / "timings.tsv"
         self.output = self.path / "priorities.tsv"
 
     def generate(self, durations=None):
         data = self.durations if durations is None else durations
-        self.timings.write_text("".join(f"{name}\t{value}\n" for name, value in data.items()))
-        scheduling.generate(self.timings, self.output, self.groups)
+        scheduling.generate(
+            (dict(id=name, seconds=value) for name, value in data.items()), self.output, self.groups
+        )
 
     def test_tiers_cover_inventory_and_sort_names(self):
         self.generate()
-        priorities = scheduling.read_priorities(self.output, self.groups)
+        priorities = scheduling.read_priorities(self.output)
         self.assertEqual([sum(value == tier for value in priorities.values()) for tier in (3, 2, 1)], [10, 65, 65])
         self.assertEqual([name for name, value in priorities.items() if value == 3], [f"group-{n:03}" for n in range(130, 140)])
         self.assertNotIn("139.0", self.output.read_text())
@@ -217,56 +217,56 @@ class PriorityContracts(unittest.TestCase):
             with self.subTest(data_size=len(data)), self.assertRaises(ValueError):
                 self.generate(data)
             self.assertEqual(self.output.read_bytes(), previous)
-        self.timings.write_text('group-000\t1\ngroup-000\t2\n')
         with self.assertRaises(ValueError):
-            scheduling.generate(self.timings, self.output, self.groups)
-
-    def test_missing_duplicate_unknown_and_misordered_priorities_fail(self):
-        self.generate()
-        valid = self.output.read_text()
-        variants = [valid.replace('heavy\tgroup-130\n', ''),
-                    valid.replace('group-130', 'group-131'),
-                    valid.replace('group-130', 'unknown'),
-                    valid.replace('heavy\tgroup-130', 'invalid\tgroup-130'),
-                    valid.replace('heavy\tgroup-130', 'medium\tgroup-130'),
-                    valid.replace('heavy\tgroup-130\nheavy\tgroup-131', 'heavy\tgroup-131\nheavy\tgroup-130')]
-        for content in variants:
-            with self.subTest(content=content[:60]), self.assertRaises(ValueError):
-                self.output.write_text(content)
-                scheduling.read_priorities(self.output, self.groups)
-
-    def test_ci_runner_executes_single_suite(self):
-        self.generate()
-        reports = self.path / 'reports'
-        with patch.object(subject, 'inventory', return_value=self.groups[::-1]), \
-             patch.object(subject, 'validate_environment'), \
-             patch.object(subject, 'record_environment'), \
-             patch.object(subject, 'run_suite', return_value={'ok': True}) as run_suite:
-            args = ['--priorities', str(self.output), '--output', str(reports)]
-            self.assertEqual(run_once.main(args), 0)
-            run_suite.assert_called_once()
-            groups, workers, weights, _, _ = run_suite.call_args.args
-            self.assertEqual(workers, 2)
-            self.assertEqual([g['id'] for g in groups], sorted(g['id'] for g in self.groups))
-            self.assertEqual(set(weights.values()), {1, 2, 3})
-            run_suite.reset_mock(return_value=True)
-            run_suite.return_value = {'ok': False}
-            self.assertEqual(run_once.main(args), 1)
-            run_suite.assert_called_once()
-            self.output.unlink()
-            run_suite.reset_mock()
-            with self.assertRaises(FileNotFoundError):
-                run_once.main(args)
-            run_suite.assert_not_called()
-
-    def test_ci_preflight_only_validates_committed_file(self):
-        self.generate()
-        previous = self.output.read_bytes()
-        with patch.object(subject, 'inventory', return_value=self.groups), \
-             patch.object(scheduling, 'generate') as generate:
-            scheduling.main(['--check', str(self.output)])
-            generate.assert_not_called()
+            scheduling.generate([dict(id="group-000", seconds=1)] * 2, self.output, self.groups)
         self.assertEqual(self.output.read_bytes(), previous)
+
+    def test_reconciliation_preserves_hints_for_current_groups(self):
+        self.output.write_text("heavy\tretired\nheavy\tretained\nlight\tlate\n")
+        groups = [dict(id=name) for name in ("new", "late", "retained")]
+        priorities = scheduling.resolve(self.output, groups)
+        self.assertEqual(priorities, {"new": 2, "late": 1, "retained": 3})
+        self.assertEqual([g["id"] for g in subject.ordered_tasks(groups, priorities)],
+                         ["retained", "new", "late"])
+
+    def test_absent_or_invalid_files_default_to_medium(self):
+        groups = [dict(id="b"), dict(id="a")]
+        for content in (None, b"", b"\xff", b"invalid\ta", b"heavy\ta\nlight\ta", b"heavy\t"):
+            with self.subTest(content=content):
+                if content is not None:
+                    self.output.write_bytes(content)
+                priorities = scheduling.resolve(self.output, groups)
+                self.assertEqual(priorities, {"a": 2, "b": 2})
+                self.assertEqual([g["id"] for g in subject.ordered_tasks(groups, priorities)], ["a", "b"])
+
+    def test_ci_runner_executes_current_inventory_and_refreshes_only_on_success(self):
+        reports = self.path / "reports"
+        refreshed = self.path / "refreshed.tsv"
+        self.output.write_text("heavy\tretired\nlight\tgroup-000\n")
+        completions = [dict(id=name, seconds=value) for name, value in self.durations.items()]
+        success = {"ok": True, "worker_results": [{"completions": completions}]}
+        with patch.object(subject, "inventory", return_value=self.groups[::-1]), \
+             patch.object(subject, "validate_environment"), \
+             patch.object(subject, "record_environment"), \
+             patch.object(subject, "run_suite", side_effect=[{"ok": False}, success, success]) as run_suite:
+            args = ["--priorities", str(self.output), "--output", str(reports),
+                    "--refresh-priorities", str(refreshed)]
+            self.assertEqual(run_once.main(args), 1)
+            self.assertFalse(refreshed.exists())
+            self.assertEqual(run_once.main(args), 0)
+            groups, workers, weights, evidence, _ = run_suite.call_args.args
+            self.assertEqual(workers, 2)
+            self.assertEqual([g["id"] for g in groups], sorted(self.durations))
+            self.assertEqual(set(weights), set(self.durations))
+            self.assertEqual(weights["group-000"], 1)
+            self.assertEqual(scheduling.read_priorities(evidence.parent / "priorities.tsv"), weights)
+            self.assertEqual(set(scheduling.read_priorities(refreshed)), set(self.durations))
+
+            self.output.unlink()
+            self.assertEqual(run_once.main(args), 0)
+            groups, _, weights, _, _ = run_suite.call_args.args
+            self.assertEqual([g["id"] for g in subject.ordered_tasks(groups, weights)], sorted(self.durations))
+            self.assertEqual(set(weights.values()), {2})
 
 
 if __name__ == "__main__":

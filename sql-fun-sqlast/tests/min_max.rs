@@ -6,6 +6,7 @@ mod test_helpers;
 use crate::test_helpers::heavy;
 use ::sql_fun_sqlast::{context::TypeInfoRead, sem::TypeReference};
 
+// The unknown_string case timed out and was removed in 5415b780865b90d2d4d9f0f1afc8eeeb914818c7.
 #[rstest::rstest]
 #[case::single("greatest(1)")]
 #[case::numeric("greatest(1,2.5)")]

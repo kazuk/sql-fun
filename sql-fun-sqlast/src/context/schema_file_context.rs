@@ -98,6 +98,7 @@ pub(super) struct SchemaCatalog {
     view_tombstones: std::collections::HashMap<FullName, ViewTombstone>,
     replaced_routines: std::collections::HashSet<FullName>,
     renamed_relations: std::collections::HashSet<FullName>,
+    dropped_indexes: std::sync::Arc<std::collections::HashSet<FullName>>,
     renamed_tables: std::collections::HashSet<FullName>,
     renamed_types: std::collections::HashSet<FullName>,
     rules: std::collections::HashMap<RuleIdentity, Option<CreateRule>>,
@@ -185,6 +186,7 @@ impl SchemaFileContext {
                 view_tombstones: std::collections::HashMap::new(),
                 replaced_routines: std::collections::HashSet::new(),
                 renamed_relations: std::collections::HashSet::new(),
+                dropped_indexes: Default::default(),
                 renamed_tables: std::collections::HashSet::new(),
                 renamed_types: std::collections::HashSet::new(),
                 rules: std::collections::HashMap::new(),
@@ -312,16 +314,16 @@ impl IndexInfoRead for SchemaCatalog {
     fn indexes_for_table(&self, table: &NamesTableName) -> Vec<&CreateIndex> {
         let mut indexes = self.base.indexes_for_table(table);
         indexes.retain(|index| {
-            !self.renamed_relations.contains(index.name())
+            !self.dropped_indexes.contains(index.name())
                 && !self.indexes.contains(&index.name().to_string())
         });
         indexes.extend(self.indexes.iter().map(|(_, index)| index).filter(|index| {
-            index.belongs_to(table) && !self.renamed_relations.contains(index.name())
+            index.belongs_to(table) && !self.dropped_indexes.contains(index.name())
         }));
         indexes
     }
     fn get_index_impl(&self, index_name: &FullName) -> Option<&CreateIndex> {
-        if self.renamed_relations.contains(index_name) {
+        if self.dropped_indexes.contains(index_name) {
             return None;
         }
         if let Some(index) = self.indexes.get(&index_name.to_string()) {

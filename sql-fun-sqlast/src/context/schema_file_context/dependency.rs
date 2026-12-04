@@ -21,7 +21,7 @@ impl CatalogDependent for OwnedIndex {
         context: &mut SchemaFileContext,
         _source: &AlterTable,
     ) -> Result<(), AnalysisError> {
-        context.catalog.renamed_relations.insert(self.0.clone());
+        Arc::make_mut(&mut context.catalog.dropped_indexes).insert(self.0.clone());
         Ok(())
     }
 }
@@ -144,11 +144,20 @@ mod tests {
         assert!(context.get_index_impl(&index).is_none());
         assert!(
             context
-                .indexes_for_table(&TableName::from(table))
+                .indexes_for_table(&TableName::from(table.clone()))
                 .is_empty()
         );
         assert!(context.registered_dependents(&owner).is_empty());
         assert!(context.dependency_targets(&dependent).is_empty());
+        let context =
+            checks::apply(context, "CREATE TABLE items_pk (other integer)")?.into_context();
+        assert!(context.get_table(&TableName::from(index.clone())).is_some());
+        assert!(context.get_index_impl(&index).is_none());
+        assert!(
+            context
+                .indexes_for_table(&TableName::from(table))
+                .is_empty()
+        );
         assert!(base.get_index_impl(&index).is_some());
         assert_eq!(base.dependency_targets(&dependent), &[owner]);
         Ok(())

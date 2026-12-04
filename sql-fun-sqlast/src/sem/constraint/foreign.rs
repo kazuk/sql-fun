@@ -229,12 +229,15 @@ impl ForeignKeyConstraint {
         &self.delete_columns
     }
 
-    /// Whether the analyzed references allow this CREATE TABLE constraint to be applied.
-    pub const fn references_can_apply(&self) -> bool {
+    /// Result of reference validation before supporting-index resolution is required.
+    /// An unresolved supporting index can pass this intermediate check.
+    pub const fn reference_validation_passed(&self) -> bool {
         self.references_valid && !matches!(self.supporting_index, SupportingIndex::Rejected)
     }
 
-    pub(crate) const fn catalog_references_can_apply(&self) -> bool {
+    /// Whether the completed PostgreSQL binding permits catalog publication.
+    /// An unresolved supporting index prevents publication.
+    pub(crate) const fn can_publish_to_postgres_catalog(&self) -> bool {
         self.references_valid && self.supporting_index.can_apply()
     }
 

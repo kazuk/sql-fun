@@ -617,7 +617,7 @@ impl AlterObjSubCommand {
                         .as_foreign_key()
                         .is_some_and(|key| key.temporal_key().is_some()) =>
             {
-                constraint.references_can_apply()
+                constraint.declaration_validation_passed()
             }
             Self::AddConstraint(constraint) => {
                 constraint.as_check().is_none_or(|check| check.can_apply())

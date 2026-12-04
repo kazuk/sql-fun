@@ -294,7 +294,7 @@ impl ColumnAddition {
             && self
                 .constraints
                 .iter()
-                .all(Constraint::references_can_apply)
+                .all(Constraint::declaration_validation_passed)
     }
     /// Resolved key/reference declarations belonging to this added column.
     pub fn constraints(&self) -> &[Constraint] {
@@ -724,13 +724,13 @@ impl AdditionAnalysis {
                 match command {
                     AlterObjSubCommand::AddConstraint(Constraint::Foreign(key)) => {
                         key.resolve_supporting_index(context, &scope)?;
-                        self.applicable &= key.catalog_references_can_apply();
+                        self.applicable &= key.can_publish_to_postgres_catalog();
                     }
                     AlterObjSubCommand::AddColumn(addition) => {
                         for constraint in &mut addition.constraints {
                             if let Constraint::Foreign(key) = constraint {
                                 key.resolve_supporting_index(context, &scope)?;
-                                self.applicable &= key.catalog_references_can_apply();
+                                self.applicable &= key.can_publish_to_postgres_catalog();
                             }
                         }
                     }

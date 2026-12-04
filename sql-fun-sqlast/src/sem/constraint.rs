@@ -101,11 +101,11 @@ impl Constraint {
 }
 
 impl Constraint {
-    pub(crate) const fn references_can_apply(&self) -> bool {
+    pub(crate) const fn declaration_validation_passed(&self) -> bool {
         if let Self::Check(value) = self {
             value.can_apply()
         } else if let Self::Foreign(value) = self {
-            value.references_can_apply()
+            value.reference_validation_passed()
         } else {
             match self {
                 Self::NotNull(_, applicable) => *applicable,

@@ -25,15 +25,18 @@ invocation. It does not run in ordinary regression checks or CI.
 
 ## CI scheduling
 
-Local workspace verification runs the suite serially and records CLI command
-wall times in `target/sqlast-regressions/timings.tsv`. Both source CI jobs use
-two workers with a shared server and run the current manifest-derived inventory.
-Each job attempts to restore `priorities.tsv` from the newest successful
-`build-test.yml` push to `main` with an unexpired artifact for its successful
-attempt. CI keeps the tiers for matching groups, drops removed groups, and
+Local workspace verification, both source CI jobs, and installed-distribution
+CI use the same shared-server parallel runner and manifest-derived inventory.
+Local verification defaults to eight workers. Set
+`SQL_FUN_REGRESSION_WORKERS` to a positive integer to override it.
+CI uses four workers for each regression job. The runner searches the last
+60 days for the newest successful `build-test.yml` push to `main` with an
+unexpired priority artifact for its successful attempt. The runner keeps the
+tiers for matching groups, drops removed groups, and
 assigns new groups the medium tier. Groups within each tier start in name
 order. If the artifact is missing, expired, unavailable, or unusable, every
-group uses the medium tier and starts in name order.
+group uses the medium tier and starts in name order. This also applies
+when GitHub CLI is unavailable or cannot authenticate locally.
 
 On pushes to `main`, the default-feature job classifies the full inventory
 using the measured CLI command times from its successful parallel suite.
@@ -43,11 +46,12 @@ by group name. The artifact holds only the tier and group name. It is retained
 for 30 days and becomes eligible for restoration after the workflow succeeds.
 PR runs consume this baseline when available.
 
-CI evidence is retained under fresh `run-*` subdirectories in
-`target/sqlast-regressions/`, including the selected priorities, environment,
-original inventory, worker reports, combined XML, claims, summaries and server
-logs. Repeating an execution phase preserves earlier evidence. The direct
-`run.sh` entry point used for installed-distribution validation remains serial.
+Evidence is retained under fresh `run-*` subdirectories, including selected
+priorities, environment, inventory, worker timings and reports, combined XML,
+claims, summaries and server logs. Source and local verification write under
+`target/sqlast-regressions/`. Installed verification uses the job's temporary
+directory and uploads the reports as workflow evidence. Each run preserves
+earlier reports.
 
 `manifest.tsv` explicitly selects each fixture, schema level, optional project
 schema, expected case count and PostgreSQL versions. Each JSON fixture is an
@@ -63,13 +67,12 @@ context also includes the array and statement indices.
 Expectations use the existing `sql-fun test` contract: complete diagnostic sets
 and exact ordered columns, including absent types and unknown nullability.
 
-The internal runner requires `SQL_FUN_HOME`, `SQL_FUN_BIN`,
-`SQL_FUN_TEST_SERVER_BIN` and `SQL_FUN_REGRESSION_REPORT_DIR`. Its caller owns
-catalog provisioning and executable selection. It starts and cleans up only its
-own analysis server. It preserves logs and JUnit reports in the supplied report
-directory, reports executed counts, and fails if any fixture fails or counts do
-not match. Inputs within each fixture are independent and share a schema base;
-setup DDL belongs in the schema fixture, not preceding query-array entries.
+The internal runner requires absolute `SQL_FUN_HOME`, `SQL_FUN_BIN` and
+`SQL_FUN_TEST_SERVER_BIN` paths and an explicit `--output` directory. Its caller
+selects the catalogs and executables. The runner owns its analysis server and
+retains logs, JUnit reports and outcome counts under the output directory. A
+failed fixture or a count mismatch fails the run. Inputs within each fixture
+are independent and share a schema base. Put setup DDL in the schema fixture.
 
 The pilot asserts success and an expected diagnostic. Negative controls
 introduce
@@ -115,15 +118,10 @@ internal assertions remain in Rust. Counts refer to SQL inputs, not removed Rust
 tests: one old test may check multiple SQL expressions, and mixed tests retain
 internal assertions after their observable result assertions move to the CLI.
 
-The runner prints each manifest group's result, executed/expected case counts
-and wall-clock seconds measured with Bash `time` around the actual `sql-fun
-test`
-command. The final summary aggregates those command durations and reports total
-executed cases and cases/second. Build, server startup, catalog preparation,
-report processing/upload and negative controls are excluded
-from this timing. These values provide a baseline in source and installed CI
-logs; timing variation does not affect success and no performance threshold is
-enforced.
+Worker logs record each group's result, actual and expected case counts, and
+wall time of the `sql-fun test` command. The run summary records elapsed suite
+time and outcome counts. Timing values are scheduling and diagnostic evidence
+with no performance threshold.
 
 Issue #768 corrects the two DO NOTHING rule ON CONFLICT expectations in
 `schema-views-precedence.json`. The project-schema `view-conflict-rules.json`
@@ -316,9 +314,10 @@ roles = [
 ]
 ```
 
-## Parallel CI execution
+## Parallel execution
 
-CI runs one shared-server suite using the committed schedule described above.
+Each invocation uses one shared server and reconciles priorities against its
+manifest-derived inventory.
 Each persistent shell worker claims the next fixture/version group when idle
 and opens independent CLI connections. Worker metadata and reports are isolated.
 The coordinator owns a fresh server and discovery namespace, checks server

@@ -272,11 +272,14 @@ The standard local verification flow is:
 The script runs the workspace checks, tests, formatting, linting, documentation
 build, dependency checks, API spec generation, and typo checks.
 
-Local SQLAST regression verification records timings under
-`target/sqlast-regressions/`. CI stores scheduling hints as workflow artifacts
-from successful main-branch runs. See the
+Local SQLAST regression verification uses eight workers by default. Set
+`SQL_FUN_REGRESSION_WORKERS` to a positive integer to change the count.
+If GitHub CLI has access to the repository's Actions artifacts, the suite
+uses the same scheduling hints as CI. Otherwise it runs in deterministic
+group order. Reports and timings are stored under
+`target/sqlast-regressions/`. See the
 [regression suite README](tests/sqlast-regressions/README.md#ci-scheduling)
-for how CI uses those hints.
+for scheduling and report details.
 
 The `doc` step builds the documentation and explicitly runs
 `cargo test --doc -p sql-fun-sqlast` with both default features and

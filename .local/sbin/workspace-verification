@@ -78,26 +78,19 @@ function run_sqlast_regressions() {
   target_dir=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.target_directory')
   local binary_dir="${target_dir}/debug"
   local suite="$GIT_ROOT/tests/sqlast-regressions"
+  local workers=8
   case "$WORKSPACE_PHASE" in
-    test|sqlast-test)
-      local -a schedule_args=()
-      if [[ -n "${SQL_FUN_REGRESSION_PRIORITIES:-}" ]]; then
-        schedule_args+=(--priorities "$SQL_FUN_REGRESSION_PRIORITIES")
-      fi
-      if [[ -n "${SQL_FUN_REGRESSION_REFRESH_PRIORITIES:-}" ]]; then
-        schedule_args+=(--refresh-priorities "$SQL_FUN_REGRESSION_REFRESH_PRIORITIES")
-      fi
-      SQL_FUN_HOME="${GIT_ROOT}/sql-fun-home" \
-        SQL_FUN_BIN="$SQL_FUN_BIN" SQL_FUN_TEST_SERVER_BIN="$SQL_FUN_TEST_SERVER_BIN" \
-        uv run --no-project --no-config --python 3.12 python -B "$suite/run_once.py" \
-        "${schedule_args[@]}" --output "$target_dir/sqlast-regressions"
-      ;;
-    *)
-      SQL_FUN_HOME="${GIT_ROOT}/sql-fun-home" \
-        SQL_FUN_BIN="${SQL_FUN_BIN:-${binary_dir}/sql-fun}" \
-        SQL_FUN_TEST_SERVER_BIN="${SQL_FUN_TEST_SERVER_BIN:-${binary_dir}/sql-fun-server}" \
-        SQL_FUN_REGRESSION_REPORT_DIR="${target_dir}/sqlast-regressions" \
-        "$suite/run.sh"
-      ;;
+    test|sqlast-test) workers=2 ;;
   esac
+  local -a schedule_args=()
+  if [[ -n "${SQL_FUN_REGRESSION_REFRESH_PRIORITIES:-}" ]]; then
+    schedule_args+=(--refresh-priorities "$SQL_FUN_REGRESSION_REFRESH_PRIORITIES")
+  fi
+  SQL_FUN_HOME="${GIT_ROOT}/sql-fun-home" \
+    SQL_FUN_BIN="${SQL_FUN_BIN:-${binary_dir}/sql-fun}" \
+    SQL_FUN_TEST_SERVER_BIN="${SQL_FUN_TEST_SERVER_BIN:-${binary_dir}/sql-fun-server}" \
+    uv run --no-project --no-config --python 3.12 python -B "$suite/run_once.py" \
+    --workers "${SQL_FUN_REGRESSION_WORKERS:-$workers}" \
+    --restore-priorities "${GITHUB_REPOSITORY:-kazuk/sql-fun}" \
+    "${schedule_args[@]}" --output "$target_dir/sqlast-regressions"
 }

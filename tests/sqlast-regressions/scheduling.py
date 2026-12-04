@@ -2,6 +2,7 @@
 """Internal generation and reconciliation of regression priority tiers."""
 import math
 from pathlib import Path
+import subprocess
 import tempfile
 
 TIERS = ("heavy", "medium", "light")
@@ -50,6 +51,18 @@ def resolve(path, groups):
         else:
             print(f"Using regression priority hints from {path}")
     return {group["id"]: hints.get(group["id"], 2) for group in groups}
+
+
+def restore(repository, groups):
+    helper = Path(__file__).resolve().parents[2] / ".local/sbin/restore-sqlast-priorities"
+    with tempfile.TemporaryDirectory(prefix="sqlast-priorities-") as directory:
+        try:
+            subprocess.run([helper, repository, directory], check=True)
+        except (OSError, subprocess.CalledProcessError) as error:
+            print(f"Could not restore SQLAST regression priorities ({error}). Using default scheduling.")
+            return resolve(None, groups)
+        path = Path(directory) / "priorities.tsv"
+        return resolve(path if path.is_file() else None, groups)
 
 
 def write_priorities(output, priorities):

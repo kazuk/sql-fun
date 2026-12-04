@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Optional scheduling input for the source SQLAST CI jobs.
+# Optional scheduling input for SQLAST regression verification.
 set -euo pipefail
 
 repository=$1
 destination=$2
+export GH_PROMPT_DISABLED=1
+# Allow a wider discovery window than the artifact's 30-day retention.
+cutoff=$(jq -nr 'now - 60 * 86400 | strftime("%Y-%m-%d")')
 runs=$(gh api --method GET --paginate --slurp \
   "repos/$repository/actions/workflows/build-test.yml/runs" \
-  -f branch=main -f event=push -f status=success -f per_page=100)
+  -f branch=main -f event=push -f status=success -f "created=>=$cutoff" -f per_page=100)
 candidates=$(jq -r '
   [.[].workflow_runs[] |
     select(.head_branch == "main" and .event == "push" and

@@ -56,7 +56,7 @@ def prerequisites(args):
             raise RuntimeError(f"Required profiling tool is unavailable: {command}. "
                                "See docs/internal-rules/server-cpu-profiling.md for setup.")
     groups = sorted(regression.inventory(), key=lambda group: group["id"])
-    priorities = scheduling.read_priorities(SUITE / "priorities.tsv", groups)
+    priorities = scheduling.resolve(None, groups)
     for version in {group["version"] for group in groups}:
         catalog = args.sql_fun_home / "postgres" / version / "metadata.json"
         if json.loads(catalog.read_text())["server_version_num"] // 10000 != int(version):
@@ -181,7 +181,7 @@ def measurement(args, reports, metadata, scratch):
     metadata["expected_groups"] = len(groups)
     metadata["expected_cases"] = sum(group["count"] for group in groups)
     write_json(reports / "inventory.json", groups)
-    shutil.copyfile(SUITE / "priorities.tsv", reports / "priorities.tsv")
+    scheduling.write_priorities(reports / "priorities.tsv", priorities)
     metadata["catalog_metadata_sha256"] = {
         version: digest(args.sql_fun_home / "postgres" / version / "metadata.json")
         for version in sorted({group["version"] for group in groups})}

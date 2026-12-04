@@ -23,28 +23,25 @@ Optional local [server CPU profiling](../../docs/internal-rules/server-cpu-profi
 reuses this complete workload with one `record` or `stat` measurement per
 invocation. It does not run in ordinary regression checks or CI.
 
-## Committed CI scheduling
+## CI scheduling
 
-The local workspace check runs the suite serially and records full CLI command
-wall times in `target/sqlast-regressions/timings.tsv`. After every group and the
-negative controls succeed, `check-test-flow` regenerates `priorities.tsv`.
-Include changes to that tracked file with the PR; the existing check command
-also covers newly added groups. Failed or incomplete runs do not replace it.
+Local workspace verification runs the suite serially and records CLI command
+wall times in `target/sqlast-regressions/timings.tsv`. Both source CI jobs use
+two workers with a shared server and run the current manifest-derived inventory.
+Each job attempts to restore `priorities.tsv` from the newest successful
+`build-test.yml` push to `main` with an unexpired artifact for its successful
+attempt. CI keeps the tiers for matching groups, drops removed groups, and
+assigns new groups the medium tier. Groups within each tier start in name
+order. If the artifact is missing, expired, unavailable, or unusable, every
+group uses the medium tier and starts in name order.
 
-The file contains only a priority tier and fixture/version group name. The ten
-longest measured groups are `heavy`; the remaining groups are divided nearly
-in half into `medium` and `light` (the extra group goes to medium for odd sizes).
-For inventories smaller than ten, every group is heavy. Duration ties are
-resolved by group name. Each tier is name-sorted: changes in timing order inside
-a tier produce no Git diff. Timings, timestamps and numeric ranks are not stored
-in the committed file. The current 480 groups are split 10/235/235.
-
-CI's archived execution phases validate that the committed tiers exactly cover
-the manifest, without duplicates or unknown groups, and have canonical ordering
-and sizes. They then run one shared-server suite with **two workers**, consuming
-heavy, medium and light in order. There is no calibration, duration estimation,
-or priority regeneration in CI. Missing or stale classification is an error.
-Default and all-features jobs retain independent binary producers and gates.
+On pushes to `main`, the default-feature job classifies the full inventory
+using the measured CLI command times from its successful parallel suite.
+The ten longest groups are heavy. The remaining groups are divided between
+medium and light, with any extra group in medium. Duration ties are resolved
+by group name. The artifact holds only the tier and group name. It is retained
+for 30 days and becomes eligible for restoration after the workflow succeeds.
+PR runs consume this baseline when available.
 
 CI evidence is retained under fresh `run-*` subdirectories in
 `target/sqlast-regressions/`, including the selected priorities, environment,

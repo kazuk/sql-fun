@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Optional scheduling input for the source SQLAST CI jobs.
+set -euo pipefail
+
+repository=$1
+destination=$2
+runs=$(gh api --method GET --paginate --slurp \
+  "repos/$repository/actions/workflows/build-test.yml/runs" \
+  -f branch=main -f event=push -f status=success -f per_page=100)
+candidates=$(jq -r '
+  [.[].workflow_runs[] |
+    select(.head_branch == "main" and .event == "push" and
+           .status == "completed" and .conclusion == "success")] |
+  sort_by(.run_number) | reverse[] | [.id, .run_attempt] | @tsv
+' <<< "$runs")
+
+# Batch artifact discovery by attempt number. A repository may have hundreds of
+# successful runs and zero artifacts during rollout or after retention expires.
+declare -A available=()
+attempts=$(cut -f2 <<< "$candidates" | sort -u)
+for attempt in $attempts; do
+  name="sqlast-regression-priorities-$attempt"
+  artifacts=$(gh api --method GET --paginate --slurp \
+    "repos/$repository/actions/artifacts" -f name="$name" -f per_page=100)
+  producers=$(jq -r --arg name "$name" '
+    .[].artifacts[] |
+    select(.name == $name and .expired == false) |
+    .workflow_run.id // empty
+  ' <<< "$artifacts")
+  for run_id in $producers; do
+    available["$run_id:$attempt"]=1
+  done
+done
+
+while IFS=$'\t' read -r run_id attempt; do
+  if [[ -n "${available["$run_id:$attempt"]:-}" ]]; then
+    name="sqlast-regression-priorities-$attempt"
+    gh run download "$run_id" --repo "$repository" --name "$name" --dir "$destination"
+    echo "Restored SQLAST regression priorities from run $run_id, attempt $attempt"
+    exit 0
+  fi
+done <<< "$candidates"
+
+echo "No eligible SQLAST regression priorities artifact found"

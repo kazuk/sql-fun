@@ -3,7 +3,7 @@
 Use `profile-server-cpu` to locate expensive server call stacks or collect CPU
 statistics across the complete SQLAST CLI regression workload. This optional
 contributor command is separate from normal verification and CI. It preserves
-the fixture manifest, expectations, committed priorities, shared server, two
+the fixture manifest, expectations, deterministic group order, shared server, two
 workers, isolation revisits and negative controls. SQL is analyzed using the
 selected installed builtin catalogs; it is not executed against a live database.
 

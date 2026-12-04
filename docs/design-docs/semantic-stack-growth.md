@@ -12,6 +12,7 @@ recursive conversion and resolution bodies. Wrappers stay thin and bodies use
 | PostgreSQL conversion | `Expr`, `Query`, `FromItem` conversion entry points | Expression operands, query bodies and CTEs, JOIN children, derived queries |
 | SQLite conversion | `Expr`, `Query`, `FromItem` conversion entry points | Expression operands, subqueries and CTEs, parenthesized FROM groups |
 | Shared resolution | `Expr::resolve_in`, `Query::resolve_in`, `FromItem::resolve` | Expression operands and scalar subqueries, CTEs and set operations, JOIN children and grouped/derived sources |
+| Schema application | `SemAst::apply_ast_node` | `CREATE SCHEMA` and its contained statements |
 
 SQLite's flat JOIN and compound-query lists are built iteratively by existing
 conversion code; their resulting recursive trees cross the shared resolution
@@ -19,12 +20,16 @@ checkpoints. Direct expression and FROM analysis adapters use the same boundarie
 The outermost schema parse alone is not sufficient: every recursive cycle in
 this component must continue to cross a checkpoint as new syntax is supported.
 
-The policy reserves 256 KiB of headroom and allocates 2 MiB segments on demand.
+The policy reserves 1 MiB of headroom and allocates 2 MiB segments on demand.
 These are internal tuning values, not input-depth or public stack requirements.
 Debug-build inspection on Linux x86_64 found approximately 10 KiB frames in
 PostgreSQL FROM conversion and shared FROM resolution, approximately 5 KiB in
-expression conversion/resolution, and smaller query-entry frames. Headroom also
-covers intermediate payload conversions and semantic factories. Continue reducing
+expression conversion/resolution, and smaller query-entry frames. The general
+statement application dispatcher
+uses approximately 744 KiB in an unoptimized build with a schema context.
+The schema application checkpoint precedes that frame and runs again for
+each contained statement. Headroom also covers intermediate payload conversions
+and semantic factories. Continue reducing
 unnecessary frame size locally; stack growth does not make finite-stack costs
 irrelevant. Recheck headroom when changing large locals or helper call chains.
 
@@ -64,7 +69,10 @@ KiB and 2 MiB. Disabling the policy causes the SQLite left/right-deep JOIN cases
 to overflow on 512 KiB; the corresponding 28 cases pass with growth. Additional
 scalar-subquery cases cover the expression-to-query recursion edge. This
 isolates the improvement from parser stack requirements and verifies conversion
-independently of Cargo's stack default. Forced growth checks same-thread
+independently of Cargo's stack default.
+The existing `rejected_nested_schema_rolls_back_all_definitions` test covers
+recursive schema application and verifies that a rejected group publishes no
+definitions. Forced growth checks same-thread
 execution, normal return, panic propagation and destructor execution.
 
 The baseline after the shared unresolved-AST refactor already analyzed

@@ -1,6 +1,7 @@
 //! Explicit catalog fixtures for ownership semantics.
 
 use crate::{
+    PostgresDialect,
     ast::{StatementNode, TryFromWithTokens},
     context::{MutSourcePathWithSpan, ParseContext, SchemaFileContext},
     names::{FullName, SchemaName},
@@ -31,10 +32,10 @@ pub(crate) fn ownership_context() -> SchemaFileContext {
 }
 
 pub(crate) fn ownership_statement(sql: &str) -> Result<StatementNode, AnalysisError> {
-    StatementNode::try_from_with_tokens(
-        &SynBuilder::new().parse(sql),
-        &::sql_fun_core::IVec::default(),
-    )
+    let Ok(tokens) = PostgresDialect::scan(sql) else {
+        return AnalysisError::raise_unexpected_input("ownership test SQL tokenization");
+    };
+    StatementNode::try_from_with_tokens(&SynBuilder::new().parse(sql), &tokens)
 }
 pub(crate) fn apply_ownership_sql<C: ParseContext>(
     context: C,

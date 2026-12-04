@@ -10,6 +10,7 @@ use crate::{
     syn::{self, ListOpt, Opt},
 };
 use ::sql_fun_core::IVec;
+use std::collections::HashSet;
 
 /// A foreign-data-wrapper option's identifier and string value.
 #[derive(Clone, Debug)]
@@ -26,6 +27,15 @@ impl FdwOption {
     pub fn value(&self) -> &str {
         &self.value
     }
+    /// Option names encountered again, in declaration order.
+    pub(crate) fn duplicate_names(options: &[Self]) -> impl Iterator<Item = &str> {
+        let mut seen = HashSet::new();
+        options
+            .iter()
+            .map(Self::name)
+            .filter(move |name| !seen.insert(*name))
+    }
+
     pub(super) fn collect(nodes: syn::NodeListOpt) -> Result<Vec<Self>, AnalysisError> {
         let mut options = Vec::new();
         for node in nodes.as_inner().unwrap_or_default() {

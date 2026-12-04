@@ -874,7 +874,7 @@
                   "type": "object",
                   "properties": {
                     "InvalidForeignServer": {
-                      "type": "string"
+                      "$ref": "#/$defs/ForeignServerProblem"
                     }
                   },
                   "required": [
@@ -3452,6 +3452,58 @@
                   "description": "Option validator.",
                   "type": "string",
                   "const": "Validator"
+                }
+              ]
+            },
+            "ForeignServerProblem": {
+              "description": "Structured validation failure for a named foreign server.",
+              "type": "object",
+              "properties": {
+                "server": {
+                  "type": "string"
+                },
+                "failure": {
+                  "$ref": "#/$defs/ForeignServerFailure"
+                }
+              },
+              "required": [
+                "server",
+                "failure"
+              ]
+            },
+            "ForeignServerFailure": {
+              "description": "Facts explaining why a foreign server declaration was rejected.",
+              "oneOf": [
+                {
+                  "description": "The database-wide server name already exists.",
+                  "type": "string",
+                  "const": "DuplicateServer"
+                },
+                {
+                  "description": "The referenced foreign-data wrapper was absent.",
+                  "type": "object",
+                  "properties": {
+                    "MissingWrapper": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "MissingWrapper"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An option name appears more than once.",
+                  "type": "object",
+                  "properties": {
+                    "DuplicateOption": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "DuplicateOption"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             },
@@ -6992,7 +7044,7 @@
                   "type": "object",
                   "properties": {
                     "InvalidForeignServer": {
-                      "type": "string"
+                      "$ref": "#/$defs/ForeignServerProblem"
                     }
                   },
                   "required": [
@@ -9570,6 +9622,58 @@
                   "description": "Option validator.",
                   "type": "string",
                   "const": "Validator"
+                }
+              ]
+            },
+            "ForeignServerProblem": {
+              "description": "Structured validation failure for a named foreign server.",
+              "type": "object",
+              "properties": {
+                "server": {
+                  "type": "string"
+                },
+                "failure": {
+                  "$ref": "#/$defs/ForeignServerFailure"
+                }
+              },
+              "required": [
+                "server",
+                "failure"
+              ]
+            },
+            "ForeignServerFailure": {
+              "description": "Facts explaining why a foreign server declaration was rejected.",
+              "oneOf": [
+                {
+                  "description": "The database-wide server name already exists.",
+                  "type": "string",
+                  "const": "DuplicateServer"
+                },
+                {
+                  "description": "The referenced foreign-data wrapper was absent.",
+                  "type": "object",
+                  "properties": {
+                    "MissingWrapper": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "MissingWrapper"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An option name appears more than once.",
+                  "type": "object",
+                  "properties": {
+                    "DuplicateOption": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "DuplicateOption"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             },
@@ -13002,7 +13106,7 @@
                   "type": "object",
                   "properties": {
                     "InvalidForeignServer": {
-                      "type": "string"
+                      "$ref": "#/$defs/ForeignServerProblem"
                     }
                   },
                   "required": [
@@ -15580,6 +15684,58 @@
                   "description": "Option validator.",
                   "type": "string",
                   "const": "Validator"
+                }
+              ]
+            },
+            "ForeignServerProblem": {
+              "description": "Structured validation failure for a named foreign server.",
+              "type": "object",
+              "properties": {
+                "server": {
+                  "type": "string"
+                },
+                "failure": {
+                  "$ref": "#/$defs/ForeignServerFailure"
+                }
+              },
+              "required": [
+                "server",
+                "failure"
+              ]
+            },
+            "ForeignServerFailure": {
+              "description": "Facts explaining why a foreign server declaration was rejected.",
+              "oneOf": [
+                {
+                  "description": "The database-wide server name already exists.",
+                  "type": "string",
+                  "const": "DuplicateServer"
+                },
+                {
+                  "description": "The referenced foreign-data wrapper was absent.",
+                  "type": "object",
+                  "properties": {
+                    "MissingWrapper": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "MissingWrapper"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An option name appears more than once.",
+                  "type": "object",
+                  "properties": {
+                    "DuplicateOption": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "DuplicateOption"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             },

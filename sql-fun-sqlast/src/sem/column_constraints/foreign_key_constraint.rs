@@ -156,7 +156,7 @@ mod test_foreign_key_serialization {
             .next()
             .unwrap();
         assert!(unresolved.primary_key_table().is_none());
-        let json = ::serde_json::to_value(&unresolved)?;
+        let json = ::serde_json::to_value(unresolved)?;
         assert!(json["primary_key_table"].is_null());
         let restored: ForeignKeyColumnConstraint = ::serde_json::from_value(json)?;
         assert_eq!(&restored, unresolved);

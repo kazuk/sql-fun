@@ -385,7 +385,51 @@ impl AlterIndex {
 
 #[cfg(test)]
 mod test_rename_scope {
-    use crate::test_helpers::alter_index as test_helpers;
+    use crate::sem::alter_index::{AlterIndex, IndexAlteration, IndexTarget};
+    use crate::{
+        names::{FullName, LocalName},
+        test_helpers::alter_index as test_helpers,
+    };
+
+    #[rstest::rstest]
+    #[case::available("New.Index", None)]
+    #[case::existing_relation("items", Some("relation"))]
+    #[case::current_name("idx", Some("relation"))]
+    #[case::existing_constraint("occupied", Some("constraint"))]
+    fn resolves_destination_and_retains_the_operation(
+        #[case] local: &str,
+        #[case] collision_namespace: Option<&str>,
+    ) -> testresult::TestResult {
+        let mut context = test_helpers::seed(
+            "CREATE TABLE app.items (id integer CONSTRAINT idx PRIMARY KEY, \
+             CONSTRAINT occupied CHECK (TRUE))",
+        )?;
+        let old = FullName::with_schema("app", "idx");
+        let target = IndexTarget::resolve(&context, &old);
+        let statement =
+            AlterIndex::resolve_rename(&mut context, target, false, &LocalName::from(local))?;
+
+        assert_eq!(statement.target().index_name(), Some(&old));
+        assert!(
+            matches!(statement.operations(), [IndexAlteration::Rename(name)] if name.as_str() == local)
+        );
+        assert_eq!(statement.is_applicable(), collision_namespace.is_none());
+        if let Some(replacement) = statement.replacement() {
+            assert_eq!(replacement.name(), &FullName::with_schema("app", local));
+            assert!(context.problems().is_empty());
+        } else {
+            let [problem] = context.problems() else {
+                panic!("expected one collision diagnostic");
+            };
+            assert_eq!(
+                problem
+                    .creation_problem()
+                    .map(|conflict| conflict.namespace()),
+                collision_namespace,
+            );
+        }
+        Ok(())
+    }
 
     #[rstest::rstest]
     #[case::table("CREATE TABLE items (id integer)")]

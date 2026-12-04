@@ -54,6 +54,14 @@ impl ReplicaIdentity {
         }
     }
 
+    pub(crate) fn rename_index(&mut self, old: &FullName, new: &FullName) {
+        if let Self::UsingIndex(Some(selected)) = self
+            && selected.as_ref() == old
+        {
+            **selected = new.clone();
+        }
+    }
+
     pub(crate) fn clear_index(&mut self, index: &FullName) -> bool {
         if let Self::UsingIndex(selected @ Some(_)) = self
             && selected.as_deref() == Some(index)
@@ -62,6 +70,44 @@ impl ReplicaIdentity {
             return true;
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod test_rename_index {
+    use crate::names::FullName;
+    use crate::sem::replica_identity::ReplicaIdentity;
+
+    #[rstest::rstest]
+    #[case::selected(Some("public"))]
+    #[case::different_schema(Some("other"))]
+    #[case::dropped(None)]
+    fn updates_only_the_matching_selected_index(#[case] schema: Option<&str>) {
+        let old = FullName::with_schema("public", "key");
+        let new = FullName::with_schema("public", "renamed");
+        let selected = schema.map(|schema| FullName::with_schema(schema, "key"));
+        let mut identity = ReplicaIdentity::using_index(selected.as_ref());
+        let expected = if selected.as_ref() == Some(&old) {
+            ReplicaIdentity::using_index(Some(&new))
+        } else {
+            identity.clone()
+        };
+
+        identity.rename_index(&old, &new);
+        assert_eq!(identity, expected);
+    }
+
+    #[rstest::rstest]
+    #[case::default(ReplicaIdentity::default())]
+    #[case::full(ReplicaIdentity::full())]
+    #[case::nothing(ReplicaIdentity::nothing())]
+    fn preserves_modes_without_an_index(#[case] mode: ReplicaIdentity) {
+        let mut identity = mode.clone();
+        identity.rename_index(
+            &FullName::with_schema("public", "key"),
+            &FullName::with_schema("public", "renamed"),
+        );
+        assert_eq!(identity, mode);
     }
 }
 

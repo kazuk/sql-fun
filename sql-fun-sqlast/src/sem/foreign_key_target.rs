@@ -49,6 +49,30 @@ impl SupportingIndex {
     }
 }
 
+#[cfg(test)]
+mod test_rename_supporting_index {
+    use crate::names::FullName;
+    use crate::sem::foreign_key_target::SupportingIndex;
+
+    #[rstest::rstest]
+    #[case::bound(SupportingIndex::Bound)]
+    #[case::ambiguous(SupportingIndex::Ambiguous)]
+    fn preserves_the_state_of_matching_and_nonmatching_bindings(
+        #[case] state: fn(Box<FullName>) -> SupportingIndex,
+    ) {
+        let old = FullName::with_schema("public", "key");
+        let new = FullName::with_schema("public", "renamed");
+        let other = FullName::with_schema("other", "key");
+        let mut reference = state(Box::new(other.clone()));
+        reference.rename(&old, &new);
+        assert_eq!(reference, state(Box::new(other)));
+
+        let mut reference = state(Box::new(old.clone()));
+        reference.rename(&old, &new);
+        assert_eq!(reference, state(Box::new(new)));
+    }
+}
+
 pub(crate) struct ForeignKeyIndexScope<'a> {
     pub(crate) table: &'a NamesFullName,
     pub(crate) definition: Option<&'a CreateTable>,

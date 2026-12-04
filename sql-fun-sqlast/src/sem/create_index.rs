@@ -404,6 +404,11 @@ impl CreateIndex {
     pub(crate) fn contains_name(indexes: &[Self], name: &FullName) -> bool {
         indexes.iter().any(|index| index.name() == name)
     }
+    pub(crate) fn with_name(mut self, name: &FullName) -> Self {
+        self.name = name.clone();
+        self
+    }
+
     pub(crate) fn with_table_identity(mut self, table: &FullName) -> Self {
         self.table = TableName::from(table.clone());
         self.name = FullName::new(

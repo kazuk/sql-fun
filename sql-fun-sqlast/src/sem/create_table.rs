@@ -824,6 +824,39 @@ impl CreateTable {
         &self.replica_identity
     }
 
+    pub(crate) fn rename_owned_index(
+        &mut self,
+        old: &FullName,
+        new: &FullName,
+        constraint: Option<&str>,
+    ) -> Result<(), AnalysisError> {
+        if self.clear_replica_identity_index(old) {
+            self.replica_identity = ReplicaIdentity::using_index(Some(new));
+        }
+        if let Some(name) = constraint {
+            let Some(mut definition) = self.constraints.remove(name) else {
+                return AnalysisError::raise_unexpected_none("index owning constraint");
+            };
+            if !definition.rename_index_backed_constraint(new.name().as_str()) {
+                return AnalysisError::raise_unexpected_input("index owning constraint kind");
+            }
+            self.constraints
+                .insert(new.name().as_str().to_owned(), definition);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn rename_supporting_index(&mut self, old: &FullName, new: &FullName) {
+        for constraint in self.constraints.values_mut() {
+            if let Constraint::Foreign(key) = constraint {
+                key.rename_supporting_index(old, new);
+            }
+        }
+        for column in &mut self.columns.0 {
+            column.rename_supporting_index(old, new);
+        }
+    }
+
     pub(crate) fn clear_replica_identity_index(&mut self, index: &FullName) -> bool {
         self.replica_identity.clear_index(index)
     }

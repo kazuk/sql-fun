@@ -22,6 +22,14 @@ pub(crate) enum SupportingIndex {
 }
 
 impl SupportingIndex {
+    pub(crate) fn rename(&mut self, old: &NamesFullName, new: &NamesFullName) {
+        if let Self::Bound(index) | Self::Ambiguous(index) = self
+            && index.as_ref() == old
+        {
+            **index = new.clone();
+        }
+    }
+
     pub(crate) fn selected(&self) -> Option<&NamesFullName> {
         match self {
             Self::Bound(index) | Self::Ambiguous(index) => Some(index.as_ref()),

@@ -522,3 +522,44 @@ fn retained_options_and_rendered_diagnostics_describe_the_rejected_statement()
     assert_eq!(test_helpers::fillfactor(result.context()), None);
     Ok(())
 }
+
+#[test]
+fn rename_moves_the_first_visible_index_within_its_schema() -> testresult::TestResult {
+    let mut context = test_helpers::seed(
+        "CREATE TABLE a.items(id integer); CREATE TABLE b.items(id integer);
+         CREATE INDEX idx ON a.items(id); CREATE INDEX idx ON b.items(id);
+         CREATE TABLE b.renamed(id integer)",
+    )?;
+    context.set_search_path(&[SchemaName::from("a"), SchemaName::from("b")]);
+    let result = test_helpers::statement(context, "ALTER INDEX idx RENAME TO renamed")?;
+    let statement = result.ast().as_alter_index().unwrap();
+    assert!(statement.is_applicable());
+    assert_eq!(
+        statement.target().index_name(),
+        Some(&FullName::with_schema("a", "idx")),
+    );
+    assert!(
+        result
+            .context()
+            .get_index_impl(&FullName::with_schema("a", "idx"))
+            .is_none()
+    );
+    assert!(
+        result
+            .context()
+            .get_index_impl(&FullName::with_schema("a", "renamed"))
+            .is_some()
+    );
+
+    let next = test_helpers::statement(
+        result.into_context(),
+        "ALTER INDEX idx SET (fillfactor = 80)",
+    )?;
+    let statement = next.ast().as_alter_index().unwrap();
+    assert!(statement.is_applicable());
+    assert_eq!(
+        statement.target().index_name(),
+        Some(&FullName::with_schema("b", "idx")),
+    );
+    Ok(())
+}

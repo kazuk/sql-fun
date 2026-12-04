@@ -204,6 +204,10 @@ impl ForeignKeyColumnConstraint {
         self.supporting_index.selected()
     }
 
+    pub(crate) fn rename_supporting_index(&mut self, old: &FullName, new: &FullName) {
+        self.supporting_index.rename(old, new);
+    }
+
     pub(crate) fn retain_name(&mut self, name: Option<&str>) {
         self.name = name.map(str::to_owned);
     }

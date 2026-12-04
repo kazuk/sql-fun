@@ -1,9 +1,9 @@
 mod ddl;
 use crate::{
-    names::FullName,
+    names::{FullName, LocalName},
     sem::{
         AnalysisError, AnalysisProblem, CreateIndex, Kind, ParseContext,
-        problem::{IndexProblem, IndexProblemKind},
+        problem::{CreationProblem, IndexProblem, IndexProblemKind},
         search_path::expand_relation_search_path,
     },
 };
@@ -223,6 +223,8 @@ pub enum IndexAlteration {
     Storage(IndexStorageChange),
     /// Statistics on a numbered expression column.
     Statistics(IndexStatisticsChange),
+    /// Rename the index to this identifier within its current schema.
+    Rename(LocalName),
 }
 impl IndexAlteration {
     pub(crate) fn storage(reset: bool, parameters: &[IndexStorageParameter]) -> Self {
@@ -251,6 +253,7 @@ impl IndexAlteration {
         match self {
             Self::Storage(change) => change.evaluate(index),
             Self::Statistics(change) => change.evaluate(index),
+            Self::Rename(_) => unreachable!("standalone rename"),
         }
     }
 }
@@ -272,6 +275,15 @@ impl AlterIndex {
         operations: &[IndexAlteration],
     ) -> Result<Self, AnalysisError> {
         let target = IndexTarget::resolve(context, requested);
+        if let [IndexAlteration::Rename(destination)] = operations {
+            return Self::resolve_rename(context, target, if_exists, destination);
+        }
+        if operations
+            .iter()
+            .any(|operation| matches!(operation, IndexAlteration::Rename(_)))
+        {
+            return AnalysisError::raise_unexpected_input("index rename must stand alone");
+        }
         let mut replacement = if let Some(name) = target.index_name() {
             let Some(index) = context.get_index_impl(name) else {
                 return AnalysisError::raise_unexpected_none("resolved index definition");
@@ -310,6 +322,78 @@ impl AlterIndex {
             problems,
             replacement,
         })
+    }
+}
+
+impl AlterIndex {
+    fn resolve_rename(
+        context: &mut impl ParseContext,
+        target: IndexTarget,
+        if_exists: bool,
+        local: &LocalName,
+    ) -> Result<Self, AnalysisError> {
+        let mut statement = Self {
+            target,
+            if_exists,
+            operations: vec![IndexAlteration::Rename(local.clone())],
+            problems: Vec::new(),
+            replacement: None,
+        };
+        let Some(original) = statement.target.relation_name() else {
+            if !if_exists {
+                let problem = IndexProblem::target(
+                    statement.target.requested(),
+                    IndexProblemKind::missing_target(),
+                );
+                context.report_analysis_problem(AnalysisProblem::index(&problem))?;
+                statement.problems.push(problem);
+            }
+            return Ok(statement);
+        };
+        let Some(index) = statement.target.index_name() else {
+            todo!("ALTER INDEX RENAME for a non-index relation");
+        };
+        let Some(definition) = context.get_index_impl(index).cloned() else {
+            return AnalysisError::raise_unexpected_none("resolved index definition");
+        };
+        let destination = FullName::new(
+            &original.catalog().cloned(),
+            &original.schema().cloned(),
+            local,
+        );
+        local.lint_identifier_length(context)?;
+        if !context.permits_relation_creation(&destination, Kind::index(), false, false)? {
+            return Ok(statement);
+        }
+        if let Some((table, _)) = definition.owning_constraint()
+            && context
+                .get_table_impl(table)
+                .is_some_and(|table| table.has_stored_constraint_name(local.as_str()))
+        {
+            let span = context
+                .get_source_path_with_span()
+                .map_or_else(Default::default, |source| *source.span());
+            context.report_analysis_problem(AnalysisProblem::creation(
+                CreationProblem::constraint(table, &destination, &span),
+            ))?;
+            return Ok(statement);
+        }
+        statement.replacement = Some(definition.with_name(&destination));
+        Ok(statement)
+    }
+}
+
+#[cfg(test)]
+mod test_rename_scope {
+    use crate::test_helpers::alter_index as test_helpers;
+
+    #[rstest::rstest]
+    #[case::table("CREATE TABLE items (id integer)")]
+    #[case::view("CREATE VIEW items AS SELECT 1 AS id")]
+    #[should_panic(expected = "ALTER INDEX RENAME for a non-index relation")]
+    fn cross_kind_rename_is_explicitly_unimplemented(#[case] declaration: &str) {
+        let context = test_helpers::seed(declaration).unwrap();
+        let _ = test_helpers::statement(context, "ALTER INDEX IF EXISTS items RENAME TO other");
     }
 }
 

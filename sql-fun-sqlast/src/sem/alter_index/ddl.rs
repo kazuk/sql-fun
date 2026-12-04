@@ -10,6 +10,7 @@ use crate::{
         },
     },
     context::ParseContext,
+    names::FullName,
     sem::{AnalysisError, IndexAlteration, IndexStorageParameter},
 };
 
@@ -20,6 +21,9 @@ impl IndexAlteration {
     ) -> Result<Self, AnalysisError> {
         match ast {
             AstAlterCommand::Postgres(command) => Self::from_ast_postgres_command(command, context),
+            AstAlterCommand::Rename(name) => {
+                Ok(Self::Rename(FullName::from_ast_name(name)?.name().clone()))
+            }
             _ => todo!("ALTER INDEX command"),
         }
     }

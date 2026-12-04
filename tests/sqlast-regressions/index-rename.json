@@ -1,0 +1,84 @@
+[
+  {
+    "name": "new-name",
+    "sql": "ALTER INDEX \"Renamed.Extra\" SET (fillfactor = 90)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "old-name",
+    "sql": "ALTER INDEX rename_extra SET (fillfactor = 90)",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "backing-index-new-name",
+    "sql": "ALTER INDEX rename_items_pk SET (fillfactor = 90)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "backing-index-old-name",
+    "sql": "ALTER INDEX rename_items_key SET (fillfactor = 90)",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-rename",
+    "sql": "ALTER INDEX rename_extra RENAME TO unused",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-rename-if-exists",
+    "sql": "ALTER INDEX IF EXISTS rename_extra RENAME TO unused",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "relation-collision",
+    "sql": "ALTER INDEX IF EXISTS rename_items_pk RENAME TO rename_occupied",
+    "expected": {
+      "diagnostics": [
+        "conflicting_creation"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "same-name-collision",
+    "sql": "ALTER INDEX rename_items_pk RENAME TO rename_items_pk",
+    "expected": {
+      "diagnostics": [
+        "conflicting_creation"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "other-schema-name",
+    "sql": "ALTER INDEX rename_other.\"Renamed.Extra\" RENAME TO rename_occupied",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  }
+]

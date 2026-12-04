@@ -20,14 +20,20 @@ For the PostgreSQL 19 catalog, explicitly select `postgres_fdw@1.2`.
 SELECT postgres_fdw_handler();
 ```
 
+With the extension selected, analyze the server declaration offline.
+
+```sql
+CREATE SERVER audit_remote FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host 'example.invalid');
+```
+
 ## Analysis boundaries
 
 Analysis resolves declared wrapper functions without connecting to remote
 servers, checking credentials or wrapper options at runtime, or loading a
 remote schema.
 
-The CLI rejects standalone `CREATE SERVER` as unsupported.
-[Tracking issue #1306](https://github.com/kazuk/sql-fun/issues/1306).
+Offline analysis resolves the wrapper named by `CREATE SERVER`.
 
 On the PostgreSQL 19 snapshot, the default `1.3` upgrade stops at
 `ALTER FOREIGN DATA WRAPPER … CONNECTION` during SQL splitting.

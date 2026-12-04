@@ -52,9 +52,9 @@ use crate::{
         CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference, CreateExtension,
         CreateForeignDataWrapper, CreateIndex, CreateOperator, CreateRule, CreateSchema,
         CreateTrigger, CursorInfo, DatabaseCollation, DropOperator, ExtensionMembershipChange,
-        FunctionTombstone, ImplicitChange, InsertConflict, Kind, ObjectPrivilegeChange,
-        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
-        OperatorIdentity, OperatorLinks, OverloadVariant as SemOverloadVariant,
+        ForeignServerDefinition, FunctionTombstone, ImplicitChange, InsertConflict, Kind,
+        ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition, OperatorFamily,
+        OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant as SemOverloadVariant,
         OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, Role,
         RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr, SourcePathWithSpan,
         TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
@@ -107,6 +107,7 @@ pub(super) struct SchemaCatalog {
     ownership: OwnershipCatalog,
     large_objects: std::collections::HashMap<u32, LargeObjectDeclarations>,
     foreign_data_wrappers: std::collections::HashMap<String, CreateForeignDataWrapper>,
+    foreign_servers: std::collections::HashMap<String, ForeignServerDefinition>,
     configured_roles: ConfiguredRoles,
     base: FrozenBaseContext,
     access_methods: std::collections::HashMap<String, AccessMethodDefinition>,
@@ -195,6 +196,7 @@ impl SchemaFileContext {
                 ownership: Default::default(),
                 large_objects: Default::default(),
                 foreign_data_wrappers: Default::default(),
+                foreign_servers: Default::default(),
                 configured_roles: metadata.into(),
                 base: base.clone(),
                 access_methods: Default::default(),
@@ -778,6 +780,28 @@ impl crate::context::RuleInfoWrite for SchemaFileContext {
     }
     fn store_rule_view(&mut self, target: &FullName, view: &ViewLike) {
         self.catalog.views.insert(target, view);
+    }
+}
+
+impl crate::context::ForeignServerInfoRead for SchemaCatalog {
+    fn foreign_server(&self, name: &str) -> Option<&ForeignServerDefinition> {
+        if let Some(definition) = self.foreign_servers.get(name) {
+            Some(definition)
+        } else {
+            self.base.foreign_server(name)
+        }
+    }
+}
+
+impl crate::context::ForeignServerInfoWrite for SchemaFileContext {
+    fn register_foreign_server(&mut self, definition: &ForeignServerDefinition) {
+        self.catalog
+            .foreign_servers
+            .insert(definition.name().to_owned(), definition.clone());
+        self.record_named_extension_member(
+            ObjectKind::FOREIGN_SERVER,
+            &FullName::from_local_name(definition.name()),
+        );
     }
 }
 

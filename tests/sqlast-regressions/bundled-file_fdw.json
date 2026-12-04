@@ -16,5 +16,13 @@
         }
       ]
     }
+  },
+  {
+    "name": "create-server",
+    "sql": "CREATE SERVER audit_files FOREIGN DATA WRAPPER file_fdw;",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

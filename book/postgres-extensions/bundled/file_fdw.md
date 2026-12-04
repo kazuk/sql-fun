@@ -16,13 +16,18 @@ A foreign-data wrapper declaration for server-side files.
 SELECT file_fdw_handler();
 ```
 
+With the extension selected, analyze the server declaration offline.
+
+```sql
+CREATE SERVER audit_files FOREIGN DATA WRAPPER file_fdw;
+```
+
 ## Analysis boundaries
 
 Analysis resolves the wrapper handler. It cannot check server-side file paths,
 permissions, file formats, or wrapper option values against a live server.
 
-The CLI rejects standalone `CREATE SERVER` as unsupported.
-[Tracking issue #1306](https://github.com/kazuk/sql-fun/issues/1306).
+Offline analysis resolves the wrapper named by `CREATE SERVER`.
 
 sql-fun loads SQL declarations offline. PostgreSQL installs the extension
 and runs its code. sql-fun does not load the extension binary or verify

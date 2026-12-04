@@ -138,6 +138,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [explicit_cast_not_defined](explicit_cast_not_defined.md)
 - [expression_type_not_known](expression_type_not_known.md)
 - [foreign_data_wrapper_invalid_definition](foreign_data_wrapper_invalid_definition.md)
+- [invalid_foreign_server](invalid_foreign_server.md)
 - [foreign_key_referenced_primary_key_missing](foreign_key_referenced_primary_key_missing.md)
 - [foreign_key_supporting_index_ambiguous](foreign_key_supporting_index_ambiguous.md)
 - [foreign_key_target_not_immediate](foreign_key_target_not_immediate.md)

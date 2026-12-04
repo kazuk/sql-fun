@@ -24,6 +24,7 @@ pub(crate) mod document;
 mod drop_behavior;
 pub(crate) mod extension_membership;
 mod foreign_data_wrapper;
+mod foreign_server;
 mod foreign_table;
 mod mutation;
 mod notify;
@@ -70,6 +71,7 @@ pub use self::{
     },
     deparse::DeparseError,
     foreign_data_wrapper::{FdwRoutineClause, ForeignDataWrapper},
+    foreign_server::ForeignServer,
     foreign_table::{
         FdwOption, ForeignTable, ForeignTableElement, ForeignTableElementKind, TableLike,
     },
@@ -371,6 +373,7 @@ pub(crate) enum StatementNode {
     ObjectPrivileges(ObjectPrivileges),
     RoleMembership(RoleMembership),
     ForeignDataWrapper(ForeignDataWrapper),
+    ForeignServer(ForeignServer),
     ForeignTable(ForeignTable),
     AlterRelation(AlterRelation),
 }
@@ -398,6 +401,10 @@ impl StatementNode {
     const fn foreign_data_wrapper(value: ForeignDataWrapper) -> Self {
         Self::ForeignDataWrapper(value)
     }
+    const fn foreign_server(value: ForeignServer) -> Self {
+        Self::ForeignServer(value)
+    }
+
     const fn foreign_table(value: ForeignTable) -> Self {
         Self::ForeignTable(value)
     }

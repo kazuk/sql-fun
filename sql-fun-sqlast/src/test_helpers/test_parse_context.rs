@@ -23,13 +23,13 @@ use crate::{
         CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper, CreateFunction,
         CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
         CreateTrigger, CreateView, CursorInfo, DataSource, DropTable, DropView,
-        ExtensionMembershipChange, FromClause, FunctionOverloadCollection, FunctionParam,
-        InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
-        OperatorFamily, OverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
-        ParameterConstraints, Role, RuleIdentity, SamplingMethodLookup, SourcePathWithSpan,
-        TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
-        TypeDefinition, TypeReference, VariableSet, ViewDeleteSupport, ViewInsertSupport, ViewLike,
-        ViewMergeSupport, ViewUpdateSupport, WithClause,
+        ExtensionMembershipChange, ForeignServerDefinition, FromClause, FunctionOverloadCollection,
+        FunctionParam, InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition,
+        OperatorDefinition, OperatorFamily, OverloadVariant, OwnedObjectDefinition,
+        OwnershipIdentity, ParameterConstraints, Role, RuleIdentity, SamplingMethodLookup,
+        SourcePathWithSpan, TextSearchDictionaryDefinition, TextSearchTemplateDefinition,
+        TriggerIdentity, TypeDefinition, TypeReference, VariableSet, ViewDeleteSupport,
+        ViewInsertSupport, ViewLike, ViewMergeSupport, ViewUpdateSupport, WithClause,
         ownership::model_definitions,
         problem::TriggerProblem,
         search_path::{expand_search_path_inst, search_schemas},
@@ -49,6 +49,7 @@ pub struct TestContext<Constraints> {
     text_search_templates: HashMap<FullName, TextSearchTemplateDefinition>,
     text_search_dictionaries: HashMap<FullName, TextSearchDictionaryDefinition>,
     foreign_data_wrappers: HashMap<String, CreateForeignDataWrapper>,
+    foreign_servers: HashMap<String, ForeignServerDefinition>,
     triggers: HashMap<TriggerIdentity, Option<CreateTrigger>>,
     activation_triggers: HashMap<FullName, Vec<TriggerInventoryMember>>,
     partition_trigger_clones: HashMap<TriggerIdentity, Vec<TriggerIdentity>>,
@@ -627,6 +628,19 @@ impl crate::context::TextSearchDictionaryInfoWrite for TestParseContext {
     }
 }
 
+impl<Constraints> crate::context::ForeignServerInfoRead for TestContext<Constraints> {
+    fn foreign_server(&self, name: &str) -> Option<&ForeignServerDefinition> {
+        self.foreign_servers.get(name)
+    }
+}
+
+impl crate::context::ForeignServerInfoWrite for TestParseContext {
+    fn register_foreign_server(&mut self, definition: &ForeignServerDefinition) {
+        self.foreign_servers
+            .insert(definition.name().to_owned(), definition.clone());
+    }
+}
+
 impl<Constraints> crate::context::ForeignDataWrapperInfoRead for TestContext<Constraints> {
     fn foreign_data_wrapper(&self, name: &str) -> Option<&CreateForeignDataWrapper> {
         self.foreign_data_wrappers.get(name)
@@ -1009,6 +1023,7 @@ impl ParseContext for TestParseContext {
             text_search_templates: self.text_search_templates,
             text_search_dictionaries: self.text_search_dictionaries,
             foreign_data_wrappers: self.foreign_data_wrappers,
+            foreign_servers: self.foreign_servers,
             masters: self.masters,
             function_set_properties: self.function_set_properties,
             sampling_methods: self.sampling_methods,

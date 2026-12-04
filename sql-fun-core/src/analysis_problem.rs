@@ -522,6 +522,8 @@ pub enum AnalysisProblem {
     Rule(RuleProblem),
     /// Invalid foreign-data wrapper declaration.
     ForeignDataWrapper(ForeignDataWrapperProblem),
+    /// Invalid foreign server declaration.
+    InvalidForeignServer(String),
     /// A rejected PostgreSQL base type definition.
     InvalidBaseType(BaseTypeProblem),
     /// A function declaration has an invalid signature.
@@ -1027,6 +1029,7 @@ impl AnalysisProblem {
             Self::Privilege(_) => "invalid_privilege_declaration",
             Self::Rule(_) => "rule_invalid_definition",
             Self::ForeignDataWrapper(_) => "foreign_data_wrapper_invalid_definition",
+            Self::InvalidForeignServer(_) => "invalid_foreign_server",
             Self::InvalidFunctionSignature(_) => "invalid_function_signature",
             Self::InvalidTextSearchTemplate(..) => "invalid_text_search_template",
             Self::InvalidTextSearchDictionary(..) => "invalid_text_search_dictionary",
@@ -1146,6 +1149,7 @@ impl AnalysisProblem {
             | Self::AlterFunctionDuplicateAttribute
             | Self::DropFunctionDependency(_)
             | Self::ForeignDataWrapper(_)
+            | Self::InvalidForeignServer(_)
             | Self::InvalidFunctionSignature(_)
             | Self::InvalidTextSearchTemplate(..)
             | Self::InvalidTextSearchDictionary(..)
@@ -1339,7 +1343,8 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::Rule(problem) => problem.diagnostic_message(),
             Self::ForeignDataWrapper(problem) => problem.diagnostic_message(),
             Self::InvalidFunctionSignature(problem) => problem.diagnostic_message(),
-            Self::InvalidTextSearchTemplate(message, _)
+            Self::InvalidForeignServer(message)
+            | Self::InvalidTextSearchTemplate(message, _)
             | Self::InvalidTextSearchDictionary(message, _)
             | Self::InvalidOperatorDeclaration(message, _)
             | Self::InvalidLanguageDeclaration(message, _)

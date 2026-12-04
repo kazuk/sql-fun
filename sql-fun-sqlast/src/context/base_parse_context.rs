@@ -10,10 +10,10 @@ use crate::{
     ast::ObjectKind,
     context::{
         AccessMethodInfoRead, CastInfoRead, ConflictInfoRead, ForeignDataWrapperInfoRead,
-        FunctionInfoRead, GetSourcePathWithSpanOpt, IndexInfoRead, OperatorFamilyInfoRead,
-        OperatorInfoRead, RuleInfoRead, SearchPathRead, SequenceInfoRead, TableInfoRead,
-        TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead, TransformationInfoRead,
-        TriggerInfoRead, TypeInfoRead, ViewInfoRead,
+        ForeignServerInfoRead, FunctionInfoRead, GetSourcePathWithSpanOpt, IndexInfoRead,
+        OperatorFamilyInfoRead, OperatorInfoRead, RuleInfoRead, SearchPathRead, SequenceInfoRead,
+        TableInfoRead, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
+        TransformationInfoRead, TriggerInfoRead, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyRegistration},
     },
     names::{FullName, OperatorName, TableName, ViewName},
@@ -45,6 +45,7 @@ pub trait BaseParseContext:
     + OperatorInfoRead
     + RuleInfoRead
     + ForeignDataWrapperInfoRead
+    + ForeignServerInfoRead
     + TransformationInfoRead
     + AccessMethodInfoRead
     + TextSearchTemplateInfoRead

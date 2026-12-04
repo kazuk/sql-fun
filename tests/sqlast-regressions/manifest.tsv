@@ -102,6 +102,7 @@ alter-constraint-18	project	postgres18-dump-constraints.sql	6	18,19
 constraint-application-18	project	constraint-application-18.sql	2	18,19
 privilege-statements	project	privilege-statements.sql	17	17,18,19
 foreign-data-wrapper	project	foreign-data-wrapper.sql	15	17,18,19
+foreign-server	project	foreign-server.sql	4	17,18,19
 access-methods	project	access-methods.sql	3	17,18,19
 drop-function	project	drop-function.sql	9	17,18,19
 drop-operator	project	drop-operator.sql	11	17,18,19
@@ -130,7 +131,7 @@ bundled-dict_int	extensions	-	1	17,18,19
 bundled-dict_xsyn	extensions	-	1	17,18,19
 bundled-earthdistance	extensions	-	2	17,18,19
 bundled-earthdistance-1_1	extensions	-	1	17,18
-bundled-file_fdw	extensions	-	1	17,18,19
+bundled-file_fdw	extensions	-	2	17,18,19
 bundled-fuzzystrmatch	extensions	-	1	17,18,19
 bundled-hstore	extensions	-	1	17,18,19
 bundled-insert_username	project	bundled-insert_username.sql	2	17,18,19
@@ -155,8 +156,8 @@ bundled-pgcrypto	extensions	-	1	17,18,19
 bundled-pgrowlocks	extensions	-	1	17,18,19
 bundled-pgstattuple	extensions	-	1	17,18,19
 bundled-plpgsql	extensions	-	1	17,18,19
-bundled-postgres_fdw	extensions	-	1	17,18
-bundled-postgres_fdw-1_2	extensions	-	2	19
+bundled-postgres_fdw	extensions	-	2	17,18
+bundled-postgres_fdw-1_2	extensions	-	3	19
 bundled-refint	project	bundled-refint.sql	2	17,18,19
 bundled-seg	extensions	-	1	17,18,19
 bundled-sslinfo	extensions	-	1	17,18,19

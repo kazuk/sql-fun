@@ -572,6 +572,11 @@ impl AlterObjSubCommand {
                 if definition.has_identity() {
                     problems.push(AlterColumnProblem::identity());
                 }
+                if staged.as_ref().is_some_and(|table| {
+                    table.replica_identity().requires_not_null(&column, context)
+                }) {
+                    problems.push(AlterColumnProblem::replica_identity());
+                }
             }
             if ColumnAttributeAction::ast_operation_drops_expression(&ast.operation()) {
                 if definition.has_virtual_generation() {

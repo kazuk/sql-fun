@@ -118,5 +118,15 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "selected-key-drop-not-null",
+    "sql": "ALTER TABLE identity_items ALTER COLUMN id DROP NOT NULL",
+    "expected": {
+      "diagnostics": [
+        "alter_column_replica_identity"
+      ],
+      "columns": []
+    }
   }
 ]

@@ -2797,6 +2797,11 @@
                   "const": "Identity"
                 },
                 {
+                  "description": "A replica identity index requires the column to remain NOT NULL.",
+                  "type": "string",
+                  "const": "ReplicaIdentity"
+                },
+                {
                   "description": "DROP EXPRESSION requires a stored generated column.",
                   "type": "string",
                   "const": "NotStoredGenerated"
@@ -8897,6 +8902,11 @@
                   "const": "Identity"
                 },
                 {
+                  "description": "A replica identity index requires the column to remain NOT NULL.",
+                  "type": "string",
+                  "const": "ReplicaIdentity"
+                },
+                {
                   "description": "DROP EXPRESSION requires a stored generated column.",
                   "type": "string",
                   "const": "NotStoredGenerated"
@@ -14887,6 +14897,11 @@
                   "description": "An identity column must remain NOT NULL.",
                   "type": "string",
                   "const": "Identity"
+                },
+                {
+                  "description": "A replica identity index requires the column to remain NOT NULL.",
+                  "type": "string",
+                  "const": "ReplicaIdentity"
                 },
                 {
                   "description": "DROP EXPRESSION requires a stored generated column.",

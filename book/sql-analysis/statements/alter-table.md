@@ -384,7 +384,9 @@ for logical replication and leave query result columns unchanged.
 The named index must belong to the target table and be unique, immediate,
 non-partial, and free of expression keys. Every key column must be marked
 NOT NULL. Nullable INCLUDE columns are permitted. The index name is looked up
-in the table's schema. A missing or ineligible index leaves the catalog
+in the table's schema. DROP NOT NULL on a selected key column produces
+[alter_column_replica_identity](../../diagnostics/alter_column_replica_identity.md).
+A missing or ineligible index leaves the catalog
 unchanged. Dropping the selected index through a supported constraint drop
 clears the association and leaves the configured mode as USING INDEX. Changing
 a partitioned parent affects only that parent.

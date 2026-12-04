@@ -7,9 +7,8 @@ pub use self::settings::IndexStorageValue;
 use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, ColumnDrop, ColumnReferenceExpr, ColumnRename, CreateTable, ParseContext,
-        SemScalarExpr,
-        problem::{IndexProblemKind, ReplicaIdentityProblem},
+        AnalysisError, ColumnDrop, ColumnReferenceExpr, ColumnRename, ParseContext, SemScalarExpr,
+        problem::IndexProblemKind,
         traversal::{
             ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut, optional,
         },
@@ -323,36 +322,56 @@ impl CreateIndex {
             })
     }
 
-    pub(crate) fn replica_identity_problem(
-        &self,
-        name: &TableName,
-        table: &CreateTable,
-    ) -> Option<ReplicaIdentityProblem> {
-        if !self.belongs_to(name) {
-            return Some(ReplicaIdentityProblem::wrong_index_owner());
-        }
-        if !self.unique {
-            return Some(ReplicaIdentityProblem::nonunique_index());
-        }
-        if !self.is_immediate() {
-            return Some(ReplicaIdentityProblem::deferrable_index());
-        }
-        if self.key_column_names().count() != self.key_columns.0.len() {
-            return Some(ReplicaIdentityProblem::expression_index());
-        }
-        if self.predicate.is_some() {
-            return Some(ReplicaIdentityProblem::partial_index());
-        }
-        if self.key_column_names().any(|name| {
-            !table
-                .get_column_def(name)
-                .is_some_and(|column| column.is_not_null() == Some(true))
-        }) {
-            return Some(ReplicaIdentityProblem::nullable_key());
-        }
-        None
+    pub(crate) const fn is_unique(&self) -> bool {
+        self.unique
     }
 
+    pub(crate) const fn is_partial(&self) -> bool {
+        self.predicate.is_some()
+    }
+
+    pub(crate) fn has_expression_keys(&self) -> bool {
+        self.key_column_names().count() != self.key_columns.0.len()
+    }
+}
+
+#[cfg(test)]
+mod metadata_tests {
+    use crate::{
+        names::{ColumnName, FullName, TableName},
+        sem::{
+            CreateIndex, IndexElement, IndexElementCollection, IndexElementWithOrder,
+            ScalarConstExpr, SemScalarExpr, SortOrder,
+        },
+    };
+
+    #[test]
+    fn metadata_separates_keys_includes_and_predicates() {
+        let name = FullName::with_schema("public", "items");
+        let table = TableName::from(name.clone());
+        let key = ColumnName::from("id");
+        let mut keys = IndexElementCollection::from_column_names(&vec![key.clone()].into());
+        let includes =
+            IndexElementCollection::from_column_names(&vec![ColumnName::from("payload")].into());
+        let expression = SemScalarExpr::new_const(ScalarConstExpr::new_integer(1));
+        let mut index = CreateIndex::new_with_include_column(&name, &table, &keys, &includes);
+        assert!(index.is_unique());
+        assert!(!index.is_partial());
+        assert!(!index.has_expression_keys());
+        assert_eq!(index.key_column_names().collect::<Vec<_>>(), [&key]);
+        keys.push(IndexElementWithOrder::new(
+            &IndexElement::from(&expression),
+            SortOrder::Asc,
+            &None,
+        ));
+        index = CreateIndex::new(&name, &table, &keys);
+        index.set_predicate(Some(expression));
+        assert!(index.is_partial());
+        assert!(index.has_expression_keys());
+    }
+}
+
+impl CreateIndex {
     pub(crate) const fn retain_deferrability(&mut self, deferrable: bool) {
         self.deferrable = deferrable;
     }

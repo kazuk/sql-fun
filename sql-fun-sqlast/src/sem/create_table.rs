@@ -11,10 +11,10 @@ use crate::{
         AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, CheckConstraint,
         ColumnAttributeAction, ColumnConstraint, ColumnDrop, ColumnNullabilityConstraint,
         ColumnRename, Constraint, ConstraintAction, ConstraintChangeOutcome, ConstraintNames,
-        ConstraintTarget, CreateIndex, CreateSequence, ForeignKeyConstraint, ImplicitChange,
-        IndirectionExpr, InsertArbiter, Kind, ObjectPrivilegeDeclaration, OwnerSpecification,
-        RuleIdentity, RuleReferences, SemScalarExpr, SourcePathWithSpan, TriggerReferences,
-        TypeReference,
+        ConstraintTarget, CreateIndex, CreateSequence, ForeignKeyColumnConstraint,
+        ForeignKeyConstraint, ImplicitChange, IndirectionExpr, InsertArbiter, Kind,
+        ObjectPrivilegeDeclaration, OwnerSpecification, RuleIdentity, RuleReferences,
+        SemScalarExpr, SourcePathWithSpan, TriggerReferences, TypeReference,
         alter_table::AlterObjSubCommand,
         problem::{AlterColumnProblem, CreationProblem},
         traversal::{RelationRenamer, SemanticVisitor, SemanticVisitorMut},
@@ -1275,7 +1275,7 @@ impl CreateTable {
 
     pub(crate) fn catalog_inline_foreign_keys(
         &self,
-    ) -> impl Iterator<Item = &crate::sem::ForeignKeyColumnConstraint> {
+    ) -> impl Iterator<Item = &ForeignKeyColumnConstraint> {
         self.columns
             .0
             .iter()

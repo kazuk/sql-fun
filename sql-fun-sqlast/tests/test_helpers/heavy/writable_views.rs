@@ -177,38 +177,6 @@ impl ViewSchema {
             .map(ParseContext::freeze)
             .map_err(|error| error.to_string())
     }
-    pub fn incomplete_catalog(&self) -> Result<FrozenBaseContext, String> {
-        use ::sql_fun_sqlast::context::ViewInfoWrite;
-        let mut cache_context = create_cache_context();
-
-        let SemAst::CreateView(view) =
-            self.analyze("CREATE VIEW public.incomplete AS SELECT id FROM public.items")?
-        else {
-            panic!("expected view")
-        };
-        let context = SchemaFileContext::new(
-            Path::new("older.sql"),
-            &FrozenBaseContext::from(
-                BaseContext::new(&self.args, &self.metadata).map_err(|error| error.to_string())?,
-            ),
-            &self.args,
-            &self.metadata,
-        );
-        let context = context
-            .apply_create_view(&view)
-            .map_err(|error| error.to_string())?;
-        let statement = ::sql_fun_sqlast::parse_statements(
-            "CREATE VIEW public.incomplete_nested AS SELECT id FROM public.incomplete",
-            ::sql_fun_sqlast::ast::Dialect::from(&self.metadata),
-        )
-        .next()
-        .unwrap()
-        .map_err(|error| error.to_string())?;
-        Ok(SemAst::from_ast(&statement, context, &mut cache_context)
-            .map_err(|error| error.to_string())?
-            .into_context()
-            .freeze())
-    }
     pub fn query_problems_at(
         &self,
         base: &FrozenBaseContext,

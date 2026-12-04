@@ -3,7 +3,8 @@ use crate::{
         ColumnConstraint as AstColumnConstraint, Deferrability, ForeignKeyAction,
         ForeignKeyMatchType, TableConstraint as AstTableConstraint, Validity,
     },
-    names::{ColumnName, TableName},
+    context::ParseContext,
+    names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnConstraint, ColumnConstraintKind, ColumnConstraintTrait, ColumnRename,
         ForeignKeyTarget, TypeReference, traversal::SemanticVisitor,
@@ -156,8 +157,8 @@ impl ForeignKeyColumnConstraint {
 
     pub(crate) fn select_supporting_index(
         &self,
-        context: &mut impl crate::context::ParseContext,
-    ) -> Result<Option<crate::names::FullName>, AnalysisError> {
+        context: &mut impl ParseContext,
+    ) -> Result<Option<FullName>, AnalysisError> {
         if self.primary_key_column_type.is_none() {
             return Ok(None);
         }

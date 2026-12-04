@@ -1,7 +1,7 @@
 use crate::{
     ast::{Deferrability, ForeignKeyAction, ForeignKeyMatchType, Validity},
     context::ParseContext,
-    names::{ColumnName, TableName},
+    names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnRename, CreateTable, ForeignKeyTarget,
         ImplicitChange, traversal::SemanticVisitor,
@@ -157,7 +157,7 @@ impl ForeignKeyConstraint {
     pub(crate) fn select_supporting_index(
         &self,
         context: &mut impl ParseContext,
-    ) -> Result<Option<crate::names::FullName>, AnalysisError> {
+    ) -> Result<Option<FullName>, AnalysisError> {
         let Some(columns) = self.target_columns() else {
             return Ok(None);
         };

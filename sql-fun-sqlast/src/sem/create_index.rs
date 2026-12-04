@@ -297,6 +297,17 @@ impl CreateIndex {
         self.constraint_owned = true;
     }
 
+    #[cfg(test)]
+    pub(crate) fn key_column_names(&self) -> impl Iterator<Item = &ColumnName> {
+        self.key_columns
+            .0
+            .iter()
+            .filter_map(|key| match &key.element {
+                IndexElement::ColumnName(name) => Some(name),
+                IndexElement::Expr(_) => None,
+            })
+    }
+
     pub(crate) fn owning_constraint(&self) -> Option<(&FullName, &str)> {
         // Implicit key indexes are created with their owning constraint's name.
         if self.constraint_owned {

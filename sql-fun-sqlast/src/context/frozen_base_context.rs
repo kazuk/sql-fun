@@ -74,6 +74,10 @@ impl FrozenBaseContext {
         Self(Arc::new(context))
     }
 
+    pub(crate) fn from_boxed(context: Box<dyn BaseParseContext + Send + Sync>) -> Self {
+        Self(Arc::from(context))
+    }
+
     fn catalog(&self) -> &(dyn BaseParseContext + Send + Sync) {
         self.0.as_ref()
     }

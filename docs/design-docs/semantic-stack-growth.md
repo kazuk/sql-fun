@@ -20,18 +20,20 @@ checkpoints. Direct expression and FROM analysis adapters use the same boundarie
 The outermost schema parse alone is not sufficient: every recursive cycle in
 this component must continue to cross a checkpoint as new syntax is supported.
 
-The policy reserves 1 MiB of headroom and allocates 2 MiB segments on demand.
-These are internal tuning values, not input-depth or public stack requirements.
-Debug-build inspection on Linux x86_64 found approximately 10 KiB frames in
-PostgreSQL FROM conversion and shared FROM resolution, approximately 5 KiB in
-expression conversion/resolution, and smaller query-entry frames. The general
-statement application dispatcher
-uses approximately 744 KiB in an unoptimized build with a schema context.
-The schema application checkpoint precedes that frame and runs again for
-each contained statement. Headroom also covers intermediate payload conversions
-and semantic factories. Continue reducing
-unnecessary frame size locally; stack growth does not make finite-stack costs
-irrelevant. Recheck headroom when changing large locals or helper call chains.
+The policy reserves 256 KiB of headroom and allocates 2 MiB segments on demand.
+These are internal tuning values. Linux x86_64 debug builds have approximately
+10 KiB frames in PostgreSQL FROM conversion and shared FROM resolution,
+approximately 5 KiB in expression conversion and resolution, and smaller
+query-entry frames.
+
+The statement dispatcher moves `SchemaFileContext` by value through its match
+arms. With an inline catalog, the debug dispatcher copied 6,312-byte contexts
+and 7,304-byte results into branch-local stack slots. Boxing the catalog reduces
+those values to 1,064 and 2,056 bytes respectively. The dispatcher prologue
+reserves 182,872 bytes after boxing, down from 760,152 bytes. The application
+checkpoint precedes that frame and runs again for each contained statement.
+Headroom also covers intermediate payload conversions and semantic factories.
+Recheck headroom when changing large locals or helper call chains.
 
 ## Compatibility and limits
 

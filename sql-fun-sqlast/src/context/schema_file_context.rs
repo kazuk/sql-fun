@@ -311,16 +311,19 @@ impl MutSourcePathWithSpan for SchemaFileContext {
 impl IndexInfoRead for SchemaCatalog {
     fn indexes_for_table(&self, table: &NamesTableName) -> Vec<&CreateIndex> {
         let mut indexes = self.base.indexes_for_table(table);
-        indexes.retain(|index| !self.indexes.contains(&index.name().to_string()));
-        indexes.extend(
-            self.indexes
-                .iter()
-                .map(|(_, index)| index)
-                .filter(|index| index.belongs_to(table)),
-        );
+        indexes.retain(|index| {
+            !self.renamed_relations.contains(index.name())
+                && !self.indexes.contains(&index.name().to_string())
+        });
+        indexes.extend(self.indexes.iter().map(|(_, index)| index).filter(|index| {
+            index.belongs_to(table) && !self.renamed_relations.contains(index.name())
+        }));
         indexes
     }
     fn get_index_impl(&self, index_name: &FullName) -> Option<&CreateIndex> {
+        if self.renamed_relations.contains(index_name) {
+            return None;
+        }
         if let Some(index) = self.indexes.get(&index_name.to_string()) {
             Some(index)
         } else {
@@ -1541,7 +1544,7 @@ impl ParseContext for SchemaFileContext {
         )? {
             return Ok(self);
         }
-        self.catalog.store_index(create_index);
+        self.store_created_index(create_index);
         Ok(self)
     }
 }

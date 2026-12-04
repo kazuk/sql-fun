@@ -224,7 +224,7 @@ impl TableInfoWrite for SchemaFileContext {
             self.change_dependent_sequence_owners(&TableName::from(key), owner);
         }
         for index in indexes {
-            self.catalog.store_index(&index);
+            self.store_created_index(&index);
         }
         for sequence in alter_table.addition_sequences() {
             self.catalog.store_sequence(sequence.name(), sequence);

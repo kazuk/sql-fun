@@ -205,6 +205,7 @@ pub struct CreateIndex {
     key_columns: IndexElementCollection,
     include_columns: IndexElementCollection,
     unique: bool,
+    constraint_owned: bool,
     predicate: Option<SemScalarExpr>,
 }
 
@@ -292,6 +293,19 @@ impl CreateIndex {
         }
     }
 
+    pub(crate) const fn mark_constraint_owned(&mut self) {
+        self.constraint_owned = true;
+    }
+
+    pub(crate) fn owning_constraint(&self) -> Option<(&FullName, &str)> {
+        // Implicit key indexes are created with their owning constraint's name.
+        if self.constraint_owned {
+            Some((self.table.full_name(), self.name.name().as_str()))
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn contains_name(indexes: &[Self], name: &FullName) -> bool {
         indexes.iter().any(|index| index.name() == name)
     }
@@ -337,6 +351,7 @@ impl CreateIndex {
             key_columns: keys.clone(),
             include_columns: includes.clone(),
             unique,
+            constraint_owned: false,
             predicate: None,
         }
     }
@@ -353,6 +368,7 @@ impl CreateIndex {
             key_columns: key_columns.clone(),
             include_columns: IndexElementCollection::default(),
             unique: true,
+            constraint_owned: false,
             predicate: None,
         }
     }
@@ -404,6 +420,7 @@ impl CreateIndex {
             key_columns: key_columns.clone(),
             include_columns: include_columns.clone(),
             unique: true,
+            constraint_owned: false,
             predicate: None,
         }
     }

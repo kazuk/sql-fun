@@ -84,6 +84,7 @@ impl UniqueConstraint {
             table,
             &key_columns,
         );
+        index.mark_constraint_owned();
         if self.without_overlaps {
             index.set_access_method("gist");
         }

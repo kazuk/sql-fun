@@ -7,6 +7,7 @@ use crate::{
     context::{
         FunctionInfoRead, IndexInfoRead, ObjectInfoRead, OwnershipInfoRead, ParseContext,
         SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
+        dependency::DependencyIdentity,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
@@ -47,6 +48,18 @@ impl SchemaFileContext {
         }
         self.catalog
             .store_table(destination.full_name(), &definition);
+        for index in &updates.indexes {
+            if let Some((_, constraint)) = index.owning_constraint() {
+                self.unregister_dependency(
+                    &DependencyIdentity::Constraint(
+                        original.full_name().clone(),
+                        constraint.to_owned(),
+                    ),
+                    &DependencyIdentity::Index(index.name().clone()),
+                );
+                self.register_index_owner(index);
+            }
+        }
         updates.commit(&mut self.catalog, destination);
         Ok(self)
     }

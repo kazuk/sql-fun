@@ -692,8 +692,10 @@ impl AdditionAnalysis {
             self.indexes.extend(command.addition_indexes(table)?);
         }
         for (position, index) in self.indexes.iter().enumerate() {
-            self.applicable &=
-                context.permits_relation_creation(index.name(), Kind::index(), false, false)?;
+            if !self.constraint_drops.removes_index(index.name()) {
+                self.applicable &=
+                    context.permits_relation_creation(index.name(), Kind::index(), false, false)?;
+            }
             if CreateIndex::contains_name(&self.indexes[..position], index.name()) {
                 self.applicable = false;
                 context.report_problem(AnalysisProblem::creation(CreationProblem::relation(

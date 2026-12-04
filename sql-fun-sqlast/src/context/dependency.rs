@@ -147,6 +147,11 @@ pub(crate) struct ConstraintDropAnalysis {
 }
 
 impl ConstraintDropAnalysis {
+    pub(crate) fn removes_index(&self, index: &FullName) -> bool {
+        self.removed
+            .contains(&DependencyIdentity::Index(index.clone()))
+    }
+
     pub(crate) fn resolve(
         &mut self,
         context: &impl ParseContext,

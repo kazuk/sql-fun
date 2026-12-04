@@ -120,5 +120,53 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "owned-inline-primary-index-removed",
+    "sql": "ALTER INDEX owned_inline_pk SET (fillfactor = 80)",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "owned-table-unique-index-removed",
+    "sql": "ALTER INDEX owned_table_unique SET (fillfactor = 80)",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "owned-added-index-removed",
+    "sql": "ALTER INDEX owned_added_unique SET (fillfactor = 80)",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "owned-added-column-index-removed",
+    "sql": "ALTER INDEX owned_added_column SET (fillfactor = 80)",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "independent-index-preserved",
+    "sql": "ALTER INDEX independent_parent_ix SET (fillfactor = 80)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

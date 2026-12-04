@@ -13,3 +13,20 @@ ALTER TABLE constraint_replacement
     VALIDATE CONSTRAINT replace_check,
     DROP CONSTRAINT replace_check;
 ALTER TABLE constraint_replacement DROP CONSTRAINT replace_check;
+
+CREATE TABLE owned_index_parent (
+    id integer CONSTRAINT owned_inline_pk PRIMARY KEY,
+    code integer,
+    CONSTRAINT owned_table_unique UNIQUE (code)
+);
+CREATE UNIQUE INDEX independent_parent_ix ON owned_index_parent (id);
+ALTER TABLE owned_index_parent RENAME TO owned_index_renamed;
+ALTER TABLE owned_index_renamed DROP CONSTRAINT owned_inline_pk RESTRICT;
+ALTER TABLE owned_index_renamed DROP CONSTRAINT owned_table_unique CASCADE;
+ALTER TABLE owned_index_renamed ADD CONSTRAINT owned_added_unique UNIQUE (code);
+ALTER TABLE owned_index_renamed
+    DROP CONSTRAINT owned_added_unique,
+    ADD CONSTRAINT owned_added_unique UNIQUE (id);
+ALTER TABLE owned_index_renamed DROP CONSTRAINT owned_added_unique;
+ALTER TABLE owned_index_renamed ADD COLUMN extra integer CONSTRAINT owned_added_column UNIQUE;
+ALTER TABLE owned_index_renamed DROP CONSTRAINT owned_added_column;

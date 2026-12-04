@@ -107,14 +107,13 @@ then validate the replacement. A rejected operation leaves the entire
 statement unapplied. State-changing statements are recorded in applied source
 history.
 
-Dependency propagation uses relationships registered in the schema catalog.
-Foreign-key registration and index ownership registration remain separate
-work ([#1362](https://github.com/kazuk/sql-fun/issues/1362),
-[#1363](https://github.com/kazuk/sql-fun/issues/1363)). Until those paths
-register their relationships, a drop can leave its owned index or referencing
-foreign key in the analysis catalog. A foreign key with an unregistered
-dependency also cannot block a RESTRICT drop. Inheritance and partition
-propagation remain [#546](https://github.com/kazuk/sql-fun/issues/546).
+Dropping a primary key or unique constraint removes its registered backing
+index. An independently created index on the same columns remains available.
+Foreign-key dependencies are tracked in
+[#1362](https://github.com/kazuk/sql-fun/issues/1362). Until that work lands,
+a referencing foreign key can remain in the analysis catalog after CASCADE
+or fail to block a RESTRICT drop. Inheritance and partition propagation
+remain [#546](https://github.com/kazuk/sql-fun/issues/546).
 PostgreSQL 18 ALTER CONSTRAINT enforcement and inheritance attribute changes
 remain [#887](https://github.com/kazuk/sql-fun/issues/887).
 

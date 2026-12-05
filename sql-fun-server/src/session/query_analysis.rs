@@ -6,7 +6,8 @@ use crate::{
     session::facade::Session,
 };
 use ::sql_fun_core::{
-    DiagnosticPresentation, PlaceholderedSql, analysis_problem::QueryAnalysisStage,
+    DiagnosticPresentation, PlaceholderedSql, ResolvedCteCatalog,
+    analysis_problem::QueryAnalysisStage,
 };
 use ::sql_fun_server_api::{
     Collection, SqlFunServerApiError,
@@ -20,7 +21,10 @@ use ::sql_fun_server_api::{
 use ::sql_fun_sqlast::{
     CacheContext,
     ast::{Dialect, Statement},
-    context::{BaseParseContext, ParameterTypeHintWrite, ParseContext, SchemaFileContext},
+    context::{
+        BaseParseContext, FrozenBaseContext, ParameterTypeHintWrite, ParseContext,
+        SchemaFileContext,
+    },
     parse_statements,
     sem::{
         AnalysisProblem, DeprecatedObservations, QueryMetadata, SemAst, TypeReference as SqlType,
@@ -385,31 +389,27 @@ impl<'a> StatementAnalysis<'a> {
 
     fn run(
         &self,
+        mut context: SchemaFileContext,
         expand_asterisk: bool,
         analyze_access: bool,
         cache_context: &mut CacheContext,
         lint_configuration: &::sql_fun_core::LintConfigurations,
-    ) -> QueryResult {
-        let base = self.schema.base_context();
+    ) -> (QueryResult, SchemaFileContext) {
         let mut result = QueryResult::for_statement(self.statement, self.mapping);
-        let mut context =
-            SchemaFileContext::new(&self.source.path, base, base.get_args(), base.metadata());
-        if self.schema.has_project_schema() {
-            context.set_lint_configuration(lint_configuration);
-        }
+        context.clear_statement_analysis();
         context.set_diagnostic_source(self.statement_text());
         context.set_statement_span(*self.statement.span());
         let hints = self.bindings.type_hints();
         if let Err(error) = context.setup_typehinting(&hints) {
             result.report(self, QueryAnalysisStage::hint(), &error.to_string());
-            return result;
+            return (result, context);
         }
         match self.statement.deparse_sql(self.statement.dialect()) {
             Ok(sql) => result.sql = Some(sql),
             Err(error) => result.report(self, QueryAnalysisStage::deparse(), &error.to_string()),
         }
         if expand_asterisk && result.sql.is_none() && !analyze_access {
-            return result;
+            return (result, context);
         }
         // Imported catalog CTEs need one projection coordinate space. Keep the
         // original expression spans for diagnostics and query/parameter mapping.
@@ -419,14 +419,24 @@ impl<'a> StatementAnalysis<'a> {
                 result.clear_output(self, QueryAnalysisStage::parse(), &error);
                 None
             }
-            Err(error) => return self.output_failure(result, QueryAnalysisStage::parse(), &error),
+            Err(error) => {
+                return (
+                    self.output_failure(result, QueryAnalysisStage::parse(), &error),
+                    context,
+                );
+            }
         };
         let statement = output.as_ref().unwrap_or(self.statement);
-        match SemAst::from_ast(statement, context, cache_context) {
+        // The analyzer consumes its context even on fatal errors.
+        let catalog = context.retain_catalog();
+        let context = match SemAst::from_ast(statement, context, cache_context) {
             Ok(pair) => self.complete(&mut result, pair, output.as_mut(), analyze_access),
-            Err(error) => result.report(self, QueryAnalysisStage::analysis(), &error.to_string()),
-        }
-        result
+            Err(error) => {
+                result.report(self, QueryAnalysisStage::analysis(), &error.to_string());
+                request_context(self.source, self.schema, &catalog, lint_configuration)
+            }
+        };
+        (result, context)
     }
 
     fn statement_text(&self) -> &str {
@@ -454,7 +464,7 @@ impl<'a> StatementAnalysis<'a> {
         mut pair: ::sql_fun_sqlast::AstAndContextPair<SchemaFileContext>,
         output: Option<&mut Statement>,
         analyze_access: bool,
-    ) {
+    ) -> SchemaFileContext {
         if self.schema.has_project_schema() {
             match pair.lint_deprecated() {
                 Ok(observations) => result.lint_observations = observations,
@@ -486,7 +496,7 @@ impl<'a> StatementAnalysis<'a> {
             self.source,
             self.statement,
             self.mapping,
-        );
+        )
     }
 
     fn output_failure(
@@ -565,7 +575,7 @@ impl QueryResult {
         source: &QuerySource,
         statement: &Statement,
         mapping: &SourceMap,
-    ) {
+    ) -> SchemaFileContext {
         let dialect = pair.context().metadata().sql_dialect();
         let text = &mapping.rendered
             [statement.span().offset()..statement.span().offset() + statement.span().len()];
@@ -628,6 +638,7 @@ impl QueryResult {
                 problem.severity() == ::sql_fun_core::analysis_problem::DiagnosticSeverity::Error
             })
             && self.problems.len() == context.problems().len();
+        context
     }
 
     fn describe_columns(&mut self, ast: &::sql_fun_sqlast::sem::SemAst) {
@@ -750,6 +761,34 @@ fn diagnostic(
     }
 }
 
+fn request_context(
+    source: &QuerySource,
+    schema: &InitializedSchema,
+    base: &FrozenBaseContext,
+    lint_configuration: &::sql_fun_core::LintConfigurations,
+) -> SchemaFileContext {
+    let mut context = SchemaFileContext::new(&source.path, base, base.get_args(), base.metadata());
+    if schema.has_project_schema() {
+        context.set_lint_configuration(lint_configuration);
+    }
+    context
+}
+
+fn prepare_cte_analysis(
+    query: &PlaceholderedSql,
+    catalog: &ResolvedCteCatalog,
+    dialect: Dialect,
+) -> Result<(RealizedCteQuery, Bindings, SourceMap), String> {
+    let realized =
+        realize_cte_catalog(query, catalog, dialect).map_err(|error| error.to_string())?;
+    let bindings = Bindings::from_realized(&realized);
+    catalog.try_map_cte_queries(|_, query| bindings.render(query, dialect))?;
+    // Spans of the realized AST refer to the rendered base input.
+    let mut mapping = bindings.spans(query, dialect)?;
+    mapping.expanded = true;
+    Ok((realized, bindings, mapping))
+}
+
 fn analyze(
     args: &AnalyzeQueryArgs,
     source: &QuerySource,
@@ -758,7 +797,9 @@ fn analyze(
     cache_context: &mut CacheContext,
     lint_configuration: &::sql_fun_core::LintConfigurations,
 ) -> Vec<QueryResult> {
-    let dialect = Dialect::from(schema.base_context().metadata());
+    let base = schema.base_context();
+    let dialect = Dialect::from(base.metadata());
+    let mut context = request_context(source, schema, base, lint_configuration);
     let fail = |stage: QueryAnalysisStage, message: &str| {
         vec![QueryResult::failure(
             stage,
@@ -773,39 +814,21 @@ fn analyze(
             .try_map_cte_queries(|_, _| Ok::<_, std::convert::Infallible>(()))
             .expect("infallible inspection");
         if !ctes.is_empty() {
-            return match realize_cte_catalog(&query, catalog, dialect) {
-                Ok(realized) => {
-                    let bindings = Bindings::from_realized(&realized);
-                    if let Err(error) =
-                        catalog.try_map_cte_queries(|_, query| bindings.render(query, dialect))
-                    {
-                        return fail(QueryAnalysisStage::realization(), &error);
-                    }
-                    // Spans of the realized AST refer to the rendered base input.
-                    match bindings.spans(&query, dialect) {
-                        Ok(mut mapping) => {
-                            mapping.expanded = true;
-                            vec![
-                                StatementAnalysis::new(
-                                    realized.statement(),
-                                    &bindings,
-                                    source,
-                                    schema,
-                                    &mapping,
-                                )
-                                .run(
-                                    expand_asterisk,
-                                    *args.analyze_access(),
-                                    cache_context,
-                                    lint_configuration,
-                                ),
-                            ]
-                        }
-                        Err(error) => fail(QueryAnalysisStage::realization(), &error),
-                    }
-                }
-                Err(error) => fail(QueryAnalysisStage::realization(), &error.to_string()),
+            let (realized, bindings, mapping) = match prepare_cte_analysis(&query, catalog, dialect)
+            {
+                Ok(prepared) => prepared,
+                Err(error) => return fail(QueryAnalysisStage::realization(), &error),
             };
+            let (result, _) =
+                StatementAnalysis::new(realized.statement(), &bindings, source, schema, &mapping)
+                    .run(
+                        context,
+                        expand_asterisk,
+                        *args.analyze_access(),
+                        cache_context,
+                        lint_configuration,
+                    );
+            return vec![result];
         }
     }
     let bindings = match Bindings::from_query(&query) {
@@ -820,19 +843,38 @@ fn analyze(
             return fail(QueryAnalysisStage::realization(), &error);
         }
     };
-    parse_statements(&mapping.rendered, dialect)
-        .map(|statement| match statement {
+    let mut statements = parse_statements(&mapping.rendered, dialect).peekable();
+    let first = statements.next();
+    let multiple = statements.peek().is_some();
+    let mut results = Vec::new();
+    for statement in first.into_iter().chain(statements) {
+        let result = match statement {
             Ok(statement) => {
-                StatementAnalysis::new(&statement, &bindings, source, schema, &mapping).run(
+                // A multi-statement catalog can change between analyses.
+                let mut statement_cache;
+                let cache = if multiple {
+                    statement_cache = CacheContext::new();
+                    &mut statement_cache
+                } else {
+                    &mut *cache_context
+                };
+                let analysis =
+                    StatementAnalysis::new(&statement, &bindings, source, schema, &mapping);
+                let (result, next_context) = analysis.run(
+                    context,
                     expand_asterisk,
                     *args.analyze_access(),
-                    cache_context,
+                    cache,
                     lint_configuration,
-                )
+                );
+                context = next_context;
+                result
             }
             Err(error) => QueryResult::parse_failure(&error, source, schema, &mapping),
-        })
-        .collect()
+        };
+        results.push(result);
+    }
+    results
 }
 
 impl Session<'_, '_> {

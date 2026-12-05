@@ -299,6 +299,13 @@ impl SchemaFileContext {
         &self.inner.presentations
     }
 
+    /// Clear per-statement findings and analysis bookkeeping before reusing this context.
+    pub fn clear_statement_analysis(&mut self) {
+        self.inner.problems.clear();
+        self.inner.presentations.clear();
+        self.inner.analysis_state = AnalysisState::default();
+    }
+
     /// Retain the explicitly analyzed statement for diagnostic presentation.
     pub fn set_diagnostic_source(&mut self, source: &str) {
         self.inner.diagnostic_source = Some(source.to_owned());

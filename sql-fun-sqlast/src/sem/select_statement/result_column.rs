@@ -632,6 +632,22 @@ impl ResultColumnCollection {
         ));
     }
 
+    pub(crate) fn append_generated(
+        &mut self,
+        name: &ColumnName,
+        ty: Option<TypeReference>,
+        not_null: Option<bool>,
+    ) {
+        self.0
+            .push(ResultColumn::new(&Some(name.clone()), &ty, &not_null));
+    }
+
+    pub(crate) fn output_position(&self, name: &ColumnName) -> Option<usize> {
+        self.0
+            .iter()
+            .position(|column| column.col_name.as_ref() == Some(name))
+    }
+
     pub(crate) fn can_replace_view_columns(&self, previous: &Self) -> bool {
         self.0.len() >= previous.0.len()
             && self.0.iter().zip(&previous.0).all(|(new, old)| {

@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 
 use crate::{
-    context::BaseParseContext,
+    context::{BaseParseContext, ParseContext},
     names::{OperatorName, SchemaName},
     sem::{
-        OperatorDefinition, OperatorFamilyKey, OperatorIdentity, TypeReference,
-        operator_family::MemberObject, search_path::operator_search_keys,
+        CommonType, OperatorClassDefinition, OperatorDefinition, OperatorFamilyKey,
+        OperatorIdentity, TypeReference,
+        operator_family::{MemberKind, MemberObject},
+        search_path::operator_search_keys,
     },
 };
 
@@ -163,6 +165,83 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
         } else {
             Some(visible)
         }
+    }
+}
+
+impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
+    /// Negator of the equality operator selected by the default btree or hash
+    /// family. Ordinary overload resolution can select a different operator.
+    pub(crate) fn type_equality_negator(&self, ty: &TypeReference) -> Option<OperatorIdentity> {
+        let base = CommonType::base_type(self.0, ty);
+        let equality = if let Some(equality) = self.family_equality(&base, "btree", 3) {
+            equality
+        } else {
+            self.family_equality(&base, "hash", 1)?
+        };
+        self.0.operator_links(&equality)?.target(false).cloned()
+    }
+
+    fn family_equality(
+        &self,
+        ty: &TypeReference,
+        method: &str,
+        strategy: i32,
+    ) -> Option<OperatorIdentity> {
+        let (class, input) = self.default_class(ty, method)?;
+        let key = OperatorFamilyKey::new(class.family().qualified_name(), method);
+        let family = self.0.operator_family(&key)?;
+        let (slot, member) = family.members.iter().find(|(slot, _)| {
+            slot.kind == MemberKind::Operator
+                && slot.number == strategy
+                && *slot.left == input
+                && *slot.right == input
+        })?;
+        let MemberObject::Operator(name) = &member.object else {
+            return None;
+        };
+        Some(OperatorIdentity::from_signature(
+            name.clone(),
+            Some((*slot.left).clone()),
+            (*slot.right).clone(),
+        ))
+    }
+
+    fn default_class(
+        &self,
+        ty: &TypeReference,
+        method: &str,
+    ) -> Option<(&OperatorClassDefinition, TypeReference)> {
+        let mut best = None;
+        let mut best_rank = 0;
+        let mut tied = false;
+        for class in self.0.operator_classes() {
+            if !class.default() || class.access_method() != method {
+                continue;
+            }
+            let input = class.input_type().type_reference();
+            let rank = if class.has_input(ty) {
+                3
+            } else if ty.is_binary_coercible_to(&input, self.0) {
+                let preferred = match (
+                    CommonType::category(self.0, ty),
+                    CommonType::category(self.0, &input),
+                ) {
+                    (Ok((source, _)), Ok((target, true))) => source == target,
+                    _ => false,
+                };
+                if preferred { 2 } else { 1 }
+            } else {
+                continue;
+            };
+            if rank > best_rank {
+                best = Some((class, input));
+                best_rank = rank;
+                tied = false;
+            } else if rank == best_rank {
+                tied = true;
+            }
+        }
+        if tied { None } else { best }
     }
 }
 

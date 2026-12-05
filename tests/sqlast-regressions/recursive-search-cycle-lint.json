@@ -1,0 +1,205 @@
+[
+  {
+    "name": "over-limit",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) SEARCH BREADTH FIRST BY n SET sssssssssssssssssssssssssssssssssssssssssssssssssssssssssss CYCLE n SET \"éééééééééééééééééééééééééééééé\" USING ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp SELECT t.*, t.sssssssssssssssssssssssssssssssssssssssssssssssssssssssssss FROM t",
+    "expected": {
+      "diagnostics": [
+        "long_identifier"
+      ],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        },
+        {
+          "name": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "nullability": "not_null"
+        },
+        {
+          "name": "éééééééééééééééééééééééééééééé",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bool",
+            "is_array": false
+          }
+        },
+        {
+          "name": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "nullability": "not_null"
+        },
+        {
+          "name": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "limit",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) SEARCH BREADTH FIRST BY n SET ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss CYCLE n SET U&\"\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\" USING pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp SELECT t.*, t.ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss FROM t",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        },
+        {
+          "name": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "nullability": "not_null"
+        },
+        {
+          "name": "ééééééééééééééééééééééééééééé",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bool",
+            "is_array": false
+          }
+        },
+        {
+          "name": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "nullability": "not_null"
+        },
+        {
+          "name": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "search-set",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) SEARCH BREADTH FIRST BY n SET sssssssssssssssssssssssssssssssssssssssssssssssssssssssssss CYCLE n SET \"ééééééééééééééééééééééééééééé\" USING pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp SELECT t.*, t.sssssssssssssssssssssssssssssssssssssssssssssssssssssssssss FROM t",
+    "expected": {
+      "diagnostics": [
+        "long_identifier"
+      ],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        },
+        {
+          "name": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "nullability": "not_null"
+        },
+        {
+          "name": "ééééééééééééééééééééééééééééé",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bool",
+            "is_array": false
+          }
+        },
+        {
+          "name": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "nullability": "not_null"
+        },
+        {
+          "name": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cycle-set",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) SEARCH BREADTH FIRST BY n SET ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss CYCLE n SET \"éééééééééééééééééééééééééééééé\" USING pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp SELECT t.*, t.ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss FROM t",
+    "expected": {
+      "diagnostics": [
+        "long_identifier"
+      ],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        },
+        {
+          "name": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "nullability": "not_null"
+        },
+        {
+          "name": "éééééééééééééééééééééééééééééé",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bool",
+            "is_array": false
+          }
+        },
+        {
+          "name": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "nullability": "not_null"
+        },
+        {
+          "name": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cycle-using",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) SEARCH BREADTH FIRST BY n SET ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss CYCLE n SET \"ééééééééééééééééééééééééééééé\" USING ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp SELECT t.*, t.ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss FROM t",
+    "expected": {
+      "diagnostics": [
+        "long_identifier"
+      ],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        },
+        {
+          "name": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "nullability": "not_null"
+        },
+        {
+          "name": "ééééééééééééééééééééééééééééé",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bool",
+            "is_array": false
+          }
+        },
+        {
+          "name": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "nullability": "not_null"
+        },
+        {
+          "name": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "nullability": "not_null"
+        }
+      ]
+    }
+  }
+]

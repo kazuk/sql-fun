@@ -1507,9 +1507,7 @@ pub(crate) struct Cte {
     #[getter(copy)]
     materialized: Option<bool>,
     body: CteBody,
-    #[getter(skip)]
     search: Option<Search>,
-    #[getter(skip)]
     cycle: Option<Cycle>,
 }
 
@@ -1578,14 +1576,15 @@ impl CteBody {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct Search {
     columns: Vec<String>,
+    #[getter(copy)]
     breadth_first: bool,
     sequence: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct Cycle {
     columns: Vec<String>,
     mark: String,

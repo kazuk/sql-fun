@@ -1,4 +1,7 @@
 mod ast;
+mod search_cycle;
+
+pub use self::search_cycle::SearchCycleCte;
 use crate::{
     ast::Dialect,
     context::ParseContext,
@@ -20,6 +23,8 @@ pub enum CteStatement {
     Unresolved,
     /// Analyzed body of a CTE with invalid recursion.
     InvalidRecursive(Box<Self>),
+    /// Recursive query with generated SEARCH or CYCLE outputs.
+    SearchCycle(Box<SearchCycleCte>),
     /// `SELECT` statement
     Select(Box<SelectStatement>),
     /// `INSERT` statement
@@ -78,6 +83,7 @@ impl CteStatement {
         match self {
             Self::Unresolved => None,
             Self::InvalidRecursive(body) => body.result_columns(),
+            Self::SearchCycle(query) => Some(query.columns()),
             Self::Select(query) => Some(query.result_columns()),
             Self::Insert(insert) => Some(insert.result_columns()),
             Self::Update(update) => Some(update.result_columns()),
@@ -118,6 +124,7 @@ impl CteStatement {
         match self {
             Self::Unresolved => false,
             Self::InvalidRecursive(body) => body.has_column(column),
+            Self::SearchCycle(query) => query.columns().has_column(column),
             Self::Select(query) => query.has_column(column),
             Self::Insert(insert) => insert.result_columns().has_column(column),
             Self::Update(update) => update.result_columns().has_column(column),
@@ -153,6 +160,15 @@ impl CteStatement {
         match self {
             Self::Unresolved => None,
             Self::InvalidRecursive(body) => body.resolved_column(column, index, skip),
+            Self::SearchCycle(query) => {
+                let columns = query.columns();
+                let result = if let Some(index) = index {
+                    columns.get_column_at(index)
+                } else {
+                    columns.get_column_with_skip_count(column, skip)
+                };
+                result.map(|column| column.create_column_definition())
+            }
             Self::Select(query) => SelectStatement::resolved_column(column, index, skip, query),
             Self::Insert(insert) => InsertStatement::resolved_column(column, index, skip, insert),
             Self::Update(update) => UpdateStatement::resolved_column(column, index, skip, update),
@@ -277,6 +293,7 @@ impl CteStatement {
                 body.walk(visitor)?;
             }
             Self::Select(query) => query.walk(visitor)?,
+            Self::SearchCycle(query) => query.walk(visitor)?,
             Self::Insert(insert) => insert.walk(visitor)?,
             Self::Update(update) => update.walk(visitor)?,
             Self::Delete(delete) => delete.walk(visitor)?,
@@ -289,6 +306,7 @@ impl CteStatement {
             Self::Unresolved => {}
             Self::InvalidRecursive(body) => body.visit(visitor)?,
             Self::Select(query) => query.visit(visitor)?,
+            Self::SearchCycle(query) => query.visit(visitor)?,
             Self::Insert(insert) => insert.visit(visitor)?,
             Self::Update(update) => update.visit(visitor)?,
             Self::Delete(delete) => delete.visit(visitor)?,

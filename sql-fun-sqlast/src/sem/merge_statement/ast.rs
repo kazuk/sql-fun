@@ -182,6 +182,21 @@ impl MergeStatement {
 mod test_retains_merge_bindings {
     use crate::test_helpers::{document_merge::catalog, statements::resolve_postgres as resolve};
 
+    #[test]
+    fn rejects_recursive_with_before_merge() {
+        let mut context = catalog(17);
+        let error = resolve(
+            "WITH RECURSIVE incoming(sid) AS (SELECT 1 UNION ALL SELECT sid FROM incoming WHERE false) MERGE INTO items t USING incoming s ON t.id=s.sid WHEN MATCHED THEN DELETE",
+            &mut context,
+        )
+        .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("WITH RECURSIVE is not supported for MERGE")
+        );
+    }
+
     #[rstest::rstest]
     #[case::on_bindings(
         "MERGE INTO items t USING incoming s ON t.id=s.sid WHEN MATCHED THEN DELETE"

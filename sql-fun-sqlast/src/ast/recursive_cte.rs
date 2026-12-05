@@ -137,3 +137,32 @@ impl CteBody {
         Some((query, set))
     }
 }
+
+impl Query {
+    pub(crate) fn has_top_level_cte_source(&self, name: &str) -> bool {
+        match self.body() {
+            QueryBody::Select(select) => select
+                .from()
+                .iter()
+                .any(|item| item.has_top_level_cte_source(name)),
+            _ => false,
+        }
+    }
+}
+
+impl FromItem {
+    fn has_top_level_cte_source(&self, name: &str) -> bool {
+        match self {
+            Self::Relation(relation) => relation.name().parts() == [name],
+            Self::Join(join) => {
+                join.left().has_top_level_cte_source(name)
+                    || join.right().has_top_level_cte_source(name)
+            }
+            Self::Group(group) => group
+                .items()
+                .iter()
+                .any(|item| item.has_top_level_cte_source(name)),
+            _ => false,
+        }
+    }
+}

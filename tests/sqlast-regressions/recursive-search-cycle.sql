@@ -1,0 +1,1 @@
+-- The project layer activates the selected lint configuration.

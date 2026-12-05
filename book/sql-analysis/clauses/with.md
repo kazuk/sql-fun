@@ -44,9 +44,31 @@ SELECT n FROM counter;
 
 PostgreSQL validation of recursive output collations and type modifiers such as
 `varchar(10)` remains incomplete. See [#1137](https://github.com/kazuk/sql-fun/issues/1137)
-and [#1138](https://github.com/kazuk/sql-fun/issues/1138). `SEARCH` and `CYCLE`
-generated columns and `MERGE` with recursive `WITH` remain unsupported
-([#1140](https://github.com/kazuk/sql-fun/issues/1140)).
+and [#1138](https://github.com/kazuk/sql-fun/issues/1138).
+PostgreSQL rejects `WITH RECURSIVE` on `MERGE`. Ordinary `WITH` is supported
+on `MERGE`.
+
+### SEARCH and CYCLE
+
+`SEARCH BREADTH FIRST BY ... SET name` adds an ordering column of type
+`record`. `SEARCH DEPTH FIRST BY ... SET name` adds an ordering column of
+type `record[]`. Use `ORDER BY name` in the consuming query to order its
+results.
+
+`CYCLE ... SET mark USING path` adds a cycle mark and a `record[]` path.
+The default mark is boolean. With `TO value DEFAULT default_value`, the
+mark uses the common type of the two values. That type must support the
+comparison used to stop recursion.
+
+SEARCH and CYCLE require a recursive UNION whose right arm reads the CTE
+directly in its FROM clause. The key lists use the CTE's regular output
+names, including explicit
+aliases. A key may appear once in each list. The generated names must
+differ from the regular output names and from each other. When both
+clauses appear, `SELECT *` returns the regular columns followed by the
+SEARCH ordering column, the CYCLE mark, and the CYCLE path. These columns
+are available to consumers of the CTE. Anonymous record shapes have no
+named type in the query result metadata returned by the analysis server.
 
 With the `sqlite` feature, SQLite supports SELECT CTEs and WITH before INSERT,
 UPDATE and DELETE. SQLite does not permit these modifying statements as CTE
@@ -89,6 +111,6 @@ promised for every unsupported CTE. Rule-local OLD/NEW conflicts use the
 [rules](../statements/rules.md) diagnostics. Body expressions retain their own
 diagnostics.
 
-The `long_identifier` lint currently omits the output name introduced by
-recursive CTE `SEARCH ... SET`.
-See [#1140](https://github.com/kazuk/sql-fun/issues/1140).
+When enabled, [long_identifier](../../diagnostics/long_identifier.md)
+checks each name assigned by `SEARCH ... SET`, `CYCLE ... SET`, and
+`CYCLE ... USING`.

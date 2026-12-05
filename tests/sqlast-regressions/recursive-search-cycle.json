@@ -1,0 +1,335 @@
+[
+  {
+    "name": "depth-first-forward-consumer",
+    "sql": "WITH RECURSIVE consumer AS (SELECT * FROM t), t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) SEARCH DEPTH FIRST BY n SET seq SELECT * FROM consumer",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        },
+        {
+          "name": "seq",
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cycle-explicit-text-mark",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) CYCLE n SET mark TO 'Y' DEFAULT NULL USING path SELECT * FROM t",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        },
+        {
+          "name": "mark",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          }
+        },
+        {
+          "name": "path",
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "search-missing-key",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) SEARCH DEPTH FIRST BY missing SET seq SELECT * FROM t",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_recursive_cte"
+      ],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "cycle-repeated-key",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) CYCLE n,n SET mark USING path SELECT * FROM t",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_recursive_cte"
+      ],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "generated-name-collision",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) SEARCH DEPTH FIRST BY n SET seq CYCLE n SET mark USING seq SELECT * FROM t",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_recursive_cte"
+      ],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "cycle-incompatible-mark",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) CYCLE n SET mark TO 1 DEFAULT false USING path SELECT * FROM t",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_recursive_cte"
+      ],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "nonrecursive-search",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1) SEARCH DEPTH FIRST BY n SET seq SELECT * FROM t",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_recursive_cte"
+      ],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "nested-recursive-source",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT * FROM (SELECT n FROM t WHERE false) q) SEARCH DEPTH FIRST BY n SET seq SELECT * FROM t",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_recursive_cte"
+      ],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "unknown",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "over-limit",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) SEARCH BREADTH FIRST BY n SET sssssssssssssssssssssssssssssssssssssssssssssssssssssssssss CYCLE n SET \"éééééééééééééééééééééééééééééé\" USING ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp SELECT t.*, t.sssssssssssssssssssssssssssssssssssssssssssssssssssssssssss FROM t",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        },
+        {
+          "name": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "nullability": "not_null"
+        },
+        {
+          "name": "éééééééééééééééééééééééééééééé",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bool",
+            "is_array": false
+          }
+        },
+        {
+          "name": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "nullability": "not_null"
+        },
+        {
+          "name": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "limit",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) SEARCH BREADTH FIRST BY n SET ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss CYCLE n SET U&\"\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\\00E9\" USING pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp SELECT t.*, t.ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss FROM t",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        },
+        {
+          "name": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "nullability": "not_null"
+        },
+        {
+          "name": "ééééééééééééééééééééééééééééé",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bool",
+            "is_array": false
+          }
+        },
+        {
+          "name": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "nullability": "not_null"
+        },
+        {
+          "name": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cycle-varchar-mark",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) CYCLE n SET mark TO varchar 'Y' DEFAULT varchar 'N' USING path SELECT * FROM t",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        },
+        {
+          "name": "mark",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "varchar",
+            "is_array": false
+          }
+        },
+        {
+          "name": "path",
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cycle-numeric-mark",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) CYCLE n SET mark TO 1 DEFAULT 0.0 USING path SELECT * FROM t",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        },
+        {
+          "name": "mark",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "numeric",
+            "is_array": false
+          }
+        },
+        {
+          "name": "path",
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cycle-mark-without-equality",
+    "sql": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) CYCLE n SET mark TO json '1' DEFAULT json '0' USING path SELECT * FROM t",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_recursive_cte"
+      ],
+      "columns": [
+        {
+          "name": "n",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  }
+]

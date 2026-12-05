@@ -531,6 +531,14 @@ aliases, forward dependencies, nested shadowing, recursion placement, and
 output width and type diagnostics. Rust tests cover recursive parameter edges
 and the shared SQLite binding path.
 
+Issue #1140 adds `recursive-search-cycle` and `recursive-search-cycle-lint`
+on PostgreSQL 17–19 through both maintained paths. They cover generated
+column order and types, later CTE consumers, invalid names and shape, and
+identifier byte limits. The project level activates the enabled fixture's
+lint configuration. Paired cases compare exact result metadata without and
+with the lint. Rust tests inspect completed key bindings, anonymous record
+fields, warning counts, and the MERGE recursive-WITH rejection.
+
 The `deprecated-references` project fixture checks the exact query diagnostics
 for a deprecated table, a deprecated column selected through an alias, and an
 unrelated column on the same non-deprecated table. The shared runner stages its

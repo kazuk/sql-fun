@@ -17,5 +17,5 @@ leaves five bytes for a suffix such as `_pkey` on standard builds. A budget
 around 55–58 bytes can leave room for generated names. Longer suffixes such as
 `_<column>_seq` can still cause shortening, depending on the names involved.
 
-The rule currently omits the output name introduced by recursive CTE
-`SEARCH ... SET`. See [#1140](https://github.com/kazuk/sql-fun/issues/1140).
+For recursive CTEs, the rule checks each output name assigned by
+`SEARCH ... SET`, `CYCLE ... SET`, and `CYCLE ... USING`.

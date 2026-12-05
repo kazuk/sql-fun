@@ -1,4 +1,5 @@
 use crate::names::LocalName;
+use crate::sem::cte::SearchCycleCte;
 use std::collections::{HashMap, HashSet};
 
 use crate::{
@@ -130,11 +131,7 @@ impl CteStatement {
         for column in entry.column_names() {
             LocalName::from(column.as_str()).lint_identifier_length(context)?;
         }
-        if entry.requires_recursive() {
-            return Err(AnalysisError::unexpected_input_error(
-                "SEARCH and CYCLE are not supported in recursive CTE analysis",
-            ));
-        }
+        SearchCycleCte::lint_names(entry, context)?;
         let rule = match outer {
             Some(scope) => scope.direct_rule_identity(),
             None => None,
@@ -155,10 +152,15 @@ impl CteStatement {
         let from = FromClause::default();
         let restricted = outer.map(ScalarAnalysisContext::without_rule_rows);
         let scope = ScalarAnalysisContext::nested(with, &from, restricted.as_ref());
-        if recursive {
-            Self::from_recursive_ast(entry, context, &scope)
+        let body = if recursive {
+            Self::from_recursive_ast(entry, context, &scope)?
         } else {
-            Self::from_ast_cte_body(entry.body(), context, &scope, &entry.column_names())
+            Self::from_ast_cte_body(entry.body(), context, &scope, &entry.column_names())?
+        };
+        if entry.requires_recursive() {
+            SearchCycleCte::attach(entry, body, context, &scope)
+        } else {
+            Ok(body)
         }
     }
 

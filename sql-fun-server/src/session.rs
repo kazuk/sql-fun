@@ -3,6 +3,7 @@ mod context_handle_registry;
 mod facade;
 mod initialization;
 mod lint_expectations;
+mod list_object;
 mod query_analysis;
 
 use self::{

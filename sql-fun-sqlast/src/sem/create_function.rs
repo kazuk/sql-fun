@@ -272,6 +272,16 @@ impl CreateFunction {
     pub const fn object_kind(&self) -> ObjectKind {
         self.object_kind
     }
+    /// Whether this retained definition declares a procedure.
+    pub fn is_procedure(&self) -> bool {
+        self.object_kind == ObjectKind::PROCEDURE
+    }
+
+    /// Whether this retained definition declares an aggregate.
+    pub fn is_aggregate(&self) -> bool {
+        self.object_kind == ObjectKind::AGGREGATE || self.catalog_aggregate()
+    }
+
     pub(crate) fn retain_privilege_declarations(&mut self, previous: &Self) {
         self.privilege_declarations
             .clone_from(&previous.privilege_declarations);

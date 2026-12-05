@@ -123,6 +123,7 @@
 - [CLI Reference and common options](cli/index.md)
   - [init](cli/init.md)
   - [analyze](cli/analyze.md)
+  - [list-object](cli/list-object.md)
   - [test](cli/test.md)
   - [check](cli/check.md)
   - [extract](cli/extract.md)

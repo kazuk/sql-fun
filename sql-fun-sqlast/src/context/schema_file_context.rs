@@ -40,10 +40,10 @@ use crate::{
     ast::ObjectKind,
     context::{
         BaseParseContext, CursorBindings, DiagnosticContext, ExtensionInfoRead, FrozenBaseContext,
-        GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan, OperatorFamilyInfoRead,
-        OperatorInfoRead, OwnershipInfoRead, ParameterTypeHints, ParseContext, RuleInfoRead,
-        SearchPathRead, SourceAccessService, TableInfoRead, TriggerInventoryMember,
-        TriggerInventoryScope, ViewInfoRead,
+        GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan, NamedCatalogKind,
+        OperatorFamilyInfoRead, OperatorInfoRead, OperatorSignatureVisitor, OwnershipInfoRead,
+        ParameterTypeHints, ParseContext, RuleInfoRead, SearchPathRead, SourceAccessService,
+        TableInfoRead, TriggerInventoryMember, TriggerInventoryScope, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyLayer, DependencyRegistration},
         ownership::{ConfiguredRoles, OwnershipCatalog},
     },
@@ -52,16 +52,16 @@ use crate::{
         AccessMethodDefinition, AlterIndex, AlterOperator, AlterOwner, AnalysisError,
         AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget, CastDefinition,
         CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference, CreateExtension,
-        CreateForeignDataWrapper, CreateIndex, CreateOperator, CreateRule, CreateSchema,
-        CreateTrigger, CursorInfo, DatabaseCollation, DropOperator, ExtensionMembershipChange,
-        ForeignServerDefinition, FunctionTombstone, ImplicitChange, InsertConflict, Kind,
-        ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition, OperatorFamily,
-        OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant as SemOverloadVariant,
-        OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, Role,
-        RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr, SourcePathWithSpan,
-        TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
-        TypeReference, VariableSet, ViewDeleteSupport, ViewInsertSupport, ViewLike,
-        ViewMergeSupport, ViewTombstone, ViewUpdateSupport,
+        CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator, CreateRule,
+        CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropOperator,
+        ExtensionMembershipChange, ForeignServerDefinition, FunctionTombstone, ImplicitChange,
+        InsertConflict, Kind, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
+        OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
+        OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
+        ParameterConstraints, Role, RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr,
+        SourcePathWithSpan, TextSearchDictionaryDefinition, TextSearchTemplateDefinition,
+        TriggerIdentity, TypeReference, VariableSet, ViewDeleteSupport, ViewInsertSupport,
+        ViewLike, ViewMergeSupport, ViewTombstone, ViewUpdateSupport,
         conflict_info::infer_from_catalog,
         conflict_masters::{
             lookup_collation as conflict_masters_lookup_collation,
@@ -1064,6 +1064,119 @@ impl crate::context::TransformationInfoRead for SchemaCatalog {}
 impl crate::context::TransformationInfoWrite for SchemaFileContext {}
 
 impl BaseParseContext for SchemaCatalog {
+    fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
+        // A layer can retain inherited siblings beside its own declarations.
+        // Comparing signatures with the parent would also drop a local recreation.
+        for map in [
+            &self.binary_operators,
+            &self.left_unary_operators,
+            &self.right_unary_operators,
+        ] {
+            for (key, definition) in map.iter() {
+                let Some(operator) = OperatorName::from_catalog_key(&key) else {
+                    continue;
+                };
+                let name = operator.full_name().expect("valid operator name");
+                definition.visit_operands(|left, right| visit(&name, left, right));
+            }
+        }
+    }
+
+    fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
+        self.functions.visit_definitions(&mut |name, definition| {
+            if !self
+                .function_tombstones
+                .contains_key(&definition.ownership_identity(name))
+            {
+                visit(name, definition);
+            }
+        });
+    }
+
+    fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+        for (_, schema) in self.schemas.iter() {
+            visit(
+                NamedCatalogKind::Schema,
+                &FullName::from_local_name(schema.name()),
+            );
+        }
+        for (key, kind) in self.objects.iter() {
+            let name: FullName = key.parse().expect("canonical relation key");
+            if self.renamed_relations.contains(&name)
+                || self.view_tombstones.contains_key(&name)
+                || (*kind == Kind::index() && self.dropped_indexes.contains(&name))
+            {
+                continue;
+            }
+            visit(NamedCatalogKind::Relation(*kind), &name);
+        }
+        for (name, _) in self.extensions.iter() {
+            visit(
+                NamedCatalogKind::Extension,
+                &FullName::from_local_name(&name),
+            );
+        }
+        for name in self.installed_extensions.keys() {
+            if !self.extensions.contains(name) {
+                visit(
+                    NamedCatalogKind::Extension,
+                    &FullName::from_local_name(name),
+                );
+            }
+        }
+        for name in self.foreign_data_wrappers.keys() {
+            visit(
+                NamedCatalogKind::ForeignDataWrapper,
+                &FullName::from_local_name(name),
+            );
+        }
+        for name in self.foreign_servers.keys() {
+            visit(
+                NamedCatalogKind::ForeignServer,
+                &FullName::from_local_name(name),
+            );
+        }
+        for name in self.access_methods.keys() {
+            visit(
+                NamedCatalogKind::AccessMethod,
+                &FullName::from_local_name(name),
+            );
+        }
+        for name in self.text_search_templates.keys() {
+            visit(NamedCatalogKind::TextSearchTemplate, name);
+        }
+        for name in self.text_search_dictionaries.keys() {
+            visit(NamedCatalogKind::TextSearchDictionary, name);
+        }
+        for (identity, definition) in &self.rules {
+            if definition.is_some() {
+                visit(NamedCatalogKind::Rule(identity.target()), identity.name());
+            }
+        }
+        for (identity, definition) in &self.triggers {
+            if definition.is_some() {
+                visit(
+                    NamedCatalogKind::Trigger(identity.relation()),
+                    identity.name(),
+                );
+            }
+        }
+        for class in &self.operator_classes {
+            visit(
+                NamedCatalogKind::OperatorClass(class.access_method()),
+                &class.qualified_name(),
+            );
+        }
+        for key in self.operator_families.keys() {
+            visit(NamedCatalogKind::OperatorFamily(&key.method), &key.name);
+        }
+        self.types.visit_names(|name| {
+            if !self.renamed_types.contains(name) {
+                visit(NamedCatalogKind::Type, name);
+            }
+        });
+    }
+
     fn dependency_targets(&self, dependent: &DependencyIdentity) -> &[DependencyIdentity] {
         self.dependencies
             .sources(dependent)

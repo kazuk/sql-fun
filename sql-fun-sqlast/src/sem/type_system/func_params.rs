@@ -137,7 +137,8 @@ impl FunctionParam {
             Self::Table(p) => p.name(),
         }
     }
-    pub(crate) fn default_expression(&self) -> Option<&SemScalarExpr> {
+    /// Retained default expression for this declared parameter.
+    pub fn default_expression(&self) -> Option<&SemScalarExpr> {
         match self {
             Self::In(p) => p.default_expr(),
             Self::Out(p) => p.default_expr(),

@@ -187,7 +187,7 @@ connector = 'orders-connector'
             .unwrap();
         (args, metadata.get(datasource).unwrap().clone())
     }
-    pub(super) fn builtin_sql(&self) -> PathBuf {
+    pub(crate) fn builtin_sql(&self) -> PathBuf {
         self.home().join("postgres/17/schema.sql")
     }
     pub(super) fn builtin_key(&self) -> SchemaContextKey {

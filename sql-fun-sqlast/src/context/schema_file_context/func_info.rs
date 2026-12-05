@@ -17,6 +17,16 @@ use crate::{
 pub struct FunctionDefinitionCollection(TrieMap<Vec<CreateFunction>>, Vec<FullName>);
 
 impl FunctionDefinitionCollection {
+    pub(super) fn visit_definitions(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
+        for name in &self.1 {
+            if let Some(definitions) = self.0.get(&name.to_string()) {
+                for definition in definitions {
+                    visit(name, definition);
+                }
+            }
+        }
+    }
+
     pub(super) fn append_names(&self, names: &mut Vec<FullName>) {
         for name in &self.1 {
             if !names.contains(name) {

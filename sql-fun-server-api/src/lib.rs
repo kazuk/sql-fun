@@ -118,12 +118,22 @@ mod rpc_schema {
     use crate::{
         Collection,
         payloads::{
-            AnalyzeQueryArgs, AnalyzeQueryResponse, EchoArgs, InitializeSchemaArgs,
-            ReadCollectionArgs, ReleaseCollectionArgs, ReportLintExpectationsArgs,
+            AnalyzeQueryArgs, AnalyzeQueryResponse, EchoArgs, InitializeSchemaArgs, ListObjectArgs,
+            ObjectSummary, ReadCollectionArgs, ReleaseCollectionArgs, ReportLintExpectationsArgs,
             ReportLintExpectationsResponse, SchemaContext, SqlToken, TokenizeSqlArgs,
         },
     };
     use ::typed_openrpc::RpcMethod;
+
+    pub struct ListObjectMethod;
+
+    impl RpcMethod for ListObjectMethod {
+        const NAME: &'static str = "list_object";
+        const SUMMARY: &'static str = "list objects defined in the selected schema layer";
+
+        type Params = ListObjectArgs;
+        type Result = Collection<ObjectSummary>;
+    }
 
     pub struct InitializeSchemaContextMethod;
 
@@ -198,6 +208,7 @@ mod rpc_schema {
         registry.register_method::<EchoMethod>();
         registry.register_method::<TokenizeSqlMethod>();
         registry.register_method::<InitializeSchemaContextMethod>();
+        registry.register_method::<ListObjectMethod>();
         registry.register_method::<ReadCollectionMethod>();
         registry.register_method::<ReleaseCollectionMethod>();
         registry.register_method::<AnalyzeQueryMethod>();

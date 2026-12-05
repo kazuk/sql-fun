@@ -38,7 +38,7 @@ pub(crate) use self::schema_file_context::IndexRenameTargetUpdate;
 pub use self::{
     access_method_info::{AccessMethodInfoRead, AccessMethodInfoWrite},
     base_context::{BaseContext, PgBuiltInFunctions, PgBuiltinCasts, PgBuiltinOperators},
-    base_parse_context::BaseParseContext,
+    base_parse_context::{BaseParseContext, NamedCatalogKind, OperatorSignatureVisitor},
     cast_info::{CastCatalogLayer, CastInfoRead},
     conflict_info::ConflictInfoRead,
     diagnostic::DiagnosticContext,

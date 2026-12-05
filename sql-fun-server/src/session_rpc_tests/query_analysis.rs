@@ -51,6 +51,80 @@ async fn query_rpc_analyzes_typed_select_and_dml(
     connection.finish().await.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn query_rpc_keeps_catalog_changes_within_one_request() {
+    let project = query_project();
+    // Use the same authenticated session and handle for both requests.
+    let mut connection = heavy::Connection::start(16384, 2).await;
+    connection.authenticate().await;
+    let initialized = connection
+        .rpc(
+            "initialize_schema_context",
+            &project.rpc_request("CREATE TABLE entries(id int4);"),
+        )
+        .await;
+    let handle = &initialized["result"]["context_handle"];
+    let response = connection
+        .rpc(
+            "analyze_query",
+            &json!({
+                "context_handle": handle,
+                "query": {"Text": concat!(
+                    "CREATE TABLE request_local (id int4); ",
+                    "SELECT $1 IS NULL; ",
+                    "SELECT id FROM request_local;"
+                )}
+            }),
+        )
+        .await;
+    let items = response["result"]["queries"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3, "{response}");
+    assert_eq!(items[0]["complete"], true, "{response}");
+    assert_eq!(items[1]["complete"], false, "{response}");
+    assert_eq!(items[1]["parameters"]["total_length"], 1, "{response}");
+    assert_eq!(
+        items[1]["probrems"]["items"][0]["code"], "parameter_type_unresolved",
+        "{response}"
+    );
+    assert_eq!(items[2]["complete"], true, "{response}");
+    assert_eq!(items[2]["parameters"]["total_length"], 0, "{response}");
+    assert_eq!(items[2]["probrems"]["total_length"], 0, "{response}");
+    assert_eq!(
+        items[2]["result_columns"]["items"][0]["column_type"]["local_name"], "int4",
+        "{response}"
+    );
+
+    let isolated = connection
+        .rpc(
+            "analyze_query",
+            &json!({"context_handle": handle, "query": {"Text": "SELECT id FROM request_local"}}),
+        )
+        .await;
+    let item = &isolated["result"]["queries"]["items"][0];
+    assert_eq!(item["complete"], false, "{isolated}");
+    assert!(
+        item["probrems"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|problem| problem["code"] == "relation_not_found"),
+        "{isolated}"
+    );
+
+    let baseline = connection
+        .rpc(
+            "analyze_query",
+            &json!({"context_handle": handle, "query": {"Text": "SELECT id FROM entries"}}),
+        )
+        .await;
+    assert_eq!(
+        baseline["result"]["queries"]["items"][0]["complete"], true,
+        "{baseline}"
+    );
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
 // Timed-out test query_rpc_preserves_numbering_and_session_lifecycle was removed in 65f5ccbb13e0.
 fn catalog(ctes: &[(&str, &str)]) -> Value {
     let mut parameters = ::sql_fun_core::CteParameterCollection::default();

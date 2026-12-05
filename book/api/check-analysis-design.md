@@ -173,6 +173,12 @@ fetch query results. The [method reference](methods/analyze_query.md) describes
 the request and response schemas.
 <!-- rumdl-enable MD057 -->
 
+Within one request, statements are analyzed in order. Schema changes from
+earlier statements are visible to later statements in that request. Each new
+request starts from the initialized schema selected by its `context_handle`.
+Send dependent statements together when a statement needs a schema change
+introduced by an earlier statement.
+
 Always supply `query`. Supply `resolved_cte_catalog` separately when using
 resolved CTE dependencies:
 

@@ -5897,6 +5897,257 @@
       }
     },
     {
+      "name": "list_object",
+      "summary": "list objects defined in the selected schema layer",
+      "deprecated": null,
+      "tags": [],
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "ListObjectArgs",
+            "description": "Filters for schema object enumeration.",
+            "type": "object",
+            "properties": {
+              "context_handle": {
+                "description": "Session handle of the schema layer to enumerate.",
+                "$ref": "#/$defs/ContextHandle"
+              },
+              "object_kinds": {
+                "description": "Match any of these concrete kinds. Omission and an empty list match all kinds.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ListObjectKind"
+                },
+                "default": []
+              },
+              "name_prefix": {
+                "description": "Literal case-sensitive prefix of the stored local name.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name_contains": {
+                "description": "Literal case-sensitive substring of the stored local name.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "schema": {
+                "description": "Exact stored schema name.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "context_handle"
+            ],
+            "$defs": {
+              "ContextHandle": {
+                "description": "Opaque identifier for a connection's registered semantic analysis context.\n\nConstructing a handle does not register a context or grant access. Handles\nresolve only in the connection that issued them.",
+                "type": "string"
+              },
+              "ListObjectKind": {
+                "description": "Concrete kinds accepted by schema enumeration.",
+                "oneOf": [
+                  {
+                    "description": "Schema definition.",
+                    "type": "string",
+                    "const": "Schema"
+                  },
+                  {
+                    "description": "Table definition.",
+                    "type": "string",
+                    "const": "Table"
+                  },
+                  {
+                    "description": "View definition.",
+                    "type": "string",
+                    "const": "View"
+                  },
+                  {
+                    "description": "Materialized view definition.",
+                    "type": "string",
+                    "const": "MaterializedView"
+                  },
+                  {
+                    "description": "Sequence definition.",
+                    "type": "string",
+                    "const": "Sequence"
+                  },
+                  {
+                    "description": "Type definition.",
+                    "type": "string",
+                    "const": "Type"
+                  },
+                  {
+                    "description": "Index definition.",
+                    "type": "string",
+                    "const": "Index"
+                  },
+                  {
+                    "description": "Function definition.",
+                    "type": "string",
+                    "const": "Function"
+                  },
+                  {
+                    "description": "Aggregate definition.",
+                    "type": "string",
+                    "const": "Aggregate"
+                  },
+                  {
+                    "description": "Procedure definition.",
+                    "type": "string",
+                    "const": "Procedure"
+                  },
+                  {
+                    "description": "Operator definition.",
+                    "type": "string",
+                    "const": "Operator"
+                  },
+                  {
+                    "description": "A extension definition.",
+                    "type": "string",
+                    "const": "Extension"
+                  },
+                  {
+                    "description": "A foreign data wrapper definition.",
+                    "type": "string",
+                    "const": "ForeignDataWrapper"
+                  },
+                  {
+                    "description": "A foreign server definition.",
+                    "type": "string",
+                    "const": "ForeignServer"
+                  },
+                  {
+                    "description": "A access method definition.",
+                    "type": "string",
+                    "const": "AccessMethod"
+                  },
+                  {
+                    "description": "A text search template definition.",
+                    "type": "string",
+                    "const": "TextSearchTemplate"
+                  },
+                  {
+                    "description": "A text search dictionary definition.",
+                    "type": "string",
+                    "const": "TextSearchDictionary"
+                  },
+                  {
+                    "description": "A cast definition.",
+                    "type": "string",
+                    "const": "Cast"
+                  },
+                  {
+                    "description": "A rule definition.",
+                    "type": "string",
+                    "const": "Rule"
+                  },
+                  {
+                    "description": "A trigger definition.",
+                    "type": "string",
+                    "const": "Trigger"
+                  },
+                  {
+                    "description": "A operator class definition.",
+                    "type": "string",
+                    "const": "OperatorClass"
+                  },
+                  {
+                    "description": "A operator family definition.",
+                    "type": "string",
+                    "const": "OperatorFamily"
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "title": "Collection",
+          "description": "collection",
+          "type": "object",
+          "properties": {
+            "handle": {
+              "description": "handle for collecttion",
+              "$ref": "#/$defs/CollectionHandle"
+            },
+            "total_length": {
+              "description": "length of collection",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "offset": {
+              "description": "offset of items",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "require_release": {
+              "description": "When true, the client must call `release_collection`.",
+              "type": "boolean"
+            },
+            "items": {
+              "description": "collection items",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ObjectSummary"
+              }
+            }
+          },
+          "required": [
+            "handle",
+            "total_length",
+            "offset",
+            "require_release",
+            "items"
+          ],
+          "$defs": {
+            "CollectionHandle": {
+              "description": "collection handle",
+              "type": "string"
+            },
+            "ObjectSummary": {
+              "description": "A lightweight selectable schema object.",
+              "type": "object",
+              "properties": {
+                "qualified_name": {
+                  "description": "SQL-qualified display name.",
+                  "type": "string"
+                },
+                "display_hint": {
+                  "description": "Presentation-only disambiguation hint, possibly empty.",
+                  "type": "string"
+                },
+                "resource_id": {
+                  "description": "Exact identity within the selected schema context.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "qualified_name",
+                "display_hint",
+                "resource_id"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "read_collection",
       "summary": "read a collection",
       "deprecated": null,

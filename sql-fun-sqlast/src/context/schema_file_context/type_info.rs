@@ -189,6 +189,14 @@ mod shell_membership_tests {
 pub(super) struct TypeDefinitionCollection(TrieMap<TypeDefinition>);
 
 impl TypeDefinitionCollection {
+    pub(super) fn visit_names(&self, mut visit: impl FnMut(&FullName)) {
+        for (_, definition) in self.0.iter() {
+            if let Some(name) = definition.full_name() {
+                visit(name);
+            }
+        }
+    }
+
     fn generated_array_type(
         &self,
         key: &FullName,

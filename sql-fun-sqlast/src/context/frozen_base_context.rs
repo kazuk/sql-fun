@@ -606,6 +606,27 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::BaseParseContext for $context {
+            fn local_operators(&self, visit: &mut crate::context::OperatorSignatureVisitor<'_>) {
+                self.$catalog().local_operators(visit);
+            }
+
+            fn local_routines(
+                &self,
+                visit: &mut dyn FnMut(&crate::names::FullName, &crate::sem::CreateFunction),
+            ) {
+                self.$catalog().local_routines(visit);
+            }
+
+            fn local_named_objects(
+                &self,
+                visit: &mut dyn FnMut(
+                    crate::context::NamedCatalogKind<'_>,
+                    &crate::names::FullName,
+                ),
+            ) {
+                self.$catalog().local_named_objects(visit);
+            }
+
             fn dependency_targets(
                 &self,
                 dependent: &crate::context::dependency::DependencyIdentity,

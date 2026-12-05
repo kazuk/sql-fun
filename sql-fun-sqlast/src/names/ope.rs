@@ -104,6 +104,20 @@ impl OperatorName {
         }
     }
 
+    pub(crate) fn from_catalog_key(key: &str) -> Option<Self> {
+        // Operator symbols have no dots. Any preceding dot belongs to the
+        // rendered namespace or separates it from the final operator symbol.
+        if let Some((schema, operator)) = key.rsplit_once('.') {
+            let schema: FullName = schema.parse().ok()?;
+            if schema.schema().is_some() {
+                return None;
+            }
+            Some(Self::from_parts(Some(schema.name().as_str()), operator))
+        } else {
+            Some(Self::from_parts(None, key))
+        }
+    }
+
     pub(crate) fn from_full_name(name: &FullName) -> Self {
         Self::from_parts(name.schema().map(SchemaName::as_str), name.name().as_str())
     }

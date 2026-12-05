@@ -516,3 +516,60 @@ async fn lint_reports_preserve_connection_isolation_and_allow_more_analysis() {
     first.finish().await.unwrap();
     second.finish().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn list_object_filters_one_layer_and_returns_resource_ids() {
+    let project = SchemaProject::new();
+    let request = project.rpc_request(
+        r#"
+        CREATE SCHEMA "empty.schema";
+        CREATE TABLE public."order.items" (id integer);
+        CREATE FUNCTION public.removed(integer) RETURNS integer LANGUAGE SQL AS 'SELECT $1';
+        DROP FUNCTION public.removed(integer);
+        "#,
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let omitted = ::serde_json::json!({"context_handle": context});
+    let empty = ::serde_json::json!({"context_handle": context, "object_kinds": []});
+    let selected = ::serde_json::json!({
+        "context_handle": context,
+        "object_kinds": ["Schema", "Table", "Table"],
+    });
+    let all = connection.rpc("list_object", &omitted).await;
+    let all_items = all["result"]["items"].as_array().unwrap();
+    for id in ["schema:empty%2Eschema", "table:public.order%2Eitems"] {
+        assert!(
+            all_items.iter().any(|item| item["resource_id"] == id),
+            "{all}"
+        );
+    }
+    assert!(
+        !all_items
+            .iter()
+            .any(|item| item["resource_id"] == "type:pg_catalog.int4")
+    );
+    assert!(!all_items.iter().any(|item| {
+        item["resource_id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("func:public.removed:"))
+    }));
+    let unfiltered = connection.rpc("list_object", &empty).await;
+    assert_eq!(unfiltered["result"]["items"], all["result"]["items"]);
+    let filtered = connection.rpc("list_object", &selected).await;
+    assert_eq!(filtered["result"]["total_length"], 2, "{filtered}");
+    for (reply, handle) in [
+        (&all, &all["result"]["handle"]),
+        (&unfiltered, &unfiltered["result"]["handle"]),
+        (&filtered, &filtered["result"]["handle"]),
+    ] {
+        assert_eq!(reply["result"]["require_release"], true);
+        let release = ::serde_json::json!({"collection_handle": handle});
+        let released = connection.rpc("release_collection", &release).await;
+        assert!(released.get("result").is_some(), "{released}");
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}

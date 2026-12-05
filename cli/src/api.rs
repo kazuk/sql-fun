@@ -173,6 +173,7 @@ impl ApiInput {
             "tokenize_sql" => typed::<::sql_fun_server_api::payloads::TokenizeSqlArgs>(params),
             "echo" => typed::<EchoArgs>(params),
             "initialize_schema_context" => typed::<InitializeSchemaArgs>(params),
+            "list_object" => typed::<::sql_fun_client::payloads::ListObjectArgs>(params),
             "read_collection" => typed::<ReadCollectionArgs>(params),
             "release_collection" => typed::<ReleaseCollectionArgs>(params),
             "analyze_query" => typed::<AnalyzeQueryArgs>(params),

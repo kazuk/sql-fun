@@ -1,0 +1,41 @@
+# Browse the current project schema
+
+The bare command discovers the project and lists the dump's definitions across
+kinds. The builtin integer type appears only when listing the builtin layer.
+
+```scrut
+$ project="$SQL_FUN_API_FIXTURE/list-project"
+> mkdir "$project"
+> sed 's/database.products/database.default/' \
+>   "$SQL_FUN_API_FIXTURE/Cargo.toml" > "$project/Cargo.toml"
+> printf 'CREATE SCHEMA empty; CREATE TABLE public.entries(id int4);\n' > "$project/sqlfun.develop.sql"
+> cd "$project"
+> unset SQL_FUN_DATASOURCE SQL_FUN_SCHEMA SQL_FUN_SCHEMA_FILE
+> export SQL_FUN_HOME="$SQL_FUN_API_FIXTURE/home"
+> "$SQL_FUN_BIN" list-object | cut -f2
+schema:empty
+table:public.entries
+type:public.entries
+```
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> "$SQL_FUN_BIN" list-object --kind table --kind table --kind type \
+>   --schema public --name-prefix ent --name-contains tri --json |
+> jq -r '.[].resource_id'
+table:public.entries
+type:public.entries
+```
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> "$SQL_FUN_BIN" list-object --schema-level builtin --kind type --json |
+> jq -r '.[].resource_id'
+type:pg_catalog.int4
+```
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> "$SQL_FUN_BIN" list-object --name-prefix Entries --json
+[]
+```

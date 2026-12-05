@@ -11,11 +11,16 @@ mod analyze_query;
 mod describe_table;
 mod echo;
 mod initialize_schema;
+mod list_object;
 mod object_kind;
 mod report_lint_expectations;
 mod tokenize_sql;
 mod traversal;
 
+pub use self::list_object::{
+    ListObjectArgs, ListObjectKind, ObjectSummary, ResourceName, decode_resource_component,
+    decode_resource_name, encode_resource_component, encode_resource_name,
+};
 pub use self::tokenize_sql::{SqlToken, TokenCategory, TokenizeSqlArgs};
 
 pub use self::traversal::{CollectionPage, CollectionReference, CollectionTraversal};

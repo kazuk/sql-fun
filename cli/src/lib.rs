@@ -10,6 +10,7 @@ mod docker;
 mod extract;
 mod highlighter_theme;
 mod init;
+mod list_object;
 mod runnable;
 
 use ::sql_fun_core::SqlFunArgs;

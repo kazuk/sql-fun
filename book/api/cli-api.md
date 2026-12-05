@@ -89,12 +89,12 @@ string `"2.0"`. An explicitly invalid version is rejected.
 
 `echo` requires `params` to be an object or array. Both can contain nested JSON
 values, including null. Scalar or null parameters are rejected. Other accepted
-method names are `initialize_schema_context`, `read_collection`,
+method names are `initialize_schema_context`, `list_object`, `read_collection`,
 `release_collection`, `tokenize_sql`, `analyze_query`, `report_lint_expectations`,
 and `describe_table`,
 with parameters matching their public API argument types.
 The server dispatches `echo`, `tokenize_sql`, `initialize_schema_context`,
-`read_collection`, `release_collection`, `analyze_query`, and
+`list_object`, `read_collection`, `release_collection`, `analyze_query`, and
 `report_lint_expectations`. The CLI accepts
 `describe_table`, but the server does not dispatch it and returns an
 unknown-method error. See the
@@ -191,3 +191,26 @@ The client still buffers complete responses, so higher limits permit larger
 allocations. Decoding, concurrent/queued responses, and complete collection
 materialization add memory use beyond one frame. This setting is a per-response
 resource bound, not a total-process memory budget.
+
+### Listing schema objects
+
+Send `list_object` with the `context_handle` returned by schema initialization
+on the same connection. This searches the selected layer's definitions.
+Specify `object_kinds` to match any of those concrete kinds. Omit it or send
+an empty array to match every supported kind. Use `name_prefix`,
+`name_contains`, and `schema` for literal, case-sensitive filters. Every
+supplied name or schema filter must match.
+
+The result is a collection. Use its handle to read further pages and release
+the collection when finished. Each item has `qualified_name`, `display_hint`,
+and `resource_id`. The latter is the exact identity in the selected context.
+Keep the entire identifier, including its percent escapes, when storing it
+or passing it between API operations. The display fields are intended for
+human readers.
+
+A resource ID starts with the concrete kind followed by a colon. A named
+object uses its qualified name, for example `table:public.orders`. Literal
+delimiters inside components use uppercase UTF-8 percent escapes, so a table
+named `order.items` in `public` is `table:public.order%2Eitems`. Routine,
+operator, and parent-scoped IDs carry additional identity fields. Clients can
+use the returned string as-is, including for overloaded objects.

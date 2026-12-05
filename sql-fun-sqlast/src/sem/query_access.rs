@@ -682,6 +682,57 @@ mod tests {
         }));
     }
     #[test]
+    fn generated_cte_output_preserves_key_access() -> testresult::TestResult {
+        use crate::{
+            sem::QueryAccess,
+            test_helpers::{
+                heavy::selected_root::selected_root,
+                statements::{apply, layer, schema_postgres},
+            },
+        };
+        use std::path::Path;
+
+        // CYCLE uses the real boolean equality family and negator.
+        let base = selected_root()?;
+        let context = schema_postgres(
+            "CREATE TABLE public.a (id integer, value integer)",
+            layer(&base, Path::new("query.sql")),
+        )?;
+        let analysis = apply(
+            context,
+            "WITH RECURSIVE c(n, other) AS (
+                SELECT id, value FROM public.a UNION ALL SELECT n, other FROM c WHERE false
+            ) SEARCH DEPTH FIRST BY n SET seq CYCLE n SET mark USING path
+            SELECT path FROM c WHERE mark ORDER BY seq",
+            Dialect::postgres(),
+        )?;
+        assert!(
+            analysis.context().problems().is_empty(),
+            "{:?}",
+            analysis.context().problems()
+        );
+        let accesses = QueryAccess::from_statement(analysis.context(), analysis.ast())?;
+        for purpose in [
+            AccessKind::select_ordering(),
+            AccessKind::select_filter(),
+            AccessKind::select_output(),
+        ] {
+            let columns: Vec<_> = accesses
+                .records()
+                .iter()
+                .filter_map(|access| {
+                    if *access.access_kind() == purpose && access.relation().local_name() == "a" {
+                        access.column_name().as_ref().map(|column| column.as_str())
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            assert_eq!(columns, ["id"], "{purpose:?}: {:?}", accesses.records());
+        }
+        Ok(())
+    }
+    #[test]
     fn diagnosed_conflict_selection_preserves_bound_column_purpose() {
         let (accesses, _) = query_access::analyze_diagnosed(
             "INSERT INTO a(id) VALUES(1) ON CONFLICT(id) DO NOTHING",
@@ -1137,6 +1188,23 @@ impl<C: ParseContext> SemanticVisitor for AccessCollector<'_, C> {
                 .collect(),
         );
         self.scope().ctes.insert(name.to_owned(), outputs);
+    }
+    fn generated_cte_output(
+        &mut self,
+        name: &ColumnName,
+        key_positions: impl Iterator<Item = usize>,
+    ) {
+        let mut inputs = Vec::new();
+        for position in key_positions {
+            if let Some((_, columns)) = self.finished.0.get(position) {
+                for column in columns {
+                    if !inputs.contains(column) {
+                        inputs.push(column.clone());
+                    }
+                }
+            }
+        }
+        self.finished.0.push((name.clone(), inputs));
     }
     fn cte_columns(&mut self, name: &str, _columns: &[ColumnName]) {
         let outputs = self.scope().ctes[name].clone();

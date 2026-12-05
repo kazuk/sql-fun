@@ -1,8 +1,8 @@
 use crate::{
     ast::Dialect,
-    context::BaseParseContext,
+    context::{BaseParseContext, ParseContext},
     names::FullName,
-    sem::{CatalogNameLookup, OperatorFamilyKey, TypeReference},
+    sem::{CatalogNameLookup, CommonType, OperatorFamilyKey, TypeReference},
 };
 
 /// Qualified collation identity, including encoding eligibility.
@@ -346,6 +346,76 @@ impl OperatorClassDefinition {
     /// Exact schema-qualified catalog name, without display-string parsing.
     pub fn qualified_name(&self) -> FullName {
         FullName::with_schema(&self.schema, &self.name)
+    }
+}
+
+/// Default-class selection over the visible catalog declarations.
+pub(crate) struct OperatorClasses<'a>(Vec<&'a OperatorClassDefinition>);
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum OperatorClassRank {
+    BinaryCoercible,
+    PreferredBinaryCoercible,
+    Exact,
+}
+
+impl<'a> OperatorClasses<'a> {
+    pub(crate) const fn new(classes: Vec<&'a OperatorClassDefinition>) -> Self {
+        Self(classes)
+    }
+
+    pub(crate) fn default_for(
+        &self,
+        context: &impl ParseContext,
+        ty: &TypeReference,
+        method: &str,
+    ) -> Option<(&OperatorClassDefinition, TypeReference)> {
+        let mut best = None;
+        let mut best_rank = None;
+        let mut tied = false;
+        for &class in &self.0 {
+            if !class.default() || class.access_method() != method {
+                continue;
+            }
+            let input = class.input_type().type_reference();
+            let Some(rank) = class.default_rank(context, ty, &input) else {
+                continue;
+            };
+            let rank = Some(rank);
+            if rank > best_rank {
+                best = Some((class, input));
+                best_rank = rank;
+                tied = false;
+            } else if rank == best_rank {
+                tied = true;
+            }
+        }
+        if tied { None } else { best }
+    }
+}
+
+impl OperatorClassDefinition {
+    fn default_rank(
+        &self,
+        context: &impl ParseContext,
+        ty: &TypeReference,
+        input: &TypeReference,
+    ) -> Option<OperatorClassRank> {
+        if self.has_input(ty) {
+            return Some(OperatorClassRank::Exact);
+        }
+        if !ty.is_binary_coercible_to(input, context) {
+            return None;
+        }
+        if let (Ok((source, _)), Ok((target, true))) = (
+            CommonType::category(context, ty),
+            CommonType::category(context, input),
+        ) && source == target
+        {
+            Some(OperatorClassRank::PreferredBinaryCoercible)
+        } else {
+            Some(OperatorClassRank::BinaryCoercible)
+        }
     }
 }
 

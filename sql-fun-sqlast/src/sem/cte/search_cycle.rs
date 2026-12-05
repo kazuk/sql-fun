@@ -196,6 +196,20 @@ impl SearchCycleCte {
         &self.columns
     }
 
+    pub(super) fn resolved_column(
+        &self,
+        name: &ColumnName,
+        index: Option<usize>,
+        skip: usize,
+    ) -> Option<ColumnDefinition> {
+        let result = if let Some(index) = index {
+            self.columns.get_column_at(index)
+        } else {
+            self.columns.get_column_with_skip_count(name, skip)
+        };
+        result.map(|column| column.create_column_definition())
+    }
+
     fn refresh_columns(&mut self) {
         self.columns = self.body.result_columns().cloned().unwrap_or_default();
         if !self.valid {

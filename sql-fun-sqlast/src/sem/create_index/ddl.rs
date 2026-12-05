@@ -4,12 +4,12 @@ use crate::{
     AstAndContextPair,
     ast::{IndexExpression as AstIndexExpression, ddl::Index as AstIndex},
     context::ParseContext,
-    names::{ColumnName, FullName, LocalName, TableName},
+    names::{ColumnName, FullName, LocalName},
     sem::{
-        AliasSpec, AnalysisError, AnalysisProblem, CreateIndex, DataSource, FromClause,
-        IndexElement, IndexElementCollection, IndexElementWithOrder, IndexStorageChange,
-        IndexStorageParameter, PgBuiltInType, ScalarAnalysisContext, SemAst, SemScalarExpr,
-        SortOrder, WithClause, traversal::SemanticVisitor,
+        AnalysisError, AnalysisProblem, CreateIndex, FromClause, IndexElement,
+        IndexElementCollection, IndexElementWithOrder, IndexStorageChange, IndexStorageParameter,
+        IndexTargetBinding, PgBuiltInType, ScalarAnalysisContext, SemAst, SemScalarExpr, SortOrder,
+        WithClause, traversal::SemanticVisitor,
     },
 };
 
@@ -123,7 +123,7 @@ impl CreateIndex {
     pub(crate) fn from_ast(
         ast: &AstIndex,
         context: &mut impl ParseContext,
-    ) -> Result<Option<Self>, AnalysisError> {
+    ) -> Result<Self, AnalysisError> {
         context.begin_parameter_type_analysis();
         let result = Self::from_ast_inner(ast, context);
         context.finish_analysis(result)
@@ -132,34 +132,35 @@ impl CreateIndex {
     pub(crate) fn from_ast_inner(
         ast: &AstIndex,
         context: &mut impl ParseContext,
-    ) -> Result<Option<Self>, AnalysisError> {
-        let requested_table = TableName::from(FullName::from_ast_name(ast.relation().name())?);
-        let Some(table) = context.resolve_table_name(&requested_table) else {
-            context
-                .report_analysis_problem(AnalysisProblem::relation_not_found(&requested_table))?;
-            return Ok(None);
-        };
+    ) -> Result<Self, AnalysisError> {
+        let requested = FullName::from_ast_name(ast.relation().name())?;
+        let (target, source) = IndexTargetBinding::resolve(context, &requested);
         let name = FullName::new(
-            &table.full_name().catalog().cloned(),
-            &table.full_name().schema().cloned(),
+            &target.name().catalog().cloned(),
+            &target.name().schema().cloned(),
             &LocalName::from(ast.name().as_str()),
         );
+        let Some(source) = source else {
+            target.report_rejection(context)?;
+            return Ok(Self::from_resolved(
+                &name,
+                &target,
+                &IndexElementCollection::default(),
+                &IndexElementCollection::default(),
+                ast.unique(),
+            )
+            .with_if_not_exists(ast.if_not_exists()));
+        };
         name.name().lint_identifier_length(context)?;
-        let alias = AliasSpec::from_local_name(&table.full_name().local_name());
         let with = WithClause::default();
         let mut from = FromClause::default();
-        from.push(DataSource::resolve_relation(
-            context,
-            table.full_name(),
-            &alias,
-            &with,
-        )?);
+        from.push(source);
         let scope = ScalarAnalysisContext::nested(&with, &from, None);
         let keys = Self::elements_from_ast_in(ast.keys(), context, &scope)?;
         let includes = Self::elements_from_ast_in(ast.includes(), context, &scope)?;
         let predicate =
             SemScalarExpr::from_ast_predicate(ast.predicate(), context, &scope, "WHERE")?;
-        let mut index = Self::from_resolved(&name, &table, &keys, &includes, ast.unique());
+        let mut index = Self::from_resolved(&name, &target, &keys, &includes, ast.unique());
         index = index.with_if_not_exists(ast.if_not_exists());
         index.set_predicate(predicate);
         index.applicable = index.validate_elements(context)?
@@ -168,19 +169,14 @@ impl CreateIndex {
                 .as_ref()
                 .is_none_or(|value| value.get_type() == Some(PgBuiltInType::bool()));
         index.applicable &= Self::retain_ast_storage(ast, context, &mut index)?;
-        Ok(Some(index))
+        Ok(index)
     }
 
     pub(crate) fn from_ast_and_apply<TContext: ParseContext>(
         ast: &AstIndex,
         mut context: TContext,
     ) -> Result<AstAndContextPair<TContext>, AnalysisError> {
-        let Some(index) = Self::from_ast(ast, &mut context)? else {
-            return Ok(AstAndContextPair::new(
-                SemAst::unresolved_statement(),
-                context,
-            ));
-        };
+        let index = Self::from_ast(ast, &mut context)?;
         if index.is_applicable() {
             context = context.apply_create_index(&index)?;
         }
@@ -225,7 +221,7 @@ mod test_analyze_index_stmt {
             FullName::with_schema("public", "idx_items")
         );
         assert!(matches!(
-            create_index.table.full_name().schema(),
+            create_index.target().name().schema(),
             Some(schema) if schema.as_str() == "public"
         ));
         assert!(!create_index.unique);
@@ -236,6 +232,110 @@ mod test_analyze_index_stmt {
         let applied = context.last_create_index().expect("applied create index");
         assert_eq!(applied.name, create_index.name);
     }
+    #[test]
+    fn materialized_index_binding_survives_catalog_layers_and_rename() -> testresult::TestResult {
+        use crate::{sem::Kind, test_helpers::ownership::apply_ownership_sql};
+
+        let context = column_rename::schema(&[
+            "CREATE TABLE public.items(id integer, payload integer)",
+            "CREATE MATERIALIZED VIEW public.projection AS SELECT id, payload FROM public.items",
+        ])?;
+        let (statement, context) = apply_ownership_sql(
+            context,
+            "CREATE UNIQUE INDEX projection_id ON public.projection (id) INCLUDE (payload)",
+        )?
+        .into_parts();
+        let SemAst::CreateIndex(index) = statement else {
+            panic!("expected a retained index");
+        };
+        assert_eq!(index.target().kind(), Some(Kind::materialized_view()));
+        assert_eq!(index.target().name(), &column_rename::name("projection"));
+        assert!(index.is_applicable());
+        assert!(matches!(
+            &index.key_columns.0[0].element,
+            IndexElement::BoundColumn(binding)
+                if matches!(binding.as_ref(), ColumnReferenceExpr::ViewColumn(_))
+        ));
+
+        let frozen = context.freeze();
+        let context = apply_ownership_sql(
+            column_rename::child(&frozen),
+            "ALTER INDEX public.projection_id RENAME TO projection_key",
+        )?
+        .into_context();
+        let renamed = column_rename::name("projection_key");
+        let original = column_rename::name("projection_id");
+        assert!(context.get_index_impl(&original).is_none());
+        let index = context.get_index_impl(&renamed).expect("renamed index");
+        assert_eq!(index.target().name(), &column_rename::name("projection"));
+        assert!(index.is_unique());
+        assert_eq!(
+            index.key_column_names().collect::<Vec<_>>(),
+            [&ColumnName::from("id")]
+        );
+        assert!(!index.has_expression_keys());
+        assert!(frozen.get_index_impl(&original).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_parent_and_leaf_declarations_register_separate_indexes() -> testresult::TestResult {
+        use crate::test_helpers::ownership::apply_ownership_sql;
+
+        let context = column_rename::schema(&[
+            "CREATE TABLE public.parent(id integer) PARTITION BY RANGE (id)",
+            "CREATE TABLE public.leaf(id integer)",
+            "CREATE INDEX parent_id ON ONLY public.parent (id)",
+        ])?;
+        let parent = context
+            .get_index_impl(&column_rename::name("parent_id"))
+            .expect("explicit parent index");
+        assert!(parent.target().is_partitioned());
+        let leaf = column_rename::name("leaf");
+        assert!(context.indexes_for_relation(&leaf).is_empty());
+
+        let context = apply_ownership_sql(context, "CREATE INDEX leaf_id ON public.leaf (id)")?
+            .into_context();
+        let indexes = context.indexes_for_relation(&leaf);
+        assert_eq!(indexes.len(), 1);
+        assert_eq!(indexes[0].target().name(), &leaf);
+        assert!(!indexes[0].target().is_partitioned());
+        Ok(())
+    }
+
+    #[test]
+    fn ineligible_target_shadows_later_table() -> testresult::TestResult {
+        use crate::{names::SchemaName, sem::Kind, test_helpers::ownership::apply_ownership_sql};
+
+        let mut context = column_rename::schema(&[
+            "CREATE TABLE public.items(id integer)",
+            "CREATE VIEW earlier.items AS SELECT id FROM public.items",
+        ])?;
+        context.set_search_path(&[SchemaName::from("earlier"), SchemaName::from("public")]);
+        let (statement, context) =
+            apply_ownership_sql(context, "CREATE INDEX items_id ON items (id)")?.into_parts();
+        let SemAst::CreateIndex(index) = statement else {
+            panic!("expected a retained index rejection");
+        };
+        assert_eq!(index.target().kind(), Some(Kind::view()));
+        assert_eq!(
+            index.target().name(),
+            &FullName::with_schema("earlier", "items")
+        );
+        assert!(!index.is_applicable());
+        assert!(context.get_index_impl(index.name()).is_none());
+        assert_eq!(context.problems()[0].code(), "index_invalid_create_target");
+
+        let context = apply_ownership_sql(context, "CREATE INDEX items_id ON public.items (id)")?
+            .into_context();
+        assert!(
+            context
+                .get_index_impl(&column_rename::name("items_id"))
+                .is_some()
+        );
+        Ok(())
+    }
+
     #[test]
     fn missing_include_retains_binding_without_applying_index() -> testresult::TestResult {
         let mut context = column_rename::schema(&["CREATE TABLE public.items(id integer)"])?;
@@ -249,7 +349,7 @@ mod test_analyze_index_stmt {
         context.begin_parameter_type_analysis();
         let result = CreateIndex::from_ast_inner(syntax, &mut context);
         let problems = context.analysis_state_mut().take_problems();
-        let index = context.finish_analysis(result)?.expect("retained index");
+        let index = context.finish_analysis(result)?;
         assert_eq!(problems.len(), 1);
         assert_eq!(problems[0].code(), "column_not_found_in_source");
         assert!(context.problems().is_empty());

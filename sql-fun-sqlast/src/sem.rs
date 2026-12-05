@@ -186,7 +186,7 @@ pub(crate) use self::{
     common_type::CommonType,
     constraint::{ConstraintNames, ForeignKeyConstraint, UniqueConstraint},
     create_comp_type::CompositeFieldDefinition,
-    create_index::IndexElementCollection,
+    create_index::{IndexElementCollection, IndexTargetBehavior},
     data_source::{
         DeclaredOutput, JoinUsingClause, JsonTableColumn, ProjectionColumn, TableFunctionOutput,
         WildcardProjection, XmlNamespace, XmlOperand, XmlTableColumn,
@@ -268,7 +268,8 @@ pub use {
         create_enum_type::CreateEnum,
         create_function::CreateFunction,
         create_index::{
-            CreateIndex, IndexElement, IndexElementWithOrder, IndexStorageValue, SortOrder,
+            CreateIndex, IndexElement, IndexElementWithOrder, IndexStorageValue,
+            IndexTargetBinding, SortOrder,
         },
         create_schema::CreateSchema,
         create_seq::CreateSequence,
@@ -712,14 +713,6 @@ impl SemAst {
     pub(crate) const fn unresolved_statement() -> Self {
         Self::UnresolvedStatement
     }
-    pub(crate) fn from_index_resolution(index: &Option<CreateIndex>) -> Self {
-        if let Some(index) = index {
-            Self::create_index(index)
-        } else {
-            Self::unresolved_statement()
-        }
-    }
-
     pub(crate) fn create_foreign_server(server: CreateForeignServer) -> Self {
         Self::CreateForeignServer(Box::new(server))
     }

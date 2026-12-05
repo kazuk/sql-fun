@@ -10,6 +10,8 @@ pub enum IndexProblemKind {
     MissingTarget,
     /// The visible relation is not an index.
     WrongKind,
+    /// The visible relation cannot be indexed.
+    InvalidCreateTarget,
     /// An option namespace is not accepted by `PostgreSQL`.
     InvalidNamespace,
     /// A storage parameter is not supported by the access method.
@@ -43,6 +45,11 @@ impl IndexProblemKind {
     #[must_use]
     pub const fn wrong_kind() -> Self {
         Self::WrongKind
+    }
+    /// Classify: ineligible CREATE INDEX target.
+    #[must_use]
+    pub const fn invalid_create_target() -> Self {
+        Self::InvalidCreateTarget
     }
     /// Classify: invalid namespace.
     #[must_use]
@@ -107,6 +114,7 @@ impl IndexProblemKind {
         match self {
             Self::MissingTarget => "index_invalid_alteration",
             Self::WrongKind => "index_invalid_alteration",
+            Self::InvalidCreateTarget => "index_invalid_create_target",
             Self::InvalidNamespace => "index_invalid_alteration",
             Self::UnknownParameter => "index_invalid_alteration",
             Self::DuplicateParameter => "index_invalid_alteration",
@@ -124,6 +132,7 @@ impl IndexProblemKind {
         match self {
             Self::MissingTarget => "index does not exist",
             Self::WrongKind => "relation is not an index",
+            Self::InvalidCreateTarget => "cannot create an index on this relation kind",
             Self::InvalidNamespace => "unrecognized index parameter namespace",
             Self::UnknownParameter => "unrecognized index storage parameter",
             Self::DuplicateParameter => "index parameter specified more than once",

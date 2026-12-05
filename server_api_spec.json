@@ -2613,6 +2613,11 @@
                   "const": "WrongKind"
                 },
                 {
+                  "description": "The visible relation cannot be indexed.",
+                  "type": "string",
+                  "const": "InvalidCreateTarget"
+                },
+                {
                   "description": "An option namespace is not accepted by `PostgreSQL`.",
                   "type": "string",
                   "const": "InvalidNamespace"
@@ -8783,6 +8788,11 @@
                   "const": "WrongKind"
                 },
                 {
+                  "description": "The visible relation cannot be indexed.",
+                  "type": "string",
+                  "const": "InvalidCreateTarget"
+                },
+                {
                   "description": "An option namespace is not accepted by `PostgreSQL`.",
                   "type": "string",
                   "const": "InvalidNamespace"
@@ -14843,6 +14853,11 @@
                   "description": "The visible relation is not an index.",
                   "type": "string",
                   "const": "WrongKind"
+                },
+                {
+                  "description": "The visible relation cannot be indexed.",
+                  "type": "string",
+                  "const": "InvalidCreateTarget"
                 },
                 {
                   "description": "An option namespace is not accepted by `PostgreSQL`.",

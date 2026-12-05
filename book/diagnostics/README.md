@@ -173,6 +173,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [incompatible_case_values](incompatible_case_values.md)
 - [incompatible_engine_version](incompatible_engine_version.md)
 - [index_invalid_alteration](index_invalid_alteration.md)
+- [index_invalid_create_target](index_invalid_create_target.md)
 - [index_invalid_expression](index_invalid_expression.md)
 - [index_not_found](index_not_found.md)
 - [index_statistics_clamped](index_statistics_clamped.md)

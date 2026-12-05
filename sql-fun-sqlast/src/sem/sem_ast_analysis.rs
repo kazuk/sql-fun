@@ -189,9 +189,9 @@ impl SemAst {
             AstStatementNode::Function(function) => Ok(Self::create_function(
                 &CreateFunction::from_ast(function, context)?,
             )),
-            AstStatementNode::Index(index) => Ok(Self::from_index_resolution(
-                &CreateIndex::from_ast(index, context)?,
-            )),
+            AstStatementNode::Index(index) => {
+                Ok(Self::create_index(&CreateIndex::from_ast(index, context)?))
+            }
             AstStatementNode::TableAs(_) => {
                 AnalysisError::raise_unexpected_input("table as requires catalog application")
             }

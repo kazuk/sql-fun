@@ -72,6 +72,14 @@ impl ViewLike {
         }
     }
 
+    pub(crate) fn materialized_definition(&self) -> Option<&CreateTableAs> {
+        if let Self::MaterializedView(view) = self {
+            Some(view)
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn with_rule_query(&self, query: &SelectStatement) -> Option<CreateView> {
         if let Self::View(view) = self {
             let mut view = view.as_ref().clone();

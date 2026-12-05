@@ -283,14 +283,19 @@ mod test_sqlite_cte_precedes_case_insensitive_catalog_lookup {
 }
 
 impl DataSource {
+    pub(crate) fn bound_table(name: &TableName, alias: &AliasSpec) -> Self {
+        TableDataSource::new_data_source(name, alias)
+    }
+
+    pub(crate) fn bound_view(name: &ViewName, alias: &AliasSpec) -> Self {
+        Self::View(ViewDataSource::from_name(name, alias))
+    }
+
     fn from_relation_name(context: &impl ParseContext, name: &FullName, alias: &AliasSpec) -> Self {
         if context.get_table(&TableName::from(name.clone())).is_some() {
-            TableDataSource::new_data_source(&TableName::from(name.clone()), alias)
+            Self::bound_table(&TableName::from(name.clone()), alias)
         } else {
-            Self::View(ViewDataSource::from_name(
-                &ViewName::from_full_name(name),
-                alias,
-            ))
+            Self::bound_view(&ViewName::from_full_name(name), alias)
         }
     }
 

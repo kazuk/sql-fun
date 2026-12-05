@@ -542,10 +542,10 @@ impl<Constraints: std::fmt::Debug> FunctionInfoRead for TestContext<Constraints>
 }
 
 impl<Constraints: std::fmt::Debug> IndexInfoRead for TestContext<Constraints> {
-    fn indexes_for_table(&self, table: &TableName) -> Vec<&CreateIndex> {
+    fn indexes_for_relation(&self, relation: &FullName) -> Vec<&CreateIndex> {
         self.create_indexes
             .iter()
-            .filter(|index| index.belongs_to(table))
+            .filter(|index| index.target().name() == relation)
             .collect()
     }
     fn get_index_impl(&self, index_name: &FullName) -> Option<&CreateIndex> {
@@ -1304,8 +1304,12 @@ impl<Constraints: std::fmt::Debug> crate::context::ObjectInfoRead for TestContex
     fn object_kind(&self, name: &FullName) -> Option<Kind> {
         if self.get_table_impl(name).is_some() {
             Some(Kind::table())
-        } else if self.get_view_impl(name).is_some() {
-            Some(Kind::view())
+        } else if let Some(view) = self.get_view_impl(name) {
+            if view.is_materialized() {
+                Some(Kind::materialized_view())
+            } else {
+                Some(Kind::view())
+            }
         } else if self.get_sequence_impl(name).is_some() {
             Some(Kind::sequence())
         } else if self.get_index_impl(name).is_some() {

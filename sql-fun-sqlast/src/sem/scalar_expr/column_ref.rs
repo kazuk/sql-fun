@@ -340,10 +340,10 @@ impl ColumnReferenceExpr {
     }
 
     pub(in crate::sem) fn index_column_name(&self) -> Option<&ColumnName> {
-        if let Self::TableColumn(value) = self {
-            Some(value.get_column_name())
-        } else {
-            None
+        match self {
+            Self::TableColumn(value) => Some(value.get_column_name()),
+            Self::ViewColumn(value) => Some(value.get_column_name()),
+            _ => None,
         }
     }
 

@@ -487,7 +487,7 @@ impl ViewInfoRead for BaseContext {
 }
 
 impl IndexInfoRead for BaseContext {
-    fn indexes_for_table(&self, _table: &TableName) -> Vec<&CreateIndex> {
+    fn indexes_for_relation(&self, _relation: &FullName) -> Vec<&CreateIndex> {
         Vec::new()
     }
     fn get_index_impl(&self, _index_name: &FullName) -> Option<&CreateIndex> {

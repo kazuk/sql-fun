@@ -8,6 +8,66 @@ use self::test_helpers::{
     api::{heavy, schema::SchemaFixture},
 };
 
+use self::test_helpers::request_peer::{LintReport, run_test};
+
+#[rstest::rstest]
+#[case::empty(
+    "cases.json",
+    LintReport::Empty,
+    0,
+    "2 cases: 2 passed, 0 failed or errored",
+    None
+)]
+#[case::unmet("cases.json", LintReport::Unmet, 1, "2 cases: 2 passed, 0 failed or errored", Some(("FAIL", "failure", "legacy_second")))]
+#[case::after_query_error("error-cases.json", LintReport::Unmet, 1, "1 cases: 0 passed, 1 failed or errored", Some(("FAIL", "failure", "legacy_second")))]
+#[case::page_error("cases.json", LintReport::PageError, 1, "2 cases: 2 passed, 0 failed or errored", Some(("ERROR", "error", "injected internal failure")))]
+#[tokio::test]
+async fn lint_report_outcomes_preserve_sql_cases(
+    #[case] input: &str,
+    #[case] lint_report: LintReport,
+    #[case] status: i32,
+    #[case] sql_count: &str,
+    #[case] suite: Option<(&str, &str, &str)>,
+) -> ::testresult::TestResult {
+    let (output, queries, xml) = run_test(&["test", input], &[], "never", lint_report).await?;
+    let stdout = String::from_utf8(output.stdout)?;
+    assert_eq!(output.status.code(), Some(status), "{stdout}");
+    assert!(stdout.contains(sql_count), "{stdout}");
+    assert!(xml.contains(&format!(
+        "<testsuite name=\"sql-fun test\" tests=\"{}\"",
+        queries.len()
+    )));
+    assert_eq!(
+        xml.matches("<testcase ").count(),
+        queries.len() + usize::from(suite.is_some())
+    );
+    if let Some((label, kind, details)) = suite {
+        assert!(stdout.contains(&format!("{label} lint expectations (datasource products)")));
+        assert!(stdout.contains(details), "{stdout}");
+        assert!(xml.contains("name=\"lint expectations (datasource products)\""));
+        assert!(xml.contains(&format!("<{kind}>")), "{xml}");
+        assert!(xml.contains(details), "{xml}");
+        if kind == "failure" {
+            assert!(stdout.contains("legacy_first"), "{stdout}");
+            assert!(xml.contains("legacy_first"), "{xml}");
+            assert!(stdout.contains("1 suite result: 1 failed, 0 errored"));
+            assert!(xml.contains(
+                "name=\"sql-fun test lint expectations\" tests=\"1\" failures=\"1\" errors=\"0\""
+            ));
+        } else {
+            assert!(!stdout.contains("legacy_first"), "{stdout}");
+            assert!(stdout.contains("1 suite result: 0 failed, 1 errored"));
+            assert!(xml.contains(
+                "name=\"sql-fun test lint expectations\" tests=\"1\" failures=\"0\" errors=\"1\""
+            ));
+        }
+    } else {
+        assert!(!stdout.contains("lint expectations"));
+        assert!(!xml.contains("lint expectations"));
+    }
+    Ok(())
+}
+
 #[rstest::rstest]
 #[case::default_warning(vec![], vec!["warning"], true)]
 #[case::warning_warning(vec!["--ignore-schema-diagnostics", "warning"], vec!["warning"], true)]

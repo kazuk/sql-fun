@@ -49,6 +49,16 @@ pub(crate) async fn peer() -> (TcpJsonRpcClientAsync, ::tokio::task::JoinHandle<
                 break;
             }
             let request: Value = ::serde_json::from_str(&line).unwrap();
+            if request["method"] == "report_lint_expectations" {
+                assert_eq!(request["params"]["context_handle"], "test-context");
+                let response = ::serde_json::json!({"jsonrpc":"2.0","id":request["id"],"result":{"problems":page(&[])}});
+                stream
+                    .get_mut()
+                    .write_all(format!("{response}\n").as_bytes())
+                    .await
+                    .unwrap();
+                continue;
+            }
             let query = request["params"]["query"]["Text"].as_str().unwrap();
             if query == "transport_error" {
                 break;

@@ -190,6 +190,20 @@ also permits warnings but does not permit errors, matching the default behavior.
 This option changes whether diagnostics stop testing; it does not hide them or
 bypass schema loading failures, missing contexts, or transport errors.
 
+## Suite lint expectations
+
+After attempting all selected SQL cases, `test` reports unmet deprecated-lint
+expectations for the selected datasource. At the project schema level, rules
+come from the [project lint configuration](../analysis-configuration.md). A reference observed
+during analysis can satisfy a rule even when that query's assertion fails.
+An analysis error can leave observations incomplete. A run that stops before
+the suite finishes does not evaluate expectations.
+
+An unmet expectation produces a suite-level `FAIL` with the warning details.
+Failure to retrieve the complete report produces a suite-level `ERROR` with the
+cause. These results are reported separately from the SQL case count. A report
+with no unmet expectations adds no result.
+
 ## Reports and exit status
 
 Console output identifies named cases as `<source-or-selector>::<case-name>`.
@@ -209,11 +223,14 @@ elements. Attributable setup/API/transport/internal failures are `error` element
 Invalid input before cases can be enumerated is a command-level error and does not
 create invented testcases. Named JUnit testcase identities use the supplied
 source/selector and case name; legacy testcase identities retain the supplied
-source, selector, and array index. XML 1.0-disallowed characters in report text
+source, selector, and array index. A suite-level lint failure or error appears
+as a dedicated lint-expectations testcase in a separate JUnit suite, with its
+own failure or error count. XML 1.0-disallowed characters in report text
 are replaced with the Unicode replacement character. The report supports JUnit
 consumers such as the repository's existing GitHub Actions test reporter. No
 report file is accessed when the option is absent.
 
-Exit status is 0 only when every case passes, 1 for assertion or execution errors
+Exit status is 0 when every case passes and suite lint expectations pass,
+1 for assertion or execution errors
 (including report-write failure), and 2 for invalid CLI usage. Producing a JUnit
 report does not turn a failing run into success.

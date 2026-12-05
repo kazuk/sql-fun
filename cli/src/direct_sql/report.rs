@@ -132,41 +132,105 @@ fn xml_text(value: &str) -> String {
     value.chars().map(|character| if matches!(character, '\t' | '\n' | '\r' | '\u{20}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..='\u{10ffff}') { character } else { '\u{fffd}' }).collect()
 }
 
-pub(super) fn write_report(path: &Path, cases: &[Case]) -> Result<(), ::anyhow::Error> {
+pub(super) struct SuiteIssue {
+    datasource: String,
+    duration: Duration,
+    details: String,
+    execution_error: bool,
+}
+
+impl SuiteIssue {
+    pub(super) fn from_report(
+        datasource: &str,
+        duration: Duration,
+        report: Result<Vec<String>, ::anyhow::Error>,
+    ) -> Option<Self> {
+        let (details, execution_error) = match report {
+            Ok(messages) if messages.is_empty() => return None,
+            Ok(messages) => (messages.join("\n"), false),
+            Err(error) => (format!("cannot report lint expectations: {error:#}"), true),
+        };
+        Some(Self {
+            datasource: datasource.to_owned(),
+            duration,
+            details,
+            execution_error,
+        })
+    }
+
+    pub(super) const fn has_error(&self) -> bool {
+        self.execution_error
+    }
+
+    pub(super) fn print(&self) -> std::io::Result<()> {
+        let mut output = std::io::stdout().lock();
+        let status = if self.execution_error {
+            "ERROR"
+        } else {
+            "FAIL"
+        };
+        writeln!(
+            output,
+            "{status} lint expectations (datasource {})",
+            self.datasource
+        )?;
+        for line in self.details.lines() {
+            writeln!(output, "  {line}")?;
+        }
+        if self.execution_error {
+            writeln!(output, "1 suite result: 0 failed, 1 errored")
+        } else {
+            writeln!(output, "1 suite result: 1 failed, 0 errored")
+        }
+    }
+
+    fn write_junit(&self, writer: &mut Writer<Vec<u8>>) -> Result<(), ::anyhow::Error> {
+        start_suite(
+            writer,
+            "sql-fun test lint expectations",
+            1,
+            usize::from(!self.execution_error),
+            usize::from(self.execution_error),
+            self.duration,
+        )?;
+        let kind = if self.execution_error {
+            "error"
+        } else {
+            "failure"
+        };
+        write_testcase(
+            writer,
+            &format!("lint expectations (datasource {})", self.datasource),
+            self.duration,
+            Some((kind, &self.details)),
+        )?;
+        writer.write_event(Event::End(BytesEnd::new("testsuite")))?;
+        Ok(())
+    }
+}
+
+pub(super) fn write_report(
+    path: &Path,
+    cases: &[Case],
+    lint_issue: Option<&SuiteIssue>,
+) -> Result<(), ::anyhow::Error> {
     let mut writer = Writer::new_with_indent(Vec::new(), b' ', 2);
     writer.write_event(Event::Start(BytesStart::new("testsuites")))?;
-    let tests = cases.len().to_string();
     let failures = cases
         .iter()
         .filter(|case| case.error.is_none() && !case.failures.is_empty())
-        .count()
-        .to_string();
-    let errors = cases
-        .iter()
-        .filter(|case| case.error.is_some())
-        .count()
-        .to_string();
-    let duration = cases
-        .iter()
-        .map(|case| case.duration.as_secs_f64())
-        .sum::<f64>()
-        .to_string();
-    let mut suite = BytesStart::new("testsuite");
-    suite.push_attribute(("name", "sql-fun test"));
-    suite.push_attribute(("tests", tests.as_str()));
-    suite.push_attribute(("failures", failures.as_str()));
-    suite.push_attribute(("errors", errors.as_str()));
-    suite.push_attribute(("time", duration.as_str()));
-    writer.write_event(Event::Start(suite))?;
+        .count();
+    let errors = cases.iter().filter(|case| case.error.is_some()).count();
+    let duration = cases.iter().map(|case| case.duration).sum();
+    start_suite(
+        &mut writer,
+        "sql-fun test",
+        cases.len(),
+        failures,
+        errors,
+        duration,
+    )?;
     for case in cases {
-        let name = xml_text(&case.name);
-        let time = case.duration.as_secs_f64().to_string();
-        let mut element = BytesStart::new("testcase");
-        element.push_attribute(("classname", "sql-fun"));
-        // Attribute tuples are escaped by quick-xml, as is text via BytesText::new.
-        element.push_attribute(("name", name.as_str()));
-        element.push_attribute(("time", time.as_str()));
-        writer.write_event(Event::Start(element))?;
         let problem = if let Some(error) = &case.error {
             let details = if case.failures.is_empty() {
                 error.clone()
@@ -193,14 +257,19 @@ pub(super) fn write_report(path: &Path, cases: &[Case]) -> Result<(), ::anyhow::
                     .join("\n"),
             ))
         };
-        if let Some((kind, message)) = problem {
-            writer.write_event(Event::Start(BytesStart::new(kind)))?;
-            writer.write_event(Event::Text(BytesText::new(&xml_text(&message))))?;
-            writer.write_event(Event::End(BytesEnd::new(kind)))?;
-        }
-        writer.write_event(Event::End(BytesEnd::new("testcase")))?;
+        write_testcase(
+            &mut writer,
+            &case.name,
+            case.duration,
+            problem
+                .as_ref()
+                .map(|(kind, message)| (*kind, message.as_str())),
+        )?;
     }
     writer.write_event(Event::End(BytesEnd::new("testsuite")))?;
+    if let Some(issue) = lint_issue {
+        issue.write_junit(&mut writer)?;
+    }
     writer.write_event(Event::End(BytesEnd::new("testsuites")))?;
     if let Some(parent) = path
         .parent()
@@ -228,7 +297,7 @@ mod tests {
         )]);
         let mut error = Case::new("source[2]");
         error.set_error("transport failure");
-        write_report(&path, &[Case::new("source[0]"), failed, error])?;
+        write_report(&path, &[Case::new("source[0]"), failed, error], None)?;
         let text = std::fs::read_to_string(path)?;
         assert!(!text.contains('\0'));
         assert!(text.contains('\u{fffd}'));
@@ -257,4 +326,49 @@ mod tests {
         assert_eq!((cases, failures, errors), (3, 1, 1));
         Ok(())
     }
+}
+
+fn start_suite(
+    writer: &mut Writer<Vec<u8>>,
+    name: &str,
+    tests: usize,
+    failures: usize,
+    errors: usize,
+    duration: Duration,
+) -> Result<(), ::anyhow::Error> {
+    let tests = tests.to_string();
+    let failures = failures.to_string();
+    let errors = errors.to_string();
+    let duration = duration.as_secs_f64().to_string();
+    let mut suite = BytesStart::new("testsuite");
+    suite.push_attribute(("name", name));
+    suite.push_attribute(("tests", tests.as_str()));
+    suite.push_attribute(("failures", failures.as_str()));
+    suite.push_attribute(("errors", errors.as_str()));
+    suite.push_attribute(("time", duration.as_str()));
+    writer.write_event(Event::Start(suite))?;
+    Ok(())
+}
+
+fn write_testcase(
+    writer: &mut Writer<Vec<u8>>,
+    name: &str,
+    duration: Duration,
+    problem: Option<(&str, &str)>,
+) -> Result<(), ::anyhow::Error> {
+    let name = xml_text(name);
+    let time = duration.as_secs_f64().to_string();
+    let mut element = BytesStart::new("testcase");
+    element.push_attribute(("classname", "sql-fun"));
+    // Attribute tuples are escaped by quick-xml, as is text via BytesText::new.
+    element.push_attribute(("name", name.as_str()));
+    element.push_attribute(("time", time.as_str()));
+    writer.write_event(Event::Start(element))?;
+    if let Some((kind, message)) = problem {
+        writer.write_event(Event::Start(BytesStart::new(kind)))?;
+        writer.write_event(Event::Text(BytesText::new(&xml_text(message))))?;
+        writer.write_event(Event::End(BytesEnd::new(kind)))?;
+    }
+    writer.write_event(Event::End(BytesEnd::new("testcase")))?;
+    Ok(())
 }

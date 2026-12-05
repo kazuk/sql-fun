@@ -6,7 +6,12 @@ mod test_input;
 
 use crate::{DiagnosticRenderer, api::ApiArgs};
 
-use self::{expectation::Expectation, input::SqlInputs, report::Case, test_input::TestInputs};
+use self::{
+    expectation::Expectation,
+    input::SqlInputs,
+    report::{Case, SuiteIssue},
+    test_input::TestInputs,
+};
 use crate::analysis::{
     PreparedDiagnostics, initialization, prepare_diagnostics, prepare_tokens, request_typed,
 };
@@ -16,7 +21,10 @@ use std::{io::IsTerminal, path::PathBuf, process::ExitCode, time::Instant};
 use ::anyhow::Context;
 use ::sql_fun_client::{
     TcpJsonRpcClientAsync,
-    payloads::{AnalyzeQueryArgs, AnalyzeQueryResponse, SchemaContext},
+    payloads::{
+        AnalyzeQueryArgs, AnalyzeQueryResponse, ContextHandle, ReportLintExpectationsArgs,
+        ReportLintExpectationsResponse, SchemaContext,
+    },
 };
 use ::sql_fun_core::{SchemaLevel, SqlFunArgs};
 
@@ -52,7 +60,7 @@ pub struct TestArgs {
     /// Continue after schema diagnostics up to this severity; diagnostics are still displayed.
     #[arg(long, value_enum)]
     ignore_schema_diagnostics: Option<SchemaDiagnosticThreshold>,
-    /// Write one `JUnit` testcase per selected SQL input to this file.
+    /// Write SQL testcase results and any suite-level lint failure or error to this `JUnit` file.
     #[arg(long)]
     junit_xml: Option<PathBuf>,
 }
@@ -79,7 +87,7 @@ impl AnalyzeArgs {
         } else {
             ::anyhow::bail!("SQL input is required")
         };
-        let cases = execute(
+        let report = execute(
             args,
             self.schema_level,
             &inputs,
@@ -90,7 +98,7 @@ impl AnalyzeArgs {
         )
         .await;
         finish(
-            &cases,
+            &report,
             None,
             false,
             terminal_color(args.term_color(), std::io::stdout().is_terminal()),
@@ -100,7 +108,7 @@ impl AnalyzeArgs {
 impl TestArgs {
     pub(crate) async fn execute(&self, args: &SqlFunArgs) -> Result<ExitCode, ::anyhow::Error> {
         let inputs = TestInputs::load(&self.input.input, self.expect.as_deref())?;
-        let cases = execute(
+        let report = execute(
             args,
             self.input.schema_level,
             inputs.sql(),
@@ -111,19 +119,25 @@ impl TestArgs {
         )
         .await;
         finish(
-            &cases,
+            &report,
             self.junit_xml.as_deref(),
             true,
             terminal_color(args.term_color(), std::io::stdout().is_terminal()),
         )
     }
 }
+struct RunReport {
+    cases: Vec<Case>,
+    lint_issue: Option<SuiteIssue>,
+}
+
 fn finish(
-    cases: &[Case],
+    report: &RunReport,
     junit: Option<&std::path::Path>,
     testing: bool,
     color: bool,
 ) -> Result<ExitCode, ::anyhow::Error> {
+    let cases = &report.cases;
     // Console errors must not prevent the requested report from being written.
     let console = (|| {
         for case in cases {
@@ -143,18 +157,23 @@ fn finish(
                 cases.iter().filter(|case| !case.passed()).count()
             )?;
         }
+        if let Some(issue) = &report.lint_issue {
+            issue.print()?;
+        }
         Ok::<(), std::io::Error>(())
     })();
     if let Some(path) = junit {
-        report::write_report(path, cases)
+        report::write_report(path, cases, report.lint_issue.as_ref())
             .with_context(|| format!("cannot write JUnit report {}", path.display()))?;
     }
     console?;
-    Ok(if cases.iter().all(Case::passed) {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    })
+    Ok(
+        if report.lint_issue.is_none() && cases.iter().all(Case::passed) {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        },
+    )
 }
 
 async fn execute(
@@ -165,7 +184,7 @@ async fn execute(
     analyze_access: bool,
     diagnostics_to_stderr: bool,
     schema_threshold: Option<SchemaDiagnosticThreshold>,
-) -> Vec<Case> {
+) -> RunReport {
     let mut cases: Vec<_> = inputs
         .queries()
         .iter()
@@ -197,26 +216,35 @@ async fn execute(
                 return Err(error);
             }
         };
-        Ok::<_, ::anyhow::Error>((client, initialized, renderer, stdout_renderer))
+        Ok::<_, ::anyhow::Error>((
+            SchemaSession {
+                client,
+                context: initialized,
+                datasource,
+            },
+            SessionRenderers {
+                stderr: renderer,
+                stdout: stdout_renderer,
+                duplicate: diagnostics_to_stderr,
+            },
+        ))
     }
     .await;
-    let (client, context, renderer, stdout_renderer) = match setup {
+    let (session, renderers) = match setup {
         Ok(setup) => setup,
         Err(error) => {
             for case in &mut cases {
                 case.set_error(&format!("schema setup: {error:#}"));
             }
-            return cases;
+            return RunReport {
+                cases,
+                lint_issue: None,
+            };
         }
     };
     execute_session(
-        client,
-        context,
-        SessionRenderers {
-            stderr: renderer,
-            stdout: stdout_renderer,
-            duplicate: diagnostics_to_stderr,
-        },
+        session,
+        renderers,
         inputs,
         expectations,
         analyze_access,
@@ -231,22 +259,190 @@ struct SessionRenderers {
     duplicate: bool,
 }
 
-async fn execute_session(
-    mut client: TcpJsonRpcClientAsync,
+struct SchemaSession<'a> {
+    client: TcpJsonRpcClientAsync,
     context: SchemaContext,
+    datasource: &'a str,
+}
+
+async fn execute_session(
+    session: SchemaSession<'_>,
     renderers: SessionRenderers,
     inputs: &SqlInputs,
     expectations: Option<&[Expectation]>,
     analyze_access: bool,
     mut cases: Vec<Case>,
-) -> Vec<Case> {
+) -> RunReport {
+    let SchemaSession {
+        mut client,
+        context,
+        datasource,
+    } = session;
+    let handle = context
+        .context_handle()
+        .as_ref()
+        .expect("validated schema context");
+    run_cases(
+        &mut client,
+        handle,
+        &renderers,
+        inputs,
+        expectations,
+        analyze_access,
+        &mut cases,
+    )
+    .await;
+    let lint_issue = if expectations.is_some() {
+        check_lint_expectations(&mut client, handle, datasource).await
+    } else {
+        None
+    };
+    if let Err(error) = client.finish().await {
+        let report_error = expectations.is_none() || !cases.iter().any(Case::has_error);
+        if report_error
+            && !lint_issue.as_ref().is_some_and(SuiteIssue::has_error)
+            && let Some(case) = cases.last_mut()
+        {
+            case.append_error(&format!("analysis session completion: {error}"));
+        }
+    }
+
+    RunReport { cases, lint_issue }
+}
+
+#[cfg(test)]
+mod test_execute_session {
+    use crate::{
+        direct_sql::{
+            Case, Expectation, SchemaSession, SessionRenderers, SqlInputs, execute_session,
+        },
+        test_helpers::direct_sql::session as test_helpers,
+    };
+    #[tokio::test]
+    async fn analyze_keeps_independent_outcomes_after_rpc_failure() -> ::testresult::TestResult {
+        let fixture = test_helpers::SessionInputs::new(&["ok", "api_error", "ok"])?;
+        let inputs = SqlInputs::load(&fixture.selection())?;
+        let (client, peer) = test_helpers::peer().await;
+        let cases = inputs
+            .queries()
+            .iter()
+            .enumerate()
+            .map(|(index, _)| {
+                let mut case = Case::new(&inputs.identity(index));
+                case.enable_analysis();
+                case
+            })
+            .collect();
+        let report = execute_session(
+            SchemaSession {
+                client,
+                context: test_helpers::context(),
+                datasource: "products",
+            },
+            SessionRenderers {
+                stderr: test_helpers::renderer()?,
+                stdout: Some(test_helpers::renderer()?),
+                duplicate: false,
+            },
+            &inputs,
+            None,
+            true,
+            cases,
+        )
+        .await;
+        peer.await?;
+        let cases = report.cases;
+        assert_eq!(cases.iter().filter(|case| case.passed()).count(), 2);
+        assert!(cases[1].has_error());
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::rpc_continues(vec!["ok", "api_error", "ok"], 2, 1)]
+    #[case::terminal_marks_remaining(vec!["ok", "transport_error", "ok"], 1, 2)]
+    #[tokio::test]
+    async fn independent_cases_keep_their_outcomes_after_execution_errors(
+        #[case] queries: Vec<&str>,
+        #[case] passes: usize,
+        #[case] errors: usize,
+    ) -> ::testresult::TestResult {
+        let fixture = test_helpers::SessionInputs::new(&queries)?;
+        let inputs = SqlInputs::load(&fixture.selection())?;
+        let expected = Expectation::load(&fixture.expectations(), &inputs)?;
+        let renderer = test_helpers::renderer()?;
+        let (client, peer) = test_helpers::peer().await;
+        let cases = inputs
+            .queries()
+            .iter()
+            .enumerate()
+            .map(|(index, _)| Case::new(&inputs.identity(index)))
+            .collect();
+        let report = execute_session(
+            SchemaSession {
+                client,
+                context: test_helpers::context(),
+                datasource: "products",
+            },
+            SessionRenderers {
+                stderr: renderer,
+                stdout: Some(test_helpers::renderer()?),
+                duplicate: false,
+            },
+            &inputs,
+            Some(&expected),
+            false,
+            cases,
+        )
+        .await;
+        peer.await?;
+        assert_eq!(report.lint_issue.is_some(), errors > 1);
+        let cases = report.cases;
+        assert_eq!(cases.iter().filter(|case| case.passed()).count(), passes);
+        assert_eq!(cases.iter().filter(|case| case.has_error()).count(), errors);
+        Ok(())
+    }
+}
+
+async fn check_lint_expectations(
+    client: &mut TcpJsonRpcClientAsync,
+    handle: &ContextHandle,
+    datasource: &str,
+) -> Option<SuiteIssue> {
+    let start = Instant::now();
+    let request = ReportLintExpectationsArgs::new(handle);
+    let result = async {
+        let response: ReportLintExpectationsResponse =
+            request_typed(client, "report_lint_expectations", &request).await?;
+        let renderer = DiagnosticRenderer::plain();
+        response
+            .problems()
+            .items()
+            .iter()
+            .map(|diagnostic| {
+                let problem = diagnostic
+                    .semantic_problem()
+                    .as_ref()
+                    .context("missing structured lint diagnostic")?;
+                renderer.render_problem(problem, (*diagnostic.severity()).into(), None, None)
+            })
+            .collect::<Result<Vec<_>, ::anyhow::Error>>()
+    }
+    .await;
+    SuiteIssue::from_report(datasource, start.elapsed(), result)
+}
+
+async fn run_cases(
+    client: &mut TcpJsonRpcClientAsync,
+    handle: &ContextHandle,
+    renderers: &SessionRenderers,
+    inputs: &SqlInputs,
+    expectations: Option<&[Expectation]>,
+    analyze_access: bool,
+    cases: &mut [Case],
+) {
     for (index, query) in inputs.queries().iter().enumerate() {
         let start = Instant::now();
         let result = async {
-            let handle = context
-                .context_handle()
-                .as_ref()
-                .context("schema initialization returned no context handle")?;
             let request = AnalyzeQueryArgs::new(handle, query);
             let request = if analyze_access {
                 request.with_access_analysis()
@@ -254,8 +450,8 @@ async fn execute_session(
                 request
             };
             let response: AnalyzeQueryResponse =
-                request_typed(&mut client, "analyze_query", &request).await?;
-            let prepared = prepare_tokens(&mut client, &response).await;
+                request_typed(client, "analyze_query", &request).await?;
+            let prepared = prepare_tokens(client, &response).await;
             if let Some(expectations) = expectations {
                 let output_renderer = renderers
                     .stdout
@@ -299,14 +495,6 @@ async fn execute_session(
         }
         cases[index].set_duration(start.elapsed());
     }
-    if let Err(error) = client.finish().await {
-        let report_error = expectations.is_none() || !cases.iter().any(Case::has_error);
-        if report_error && let Some(case) = cases.last_mut() {
-            case.append_error(&format!("analysis session completion: {error}"));
-        }
-    }
-
-    cases
 }
 
 fn compare_test_case(
@@ -338,88 +526,6 @@ fn compare_test_case(
     }
     case.set_diagnostic_context(diagnostic_context);
     Ok(differences)
-}
-
-#[cfg(test)]
-mod test_execute_session {
-    use crate::{
-        direct_sql::{Case, Expectation, SessionRenderers, SqlInputs, execute_session},
-        test_helpers::direct_sql::session as test_helpers,
-    };
-    #[tokio::test]
-    async fn analyze_keeps_independent_outcomes_after_rpc_failure() -> ::testresult::TestResult {
-        let fixture = test_helpers::SessionInputs::new(&["ok", "api_error", "ok"])?;
-        let inputs = SqlInputs::load(&fixture.selection())?;
-        let (client, peer) = test_helpers::peer().await;
-        let cases = inputs
-            .queries()
-            .iter()
-            .enumerate()
-            .map(|(index, _)| {
-                let mut case = Case::new(&inputs.identity(index));
-                case.enable_analysis();
-                case
-            })
-            .collect();
-        let cases = execute_session(
-            client,
-            test_helpers::context(),
-            SessionRenderers {
-                stderr: test_helpers::renderer()?,
-                stdout: Some(test_helpers::renderer()?),
-                duplicate: false,
-            },
-            &inputs,
-            None,
-            true,
-            cases,
-        )
-        .await;
-        peer.await?;
-        assert_eq!(cases.iter().filter(|case| case.passed()).count(), 2);
-        assert!(cases[1].has_error());
-        Ok(())
-    }
-
-    #[rstest::rstest]
-    #[case::rpc_continues(vec!["ok", "api_error", "ok"], 2, 1)]
-    #[case::terminal_marks_remaining(vec!["ok", "transport_error", "ok"], 1, 2)]
-    #[tokio::test]
-    async fn independent_cases_keep_their_outcomes_after_execution_errors(
-        #[case] queries: Vec<&str>,
-        #[case] passes: usize,
-        #[case] errors: usize,
-    ) -> ::testresult::TestResult {
-        let fixture = test_helpers::SessionInputs::new(&queries)?;
-        let inputs = SqlInputs::load(&fixture.selection())?;
-        let expected = Expectation::load(&fixture.expectations(), &inputs)?;
-        let renderer = test_helpers::renderer()?;
-        let (client, peer) = test_helpers::peer().await;
-        let cases = inputs
-            .queries()
-            .iter()
-            .enumerate()
-            .map(|(index, _)| Case::new(&inputs.identity(index)))
-            .collect();
-        let cases = execute_session(
-            client,
-            test_helpers::context(),
-            SessionRenderers {
-                stderr: renderer,
-                stdout: Some(test_helpers::renderer()?),
-                duplicate: false,
-            },
-            &inputs,
-            Some(&expected),
-            false,
-            cases,
-        )
-        .await;
-        peer.await?;
-        assert_eq!(cases.iter().filter(|case| case.passed()).count(), passes);
-        assert_eq!(cases.iter().filter(|case| case.has_error()).count(), errors);
-        Ok(())
-    }
 }
 
 async fn initialize(

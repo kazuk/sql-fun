@@ -19,6 +19,13 @@ pub struct DiagnosticRenderer {
 }
 
 impl DiagnosticRenderer {
+    pub(crate) fn plain() -> Self {
+        Self {
+            theme: HighlighterTheme::default(),
+            color: false,
+        }
+    }
+
     /// Resolve the requested presentation settings in the CLI process.
     ///
     /// # Errors

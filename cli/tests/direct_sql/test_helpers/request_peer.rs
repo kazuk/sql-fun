@@ -46,7 +46,14 @@ async fn run_selection_with_receive_limit(
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let directory = prepare_inputs(listener.local_addr()?.port(), valid_default)?;
     let root = directory.path();
-    let peer = ::tokio::spawn(capture_requests(listener, Vec::new(), false, false, false));
+    let peer = ::tokio::spawn(capture_requests(
+        listener,
+        Vec::new(),
+        false,
+        false,
+        false,
+        LintReport::Empty,
+    ));
     let mut command = ::tokio::process::Command::new(cli_executable());
     command
         .current_dir(root)
@@ -87,6 +94,35 @@ pub(crate) async fn run_schema(
     severities: &[&str],
     color: &str,
 ) -> ::testresult::TestResult<(Output, Vec<Value>, String)> {
+    run_test(options, severities, color, LintReport::Empty).await
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum LintReport {
+    Empty,
+    Unmet,
+    PageError,
+}
+
+impl LintReport {
+    fn response(self) -> Value {
+        let problems = match self {
+            Self::Empty => page(&[]),
+            Self::Unmet | Self::PageError => ::serde_json::json!({
+                "handle":"lint", "total_length":2, "offset":0,
+                "require_release":true, "items":[lint_warning("legacy_first")]
+            }),
+        };
+        ::serde_json::json!({"problems":problems})
+    }
+}
+
+pub(crate) async fn run_test(
+    options: &[&str],
+    severities: &[&str],
+    color: &str,
+    lint_report: LintReport,
+) -> ::testresult::TestResult<(Output, Vec<Value>, String)> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let directory = prepare_inputs(listener.local_addr()?.port(), Some(true))?;
     let root = directory.path();
@@ -103,6 +139,7 @@ pub(crate) async fn run_schema(
         severities.contains(&"no_handle"),
         severities.contains(&"fatal"),
         severities.contains(&"paged"),
+        lint_report,
     ));
     let output = ::tokio::process::Command::new(cli_executable())
         .current_dir(root)
@@ -207,18 +244,26 @@ async fn capture_requests(
     no_handle: bool,
     fatal: bool,
     paged: bool,
+    lint_report: LintReport,
 ) -> (Vec<Value>, Option<Value>) {
     let (stream, _) = listener.accept().await.unwrap();
     let mut stream = BufReader::new(stream);
     let mut requests = Vec::new();
     let mut initialization = None;
+    let mut reported = false;
     loop {
         let mut line = String::new();
         if stream.read_line(&mut line).await.unwrap() == 0 {
             break;
         }
         let request: Value = ::serde_json::from_str(&line).unwrap();
-        if (fatal && request["method"] == "initialize_schema_context")
+        if request["method"] == "analyze_query" {
+            assert!(!reported, "lint report must follow every query");
+        }
+        if (request["method"] == "read_collection"
+            && request["params"]["collection_handle"] == "lint"
+            && matches!(lint_report, LintReport::PageError))
+            || (fatal && request["method"] == "initialize_schema_context")
             || (request["method"] == "analyze_query"
                 && request["params"]["query"]["Text"] == "api_error")
         {
@@ -246,6 +291,23 @@ async fn capture_requests(
                     "context_handle":if no_handle { None } else { Some("test") }, "schema_dump_hash":null, "problems":problems
                 })
             }
+            "report_lint_expectations" => {
+                assert!(!reported && !requests.is_empty());
+                assert_eq!(request["params"]["context_handle"], "test");
+                reported = true;
+                lint_report.response()
+            }
+            "read_collection" if request["params"]["collection_handle"] == "lint" => {
+                assert_eq!(request["params"]["start_offset"], 1);
+                ::serde_json::json!({
+                    "handle":"lint", "total_length":2, "offset":1,
+                    "require_release":true, "items":[lint_warning("legacy_second")]
+                })
+            }
+            "release_collection" => {
+                assert_eq!(request["params"]["collection_handle"], "lint");
+                ::serde_json::json!(null)
+            }
             "read_collection" if paged => {
                 let offset =
                     usize::try_from(request["params"]["start_offset"].as_u64().unwrap()).unwrap();
@@ -272,6 +334,9 @@ async fn capture_requests(
             .write_all(format!("{response}\n").as_bytes())
             .await
             .unwrap();
+    }
+    if !matches!(lint_report, LintReport::Empty) {
+        assert!(reported);
     }
     (requests, initialization)
 }
@@ -306,6 +371,21 @@ fn diagnostic(severity: &str) -> Value {
         problem.code(),
         severity,
         std::path::Path::new("schema"),
+        None,
+    )
+    .with_semantic_problem(&problem);
+    ::serde_json::to_value(diagnostic).unwrap()
+}
+
+fn lint_warning(name: &str) -> Value {
+    use ::sql_fun_core::analysis_problem::{AnalysisProblem, LintProblem, LintTarget};
+
+    let target = LintTarget::new("table", &[name.to_owned()], None, None);
+    let problem = AnalysisProblem::lint(&LintProblem::unmet_expectation(&target));
+    let diagnostic = ::sql_fun_client::payloads::AnalysisProbrem::new(
+        problem.code(),
+        ::sql_fun_client::payloads::DiagnosticSeverity::warning(),
+        std::path::Path::new("lint.toml"),
         None,
     )
     .with_semantic_problem(&problem);

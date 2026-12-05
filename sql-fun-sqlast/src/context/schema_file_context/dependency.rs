@@ -96,6 +96,18 @@ impl CatalogDependent for RegisteredForeignKey {
     }
 }
 
+/// A staged edit to the relation that owns a renamed index.
+pub(crate) trait IndexRenameTargetUpdate {
+    fn apply(&self, context: &mut SchemaFileContext, name: &FullName) -> Result<(), AnalysisError>;
+}
+
+impl IndexRenameTargetUpdate for CreateTable {
+    fn apply(&self, context: &mut SchemaFileContext, name: &FullName) -> Result<(), AnalysisError> {
+        context.inner.catalog.store_table(name, self);
+        Ok(())
+    }
+}
+
 impl SchemaFileContext {
     pub(super) fn apply_index_rename(
         &mut self,
@@ -103,20 +115,18 @@ impl SchemaFileContext {
         replacement: &CreateIndex,
     ) -> Result<(), AnalysisError> {
         let new = replacement.name();
-        let table_name = replacement.target().name();
+        let target_name = replacement.target().name();
         let constraint = replacement.owning_constraint().map(|_| old.name().as_str());
-        let mut tables = HashMap::new();
-        if let Some(table) = replacement
+        let target_update = replacement
             .target()
-            .prepare_index_rename(self, old, new, constraint)?
-        {
-            tables.insert(table_name.clone(), table);
-        }
+            .prepare_index_rename(self, old, new, constraint)?;
+        let mut tables = HashMap::new();
         let original = DependencyIdentity::Index(old.clone());
         let dependents = self.registered_dependents(&original).to_vec();
         for edge in &dependents {
             if let DependencyIdentity::Constraint(name, _)
             | DependencyIdentity::InlineForeignKey(name, _) = edge.dependent()
+                && (name != target_name || target_update.is_none())
                 && let std::collections::hash_map::Entry::Vacant(entry) = tables.entry(name.clone())
             {
                 let definition = self.get_table_impl(name).cloned().ok_or_else(|| {
@@ -125,7 +135,11 @@ impl SchemaFileContext {
                 entry.insert(definition);
             }
         }
-        // Stage table definitions before publishing catalog and dependency changes.
+        // The target update also covers references from the target to its own index.
+        if let Some(update) = target_update {
+            update.apply(self, target_name)?;
+        }
+
         for (name, mut definition) in tables {
             definition.rename_supporting_index(old, new);
             self.inner.catalog.store_table(&name, &definition);
@@ -137,7 +151,7 @@ impl SchemaFileContext {
         }
         if let Some(name) = constraint {
             self.unregister_dependency(
-                &DependencyIdentity::Constraint(table_name.clone(), name.to_owned()),
+                &DependencyIdentity::Constraint(target_name.clone(), name.to_owned()),
                 &original,
             );
         }

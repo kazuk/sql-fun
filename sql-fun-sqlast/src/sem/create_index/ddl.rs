@@ -268,6 +268,9 @@ mod test_analyze_index_stmt {
         assert!(context.get_index_impl(&original).is_none());
         let index = context.get_index_impl(&renamed).expect("renamed index");
         assert_eq!(index.target().name(), &column_rename::name("projection"));
+        let indexes = context.indexes_for_relation(index.target().name());
+        assert_eq!(indexes.len(), 1);
+        assert_eq!(indexes[0].name(), &renamed);
         assert!(index.is_unique());
         assert_eq!(
             index.key_column_names().collect::<Vec<_>>(),
@@ -279,26 +282,30 @@ mod test_analyze_index_stmt {
     }
 
     #[test]
-    fn explicit_parent_and_leaf_declarations_register_separate_indexes() -> testresult::TestResult {
+    fn explicit_indexes_on_partitioned_and_ordinary_tables_register_separately()
+    -> testresult::TestResult {
         use crate::test_helpers::ownership::apply_ownership_sql;
 
         let context = column_rename::schema(&[
             "CREATE TABLE public.parent(id integer) PARTITION BY RANGE (id)",
-            "CREATE TABLE public.leaf(id integer)",
-            "CREATE INDEX parent_id ON ONLY public.parent (id)",
+            "CREATE TABLE public.independent(id integer)",
+            "CREATE INDEX parent_id ON public.parent (id)",
         ])?;
         let parent = context
             .get_index_impl(&column_rename::name("parent_id"))
             .expect("explicit parent index");
         assert!(parent.target().is_partitioned());
-        let leaf = column_rename::name("leaf");
-        assert!(context.indexes_for_relation(&leaf).is_empty());
+        let independent = column_rename::name("independent");
+        assert!(context.indexes_for_relation(&independent).is_empty());
 
-        let context = apply_ownership_sql(context, "CREATE INDEX leaf_id ON public.leaf (id)")?
-            .into_context();
-        let indexes = context.indexes_for_relation(&leaf);
+        let context = apply_ownership_sql(
+            context,
+            "CREATE INDEX independent_id ON public.independent (id)",
+        )?
+        .into_context();
+        let indexes = context.indexes_for_relation(&independent);
         assert_eq!(indexes.len(), 1);
-        assert_eq!(indexes[0].target().name(), &leaf);
+        assert_eq!(indexes[0].target().name(), &independent);
         assert!(!indexes[0].target().is_partitioned());
         Ok(())
     }

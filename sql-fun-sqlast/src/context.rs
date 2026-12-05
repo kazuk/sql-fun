@@ -33,6 +33,8 @@ mod type_hint;
 mod type_info;
 mod view_info;
 
+pub(crate) use self::schema_file_context::IndexRenameTargetUpdate;
+
 pub use self::{
     access_method_info::{AccessMethodInfoRead, AccessMethodInfoWrite},
     base_context::{BaseContext, PgBuiltInFunctions, PgBuiltinCasts, PgBuiltinOperators},

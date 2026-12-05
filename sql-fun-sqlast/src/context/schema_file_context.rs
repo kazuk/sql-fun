@@ -28,6 +28,8 @@ mod table_rename_tests;
 mod type_info;
 mod view_info;
 
+pub(crate) use self::dependency::IndexRenameTargetUpdate;
+
 use self::{
     func_info::FunctionDefinitionCollection, ownership::LargeObjectDeclarations,
     sequence_info::SequenceInfoCollection, table_info::TableDefinitionCollection,

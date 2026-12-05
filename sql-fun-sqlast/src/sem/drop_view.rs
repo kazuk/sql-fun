@@ -1,7 +1,7 @@
 use crate::{
     ast::{self, Dialect, ObjectKind},
     context::ParseContext,
-    names::{CatalogName, FullName, TableName, ViewName},
+    names::{CatalogName, FullName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, DropDependencyBehavior, Kind, OwnershipIdentity,
         SourcePathWithSpan, TriggerIdentity,
@@ -439,9 +439,7 @@ impl DropView {
         if self.applicable {
             for name in &self.removals {
                 if context.object_kind(name) == Some(Kind::MaterializedView)
-                    && !context
-                        .indexes_for_table(&TableName::from(name.clone()))
-                        .is_empty()
+                    && !context.indexes_for_relation(name).is_empty()
                 {
                     todo!(
                         "DROP VIEW CASCADE removal of an index on a dependent materialized view (#1197)"

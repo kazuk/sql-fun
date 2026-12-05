@@ -1,7 +1,7 @@
 //! Target binding and relation-dependent operations for indexes.
 
 use crate::{
-    context::ParseContext,
+    context::{IndexRenameTargetUpdate, ParseContext},
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, CreateTable, CreateTableAs, DataSource, Kind,
@@ -99,7 +99,7 @@ impl IndexTargetBinding {
         old: &FullName,
         new: &FullName,
         constraint: Option<&str>,
-    ) -> Result<Option<CreateTable>, AnalysisError> {
+    ) -> Result<Option<Box<dyn IndexRenameTargetUpdate>>, AnalysisError> {
         let Some(kind) = self.kind else {
             return AnalysisError::raise_unexpected_none("renamed index target kind");
         };
@@ -155,13 +155,14 @@ pub(crate) trait IndexTargetBehavior {
         false
     }
 
-    /// Stage any table metadata affected by renaming this target's index.
+    /// Stage target metadata affected by renaming its index, including
+    /// references from this relation to the index.
     fn prepare_index_rename(
         &self,
         _old: &FullName,
         _new: &FullName,
         _constraint: Option<&str>,
-    ) -> Result<Option<CreateTable>, AnalysisError> {
+    ) -> Result<Option<Box<dyn IndexRenameTargetUpdate>>, AnalysisError> {
         Ok(None)
     }
 
@@ -183,10 +184,11 @@ impl IndexTargetBehavior for CreateTable {
         old: &FullName,
         new: &FullName,
         constraint: Option<&str>,
-    ) -> Result<Option<CreateTable>, AnalysisError> {
+    ) -> Result<Option<Box<dyn IndexRenameTargetUpdate>>, AnalysisError> {
         let mut table = self.clone();
         table.rename_owned_index(old, new, constraint)?;
-        Ok(Some(table))
+        table.rename_supporting_index(old, new);
+        Ok(Some(Box::new(table)))
     }
 
     fn index_key_is_not_null(&self, column: &ColumnName) -> bool {

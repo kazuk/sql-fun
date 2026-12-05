@@ -580,15 +580,15 @@ async fn list_object_includes_an_operator_recreated_in_the_project_layer() {
     std::fs::write(
         project.builtin_sql(),
         "
-        CREATE FUNCTION public.opf(int4, int4) RETURNS int4 LANGUAGE SQL AS 'SELECT $1';
-        CREATE OPERATOR public.## (LEFTARG = int4, RIGHTARG = int4, FUNCTION = public.opf);
+        CREATE FUNCTION public.operator_impl(int4, int4) RETURNS int4 LANGUAGE SQL AS 'SELECT $1';
+        CREATE OPERATOR public.## (LEFTARG = int4, RIGHTARG = int4, FUNCTION = public.operator_impl);
         ",
     )
     .unwrap();
     let request = project.rpc_request(
         "
         DROP OPERATOR public.## (int4, int4);
-        CREATE OPERATOR public.## (LEFTARG = int4, RIGHTARG = int4, FUNCTION = public.opf);
+        CREATE OPERATOR public.## (LEFTARG = int4, RIGHTARG = int4, FUNCTION = public.operator_impl);
         ",
     );
     let mut connection = heavy::Connection::start(4096, 2).await;

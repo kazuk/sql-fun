@@ -196,6 +196,9 @@ resource bound, not a total-process memory budget.
 
 Send `list_object` with the `context_handle` returned by schema initialization
 on the same connection. This searches the selected layer's definitions.
+Catalog updates can copy inherited overloads into that layer. Such overloads
+can appear in results, for example after a table rename affects a sibling
+function overload.
 Specify `object_kinds` to match any of those concrete kinds. Omit it or send
 an empty array to match every supported kind. Use `name_prefix`,
 `name_contains`, and `schema` for literal, case-sensitive filters. Every

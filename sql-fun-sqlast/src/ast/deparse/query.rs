@@ -917,11 +917,7 @@ impl Name {
 }
 impl SqlEmit for SyntaxOption {
     fn emit(&self, w: &mut SqlWriter) -> Result<(), DeparseError> {
-        if let Some(ns) = &self.namespace {
-            w.ident(ns)?;
-            w.sql(".");
-        }
-        w.ident(&self.name)?;
+        self.emit_name(w)?;
         if let Some(value) = &self.value {
             w.sql(" = ");
             value.emit(w)?;
@@ -929,6 +925,17 @@ impl SqlEmit for SyntaxOption {
         Ok(())
     }
 }
+
+impl SyntaxOption {
+    pub(super) fn emit_name(&self, w: &mut SqlWriter) -> Result<(), DeparseError> {
+        if let Some(ns) = &self.namespace {
+            w.ident(ns)?;
+            w.sql(".");
+        }
+        w.ident(&self.name)
+    }
+}
+
 impl SqlEmit for SyntaxValue {
     fn emit(&self, w: &mut SqlWriter) -> Result<(), DeparseError> {
         match self {

@@ -322,11 +322,11 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::IndexInfoRead for $context {
-            fn indexes_for_table(
+            fn indexes_for_relation(
                 &self,
-                table: &crate::names::TableName,
+                relation: &crate::names::FullName,
             ) -> Vec<&crate::sem::CreateIndex> {
-                crate::context::IndexInfoRead::indexes_for_table(self.$catalog(), table)
+                crate::context::IndexInfoRead::indexes_for_relation(self.$catalog(), relation)
             }
             fn get_index_impl(
                 &self,

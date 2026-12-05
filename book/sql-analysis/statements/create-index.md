@@ -2,12 +2,13 @@
 
 ## Overview
 
-PostgreSQL index analysis resolves the owning table and analyzes expression
-keys and a partial-index predicate against that table's source scope. Plain
-key and INCLUDE column names are resolved against the same table.
+PostgreSQL index analysis binds the target relation and analyzes expression
+keys and a partial-index predicate in that relation's scope. Plain key and
+INCLUDE column names use the same scope. Supported targets are ordinary
+tables, partitioned tables, and materialized views.
 The resolved columns, key ordering, uniqueness and supported B-tree storage
 settings are retained for later schema analysis, including
-[ALTER INDEX](alter-index.md). An index name uses its owning table's schema.
+[ALTER INDEX](alter-index.md). An index name uses the target relation's schema.
 IF NOT EXISTS follows the [shared relation-creation
 policy](../statements.md).
 
@@ -25,6 +26,14 @@ when creating an index. sql-fun leaves that validation to PostgreSQL
 inform supported INSERT conflict inference. See the
 [INSERT catalog-service boundary](insert.md). Index construction, data
 uniqueness checks and runtime access-method validation occur in PostgreSQL.
+
+A declaration on a partitioned parent records the index on that parent.
+A declaration on a leaf table records a separate index on the leaf. Parent
+declarations do not generate child index entries in the analysis catalog.
+An inline `CREATE TABLE ... PARTITION OF` currently lacks inherited column
+analysis ([#546](https://github.com/kazuk/sql-fun/issues/546)). An index on a
+column available only through that inheritance reports
+[column_not_found_in_source](../../diagnostics/column_not_found_in_source.md).
 
 ## Dialect and engine-specific behavior
 
@@ -48,8 +57,10 @@ the [statement support inventory](../statements.md#unimplemented-sqlite-and-turs
 
 ## Diagnostics
 
-- [relation_not_found](../../diagnostics/relation_not_found.md): the owning
-  table cannot be resolved.
+- [relation_not_found](../../diagnostics/relation_not_found.md): the target
+  relation cannot be resolved.
+- [index_invalid_create_target](../../diagnostics/index_invalid_create_target.md):
+  the visible relation kind cannot be indexed.
 - [conflicting_creation](../../diagnostics/conflicting_creation.md): the
   requested index identity conflicts with an existing relation.
 - [index_invalid_alteration](../../diagnostics/index_invalid_alteration.md):

@@ -22,7 +22,7 @@ impl CatalogDependent for OwnedIndex {
         _source: &AlterTable,
     ) -> Result<(), AnalysisError> {
         if let Some(index) = context.get_index_impl(&self.0) {
-            let table_name = index.table().full_name().clone();
+            let table_name = index.target().name().clone();
             if let Some(mut table) = context.get_table_impl(&table_name).cloned()
                 && table.clear_replica_identity_index(&self.0)
             {
@@ -103,14 +103,15 @@ impl SchemaFileContext {
         replacement: &CreateIndex,
     ) -> Result<(), AnalysisError> {
         let new = replacement.name();
-        let table_name = replacement.table().full_name();
-        let mut table = self
-            .get_table_impl(table_name)
-            .cloned()
-            .ok_or_else(|| AnalysisError::unexpected_input_error("renamed index table"))?;
+        let table_name = replacement.target().name();
         let constraint = replacement.owning_constraint().map(|_| old.name().as_str());
-        table.rename_owned_index(old, new, constraint)?;
-        let mut tables = HashMap::from([(table_name.clone(), table)]);
+        let mut tables = HashMap::new();
+        if let Some(table) = replacement
+            .target()
+            .prepare_index_rename(self, old, new, constraint)?
+        {
+            tables.insert(table_name.clone(), table);
+        }
         let original = DependencyIdentity::Index(old.clone());
         let dependents = self.registered_dependents(&original).to_vec();
         for edge in &dependents {
@@ -397,7 +398,7 @@ mod tests {
         assert!(context.get_index(&old).is_none());
         assert!(context.object_kind(&old).is_none());
         let index = context.get_index(&new).unwrap();
-        assert_eq!(index.table(), &table);
+        assert!(index.belongs_to(&table));
         assert_eq!(context.indexes_for_table(&table).len(), 1);
         assert_eq!(
             index.storage_parameter("fillfactor"),

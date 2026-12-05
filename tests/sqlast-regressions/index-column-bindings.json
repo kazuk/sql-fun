@@ -127,5 +127,46 @@
     "expected": {
       "diagnostics": []
     }
+  },
+  {
+    "name": "materialized-expression-key-and-include",
+    "sql": "CREATE INDEX idx_mv_expr ON public.index_projection ((x + 1)) INCLUDE (enabled) WHERE x > 0",
+    "expected": {
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "materialized-missing-key",
+    "sql": "CREATE INDEX idx_mv_bad ON public.index_projection (missing)",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_source"
+      ]
+    }
+  },
+  {
+    "name": "partitioned-target",
+    "sql": "CREATE INDEX idx_parent ON public.index_parent (x)",
+    "expected": {
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "wrong-target-kind",
+    "sql": "CREATE INDEX idx_view ON public.index_view (x)",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_create_target"
+      ]
+    }
+  },
+  {
+    "name": "missing-target",
+    "sql": "CREATE INDEX idx_absent ON public.absent (x)",
+    "expected": {
+      "diagnostics": [
+        "relation_not_found"
+      ]
+    }
   }
 ]

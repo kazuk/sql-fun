@@ -6,7 +6,7 @@ use crate::{
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, CreateIndex, CreateTable,
-        Kind, SemAst, SourcePathWithSpan, problem::ReplicaIdentityProblem,
+        IndexTargetBehavior, Kind, SemAst, SourcePathWithSpan, problem::ReplicaIdentityProblem,
         search_path::expand_relation_search_path,
     },
 };
@@ -273,7 +273,7 @@ impl ReplicaIdentityChange {
     fn index_problem(
         index: &CreateIndex,
         name: &TableName,
-        table: &CreateTable,
+        table: &dyn IndexTargetBehavior,
     ) -> Option<ReplicaIdentityProblem> {
         if !index.belongs_to(name) {
             return Some(ReplicaIdentityProblem::wrong_index_owner());
@@ -290,11 +290,10 @@ impl ReplicaIdentityChange {
         if index.is_partial() {
             return Some(ReplicaIdentityProblem::partial_index());
         }
-        if index.key_column_names().any(|name| {
-            !table
-                .get_column_def(name)
-                .is_some_and(|column| column.is_not_null() == Some(true))
-        }) {
+        if index
+            .key_column_names()
+            .any(|name| !table.index_key_is_not_null(name))
+        {
             return Some(ReplicaIdentityProblem::nullable_key());
         }
         None

@@ -1,6 +1,10 @@
 mod arbiter;
 mod ddl;
 mod settings;
+mod target;
+
+pub(crate) use self::target::IndexTargetBehavior;
+pub use self::target::IndexTargetBinding;
 
 pub use self::settings::IndexStorageValue;
 
@@ -41,11 +45,13 @@ pub enum IndexElement {
 impl IndexElement {
     fn visit_references<V: SemanticVisitor>(
         &self,
-        table: &TableName,
+        target: &IndexTargetBinding,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
         match self {
-            Self::ColumnName(column) => visitor.schema_column(table.full_name(), false, column),
+            Self::ColumnName(column) => {
+                visitor.schema_column(target.name(), target.is_view(), column)
+            }
             Self::BoundColumn(binding) => binding.visit_reference(visitor),
             Self::Expr(expression) => expression.visit(visitor),
         }
@@ -118,11 +124,11 @@ pub struct IndexElementCollection(Vec<IndexElementWithOrder>);
 impl IndexElementCollection {
     fn visit_references<V: SemanticVisitor>(
         &self,
-        table: &TableName,
+        target: &IndexTargetBinding,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
         for entry in &self.0 {
-            entry.element.visit_references(table, visitor)?;
+            entry.element.visit_references(target, visitor)?;
         }
         Ok(())
     }
@@ -212,7 +218,7 @@ pub struct CreateIndex {
     statistics: std::collections::BTreeMap<i32, i32>,
 
     name: FullName,
-    table: TableName,
+    target: IndexTargetBinding,
     key_columns: IndexElementCollection,
     include_columns: IndexElementCollection,
     unique: bool,
@@ -227,10 +233,12 @@ impl CreateIndex {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        visitor.schema_relation(self.table.full_name(), false)?;
-        self.key_columns.visit_references(&self.table, visitor)?;
+        if self.target.is_resolved() {
+            visitor.schema_relation(self.target.name(), self.target.is_view())?;
+        }
+        self.key_columns.visit_references(&self.target, visitor)?;
         self.include_columns
-            .visit_references(&self.table, visitor)?;
+            .visit_references(&self.target, visitor)?;
         if let Some(predicate) = &self.predicate {
             predicate.visit(visitor)?;
         }
@@ -238,7 +246,7 @@ impl CreateIndex {
     }
 
     pub(crate) fn rename_column(&mut self, rename: &ColumnRename) -> Result<(), AnalysisError> {
-        if rename.matches_table(&self.table) {
+        if self.belongs_to(rename.table()) {
             for column in self
                 .key_columns
                 .0
@@ -257,7 +265,7 @@ impl CreateIndex {
         old: &TableName,
         new: &TableName,
     ) -> Result<(), AnalysisError> {
-        self.table.rename_reference(old, new);
+        self.target.rename_table(old, new);
         let mut visitor = RelationRenamer::new(old, new);
         self.key_columns.rename_relation(old, new, &mut visitor)?;
         self.include_columns
@@ -395,7 +403,7 @@ impl CreateIndex {
     pub(crate) fn owning_constraint(&self) -> Option<(&FullName, &str)> {
         // Implicit key indexes are created with their owning constraint's name.
         if self.constraint_owned {
-            Some((self.table.full_name(), self.name.name().as_str()))
+            Some((self.target.name(), self.name.name().as_str()))
         } else {
             None
         }
@@ -410,7 +418,7 @@ impl CreateIndex {
     }
 
     pub(crate) fn with_table_identity(mut self, table: &FullName) -> Self {
-        self.table = TableName::from(table.clone());
+        self.target.set_name(table);
         self.name = FullName::new(
             &table.catalog().cloned(),
             &table.schema().cloned(),
@@ -436,16 +444,18 @@ impl CreateIndex {
         self.predicate = predicate;
     }
 
-    pub(crate) const fn table(&self) -> &TableName {
-        &self.table
+    /// Completed lookup of the indexed relation.
+    pub const fn target(&self) -> &IndexTargetBinding {
+        &self.target
     }
 
     pub(crate) fn belongs_to(&self, table: &TableName) -> bool {
-        &self.table == table
+        self.target.is_table() && self.target.name() == table.full_name()
     }
+
     pub(crate) fn from_resolved(
         name: &FullName,
-        table: &TableName,
+        target: &IndexTargetBinding,
         keys: &IndexElementCollection,
         includes: &IndexElementCollection,
         unique: bool,
@@ -456,13 +466,13 @@ impl CreateIndex {
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),
             name: name.clone(),
-            table: table.clone(),
+            target: target.clone(),
             key_columns: keys.clone(),
             include_columns: includes.clone(),
             unique,
             constraint_owned: false,
             deferrable: false,
-            applicable: true,
+            applicable: target.is_resolved(),
             predicate: None,
         }
     }
@@ -475,7 +485,7 @@ impl CreateIndex {
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),
             name: name.clone(),
-            table: table.clone(),
+            target: IndexTargetBinding::table(table, false),
             key_columns: key_columns.clone(),
             include_columns: IndexElementCollection::default(),
             unique: true,
@@ -507,7 +517,7 @@ mod test_new {
         );
 
         assert_eq!(index.name, FullName::with_schema("public", "idx_items_id"));
-        assert_eq!(index.table, table);
+        assert!(index.belongs_to(&table));
         assert_eq!(index.key_columns.0.len(), 1);
         assert_eq!(index.include_columns.0.len(), 0);
         assert!(index.unique);
@@ -529,7 +539,7 @@ impl CreateIndex {
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),
             name: name.clone(),
-            table: table.clone(),
+            target: IndexTargetBinding::table(table, false),
             key_columns: key_columns.clone(),
             include_columns: include_columns.clone(),
             unique: true,
@@ -583,7 +593,7 @@ impl CreateIndex {
         context: &impl ParseContext,
         change: &mut ColumnDrop,
     ) -> Result<bool, AnalysisError> {
-        if self.table.full_name() != change.table().full_name() {
+        if self.target.name() != change.table().full_name() {
             return Ok(false);
         }
         let mut affected = false;

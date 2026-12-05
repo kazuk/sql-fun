@@ -1,0 +1,206 @@
+//! Target binding and relation-dependent operations for indexes.
+
+use crate::{
+    context::ParseContext,
+    names::{ColumnName, FullName, TableName, ViewName},
+    sem::{
+        AliasSpec, AnalysisError, AnalysisProblem, CreateTable, CreateTableAs, DataSource, Kind,
+        problem::{IndexProblem, IndexProblemKind},
+        search_path::expand_relation_search_path,
+    },
+};
+
+/// Completed relation lookup for a CREATE INDEX statement.
+#[derive(Clone, Debug)]
+pub struct IndexTargetBinding {
+    name: FullName,
+    kind: Option<Kind>,
+    partitioned: bool,
+    resolved: bool,
+}
+
+impl IndexTargetBinding {
+    pub(crate) fn table(name: &TableName, partitioned: bool) -> Self {
+        Self {
+            name: name.full_name().clone(),
+            kind: Some(Kind::table()),
+            partitioned,
+            resolved: true,
+        }
+    }
+
+    pub(crate) fn resolve(
+        context: &impl ParseContext,
+        requested: &FullName,
+    ) -> (Self, Option<DataSource>) {
+        let Some((name, kind)) = expand_relation_search_path(context, requested, |key| {
+            context.object_kind(key).map(|kind| (key.clone(), kind))
+        }) else {
+            return (Self::rejected(requested, None), None);
+        };
+        let Some(behavior) = Self::behavior(context, &name, kind) else {
+            return (Self::rejected(&name, Some(kind)), None);
+        };
+        let alias = AliasSpec::from_local_name(&name.local_name());
+        let target = Self {
+            name,
+            kind: Some(kind),
+            partitioned: behavior.is_partitioned_target(),
+            resolved: true,
+        };
+        let source = behavior.index_source(target.name(), &alias);
+        (target, Some(source))
+    }
+
+    fn rejected(name: &FullName, kind: Option<Kind>) -> Self {
+        Self {
+            name: name.clone(),
+            kind,
+            partitioned: false,
+            resolved: false,
+        }
+    }
+
+    fn behavior<'a>(
+        context: &'a impl ParseContext,
+        name: &FullName,
+        kind: Kind,
+    ) -> Option<&'a dyn IndexTargetBehavior> {
+        match kind {
+            Kind::Table => context
+                .get_table_impl(name)
+                .map(|table| table as &dyn IndexTargetBehavior),
+            Kind::MaterializedView => {
+                let view = context.get_view_impl(name)?.materialized_definition()?;
+                Some(view)
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn report_rejection(
+        &self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        let problem = if self.kind.is_some() {
+            AnalysisProblem::index(&IndexProblem::target(
+                self.name(),
+                IndexProblemKind::invalid_create_target(),
+            ))
+        } else {
+            AnalysisProblem::relation_not_found(&TableName::from(self.name.clone()))
+        };
+        context.report_analysis_problem(problem)
+    }
+
+    pub(crate) fn prepare_index_rename(
+        &self,
+        context: &impl ParseContext,
+        old: &FullName,
+        new: &FullName,
+        constraint: Option<&str>,
+    ) -> Result<Option<CreateTable>, AnalysisError> {
+        let Some(kind) = self.kind else {
+            return AnalysisError::raise_unexpected_none("renamed index target kind");
+        };
+        let Some(target) = Self::behavior(context, &self.name, kind) else {
+            return AnalysisError::raise_unexpected_none("renamed index target");
+        };
+        target.prepare_index_rename(old, new, constraint)
+    }
+
+    /// Canonical name when found, or the requested name after a failed lookup.
+    pub const fn name(&self) -> &FullName {
+        &self.name
+    }
+
+    /// Kind of the relation found, including an ineligible match.
+    pub const fn kind(&self) -> Option<Kind> {
+        self.kind
+    }
+
+    /// Whether the target is a partitioned table.
+    pub const fn is_partitioned(&self) -> bool {
+        self.partitioned
+    }
+
+    /// Whether the lookup bound an eligible index target.
+    pub const fn is_resolved(&self) -> bool {
+        self.resolved
+    }
+
+    pub(crate) const fn is_table(&self) -> bool {
+        matches!(self.kind, Some(Kind::Table)) && self.resolved
+    }
+
+    pub(crate) const fn is_view(&self) -> bool {
+        matches!(self.kind, Some(Kind::MaterializedView)) && self.resolved
+    }
+
+    pub(crate) fn set_name(&mut self, name: &FullName) {
+        self.name = name.clone();
+    }
+
+    pub(crate) fn rename_table(&mut self, old: &TableName, new: &TableName) {
+        if self.is_table() && self.name() == old.full_name() {
+            self.set_name(new.full_name());
+        }
+    }
+}
+
+pub(crate) trait IndexTargetBehavior {
+    fn index_source(&self, name: &FullName, alias: &AliasSpec) -> DataSource;
+
+    fn is_partitioned_target(&self) -> bool {
+        false
+    }
+
+    /// Stage any table metadata affected by renaming this target's index.
+    fn prepare_index_rename(
+        &self,
+        _old: &FullName,
+        _new: &FullName,
+        _constraint: Option<&str>,
+    ) -> Result<Option<CreateTable>, AnalysisError> {
+        Ok(None)
+    }
+
+    /// Physical relation constraint, independent of inferred query nullability.
+    fn index_key_is_not_null(&self, column: &ColumnName) -> bool;
+}
+
+impl IndexTargetBehavior for CreateTable {
+    fn index_source(&self, name: &FullName, alias: &AliasSpec) -> DataSource {
+        DataSource::bound_table(&TableName::from(name.clone()), alias)
+    }
+
+    fn is_partitioned_target(&self) -> bool {
+        self.is_partitioned()
+    }
+
+    fn prepare_index_rename(
+        &self,
+        old: &FullName,
+        new: &FullName,
+        constraint: Option<&str>,
+    ) -> Result<Option<CreateTable>, AnalysisError> {
+        let mut table = self.clone();
+        table.rename_owned_index(old, new, constraint)?;
+        Ok(Some(table))
+    }
+
+    fn index_key_is_not_null(&self, column: &ColumnName) -> bool {
+        self.get_column_def(column)
+            .is_some_and(|definition| definition.is_not_null() == Some(true))
+    }
+}
+
+impl IndexTargetBehavior for CreateTableAs {
+    fn index_source(&self, name: &FullName, alias: &AliasSpec) -> DataSource {
+        DataSource::bound_view(&ViewName::from_full_name(name), alias)
+    }
+
+    fn index_key_is_not_null(&self, _column: &ColumnName) -> bool {
+        false
+    }
+}

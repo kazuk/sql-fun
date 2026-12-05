@@ -18,14 +18,50 @@ use crate::{
     },
     names::{FullName, OperatorName, TableName, ViewName},
     sem::{
-        CreateIndex, CreateSequence, CreateTable, ExactFunction, FunctionOverloadCollection,
-        OperatorDefinition, TypeDefinition, TypeReference, ViewLike,
+        CreateFunction, CreateIndex, CreateSequence, CreateTable, ExactFunction,
+        FunctionOverloadCollection, Kind, OperatorDefinition, TypeDefinition, TypeReference,
+        ViewLike,
         search_path::{
             expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
             expand_type_search_path,
         },
     },
 };
+
+/// A catalog object identified by its kind and name alone.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NamedCatalogKind<'a> {
+    /// An explicit schema definition.
+    Schema,
+    /// A relation, index, or standalone composite type.
+    Relation(Kind),
+    /// A named type definition.
+    Type,
+    /// An installed or declared extension.
+    Extension,
+    /// A foreign-data wrapper.
+    ForeignDataWrapper,
+    /// A foreign server.
+    ForeignServer,
+    /// An access method.
+    AccessMethod,
+    /// A text search template.
+    TextSearchTemplate,
+    /// A text search dictionary.
+    TextSearchDictionary,
+    /// A rule scoped to its owning relation.
+    Rule(&'a FullName),
+    /// A trigger, optionally scoped to its owning relation.
+    Trigger(Option<&'a FullName>),
+    /// An access-method-scoped operator class.
+    OperatorClass(&'a str),
+    /// An access-method-scoped operator family.
+    OperatorFamily(&'a str),
+}
+
+/// Visitor for one semantic operator signature.
+pub type OperatorSignatureVisitor<'a> =
+    dyn FnMut(&FullName, Option<&TypeReference>, Option<&TypeReference>) + 'a;
 
 /// schema information database
 ///
@@ -64,6 +100,15 @@ pub trait BaseParseContext:
     + GetSourcePathWithSpanOpt
     + std::fmt::Debug
 {
+    /// Enumerate operator signatures supplied by this layer.
+    fn local_operators(&self, _visit: &mut OperatorSignatureVisitor<'_>) {}
+
+    /// Enumerate retained routine definitions supplied by this layer.
+    fn local_routines(&self, _visit: &mut dyn FnMut(&FullName, &CreateFunction)) {}
+
+    /// Enumerate objects identified by name that belong to this catalog layer.
+    fn local_named_objects(&self, _visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {}
+
     /// Direct dependency registrations for a canonical target.
     fn registered_dependents(&self, _target: &DependencyIdentity) -> &[DependencyRegistration] {
         &[]

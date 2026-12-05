@@ -12,9 +12,9 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
-        IndexInfoRead, OperatorInfoRead, SearchPathRead, SequenceInfoRead, TableInfoRead,
-        TypeInfoRead, ViewInfoRead, base_context::aggregate_info::builtin_aggregate,
-        ownership::ConfiguredRoles,
+        IndexInfoRead, NamedCatalogKind, OperatorInfoRead, OperatorSignatureVisitor,
+        SearchPathRead, SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
+        base_context::aggregate_info::builtin_aggregate, ownership::ConfiguredRoles,
     },
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
@@ -630,6 +630,57 @@ impl crate::context::TriggerInfoRead for BaseContext {
 impl crate::context::TransformationInfoRead for BaseContext {}
 
 impl BaseParseContext for BaseContext {
+    fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
+        for map in [
+            &self.binary_operators,
+            &self.left_unary_operators,
+            &self.right_unary_operators,
+        ] {
+            for (key, definition) in map.iter() {
+                let Some(operator) = OperatorName::from_catalog_key(&key) else {
+                    continue;
+                };
+                let name = operator.full_name().expect("valid operator name");
+                definition.visit_operands(|left, right| {
+                    visit(&name, left, right);
+                });
+            }
+        }
+    }
+
+    fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
+        for name in self.functions.routine_names() {
+            if let Some(definition) = self.functions.find_function_by_name(&name) {
+                for mut definition in definition.split_definitions() {
+                    if let Some(overload) = definition.overloads().iter().next() {
+                        definition.set_builtin_properties(
+                            self.functions.is_aggregate(&name, overload),
+                            self.functions.returns_set(&name, overload),
+                        );
+                    }
+                    visit(&name, &definition);
+                }
+            }
+        }
+    }
+
+    fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+        for class in self.masters.operator_classes() {
+            visit(
+                NamedCatalogKind::OperatorClass(class.access_method()),
+                &class.qualified_name(),
+            );
+        }
+        for key in self.operator_families.keys() {
+            visit(NamedCatalogKind::OperatorFamily(&key.method), &key.name);
+        }
+        for (_, definition) in self.types.iter() {
+            if let Some(name) = definition.full_name() {
+                visit(NamedCatalogKind::Type, name);
+            }
+        }
+    }
+
     fn sqlite_relation_identity(&self, _name: &FullName) -> Option<FullName> {
         None
     }

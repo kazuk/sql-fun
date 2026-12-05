@@ -252,6 +252,32 @@ pub enum OperatorDefinition {
 }
 
 impl OperatorDefinition {
+    pub(crate) fn visit_operands(
+        &self,
+        mut visit: impl FnMut(Option<&TypeReference>, Option<&TypeReference>),
+    ) {
+        match self {
+            Self::Binary(overloads) => {
+                for overload in overloads {
+                    visit(
+                        Some(overload.left_arg_type()),
+                        Some(overload.right_arg_type()),
+                    );
+                }
+            }
+            Self::LeftUnary(overloads) => {
+                for overload in overloads {
+                    visit(Some(overload.arg_type()), None);
+                }
+            }
+            Self::RightUnary(overloads) => {
+                for overload in overloads {
+                    visit(None, Some(overload.arg_type()));
+                }
+            }
+        }
+    }
+
     pub(crate) fn single_declaration_name(&self) -> Option<&OperatorName> {
         fn shared_name<'a>(
             mut names: impl Iterator<Item = Option<&'a OperatorName>>,

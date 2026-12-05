@@ -229,11 +229,7 @@ impl ReplicaIdentityChange {
             .iter()
             .map(AlterObjSubCommand::replica_identity)
             .collect::<Vec<_>>();
-        let statement = if matches!(ast.kind(), AlterRelationKind::MaterializedView) {
-            view_statement(&name, &commands)
-        } else {
-            behavior.statement(&name, &commands, source)
-        };
+        let statement = behavior.statement(ast.kind(), &name, &commands, source);
         Self::report_problems(context, &name, outcome, &changes)?;
         Ok(statement)
     }
@@ -445,6 +441,7 @@ trait ReplicaIdentityTarget {
 
     fn statement(
         &self,
+        spelling: AlterRelationKind,
         name: &FullName,
         commands: &[AlterObjSubCommand],
         source: &SourcePathWithSpan,
@@ -460,10 +457,14 @@ impl ReplicaIdentityTarget for IneligibleReplicaIdentityTarget {
 
     fn statement(
         &self,
+        spelling: AlterRelationKind,
         name: &FullName,
         commands: &[AlterObjSubCommand],
         source: &SourcePathWithSpan,
     ) -> SemAst {
+        if matches!(spelling, AlterRelationKind::MaterializedView) {
+            return view_statement(name, commands);
+        }
         let name = TableName::from(name.clone());
         SemAst::alter_table(&AlterTable::analyzed_table_actions(
             &name, None, commands, source,
@@ -482,10 +483,14 @@ impl ReplicaIdentityTarget for CreateTable {
 
     fn statement(
         &self,
+        spelling: AlterRelationKind,
         name: &FullName,
         commands: &[AlterObjSubCommand],
         source: &SourcePathWithSpan,
     ) -> SemAst {
+        if matches!(spelling, AlterRelationKind::MaterializedView) {
+            return view_statement(name, commands);
+        }
         let name = TableName::from(name.clone());
         SemAst::alter_table(&AlterTable::analyzed_table_actions(
             &name,
@@ -510,6 +515,7 @@ impl ReplicaIdentityTarget for CreateTableAs {
 
     fn statement(
         &self,
+        _spelling: AlterRelationKind,
         name: &FullName,
         commands: &[AlterObjSubCommand],
         _source: &SourcePathWithSpan,

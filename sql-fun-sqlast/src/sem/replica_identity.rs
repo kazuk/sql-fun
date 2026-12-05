@@ -1,13 +1,15 @@
 //! PostgreSQL replica identity analysis and catalog state.
 
 use crate::{
-    ast::{AlterCommand, AlterRelation, ddl::ReplicaIdentity as AstReplicaIdentity},
+    ast::{
+        AlterCommand, AlterRelation, AlterRelationKind, ddl::ReplicaIdentity as AstReplicaIdentity,
+    },
     context::ParseContext,
-    names::{ColumnName, FullName, LocalName, TableName},
+    names::{ColumnName, FullName, LocalName, TableName, ViewName},
     sem::{
-        AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, CreateIndex, CreateTable,
-        IndexTargetBehavior, Kind, SemAst, SourcePathWithSpan, problem::ReplicaIdentityProblem,
-        search_path::expand_relation_search_path,
+        AlterObjSubCommand, AlterTable, AlterView, AnalysisError, AnalysisProblem, CreateIndex,
+        CreateTable, CreateTableAs, IndexTargetBehavior, Kind, SemAst, SourcePathWithSpan,
+        problem::ReplicaIdentityProblem, search_path::expand_relation_search_path,
     },
 };
 
@@ -128,7 +130,7 @@ impl ReplicaIdentityOutcome {
         Self::Applicable
     }
 
-    /// IF EXISTS skipped a missing table.
+    /// IF EXISTS skipped a missing relation.
     pub const fn skipped() -> Self {
         Self::Skipped
     }
@@ -166,7 +168,7 @@ impl ReplicaIdentityChange {
         &self.identity
     }
 
-    /// The index that matched the table's schema, including an ineligible match.
+    /// The index that matched the relation's schema, including an ineligible match.
     pub const fn resolved_index(&self) -> Option<&FullName> {
         self.resolved_index.as_ref()
     }
@@ -205,57 +207,46 @@ impl ReplicaIdentityChange {
         source: Option<&SourcePathWithSpan>,
     ) -> Result<SemAst, AnalysisError> {
         let Some(source) = source else {
-            return AnalysisError::raise_unexpected_none("ALTER TABLE source");
+            return AnalysisError::raise_unexpected_none("replica identity source");
         };
         let requested = FullName::from_ast_name(ast.name())?;
         let binding = expand_relation_search_path(context, &requested, |key| {
             context.object_kind(key).map(|kind| (key.clone(), kind))
         });
-        let name = TableName::from(binding.as_ref().map_or(&requested, |(key, _)| key).clone());
-        let kind = binding.map(|(_, kind)| kind);
-        let table = if kind == Some(Kind::Table) {
-            context.get_table_impl(name.full_name()).cloned()
-        } else {
-            None
+        let (name, kind) = match binding {
+            Some((name, kind)) => (name, Some(kind)),
+            None => (requested, None),
         };
-        let target = Self::target_outcome(ast, kind, table.is_some());
-        if let Some(problem) = target.problem() {
-            context.report_analysis_problem(AnalysisProblem::replica_identity(
-                name.full_name(),
-                problem,
-            ))?;
-        }
-        let commands = ast
+        let behavior = relation_behavior(context, &name, kind);
+        let outcome = Self::target_outcome(ast, kind, behavior);
+        let changes = ast
             .commands()
             .iter()
             .filter_map(Self::from_command)
-            .map(|action| {
-                Self::analyze_action(action, &name, table.as_ref(), kind, target, context)
-                    .map(|change| AlterObjSubCommand::replica_identity(&change))
-            })
+            .map(|action| Self::analyze_action(action, &name, behavior, kind, outcome, context))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(SemAst::alter_table(&AlterTable::analyzed_table_actions(
-            &name,
-            table.as_ref().map(|_| &name),
-            &commands,
-            source,
-        )))
+        let commands = changes
+            .iter()
+            .map(AlterObjSubCommand::replica_identity)
+            .collect::<Vec<_>>();
+        let statement = if matches!(ast.kind(), AlterRelationKind::MaterializedView) {
+            view_statement(&name, &commands)
+        } else {
+            behavior.statement(&name, &commands, source)
+        };
+        Self::report_problems(context, &name, outcome, &changes)?;
+        Ok(statement)
     }
 
     fn target_outcome(
         ast: &AlterRelation,
         kind: Option<Kind>,
-        has_table: bool,
+        behavior: &dyn ReplicaIdentityTarget,
     ) -> ReplicaIdentityOutcome {
         if kind.is_none() && ast.if_exists() {
             return ReplicaIdentityOutcome::skipped();
         }
-        if kind == Some(Kind::MaterializedView) {
-            return ReplicaIdentityOutcome::rejected(
-                ReplicaIdentityProblem::materialized_view_unsupported(),
-            );
-        }
-        if !has_table || !ast.kind().supports_table_column_attributes() {
+        if !behavior.accepts(ast.kind()) {
             return ReplicaIdentityOutcome::rejected(ReplicaIdentityProblem::invalid_target());
         }
         if ast
@@ -270,12 +261,36 @@ impl ReplicaIdentityChange {
         ReplicaIdentityOutcome::applicable()
     }
 
+    fn report_problems(
+        context: &mut impl ParseContext,
+        name: &FullName,
+        outcome: ReplicaIdentityOutcome,
+        changes: &[Self],
+    ) -> Result<(), AnalysisError> {
+        if let Some(problem) = outcome.problem() {
+            return context
+                .report_analysis_problem(AnalysisProblem::replica_identity(name, problem));
+        }
+        for change in changes {
+            if let Some(problem) = change.outcome.problem()
+                && let ReplicaIdentity::UsingIndex(Some(index)) = &change.identity
+            {
+                context.report_analysis_problem(AnalysisProblem::replica_identity(
+                    index.as_ref(),
+                    problem,
+                ))?;
+            }
+        }
+        Ok(())
+    }
+
     fn index_problem(
         index: &CreateIndex,
-        name: &TableName,
-        table: &dyn IndexTargetBehavior,
+        name: &FullName,
+        kind: Option<Kind>,
+        target: &dyn ReplicaIdentityTarget,
     ) -> Option<ReplicaIdentityProblem> {
-        if !index.belongs_to(name) {
+        if index.target().name() != name || index.target().kind() != kind {
             return Some(ReplicaIdentityProblem::wrong_index_owner());
         }
         if !index.is_unique() {
@@ -292,7 +307,7 @@ impl ReplicaIdentityChange {
         }
         if index
             .key_column_names()
-            .any(|name| !table.index_key_is_not_null(name))
+            .any(|name| !target.key_is_not_null(name))
         {
             return Some(ReplicaIdentityProblem::nullable_key());
         }
@@ -301,11 +316,11 @@ impl ReplicaIdentityChange {
 
     fn analyze_action(
         action: &AstReplicaIdentity,
-        name: &TableName,
-        table: Option<&CreateTable>,
+        name: &FullName,
+        target: &dyn ReplicaIdentityTarget,
         resolved_relation_kind: Option<Kind>,
         mut outcome: ReplicaIdentityOutcome,
-        context: &mut impl ParseContext,
+        context: &impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let mut resolved_index = None;
         let identity = match action.mode() {
@@ -313,23 +328,24 @@ impl ReplicaIdentityChange {
             "f" => ReplicaIdentity::full(),
             "n" => ReplicaIdentity::nothing(),
             "i" => {
-                let relation = name.full_name();
                 let requested = FullName::new(
-                    &relation.catalog().cloned(),
-                    &relation.schema().cloned(),
+                    &name.catalog().cloned(),
+                    &name.schema().cloned(),
                     &LocalName::from(action.index()),
                 );
-                if let Some(table) = table.filter(|_| outcome.can_apply()) {
+                if outcome.can_apply() {
                     let index = context.get_index_impl(&requested);
                     resolved_index = index.map(|index| index.name().clone());
-                    let problem = index
-                        .map_or(Some(ReplicaIdentityProblem::missing_index()), |index| {
-                            Self::index_problem(index, name, table)
-                        });
+                    let problem = match index {
+                        Some(index) => {
+                            Self::index_problem(index, name, resolved_relation_kind, target)
+                        }
+                        None if context.object_kind(&requested).is_some() => {
+                            Some(ReplicaIdentityProblem::not_an_index())
+                        }
+                        None => Some(ReplicaIdentityProblem::missing_index()),
+                    };
                     if let Some(problem) = problem {
-                        context.report_analysis_problem(AnalysisProblem::replica_identity(
-                            &requested, problem,
-                        ))?;
                         outcome = ReplicaIdentityOutcome::rejected(problem);
                     }
                 }
@@ -381,7 +397,12 @@ mod tests {
                 .get_index(&FullName::with_schema("public", index))
                 .unwrap();
             assert_eq!(
-                ReplicaIdentityChange::index_problem(index, &name, table),
+                ReplicaIdentityChange::index_problem(
+                    index,
+                    name.full_name(),
+                    Some(Kind::table()),
+                    table
+                ),
                 expected
             );
         }
@@ -390,16 +411,16 @@ mod tests {
 
     #[test]
     fn analysis_retains_missing_index_without_an_applicable_change() -> testresult::TestResult {
-        let mut context = catalog::seed("CREATE TABLE t (id integer NOT NULL)", "17")?;
+        let context = catalog::seed("CREATE TABLE t (id integer NOT NULL)", "17")?;
         let name = catalog::table_name();
         let table = context.get_table(&name).unwrap().clone();
         let change = ReplicaIdentityChange::analyze_action(
             &AstReplicaIdentity::new("i", "missing"),
-            &name,
-            Some(&table),
+            name.full_name(),
+            &table,
             Some(Kind::table()),
             ReplicaIdentityOutcome::applicable(),
-            &mut context,
+            &context,
         )?;
         assert_eq!(
             change.outcome(),
@@ -412,4 +433,115 @@ mod tests {
         assert!(change.resolved_index().is_none());
         Ok(())
     }
+}
+
+/// Behavior of a resolved relation for replica-identity alterations.
+trait ReplicaIdentityTarget {
+    fn accepts(&self, spelling: AlterRelationKind) -> bool;
+
+    fn key_is_not_null(&self, _column: &ColumnName) -> bool {
+        false
+    }
+
+    fn statement(
+        &self,
+        name: &FullName,
+        commands: &[AlterObjSubCommand],
+        source: &SourcePathWithSpan,
+    ) -> SemAst;
+}
+
+struct IneligibleReplicaIdentityTarget;
+
+impl ReplicaIdentityTarget for IneligibleReplicaIdentityTarget {
+    fn accepts(&self, _spelling: AlterRelationKind) -> bool {
+        false
+    }
+
+    fn statement(
+        &self,
+        name: &FullName,
+        commands: &[AlterObjSubCommand],
+        source: &SourcePathWithSpan,
+    ) -> SemAst {
+        let name = TableName::from(name.clone());
+        SemAst::alter_table(&AlterTable::analyzed_table_actions(
+            &name, None, commands, source,
+        ))
+    }
+}
+
+impl ReplicaIdentityTarget for CreateTable {
+    fn accepts(&self, spelling: AlterRelationKind) -> bool {
+        matches!(spelling, AlterRelationKind::Table)
+    }
+
+    fn key_is_not_null(&self, column: &ColumnName) -> bool {
+        self.index_key_is_not_null(column)
+    }
+
+    fn statement(
+        &self,
+        name: &FullName,
+        commands: &[AlterObjSubCommand],
+        source: &SourcePathWithSpan,
+    ) -> SemAst {
+        let name = TableName::from(name.clone());
+        SemAst::alter_table(&AlterTable::analyzed_table_actions(
+            &name,
+            Some(&name),
+            commands,
+            source,
+        ))
+    }
+}
+
+impl ReplicaIdentityTarget for CreateTableAs {
+    fn accepts(&self, spelling: AlterRelationKind) -> bool {
+        matches!(
+            spelling,
+            AlterRelationKind::Table | AlterRelationKind::MaterializedView
+        )
+    }
+
+    fn key_is_not_null(&self, column: &ColumnName) -> bool {
+        self.index_key_is_not_null(column)
+    }
+
+    fn statement(
+        &self,
+        name: &FullName,
+        commands: &[AlterObjSubCommand],
+        _source: &SourcePathWithSpan,
+    ) -> SemAst {
+        view_statement(name, commands)
+    }
+}
+
+/// Resolve the appropriate behavior at the shared relation catalog boundary.
+fn relation_behavior<'a>(
+    context: &'a impl ParseContext,
+    name: &FullName,
+    kind: Option<Kind>,
+) -> &'a dyn ReplicaIdentityTarget {
+    match kind {
+        Some(Kind::Table) => {
+            if let Some(table) = context.get_table_impl(name) {
+                return table;
+            }
+        }
+        Some(Kind::MaterializedView) => {
+            if let Some(view) = context.get_view_impl(name)
+                && let Some(definition) = view.materialized_definition()
+            {
+                return definition;
+            }
+        }
+        Some(Kind::View | Kind::Sequence | Kind::CompositeType | Kind::Index) | None => {}
+    }
+    &IneligibleReplicaIdentityTarget
+}
+
+fn view_statement(name: &FullName, commands: &[AlterObjSubCommand]) -> SemAst {
+    SemAst::alter_view(&AlterView::new(&ViewName::from_full_name(name), commands))
 }

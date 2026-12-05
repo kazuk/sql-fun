@@ -46,5 +46,23 @@ Default expressions can emit the shared expression diagnostics.
 
 ### PostgreSQL materialized view replica identity
 
-sql-fun does not apply `ALTER MATERIALIZED VIEW ... REPLICA IDENTITY` to
-the schema catalog ([#1381](https://github.com/kazuk/sql-fun/issues/1381)).
+Both `ALTER MATERIALIZED VIEW` and `ALTER TABLE` can set replica identity on a
+PostgreSQL materialized view. New materialized views start in `DEFAULT` mode.
+Analysis records `DEFAULT`, `FULL`, and `NOTHING` as schema metadata. Repeated
+actions in one statement apply in order. `IF EXISTS` skips missing targets and
+still reports incompatible relation kinds.
+
+```sql
+ALTER MATERIALIZED VIEW public.item_summary REPLICA IDENTITY FULL;
+```
+
+`USING INDEX` looks up the name in the materialized view's schema. A missing
+or ineligible index reports
+[replica_identity_invalid](../../diagnostics/replica_identity_invalid.md).
+An otherwise eligible unique index is rejected when its key columns lack
+physical NOT NULL constraints. Query results inferred to be non-null and
+projections of NOT NULL table columns or domains do not supply those constraints
+on a materialized view. Rejected actions leave the configured mode unchanged.
+
+Combining replica identity with other ALTER operation families remains
+unsupported ([#1382](https://github.com/kazuk/sql-fun/issues/1382)).

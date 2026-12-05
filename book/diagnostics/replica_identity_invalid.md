@@ -16,10 +16,12 @@ the target or index and gives the reason.
 
 ## How to address it
 
-Use an existing table and, for USING INDEX, choose a unique, non-deferrable
-index on that table with no predicate or expression keys. Each key column must
-be marked NOT NULL. See the [ALTER TABLE reference](../sql-analysis/statements/alter-table.md#postgresql-replica-identity)
-for supported forms and analysis limitations.
+Use an existing relation of the kind accepted by the ALTER statement. For
+`USING INDEX` on a table, choose a unique, non-deferrable index on the same table
+with no predicate or expression keys. Each key column must be marked NOT NULL.
+Materialized-view query nullability does not establish that constraint. See
+[ALTER TABLE](../sql-analysis/statements/alter-table.md#postgresql-replica-identity)
+and [ALTER VIEW](../sql-analysis/statements/alter-view.md#postgresql-materialized-view-replica-identity).
 
 ## Example
 

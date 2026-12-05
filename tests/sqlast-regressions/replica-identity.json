@@ -128,5 +128,145 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "materialized-full",
+    "sql": "ALTER MATERIALIZED VIEW public.identity_summary REPLICA IDENTITY FULL",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "materialized-nothing",
+    "sql": "ALTER TABLE identity_summary REPLICA IDENTITY NOTHING",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "materialized-default",
+    "sql": "ALTER MATERIALIZED VIEW identity_summary REPLICA IDENTITY DEFAULT",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "materialized-ordered",
+    "sql": "ALTER MATERIALIZED VIEW identity_summary REPLICA IDENTITY NOTHING, REPLICA IDENTITY FULL",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "materialized-mixed",
+    "sql": "ALTER MATERIALIZED VIEW identity_summary REPLICA IDENTITY FULL, SET (fillfactor = 90)",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "materialized-wrong-spelling",
+    "sql": "ALTER MATERIALIZED VIEW IF EXISTS identity_items REPLICA IDENTITY FULL",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "materialized-missing",
+    "sql": "ALTER MATERIALIZED VIEW unknown_summary REPLICA IDENTITY FULL",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "materialized-skipped",
+    "sql": "ALTER MATERIALIZED VIEW IF EXISTS unknown_summary REPLICA IDENTITY FULL",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "materialized-nullable",
+    "sql": "ALTER MATERIALIZED VIEW identity_summary REPLICA IDENTITY USING INDEX identity_summary_key",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "materialized-missing-index",
+    "sql": "ALTER MATERIALIZED VIEW identity_summary REPLICA IDENTITY USING INDEX missing_index",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "materialized-wrong-owner",
+    "sql": "ALTER MATERIALIZED VIEW identity_summary REPLICA IDENTITY USING INDEX identity_key",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "materialized-non-index",
+    "sql": "ALTER MATERIALIZED VIEW identity_summary REPLICA IDENTITY USING INDEX identity_items",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "materialized-expression",
+    "sql": "ALTER MATERIALIZED VIEW identity_summary REPLICA IDENTITY USING INDEX identity_summary_expression",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "materialized-partial",
+    "sql": "ALTER MATERIALIZED VIEW identity_summary REPLICA IDENTITY USING INDEX identity_summary_partial",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "materialized-nonunique",
+    "sql": "ALTER MATERIALIZED VIEW identity_summary REPLICA IDENTITY USING INDEX identity_summary_nonunique",
+    "expected": {
+      "diagnostics": [
+        "replica_identity_invalid"
+      ],
+      "columns": []
+    }
   }
 ]

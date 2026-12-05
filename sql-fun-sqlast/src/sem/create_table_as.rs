@@ -4,8 +4,8 @@ use crate::{
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AlterView, AnalysisError, AnalysisProblem, AstAndContextPair, ColumnRename, CreateTable,
-        Kind, ObjectPrivilegeDeclaration, OwnerSpecification, ParseContext, ResultColumnCollection,
-        SelectStatement, SemAst, SourcePathWithSpan,
+        Kind, ObjectPrivilegeDeclaration, OwnerSpecification, ParseContext, ReplicaIdentity,
+        ResultColumnCollection, SelectStatement, SemAst, SourcePathWithSpan,
         alter_table::AlterObjSubCommand,
         create_table::ColumnDefinition,
         problem::CreationProblem,
@@ -22,6 +22,7 @@ pub struct CreateTableAs {
     query: Box<SemAst>,
     obj_type: Kind,
     owner: Option<OwnerSpecification>,
+    replica_identity: ReplicaIdentity,
     alter_statements: Vec<AlterView>,
     privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
 }
@@ -105,6 +106,7 @@ impl CreateTableAs {
                 Kind::Table
             },
             owner: None,
+            replica_identity: ReplicaIdentity::default(),
             privilege_declarations: Vec::new(),
             alter_statements: Vec::new(),
         }
@@ -121,6 +123,11 @@ impl CreateTableAs {
         self.obj_type
     }
 
+    /// Configured PostgreSQL replica identity for this materialized view.
+    pub(crate) const fn replica_identity(&self) -> &ReplicaIdentity {
+        &self.replica_identity
+    }
+
     pub(crate) fn apply_alter(&mut self, alter_view: &AlterView) -> Result<(), AnalysisError> {
         self.alter_statements.push(alter_view.clone());
 
@@ -130,6 +137,9 @@ impl CreateTableAs {
                     if new_owner.can_apply() {
                         self.change_owner(new_owner);
                     }
+                }
+                AlterObjSubCommand::ReplicaIdentity(change) => {
+                    self.replica_identity = change.identity().clone();
                 }
                 _ => todo!(),
             }

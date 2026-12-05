@@ -352,12 +352,12 @@ pub struct InferenceCandidateSpaceProblem {
 pub enum ReplicaIdentityProblem {
     /// The target must be a supported relation.
     InvalidTarget,
-    /// Materialized-view catalog application is unsupported.
-    MaterializedViewUnsupported,
     /// Phase-ordered composition with another ALTER operation is unsupported.
     MixedOperationsUnsupported,
     /// The requested index does not exist in the target schema.
     MissingIndex,
+    /// The named object exists but is not an index.
+    NotAnIndex,
     /// The index belongs to a different relation.
     WrongIndexOwner,
     /// The index is not unique.
@@ -379,12 +379,6 @@ impl ReplicaIdentityProblem {
         Self::InvalidTarget
     }
 
-    /// Materialized-view application is unsupported.
-    #[must_use]
-    pub const fn materialized_view_unsupported() -> Self {
-        Self::MaterializedViewUnsupported
-    }
-
     /// Composition with another ALTER operation is unsupported.
     #[must_use]
     pub const fn mixed_operations_unsupported() -> Self {
@@ -395,6 +389,12 @@ impl ReplicaIdentityProblem {
     #[must_use]
     pub const fn missing_index() -> Self {
         Self::MissingIndex
+    }
+
+    /// The named object is not an index.
+    #[must_use]
+    pub const fn not_an_index() -> Self {
+        Self::NotAnIndex
     }
 
     /// The index belongs to a different relation.
@@ -435,14 +435,14 @@ impl ReplicaIdentityProblem {
 
     const fn message(self) -> &'static str {
         match self {
-            Self::InvalidTarget => "requires an existing table",
-            Self::MaterializedViewUnsupported => {
-                "materialized-view replica identity is unsupported (#1381)"
+            Self::InvalidTarget => {
+                "requires an existing relation of a kind supported by this ALTER statement"
             }
             Self::MixedOperationsUnsupported => {
                 "replica identity combined with other alterations is unsupported (#1382)"
             }
             Self::MissingIndex => "index does not exist",
+            Self::NotAnIndex => "named relation is not an index",
             Self::WrongIndexOwner => "index belongs to another relation",
             Self::NonuniqueIndex => "index is not unique",
             Self::DeferrableIndex => "index uniqueness is deferrable",

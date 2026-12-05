@@ -332,15 +332,28 @@ impl ViewInfoWrite for SchemaFileContext {
         Self: Sized,
     {
         let view_name = alter_view.view();
-        let Some((key, mut view)) =
-            expand_relation_search_path(&self, view_name.full_name(), |key| {
-                self.get_view_impl(key)
-                    .cloned()
-                    .map(|view| (key.clone(), view))
-            })
-        else {
-            self.report_analysis_problem(AnalysisProblem::view_not_found(view_name))?;
-            return Ok(self);
+        let (key, mut view) = match alter_view.replica_identity_applicability() {
+            Some(false) => return Ok(self),
+            Some(true) => {
+                let key = view_name.full_name();
+                let Some(view) = self.get_view_impl(key).cloned() else {
+                    return AnalysisError::raise_unexpected_none("bound replica identity view");
+                };
+                (key.clone(), view)
+            }
+            None => {
+                let Some(binding) =
+                    expand_relation_search_path(&self, view_name.full_name(), |key| {
+                        self.get_view_impl(key)
+                            .cloned()
+                            .map(|view| (key.clone(), view))
+                    })
+                else {
+                    self.report_analysis_problem(AnalysisProblem::view_not_found(view_name))?;
+                    return Ok(self);
+                };
+                binding
+            }
         };
         if !view.apply_alter(&mut self, alter_view)? {
             return Ok(self);

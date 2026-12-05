@@ -573,3 +573,38 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn list_object_includes_an_operator_recreated_in_the_project_layer() {
+    let project = SchemaProject::new();
+    std::fs::write(
+        project.builtin_sql(),
+        "
+        CREATE FUNCTION public.opf(int4, int4) RETURNS int4 LANGUAGE SQL AS 'SELECT $1';
+        CREATE OPERATOR public.## (LEFTARG = int4, RIGHTARG = int4, FUNCTION = public.opf);
+        ",
+    )
+    .unwrap();
+    let request = project.rpc_request(
+        "
+        DROP OPERATOR public.## (int4, int4);
+        CREATE OPERATOR public.## (LEFTARG = int4, RIGHTARG = int4, FUNCTION = public.opf);
+        ",
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    assert_eq!(initialized["result"]["problems"]["total_length"], 0);
+    let list = ::serde_json::json!({
+        "context_handle": initialized["result"]["context_handle"],
+        "object_kinds": ["Operator"],
+    });
+    let reply = connection.rpc("list_object", &list).await;
+    assert_eq!(reply["result"]["total_length"], 1, "{reply}");
+    assert_eq!(
+        reply["result"]["items"][0]["resource_id"],
+        "operator:public.%23%23:pg_catalog.int4:pg_catalog.int4"
+    );
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}

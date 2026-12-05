@@ -1065,26 +1065,19 @@ impl crate::context::TransformationInfoWrite for SchemaFileContext {}
 
 impl BaseParseContext for SchemaCatalog {
     fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
-        for (map, has_left, has_right) in [
-            (&self.binary_operators, true, true),
-            (&self.left_unary_operators, true, false),
-            (&self.right_unary_operators, false, true),
+        // A layer can retain inherited siblings beside its own declarations.
+        // Comparing signatures with the parent would also drop a local recreation.
+        for map in [
+            &self.binary_operators,
+            &self.left_unary_operators,
+            &self.right_unary_operators,
         ] {
             for (key, definition) in map.iter() {
                 let Some(operator) = OperatorName::from_catalog_key(&key) else {
                     continue;
                 };
                 let name = operator.full_name().expect("valid operator name");
-                definition.visit_operands(|left, right| {
-                    if self
-                        .base
-                        .get_operator_op(&operator, has_left, has_right)
-                        .is_some_and(|parent| parent.has_operands(left, right))
-                    {
-                        return;
-                    }
-                    visit(&name, left, right);
-                });
+                definition.visit_operands(|left, right| visit(&name, left, right));
             }
         }
     }

@@ -3,8 +3,12 @@
 Run `sql-fun list-object` from a configured project to browse objects defined
 by its schema dump without connecting to a database. The command uses the
 project's ordinary configuration discovery, datasource selection, and schema
-dump settings. Objects inherited from the builtin or extension layers are
-excluded. Use `--schema-level builtin` to explore the extracted builtin layer.
+dump settings. Listing reads the selected layer without traversing its base
+layers. Catalog updates can copy inherited overloads into the selected layer.
+For example, a table rename can rewrite one function overload and copy its
+unchanged siblings, which can also appear in the list. The layer visibility
+rules are tracked in [#1398](https://github.com/kazuk/sql-fun/issues/1398). Use
+`--schema-level builtin` to explore the extracted builtin layer.
 
 ```sh
 sql-fun list-object

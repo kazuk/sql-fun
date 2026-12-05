@@ -3,8 +3,8 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterView, AnalysisError, ColumnDefinition, ColumnRename, CreateTableAs, CreateView,
-        OwnerSpecification, ResultColumnCollection, RuleIdentity, RuleReferences, SelectStatement,
-        TriggerReferences, traversal::SemanticVisitorMut,
+        OwnerSpecification, ReplicaIdentity, ResultColumnCollection, RuleIdentity, RuleReferences,
+        SelectStatement, TriggerReferences, traversal::SemanticVisitorMut,
     },
 };
 
@@ -70,6 +70,12 @@ impl ViewLike {
         } else {
             None
         }
+    }
+
+    /// Configured replica identity if this is a materialized view.
+    pub fn replica_identity(&self) -> Option<&ReplicaIdentity> {
+        self.materialized_definition()
+            .map(CreateTableAs::replica_identity)
     }
 
     pub(crate) fn materialized_definition(&self) -> Option<&CreateTableAs> {
@@ -148,7 +154,7 @@ impl ViewLike {
         }
     }
 
-    /// Apply ALTER VIEW; false means a problem was reported without changing the view.
+    /// Apply ALTER VIEW. False means the alteration left the view unchanged.
     ///
     /// # Errors
     ///
@@ -158,6 +164,9 @@ impl ViewLike {
         context: &mut impl ParseContext,
         alter_view: &AlterView,
     ) -> Result<bool, AnalysisError> {
+        if alter_view.replica_identity_applicability() == Some(false) {
+            return Ok(false);
+        }
         match self {
             Self::View(create_view) => create_view.apply_alter(context, alter_view),
             Self::MaterializedView(create_table_as) => {

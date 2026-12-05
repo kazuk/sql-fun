@@ -169,3 +169,169 @@ fn selected_key_stays_not_null_after_a_rejected_alter() -> testresult::TestResul
     );
     Ok(())
 }
+
+#[test]
+fn materialized_view_modes_follow_the_bound_catalog_layer() -> testresult::TestResult {
+    use crate::{
+        names::{SchemaName, ViewName},
+        sem::{Kind, SemAst},
+        test_helpers::column_rename,
+    };
+
+    let context = column_rename::schema(&[
+        "CREATE TABLE public.origin(id integer NOT NULL)",
+        "CREATE MATERIALIZED VIEW public.summary AS SELECT id FROM public.origin",
+        "CREATE MATERIALIZED VIEW other.summary AS SELECT id FROM public.origin",
+    ])?;
+    let public = ViewName::from_full_name(&FullName::with_schema("public", "summary"));
+    let other = ViewName::from_full_name(&FullName::with_schema("other", "summary"));
+    assert_eq!(
+        context.get_view(&other).unwrap().replica_identity(),
+        Some(&ReplicaIdentity::default())
+    );
+    let frozen = context.freeze();
+    let mut context = catalog::child(frozen.clone());
+    context.set_search_path(&[SchemaName::from("other"), SchemaName::from("public")]);
+    for (sql, mode) in [
+        (
+            "ALTER MATERIALIZED VIEW summary REPLICA IDENTITY NOTHING",
+            ReplicaIdentity::nothing(),
+        ),
+        (
+            "ALTER TABLE summary REPLICA IDENTITY NOTHING, REPLICA IDENTITY FULL",
+            ReplicaIdentity::full(),
+        ),
+        (
+            "ALTER MATERIALIZED VIEW summary REPLICA IDENTITY DEFAULT",
+            ReplicaIdentity::default(),
+        ),
+    ] {
+        let result = catalog::apply(context, sql)?;
+        let SemAst::AlterView(statement) = result.ast() else {
+            panic!("expected materialized-view alteration");
+        };
+        assert_eq!(statement.view(), &other);
+        let change = statement
+            .commands()
+            .last()
+            .unwrap()
+            .replica_identity_change()
+            .unwrap();
+        assert_eq!(
+            change.resolved_relation_kind(),
+            Some(Kind::materialized_view())
+        );
+        assert!(change.can_apply());
+        assert!(result.context().problems().is_empty());
+        context = result.into_context();
+        assert_eq!(
+            context.get_view(&other).unwrap().replica_identity(),
+            Some(&mode)
+        );
+        assert_eq!(
+            context.get_view(&public).unwrap().replica_identity(),
+            Some(&ReplicaIdentity::default())
+        );
+        assert_eq!(
+            frozen.get_view(&other).unwrap().replica_identity(),
+            Some(&ReplicaIdentity::default())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn materialized_view_index_failure_is_atomic_without_delivering_diagnostics()
+-> testresult::TestResult {
+    use crate::{
+        ast::StatementNode,
+        context::ViewInfoWrite,
+        names::ViewName,
+        sem::{Kind, ReplicaIdentityChange, SemAst},
+        test_helpers::{column_rename, ownership::ownership_statement, source_span},
+    };
+
+    let mut context = column_rename::schema(&[
+        "CREATE TABLE public.origin(id integer NOT NULL)",
+        "CREATE MATERIALIZED VIEW public.summary AS SELECT id FROM public.origin",
+        "CREATE UNIQUE INDEX summary_id ON public.summary (id)",
+        "ALTER MATERIALIZED VIEW public.summary REPLICA IDENTITY NOTHING",
+    ])?;
+    let StatementNode::AlterRelation(syntax) = ownership_statement(
+        "ALTER MATERIALIZED VIEW public.summary REPLICA IDENTITY FULL, REPLICA IDENTITY USING INDEX summary_id",
+    )?
+    else {
+        panic!("expected ALTER relation syntax");
+    };
+    context.begin_parameter_type_analysis();
+    let statement =
+        ReplicaIdentityChange::analyze_relation(&syntax, &mut context, Some(&source_span()));
+    let problems = context.analysis_state_mut().take_problems();
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0].code(), "replica_identity_invalid");
+    let SemAst::AlterView(statement) = context.finish_analysis(statement)? else {
+        panic!("expected retained alteration");
+    };
+    let change = statement.commands()[1].replica_identity_change().unwrap();
+    assert_eq!(
+        change.resolved_relation_kind(),
+        Some(Kind::materialized_view())
+    );
+    assert_eq!(
+        change.resolved_index(),
+        Some(&FullName::with_schema("public", "summary_id"))
+    );
+    assert_eq!(
+        change.outcome(),
+        ReplicaIdentityOutcome::rejected(ReplicaIdentityProblem::nullable_key())
+    );
+    assert_eq!(statement.replica_identity_applicability(), Some(false));
+    let context = context.apply_alter_view(&statement)?;
+    assert!(context.problems().is_empty());
+    let next = catalog::apply(context, "SELECT id FROM public.summary")?;
+    assert!(next.ast().select_statement().is_some());
+    let view = ViewName::from_full_name(&FullName::with_schema("public", "summary"));
+    assert_eq!(
+        next.context().get_view(&view).unwrap().replica_identity(),
+        Some(&ReplicaIdentity::nothing())
+    );
+    Ok(())
+}
+
+#[rstest::rstest]
+#[case::missing("missing_idx", ReplicaIdentityProblem::missing_index(), false)]
+#[case::non_index("origin", ReplicaIdentityProblem::not_an_index(), false)]
+#[case::wrong_owner("origin_idx", ReplicaIdentityProblem::wrong_index_owner(), true)]
+#[case::nonunique("nonunique_idx", ReplicaIdentityProblem::nonunique_index(), true)]
+#[case::expression("expression_idx", ReplicaIdentityProblem::expression_index(), true)]
+#[case::partial("partial_idx", ReplicaIdentityProblem::partial_index(), true)]
+fn materialized_view_retains_index_diagnostic_precedence(
+    #[case] index: &str,
+    #[case] expected: ReplicaIdentityProblem,
+    #[case] bound: bool,
+) -> testresult::TestResult {
+    use crate::{sem::SemAst, test_helpers::column_rename};
+
+    let context = column_rename::schema(&[
+        "CREATE TABLE public.origin(id integer NOT NULL)",
+        "CREATE MATERIALIZED VIEW public.summary AS SELECT id FROM public.origin",
+        "CREATE UNIQUE INDEX origin_idx ON public.origin (id)",
+        "CREATE TABLE other.source(id integer)",
+        "CREATE UNIQUE INDEX missing_idx ON other.source (id)",
+        "CREATE INDEX nonunique_idx ON public.summary (id)",
+        "CREATE UNIQUE INDEX expression_idx ON public.summary ((1))",
+        "CREATE UNIQUE INDEX partial_idx ON public.summary (id) WHERE id IS NOT NULL",
+    ])?;
+    let result = catalog::apply(
+        context,
+        &format!("ALTER MATERIALIZED VIEW public.summary REPLICA IDENTITY USING INDEX {index}"),
+    )?;
+    let SemAst::AlterView(statement) = result.ast() else {
+        panic!("expected retained alteration");
+    };
+    let change = statement.commands()[0].replica_identity_change().unwrap();
+    assert_eq!(change.resolved_index().is_some(), bound);
+    assert_eq!(change.outcome(), ReplicaIdentityOutcome::rejected(expected));
+    assert_eq!(result.context().problems().len(), 1);
+    Ok(())
+}

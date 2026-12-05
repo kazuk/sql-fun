@@ -393,9 +393,9 @@ a partitioned parent affects only that parent.
 
 Repeated replica-identity changes in one ALTER TABLE statement apply in order.
 Combining the action with other ALTER TABLE operations remains unsupported
-([#1382](https://github.com/kazuk/sql-fun/issues/1382)). Replica-identity
-changes on a materialized view remain unsupported
-([#1381](https://github.com/kazuk/sql-fun/issues/1381)).
+([#1382](https://github.com/kazuk/sql-fun/issues/1382)). For materialized-view
+targets and their index diagnostics, see
+[ALTER VIEW](alter-view.md#postgresql-materialized-view-replica-identity).
 
 ### Other unimplemented alterations
 

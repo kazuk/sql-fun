@@ -52,7 +52,9 @@ impl RelationAlteration {
                 context,
             ));
         }
-        let changes = if ActivationChange::is_ast_relation(ast) {
+        let changes = if ActivationChange::is_ast_relation(ast)
+            || ReplicaIdentityChange::is_ast_relation(ast)
+        {
             Ok(None)
         } else {
             AlterView::from_ast_defaults(ast, &mut context)

@@ -1822,11 +1822,6 @@
                   "const": "InvalidTarget"
                 },
                 {
-                  "description": "Materialized-view catalog application is unsupported.",
-                  "type": "string",
-                  "const": "MaterializedViewUnsupported"
-                },
-                {
                   "description": "Phase-ordered composition with another ALTER operation is unsupported.",
                   "type": "string",
                   "const": "MixedOperationsUnsupported"
@@ -1835,6 +1830,11 @@
                   "description": "The requested index does not exist in the target schema.",
                   "type": "string",
                   "const": "MissingIndex"
+                },
+                {
+                  "description": "The named object exists but is not an index.",
+                  "type": "string",
+                  "const": "NotAnIndex"
                 },
                 {
                   "description": "The index belongs to a different relation.",
@@ -7997,11 +7997,6 @@
                   "const": "InvalidTarget"
                 },
                 {
-                  "description": "Materialized-view catalog application is unsupported.",
-                  "type": "string",
-                  "const": "MaterializedViewUnsupported"
-                },
-                {
                   "description": "Phase-ordered composition with another ALTER operation is unsupported.",
                   "type": "string",
                   "const": "MixedOperationsUnsupported"
@@ -8010,6 +8005,11 @@
                   "description": "The requested index does not exist in the target schema.",
                   "type": "string",
                   "const": "MissingIndex"
+                },
+                {
+                  "description": "The named object exists but is not an index.",
+                  "type": "string",
+                  "const": "NotAnIndex"
                 },
                 {
                   "description": "The index belongs to a different relation.",
@@ -14064,11 +14064,6 @@
                   "const": "InvalidTarget"
                 },
                 {
-                  "description": "Materialized-view catalog application is unsupported.",
-                  "type": "string",
-                  "const": "MaterializedViewUnsupported"
-                },
-                {
                   "description": "Phase-ordered composition with another ALTER operation is unsupported.",
                   "type": "string",
                   "const": "MixedOperationsUnsupported"
@@ -14077,6 +14072,11 @@
                   "description": "The requested index does not exist in the target schema.",
                   "type": "string",
                   "const": "MissingIndex"
+                },
+                {
+                  "description": "The named object exists but is not an index.",
+                  "type": "string",
+                  "const": "NotAnIndex"
                 },
                 {
                   "description": "The index belongs to a different relation.",

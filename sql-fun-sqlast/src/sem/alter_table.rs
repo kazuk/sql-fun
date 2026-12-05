@@ -9,9 +9,10 @@ use crate::{
         ActivationChange, AlterColumnAttributes, AlterColumnDefinition, AlterColumnType,
         AlterConstraint, AnalysisError, AnalysisProblem, ColumnAddition, ColumnConstraintTrait,
         ColumnDefinition, ColumnDrop, ColumnRename, Constraint, ConstraintChangeOutcome,
-        ConstraintNames, CreateIndex, CreateSequence, CreateTable, CreateView, OwnerSpecification,
-        ParseContext, RelationAlteration, ReplicaIdentityChange, RowSecurityChange, SemScalarExpr,
-        SourcePathWithSpan, problem::ViewProblem, traversal::SemanticVisitor,
+        ConstraintNames, CreateIndex, CreateSequence, CreateTable, CreateView, Kind,
+        OwnerSpecification, ParseContext, RelationAlteration, ReplicaIdentityChange,
+        RowSecurityChange, SemScalarExpr, SourcePathWithSpan, problem::ViewProblem,
+        traversal::SemanticVisitor,
     },
 };
 
@@ -400,11 +401,40 @@ impl AlterView {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        visitor.schema_relation(self.view.full_name(), true)?;
+        let name = self.view.full_name();
+        let mut binding = Some((name, true));
+        if let Some(change) = self.replica_identity_change() {
+            binding = match change.resolved_relation_kind() {
+                Some(Kind::MaterializedView | Kind::View) => Some((name, true)),
+                Some(Kind::Table) => Some((name, false)),
+                Some(_) => {
+                    visitor.schema_relation_identity(name)?;
+                    None
+                }
+                None => None,
+            };
+        }
+        if let Some((name, view)) = binding {
+            visitor.schema_relation(name, view)?;
+        }
         for command in &self.commands {
-            command.visit_references(visitor, Some((self.view.full_name(), true)))?;
+            command.visit_references(visitor, binding)?;
         }
         Ok(())
+    }
+
+    fn replica_identity_change(&self) -> Option<&ReplicaIdentityChange> {
+        self.commands
+            .iter()
+            .find_map(AlterObjSubCommand::replica_identity_change)
+    }
+
+    pub(crate) fn replica_identity_applicability(&self) -> Option<bool> {
+        self.replica_identity_change().map(|_| {
+            self.commands
+                .iter()
+                .all(AlterObjSubCommand::declaration_can_apply)
+        })
     }
 
     pub(crate) fn new(view: &ViewName, commands: &[AlterObjSubCommand]) -> Self {
@@ -421,7 +451,7 @@ pub enum AlterObjSubCommand {
     Activation(ActivationChange),
     /// Completed row-security action and target outcome.
     RowSecurity(RowSecurityChange),
-    /// Change the table replica identity.
+    /// Change the relation replica identity.
     ReplicaIdentity(ReplicaIdentityChange),
     /// An analyzed PostgreSQL column-attribute operation.
     ColumnAttributes(Box<AlterColumnAttributes>),

@@ -160,15 +160,7 @@ impl CteStatement {
         match self {
             Self::Unresolved => None,
             Self::InvalidRecursive(body) => body.resolved_column(column, index, skip),
-            Self::SearchCycle(query) => {
-                let columns = query.columns();
-                let result = if let Some(index) = index {
-                    columns.get_column_at(index)
-                } else {
-                    columns.get_column_with_skip_count(column, skip)
-                };
-                result.map(|column| column.create_column_definition())
-            }
+            Self::SearchCycle(query) => query.resolved_column(column, index, skip),
             Self::Select(query) => SelectStatement::resolved_column(column, index, skip, query),
             Self::Insert(insert) => InsertStatement::resolved_column(column, index, skip, insert),
             Self::Update(update) => UpdateStatement::resolved_column(column, index, skip, update),

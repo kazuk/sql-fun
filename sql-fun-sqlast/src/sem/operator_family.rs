@@ -14,7 +14,7 @@ use crate::{
     context::{BaseParseContext, ParseContext},
     names::{FullName, OperatorName},
     sem::{
-        AccessMethodKind, AnalysisError, AnalysisProblem, TypeReference,
+        AccessMethodKind, AnalysisError, AnalysisProblem, OperatorIdentity, TypeReference,
         search_path::{postgres_creation_schema, search_schemas},
     },
 };
@@ -78,6 +78,28 @@ impl OperatorFamily {
         }
     }
 
+    pub(crate) fn operator_at(
+        &self,
+        strategy: OperatorFamilyStrategy,
+        input: &TypeReference,
+    ) -> Option<OperatorIdentity> {
+        let input_ref = Arc::new(input.clone());
+        let slot = FamilySlot {
+            kind: MemberKind::Operator,
+            number: strategy.0,
+            left: Arc::clone(&input_ref),
+            right: input_ref,
+        };
+        let MemberObject::Operator(name) = &self.members.get(&slot)?.object else {
+            return None;
+        };
+        Some(OperatorIdentity::from_signature(
+            name.clone(),
+            Some(input.clone()),
+            input.clone(),
+        ))
+    }
+
     pub(crate) fn insert(&mut self, slot: FamilySlot, member: FamilyMember) -> Result<(), String> {
         if let Some(existing) = self.members.get(&slot) {
             let occupied = match &existing.object {
@@ -102,6 +124,15 @@ impl OperatorFamily {
         self.members.insert(slot, member);
         Ok(())
     }
+}
+
+/// Operator strategy number in an index access method's family.
+#[derive(Clone, Copy)]
+pub(crate) struct OperatorFamilyStrategy(i32);
+
+impl OperatorFamilyStrategy {
+    pub(crate) const BTREE_EQUALITY: Self = Self(3);
+    pub(crate) const HASH_EQUALITY: Self = Self(1);
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

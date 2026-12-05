@@ -68,6 +68,13 @@ pub(crate) trait SemanticVisitor {
     fn source_outputs(&mut self, _columns: &[ColumnName]) {}
     fn assignment_target(&mut self, _target: &SemScalarExpr) {}
     fn enter_cte(&mut self, _name: &str, _columns: &[ColumnName]) {}
+    /// A generated CTE result with inputs identified by regular output positions.
+    fn generated_cte_output(
+        &mut self,
+        _name: &ColumnName,
+        _key_positions: impl Iterator<Item = usize>,
+    ) {
+    }
     fn cte_columns(&mut self, _name: &str, _columns: &[ColumnName]) {}
     fn cte_source(&mut self, _name: &str, _alias: &AliasSpec) {}
     fn table_binding(&mut self, _name: &TableName) {}

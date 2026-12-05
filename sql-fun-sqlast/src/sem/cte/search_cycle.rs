@@ -238,7 +238,17 @@ impl SearchCycleCte {
                 visitor.operator_overload(operator.name(), left, right);
             }
         }
-        self.body.visit(visitor)
+        self.body.visit(visitor)?;
+        if self.valid {
+            if let Some(search) = &self.search {
+                visitor.generated_cte_output(&search.name, search.key_positions());
+            }
+            if let Some(cycle) = &self.cycle {
+                visitor.generated_cte_output(&cycle.mark, cycle.path.key_positions());
+                visitor.generated_cte_output(&cycle.path.name, cycle.path.key_positions());
+            }
+        }
+        Ok(())
     }
 }
 
@@ -335,6 +345,10 @@ impl PathColumn {
         Ok(valid)
     }
 
+    fn key_positions(&self) -> impl Iterator<Item = usize> + '_ {
+        self.keys.iter().filter_map(|key| key.position)
+    }
+
     fn append_to(&self, columns: &mut ResultColumnCollection) {
         let mut fields = ColumnCollection::default();
         if self.breadth_first {
@@ -345,10 +359,8 @@ impl PathColumn {
                 &[],
             ));
         }
-        for key in &self.keys {
-            if let Some(index) = key.position
-                && let Some(column) = columns.get_column_at(index)
-            {
+        for index in self.key_positions() {
+            if let Some(column) = columns.get_column_at(index) {
                 fields.push(&column.create_column_definition());
             }
         }

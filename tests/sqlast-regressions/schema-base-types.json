@@ -67,9 +67,7 @@
     "name": "valid_qualified_support_function",
     "sql": "ALTER TYPE public.base_value SET (SEND = public.base_value_send)",
     "expected": {
-      "diagnostics": [
-        "query_deparse"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
@@ -77,9 +75,7 @@
     "name": "valid_quoted_support_function",
     "sql": "ALTER TYPE base_value SET (SEND = 'base_value_send')",
     "expected": {
-      "diagnostics": [
-        "query_deparse"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
@@ -87,9 +83,7 @@
     "name": "valid_support_function_removals",
     "sql": "ALTER TYPE base_value SET (RECEIVE = NONE, SEND = NONE, TYPMOD_IN = NONE, TYPMOD_OUT = NONE, ANALYZE = NONE, SUBSCRIPT = NONE)",
     "expected": {
-      "diagnostics": [
-        "query_deparse"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
@@ -97,9 +91,7 @@
     "name": "valid_builtin_duplicate_send",
     "sql": "ALTER TYPE pg_catalog.int4 SET (SEND = NONE, SEND = pg_catalog.int4send)",
     "expected": {
-      "diagnostics": [
-        "query_deparse"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
@@ -108,8 +100,7 @@
     "sql": "ALTER TYPE public.missing SET (SEND = NONE)",
     "expected": {
       "diagnostics": [
-        "base_type_invalid_definition",
-        "query_deparse"
+        "base_type_invalid_definition"
       ],
       "columns": []
     }
@@ -119,8 +110,7 @@
     "sql": "ALTER TYPE pg_catalog.int4range SET (SEND = NONE)",
     "expected": {
       "diagnostics": [
-        "base_type_invalid_definition",
-        "query_deparse"
+        "base_type_invalid_definition"
       ],
       "columns": []
     }
@@ -130,8 +120,7 @@
     "sql": "ALTER TYPE base_value SET (bogus = NONE)",
     "expected": {
       "diagnostics": [
-        "base_type_invalid_definition",
-        "query_deparse"
+        "base_type_invalid_definition"
       ],
       "columns": []
     }
@@ -141,8 +130,7 @@
     "sql": "ALTER TYPE base_value SET (INPUT = NONE)",
     "expected": {
       "diagnostics": [
-        "base_type_invalid_definition",
-        "query_deparse"
+        "base_type_invalid_definition"
       ],
       "columns": []
     }
@@ -152,8 +140,7 @@
     "sql": "ALTER TYPE base_value SET (SEND = public.missing)",
     "expected": {
       "diagnostics": [
-        "base_type_invalid_definition",
-        "query_deparse"
+        "base_type_invalid_definition"
       ],
       "columns": []
     }
@@ -163,8 +150,7 @@
     "sql": "ALTER TYPE base_value SET (SEND = public.base_value_out)",
     "expected": {
       "diagnostics": [
-        "base_type_invalid_definition",
-        "query_deparse"
+        "base_type_invalid_definition"
       ],
       "columns": []
     }
@@ -174,8 +160,7 @@
     "sql": "ALTER TYPE base_value SET (SEND = pg_catalog.int4send)",
     "expected": {
       "diagnostics": [
-        "base_type_invalid_definition",
-        "query_deparse"
+        "base_type_invalid_definition"
       ],
       "columns": []
     }
@@ -185,8 +170,7 @@
     "sql": "ALTER TYPE base_value SET (SUBSCRIPT = public.base_value_analyze)",
     "expected": {
       "diagnostics": [
-        "base_type_invalid_definition",
-        "query_deparse"
+        "base_type_invalid_definition"
       ],
       "columns": []
     }
@@ -196,8 +180,7 @@
     "sql": "ALTER TYPE pg_catalog.int4 SET (STORAGE = extended)",
     "expected": {
       "diagnostics": [
-        "base_type_invalid_definition",
-        "query_deparse"
+        "base_type_invalid_definition"
       ],
       "columns": []
     }
@@ -207,8 +190,7 @@
     "sql": "ALTER TYPE base_value SET (STORAGE = plain)",
     "expected": {
       "diagnostics": [
-        "base_type_invalid_definition",
-        "query_deparse"
+        "base_type_invalid_definition"
       ],
       "columns": []
     }
@@ -218,8 +200,7 @@
     "sql": "ALTER TYPE base_value SET (STORAGE = bogus)",
     "expected": {
       "diagnostics": [
-        "base_type_invalid_definition",
-        "query_deparse"
+        "base_type_invalid_definition"
       ],
       "columns": []
     }
@@ -229,8 +210,7 @@
     "sql": "ALTER TYPE base_value SET (STORAGE = NONE)",
     "expected": {
       "diagnostics": [
-        "base_type_invalid_definition",
-        "query_deparse"
+        "base_type_invalid_definition"
       ],
       "columns": []
     }
@@ -239,9 +219,7 @@
     "name": "valid_three_argument_receive",
     "sql": "ALTER TYPE base_value SET (RECEIVE = public.base_value_recv3, TYPMOD_IN = pg_catalog.varchartypmodin, TYPMOD_OUT = pg_catalog.varchartypmodout, ANALYZE = public.base_value_analyze, SUBSCRIPT = public.base_value_subscript)",
     "expected": {
-      "diagnostics": [
-        "query_deparse"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
@@ -250,8 +228,7 @@
     "sql": "ALTER TYPE base_value SET (RECEIVE = public.base_value_recv)",
     "expected": {
       "diagnostics": [
-        "base_type_invalid_definition",
-        "query_deparse"
+        "base_type_invalid_definition"
       ],
       "columns": []
     }
@@ -261,8 +238,7 @@
     "sql": "ALTER TYPE pg_catalog.int4 SET (STORAGE = plain[])",
     "expected": {
       "diagnostics": [
-        "base_type_invalid_definition",
-        "query_deparse"
+        "base_type_invalid_definition"
       ],
       "columns": []
     }

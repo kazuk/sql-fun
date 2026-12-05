@@ -1,7 +1,8 @@
 use crate::{
     ast::{
-        CreateTableMode, DropBehavior, Name, PartitionBound, PartitionDatum, PartitionSpec,
-        StatementNode, SyntaxOption, Table, TableExtras, Vacuum,
+        AlterTypeSettings, BaseTypeOption, CreateTableMode, DropBehavior, Expr, Literal, Name,
+        PartitionBound, PartitionDatum, PartitionSpec, StatementNode, SyntaxOption, SyntaxValue,
+        Table, TableExtras, Vacuum,
         create_operator::{
             AlterOperator, CreateOperator, DropOperator, OperatorOption, OperatorOptionValue,
             OperatorSignature, valid_operator_token,
@@ -54,7 +55,7 @@ impl SqlEmit for StatementNode {
             Self::CreateOperatorClass(_) => writer.unsupported("CREATE OPERATOR CLASS"),
             Self::CreateOperatorFamily(_) => writer.unsupported("CREATE OPERATOR FAMILY"),
             Self::AlterOperatorFamily(_) => writer.unsupported("ALTER OPERATOR FAMILY"),
-            Self::AlterTypeSettings(_) => writer.unsupported("ALTER TYPE"),
+            Self::AlterTypeSettings(value) => value.emit(writer),
             Self::CreateType(_) => writer.unsupported("CREATE TYPE"),
             Self::Sequence(v) => v.emit(writer),
             Self::DropTable(v) => v.emit(writer),
@@ -77,6 +78,83 @@ impl SqlEmit for StatementNode {
             Self::AlterRelation(v) => v.emit(writer),
         })
         .map_err(|error| error.context(&self.kind().to_string()))
+    }
+}
+
+impl SqlEmit for AlterTypeSettings {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("ALTER TYPE settings")?;
+        writer.sql("ALTER TYPE ");
+        self.name().emit(writer)?;
+        writer.sql(" SET (");
+        writer.list(self.options(), ", ")?;
+        writer.sql(")");
+        Ok(())
+    }
+}
+
+impl SqlEmit for BaseTypeOption {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        let option = self.syntax();
+        if let Some(SyntaxValue::Expression(Expr::List(parts))) = option.value() {
+            return emit_type_setting_operator(option, parts, writer);
+        }
+        option.emit(writer)?;
+        if self.explicit_none() {
+            writer.sql(" = NONE");
+        }
+        Ok(())
+    }
+}
+
+fn emit_type_setting_operator(
+    option: &SyntaxOption,
+    parts: &[Expr],
+    writer: &mut SqlWriter,
+) -> Result<(), DeparseError> {
+    // The option grammar represents an operator name as a list of string nodes.
+    let Some(parts) = parts
+        .iter()
+        .map(|part| match part {
+            Expr::Literal(Literal::String(name)) => Some(name.clone()),
+            _ => None,
+        })
+        .collect::<Option<_>>()
+    else {
+        return writer.invalid("ALTER TYPE setting", "expected an operator name");
+    };
+    option.emit_name(writer)?;
+    writer.sql(" = ");
+    Name(parts).emit_operator(writer)
+}
+
+#[cfg(test)]
+mod test_alter_type_settings_emit {
+    use crate::{ast::Dialect, parse_statements};
+
+    #[test]
+    fn round_trips_base_type_settings() -> testresult::TestResult {
+        let sql = r#"ALTER TYPE "App.Schema"."Base""Type" SET (
+            SEND = /* removal */ NONE, SEND = "Support"."Write",
+            RECEIVE = "none", STORAGE = E'exter''nal\\path',
+            TYPMOD_IN, bogus = -1, probe = OPERATOR("Operators".+)
+        )"#;
+        let dialect = Dialect::postgres();
+        let statement = parse_statements(sql, dialect).next().expect("ALTER TYPE")?;
+        let emitted = statement.deparse_sql(dialect)?;
+        assert!(emitted.contains(r#""send" = NONE, "send" = "Support"."Write""#));
+        assert!(emitted.contains(r#""typmod_in", "bogus" = -1"#));
+
+        let native_structure = |sql| -> testresult::TestResult<String> {
+            Ok(pg_query::parse(sql, ::pg_query::ParserOptions::default())?
+                .deparse(::pg_query::DeparseOptions::default())?)
+        };
+        assert_eq!(native_structure(sql)?, native_structure(&emitted)?);
+        let reparsed = parse_statements(&emitted, dialect)
+            .next()
+            .expect("reparsed ALTER TYPE")?;
+        assert_eq!(reparsed.deparse_sql(dialect)?, emitted);
+        Ok(())
     }
 }
 

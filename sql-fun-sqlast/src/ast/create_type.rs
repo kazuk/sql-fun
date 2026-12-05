@@ -7,7 +7,7 @@ use crate::{
         postgres::{anchored_token_span, required},
     },
     error::AnalysisError,
-    syn::{self, ListOpt, Opt, ScanToken},
+    syn::{self, ListOpt, Opt, ScanToken, Token},
 };
 use ::sql_fun_core::IVec;
 
@@ -20,6 +20,7 @@ pub(crate) struct CreateType {
 #[derive(Clone, Debug)]
 pub(crate) struct BaseTypeOption {
     syntax: SyntaxOption,
+    explicit_none: bool,
     // Token span relative to the statement being converted.
     location: Option<StringSpan>,
 }
@@ -27,6 +28,10 @@ pub(crate) struct BaseTypeOption {
 impl BaseTypeOption {
     pub(crate) const fn syntax(&self) -> &SyntaxOption {
         &self.syntax
+    }
+
+    pub(crate) const fn explicit_none(&self) -> bool {
+        self.explicit_none
     }
 
     pub(crate) const fn location(&self) -> Option<StringSpan> {
@@ -60,11 +65,30 @@ impl TryFromWithTokens<&syn::Node> for BaseTypeOption {
         tokens: &IVec<ScanToken>,
     ) -> Result<Self, Self::Error> {
         let option = required(node.as_def_elem().as_inner(), "base type option")?;
+        let syntax = SyntaxOption::try_from_with_tokens(&option, tokens)?;
+        // PostgreSQL represents both a bare option and an explicit NONE with no argument.
+        let explicit_none =
+            syntax.value.is_none() && has_explicit_none(option.get_location(), tokens);
         Ok(Self {
-            syntax: SyntaxOption::try_from_with_tokens(&option, tokens)?,
+            syntax,
+            explicit_none,
             location: anchored_token_span(option.get_location(), tokens),
         })
     }
+}
+
+fn has_explicit_none(location: i32, tokens: &IVec<ScanToken>) -> bool {
+    if location < 0 {
+        return false;
+    }
+    let mut option_tokens = tokens
+        .iter()
+        .skip_while(|token| token.get_start() < location)
+        .map(|token| token.get_token().as_inner())
+        .take_while(|token| !matches!(token, Some(Token::Ascii41 | Token::Ascii44)))
+        .filter(|token| !matches!(token, Some(Token::CComment | Token::SqlComment)));
+    option_tokens.any(|token| matches!(token, Some(Token::Ascii61)))
+        && matches!(option_tokens.next(), Some(Some(Token::None)))
 }
 
 impl TryFromWithTokens<&syn::DefineStmt> for CreateType {

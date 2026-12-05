@@ -72,10 +72,6 @@ non-plain setting cannot return to `plain`. If a statement repeats
 statement and the last value takes effect. A rejected statement preserves
 the type and its previous settings.
 
-A standalone `analyze` or `test` input can report the semantic result
-alongside `query_deparse` while executable SQL rendering is pending
-([#1262](https://github.com/kazuk/sql-fun/issues/1262)).
-
 Some builtin type support functions, such as `pg_catalog.varcharrecv` and
 `pg_catalog.jsonb_subscript_handler`, are missing from the routine catalog.
 Naming one in an alteration produces a support-function diagnostic

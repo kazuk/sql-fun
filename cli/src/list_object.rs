@@ -14,7 +14,7 @@ use std::{io::Write, process::ExitCode};
 
 /// List objects in a schema layer.
 #[derive(Clone, Debug, ::clap::Args)]
-pub struct ListObjectCommand {
+pub(crate) struct ListObjectCommand {
     /// Match any of these kinds. Repeat to select several kinds.
     #[arg(long, value_parser = parse_kind)]
     kind: Vec<ListObjectKind>,

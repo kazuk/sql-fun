@@ -1,6 +1,6 @@
 use crate::{
     AnalyzeArgs, ApiArgs, CheckArgs, ExtractArgs, RunnableCommand, SqlFunCliArgs, TestArgs,
-    init::initialize, list_object::ListObjectCommand,
+    init::initialize,
 };
 use sql_fun_core::InitializeArgs;
 
@@ -12,8 +12,6 @@ pub enum CliSubCommand {
 
     /// Analyze SQL without Rust extraction or lockfiles.
     Analyze(AnalyzeArgs),
-    /// List objects defined in the selected schema layer.
-    ListObject(ListObjectCommand),
 
     /// Test diagnostic sets and result-column contracts without executing SQL.
     Test(TestArgs),
@@ -86,7 +84,6 @@ impl CliSubCommand {
                 | Self::Check(_)
                 | Self::Extract(_)
                 | Self::Analyze(_)
-                | Self::ListObject(_)
                 | Self::Test(_)
         )
     }
@@ -99,7 +96,6 @@ impl CliSubCommand {
         match self {
             Self::Api(args) => args.execute().await,
             Self::Analyze(args) => args.execute(common).await,
-            Self::ListObject(args) => args.execute(common).await,
             Self::Test(args) => args.execute(common).await,
             Self::Initialize(args) => Ok(initialize(common, args, metadata_file_from_cli).await?),
             Self::Check(args) => Ok(args.execute(common).await?),
@@ -124,7 +120,6 @@ impl CliSubCommand {
             Self::Check(_check_args) => todo!(),
             Self::Api(_) => unreachable!("builtin api"),
             Self::Analyze(_) | Self::Test(_) => unreachable!("builtin direct SQL"),
-            Self::ListObject(_) => unreachable!("builtin list-object"),
             Self::Extract(_) => unreachable!("builtin extraction"),
         }
     }
@@ -149,7 +144,6 @@ impl CliSubCommand {
             Self::Initialize(_) => "init".to_string(),
             Self::Check(_) => "check".to_string(),
             Self::Analyze(_) => "analyze".to_string(),
-            Self::ListObject(_) => "list-object".to_string(),
             Self::Test(_) => "test".to_string(),
             Self::Extract(_) => "extract".to_string(),
             Self::Api(_) => "api".to_string(),

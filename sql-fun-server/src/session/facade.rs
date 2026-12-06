@@ -252,6 +252,9 @@ impl<'request, 'ctx> Session<'request, 'ctx> {
             "report_lint_expectations" => Ok(::serde_json::to_value(
                 self.report_lint_expectations(&Self::arguments(request)?)?,
             )?),
+            "describe_object" => Ok(::serde_json::to_value(
+                self.describe_object(&Self::arguments(request)?)?,
+            )?),
             "list_object" => Ok(self.list_object(&Self::arguments(request)?)?),
             "read_collection" => Ok(self.read_collection(&Self::arguments(request)?)?),
             "release_collection" => {

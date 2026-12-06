@@ -118,7 +118,9 @@ impl OperatorName {
         }
     }
 
-    pub(crate) fn from_full_name(name: &FullName) -> Self {
+    /// Construct an operator name from its retained namespace and symbol.
+    #[must_use]
+    pub fn from_full_name(name: &FullName) -> Self {
         Self::from_parts(name.schema().map(SchemaName::as_str), name.name().as_str())
     }
 

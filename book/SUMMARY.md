@@ -124,6 +124,7 @@
   - [init](cli/init.md)
   - [analyze](cli/analyze.md)
   - [list-object](cli/list-object.md)
+  - [describe-object](cli/describe-object.md)
   - [test](cli/test.md)
   - [check](cli/check.md)
   - [extract](cli/extract.md)

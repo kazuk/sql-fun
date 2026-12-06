@@ -8,7 +8,7 @@
 )]
 
 mod analyze_query;
-mod describe_table;
+mod describe_object;
 mod echo;
 mod initialize_schema;
 mod list_object;
@@ -30,9 +30,10 @@ pub use self::{
         AccessKind, AnalyzeQueryArgs, AnalyzeQueryInput, AnalyzeQueryItem, AnalyzeQueryResponse,
         ColumnAccess, ParameterDescribe, QueryKind, RelationName, ResultSetColumn,
     },
-    describe_table::{
-        ColumnConstraint, ColumnDefinition, DescribeTableArgs, DescribeTableResponse,
-        TableConstraint,
+    describe_object::{
+        DescribeConstraintReference, DescribeDefinition, DescribeInlineForeignKeyReference,
+        DescribeLocation, DescribeMetadata, DescribeObjectArgs, DescribeObjectReference,
+        DescribeObjectResponse, DescribeReference,
     },
     echo::EchoArgs,
     initialize_schema::{

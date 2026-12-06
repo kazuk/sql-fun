@@ -169,10 +169,14 @@ impl BaseTypeSetting {
         &self.value
     }
 
-    fn analyze(definition: &TypeDefinition, option: &BaseTypeOption) -> Self {
+    fn analyze(
+        context: &impl ParseContext,
+        definition: &TypeDefinition,
+        option: &BaseTypeOption,
+    ) -> Self {
         Self {
             name: option.syntax().name().clone(),
-            value: match validate_option(definition, option) {
+            value: match validate_option(context, definition, option) {
                 Ok(value) => value,
                 Err(failure) => BaseTypeSettingValue::Invalid(failure.0),
             },
@@ -232,7 +236,7 @@ impl AlterTypeSettings {
                 change.settings = self
                     .options()
                     .iter()
-                    .map(|option| BaseTypeSetting::analyze(definition, option))
+                    .map(|option| BaseTypeSetting::analyze(context, definition, option))
                     .collect();
             }
         }
@@ -267,6 +271,7 @@ impl AlterTypeSettings {
 }
 
 fn validate_option(
+    _context: &impl ParseContext,
     definition: &TypeDefinition,
     option: &BaseTypeOption,
 ) -> Result<BaseTypeSettingValue, InvalidDefinition> {

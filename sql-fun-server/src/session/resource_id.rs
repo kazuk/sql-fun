@@ -11,58 +11,222 @@ use ::sql_fun_sqlast::{
 };
 
 pub(super) enum ResourceKey {
-    Named(FullName),
-    Routine(FullName),
-    Operator(FullName, bool, bool),
-    Cast(String, String),
+    Schema(FullName),
+    Table(FullName),
+    View(FullName),
+    MaterializedView(FullName),
+    Sequence(FullName),
+    Type(FullName),
+    Index(FullName),
+    Extension(FullName),
+    ForeignDataWrapper(FullName),
+    ForeignServer(FullName),
+    AccessMethod(FullName),
+    TextSearchTemplate(FullName),
+    TextSearchDictionary(FullName),
+    Routine(RoutineKind, FullName, RoutineSignature),
+    Operator(FullName, Option<TypeIdentity>, Option<TypeIdentity>),
+    Cast(TypeIdentity, TypeIdentity),
     Rule(FullName, String),
     Trigger(Option<FullName>, FullName),
-    AccessMethodMember(FullName, String),
+    OperatorClass(FullName, String),
+    OperatorFamily(FullName, String),
 }
 
-pub(super) struct ResourceId<'a> {
-    kind: Kind,
-    key: ResourceKey,
-    wire: &'a str,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RoutineKind {
+    Function,
+    Procedure,
+    Aggregate,
 }
 
-impl<'a> ResourceId<'a> {
-    pub(super) const fn kind(&self) -> Kind {
-        self.kind
+impl RoutineKind {
+    pub(super) fn of(definition: &::sql_fun_sqlast::sem::CreateFunction) -> Self {
+        if definition.is_procedure() {
+            Self::Procedure
+        } else if definition.is_aggregate() {
+            Self::Aggregate
+        } else {
+            Self::Function
+        }
+    }
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) enum TypeIdentity {
+    Named(FullName, bool),
+    AnonymousRecord(bool),
+}
+
+impl TypeIdentity {
+    fn parse(value: &str) -> Option<Option<Self>> {
+        if value == "!" {
+            return Some(None);
+        }
+        let element = value.strip_suffix("[]");
+        let array = element.is_some();
+        let name = element.unwrap_or(value);
+        if name == "!record" {
+            Some(Some(Self::AnonymousRecord(array)))
+        } else {
+            Some(Some(Self::Named(full_name(name)?, array)))
+        }
     }
 
-    pub(super) const fn key(&self) -> &ResourceKey {
-        &self.key
+    pub(super) fn matches(&self, reference: &TypeReference) -> bool {
+        let array = reference.is_array() == Some(true);
+        match self {
+            Self::Named(name, expected_array) => {
+                array == *expected_array && reference.full_name() == Some(name)
+            }
+            Self::AnonymousRecord(expected_array) => {
+                array == *expected_array && reference.full_name().is_none()
+            }
+        }
+    }
+}
+
+pub(super) fn matches_type(key: Option<&TypeIdentity>, reference: Option<&TypeReference>) -> bool {
+    match (key, reference) {
+        (Some(key), Some(reference)) => key.matches(reference),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+#[derive(PartialEq, Eq)]
+enum ParameterMode {
+    In,
+    Out,
+    InOut,
+    Variadic,
+    Table,
+}
+
+impl ParameterMode {
+    fn of(parameter: &FunctionParam) -> Self {
+        match parameter {
+            FunctionParam::In(_) => Self::In,
+            FunctionParam::Out(_) => Self::Out,
+            FunctionParam::InOut(_) => Self::InOut,
+            FunctionParam::Variadic(_) => Self::Variadic,
+            FunctionParam::Table(_) => Self::Table,
+        }
     }
 
-    pub(super) const fn wire(&self) -> &'a str {
-        self.wire
+    const fn token(&self) -> &'static str {
+        match self {
+            Self::In => "I",
+            Self::Out => "O",
+            Self::InOut => "B",
+            Self::Variadic => "V",
+            Self::Table => "T",
+        }
+    }
+}
+
+struct ParameterIdentity {
+    mode: ParameterMode,
+    defaulted: bool,
+    ty: Option<TypeIdentity>,
+}
+
+impl ParameterIdentity {
+    fn parse(value: &str) -> Option<Self> {
+        let (mode, ty) = value.split_once('!')?;
+        let prefix = mode.strip_suffix("D+");
+        let mode = match prefix.unwrap_or(mode) {
+            "I" => ParameterMode::In,
+            "O" => ParameterMode::Out,
+            "B" => ParameterMode::InOut,
+            "V" => ParameterMode::Variadic,
+            "T" => ParameterMode::Table,
+            _ => return None,
+        };
+        Some(Self {
+            mode,
+            defaulted: prefix.is_some(),
+            ty: TypeIdentity::parse(ty)?,
+        })
     }
 
-    pub(super) fn parse(wire: &'a str) -> Option<Self> {
+    fn matches(&self, parameter: &FunctionParam) -> bool {
+        self.mode == ParameterMode::of(parameter)
+            && self.defaulted == parameter.default_expression().is_some()
+            && matches_type(self.ty.as_ref(), parameter.get_type())
+    }
+}
+
+pub(super) struct RoutineSignature {
+    parameters: Vec<ParameterIdentity>,
+    result: Option<TypeIdentity>,
+}
+
+impl RoutineSignature {
+    fn parse(count: &str, fields: &[&str]) -> Option<Self> {
+        let (result, parameters) = fields.split_last()?;
+        if count != parameters.len().to_string() {
+            return None;
+        }
+        Some(Self {
+            parameters: parameters
+                .iter()
+                .map(|value| ParameterIdentity::parse(value))
+                .collect::<Option<_>>()?,
+            result: TypeIdentity::parse(result)?,
+        })
+    }
+
+    pub(super) fn matches(&self, overload: &::sql_fun_sqlast::sem::OverloadVariant) -> bool {
+        let params = overload.params();
+        self.parameters.len() == params.len()
+            && self
+                .parameters
+                .iter()
+                .zip(params)
+                .all(|(key, parameter)| key.matches(parameter))
+            && matches_type(self.result.as_ref(), overload.ret_type().as_ref())
+    }
+}
+
+impl ResourceKey {
+    pub(super) fn parse(wire: &str) -> Option<Self> {
         use ResourceKey as Key;
         let (token, fields) = wire.split_once(':')?;
         let kind = KINDS.iter().find(|(_, value)| *value == token)?.0;
         let fields: Vec<_> = fields.split(':').collect();
-        let key = match (kind, fields.as_slice()) {
-            (Kind::Function | Kind::Procedure | Kind::Aggregate, [name, count, rest @ ..]) => {
-                let (result, parameters) = rest.split_last()?;
-                if count.parse::<usize>().ok()? != parameters.len()
-                    || *count != parameters.len().to_string()
-                    || !parameters.iter().all(|field| valid_parameter(field))
-                    || !valid_type(result)
+        Some(match (kind, fields.as_slice()) {
+            (Kind::Function, [name, count, rest @ ..]) => Key::Routine(
+                RoutineKind::Function,
+                full_name(name)?,
+                RoutineSignature::parse(count, rest)?,
+            ),
+            (Kind::Procedure, [name, count, rest @ ..]) => Key::Routine(
+                RoutineKind::Procedure,
+                full_name(name)?,
+                RoutineSignature::parse(count, rest)?,
+            ),
+            (Kind::Aggregate, [name, count, rest @ ..]) => Key::Routine(
+                RoutineKind::Aggregate,
+                full_name(name)?,
+                RoutineSignature::parse(count, rest)?,
+            ),
+            (Kind::Operator, [name, left, right]) if !(*left == "!" && *right == "!") => {
+                Key::Operator(
+                    full_name(name)?,
+                    TypeIdentity::parse(left)?,
+                    TypeIdentity::parse(right)?,
+                )
+            }
+            (Kind::Cast, [source, target]) => {
+                let source = TypeIdentity::parse(source)??;
+                let target = TypeIdentity::parse(target)??;
+                if !matches!(source, TypeIdentity::Named(..))
+                    || !matches!(target, TypeIdentity::Named(..))
                 {
                     return None;
                 }
-                Key::Routine(full_name(name)?)
-            }
-            (Kind::Operator, [name, left, right])
-                if valid_type(left) && valid_type(right) && !(*left == "!" && *right == "!") =>
-            {
-                Key::Operator(full_name(name)?, *left != "!", *right != "!")
-            }
-            (Kind::Cast, [source, target]) if named_type(source) && named_type(target) => {
-                Key::Cast((*source).to_owned(), (*target).to_owned())
+                Key::Cast(source, target)
             }
             (Kind::Rule, [parent, name]) => {
                 Key::Rule(full_name(parent)?, decode_resource_component(name)?)
@@ -75,38 +239,38 @@ impl<'a> ResourceId<'a> {
                 };
                 Key::Trigger(parent, full_name(name)?)
             }
-            (Kind::OperatorClass | Kind::OperatorFamily, [name, method]) => {
-                Key::AccessMethodMember(full_name(name)?, decode_resource_component(method)?)
+            (Kind::OperatorClass, [name, method]) => {
+                Key::OperatorClass(full_name(name)?, decode_resource_component(method)?)
             }
-            (
-                Kind::Function
-                | Kind::Procedure
-                | Kind::Aggregate
-                | Kind::Operator
-                | Kind::Cast
-                | Kind::Rule
-                | Kind::Trigger
-                | Kind::OperatorClass
-                | Kind::OperatorFamily,
-                _,
-            ) => return None,
-            (_, [name]) => Key::Named(full_name(name)?),
+            (Kind::OperatorFamily, [name, method]) => {
+                Key::OperatorFamily(full_name(name)?, decode_resource_component(method)?)
+            }
+            (Kind::Schema, [name]) => Key::Schema(full_name(name)?),
+            (Kind::Table, [name]) => Key::Table(full_name(name)?),
+            (Kind::View, [name]) => Key::View(full_name(name)?),
+            (Kind::MaterializedView, [name]) => Key::MaterializedView(full_name(name)?),
+            (Kind::Sequence, [name]) => Key::Sequence(full_name(name)?),
+            (Kind::Type, [name]) => Key::Type(full_name(name)?),
+            (Kind::Index, [name]) => Key::Index(full_name(name)?),
+            (Kind::Extension, [name]) => Key::Extension(full_name(name)?),
+            (Kind::ForeignDataWrapper, [name]) => Key::ForeignDataWrapper(full_name(name)?),
+            (Kind::ForeignServer, [name]) => Key::ForeignServer(full_name(name)?),
+            (Kind::AccessMethod, [name]) => Key::AccessMethod(full_name(name)?),
+            (Kind::TextSearchTemplate, [name]) => Key::TextSearchTemplate(full_name(name)?),
+            (Kind::TextSearchDictionary, [name]) => Key::TextSearchDictionary(full_name(name)?),
             _ => return None,
-        };
-        Some(Self { kind, key, wire })
+        })
     }
 }
 
 #[cfg(test)]
 mod parse_tests {
-    use crate::session::resource_id::{ResourceId, ResourceKey};
-    use ::sql_fun_server_api::payloads::ListObjectKind;
+    use crate::session::resource_id::ResourceKey;
 
     #[test]
     fn decodes_identity_structure_before_literal_components() {
-        let id = ResourceId::parse("rule:db.a%2Eb.items:with%3Acolon").unwrap();
-        assert_eq!(id.kind, ListObjectKind::Rule);
-        let ResourceKey::Rule(parent, rule) = id.key else {
+        let id = ResourceKey::parse("rule:db.a%2Eb.items:with%3Acolon").unwrap();
+        let ResourceKey::Rule(parent, rule) = id else {
             panic!("expected rule key");
         };
         assert_eq!(parent.catalog().unwrap().as_str(), "db");
@@ -118,7 +282,7 @@ mod parse_tests {
             "operator:public.%23%23:!:pg_catalog.int4",
             "trigger:!:main.some_trigger",
         ] {
-            assert!(ResourceId::parse(wire).is_some(), "{wire}");
+            assert!(ResourceKey::parse(wire).is_some(), "{wire}");
         }
     }
 
@@ -133,7 +297,7 @@ mod parse_tests {
             "table:public.order%FF",
             "unknown:public.items",
         ] {
-            assert!(ResourceId::parse(wire).is_none(), "{wire}");
+            assert!(ResourceKey::parse(wire).is_none(), "{wire}");
         }
     }
 }
@@ -185,24 +349,6 @@ fn full_name(value: &str) -> Option<FullName> {
     }
 }
 
-fn named_type(value: &str) -> bool {
-    decode_resource_name(value.strip_suffix("[]").unwrap_or(value)).is_some()
-}
-
-fn valid_type(value: &str) -> bool {
-    matches!(value, "!" | "!record" | "!record[]") || named_type(value)
-}
-
-fn valid_parameter(value: &str) -> bool {
-    let Some((mode, ty)) = value.split_once('!') else {
-        return false;
-    };
-    matches!(
-        mode.strip_suffix("D+").unwrap_or(mode),
-        "I" | "O" | "B" | "V" | "T"
-    ) && valid_type(ty)
-}
-
 pub(super) fn name_order(name: &FullName) -> (Option<&str>, Option<&str>, &str) {
     (
         name.catalog().map(CatalogName::as_str),
@@ -233,13 +379,7 @@ pub(super) fn routine_id(
 }
 
 fn resource_parameter(parameter: &FunctionParam) -> String {
-    let mode = match parameter {
-        FunctionParam::In(_) => "I",
-        FunctionParam::Out(_) => "O",
-        FunctionParam::InOut(_) => "B",
-        FunctionParam::Variadic(_) => "V",
-        FunctionParam::Table(_) => "T",
-    };
+    let mode = ParameterMode::of(parameter).token();
     let default = if parameter.default_expression().is_some() {
         "D+"
     } else {

@@ -1,6 +1,6 @@
 //! Shared description envelope for schema catalog objects.
 
-use crate::payloads::{CollectionTraversal, ContextHandle};
+use crate::payloads::{CollectionTraversal, ContextHandle, ListObjectKind};
 
 /// Select a schema object by its exact identity.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
@@ -195,19 +195,62 @@ impl DescribeInlineForeignKeyReference {
     }
 }
 
-/// Kind-specific description fields.
-///
-/// Concrete kind implementations add variants with typed attributes and children.
+/// Uninhabited payload for the common endpoint before concrete adapters land.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
-pub enum DescribeDefinition {}
+pub enum NoDescription {}
+
+/// Required kind-specific description categories.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeDefinition<A, C> {
+    /// Resolved resource kind.
+    kind: ListObjectKind,
+    /// Attributes of the resolved object.
+    attributes: DescribeMetadata<A>,
+    /// Child definitions of the resolved object.
+    children: DescribeMetadata<C>,
+}
+
+impl<A, C> DescribeDefinition<A, C> {
+    /// Construct both kind-specific description categories.
+    #[must_use]
+    pub const fn new(
+        kind: ListObjectKind,
+        attributes: DescribeMetadata<A>,
+        children: DescribeMetadata<C>,
+    ) -> Self {
+        Self {
+            kind,
+            attributes,
+            children,
+        }
+    }
+
+    /// Return the resolved resource kind.
+    #[must_use]
+    pub const fn kind(&self) -> ListObjectKind {
+        self.kind
+    }
+
+    /// Return the kind-specific attributes.
+    #[must_use]
+    pub const fn attributes(&self) -> &DescribeMetadata<A> {
+        &self.attributes
+    }
+
+    /// Return the kind-specific child definitions.
+    #[must_use]
+    pub const fn children(&self) -> &DescribeMetadata<C> {
+        &self.children
+    }
+}
 
 /// Description of one resolved catalog identity.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
-pub struct DescribeObjectResponse<D = DescribeDefinition> {
+pub struct DescribeObjectResponse<A = NoDescription, C = NoDescription> {
     /// Canonical resource ID.
     resource_id: String,
     /// Source location of the CREATE statement that established the object.
@@ -215,21 +258,21 @@ pub struct DescribeObjectResponse<D = DescribeDefinition> {
     /// Locations of applied ALTER statements in application order.
     alterations: DescribeMetadata<Vec<DescribeLocation>>,
     /// Kind-specific typed attributes and child definitions.
-    definition: D,
+    definition: DescribeDefinition<A, C>,
     /// Direct dependencies of the object.
     dependencies: DescribeMetadata<Vec<DescribeReference>>,
     /// Objects depending directly on the described object.
     dependents: DescribeMetadata<Vec<DescribeReference>>,
 }
 
-impl<D> DescribeObjectResponse<D> {
+impl<A, C> DescribeObjectResponse<A, C> {
     /// Construct a description response.
     #[must_use]
     pub fn new(
         resource_id: &str,
         creation: DescribeMetadata<DescribeLocation>,
         alterations: DescribeMetadata<Vec<DescribeLocation>>,
-        definition: D,
+        definition: DescribeDefinition<A, C>,
         dependencies: DescribeMetadata<Vec<DescribeReference>>,
         dependents: DescribeMetadata<Vec<DescribeReference>>,
     ) -> Self {
@@ -263,7 +306,7 @@ impl<D> DescribeObjectResponse<D> {
 
     /// Return the kind-specific definition.
     #[must_use]
-    pub const fn definition(&self) -> &D {
+    pub const fn definition(&self) -> &DescribeDefinition<A, C> {
         &self.definition
     }
 
@@ -280,4 +323,4 @@ impl<D> DescribeObjectResponse<D> {
     }
 }
 
-impl<D: Send> CollectionTraversal for DescribeObjectResponse<D> {}
+impl<A: Send, C: Send> CollectionTraversal for DescribeObjectResponse<A, C> {}

@@ -122,12 +122,11 @@ $ cd "$SQL_FUN_API_FIXTURE/parser-list-project"
 text-search-parser:public.example
 ```
 
-## Describe a listed identity
+## Describe a missing identity
 
 ```scrut
 $ cd "$SQL_FUN_API_FIXTURE/list-project"
-> resource_id=$("$SQL_FUN_BIN" list-object --kind table --json | jq -r '.[0].resource_id')
-> "$SQL_FUN_BIN" describe-object "$resource_id" 2>&1 |
-> grep -o 'code: -32031, message: description unavailable for resource kind'
-code: -32031, message: description unavailable for resource kind
+> "$SQL_FUN_BIN" describe-object table:public.missing 2>&1 |
+> grep -o 'code: -32054, message: resource not found'
+code: -32054, message: resource not found
 ```

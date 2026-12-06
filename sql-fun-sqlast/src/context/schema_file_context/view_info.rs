@@ -2,7 +2,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     TrieMap,
-    ast::ObjectKind,
+    ast::{Dialect, ObjectKind},
     context::{
         BaseParseContext, ExtensionInfoRead, ObjectInfoRead, ParseContext, RuleInfoWrite,
         TriggerInfoWrite, ViewDependents, ViewInfoRead, ViewInfoWrite,
@@ -16,7 +16,7 @@ use crate::{
     sem::{
         AlterView, AnalysisError, AnalysisProblem, CascadeRemoval, CascadeTarget, CreateTableAs,
         CreateView, DropView, ExtensionMembershipChange, Kind, OperatorIdentity, OwnershipIdentity,
-        TypeReference, ViewLike, ViewTombstone, problem::CreationProblem,
+        TriggerIdentity, TypeReference, ViewLike, ViewTombstone, problem::CreationProblem,
         search_path::expand_relation_search_path, traversal::SemanticVisitor,
     },
 };
@@ -66,10 +66,7 @@ impl CatalogDependent for DependentView {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let DependencyRemovalSource::DropView(statement) = source else {
-            return AnalysisError::raise_unexpected_input("view removal requires a view drop");
-        };
-        context.remove_view_for_drop(&self.0, statement)
+        context.remove_view_for_drop(&self.0, source)
     }
 }
 
@@ -82,9 +79,7 @@ impl CatalogDependent for DependentViewDefault {
         _context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        if let DependencyRemovalSource::DropView(statement) = source
-            && statement.removals().contains(&self.0)
-        {
+        if source.removes_relation(&self.0) {
             return Ok(());
         }
         Err(AnalysisError::unexpected_input_error(
@@ -234,10 +229,10 @@ impl SchemaFileContext {
     fn remove_view_for_drop(
         &mut self,
         name: &FullName,
-        cause: &Arc<DropView>,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let Some(view) = self.get_view_impl(name).cloned() else {
-            return AnalysisError::raise_unexpected_input("DROP VIEW definition missing");
+            return AnalysisError::raise_unexpected_input("view scheduled for removal is missing");
         };
         let kind = if view.is_materialized() {
             ObjectKind::MATERIALIZED_VIEW
@@ -245,17 +240,31 @@ impl SchemaFileContext {
             ObjectKind::VIEW
         };
         let member = OwnershipIdentity::named(kind, name);
+        if self.dialect() == Dialect::postgres()
+            && let Some(triggers) = view.triggers()
+        {
+            for trigger in triggers.names() {
+                self.inner
+                    .catalog
+                    .mask_trigger(&TriggerIdentity::postgres(name, trigger));
+            }
+        }
         if let Some(rules) = view.rules() {
             for rule in rules.identities() {
                 self.store_rule(rule, None);
             }
         }
         if let Some(extension) = self.extension_membership(&member) {
+            if self.active_extension() != Some(extension) {
+                return Err(AnalysisError::unexpected_input_error(
+                    "cascading to an extension-owned view is unsupported (#1197)",
+                ));
+            }
             let change =
-                ExtensionMembershipChange::removed(extension, &member, cause.source().as_ref());
+                ExtensionMembershipChange::removed(extension, &member, source.source_span());
             self.inner.catalog.apply_extension_membership(&change);
         }
-        let tombstone = ViewTombstone::for_view_drop(view, cause);
+        let tombstone = ViewTombstone::for_registered_drop(view, source.view_drop_cause());
         self.inner.catalog.mask_view(name.clone(), tombstone)?;
         Ok(())
     }
@@ -404,17 +413,15 @@ impl ViewInfoWrite for SchemaFileContext {
             return Ok(self);
         }
         let cause = Arc::new(statement.clone());
-        for identity in statement.trigger_removals() {
-            self = self.cancel_trigger(identity)?;
+        let source = DependencyRemovalSource::from_view_drop(&cause);
+        if self.dialect() == Dialect::sqlite() {
+            for identity in statement.trigger_removals() {
+                self = self.cancel_trigger(identity)?;
+            }
         }
-        if statement.materialized() {
-            self.apply_dependency_removals(
-                statement.dependency_removals(),
-                DependencyRemovalSource::DropView(&cause),
-            )?;
-        }
+        self.apply_dependency_removals(statement.dependency_removals(), source)?;
         for name in statement.application_roots() {
-            self.remove_view_for_drop(name, &cause)?;
+            self.remove_view_for_drop(name, source)?;
         }
         Ok(self)
     }
@@ -543,14 +550,118 @@ impl ViewInfoWrite for SchemaFileContext {
 }
 
 #[cfg(test)]
-mod drop_materialized_view_tests {
+mod registered_view_drop_tests {
     use crate::{
         context::{
-            BaseParseContext, IndexInfoRead, ParseContext, ViewInfoRead,
+            BaseParseContext, IndexInfoRead, ObjectInfoRead, ParseContext, ViewInfoRead,
             dependency::DependencyIdentity,
         },
         test_helpers::{column_rename, ownership::apply_ownership_sql},
     };
+
+    #[test]
+    fn ordinary_view_cascade_removes_inherited_materialized_view_and_index()
+    -> testresult::TestResult {
+        let catalog = column_rename::schema(&[
+            "CREATE VIEW public.v AS SELECT 1 AS n",
+            "CREATE MATERIALIZED VIEW public.mv AS SELECT * FROM public.v",
+            "CREATE INDEX mv_idx ON public.mv (n)",
+        ])?
+        .freeze();
+        let view = column_rename::name("v");
+        let materialized = column_rename::name("mv");
+        let index = column_rename::name("mv_idx");
+        let view_id = DependencyIdentity::Relation(view.clone());
+        let materialized_id = DependencyIdentity::Relation(materialized.clone());
+        let index_id = DependencyIdentity::Index(index.clone());
+        assert_eq!(
+            catalog.dependency_targets(&materialized_id),
+            std::slice::from_ref(&view_id)
+        );
+        assert_eq!(
+            catalog.dependency_targets(&index_id),
+            std::slice::from_ref(&materialized_id)
+        );
+
+        let result =
+            apply_ownership_sql(column_rename::child(&catalog), "DROP VIEW public.v CASCADE")?;
+        assert!(result.ast().as_drop_view().unwrap().applicable());
+        let applied = result.into_context();
+        assert!(applied.get_view_impl(&view).is_none());
+        assert!(applied.get_view_impl(&materialized).is_none());
+        assert!(applied.get_index_impl(&index).is_none());
+        for name in [&view, &materialized, &index] {
+            assert!(applied.object_kind(name).is_none());
+        }
+        for identity in [view_id, materialized_id, index_id] {
+            assert!(applied.registered_dependents(&identity).is_empty());
+            assert!(applied.dependency_targets(&identity).is_empty());
+        }
+        assert!(catalog.get_index_impl(&index).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn registered_removals_work_across_statement_kinds() -> testresult::TestResult {
+        use crate::{ast::Dialect, context::TableInfoRead, test_helpers::checks};
+
+        let mut context = checks::context(Dialect::postgres());
+        for ddl in [
+            "CREATE TABLE parent (id integer CONSTRAINT parent_pk PRIMARY KEY)",
+            "CREATE TABLE child (id integer, CONSTRAINT fk FOREIGN KEY (id) REFERENCES parent(id))",
+            "CREATE VIEW public.v AS SELECT 1 AS n",
+            "CREATE VIEW public.dependent AS SELECT n FROM public.v",
+        ] {
+            context = checks::apply(context, ddl)?.into_context();
+            assert!(context.problems().is_empty());
+        }
+        let view = column_rename::name("v");
+        let dependent_view = column_rename::name("dependent");
+        let index = DependencyIdentity::Index(column_rename::name("parent_pk"));
+        let view_id = DependencyIdentity::Relation(view.clone());
+        let foreign_key_edge = context.registered_dependents(&index)[0].clone();
+        let foreign_key_id = foreign_key_edge.dependent().clone();
+        let view_edge = context.registered_dependents(&view_id)[0].clone();
+        let parent_key =
+            DependencyIdentity::Constraint(column_rename::name("parent"), "parent_pk".to_owned());
+
+        // Use the real registered removal actions with the other initiating statement.
+        let frozen = context.freeze();
+        let mut layer = column_rename::child(&frozen);
+        layer.register_dependency(parent_key, view_edge);
+        let applied = checks::apply(
+            layer,
+            "ALTER TABLE parent DROP CONSTRAINT parent_pk CASCADE",
+        )?
+        .into_context();
+        assert!(applied.problems().is_empty());
+        assert!(applied.get_view_impl(&view).is_some());
+        assert!(applied.get_view_impl(&dependent_view).is_none());
+        assert!(
+            applied
+                .view_tombstone(&dependent_view)
+                .unwrap()
+                .cause()
+                .as_alter_table()
+                .is_some()
+        );
+
+        let mut layer = column_rename::child(&frozen);
+        layer.register_dependency(view_id, foreign_key_edge);
+        let applied = checks::apply(layer, "DROP VIEW public.v CASCADE")?.into_context();
+        assert!(applied.problems().is_empty());
+        let child = applied
+            .get_table_impl(&column_rename::name("child"))
+            .unwrap();
+        assert!(child.catalog_foreign_keys().next().is_none());
+        assert!(
+            applied
+                .get_index_impl(&column_rename::name("parent_pk"))
+                .is_some()
+        );
+        assert!(applied.dependency_targets(&foreign_key_id).is_empty());
+        Ok(())
+    }
 
     #[test]
     fn inherited_index_ownership_follows_rename_and_atomic_drop() -> testresult::TestResult {

@@ -8,7 +8,10 @@ use std::{
 use crate::{
     context::{ParseContext, SchemaFileContext},
     names::FullName,
-    sem::{AlterConstraint, AlterTable, AnalysisError, DropView},
+    sem::{
+        AlterConstraint, AlterTable, AnalysisError, CreateTable, DropView, SourcePathWithSpan,
+        ViewDropCause,
+    },
 };
 
 /// Canonical identity of a catalog object participating in dependency tracking.
@@ -27,6 +30,18 @@ pub enum DependencyIdentity {
 }
 
 impl DependencyIdentity {
+    pub(crate) fn is_relation(&self, name: &FullName) -> bool {
+        self.as_relation() == Some(name)
+    }
+
+    pub(crate) const fn as_relation(&self) -> Option<&FullName> {
+        if let Self::Relation(name) = self {
+            Some(name)
+        } else {
+            None
+        }
+    }
+
     pub(crate) const fn relation_name(&self) -> &FullName {
         match self {
             Self::Relation(name)
@@ -47,13 +62,77 @@ pub enum DependencyKind {
     Normal,
 }
 
-/// Statement responsible for a registered removal.
+/// Provenance and planned effects of a registered removal.
 #[derive(Clone, Copy)]
-pub enum DependencyRemovalSource<'a> {
-    /// An ALTER TABLE statement.
+pub struct DependencyRemovalSource<'a> {
+    statement: RemovalStatement<'a>,
+    dependents: &'a [DependencyRegistration],
+    removed_relations: &'a [FullName],
+}
+
+#[derive(Clone, Copy)]
+enum RemovalStatement<'a> {
     AlterTable(&'a AlterTable),
-    /// A DROP VIEW or DROP MATERIALIZED VIEW statement.
     DropView(&'a Arc<DropView>),
+}
+
+impl<'a> DependencyRemovalSource<'a> {
+    /// Record the ALTER TABLE statement initiating removal.
+    pub const fn from_alter_table(statement: &'a AlterTable) -> Self {
+        Self {
+            statement: RemovalStatement::AlterTable(statement),
+            dependents: &[],
+            removed_relations: &[],
+        }
+    }
+
+    /// Record the view-drop statement initiating removal.
+    pub fn from_view_drop(statement: &'a Arc<DropView>) -> Self {
+        Self {
+            statement: RemovalStatement::DropView(statement),
+            dependents: &[],
+            removed_relations: statement.removals(),
+        }
+    }
+
+    pub(crate) const fn with_dependents(self, dependents: &'a [DependencyRegistration]) -> Self {
+        Self { dependents, ..self }
+    }
+
+    /// The location of the statement responsible for removal, when available.
+    pub fn source_span(self) -> Option<&'a SourcePathWithSpan> {
+        match self.statement {
+            RemovalStatement::AlterTable(statement) => Some(statement.source_span()),
+            RemovalStatement::DropView(statement) => statement.source().as_ref(),
+        }
+    }
+
+    /// Whether the same operation will remove this relation.
+    pub fn removes_relation(self, name: &FullName) -> bool {
+        self.removed_relations.contains(name)
+            || self
+                .dependents
+                .iter()
+                .any(|edge| edge.dependent().is_relation(name))
+    }
+
+    /// The provenance retained on a removed view.
+    pub fn view_drop_cause(self) -> ViewDropCause {
+        match self.statement {
+            RemovalStatement::AlterTable(statement) => ViewDropCause::alter_table(statement),
+            RemovalStatement::DropView(statement) => ViewDropCause::view(statement),
+        }
+    }
+
+    pub(crate) fn record_table_history(self, target: &FullName, table: &mut CreateTable) {
+        if let RemovalStatement::AlterTable(statement) = self.statement
+            && statement
+                .resolved_target()
+                .is_none_or(|target_table| target_table.full_name() != target)
+        {
+            table.record_cascade_source(statement);
+        }
+    }
 }
 
 /// Catalog behavior of a registered dependent object.

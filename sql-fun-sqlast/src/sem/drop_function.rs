@@ -5,7 +5,7 @@ use crate::{
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, CreateFunction, DropView, OverloadVariant,
+        AlterTable, AnalysisError, AnalysisProblem, CreateFunction, DropView, OverloadVariant,
         OwnershipIdentity, OwnershipLookup, SemScalarExpr, SourcePathWithSpan, TypeReference,
         ViewLike, ownership::RequestedIdentity, traversal::SemanticVisitor,
     },
@@ -152,8 +152,29 @@ pub enum ViewDropCause {
     Function(Arc<DropFunction>),
     /// A DROP VIEW or DROP MATERIALIZED VIEW statement.
     View(Arc<DropView>),
+    /// A registered removal propagated from ALTER TABLE.
+    AlterTable(Arc<AlterTable>),
     /// A DROP OPERATOR cascade.
     Operator,
+}
+
+impl ViewDropCause {
+    pub(crate) fn alter_table(statement: &AlterTable) -> Self {
+        Self::AlterTable(Arc::new(statement.clone()))
+    }
+
+    pub(crate) fn view(statement: &Arc<DropView>) -> Self {
+        Self::View(Arc::clone(statement))
+    }
+
+    /// The ALTER TABLE statement that propagated this removal.
+    pub fn as_alter_table(&self) -> Option<&AlterTable> {
+        if let Self::AlterTable(statement) = self {
+            Some(statement)
+        } else {
+            None
+        }
+    }
 }
 
 /// A deleted view definition and its deletion provenance.
@@ -178,11 +199,8 @@ impl ViewTombstone {
         }
     }
 
-    pub(crate) fn for_view_drop(definition: ViewLike, cause: &Arc<DropView>) -> Self {
-        Self {
-            definition,
-            cause: ViewDropCause::View(Arc::clone(cause)),
-        }
+    pub(crate) const fn for_registered_drop(definition: ViewLike, cause: ViewDropCause) -> Self {
+        Self { definition, cause }
     }
 
     /// The former effective view declaration.

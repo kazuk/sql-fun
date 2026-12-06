@@ -1218,6 +1218,12 @@ impl BaseParseContext for SchemaCatalog {
     }
 }
 
+impl SchemaCatalog {
+    fn mask_trigger(&mut self, identity: &TriggerIdentity) {
+        self.triggers.insert(identity.clone(), None);
+    }
+}
+
 impl crate::context::TriggerInfoWrite for SchemaFileContext {
     fn register_trigger(mut self, trigger: &CreateTrigger) -> Result<Self, AnalysisError> {
         self.inner
@@ -1248,7 +1254,7 @@ impl crate::context::TriggerInfoWrite for SchemaFileContext {
         Ok(self)
     }
     fn cancel_trigger(mut self, identity: &TriggerIdentity) -> Result<Self, AnalysisError> {
-        self.inner.catalog.triggers.insert(identity.clone(), None);
+        self.inner.catalog.mask_trigger(identity);
         Ok(self)
     }
     fn dissociate_trigger(

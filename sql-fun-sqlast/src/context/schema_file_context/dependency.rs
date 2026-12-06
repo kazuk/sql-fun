@@ -73,31 +73,22 @@ impl CatalogDependent for RegisteredForeignKey {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let DependencyRemovalSource::AlterTable(source) = source else {
-            return AnalysisError::raise_unexpected_input(
-                "foreign key removal requires ALTER TABLE",
-            );
-        };
         let Some(mut table) = context.get_table_impl(&self.table).cloned() else {
             return AnalysisError::raise_unexpected_none("dependent foreign key table");
         };
-        let record_history = source
-            .resolved_target()
-            .is_none_or(|target| target.full_name() != &self.table);
         let removed = match &self.identity {
             ForeignKeyIdentity::Inline(name) => {
-                table.remove_catalog_inline_foreign_key(Some(name), None, source, record_history)
+                table.remove_catalog_inline_foreign_key(Some(name), None)
             }
             ForeignKeyIdentity::UnnamedInline(slot) => {
-                table.remove_catalog_inline_foreign_key(None, Some(*slot), source, record_history)
+                table.remove_catalog_inline_foreign_key(None, Some(*slot))
             }
-            ForeignKeyIdentity::Table(name) => {
-                table.remove_catalog_foreign_key(name, source, record_history)
-            }
+            ForeignKeyIdentity::Table(name) => table.remove_catalog_foreign_key(name),
         };
         if !removed {
             return AnalysisError::raise_unexpected_none("dependent foreign key");
         }
+        source.record_table_history(&self.table, &mut table);
         context.inner.catalog.store_table(&self.table, &table);
         Ok(())
     }
@@ -307,6 +298,7 @@ impl SchemaFileContext {
         removals: &[DependencyRegistration],
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
+        let source = source.with_dependents(removals);
         for edge in removals {
             edge.remove(self, source)?;
             self.clear_dependencies(edge.dependent());

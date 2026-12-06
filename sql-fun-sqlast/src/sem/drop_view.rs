@@ -160,11 +160,7 @@ impl DropView {
             && statement.applicable
             && !statement.removals.is_empty()
         {
-            if materialized {
-                statement.resolve_registered_dependencies(context)?;
-            } else {
-                statement.validate_dependencies(context)?;
-            }
+            statement.resolve_registered_dependencies(context)?;
         }
         if statement.applicable {
             statement.resolve_trigger_removals(context)?;
@@ -179,7 +175,7 @@ impl DropView {
     pub(crate) fn application_roots(&self) -> impl Iterator<Item = &FullName> {
         self.removals
             .iter()
-            .filter(|name| !self.materialized || !self.dependent_views.contains(name))
+            .filter(|name| !self.dependent_views.contains(name))
     }
 
     fn resolve_trigger_removals(
@@ -447,15 +443,11 @@ impl DropView {
                 return Ok(());
             }
         }
-        self.dependent_views
-            .extend(
-                self.dependency_removals
-                    .iter()
-                    .filter_map(|edge| match edge.dependent() {
-                        DependencyIdentity::Relation(name) => Some(name.clone()),
-                        _ => None,
-                    }),
-            );
+        self.dependent_views.extend(
+            self.dependency_removals
+                .iter()
+                .filter_map(|edge| edge.dependent().as_relation().cloned()),
+        );
         self.validate_extension_membership(context)?;
         if self.applicable {
             self.removals.extend(self.dependent_views.iter().cloned());
@@ -478,99 +470,18 @@ impl DropView {
                 && context.active_extension() != Some(extension)
             {
                 if self.dependent_views.contains(name) {
-                    return Err(AnalysisError::unexpected_input_error(
-                        "cascading to an extension-owned view is unsupported (#1197)",
-                    ));
+                    if self.applicable {
+                        return Err(AnalysisError::unexpected_input_error(
+                            "cascading to an extension-owned view is unsupported (#1197)",
+                        ));
+                    }
+                    continue;
                 }
                 self.applicable = false;
                 self.blocking_members.push(name.clone());
                 context.report_analysis_problem(AnalysisProblem::view(
                     &ViewProblem::drop_extension_member(name),
                 ))?;
-            }
-        }
-        Ok(())
-    }
-
-    fn validate_dependencies(
-        &mut self,
-        context: &mut impl ParseContext,
-    ) -> Result<(), AnalysisError> {
-        let mut visited = self.removals.clone();
-        let mut default_owners = Vec::new();
-        let mut index = 0;
-        while let Some(name) = visited.get(index) {
-            let dependents = context.view_dependents(name);
-            default_owners.extend(dependents.defaults);
-            for view in dependents.queries {
-                if !visited.contains(&view) {
-                    visited.push(view);
-                }
-            }
-            index += 1;
-        }
-        self.dependent_views = visited[self.removals.len()..].to_vec();
-        if !self.behavior.is_cascade() {
-            for owner in default_owners
-                .iter()
-                .filter(|owner| !visited.contains(owner))
-            {
-                if !self.dependent_views.contains(owner) {
-                    self.dependent_views.push(owner.clone());
-                }
-            }
-        }
-        if self.behavior.is_cascade() {
-            self.removals.extend(self.dependent_views.iter().cloned());
-        } else {
-            for name in &self.dependent_views {
-                self.applicable = false;
-                context.report_analysis_problem(AnalysisProblem::view(
-                    &ViewProblem::drop_dependency(name),
-                ))?;
-            }
-        }
-        for name in &self.removals {
-            let kind = match context.object_kind(name) {
-                Some(Kind::MaterializedView) => ObjectKind::MATERIALIZED_VIEW,
-                _ => ObjectKind::VIEW,
-            };
-            let member = OwnershipIdentity::named(kind, name);
-            let Some(extension) = context.extension_membership(&member) else {
-                continue;
-            };
-            if context.active_extension() == Some(extension) {
-                continue;
-            }
-            if self.dependent_views.contains(name) {
-                if self.applicable {
-                    todo!("DROP VIEW cascade through an extension-owned dependent (#1197)");
-                }
-                continue;
-            }
-            self.applicable = false;
-            self.blocking_members.push(name.clone());
-            context.report_analysis_problem(AnalysisProblem::view(
-                &ViewProblem::drop_extension_member(name),
-            ))?;
-        }
-        if self.applicable
-            && self.behavior.is_cascade()
-            && default_owners
-                .iter()
-                .any(|owner| !self.removals.contains(owner))
-        {
-            todo!("DROP VIEW CASCADE removal of a surviving view's column default (#1197)");
-        }
-        if self.applicable {
-            for name in &self.removals {
-                if context.object_kind(name) == Some(Kind::MaterializedView)
-                    && !context.indexes_for_relation(name).is_empty()
-                {
-                    todo!(
-                        "DROP VIEW CASCADE removal of an index on a dependent materialized view (#1197)"
-                    );
-                }
             }
         }
         Ok(())

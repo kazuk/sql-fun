@@ -1,18 +1,20 @@
 //! Project layer-local catalog identities into paged schema summaries.
 
-use crate::session::facade::Session;
+use crate::session::{
+    facade::Session,
+    resource_id::{
+        cast_id, name_order, named_resource_id, operator_id, resource_type, routine_id, token,
+    },
+};
 use ::sql_fun_server_api::{
     SqlFunServerApiError,
-    payloads::{
-        ListObjectArgs, ListObjectKind, ObjectSummary, encode_resource_component,
-        encode_resource_name,
-    },
+    payloads::{ListObjectArgs, ListObjectKind, ObjectSummary},
 };
 use ::sql_fun_sqlast::{
     ast::Dialect,
     context::{BaseParseContext, NamedCatalogKind},
-    names::{CatalogName, FullName, SchemaName},
-    sem::{FunctionParam, Kind, TypeReference},
+    names::{FullName, SchemaName},
+    sem::{FunctionParam, Kind},
 };
 
 impl Session<'_, '_> {
@@ -69,7 +71,7 @@ fn named_summaries(
         let kind = named_kind(kind_identity);
         if selected(args, kind, name) {
             let qualified_name = name.to_sql(dialect).unwrap_or_else(|_| name.to_string());
-            let resource_id = named_resource_id(kind_identity, kind.resource_token(), name);
+            let resource_id = named_resource_id(kind_identity, token(kind), name);
             summaries.push((
                 name.clone(),
                 ObjectSummary {
@@ -102,13 +104,6 @@ fn routine_summaries(
         let qualified_name = name.to_sql(dialect).unwrap_or_else(|_| name.to_string());
         for overload in definition.overloads() {
             let params = overload.params();
-            let mut fields = vec![
-                kind.resource_token().to_owned(),
-                resource_name(name),
-                params.len().to_string(),
-            ];
-            fields.extend(params.iter().map(resource_parameter));
-            fields.push(resource_type(overload.ret_type().as_ref()));
             let display_hint = params
                 .iter()
                 .filter_map(FunctionParam::get_type)
@@ -120,7 +115,7 @@ fn routine_summaries(
                 ObjectSummary {
                     qualified_name: qualified_name.clone(),
                     display_hint: format!("({display_hint})"),
-                    resource_id: fields.join(":"),
+                    resource_id: routine_id(kind, name, params, overload.ret_type().as_ref()),
                 },
             ));
         }
@@ -151,11 +146,7 @@ fn operator_summaries(
                 ObjectSummary {
                     qualified_name,
                     display_hint: format!("({left}, {right})"),
-                    resource_id: format!(
-                        "{}:{}:{left}:{right}",
-                        ListObjectKind::Operator.resource_token(),
-                        resource_name(name)
-                    ),
+                    resource_id: operator_id(name, &left, &right),
                 },
             ));
         }
@@ -182,10 +173,7 @@ fn cast_summaries(
                 ObjectSummary {
                     qualified_name: format!("({source} AS {target})"),
                     display_hint: String::new(),
-                    resource_id: format!(
-                        "{}:{source_key}:{target_key}",
-                        ListObjectKind::Cast.resource_token()
-                    ),
+                    resource_id: cast_id(&source_key, &target_key),
                 },
             ));
         }
@@ -215,28 +203,6 @@ const fn named_kind(kind: NamedCatalogKind<'_>) -> ListObjectKind {
     }
 }
 
-fn named_resource_id(kind: NamedCatalogKind<'_>, token: &str, name: &FullName) -> String {
-    match kind {
-        NamedCatalogKind::Rule(parent) => format!(
-            "{token}:{}:{}",
-            resource_name(parent),
-            encode_resource_component(name.name().as_str())
-        ),
-        NamedCatalogKind::Trigger(parent) => {
-            let parent = parent.map_or_else(|| "!".to_owned(), resource_name);
-            format!("{token}:{parent}:{}", resource_name(name))
-        }
-        NamedCatalogKind::OperatorClass(method) | NamedCatalogKind::OperatorFamily(method) => {
-            format!(
-                "{token}:{}:{}",
-                resource_name(name),
-                encode_resource_component(method)
-            )
-        }
-        _ => format!("{token}:{}", resource_name(name)),
-    }
-}
-
 fn selected(args: &ListObjectArgs, kind: ListObjectKind, name: &FullName) -> bool {
     let local = name.name().as_str();
     let schema = if kind == ListObjectKind::Schema {
@@ -257,48 +223,4 @@ fn selected(args: &ListObjectArgs, kind: ListObjectKind, name: &FullName) -> boo
             .schema
             .as_deref()
             .is_none_or(|selected| schema == Some(selected))
-}
-
-fn name_order(name: &FullName) -> (Option<&str>, Option<&str>, &str) {
-    (
-        name.catalog().map(CatalogName::as_str),
-        name.schema().map(SchemaName::as_str),
-        name.name().as_str(),
-    )
-}
-
-fn resource_name(name: &FullName) -> String {
-    let (catalog, schema, local) = name_order(name);
-    encode_resource_name(catalog, schema, local)
-}
-
-fn resource_parameter(parameter: &FunctionParam) -> String {
-    let mode = match parameter {
-        FunctionParam::In(_) => "I",
-        FunctionParam::Out(_) => "O",
-        FunctionParam::InOut(_) => "B",
-        FunctionParam::Variadic(_) => "V",
-        FunctionParam::Table(_) => "T",
-    };
-    let default = if parameter.default_expression().is_some() {
-        "D+"
-    } else {
-        ""
-    };
-    format!("{mode}{default}!{}", resource_type(parameter.get_type()))
-}
-
-fn resource_type(reference: Option<&TypeReference>) -> String {
-    let Some(reference) = reference else {
-        return "!".to_owned();
-    };
-    let mut name = match reference.full_name() {
-        Some(name) => resource_name(name),
-        // An anonymous return row is described by the encoded output parameters.
-        None => "!record".to_owned(),
-    };
-    if reference.is_array() == Some(true) {
-        name.push_str("[]");
-    }
-    name
 }

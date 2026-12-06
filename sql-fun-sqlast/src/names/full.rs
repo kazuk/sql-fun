@@ -29,7 +29,9 @@ pub struct FullName {
 }
 
 impl FullName {
-    pub(crate) fn sqlite_identity(&self) -> Self {
+    /// Return the canonical SQLite catalog key with ASCII identifier folding.
+    #[must_use]
+    pub fn sqlite_identity(&self) -> Self {
         Self::new(
             &self
                 .catalog()

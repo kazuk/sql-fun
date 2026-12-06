@@ -39,3 +39,13 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 > "$SQL_FUN_BIN" list-object --name-prefix Entries --json
 []
 ```
+
+## Describe a listed identity
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> resource_id=$("$SQL_FUN_BIN" list-object --kind table --json | jq -r '.[0].resource_id')
+> "$SQL_FUN_BIN" describe-object "$resource_id" 2>&1 |
+> grep -o 'code: -32031, message: description unavailable for resource kind'
+code: -32031, message: description unavailable for resource kind
+```

@@ -1,0 +1,341 @@
+//! Resolve each resource key against the effective catalog.
+
+use crate::{
+    json_rpc::JsonRpcError,
+    session::resource_id::{
+        ResourceKey, RoutineKind, RoutineSignature, TypeIdentity, matches_type,
+    },
+};
+use ::sql_fun_server_api::payloads::ListObjectKind as Kind;
+use ::sql_fun_sqlast::{
+    ast::Dialect,
+    context::{BaseParseContext, CastCatalogLayer, ExtensionDefinition},
+    names::{FullName, OperatorName},
+    sem::{
+        AccessMethodDefinition, BinaryOperatorDefinition, CastDefinition, CreateForeignDataWrapper,
+        CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
+        CreateTrigger, ForeignServerDefinition, Kind as RelationKind, OperatorClassDefinition,
+        OperatorDefinition, OperatorFamily, OperatorFamilyKey, OverloadVariant, RuleIdentity,
+        TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
+        TypeDefinition, TypeReference, UnaryOperatorDefinition, ViewLike,
+    },
+};
+
+#[expect(
+    dead_code,
+    reason = "concrete description adapters land in follow-up issues"
+)]
+pub(super) enum ResolvedTarget<'a> {
+    Schema(&'a CreateSchema),
+    Table(&'a CreateTable),
+    View(&'a ViewLike),
+    MaterializedView(&'a ViewLike),
+    Sequence(&'a CreateSequence),
+    Type(&'a TypeDefinition),
+    Index(&'a CreateIndex),
+    Extension(&'a str, ExtensionDefinition<'a>),
+    ForeignDataWrapper(&'a CreateForeignDataWrapper),
+    ForeignServer(&'a ForeignServerDefinition),
+    AccessMethod(&'a AccessMethodDefinition),
+    TextSearchTemplate(&'a TextSearchTemplateDefinition),
+    TextSearchDictionary(&'a TextSearchDictionaryDefinition),
+    Routine(
+        RoutineKind,
+        &'a FullName,
+        Box<CreateFunction>,
+        Box<OverloadVariant>,
+    ),
+    BinaryOperator(&'a FullName, &'a BinaryOperatorDefinition),
+    LeftUnaryOperator(&'a FullName, &'a UnaryOperatorDefinition),
+    RightUnaryOperator(&'a FullName, &'a UnaryOperatorDefinition),
+    Cast(TypeReference, TypeReference, &'a CastDefinition),
+    Rule(&'a CreateRule),
+    Trigger(&'a CreateTrigger),
+    OperatorClass(&'a OperatorClassDefinition),
+    OperatorFamily(&'a OperatorFamily),
+}
+
+impl ResolvedTarget<'_> {
+    pub(super) const fn kind(&self) -> Kind {
+        match self {
+            Self::Schema(_) => Kind::Schema,
+            Self::Table(_) => Kind::Table,
+            Self::View(_) => Kind::View,
+            Self::MaterializedView(_) => Kind::MaterializedView,
+            Self::Sequence(_) => Kind::Sequence,
+            Self::Type(_) => Kind::Type,
+            Self::Index(_) => Kind::Index,
+            Self::Extension(..) => Kind::Extension,
+            Self::ForeignDataWrapper(_) => Kind::ForeignDataWrapper,
+            Self::ForeignServer(_) => Kind::ForeignServer,
+            Self::AccessMethod(_) => Kind::AccessMethod,
+            Self::TextSearchTemplate(_) => Kind::TextSearchTemplate,
+            Self::TextSearchDictionary(_) => Kind::TextSearchDictionary,
+            Self::Routine(RoutineKind::Function, ..) => Kind::Function,
+            Self::Routine(RoutineKind::Procedure, ..) => Kind::Procedure,
+            Self::Routine(RoutineKind::Aggregate, ..) => Kind::Aggregate,
+            Self::BinaryOperator(..)
+            | Self::LeftUnaryOperator(..)
+            | Self::RightUnaryOperator(..) => Kind::Operator,
+            Self::Cast(..) => Kind::Cast,
+            Self::Rule(_) => Kind::Rule,
+            Self::Trigger(_) => Kind::Trigger,
+            Self::OperatorClass(_) => Kind::OperatorClass,
+            Self::OperatorFamily(_) => Kind::OperatorFamily,
+        }
+    }
+}
+
+pub(super) fn resolve<'a>(
+    catalog: &'a dyn BaseParseContext,
+    key: &'a ResourceKey,
+) -> Result<ResolvedTarget<'a>, JsonRpcError> {
+    lookup(catalog, key)?.ok_or_else(|| JsonRpcError::describe_error(-32054, "resource not found"))
+}
+
+fn lookup<'a>(
+    catalog: &'a dyn BaseParseContext,
+    key: &'a ResourceKey,
+) -> Result<Option<ResolvedTarget<'a>>, JsonRpcError> {
+    use ResolvedTarget as Target;
+    use ResourceKey as Key;
+    let target = match key {
+        Key::Schema(name) => global_name(name)
+            .and_then(|name| catalog.schema_definition(name))
+            .map(Target::Schema),
+        Key::Extension(name) => global_name(name).and_then(|name| {
+            catalog
+                .extension_definition(name)
+                .map(|definition| Target::Extension(name, definition))
+        }),
+        Key::ForeignDataWrapper(name) => global_name(name)
+            .and_then(|name| catalog.foreign_data_wrapper(name))
+            .map(Target::ForeignDataWrapper),
+        Key::ForeignServer(name) => global_name(name)
+            .and_then(|name| catalog.foreign_server(name))
+            .map(Target::ForeignServer),
+        Key::AccessMethod(name) => global_name(name)
+            .and_then(|name| catalog.access_method(name))
+            .map(Target::AccessMethod),
+        Key::TextSearchTemplate(name) => catalog
+            .text_search_template(name)
+            .map(Target::TextSearchTemplate),
+        Key::TextSearchDictionary(name) => catalog
+            .text_search_dictionary(name)
+            .map(Target::TextSearchDictionary),
+        Key::Type(name) => catalog.get_type_impl(name).map(Target::Type),
+        Key::Table(name) if visible_relation(catalog, name, RelationKind::Table) => {
+            catalog.get_table_impl(name).map(Target::Table)
+        }
+        Key::View(name) if visible_relation(catalog, name, RelationKind::View) => {
+            catalog.get_view_impl(name).map(Target::View)
+        }
+        Key::MaterializedView(name)
+            if visible_relation(catalog, name, RelationKind::MaterializedView) =>
+        {
+            catalog.get_view_impl(name).map(Target::MaterializedView)
+        }
+        Key::Sequence(name) if visible_relation(catalog, name, RelationKind::Sequence) => {
+            catalog.get_sequence_impl(name).map(Target::Sequence)
+        }
+        Key::Index(name) if visible_relation(catalog, name, RelationKind::Index) => {
+            catalog.get_index_impl(name).map(Target::Index)
+        }
+        Key::Table(_)
+        | Key::View(_)
+        | Key::MaterializedView(_)
+        | Key::Sequence(_)
+        | Key::Index(_) => None,
+        Key::Routine(kind, name, signature) => return routine(catalog, *kind, name, signature),
+        Key::Operator(name, left, right) => {
+            return operator(catalog, name, left.as_ref(), right.as_ref());
+        }
+        Key::Cast(source, target) => {
+            return cast(catalog, source, target);
+        }
+        Key::Rule(parent, name) => catalog
+            .rule(&RuleIdentity::new(parent, name))
+            .map(Target::Rule),
+        Key::Trigger(parent, name) => {
+            let identity = match parent {
+                Some(parent) => TriggerIdentity::postgres(parent, name),
+                None => TriggerIdentity::sqlite(name),
+            };
+            if identity.name() != name {
+                return Ok(None);
+            }
+            catalog.trigger(&identity).map(Target::Trigger)
+        }
+        Key::OperatorClass(name, method) => catalog
+            .operator_class_definition(name, method)
+            .filter(|class| class.qualified_name() == *name)
+            .map(Target::OperatorClass),
+        Key::OperatorFamily(name, method) => catalog
+            .operator_family(&OperatorFamilyKey::new(name.clone(), method))
+            .map(Target::OperatorFamily),
+    };
+    Ok(target)
+}
+
+fn global_name(name: &FullName) -> Option<&str> {
+    name.schema().is_none().then(|| name.name().as_str())
+}
+
+fn visible_relation(catalog: &dyn BaseParseContext, name: &FullName, kind: RelationKind) -> bool {
+    let canonical =
+        Dialect::from(catalog.metadata()) != Dialect::sqlite() || name.sqlite_identity() == *name;
+    canonical && catalog.object_kind(name) == Some(kind)
+}
+
+fn unique<T>(mut candidates: impl Iterator<Item = T>) -> Result<Option<T>, JsonRpcError> {
+    let resolved = candidates.next();
+    if candidates.next().is_some() {
+        Err(JsonRpcError::describe_error(
+            -32011,
+            "ambiguous resource identity",
+        ))
+    } else {
+        Ok(resolved)
+    }
+}
+
+fn routine<'a>(
+    catalog: &dyn BaseParseContext,
+    kind: RoutineKind,
+    name: &'a FullName,
+    signature: &RoutineSignature,
+) -> Result<Option<ResolvedTarget<'a>>, JsonRpcError> {
+    let definitions = catalog.routine_definitions(name);
+    let candidate = unique(
+        definitions
+            .iter()
+            .filter(|definition| RoutineKind::of(definition) == kind)
+            .flat_map(|definition| {
+                definition
+                    .overloads()
+                    .iter()
+                    .map(move |overload| (definition, overload))
+            })
+            .filter(|(_, overload)| signature.matches(overload)),
+    )?;
+    Ok(candidate.map(|(definition, overload)| {
+        ResolvedTarget::Routine(
+            kind,
+            name,
+            Box::new(definition.clone()),
+            Box::new(overload.clone()),
+        )
+    }))
+}
+
+fn operator<'a>(
+    catalog: &'a dyn BaseParseContext,
+    name: &'a FullName,
+    left: Option<&TypeIdentity>,
+    right: Option<&TypeIdentity>,
+) -> Result<Option<ResolvedTarget<'a>>, JsonRpcError> {
+    if name.catalog().is_some() {
+        return Ok(None);
+    }
+    let operator = OperatorName::from_full_name(name);
+    match catalog.get_operator_op(&operator, left.is_some(), right.is_some()) {
+        Some(OperatorDefinition::Binary(overloads)) => unique(overloads.iter().filter(|entry| {
+            matches_type(left, Some(entry.left_arg_type()))
+                && matches_type(right, Some(entry.right_arg_type()))
+        }))
+        .map(|entry| entry.map(|entry| ResolvedTarget::BinaryOperator(name, entry))),
+        Some(OperatorDefinition::LeftUnary(overloads)) => unique(
+            overloads
+                .iter()
+                .filter(|entry| matches_type(left, Some(entry.arg_type()))),
+        )
+        .map(|entry| entry.map(|entry| ResolvedTarget::LeftUnaryOperator(name, entry))),
+        Some(OperatorDefinition::RightUnary(overloads)) => unique(
+            overloads
+                .iter()
+                .filter(|entry| matches_type(right, Some(entry.arg_type()))),
+        )
+        .map(|entry| entry.map(|entry| ResolvedTarget::RightUnaryOperator(name, entry))),
+        None => Ok(None),
+    }
+}
+
+fn cast<'a>(
+    mut layer: &'a dyn BaseParseContext,
+    source: &TypeIdentity,
+    target: &TypeIdentity,
+) -> Result<Option<ResolvedTarget<'a>>, JsonRpcError> {
+    loop {
+        let matches = layer
+            .local_cast_sources()
+            .into_iter()
+            .filter(|key| source.matches(key))
+            .flat_map(|source| {
+                layer
+                    .local_cast_targets(&source)
+                    .into_iter()
+                    .filter(|key| target.matches(key))
+                    .filter_map(move |target| {
+                        layer
+                            .local_declared_cast(&source, &target)
+                            .map(|entry| ResolvedTarget::Cast(source.clone(), target, entry))
+                    })
+            });
+        if let Some(definition) = unique(matches)? {
+            return Ok(Some(definition));
+        }
+        match layer.cast_catalog_layer() {
+            CastCatalogLayer::Builtin => return Ok(None),
+            CastCatalogLayer::Schema(parent) => layer = parent,
+        }
+    }
+}
+
+#[cfg(test)]
+mod exact_resolution_tests {
+    use crate::{
+        schema_cache::test_helpers::SchemaProject,
+        session::{
+            describe_resolution::{ResolvedTarget, resolve},
+            resource_id::ResourceKey,
+        },
+    };
+
+    #[tokio::test]
+    async fn resolves_the_retained_inherited_overload_and_operator_signature() {
+        let project = SchemaProject::new();
+        std::fs::write(
+            project.builtin_sql(),
+            r"
+            CREATE FUNCTION public.overloaded(int4) RETURNS int4 LANGUAGE SQL AS 'SELECT $1';
+            CREATE FUNCTION public.overloaded(int4[]) RETURNS int4[] LANGUAGE SQL AS 'SELECT $1';
+            CREATE OPERATOR public.## (RIGHTARG = int4, FUNCTION = public.overloaded);
+            ",
+        )
+        .unwrap();
+        let schema = project.initialized_schema(&project.service()).await;
+        let catalog = schema.base_context();
+        let key =
+            ResourceKey::parse("func:public.overloaded:1:I!pg_catalog.int4[]:pg_catalog.int4[]")
+                .unwrap();
+        let Ok(ResolvedTarget::Routine(_, _, _, overload)) = resolve(catalog, &key) else {
+            panic!("expected the inherited array overload");
+        };
+        assert_eq!(overload.ret_type().as_ref().unwrap().is_array(), Some(true));
+
+        let key = ResourceKey::parse("operator:public.%23%23:!:pg_catalog.int4").unwrap();
+        assert!(matches!(
+            resolve(catalog, &key),
+            Ok(ResolvedTarget::RightUnaryOperator(..))
+        ));
+
+        for wire in [
+            "func:public.overloaded:1:I!pg_catalog.int4[]:pg_catalog.int4",
+            "func:public.overloaded:1:ID+!pg_catalog.int4[]:pg_catalog.int4[]",
+            "operator:public.%23%23:!:pg_catalog.int4[]",
+        ] {
+            let key = ResourceKey::parse(wire).unwrap();
+            assert!(resolve(catalog, &key).is_err(), "{wire}");
+        }
+    }
+}

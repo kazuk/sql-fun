@@ -4,6 +4,7 @@ mod analysis;
 mod api;
 mod child_proc;
 mod cli_sub_command;
+mod describe_object;
 mod diagnostic;
 mod direct_sql;
 mod docker;
@@ -13,7 +14,7 @@ mod init;
 mod list_object;
 mod runnable;
 
-use self::list_object::ListObjectCommand;
+use self::{describe_object::DescribeObjectCommand, list_object::ListObjectCommand};
 use ::sql_fun_core::SqlFunArgs;
 use std::process::ExitCode;
 
@@ -44,6 +45,9 @@ pub struct SqlFunCliArgs {
 
     #[arg(skip)]
     list_object: Option<ListObjectCommand>,
+
+    #[arg(skip)]
+    describe_object: Option<DescribeObjectCommand>,
 }
 
 impl SqlFunCliArgs {
@@ -57,8 +61,12 @@ impl SqlFunCliArgs {
         let list_command = ListObjectCommand::augment_args(
             Command::new("list-object").about("List objects defined in the selected schema layer"),
         );
+        let describe_command = DescribeObjectCommand::augment_args(
+            Command::new("describe-object").about("Describe an exact schema object"),
+        );
         let mut matches = <Self as CommandFactory>::command()
             .subcommand(list_command)
+            .subcommand(describe_command)
             .get_matches();
         let list_object = if matches.subcommand_name() == Some("list-object") {
             matches.remove_subcommand().map(|(_, subcommand)| {
@@ -68,8 +76,17 @@ impl SqlFunCliArgs {
         } else {
             None
         };
+        let describe_object = if matches.subcommand_name() == Some("describe-object") {
+            matches.remove_subcommand().map(|(_, subcommand)| {
+                DescribeObjectCommand::from_arg_matches(&subcommand)
+                    .unwrap_or_else(|error| error.exit())
+            })
+        } else {
+            None
+        };
         let mut args = Self::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
         args.list_object = list_object;
+        args.describe_object = describe_object;
         args.metadata_file_from_cli =
             matches.value_source("metadata_file") == Some(ValueSource::CommandLine);
         args
@@ -78,7 +95,7 @@ impl SqlFunCliArgs {
     /// returns true for builtin subcommand
     #[must_use]
     pub const fn is_builtin(&self) -> bool {
-        if self.list_object.is_some() {
+        if self.list_object.is_some() || self.describe_object.is_some() {
             return true;
         }
         match &self.command {
@@ -106,6 +123,9 @@ pub mod test_helpers;
 pub async fn run_builtin(args: &SqlFunCliArgs) -> Result<ExitCode, anyhow::Error> {
     if let Some(list_object) = &args.list_object {
         return list_object.execute(&args.common_args).await;
+    }
+    if let Some(describe_object) = &args.describe_object {
+        return describe_object.execute(&args.common_args).await;
     }
     let Some(sub_command) = args.command() else {
         eprintln!("no sub-command specified");

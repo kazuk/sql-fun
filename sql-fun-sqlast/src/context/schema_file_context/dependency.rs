@@ -6,10 +6,12 @@ use crate::{
         BaseParseContext, IndexInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
+            DependencyRemovalSource,
         },
+        schema_file_context::SchemaCatalog,
     },
     names::FullName,
-    sem::{AlterTable, AnalysisError, CreateIndex, CreateTable, ForeignKeyColumnConstraint},
+    sem::{AnalysisError, CreateIndex, CreateTable, ForeignKeyColumnConstraint, Kind},
 };
 
 #[derive(Debug)]
@@ -19,7 +21,7 @@ impl CatalogDependent for OwnedIndex {
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        _source: &AlterTable,
+        _source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         if let Some(index) = context.get_index_impl(&self.0) {
             let table_name = index.target().name().clone();
@@ -69,8 +71,13 @@ impl CatalogDependent for RegisteredForeignKey {
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        source: &AlterTable,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
+        let DependencyRemovalSource::AlterTable(source) = source else {
+            return AnalysisError::raise_unexpected_input(
+                "foreign key removal requires ALTER TABLE",
+            );
+        };
         let Some(mut table) = context.get_table_impl(&self.table).cloned() else {
             return AnalysisError::raise_unexpected_none("dependent foreign key table");
         };
@@ -149,12 +156,7 @@ impl SchemaFileContext {
             self.unregister_dependency(&original, edge.dependent());
             self.register_dependency(destination.clone(), edge);
         }
-        if let Some(name) = constraint {
-            self.unregister_dependency(
-                &DependencyIdentity::Constraint(target_name.clone(), name.to_owned()),
-                &original,
-            );
-        }
+        self.clear_dependencies(&original);
         Arc::make_mut(&mut self.inner.catalog.dropped_indexes).insert(old.clone());
         self.store_created_index(replacement);
         Ok(())
@@ -166,11 +168,22 @@ impl SchemaFileContext {
     }
 
     pub(super) fn register_index_owner(&mut self, index: &CreateIndex) {
-        if self.dialect() == Dialect::postgres()
-            && let Some((table, constraint)) = index.owning_constraint()
-        {
+        if self.dialect() != Dialect::postgres() {
+            return;
+        }
+        let owner = if let Some((table, constraint)) = index.owning_constraint() {
+            Some(DependencyIdentity::Constraint(
+                table.clone(),
+                constraint.to_owned(),
+            ))
+        } else if index.target().kind() == Some(Kind::materialized_view()) {
+            Some(DependencyIdentity::Relation(index.target().name().clone()))
+        } else {
+            None
+        };
+        if let Some(owner) = owner {
             self.register_dependency(
-                DependencyIdentity::Constraint(table.clone(), constraint.to_owned()),
+                owner,
                 DependencyRegistration::new(
                     DependencyIdentity::Index(index.name().clone()),
                     DependencyKind::Owned,
@@ -273,17 +286,7 @@ impl SchemaFileContext {
         target: DependencyIdentity,
         registration: DependencyRegistration,
     ) {
-        let mut dependents = self.registered_dependents(&target).to_vec();
-        dependents.retain(|edge| edge.dependent() != registration.dependent());
-        let dependent = registration.dependent().clone();
-        let mut targets = self.dependency_targets(&dependent).to_vec();
-        if !targets.contains(&target) {
-            targets.push(target.clone());
-        }
-        dependents.push(registration);
-        let dependencies = Arc::make_mut(&mut self.inner.catalog.dependencies);
-        dependencies.replace_sources(dependent, targets);
-        dependencies.replace(target, dependents);
+        self.inner.catalog.register_dependency(target, registration);
     }
 
     /// Remove a specific edge from the effective catalog.
@@ -292,34 +295,70 @@ impl SchemaFileContext {
         target: &DependencyIdentity,
         dependent: &DependencyIdentity,
     ) {
-        let mut dependents = self.registered_dependents(target).to_vec();
-        dependents.retain(|edge| edge.dependent() != dependent);
-        let mut targets = self.dependency_targets(dependent).to_vec();
-        targets.retain(|candidate| candidate != target);
-        let dependencies = Arc::make_mut(&mut self.inner.catalog.dependencies);
-        dependencies.replace(target.clone(), dependents);
-        dependencies.replace_sources(dependent.clone(), targets);
+        self.inner.catalog.unregister_dependency(target, dependent);
     }
 
     pub(super) fn clear_dependencies(&mut self, identity: &DependencyIdentity) {
-        for target in self.dependency_targets(identity).to_vec() {
-            self.unregister_dependency(&target, identity);
-        }
-        for edge in self.registered_dependents(identity).to_vec() {
-            self.unregister_dependency(identity, edge.dependent());
-        }
+        self.inner.catalog.clear_dependencies(identity);
     }
 
     pub(super) fn apply_dependency_removals(
         &mut self,
         removals: &[DependencyRegistration],
-        statement: &AlterTable,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         for edge in removals {
-            edge.remove(self, statement)?;
+            edge.remove(self, source)?;
             self.clear_dependencies(edge.dependent());
         }
         Ok(())
+    }
+}
+
+impl SchemaCatalog {
+    pub(super) fn register_dependency(
+        &mut self,
+        target: DependencyIdentity,
+        registration: DependencyRegistration,
+    ) {
+        let mut dependents = self.registered_dependents(&target).to_vec();
+        dependents.retain(|edge| edge.dependent() != registration.dependent());
+        let dependent = registration.dependent().clone();
+        let mut targets = self.dependency_targets(&dependent).to_vec();
+        if !targets.contains(&target) {
+            targets.push(target.clone());
+        }
+        dependents.push(registration);
+        let dependencies = Arc::make_mut(&mut self.dependencies);
+        dependencies.replace_sources(dependent, targets);
+        dependencies.replace(target, dependents);
+    }
+
+    pub(super) fn unregister_dependency(
+        &mut self,
+        target: &DependencyIdentity,
+        dependent: &DependencyIdentity,
+    ) {
+        let mut dependents = self.registered_dependents(target).to_vec();
+        dependents.retain(|edge| edge.dependent() != dependent);
+        let mut targets = self.dependency_targets(dependent).to_vec();
+        targets.retain(|candidate| candidate != target);
+        let dependencies = Arc::make_mut(&mut self.dependencies);
+        dependencies.replace(target.clone(), dependents);
+        dependencies.replace_sources(dependent.clone(), targets);
+    }
+
+    pub(super) fn clear_dependencies(&mut self, identity: &DependencyIdentity) {
+        self.clear_dependency_sources(identity);
+        for edge in self.registered_dependents(identity).to_vec() {
+            self.unregister_dependency(identity, edge.dependent());
+        }
+    }
+
+    pub(super) fn clear_dependency_sources(&mut self, identity: &DependencyIdentity) {
+        for target in self.dependency_targets(identity).to_vec() {
+            self.unregister_dependency(&target, identity);
+        }
     }
 }
 
@@ -336,10 +375,11 @@ mod tests {
             BaseParseContext, IndexInfoRead, ParseContext, SchemaFileContext,
             dependency::{
                 CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
+                DependencyRemovalSource,
             },
         },
         names::{ColumnName, FullName, TableName},
-        sem::{AlterTable, AnalysisError, CreateTable},
+        sem::{AnalysisError, CreateTable},
         test_helpers::{SynBuilder, checks, schema_layer, source_span},
     };
 
@@ -905,7 +945,7 @@ mod tests {
         fn remove(
             &self,
             _context: &mut SchemaFileContext,
-            _source: &AlterTable,
+            _source: DependencyRemovalSource<'_>,
         ) -> Result<(), AnalysisError> {
             self.0.fetch_add(1, Ordering::Relaxed);
             Ok(())

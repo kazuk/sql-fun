@@ -84,9 +84,20 @@ Further dependency coverage is tracked in
 [#1197](https://github.com/kazuk/sql-fun/issues/1197). Commands requiring
 standalone SQL rendering still report `query_deparse` for `DROP VIEW`.
 
-On PostgreSQL, sql-fun recognizes `DROP MATERIALIZED VIEW` as a distinct
-statement. Analyzing a schema script that contains this statement stops at the
-unimplemented removal. See [#1359](https://github.com/kazuk/sql-fun/issues/1359).
+PostgreSQL schema analysis also supports `DROP MATERIALIZED VIEW`.
+Qualification and the search path determine which relation the name refers to.
+`IF EXISTS` skips missing targets, and a visible ordinary view or table
+still causes an error. The default `RESTRICT` permits dropping several
+materialized views together when no dependent view would survive the
+statement. `CASCADE` also removes transitively dependent views and
+materialized views. Indexes attached to removed materialized views disappear
+under either behavior. Rejected statements leave every target available.
+
+The same dependency coverage limits tracked in
+[#1197](https://github.com/kazuk/sql-fun/issues/1197) apply to materialized
+view removal. Analysis stops if a cascade requires removing an owning
+extension or a column default on a surviving view. Commands requiring
+standalone SQL rendering report `query_deparse`.
 
 ## SQLite maintenance statements
 

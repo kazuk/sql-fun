@@ -6,10 +6,11 @@ Code: `drop_view_wrong_kind`. Severity: Error.
 
 ## When it is reported
 
-A PostgreSQL `DROP VIEW` resolves a requested name to a different kind of
-relation, such as a table or a materialized view. This also applies with
-`IF EXISTS`. SQLite reports the same diagnostic when the visible relation
-is a table, including with `IF EXISTS`.
+A PostgreSQL `DROP VIEW` or `DROP MATERIALIZED VIEW` resolves a requested
+name to a relation of a different kind. For example, `DROP MATERIALIZED VIEW`
+rejects a name that resolves to an ordinary view even with `IF EXISTS`.
+SQLite reports the same diagnostic when the visible relation is a table,
+including with `IF EXISTS`.
 
 ## What analysis knows and does not know
 

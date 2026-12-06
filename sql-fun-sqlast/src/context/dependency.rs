@@ -8,18 +8,34 @@ use std::{
 use crate::{
     context::{ParseContext, SchemaFileContext},
     names::FullName,
-    sem::{AlterConstraint, AlterTable, AnalysisError},
+    sem::{AlterConstraint, AlterTable, AnalysisError, DropView},
 };
 
 /// Canonical identity of a catalog object participating in dependency tracking.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum DependencyIdentity {
+    /// A relation identified by its canonical name.
+    Relation(FullName),
+    /// A view default that references a relation or its row type.
+    ViewDefault(FullName),
     /// A constraint identified by its canonical table and local constraint name.
     Constraint(FullName, String),
     /// An index identified by its canonical catalog name.
     Index(FullName),
     /// An unnamed inline foreign key and its retained declaration slot.
     InlineForeignKey(FullName, usize),
+}
+
+impl DependencyIdentity {
+    pub(crate) const fn relation_name(&self) -> &FullName {
+        match self {
+            Self::Relation(name)
+            | Self::ViewDefault(name)
+            | Self::Index(name)
+            | Self::Constraint(name, _)
+            | Self::InlineForeignKey(name, _) => name,
+        }
+    }
 }
 
 /// Whether deletion of the target requires explicit permission to propagate.
@@ -29,6 +45,15 @@ pub enum DependencyKind {
     Owned,
     /// The dependent object blocks RESTRICT and is removed by CASCADE.
     Normal,
+}
+
+/// Statement responsible for a registered removal.
+#[derive(Clone, Copy)]
+pub enum DependencyRemovalSource<'a> {
+    /// An ALTER TABLE statement.
+    AlterTable(&'a AlterTable),
+    /// A DROP VIEW or DROP MATERIALIZED VIEW statement.
+    DropView(&'a Arc<DropView>),
 }
 
 /// Catalog behavior of a registered dependent object.
@@ -43,7 +68,7 @@ pub trait CatalogDependent: std::fmt::Debug + Send + Sync {
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        source: &AlterTable,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError>;
 
     /// Apply a non-deletion change when the dependent uses the changed metadata.
@@ -85,7 +110,7 @@ impl DependencyRegistration {
     pub(crate) fn remove(
         &self,
         context: &mut SchemaFileContext,
-        source: &AlterTable,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         self.action.remove(context, source)
     }
@@ -142,13 +167,13 @@ impl DependencyLayer {
     }
 }
 
-/// Edges removed by earlier operations in the same ALTER TABLE statement.
+/// Catalog identities scheduled for removal in the current statement.
 #[derive(Default)]
-pub(crate) struct ConstraintDropAnalysis {
+pub(crate) struct DependencyDropAnalysis {
     removed: HashSet<DependencyIdentity>,
 }
 
-impl ConstraintDropAnalysis {
+impl DependencyDropAnalysis {
     pub(crate) fn removes_index(&self, index: &FullName) -> bool {
         self.removed
             .contains(&DependencyIdentity::Index(index.clone()))
@@ -160,20 +185,36 @@ impl ConstraintDropAnalysis {
         target: DependencyIdentity,
         cascade: bool,
     ) -> Option<Vec<DependencyRegistration>> {
-        let mut visited = HashSet::from([target.clone()]);
+        self.resolve_all(context, &[target], cascade).ok()
+    }
+
+    pub(crate) fn resolve_all(
+        &mut self,
+        context: &impl ParseContext,
+        targets: &[DependencyIdentity],
+        cascade: bool,
+    ) -> Result<Vec<DependencyRegistration>, DependencyIdentity> {
+        let mut visited: HashSet<_> = targets.iter().cloned().collect();
         let mut ordered = Vec::new();
-        self.collect(context, &target, cascade, &mut visited, &mut ordered);
-        if !cascade
-            && visited.iter().any(|identity| {
-                context.registered_dependents(identity).iter().any(|edge| {
-                    !self.removed.contains(edge.dependent()) && !visited.contains(edge.dependent())
-                })
-            })
-        {
-            return None;
+        for target in targets {
+            self.collect(context, target, cascade, &mut visited, &mut ordered);
+        }
+        if !cascade {
+            for identity in targets
+                .iter()
+                .chain(ordered.iter().map(DependencyRegistration::dependent))
+            {
+                for edge in context.registered_dependents(identity) {
+                    if !self.removed.contains(edge.dependent())
+                        && !visited.contains(edge.dependent())
+                    {
+                        return Err(edge.dependent().clone());
+                    }
+                }
+            }
         }
         self.removed.extend(visited);
-        Some(ordered)
+        Ok(ordered)
     }
 
     fn collect(

@@ -502,6 +502,8 @@ pub enum SemAst {
     DropFunction(DropFunction),
     /// PostgreSQL DROP VIEW.
     DropView(DropView),
+    /// Analyzed PostgreSQL DROP MATERIALIZED VIEW.
+    DropMaterializedView(DropView),
 
     /// `create view` statement
     CreateView(CreateView),
@@ -843,10 +845,10 @@ impl SemAst {
         }
     }
 
-    /// Inspect an analyzed DROP VIEW statement.
+    /// Inspect an analyzed DROP VIEW or DROP MATERIALIZED VIEW statement.
     #[must_use]
     pub const fn as_drop_view(&self) -> Option<&DropView> {
-        if let Self::DropView(statement) = self {
+        if let Self::DropView(statement) | Self::DropMaterializedView(statement) = self {
             Some(statement)
         } else {
             None

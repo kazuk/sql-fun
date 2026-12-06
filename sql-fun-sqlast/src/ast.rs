@@ -708,10 +708,12 @@ pub(crate) struct DropView {
     behavior: DropBehavior,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, derive_getters::Getters)]
 pub(crate) struct DropMaterializedView {
     targets: Vec<Name>,
+    #[getter(copy)]
     if_exists: bool,
+    #[getter(copy)]
     behavior: DropBehavior,
 }
 

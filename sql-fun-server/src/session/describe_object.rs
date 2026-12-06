@@ -40,14 +40,14 @@ pub(super) trait DescribeTarget {
     ) -> Self::Definition;
 
     fn describe(&self, resource_id: &str) -> DescribeObjectResponse<Self::Definition> {
-        DescribeObjectResponse {
-            resource_id: resource_id.to_owned(),
-            creation: self.creation(),
-            alterations: self.alterations(),
-            definition: Self::definition(self.attributes(), self.children()),
-            dependencies: self.dependencies(),
-            dependents: self.dependents(),
-        }
+        DescribeObjectResponse::new(
+            resource_id,
+            self.creation(),
+            self.alterations(),
+            Self::definition(self.attributes(), self.children()),
+            self.dependencies(),
+            self.dependents(),
+        )
     }
 }
 
@@ -57,9 +57,9 @@ impl Session<'_, '_> {
         args: &DescribeObjectArgs,
     ) -> Result<DescribeObjectResponse, JsonRpcError> {
         let schema = self
-            .context(&args.context_handle)
+            .context(args.context_handle())
             .ok_or(SqlFunServerApiError::InvalidContextHandle)?;
-        describe(schema.base_context(), &args.resource_id, pending_adapter)
+        describe(schema.base_context(), args.resource_id(), pending_adapter)
     }
 }
 
@@ -112,11 +112,7 @@ mod tests {
         type Definition = TableDefinition;
 
         fn creation(&self) -> DescribeMetadata<DescribeLocation> {
-            DescribeMetadata::Present(DescribeLocation {
-                path: "registry.sql".to_owned(),
-                start: 0,
-                end: 44,
-            })
+            DescribeMetadata::Present(DescribeLocation::new("registry.sql", 0, 44))
         }
 
         fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
@@ -132,17 +128,14 @@ mod tests {
         }
 
         fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-            DescribeMetadata::Partial(vec![DescribeReference::Object(DescribeObjectReference {
-                resource_id: "type:pg_catalog.int4".to_owned(),
-            })])
+            DescribeMetadata::Partial(vec![DescribeReference::Object(
+                DescribeObjectReference::from("type:pg_catalog.int4"),
+            )])
         }
 
         fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
             DescribeMetadata::Present(vec![DescribeReference::Constraint(
-                DescribeConstraintReference {
-                    owner_resource_id: "table:public.other".to_owned(),
-                    name: "fk".to_owned(),
-                },
+                DescribeConstraintReference::new("table:public.other", "fk"),
             )])
         }
 
@@ -162,7 +155,7 @@ mod tests {
         let project = SchemaProject::new();
         let schema = project.initialized_schema(&project.service()).await;
         let result = describe(schema.base_context(), "table:public.retained", |_, id| {
-            Some(Table.describe(id.wire))
+            Some(Table.describe(id.wire()))
         });
         let reply = result.map_or_else(
             |error| ::serde_json::to_value(error).unwrap(),
@@ -190,32 +183,32 @@ mod tests {
 }
 
 fn count_matches(catalog: &dyn BaseParseContext, id: &ResourceId<'_>) -> usize {
-    match &id.key {
-        ResourceKey::Named(name) => usize::from(contains_named(catalog, id.kind, name)),
+    match id.key() {
+        ResourceKey::Named(name) => usize::from(contains_named(catalog, id.kind(), name)),
         ResourceKey::Routine(name) => catalog
             .routine_definitions(name)
             .iter()
             .filter(|definition| {
                 if definition.is_procedure() {
-                    id.kind == Kind::Procedure
+                    id.kind() == Kind::Procedure
                 } else if definition.is_aggregate() {
-                    id.kind == Kind::Aggregate
+                    id.kind() == Kind::Aggregate
                 } else {
-                    id.kind == Kind::Function
+                    id.kind() == Kind::Function
                 }
             })
             .flat_map(|definition| definition.overloads().iter())
             .filter(|overload| {
                 routine_id(
-                    id.kind,
+                    id.kind(),
                     name,
                     overload.params(),
                     overload.ret_type().as_ref(),
-                ) == id.wire
+                ) == id.wire()
             })
             .count(),
         ResourceKey::Operator(name, left, right) => {
-            operator_matches(catalog, id.wire, name, *left, *right)
+            operator_matches(catalog, id.wire(), name, *left, *right)
         }
         ResourceKey::Cast(source, target) => usize::from(contains_cast(catalog, source, target)),
         ResourceKey::Rule(parent, name) => {
@@ -229,7 +222,7 @@ fn count_matches(catalog: &dyn BaseParseContext, id: &ResourceId<'_>) -> usize {
             usize::from(identity.name() == name && catalog.trigger(&identity).is_some())
         }
         ResourceKey::AccessMethodMember(name, method) => {
-            if id.kind == Kind::OperatorFamily {
+            if id.kind() == Kind::OperatorFamily {
                 usize::from(
                     catalog
                         .operator_family(&OperatorFamilyKey::new(name.clone(), method))

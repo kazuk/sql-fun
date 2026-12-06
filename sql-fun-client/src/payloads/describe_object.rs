@@ -7,9 +7,32 @@ use crate::payloads::{CollectionTraversal, ContextHandle};
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 pub struct DescribeObjectArgs {
     /// Schema handle owned by the current API connection.
-    pub context_handle: ContextHandle,
+    context_handle: ContextHandle,
     /// Exact identifier returned by `list_object`.
-    pub resource_id: String,
+    resource_id: String,
+}
+
+impl DescribeObjectArgs {
+    /// Construct a description request.
+    #[must_use]
+    pub fn new(context_handle: &ContextHandle, resource_id: &str) -> Self {
+        Self {
+            context_handle: context_handle.clone(),
+            resource_id: resource_id.to_owned(),
+        }
+    }
+
+    /// Read the context handle.
+    #[must_use]
+    pub const fn context_handle(&self) -> &ContextHandle {
+        &self.context_handle
+    }
+
+    /// Return the canonical resource ID.
+    #[must_use]
+    pub fn resource_id(&self) -> &str {
+        &self.resource_id
+    }
 }
 
 /// Retention state of a description category.
@@ -32,11 +55,41 @@ pub enum DescribeMetadata<T> {
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 pub struct DescribeLocation {
     /// Path recorded by schema initialization.
-    pub path: String,
+    path: String,
     /// Start offset in bytes.
-    pub start: usize,
+    start: usize,
     /// Exclusive end offset in bytes.
-    pub end: usize,
+    end: usize,
+}
+
+impl DescribeLocation {
+    /// Construct a source location.
+    #[must_use]
+    pub fn new(path: &str, start: usize, end: usize) -> Self {
+        Self {
+            path: path.to_owned(),
+            start,
+            end,
+        }
+    }
+
+    /// Read the path.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// Read the start.
+    #[must_use]
+    pub const fn start(&self) -> usize {
+        self.start
+    }
+
+    /// Read the end.
+    #[must_use]
+    pub const fn end(&self) -> usize {
+        self.end
+    }
 }
 
 /// A retained endpoint of a catalog dependency.
@@ -57,7 +110,23 @@ pub enum DescribeReference {
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 pub struct DescribeObjectReference {
     /// Canonical resource ID in the selected context.
-    pub resource_id: String,
+    resource_id: String,
+}
+
+impl From<&str> for DescribeObjectReference {
+    fn from(resource_id: &str) -> Self {
+        Self {
+            resource_id: resource_id.to_owned(),
+        }
+    }
+}
+
+impl DescribeObjectReference {
+    /// Return the canonical resource ID.
+    #[must_use]
+    pub fn resource_id(&self) -> &str {
+        &self.resource_id
+    }
 }
 
 /// A named constraint within its owning table.
@@ -65,9 +134,32 @@ pub struct DescribeObjectReference {
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 pub struct DescribeConstraintReference {
     /// Canonical identity of the owning table.
-    pub owner_resource_id: String,
+    owner_resource_id: String,
     /// Stored constraint name.
-    pub name: String,
+    name: String,
+}
+
+impl DescribeConstraintReference {
+    /// Construct a named constraint reference.
+    #[must_use]
+    pub fn new(owner_resource_id: &str, name: &str) -> Self {
+        Self {
+            owner_resource_id: owner_resource_id.to_owned(),
+            name: name.to_owned(),
+        }
+    }
+
+    /// Return the owning table’s resource ID.
+    #[must_use]
+    pub fn owner_resource_id(&self) -> &str {
+        &self.owner_resource_id
+    }
+
+    /// Read the name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 /// An unnamed inline foreign key within its owning table.
@@ -75,9 +167,32 @@ pub struct DescribeConstraintReference {
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 pub struct DescribeInlineForeignKeyReference {
     /// Canonical identity of the owning table.
-    pub owner_resource_id: String,
+    owner_resource_id: String,
     /// Declaration slot in the owning table.
-    pub slot: usize,
+    slot: usize,
+}
+
+impl DescribeInlineForeignKeyReference {
+    /// Construct an inline foreign key reference.
+    #[must_use]
+    pub fn new(owner_resource_id: &str, slot: usize) -> Self {
+        Self {
+            owner_resource_id: owner_resource_id.to_owned(),
+            slot,
+        }
+    }
+
+    /// Return the owning table’s resource ID.
+    #[must_use]
+    pub fn owner_resource_id(&self) -> &str {
+        &self.owner_resource_id
+    }
+
+    /// Read the slot.
+    #[must_use]
+    pub const fn slot(&self) -> usize {
+        self.slot
+    }
 }
 
 /// Kind-specific description fields.
@@ -94,17 +209,75 @@ pub enum DescribeDefinition {}
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 pub struct DescribeObjectResponse<D = DescribeDefinition> {
     /// Canonical resource ID.
-    pub resource_id: String,
+    resource_id: String,
     /// Source location of the CREATE statement that established the object.
-    pub creation: DescribeMetadata<DescribeLocation>,
+    creation: DescribeMetadata<DescribeLocation>,
     /// Locations of applied ALTER statements in application order.
-    pub alterations: DescribeMetadata<Vec<DescribeLocation>>,
+    alterations: DescribeMetadata<Vec<DescribeLocation>>,
     /// Kind-specific typed attributes and child definitions.
-    pub definition: D,
+    definition: D,
     /// Direct dependencies of the object.
-    pub dependencies: DescribeMetadata<Vec<DescribeReference>>,
+    dependencies: DescribeMetadata<Vec<DescribeReference>>,
     /// Objects depending directly on the described object.
-    pub dependents: DescribeMetadata<Vec<DescribeReference>>,
+    dependents: DescribeMetadata<Vec<DescribeReference>>,
+}
+
+impl<D> DescribeObjectResponse<D> {
+    /// Construct a description response.
+    #[must_use]
+    pub fn new(
+        resource_id: &str,
+        creation: DescribeMetadata<DescribeLocation>,
+        alterations: DescribeMetadata<Vec<DescribeLocation>>,
+        definition: D,
+        dependencies: DescribeMetadata<Vec<DescribeReference>>,
+        dependents: DescribeMetadata<Vec<DescribeReference>>,
+    ) -> Self {
+        Self {
+            resource_id: resource_id.to_owned(),
+            creation,
+            alterations,
+            definition,
+            dependencies,
+            dependents,
+        }
+    }
+
+    /// Return the canonical resource ID.
+    #[must_use]
+    pub fn resource_id(&self) -> &str {
+        &self.resource_id
+    }
+
+    /// Return the recorded CREATE location.
+    #[must_use]
+    pub const fn creation(&self) -> &DescribeMetadata<DescribeLocation> {
+        &self.creation
+    }
+
+    /// Return applied ALTER locations in order.
+    #[must_use]
+    pub const fn alterations(&self) -> &DescribeMetadata<Vec<DescribeLocation>> {
+        &self.alterations
+    }
+
+    /// Return the kind-specific definition.
+    #[must_use]
+    pub const fn definition(&self) -> &D {
+        &self.definition
+    }
+
+    /// Return the direct dependencies.
+    #[must_use]
+    pub const fn dependencies(&self) -> &DescribeMetadata<Vec<DescribeReference>> {
+        &self.dependencies
+    }
+
+    /// Return the direct dependents.
+    #[must_use]
+    pub const fn dependents(&self) -> &DescribeMetadata<Vec<DescribeReference>> {
+        &self.dependents
+    }
 }
 
 impl<D: Send> CollectionTraversal for DescribeObjectResponse<D> {}

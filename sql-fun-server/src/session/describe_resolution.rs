@@ -2,9 +2,7 @@
 
 use crate::{
     json_rpc::JsonRpcError,
-    session::resource_id::{
-        ResourceKey, RoutineKind, RoutineSignature, TypeIdentity, matches_type,
-    },
+    session::resource_id::{ResourceKey, RoutineKind, RoutineSignature, TypeIdentity},
 };
 use ::sql_fun_server_api::payloads::ListObjectKind as Kind;
 use ::sql_fun_sqlast::{
@@ -100,23 +98,24 @@ fn lookup<'a>(
     use ResolvedTarget as Target;
     use ResourceKey as Key;
     let target = match key {
-        Key::Schema(name) => global_name(name)
-            .and_then(|name| catalog.schema_definition(name))
-            .map(Target::Schema),
-        Key::Extension(name) => global_name(name).and_then(|name| {
+        Key::Schema(name) => {
+            global_entry(name, |name| catalog.schema_definition(name)).map(Target::Schema)
+        }
+        Key::Extension(name) => global_entry(name, |name| {
             catalog
                 .extension_definition(name)
                 .map(|definition| Target::Extension(name, definition))
         }),
-        Key::ForeignDataWrapper(name) => global_name(name)
-            .and_then(|name| catalog.foreign_data_wrapper(name))
-            .map(Target::ForeignDataWrapper),
-        Key::ForeignServer(name) => global_name(name)
-            .and_then(|name| catalog.foreign_server(name))
-            .map(Target::ForeignServer),
-        Key::AccessMethod(name) => global_name(name)
-            .and_then(|name| catalog.access_method(name))
-            .map(Target::AccessMethod),
+        Key::ForeignDataWrapper(name) => {
+            global_entry(name, |name| catalog.foreign_data_wrapper(name))
+                .map(Target::ForeignDataWrapper)
+        }
+        Key::ForeignServer(name) => {
+            global_entry(name, |name| catalog.foreign_server(name)).map(Target::ForeignServer)
+        }
+        Key::AccessMethod(name) => {
+            global_entry(name, |name| catalog.access_method(name)).map(Target::AccessMethod)
+        }
         Key::TextSearchTemplate(name) => catalog
             .text_search_template(name)
             .map(Target::TextSearchTemplate),
@@ -148,7 +147,7 @@ fn lookup<'a>(
         | Key::Index(_) => None,
         Key::Routine(kind, name, signature) => return routine(catalog, *kind, name, signature),
         Key::Operator(name, left, right) => {
-            return operator(catalog, name, left.as_ref(), right.as_ref());
+            return operator(catalog, name, left, right);
         }
         Key::Cast(source, target) => {
             return cast(catalog, source, target);
@@ -177,8 +176,12 @@ fn lookup<'a>(
     Ok(target)
 }
 
-fn global_name(name: &FullName) -> Option<&str> {
-    name.schema().is_none().then(|| name.name().as_str())
+fn global_entry<'a, T>(name: &'a FullName, lookup: impl FnOnce(&'a str) -> Option<T>) -> Option<T> {
+    if name.schema().is_some() {
+        None
+    } else {
+        lookup(name.name().as_str())
+    }
 }
 
 fn visible_relation(catalog: &dyn BaseParseContext, name: &FullName, kind: RelationKind) -> bool {
@@ -231,29 +234,28 @@ fn routine<'a>(
 fn operator<'a>(
     catalog: &'a dyn BaseParseContext,
     name: &'a FullName,
-    left: Option<&TypeIdentity>,
-    right: Option<&TypeIdentity>,
+    left: &TypeIdentity,
+    right: &TypeIdentity,
 ) -> Result<Option<ResolvedTarget<'a>>, JsonRpcError> {
     if name.catalog().is_some() {
         return Ok(None);
     }
     let operator = OperatorName::from_full_name(name);
-    match catalog.get_operator_op(&operator, left.is_some(), right.is_some()) {
+    match catalog.get_operator_op(&operator, !left.is_absent(), !right.is_absent()) {
         Some(OperatorDefinition::Binary(overloads)) => unique(overloads.iter().filter(|entry| {
-            matches_type(left, Some(entry.left_arg_type()))
-                && matches_type(right, Some(entry.right_arg_type()))
+            left.matches(entry.left_arg_type()) && right.matches(entry.right_arg_type())
         }))
         .map(|entry| entry.map(|entry| ResolvedTarget::BinaryOperator(name, entry))),
         Some(OperatorDefinition::LeftUnary(overloads)) => unique(
             overloads
                 .iter()
-                .filter(|entry| matches_type(left, Some(entry.arg_type()))),
+                .filter(|entry| left.matches(entry.arg_type())),
         )
         .map(|entry| entry.map(|entry| ResolvedTarget::LeftUnaryOperator(name, entry))),
         Some(OperatorDefinition::RightUnary(overloads)) => unique(
             overloads
                 .iter()
-                .filter(|entry| matches_type(right, Some(entry.arg_type()))),
+                .filter(|entry| right.matches(entry.arg_type())),
         )
         .map(|entry| entry.map(|entry| ResolvedTarget::RightUnaryOperator(name, entry))),
         None => Ok(None),

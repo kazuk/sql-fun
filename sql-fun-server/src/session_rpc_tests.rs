@@ -545,11 +545,7 @@ async fn describe_reports_invalid_missing_and_masked_resources() {
         "CREATE TABLE public.inherited(id int4); CREATE TABLE public.old_name(id int4);",
     )
     .unwrap();
-    let request = project.rpc_request(
-        r#"
-        ALTER TABLE public.old_name RENAME TO new_name;
-        "#,
-    );
+    let request = project.rpc_request("ALTER TABLE public.old_name RENAME TO new_name;");
     let mut connection = heavy::Connection::start(4096, 2).await;
     connection.authenticate().await;
     let initialized = connection.rpc("initialize_schema_context", &request).await;

@@ -2,31 +2,23 @@
 
 use crate::json_rpc::JsonRpcError;
 use crate::session::{
+    describe_resolution::{ResolvedTarget, resolve},
     facade::Session,
-    resource_id::{ResourceId, ResourceKey, operator_id, resource_type, routine_id},
+    resource_id::ResourceKey,
 };
 use ::sql_fun_server_api::{
     SqlFunServerApiError,
     payloads::{
         DescribeDefinition, DescribeLocation, DescribeMetadata, DescribeObjectArgs,
-        DescribeObjectResponse, DescribeReference, ListObjectKind as Kind,
+        DescribeObjectResponse, DescribeReference, NoDescription,
     },
 };
-use ::sql_fun_sqlast::{
-    context::{BaseParseContext, CastCatalogLayer},
-    names::{FullName, OperatorName},
-    sem::{Kind as RelationKind, OperatorFamilyKey, RuleIdentity, TriggerIdentity},
-};
+use ::sql_fun_sqlast::context::BaseParseContext;
 
 /// Adapter for one exact resolved catalog object.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "concrete adapters land in follow-up issues")
-)]
 pub(super) trait DescribeTarget {
     type Attributes;
     type Children;
-    type Definition;
 
     fn creation(&self) -> DescribeMetadata<DescribeLocation>;
     fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>>;
@@ -34,21 +26,6 @@ pub(super) trait DescribeTarget {
     fn children(&self) -> DescribeMetadata<Self::Children>;
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>>;
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>>;
-    fn definition(
-        attributes: DescribeMetadata<Self::Attributes>,
-        children: DescribeMetadata<Self::Children>,
-    ) -> Self::Definition;
-
-    fn describe(&self, resource_id: &str) -> DescribeObjectResponse<Self::Definition> {
-        DescribeObjectResponse::new(
-            resource_id,
-            self.creation(),
-            self.alterations(),
-            Self::definition(self.attributes(), self.children()),
-            self.dependencies(),
-            self.dependents(),
-        )
-    }
 }
 
 impl Session<'_, '_> {
@@ -63,53 +40,58 @@ impl Session<'_, '_> {
     }
 }
 
-fn pending_adapter(
-    _: &dyn BaseParseContext,
-    _: &ResourceId<'_>,
-) -> Option<DescribeObjectResponse<DescribeDefinition>> {
+type Adapter<'a, A, C> = Box<dyn DescribeTarget<Attributes = A, Children = C> + 'a>;
+
+fn pending_adapter<'a>(
+    _: &'a dyn BaseParseContext,
+    _: ResolvedTarget<'a>,
+) -> Option<Adapter<'a, NoDescription, NoDescription>> {
     None
 }
 
-fn describe<D>(
+fn describe<A, C>(
     catalog: &dyn BaseParseContext,
     wire: &str,
-    dispatch: impl FnOnce(&dyn BaseParseContext, &ResourceId<'_>) -> Option<DescribeObjectResponse<D>>,
-) -> Result<DescribeObjectResponse<D>, JsonRpcError> {
-    let id = ResourceId::parse(wire)
+    dispatch: impl for<'a> FnOnce(
+        &'a dyn BaseParseContext,
+        ResolvedTarget<'a>,
+    ) -> Option<Adapter<'a, A, C>>,
+) -> Result<DescribeObjectResponse<A, C>, JsonRpcError> {
+    let key = ResourceKey::parse(wire)
         .ok_or_else(|| JsonRpcError::describe_error(-32602, "invalid resource ID"))?;
-    match count_matches(catalog, &id) {
-        0 => Err(JsonRpcError::describe_error(-32054, "resource not found")),
-        1 => dispatch(catalog, &id).ok_or_else(|| {
-            JsonRpcError::describe_error(-32031, "description unavailable for resource kind")
-        }),
-        _ => Err(JsonRpcError::describe_error(
-            -32011,
-            "ambiguous resource identity",
-        )),
-    }
+    let resolved = resolve(catalog, &key)?;
+    let kind = resolved.kind();
+    let adapter = dispatch(catalog, resolved).ok_or_else(|| {
+        JsonRpcError::describe_error(-32031, "description unavailable for resource kind")
+    })?;
+    Ok(DescribeObjectResponse::new(
+        wire,
+        adapter.creation(),
+        adapter.alterations(),
+        DescribeDefinition::new(kind, adapter.attributes(), adapter.children()),
+        adapter.dependencies(),
+        adapter.dependents(),
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use crate::schema_cache::test_helpers::SchemaProject;
-    use crate::session::describe_object::{DescribeTarget, describe};
+    use crate::session::{
+        describe_object::{Adapter, DescribeTarget, describe},
+        describe_resolution::ResolvedTarget,
+    };
     use ::sql_fun_server_api::payloads::{
         DescribeConstraintReference, DescribeLocation, DescribeMetadata, DescribeObjectReference,
         DescribeReference,
     };
+    use ::sql_fun_sqlast::sem::CreateTable;
 
-    #[derive(::serde::Serialize)]
-    struct TableDefinition {
-        attributes: DescribeMetadata<bool>,
-        children: DescribeMetadata<Vec<String>>,
-    }
+    struct Table<'a>(&'a CreateTable);
 
-    struct Table;
-
-    impl DescribeTarget for Table {
+    impl DescribeTarget for Table<'_> {
         type Attributes = bool;
         type Children = Vec<String>;
-        type Definition = TableDefinition;
 
         fn creation(&self) -> DescribeMetadata<DescribeLocation> {
             DescribeMetadata::Present(DescribeLocation::new("registry.sql", 0, 44))
@@ -120,7 +102,7 @@ mod tests {
         }
 
         fn attributes(&self) -> DescribeMetadata<Self::Attributes> {
-            DescribeMetadata::Present(true)
+            DescribeMetadata::Present(self.0.name().full_name().name().as_str() == "retained")
         }
 
         fn children(&self) -> DescribeMetadata<Self::Children> {
@@ -138,25 +120,23 @@ mod tests {
                 DescribeConstraintReference::new("table:public.other", "fk"),
             )])
         }
-
-        fn definition(
-            attributes: DescribeMetadata<Self::Attributes>,
-            children: DescribeMetadata<Self::Children>,
-        ) -> Self::Definition {
-            TableDefinition {
-                attributes,
-                children,
-            }
-        }
     }
 
     #[tokio::test]
     async fn resolved_target_yields_all_typed_metadata_categories() {
         let project = SchemaProject::new();
         let schema = project.initialized_schema(&project.service()).await;
-        let result = describe(schema.base_context(), "table:public.retained", |_, id| {
-            Some(Table.describe(id.wire()))
-        });
+        fn dispatch<'a>(
+            _: &'a dyn ::sql_fun_sqlast::context::BaseParseContext,
+            resolved: ResolvedTarget<'a>,
+        ) -> Option<Adapter<'a, bool, Vec<String>>> {
+            let ResolvedTarget::Table(table) = resolved else {
+                return None;
+            };
+            Some(Box::new(Table(table)))
+        }
+
+        let result = describe(schema.base_context(), "table:public.retained", dispatch);
         let reply = result.map_or_else(
             |error| ::serde_json::to_value(error).unwrap(),
             |response| ::serde_json::to_value(response).unwrap(),
@@ -168,6 +148,7 @@ mod tests {
                 "creation": {"status": "present", "value": {"path": "registry.sql", "start": 0, "end": 44}},
                 "alterations": {"status": "present", "value": []},
                 "definition": {
+                    "kind": "Table",
                     "attributes": {"status": "present", "value": true},
                     "children": {"status": "not_retained"}
                 },
@@ -180,133 +161,21 @@ mod tests {
             })
         );
     }
-}
-
-fn count_matches(catalog: &dyn BaseParseContext, id: &ResourceId<'_>) -> usize {
-    match id.key() {
-        ResourceKey::Named(name) => usize::from(contains_named(catalog, id.kind(), name)),
-        ResourceKey::Routine(name) => catalog
-            .routine_definitions(name)
-            .iter()
-            .filter(|definition| {
-                if definition.is_procedure() {
-                    id.kind() == Kind::Procedure
-                } else if definition.is_aggregate() {
-                    id.kind() == Kind::Aggregate
-                } else {
-                    id.kind() == Kind::Function
-                }
-            })
-            .flat_map(|definition| definition.overloads().iter())
-            .filter(|overload| {
-                routine_id(
-                    id.kind(),
-                    name,
-                    overload.params(),
-                    overload.ret_type().as_ref(),
-                ) == id.wire()
-            })
-            .count(),
-        ResourceKey::Operator(name, left, right) => {
-            operator_matches(catalog, id.wire(), name, *left, *right)
-        }
-        ResourceKey::Cast(source, target) => usize::from(contains_cast(catalog, source, target)),
-        ResourceKey::Rule(parent, name) => {
-            usize::from(catalog.rule(&RuleIdentity::new(parent, name)).is_some())
-        }
-        ResourceKey::Trigger(parent, name) => {
-            let identity = match parent {
-                Some(parent) => TriggerIdentity::postgres(parent, name),
-                None => TriggerIdentity::sqlite(name),
-            };
-            usize::from(identity.name() == name && catalog.trigger(&identity).is_some())
-        }
-        ResourceKey::AccessMethodMember(name, method) => {
-            if id.kind() == Kind::OperatorFamily {
-                usize::from(
-                    catalog
-                        .operator_family(&OperatorFamilyKey::new(name.clone(), method))
-                        .is_some(),
-                )
-            } else {
-                usize::from(
-                    catalog
-                        .operator_class_definition(name, method)
-                        .is_some_and(|class| class.qualified_name() == *name),
-                )
-            }
-        }
-    }
-}
-
-fn contains_named(catalog: &dyn BaseParseContext, kind: Kind, name: &FullName) -> bool {
-    let local = name.name().as_str();
-    let global = name.schema().is_none();
-    match kind {
-        Kind::Schema => global && catalog.schema_definition(local).is_some(),
-        Kind::Extension => global && catalog.extension_exists(local),
-        Kind::ForeignDataWrapper => global && catalog.foreign_data_wrapper(local).is_some(),
-        Kind::ForeignServer => global && catalog.foreign_server(local).is_some(),
-        Kind::AccessMethod => global && catalog.access_method(local).is_some(),
-        Kind::TextSearchTemplate => catalog.text_search_template(name).is_some(),
-        Kind::TextSearchDictionary => catalog.text_search_dictionary(name).is_some(),
-        Kind::Type => catalog.get_type_impl(name).is_some(),
-        Kind::Table => contains_relation(catalog, name, RelationKind::Table),
-        Kind::View => contains_relation(catalog, name, RelationKind::View),
-        Kind::MaterializedView => contains_relation(catalog, name, RelationKind::MaterializedView),
-        Kind::Sequence => contains_relation(catalog, name, RelationKind::Sequence),
-        Kind::Index => contains_relation(catalog, name, RelationKind::Index),
-        _ => false,
-    }
-}
-
-fn contains_relation(catalog: &dyn BaseParseContext, name: &FullName, kind: RelationKind) -> bool {
-    use ::sql_fun_sqlast::ast::Dialect;
-    let canonical =
-        Dialect::from(catalog.metadata()) != Dialect::sqlite() || name.sqlite_identity() == *name;
-    canonical && catalog.object_kind(name) == Some(kind)
-}
-
-fn operator_matches(
-    catalog: &dyn BaseParseContext,
-    wire: &str,
-    name: &FullName,
-    left: bool,
-    right: bool,
-) -> usize {
-    if name.catalog().is_some() {
-        return 0;
-    }
-    let operator = OperatorName::from_full_name(name);
-    let Some(definition) = catalog.get_operator_op(&operator, left, right) else {
-        return 0;
-    };
-    let mut count = 0;
-    definition.visit_operands(|left, right| {
-        let left = resource_type(left);
-        let right = resource_type(right);
-        if operator_id(name, &left, &right) == wire {
-            count += 1;
-        }
-    });
-    count
-}
-
-fn contains_cast(catalog: &dyn BaseParseContext, source_key: &str, target_key: &str) -> bool {
-    let mut layer = catalog;
-    loop {
-        if layer.local_cast_sources().iter().any(|source| {
-            resource_type(Some(source)) == source_key
-                && layer.local_cast_targets(source).iter().any(|target| {
-                    resource_type(Some(target)) == target_key
-                        && catalog.has_declared_cast(source, target)
-                })
-        }) {
-            return true;
-        }
-        match layer.cast_catalog_layer() {
-            CastCatalogLayer::Builtin => return false,
-            CastCatalogLayer::Schema(parent) => layer = parent,
-        }
+    #[tokio::test]
+    async fn resolved_resource_without_selected_adapter_returns_explicit_error() {
+        let project = SchemaProject::new();
+        let schema = project.initialized_schema(&project.service()).await;
+        let result = describe::<bool, Vec<String>>(
+            schema.base_context(),
+            "table:public.retained",
+            |_, resolved| {
+                assert!(matches!(resolved, ResolvedTarget::Table(_)));
+                None
+            },
+        );
+        let Err(error) = result else {
+            panic!("expected unavailable adapter error");
+        };
+        assert_eq!(::serde_json::to_value(error).unwrap()["code"], -32031);
     }
 }

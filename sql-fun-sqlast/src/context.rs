@@ -51,7 +51,7 @@ pub use self::{
     frozen_base_context::FrozenBaseContext,
     function_info::{FunctionInfoRead, FunctionInfoWrite},
     index_info::IndexInfoRead,
-    object_info::{ExtensionInfoRead, ObjectInfoRead},
+    object_info::{ExtensionDefinition, ExtensionInfoRead, ObjectInfoRead},
     operator_family_info::{OperatorFamilyInfoRead, OperatorFamilyInfoWrite},
     operator_info::OperatorInfoRead,
     ownership_info::{OwnershipInfoRead, RoleInfoRead},

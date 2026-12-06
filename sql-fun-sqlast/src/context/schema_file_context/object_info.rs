@@ -2,7 +2,7 @@ use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ExtensionInfoRead, ObjectInfoRead, TypeInfoRead, ViewInfoRead,
+        BaseParseContext, ExtensionDefinition, ExtensionInfoRead, ObjectInfoRead, TypeInfoRead, ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext, view_info::ViewDependencies},
     },
     names::FullName,
@@ -50,6 +50,20 @@ impl ExtensionInfoRead for SchemaCatalog {
                 Some(extension) => extension.schema(),
                 None => self.base.extension_schema(name),
             },
+        }
+    }
+
+    fn extension_definition(&self, name: &str) -> Option<ExtensionDefinition<'_>> {
+        let declaration = self.extensions.get(name);
+        if let Some(schema) = self.installed_extensions.get(name) {
+            Some(ExtensionDefinition::new(declaration, schema.as_deref()))
+        } else if let Some(declaration) = declaration {
+            Some(ExtensionDefinition::new(
+                Some(declaration),
+                declaration.schema(),
+            ))
+        } else {
+            self.base.extension_definition(name)
         }
     }
 

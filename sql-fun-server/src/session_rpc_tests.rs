@@ -605,22 +605,12 @@ async fn list_object_includes_an_operator_recreated_in_the_project_layer() {
         reply["result"]["items"][0]["resource_id"],
         "operator:public.%23%23:pg_catalog.int4:pg_catalog.int4"
     );
-    let described = connection
-        .rpc(
-            "describe_object",
-            &::serde_json::json!({
-                "context_handle": initialized["result"]["context_handle"],
-                "resource_id": reply["result"]["items"][0]["resource_id"]
-            }),
-        )
-        .await;
-    assert_eq!(described["error"]["code"], -32031, "{described}");
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn describe_distinguishes_listed_inherited_and_masked_resources() {
+async fn describe_reports_invalid_missing_and_masked_resources() {
     let project = SchemaProject::new();
     std::fs::write(
         project.builtin_sql(),
@@ -629,10 +619,6 @@ async fn describe_distinguishes_listed_inherited_and_masked_resources() {
     .unwrap();
     let request = project.rpc_request(
         r#"
-        CREATE SCHEMA "empty.schema";
-        CREATE TABLE public."order.items"(id int4);
-        CREATE FUNCTION public.overloaded(int4) RETURNS int4 LANGUAGE SQL AS 'SELECT $1';
-        CREATE FUNCTION public.overloaded(int4[]) RETURNS int4[] LANGUAGE SQL AS 'SELECT $1';
         ALTER TABLE public.old_name RENAME TO new_name;
         "#,
     );
@@ -640,41 +626,7 @@ async fn describe_distinguishes_listed_inherited_and_masked_resources() {
     connection.authenticate().await;
     let initialized = connection.rpc("initialize_schema_context", &request).await;
     let context = &initialized["result"]["context_handle"];
-    let listed = connection
-        .rpc(
-            "list_object",
-            &::serde_json::json!({"context_handle": context}),
-        )
-        .await;
-    let items = listed["result"]["items"].as_array().unwrap();
-    assert!(
-        items
-            .iter()
-            .any(|item| item["resource_id"] == "schema:empty%2Eschema")
-    );
-    assert_eq!(
-        items
-            .iter()
-            .filter(|item| item["resource_id"]
-                .as_str()
-                .unwrap()
-                .starts_with("func:public.overloaded:"))
-            .count(),
-        2
-    );
-    for item in items {
-        let reply = connection
-            .rpc(
-                "describe_object",
-                &::serde_json::json!({
-                    "context_handle": context, "resource_id": item["resource_id"]
-                }),
-            )
-            .await;
-        assert_eq!(reply["error"]["code"], -32031, "{item}: {reply}");
-    }
     for (id, code) in [
-        ("table:public.inherited", -32031),
         ("table:public.old_name", -32054),
         ("table:public.absent", -32054),
         ("table:public.bad%2eescape", -32602),

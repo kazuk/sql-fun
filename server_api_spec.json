@@ -6210,11 +6210,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata3"
+              "$ref": "#/$defs/DescribeMetadata4"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata3"
+              "$ref": "#/$defs/DescribeMetadata4"
             }
           },
           "required": [
@@ -6390,10 +6390,213 @@
               ]
             },
             "DescribeDefinition": {
-              "description": "Kind-specific description fields.\n\nConcrete kind implementations add variants with typed attributes and children.",
-              "not": {}
+              "description": "Required kind-specific description categories.",
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "description": "Resolved resource kind.",
+                  "$ref": "#/$defs/ListObjectKind"
+                },
+                "attributes": {
+                  "description": "Attributes of the resolved object.",
+                  "$ref": "#/$defs/DescribeMetadata3"
+                },
+                "children": {
+                  "description": "Child definitions of the resolved object.",
+                  "$ref": "#/$defs/DescribeMetadata3"
+                }
+              },
+              "required": [
+                "kind",
+                "attributes",
+                "children"
+              ]
+            },
+            "ListObjectKind": {
+              "description": "Concrete kinds accepted by schema enumeration.",
+              "oneOf": [
+                {
+                  "description": "Schema definition.",
+                  "type": "string",
+                  "const": "Schema"
+                },
+                {
+                  "description": "Table definition.",
+                  "type": "string",
+                  "const": "Table"
+                },
+                {
+                  "description": "View definition.",
+                  "type": "string",
+                  "const": "View"
+                },
+                {
+                  "description": "Materialized view definition.",
+                  "type": "string",
+                  "const": "MaterializedView"
+                },
+                {
+                  "description": "Sequence definition.",
+                  "type": "string",
+                  "const": "Sequence"
+                },
+                {
+                  "description": "Type definition.",
+                  "type": "string",
+                  "const": "Type"
+                },
+                {
+                  "description": "Index definition.",
+                  "type": "string",
+                  "const": "Index"
+                },
+                {
+                  "description": "Function definition.",
+                  "type": "string",
+                  "const": "Function"
+                },
+                {
+                  "description": "Aggregate definition.",
+                  "type": "string",
+                  "const": "Aggregate"
+                },
+                {
+                  "description": "Procedure definition.",
+                  "type": "string",
+                  "const": "Procedure"
+                },
+                {
+                  "description": "Operator definition.",
+                  "type": "string",
+                  "const": "Operator"
+                },
+                {
+                  "description": "A extension definition.",
+                  "type": "string",
+                  "const": "Extension"
+                },
+                {
+                  "description": "A foreign data wrapper definition.",
+                  "type": "string",
+                  "const": "ForeignDataWrapper"
+                },
+                {
+                  "description": "A foreign server definition.",
+                  "type": "string",
+                  "const": "ForeignServer"
+                },
+                {
+                  "description": "A access method definition.",
+                  "type": "string",
+                  "const": "AccessMethod"
+                },
+                {
+                  "description": "A text search template definition.",
+                  "type": "string",
+                  "const": "TextSearchTemplate"
+                },
+                {
+                  "description": "A text search dictionary definition.",
+                  "type": "string",
+                  "const": "TextSearchDictionary"
+                },
+                {
+                  "description": "A cast definition.",
+                  "type": "string",
+                  "const": "Cast"
+                },
+                {
+                  "description": "A rule definition.",
+                  "type": "string",
+                  "const": "Rule"
+                },
+                {
+                  "description": "A trigger definition.",
+                  "type": "string",
+                  "const": "Trigger"
+                },
+                {
+                  "description": "A operator class definition.",
+                  "type": "string",
+                  "const": "OperatorClass"
+                },
+                {
+                  "description": "A operator family definition.",
+                  "type": "string",
+                  "const": "OperatorFamily"
+                }
+              ]
             },
             "DescribeMetadata3": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/NoDescription"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/NoDescription"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "NoDescription": {
+              "description": "Uninhabited payload for the common endpoint before concrete adapters land.",
+              "not": {}
+            },
+            "DescribeMetadata4": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

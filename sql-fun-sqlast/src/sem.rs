@@ -37,7 +37,7 @@ pub use operator_family::{
 mod create_base_type;
 pub use self::create_base_type::{
     BaseTypeDeclaration, BaseTypeSetting, BaseTypeSettingValue, BaseTypeSettingsChange,
-    RejectedBaseType, SupportFunctionError,
+    RejectedBaseType,
 };
 pub use self::pg_type::TypeStorage;
 mod create_comp_type;

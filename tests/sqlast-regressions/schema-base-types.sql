@@ -1,16 +1,15 @@
+-- Offline analysis does not require catalog entries for base-type callbacks.
 CREATE TYPE public.base_value;
-CREATE FUNCTION public.base_value_in(cstring) RETURNS public.base_value
-  LANGUAGE internal IMMUTABLE STRICT AS 'textin';
-CREATE FUNCTION public.base_value_out(public.base_value) RETURNS cstring
-  LANGUAGE internal IMMUTABLE STRICT AS 'textout';
 CREATE TYPE public.base_value (
-  INPUT = public.base_value_in,
-  OUTPUT = public.base_value_out,
+  INPUT = public."BaseValueIn",
+  OUTPUT = public."BaseValueOut",
   INTERNALLENGTH = VARIABLE,
   STORAGE = extended,
   CATEGORY = 'SS',
   COLLATABLE = true
 );
+CREATE FUNCTION public.base_value_out(public.base_value) RETURNS cstring
+  LANGUAGE internal IMMUTABLE STRICT AS 'textout';
 CREATE FUNCTION public.base_value_send(public.base_value) RETURNS bytea
   LANGUAGE internal IMMUTABLE STRICT AS 'textsend';
 CREATE FUNCTION public.base_value_recv(internal) RETURNS public.base_value

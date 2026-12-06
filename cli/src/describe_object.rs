@@ -29,10 +29,7 @@ impl DescribeObjectCommand {
             .context_handle()
             .as_ref()
             .context("schema initialization returned no context")?;
-        let request = DescribeObjectArgs {
-            context_handle: context_handle.clone(),
-            resource_id: self.resource_id.clone(),
-        };
+        let request = DescribeObjectArgs::new(context_handle, &self.resource_id);
         let response: DescribeObjectResponse =
             request_typed(&mut client, "describe_object", &request).await?;
         let mut output = std::io::stdout().lock();

@@ -6438,6 +6438,425 @@
       }
     },
     {
+      "name": "describe_object",
+      "summary": "describe the exact resource in the selected schema context",
+      "deprecated": null,
+      "tags": [],
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "DescribeObjectArgs",
+            "description": "Select a schema object by its exact identity.",
+            "type": "object",
+            "properties": {
+              "context_handle": {
+                "description": "Schema handle owned by the current API connection.",
+                "$ref": "#/$defs/ContextHandle"
+              },
+              "resource_id": {
+                "description": "Exact identifier returned by `list_object`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "context_handle",
+              "resource_id"
+            ],
+            "$defs": {
+              "ContextHandle": {
+                "description": "Opaque identifier for a connection's registered semantic analysis context.\n\nConstructing a handle does not register a context or grant access. Handles\nresolve only in the connection that issued them.",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "title": "DescribeObjectResponse",
+          "description": "Description of one resolved catalog identity.",
+          "type": "object",
+          "properties": {
+            "resource_id": {
+              "description": "Canonical resource ID.",
+              "type": "string"
+            },
+            "creation": {
+              "description": "Source location of the CREATE statement that established the object.",
+              "$ref": "#/$defs/DescribeMetadata"
+            },
+            "alterations": {
+              "description": "Locations of applied ALTER statements in application order.",
+              "$ref": "#/$defs/DescribeMetadata2"
+            },
+            "definition": {
+              "description": "Kind-specific typed attributes and child definitions.",
+              "$ref": "#/$defs/DescribeDefinition"
+            },
+            "dependencies": {
+              "description": "Direct dependencies of the object.",
+              "$ref": "#/$defs/DescribeMetadata3"
+            },
+            "dependents": {
+              "description": "Objects depending directly on the described object.",
+              "$ref": "#/$defs/DescribeMetadata3"
+            }
+          },
+          "required": [
+            "resource_id",
+            "creation",
+            "alterations",
+            "definition",
+            "dependencies",
+            "dependents"
+          ],
+          "$defs": {
+            "DescribeMetadata": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeLocation"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeLocation"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeLocation": {
+              "description": "Source file and half-open UTF-8 byte range.",
+              "type": "object",
+              "properties": {
+                "path": {
+                  "description": "Path recorded by schema initialization.",
+                  "type": "string"
+                },
+                "start": {
+                  "description": "Start offset in bytes.",
+                  "type": "integer",
+                  "format": "uint",
+                  "minimum": 0
+                },
+                "end": {
+                  "description": "Exclusive end offset in bytes.",
+                  "type": "integer",
+                  "format": "uint",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "path",
+                "start",
+                "end"
+              ]
+            },
+            "DescribeMetadata2": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/DescribeLocation"
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/DescribeLocation"
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeDefinition": {
+              "description": "Kind-specific description fields.\n\nConcrete kind implementations add variants with typed attributes and children.",
+              "not": {}
+            },
+            "DescribeMetadata3": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/DescribeReference"
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/DescribeReference"
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeReference": {
+              "description": "A retained endpoint of a catalog dependency.",
+              "oneOf": [
+                {
+                  "description": "An independently identifiable catalog object.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "object"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeObjectReference",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A constraint with a retained name.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "constraint"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeConstraintReference",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "An unnamed inline foreign key with a retained declaration position.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "inline_foreign_key"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeInlineForeignKeyReference",
+                  "required": [
+                    "kind"
+                  ]
+                }
+              ]
+            },
+            "DescribeObjectReference": {
+              "description": "Canonical reference to a standalone catalog object.",
+              "type": "object",
+              "properties": {
+                "resource_id": {
+                  "description": "Canonical resource ID in the selected context.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "resource_id"
+              ]
+            },
+            "DescribeConstraintReference": {
+              "description": "A named constraint within its owning table.",
+              "type": "object",
+              "properties": {
+                "owner_resource_id": {
+                  "description": "Canonical identity of the owning table.",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Stored constraint name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "owner_resource_id",
+                "name"
+              ]
+            },
+            "DescribeInlineForeignKeyReference": {
+              "description": "An unnamed inline foreign key within its owning table.",
+              "type": "object",
+              "properties": {
+                "owner_resource_id": {
+                  "description": "Canonical identity of the owning table.",
+                  "type": "string"
+                },
+                "slot": {
+                  "description": "Declaration slot in the owning table.",
+                  "type": "integer",
+                  "format": "uint",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "owner_resource_id",
+                "slot"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "read_collection",
       "summary": "read a collection",
       "deprecated": null,

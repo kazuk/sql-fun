@@ -44,7 +44,7 @@ type Adapter<'a, A, C> = Box<dyn DescribeTarget<Attributes = A, Children = C> + 
 
 fn pending_adapter<'a>(
     _: &'a dyn BaseParseContext,
-    _: ResolvedTarget<'a>,
+    _: &'a ResolvedTarget<'a>,
 ) -> Option<Adapter<'a, NoDescription, NoDescription>> {
     None
 }
@@ -54,14 +54,14 @@ fn describe<A, C>(
     wire: &str,
     dispatch: impl for<'a> FnOnce(
         &'a dyn BaseParseContext,
-        ResolvedTarget<'a>,
+        &'a ResolvedTarget<'a>,
     ) -> Option<Adapter<'a, A, C>>,
 ) -> Result<DescribeObjectResponse<A, C>, JsonRpcError> {
     let key = ResourceKey::parse(wire)
         .ok_or_else(|| JsonRpcError::describe_error(-32602, "invalid resource ID"))?;
     let resolved = resolve(catalog, &key)?;
     let kind = resolved.kind();
-    let adapter = dispatch(catalog, resolved).ok_or_else(|| {
+    let adapter = dispatch(catalog, &resolved).ok_or_else(|| {
         JsonRpcError::describe_error(-32031, "description unavailable for resource kind")
     })?;
     Ok(DescribeObjectResponse::new(
@@ -124,11 +124,9 @@ mod tests {
 
     #[tokio::test]
     async fn resolved_target_yields_all_typed_metadata_categories() {
-        let project = SchemaProject::new();
-        let schema = project.initialized_schema(&project.service()).await;
         fn dispatch<'a>(
             _: &'a dyn ::sql_fun_sqlast::context::BaseParseContext,
-            resolved: ResolvedTarget<'a>,
+            resolved: &'a ResolvedTarget<'a>,
         ) -> Option<Adapter<'a, bool, Vec<String>>> {
             let ResolvedTarget::Table(table) = resolved else {
                 return None;
@@ -136,6 +134,8 @@ mod tests {
             Some(Box::new(Table(table)))
         }
 
+        let project = SchemaProject::new();
+        let schema = project.initialized_schema(&project.service()).await;
         let result = describe(schema.base_context(), "table:public.retained", dispatch);
         let reply = result.map_or_else(
             |error| ::serde_json::to_value(error).unwrap(),

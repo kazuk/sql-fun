@@ -42,18 +42,19 @@ use crate::{
         BaseParseContext, CursorBindings, DiagnosticContext, ExtensionInfoRead, FrozenBaseContext,
         GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan, NamedCatalogKind,
         OperatorFamilyInfoRead, OperatorInfoRead, OperatorSignatureVisitor, OwnershipInfoRead,
-        ParameterTypeHints, ParseContext, RuleInfoRead, SearchPathRead, SourceAccessService,
-        TableInfoRead, TriggerInventoryMember, TriggerInventoryScope, ViewInfoRead,
+        ParameterTypeHints, ParseContext, RuleInfoRead, RuleInfoWrite, SearchPathRead,
+        SourceAccessService, TableInfoRead, TriggerInfoRead, TriggerInventoryMember,
+        TriggerInventoryScope, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyLayer, DependencyRegistration},
         ownership::{ConfiguredRoles, OwnershipCatalog},
     },
     names::{FullName, OperatorName, SchemaName, TableName as NamesTableName},
     sem::{
-        AccessMethodDefinition, AlterIndex, AlterOperator, AlterOwner, AnalysisError,
-        AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget, CastDefinition,
-        CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference, CreateExtension,
-        CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator, CreateRule,
-        CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropOperator,
+        AccessMethodDefinition, ActivationIdentity, ActivationMode, AlterIndex, AlterOperator,
+        AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
+        CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
+        CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
+        CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropOperator,
         ExtensionMembershipChange, ForeignServerDefinition, FunctionTombstone, ImplicitChange,
         InsertConflict, Kind, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
         OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
@@ -1224,12 +1225,42 @@ impl SchemaCatalog {
     }
 }
 
-impl crate::context::TriggerInfoWrite for SchemaFileContext {
-    fn register_trigger(mut self, trigger: &CreateTrigger) -> Result<Self, AnalysisError> {
+impl SchemaFileContext {
+    fn update_activation(
+        &mut self,
+        identity: &ActivationIdentity,
+        mode: ActivationMode,
+    ) -> Result<(), AnalysisError> {
+        match identity {
+            ActivationIdentity::Trigger(identity) => {
+                let mut trigger = self.trigger(identity).cloned().ok_or_else(|| {
+                    AnalysisError::unexpected_input_error("resolved activation trigger is absent")
+                })?;
+                trigger.set_activation(mode);
+                self.store_trigger(&trigger);
+            }
+            ActivationIdentity::Rule(identity) => {
+                let mut rule = self.rule(identity).cloned().ok_or_else(|| {
+                    AnalysisError::unexpected_input_error("resolved activation rule is absent")
+                })?;
+                rule.set_activation(mode);
+                self.store_rule(identity, Some(&rule));
+            }
+        }
+        Ok(())
+    }
+
+    fn store_trigger(&mut self, trigger: &CreateTrigger) {
         self.inner
             .catalog
             .triggers
             .insert(trigger.identity().clone(), Some(trigger.clone()));
+    }
+}
+
+impl crate::context::TriggerInfoWrite for SchemaFileContext {
+    fn register_trigger(mut self, trigger: &CreateTrigger) -> Result<Self, AnalysisError> {
+        self.store_trigger(trigger);
         Ok(self)
     }
     fn associate_trigger(
@@ -1850,9 +1881,8 @@ mod test_freeze {
         let mut left = schema_layer(Path::new("left.sql"), &parent);
         let right = schema_layer(Path::new("right.sql"), &parent);
         left.set_search_path(&[SchemaName::from("left")]);
-        let left = left
-            .apply_alter_table(&test_helpers::add_primary_key(&table, "other_id"))?
-            .freeze();
+        left.apply_alter_table(&test_helpers::add_primary_key(&table, "other_id"))?;
+        let left = left.freeze();
         let right = right.freeze();
 
         let left_column = ColumnName::from("other_id");

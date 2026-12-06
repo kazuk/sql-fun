@@ -44,8 +44,11 @@ fn outcomes_preserve_input_catalog(
     assert_eq!(change.only(), sql.contains(" ONLY "));
     assert_eq!(change.relation_if_exists(), sql.contains("TABLE IF EXISTS"));
     assert_eq!(change.if_exists(), sql.contains("COLUMN IF EXISTS"));
-    assert_eq!(alter.can_apply(), outcome != ColumnDropOutcome::Rejected);
-    assert!(alter.requires_application_validation());
+    assert_eq!(
+        alter.validate_analysis().is_ok(),
+        outcome != ColumnDropOutcome::Rejected
+    );
+
     assert_eq!(
         alter.get_source_path_with_span().span(),
         result.context().get_source_path_with_span().unwrap().span()
@@ -226,7 +229,12 @@ fn attribute_combinations_analyze_without_publication(
         public_analysis::statement(&format!("ALTER TABLE t {commands}"), Dialect::postgres());
     let result = AlterTable::analyze(&statement, context)?;
     assert_eq!(
-        result.ast().alter_table_statement().unwrap().can_apply(),
+        result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_ok(),
         valid
     );
     assert_eq!(
@@ -273,7 +281,11 @@ fn sqlite_semantics_match_embedded_oracle(
     let statement = public_analysis::statement(sql, Dialect::sqlite());
     let result = AlterTable::analyze(&statement, context)?;
     let alter = result.ast().alter_table_statement().unwrap();
-    assert_eq!(alter.can_apply(), accepted, "{schema:?}: {sql}");
+    assert_eq!(
+        alter.validate_analysis().is_ok(),
+        accepted,
+        "{schema:?}: {sql}"
+    );
     let change = alter.commands()[0].column_drop().unwrap();
     assert!(
         result
@@ -338,7 +350,7 @@ fn unbound_generation_expression_is_an_explicit_knowledge_gap() -> testresult::T
             .knowledge_gaps()
             .contains(&DropKnowledgeGap::UnboundExpression)
     );
-    assert!(alter.requires_application_validation());
+
     Ok(())
 }
 
@@ -377,7 +389,11 @@ fn earlier_cascade_decisions_retire_shared_dependencies_for_later_drops() -> tes
     );
     let result = AlterTable::analyze(&statement, context)?;
     let alter = result.ast().alter_table_statement().unwrap();
-    assert!(alter.can_apply(), "{:?}", result.context().problems());
+    assert!(
+        alter.validate_analysis().is_ok(),
+        "{:?}",
+        result.context().problems()
+    );
     assert!(
         alter.commands()[1]
             .column_drop()
@@ -410,7 +426,7 @@ fn generated_dependencies_use_supplied_bindings(
         public_analysis::statement(&format!("ALTER TABLE t {commands}"), Dialect::postgres());
     let result = AlterTable::analyze(&statement, context)?;
     let alter = result.ast().alter_table_statement().unwrap();
-    assert_eq!(alter.can_apply(), applicable);
+    assert_eq!(alter.validate_analysis().is_ok(), applicable);
     let change = alter.commands()[0].column_drop().unwrap();
     assert!(
         change

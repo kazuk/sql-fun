@@ -31,6 +31,6 @@ pub(crate) fn table_with_primary_key() -> Result<CreateTable, AnalysisError> {
         &[AlterObjSubCommand::add_constraint(&constraint)],
         &source,
     );
-    table.apply_alter(&alteration)?;
+    table.stage_alter(&alteration)?;
     Ok(table)
 }

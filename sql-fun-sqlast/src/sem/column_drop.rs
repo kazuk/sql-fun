@@ -376,12 +376,10 @@ impl ColumnDrop {
                 todo!("DROP COLUMN combined with other ALTER operations (#1077)");
             }
         }
-        Ok(SemAst::alter_table(&AlterTable::analyzed_drops(
-            &requested,
-            target.as_ref(),
-            &commands,
-            source,
-        )))
+        Ok(SemAst::alter_table(
+            &AlterTable::analyzed_drops(&requested, target.as_ref(), &commands, source)
+                .with_missing_target_skip(skipped),
+        ))
     }
 }
 

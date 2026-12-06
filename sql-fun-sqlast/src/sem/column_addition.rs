@@ -139,7 +139,7 @@ mod declaration_tests {
             "ALTER TABLE t ADD COLUMN IF NOT EXISTS a no_such_type, ADD COLUMN b integer",
         )?;
         let statement = pair.ast().alter_table_statement().unwrap();
-        assert!(statement.can_apply());
+        assert!(statement.validate_analysis().is_ok());
         let addition = statement.commands()[0].column_addition().unwrap();
         assert!(addition.is_skipped());
         assert!(addition.existing().is_some());
@@ -780,7 +780,7 @@ mod schema_chain_tests {
             "ALTER TABLE t ADD COLUMN b integer NOT NULL DEFAULT 1",
         )?;
         let statement = pair.ast().alter_table_statement().unwrap();
-        assert!(statement.can_apply());
+        assert!(statement.validate_analysis().is_ok());
         let addition = statement.commands()[0].column_addition().unwrap();
         assert!(addition.can_apply());
         assert!(!addition.is_skipped());
@@ -848,7 +848,11 @@ mod schema_chain_tests {
         let statement = public_analysis::statement(sql, Dialect::postgres());
         let pair = AlterTable::analyze(&statement, context)?;
         assert_eq!(
-            pair.ast().alter_table_statement().unwrap().can_apply(),
+            pair.ast()
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_ok(),
             applicable
         );
         let (ast, context) = (pair.ast().clone(), pair.into_context());
@@ -907,7 +911,11 @@ mod schema_chain_tests {
         .into_context();
         let pair = checks::apply(context, sql)?;
         assert_eq!(
-            pair.ast().alter_table_statement().unwrap().can_apply(),
+            pair.ast()
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_ok(),
             applicable
         );
         let table = pair
@@ -936,7 +944,13 @@ mod schema_chain_tests {
             "{:?}",
             pair.context().problems()
         );
-        assert!(pair.ast().alter_table_statement().unwrap().can_apply());
+        assert!(
+            pair.ast()
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_ok()
+        );
         let first = pair.ast().alter_table_statement().unwrap().commands()[0]
             .column_addition()
             .unwrap();
@@ -970,7 +984,13 @@ mod schema_chain_tests {
             context,
             "ALTER TABLE a.t ADD COLUMN d integer, ADD COLUMN e integer CONSTRAINT added_key UNIQUE",
         )?;
-        assert!(!pair.ast().alter_table_statement().unwrap().can_apply());
+        assert!(
+            pair.ast()
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_err()
+        );
         assert!(
             !pair
                 .context()
@@ -995,7 +1015,11 @@ mod schema_chain_tests {
         let context = checks::apply(serial::context(), "CREATE TABLE t(a integer)")?.into_context();
         let pair = checks::apply(context, sql)?;
         assert_eq!(
-            pair.ast().alter_table_statement().unwrap().can_apply(),
+            pair.ast()
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_ok(),
             applicable,
             "{:?}",
             pair.context().problems()
@@ -1029,7 +1053,7 @@ mod schema_chain_tests {
         let pair = checks::apply(context, sql)?;
         let statement = pair.ast().alter_table_statement().unwrap();
         assert_eq!(
-            statement.can_apply(),
+            statement.validate_analysis().is_ok(),
             applicable,
             "{:?}",
             pair.context().problems()

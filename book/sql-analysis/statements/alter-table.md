@@ -10,6 +10,28 @@ Supported schema changes update the analysis catalog for later statements in
 explicitly selected schema files; they do not execute database migrations. See
 the [shared schema-definition policy](../statements.md).
 
+Catalog changes and their source history are recorded together after
+validation. A rejected statement leaves the previous schema visible to later
+statements, including dependent objects. An alteration skipped by a supported
+existence clause leaves the catalog and history unchanged.
+
+### Column defaults
+
+`ALTER COLUMN SET DEFAULT` checks that the target column exists. Analysis does
+not yet check whether the default expression can be assigned to the column's
+type. For example, PostgreSQL rejects a boolean default for an integer column,
+but sql-fun can retain it. `ALTER COLUMN DROP DEFAULT` for a table can terminate
+analysis because its semantic implementation is missing.
+[#1407](https://github.com/kazuk/sql-fun/issues/1407) tracks both gaps.
+
+### Selecting a clustering index
+
+PostgreSQL `CLUSTER ON` records the clustering index for the target table.
+The index must exist in the table's schema and belong to that table. An
+explicitly named key constraint also needs an available relation name for its
+implicit index. An existing relation with that name causes the alteration to
+be rejected.
+
 ### Adding columns
 
 Ordinary `ADD [COLUMN]` appends columns to an existing table in the analysis

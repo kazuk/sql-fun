@@ -2,15 +2,16 @@ use crate::{
     TrieMap,
     ast::ObjectKind,
     context::{
-        BaseParseContext, ParseContext, TableInfoRead, TableInfoWrite,
+        AlterTableApplication, AlterTableApplicationError, BaseParseContext, ParseContext,
+        TableInfoRead, TableInfoWrite,
         dependency::{DependencyIdentity, DependencyRemovalSource},
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
     sem::{
-        AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ConstraintAction,
-        ConstraintChangeOutcome, CreateIndex, CreateTable, DropTable, ImplicitChange, Kind,
-        problem::CreationProblem, search_path::expand_relation_search_path,
+        ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
+        ConstraintAction, ConstraintChangeOutcome, CreateIndex, CreateTable, DropTable,
+        ImplicitChange, Kind, problem::CreationProblem, search_path::expand_relation_search_path,
     },
 };
 
@@ -77,16 +78,19 @@ impl SchemaFileContext {
         statement: &AlterTable,
         table: &FullName,
         changes: Vec<ImplicitChange>,
-    ) -> Result<Option<Vec<CreateIndex>>, AnalysisError> {
-        if let Some(indexes) = statement.addition_indexes() {
-            // Addition analysis retains completed object-identity decisions.
-            return Ok(Some(indexes.to_vec()));
-        }
+    ) -> Result<Vec<CreateIndex>, AlterTableApplicationError> {
+        let candidates = if let Some(indexes) = statement.addition_indexes() {
+            indexes.to_vec()
+        } else {
+            changes
+                .into_iter()
+                .map(|change| change.into_index().with_table_identity(table))
+                .collect()
+        };
         let mut indexes = Vec::new();
-        for change in changes {
-            let index = change.into_index().with_table_identity(table);
+        for index in candidates {
             if !self.permits_relation_creation(index.name(), Kind::index(), false, false)? {
-                return Ok(None);
+                return Err(AlterTableApplicationError::Rejected);
             }
             if CreateIndex::contains_name(&indexes, index.name()) {
                 self.report_analysis_problem(AnalysisProblem::creation(
@@ -97,11 +101,11 @@ impl SchemaFileContext {
                         &self.creation_span(),
                     ),
                 ))?;
-                return Ok(None);
+                return Err(AlterTableApplicationError::Rejected);
             }
             indexes.push(index);
         }
-        Ok(Some(indexes))
+        Ok(indexes)
     }
 
     fn apply_registered_constraint_removals(
@@ -152,17 +156,35 @@ impl SchemaFileContext {
     }
 }
 
-impl TableInfoWrite for SchemaFileContext {
-    #[tracing::instrument(skip(self))]
-    fn apply_alter_table(mut self, alter_table: &AlterTable) -> Result<Self, AnalysisError> {
-        if !alter_table.can_apply() {
-            return Ok(self);
+impl SchemaFileContext {
+    fn apply_activation_effects(&mut self, statement: &AlterTable) -> Result<(), AnalysisError> {
+        for command in statement.commands() {
+            let AlterObjSubCommand::Activation(change) = command else {
+                continue;
+            };
+            let ActivationOutcome::Resolved(identities) = change.outcome() else {
+                continue;
+            };
+            for identity in identities {
+                self.update_activation(identity, change.mode())?;
+            }
         }
+        Ok(())
+    }
+
+    fn prepare_alter_table(
+        &mut self,
+        alter_table: &AlterTable,
+    ) -> Result<(), AlterTableApplicationError> {
         if let Some(destination) = alter_table.rename_destination() {
-            return self.apply_table_rename(alter_table, destination);
+            return self
+                .apply_table_rename(alter_table, destination)
+                .map_err(Into::into);
         }
         if let Some(rename) = alter_table.column_rename_change() {
-            return self.apply_column_rename(alter_table, rename);
+            return self
+                .apply_column_rename(alter_table, rename)
+                .map_err(Into::into);
         }
         let table_name = alter_table.table();
         let bound_table = alter_table.resolved_target().map(|target| {
@@ -173,28 +195,15 @@ impl TableInfoWrite for SchemaFileContext {
         let table = bound_table.unwrap_or_else(|| self.table_for_update(table_name));
         let Some((key, mut table)) = table else {
             self.report_analysis_problem(AnalysisProblem::table_not_found(table_name))?;
-            return Ok(self);
+            return Err(AlterTableApplicationError::Rejected);
         };
 
-        let previous = if alter_table.has_constraint_changes() {
-            if !alter_table.commands().iter().any(|command| match command {
-                AlterObjSubCommand::ChangeConstraint(change) => {
-                    change.outcome() == ConstraintChangeOutcome::Valid
-                }
-                AlterObjSubCommand::AddColumn(addition) => !addition.is_skipped(),
-                _ => true,
-            }) {
-                return Ok(self);
-            }
-            let previous = self.inner.catalog.clone();
+        if alter_table.has_constraint_changes() {
             self.apply_registered_constraint_removals(&key, alter_table)?;
             if let Some(updated) = self.get_table_impl(&key) {
                 table = updated.clone();
             }
-            Some(previous)
-        } else {
-            None
-        };
+        }
 
         if alter_table.addition_indexes().is_none()
             && let Some(name) = alter_table.conflicting_constraint(&table)
@@ -204,10 +213,7 @@ impl TableInfoWrite for SchemaFileContext {
                 &FullName::from_local_name(&name),
                 &self.creation_span(),
             )))?;
-            if let Some(previous) = previous {
-                self.inner.catalog = previous;
-            }
-            return Ok(self);
+            return Err(AlterTableApplicationError::Rejected);
         }
         let mut previous_table = table.clone();
         for command in alter_table.commands() {
@@ -218,19 +224,14 @@ impl TableInfoWrite for SchemaFileContext {
                 previous_table.apply_constraint_change(change);
             }
         }
-        let implicit_changes = table.apply_alter(alter_table)?;
-        table.name_explicit_not_null_constraints(&self, &key);
+        let implicit_changes = table.stage_alter(alter_table)?;
+        table.name_explicit_not_null_constraints(self, &key);
         if alter_table.adds_primary_key() {
-            table.retain_primary_key_not_null_names(&self, &key)?;
+            table.retain_primary_key_not_null_names(self, &key)?;
         }
-        let Some(indexes) = self.alter_indexes(alter_table, &key, implicit_changes)? else {
-            if let Some(previous) = previous {
-                self.inner.catalog = previous;
-            }
-            return Ok(self);
-        };
+        let indexes = self.alter_indexes(alter_table, &key, implicit_changes)?;
         table.record_added_sequences(alter_table.addition_sequences());
-        self = alter_table.apply_activation_effects(self)?;
+        self.apply_activation_effects(alter_table)?;
         self.inner.catalog.store_table(&key, &table);
         if let Some(owner) = alter_table.applied_owner() {
             self.change_dependent_sequence_owners(&TableName::from(key.clone()), owner);
@@ -243,7 +244,54 @@ impl TableInfoWrite for SchemaFileContext {
         }
         self.apply_registered_constraint_changes(alter_table)?;
         self.register_new_foreign_keys(&key, &table, Some(&previous_table));
-        Ok(self)
+        Ok(())
+    }
+}
+
+// Keep the original catalog available until preparation succeeds, including during unwinding.
+struct AlterTableStage<'a> {
+    context: &'a mut SchemaFileContext,
+    original: Option<Box<SchemaCatalog>>,
+}
+
+impl<'a> AlterTableStage<'a> {
+    fn new(context: &'a mut SchemaFileContext) -> Self {
+        let staged = context.inner.catalog.clone();
+        let original = std::mem::replace(&mut context.inner.catalog, staged);
+        Self {
+            context,
+            original: Some(original),
+        }
+    }
+
+    fn commit(mut self) {
+        self.original = None;
+    }
+}
+
+impl Drop for AlterTableStage<'_> {
+    fn drop(&mut self) {
+        if let Some(original) = self.original.take() {
+            self.context.inner.catalog = original;
+        }
+    }
+}
+
+impl TableInfoWrite for SchemaFileContext {
+    #[tracing::instrument(skip(self))]
+    fn apply_alter_table(
+        &mut self,
+        alter_table: &AlterTable,
+    ) -> Result<AlterTableApplication, AlterTableApplicationError> {
+        alter_table.validate_analysis()?;
+        if alter_table.is_no_op() {
+            return Ok(AlterTableApplication::NoOp);
+        }
+
+        let staged = AlterTableStage::new(self);
+        staged.context.prepare_alter_table(alter_table)?;
+        staged.commit();
+        Ok(AlterTableApplication::Applied)
     }
 
     fn apply_drop_table(mut self, drop_table: &DropTable) -> Result<Self, AnalysisError> {
@@ -272,6 +320,208 @@ impl TableInfoWrite for SchemaFileContext {
     fn insert_create_table(&mut self, name: &FullName, create_table: &CreateTable) {
         self.inner.catalog.store_table(name, create_table);
         self.record_named_extension_member(ObjectKind::TABLE, name);
+    }
+}
+
+#[cfg(test)]
+mod alter_table_application_tests {
+    use crate::{
+        ast::{Dialect, StatementNode},
+        context::{
+            AlterTableApplication, AlterTableApplicationError, IndexInfoRead, ParseContext,
+            RuleInfoRead, RuleInfoWrite, TableInfoRead, TableInfoWrite,
+        },
+        names::FullName,
+        sem::{ActivationMode, AlterTable, RelationAlteration, RuleIdentity},
+        test_helpers::{public_analysis, schema_creation, source_span},
+    };
+
+    #[test]
+    fn successful_application_and_conditional_skip_have_distinct_history() -> testresult::TestResult
+    {
+        let initial = schema_creation::postgres("CREATE TABLE t(a integer)")?;
+        let table_name = FullName::with_schema("public", "t");
+        let skip = public_analysis::statement(
+            "ALTER TABLE t DROP COLUMN IF EXISTS absent",
+            Dialect::postgres(),
+        );
+        let (skip, mut context) = AlterTable::analyze(&skip, initial)?.into_parts();
+        assert_eq!(
+            context.apply_alter_table(skip.alter_table_statement().unwrap())?,
+            AlterTableApplication::NoOp
+        );
+        assert!(
+            context
+                .get_table_impl(&table_name)
+                .unwrap()
+                .alter_statements()
+                .is_empty()
+        );
+
+        let addition =
+            public_analysis::statement("ALTER TABLE t ADD COLUMN b integer", Dialect::postgres());
+        let (addition, mut context) = AlterTable::analyze(&addition, context)?.into_parts();
+        assert_eq!(
+            context.apply_alter_table(addition.alter_table_statement().unwrap())?,
+            AlterTableApplication::Applied
+        );
+        assert_eq!(
+            context
+                .get_table_impl(&table_name)
+                .unwrap()
+                .alter_statements()
+                .len(),
+            1
+        );
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::missing("missing_index", "index_not_found")]
+    #[case::foreign("other_index", "index_invalid_alteration")]
+    fn cluster_target_rejection_survives_suppressed_diagnostics(
+        #[case] index: &str,
+        #[case] diagnostic: &str,
+        #[values(false, true)] suppress: bool,
+    ) -> testresult::TestResult {
+        let mut context = schema_creation::postgres(
+            "CREATE TABLE t(a integer);
+             CREATE TABLE other(a integer);
+             CREATE INDEX own_index ON t(a);
+             CREATE INDEX other_index ON other(a)",
+        )?;
+        let name = FullName::with_schema("public", "t");
+        let sql = format!("ALTER TABLE t CLUSTER ON {index}");
+        let statement = public_analysis::statement(&sql, Dialect::postgres());
+        let (alteration, mut context) = if suppress {
+            let StatementNode::AlterRelation(syntax) = statement.node() else {
+                panic!("ALTER TABLE");
+            };
+            context.begin_parameter_type_analysis();
+            let ast =
+                RelationAlteration::from_ast_inner(syntax, &mut context, Some(&source_span()))?;
+            let problems = context.analysis_state_mut().take_problems();
+            assert_eq!(problems[0].code(), diagnostic);
+            (context.finish_analysis(Ok(ast))?, context)
+        } else {
+            let (ast, context) = AlterTable::analyze(&statement, context)?.into_parts();
+            assert_eq!(context.problems()[0].code(), diagnostic);
+            (ast, context)
+        };
+        assert!(matches!(
+            context.apply_alter_table(alteration.alter_table_statement().unwrap()),
+            Err(AlterTableApplicationError::Rejected)
+        ));
+        assert_eq!(context.problems().len(), usize::from(!suppress));
+        assert!(
+            context
+                .get_table_impl(&name)
+                .unwrap()
+                .alter_statements()
+                .is_empty()
+        );
+
+        let context = schema_creation::apply(context, "ALTER TABLE t CLUSTER ON own_index")?;
+        assert_eq!(
+            context
+                .get_table_impl(&name)
+                .unwrap()
+                .alter_statements()
+                .len(),
+            1
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn index_collision_discards_staged_constraint_and_dependency_removals() -> testresult::TestResult
+    {
+        let parent = schema_creation::postgres(
+            "CREATE TABLE t(a integer CONSTRAINT original PRIMARY KEY, b integer);
+             CREATE TABLE child(a integer, CONSTRAINT child_fk FOREIGN KEY (a) REFERENCES t(a))",
+        )?
+        .freeze();
+        let table_name = FullName::with_schema("public", "t");
+        let child_name = FullName::with_schema("public", "child");
+        let old_index = FullName::with_schema("public", "original");
+        let statement = public_analysis::statement(
+            "ALTER TABLE t DROP CONSTRAINT original CASCADE, ADD CONSTRAINT occupied UNIQUE(b)",
+            Dialect::postgres(),
+        );
+        let (ast, context) =
+            AlterTable::analyze(&statement, schema_creation::child(parent.clone()))?.into_parts();
+        let mut context = schema_creation::apply(context, "CREATE TABLE occupied(a integer)")?;
+        assert!(matches!(
+            context.apply_alter_table(ast.alter_table_statement().unwrap()),
+            Err(AlterTableApplicationError::Rejected)
+        ));
+        assert_eq!(context.problems()[0].code(), "conflicting_creation");
+        for table in [
+            context.get_table_impl(&table_name).unwrap(),
+            parent.get_table_impl(&table_name).unwrap(),
+        ] {
+            assert!(table.alter_statements().is_empty());
+            assert!(table.constraint("original").is_some());
+            assert!(table.constraint("occupied").is_none());
+        }
+        assert!(context.get_index_impl(&old_index).is_some());
+        assert!(parent.get_index_impl(&old_index).is_some());
+        assert!(
+            context
+                .get_table_impl(&child_name)
+                .unwrap()
+                .constraint("child_fk")
+                .is_some()
+        );
+        assert!(
+            parent
+                .get_table_impl(&child_name)
+                .unwrap()
+                .constraint("child_fk")
+                .is_some()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn fatal_activation_failure_discards_earlier_staged_effects() -> testresult::TestResult {
+        let parent = schema_creation::postgres(
+            "CREATE TABLE t(a integer);
+             CREATE RULE first_rule AS ON INSERT TO t DO INSTEAD NOTHING;
+             CREATE RULE second_rule AS ON INSERT TO t DO INSTEAD NOTHING",
+        )?
+        .freeze();
+        let name = FullName::with_schema("public", "t");
+        let first = RuleIdentity::new(&name, "first_rule");
+        let second = RuleIdentity::new(&name, "second_rule");
+        let statement = public_analysis::statement(
+            "ALTER TABLE t DISABLE RULE first_rule, DISABLE RULE second_rule",
+            Dialect::postgres(),
+        );
+        let (alteration, mut context) =
+            AlterTable::analyze(&statement, schema_creation::child(parent.clone()))?.into_parts();
+        context.store_rule(&second, None);
+        assert!(matches!(
+            context.apply_alter_table(alteration.alter_table_statement().unwrap()),
+            Err(AlterTableApplicationError::Fatal(_))
+        ));
+        assert_eq!(
+            context.rule(&first).unwrap().activation(),
+            ActivationMode::Ordinary
+        );
+        assert!(context.rule(&second).is_none());
+        assert_eq!(
+            parent.rule(&second).unwrap().activation(),
+            ActivationMode::Ordinary
+        );
+        assert!(
+            context
+                .get_table_impl(&name)
+                .unwrap()
+                .alter_statements()
+                .is_empty()
+        );
+        Ok(())
     }
 }
 

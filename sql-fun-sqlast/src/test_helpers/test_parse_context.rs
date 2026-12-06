@@ -8,12 +8,12 @@ use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
     context::{
-        BaseParseContext, ConflictMasters, CursorBindings, DiagnosticContext, FrozenBaseContext,
-        FunctionInfoRead, FunctionInfoWrite, GetSourcePathWithSpanOpt, IndexInfoRead,
-        MutSourcePathWithSpan, OperatorInfoRead, ParameterTypeHints, ParseContext, RuleInfoRead,
-        SearchPathRead, SequenceInfoRead, SequenceInfoWrite, SourceAccessService, TableInfoRead,
-        TableInfoWrite, TypeInfoRead, TypeInfoWrite, ViewInfoRead, ViewInfoWrite,
-        ownership::OwnershipCatalog,
+        AlterTableApplication, AlterTableApplicationError, BaseParseContext, ConflictMasters,
+        CursorBindings, DiagnosticContext, FrozenBaseContext, FunctionInfoRead, FunctionInfoWrite,
+        GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan, OperatorInfoRead,
+        ParameterTypeHints, ParseContext, RuleInfoRead, SearchPathRead, SequenceInfoRead,
+        SequenceInfoWrite, SourceAccessService, TableInfoRead, TableInfoWrite, TypeInfoRead,
+        TypeInfoWrite, ViewInfoRead, ViewInfoWrite, ownership::OwnershipCatalog,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -397,9 +397,16 @@ impl<Constraints: std::fmt::Debug> TableInfoRead for TestContext<Constraints> {
 }
 
 impl TableInfoWrite for TestParseContext {
-    fn apply_alter_table(mut self, alter_table: &AlterTable) -> Result<Self, AnalysisError> {
+    fn apply_alter_table(
+        &mut self,
+        alter_table: &AlterTable,
+    ) -> Result<AlterTableApplication, AlterTableApplicationError> {
+        alter_table.validate_analysis()?;
+        if alter_table.is_no_op() {
+            return Ok(AlterTableApplication::NoOp);
+        }
         self.alter_tables.push(alter_table.clone());
-        Ok(self)
+        Ok(AlterTableApplication::Applied)
     }
 
     fn apply_drop_table(mut self, drop_table: &DropTable) -> Result<Self, AnalysisError> {

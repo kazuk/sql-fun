@@ -17,7 +17,7 @@ use crate::{
         ColumnAttributeBinding, ColumnDefinition, ColumnDrop, ColumnRename, Constraint,
         CreateTable, FromClause, OwnerSpecification, ResolutionFailure, ScalarAnalysisContext,
         SemScalarExpr, WithClause,
-        problem::{AlterColumnProblem, ViewProblem},
+        problem::{AlterColumnProblem, IndexProblem, IndexProblemKind, ViewProblem},
         search_path::expand_relation_search_path,
     },
 };
@@ -71,15 +71,16 @@ impl AlterObjSubCommand {
         context: &mut impl ParseContext,
         table: &TableName,
         column: &ColumnName,
-    ) -> Result<(), AnalysisError> {
+    ) -> Result<bool, AnalysisError> {
         if let Some(definition) = context.get_table(table)
             && !definition.has_column(column)
         {
             context.report_analysis_problem(AnalysisProblem::column_not_found_in_table(
                 table, column,
             ))?;
+            return Ok(false);
         }
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -178,8 +179,11 @@ impl AlterObjSubCommand {
     ) -> Result<Self, AnalysisError> {
         let name = ColumnName::from(name);
         let expr = SemScalarExpr::from_ast_in(expr, context, &ScalarAnalysisContext::default())?;
-        Self::check_ast_missing_column(context, table, &name)?;
-        Ok(Self::column_default(&name, &expr))
+        let change = Self::column_default(&name, &expr);
+        if !Self::check_ast_missing_column(context, table, &name)? {
+            return Ok(Self::Rejected(Box::new(change)));
+        }
+        Ok(change)
     }
 }
 
@@ -261,10 +265,19 @@ impl AlterObjSubCommand {
             &resolved_table.full_name().schema().cloned(),
             &LocalName::from(name),
         );
-        if context.get_index(&index_name).is_none() {
-            context.report_analysis_problem(AnalysisProblem::index_not_found(name))?;
-        }
-        Ok(Self::cluster_on(name))
+        let command = Self::cluster_on(name);
+        let problem = match context.get_index_impl(&index_name) {
+            None => AnalysisProblem::index_not_found(name),
+            Some(index) if index.target().name() != resolved_table.full_name() => {
+                AnalysisProblem::index(&IndexProblem::target(
+                    &index_name,
+                    IndexProblemKind::ClusterOnWrongTable,
+                ))
+            }
+            Some(_) => return Ok(command),
+        };
+        context.report_analysis_problem(problem)?;
+        Ok(Self::Rejected(Box::new(command)))
     }
 
     pub(crate) fn from_ast_rename(
@@ -295,11 +308,13 @@ impl AlterObjSubCommand {
         column: &AstColumn,
     ) -> Result<Self, AnalysisError> {
         let name = ColumnName::from(name);
-        Self::check_ast_missing_column(context, table, &name)?;
-        Ok(Self::alter_column(
-            &name,
-            &ColumnDefinition::from_ast(column, context, table)?,
-        ))
+        let target_exists = Self::check_ast_missing_column(context, table, &name)?;
+        let command =
+            Self::alter_column(&name, &ColumnDefinition::from_ast(column, context, table)?);
+        if !target_exists {
+            return Ok(Self::Rejected(Box::new(command)));
+        }
+        Ok(command)
     }
 
     pub(crate) fn from_ast_rename_column(

@@ -20,20 +20,20 @@ use crate::{
 
 impl SchemaFileContext {
     pub(super) fn apply_table_rename(
-        mut self,
+        &mut self,
         alteration: &AlterTable,
         destination: &TableName,
-    ) -> Result<Self, AnalysisError> {
+    ) -> Result<(), AnalysisError> {
         let Some(original) = alteration.resolved_target() else {
             return AnalysisError::raise_unexpected_none("applicable rename target");
         };
         let Some(mut definition) = self.get_table_impl(original.full_name()).cloned() else {
             return AnalysisError::raise_unexpected_none("bound rename table");
         };
-        definition.apply_alter(alteration)?;
+        definition.stage_alter(alteration)?;
         definition.rename_relation(original, destination);
         definition.rename_expressions(original, destination)?;
-        let updates = RenameUpdates::prepare(&self, original, destination)?;
+        let updates = RenameUpdates::prepare(self, original, destination)?;
         // All fallible work precedes the commit. A frozen parent is never changed.
         let key = self.inner.catalog.relation_identity(original.full_name());
         self.inner.catalog.renamed_relations.insert(key.clone());
@@ -64,7 +64,7 @@ impl SchemaFileContext {
         }
         self.rename_foreign_key_owners(&key, destination.full_name(), &definition);
         updates.commit(&mut self.inner.catalog, destination);
-        Ok(self)
+        Ok(())
     }
 }
 

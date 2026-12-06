@@ -216,7 +216,13 @@ mod tests {
             pair.into_context(),
             r#"ALTER TABLE public.t ADD COLUMN ok text, ADD COLUMN bad integer COLLATE "C""#,
         )?;
-        assert!(!pair.ast().alter_table_statement().unwrap().can_apply());
+        assert!(
+            pair.ast()
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_err()
+        );
         let table = pair
             .context()
             .get_table(&TableName::from(FullName::with_schema("public", "t")))

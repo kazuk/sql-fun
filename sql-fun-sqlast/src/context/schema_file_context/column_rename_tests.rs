@@ -45,7 +45,7 @@ fn rename_preserves_attributes_order_history_and_parent(
     let result = apply_ownership_sql(context, sql)?;
     assert!(result.context().problems().is_empty());
     let change = result.ast().alter_table_statement().unwrap();
-    assert!(change.can_apply());
+    assert!(change.validate_analysis().is_ok());
     assert_eq!(change.resolved_target().unwrap().full_name(), &name("t"));
     assert_eq!(
         change.column_rename_change().unwrap().source(),
@@ -98,7 +98,9 @@ fn rejection_and_skip_are_atomic(
         "CREATE VIEW v AS SELECT a FROM t",
     ])?;
     let result = apply_ownership_sql(context, sql)?;
-    assert!(!result.ast().alter_table_statement().unwrap().can_apply());
+    let statement = result.ast().alter_table_statement().unwrap();
+    assert_eq!(statement.is_no_op(), count == 0);
+    assert_eq!(statement.validate_analysis().is_err(), count != 0);
     assert_eq!(result.context().problems().len(), count);
     let table = result.context().get_table_impl(&name("t")).unwrap();
     assert!(table.has_column(&ColumnName::from("a")));
@@ -239,7 +241,14 @@ fn sqlite_view_outputs_follow_unaliased_names(
         "CREATE VIEW v AS SELECT a, a AS fixed FROM t",
     ])?;
     let result = sqlite(context, sql)?;
-    assert!(result.ast().alter_table_statement().unwrap().can_apply());
+    assert!(
+        result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_ok()
+    );
     assert!(result.context().problems().is_empty());
     let view = result
         .context()
@@ -306,7 +315,12 @@ fn sqlite_checks_rewritten_namespaces_before_publication(
     let context = sqlite_schema(&["CREATE TABLE t(a)", other, view])?;
     let result = sqlite(context, "ALTER TABLE t RENAME a TO c")?;
     assert_eq!(
-        !result.ast().alter_table_statement().unwrap().can_apply(),
+        !result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_ok(),
         rejected
     );
     let table = result
@@ -422,7 +436,14 @@ fn sqlite_rejects_a_broken_dependent_view_atomically() -> testresult::TestResult
     )?;
     assert!(oracle.execute_batch("ALTER TABLE t RENAME a TO c").is_err());
     let result = sqlite(context, "ALTER TABLE t RENAME a TO c")?;
-    assert!(!result.ast().alter_table_statement().unwrap().can_apply());
+    assert!(
+        result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_err()
+    );
     let view = result
         .context()
         .get_view_impl(&NamesFullName::with_schema("main", "v1"))
@@ -557,7 +578,12 @@ fn sqlite_expanded_outputs_follow_their_source(#[case] view: &str) -> testresult
     oracle.prepare("SELECT c FROM v2")?;
     let result = sqlite(sqlite_schema(&statements)?, "ALTER TABLE t RENAME a TO c")?;
     assert!(
-        result.ast().alter_table_statement().unwrap().can_apply(),
+        result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_ok(),
         "{:?}",
         result.context().problems()
     );
@@ -676,7 +702,14 @@ fn postgres_does_not_enter_sqlite_unfinished_paths(#[case] view: &str) -> testre
         .result_columns()
         .names();
     let result = apply_ownership_sql(context, "ALTER TABLE t RENAME a TO c")?;
-    assert!(result.ast().alter_table_statement().unwrap().can_apply());
+    assert!(
+        result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_ok()
+    );
     assert!(result.context().problems().is_empty());
     assert_eq!(
         result
@@ -709,7 +742,14 @@ fn sqlite_correct_outputs_remain_supported(#[case] view: &str) -> testresult::Te
     use crate::test_helpers::column_rename::{sqlite, sqlite_schema};
     let context = sqlite_schema(&["CREATE TABLE t(a)", "CREATE TABLE u(c)", view])?;
     let result = sqlite(context, "ALTER TABLE t RENAME a TO c")?;
-    assert!(result.ast().alter_table_statement().unwrap().can_apply());
+    assert!(
+        result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_ok()
+    );
     assert!(result.context().problems().is_empty());
     Ok(())
 }

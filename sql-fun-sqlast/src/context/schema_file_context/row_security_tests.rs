@@ -31,7 +31,7 @@ fn row_security_analysis_and_application(
     )?;
     let statement = analyzed.ast().alter_table_statement().unwrap();
     assert_eq!(statement.resolved_target(), Some(&catalog::table_name()));
-    assert!(statement.can_apply());
+    assert!(statement.validate_analysis().is_ok());
     let change = statement.commands()[0].row_security_change().unwrap();
     assert_eq!(change.action(), action);
     assert_eq!(change.outcome(), RowSecurityOutcome::applicable());
@@ -112,7 +112,8 @@ fn row_security_target_outcomes(
     let context = catalog::apply(context, "CREATE VIEW v AS SELECT a FROM t")?.into_context();
     let result = catalog::apply(context, sql)?;
     let statement = result.ast().alter_table_statement().unwrap();
-    assert!(!statement.can_apply());
+    assert_eq!(statement.is_no_op(), outcome == RowSecurityOutcome::Skipped);
+    assert_eq!(statement.validate_analysis().is_err(), diagnostic);
     assert!(statement.resolved_target().is_none());
     assert_eq!(
         statement.commands()[0]
@@ -143,7 +144,7 @@ fn non_table_alter_cannot_change_a_table(#[case] kind: &str) -> testresult::Test
     )?;
     let statement = result.ast().alter_table_statement().unwrap();
     assert_eq!(statement.resolved_target(), Some(&catalog::table_name()));
-    assert!(!statement.can_apply());
+    assert!(statement.validate_analysis().is_err());
     assert_eq!(
         statement.commands()[0]
             .row_security_change()

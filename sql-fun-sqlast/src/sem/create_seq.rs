@@ -120,6 +120,7 @@ impl CreateSequence {
                 | AlterObjSubCommand::AddConstraint(_)
                 | AlterObjSubCommand::ChangeConstraint(_)
                 | AlterObjSubCommand::ClusterOn(_)
+                | AlterObjSubCommand::Rejected(_)
                 | AlterObjSubCommand::RenameTo(_)
                 | AlterObjSubCommand::AddColumn(_)
                 | AlterObjSubCommand::AlterColumn(_, _)

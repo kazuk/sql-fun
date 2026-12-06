@@ -58,25 +58,6 @@ impl ActivationIdentity {
     pub fn rule(identity: &RuleIdentity) -> Self {
         Self::Rule(identity.clone())
     }
-
-    fn apply<C: ParseContext>(&self, context: C, mode: ActivationMode) -> Result<C, AnalysisError> {
-        match self {
-            Self::Trigger(identity) => {
-                let mut definition = context.trigger(identity).cloned().ok_or_else(|| {
-                    AnalysisError::unexpected_input_error("resolved activation trigger is absent")
-                })?;
-                definition.set_activation(mode);
-                context.register_trigger(&definition)
-            }
-            Self::Rule(identity) => {
-                let mut definition = context.rule(identity).cloned().ok_or_else(|| {
-                    AnalysisError::unexpected_input_error("resolved activation rule is absent")
-                })?;
-                definition.set_activation(mode);
-                context.register_rule(&definition)
-            }
-        }
-    }
 }
 
 /// Semantic outcome of one activation subcommand.
@@ -105,15 +86,6 @@ impl ActivationOutcome {
 
     const fn can_apply(&self) -> bool {
         matches!(self, Self::Resolved(_))
-    }
-
-    fn apply<C: ParseContext>(&self, context: C, mode: ActivationMode) -> Result<C, AnalysisError> {
-        match self {
-            Self::Resolved(identities) => identities
-                .iter()
-                .try_fold(context, |ctx, identity| identity.apply(ctx, mode)),
-            Self::Skipped | Self::Rejected => Ok(context),
-        }
     }
 }
 
@@ -146,10 +118,6 @@ impl ActivationChange {
 
     pub(crate) const fn can_apply(&self) -> bool {
         self.outcome.can_apply()
-    }
-
-    pub(crate) fn apply<C: ParseContext>(&self, context: C) -> Result<C, AnalysisError> {
-        self.outcome.apply(context, self.mode)
     }
 
     fn from_ast(command: &AlterCommand) -> Option<Self> {
@@ -504,7 +472,13 @@ mod test_activation {
             RelationAlteration::from_ast_inner(&syntax, &mut context, Some(&source_span()))?;
         assert!(!context.analysis_state_mut().take_problems().is_empty());
         assert!(context.problems().is_empty());
-        assert!(!statement.alter_table_statement().unwrap().can_apply());
+        assert!(
+            statement
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_err()
+        );
         let context = statement.apply_relation_alter(context)?;
         assert_eq!(
             context.rule(&identity).unwrap().activation(),

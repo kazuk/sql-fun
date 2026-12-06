@@ -64,7 +64,7 @@ fn rejected_action_preserves_identity_for_subsequent_analysis() -> testresult::T
         "ALTER TABLE t REPLICA IDENTITY FULL, REPLICA IDENTITY USING INDEX nullable_key",
     )?;
     let statement = rejected.ast().alter_table_statement().unwrap();
-    assert!(!statement.can_apply());
+    assert!(statement.validate_analysis().is_err());
     let change = statement.commands()[1].replica_identity_change().unwrap();
     assert_eq!(
         change.resolved_index(),

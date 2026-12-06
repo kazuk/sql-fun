@@ -9,12 +9,13 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, CheckConstraint,
-        ColumnAttributeAction, ColumnConstraint, ColumnDrop, ColumnNullabilityConstraint,
-        ColumnRename, Constraint, ConstraintAction, ConstraintChangeOutcome, ConstraintNames,
-        ConstraintTarget, CreateIndex, CreateSequence, ForeignKeyColumnConstraint,
-        ForeignKeyConstraint, ImplicitChange, IndirectionExpr, InsertArbiter, Kind,
-        ObjectPrivilegeDeclaration, OwnerSpecification, ReplicaIdentity, RuleIdentity,
-        RuleReferences, SemScalarExpr, SourcePathWithSpan, TriggerReferences, TypeReference,
+        ColumnAttributeAction, ColumnConstraint, ColumnDrop, ColumnDropOutcome,
+        ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintAction,
+        ConstraintChangeOutcome, ConstraintNames, ConstraintTarget, CreateIndex, CreateSequence,
+        ForeignKeyColumnConstraint, ForeignKeyConstraint, ImplicitChange, IndirectionExpr,
+        InsertArbiter, Kind, ObjectPrivilegeDeclaration, OwnerSpecification, ReplicaIdentity,
+        RuleIdentity, RuleReferences, SemScalarExpr, SourcePathWithSpan, TriggerReferences,
+        TypeReference,
         alter_table::AlterObjSubCommand,
         problem::{AlterColumnProblem, CreationProblem},
         traversal::{RelationRenamer, SemanticVisitor, SemanticVisitorMut},
@@ -928,18 +929,18 @@ impl CreateTable {
     }
 
     /// apply `alter table` statement
-    pub fn apply_alter(
+    pub(crate) fn stage_alter(
         &mut self,
         alter_table: &AlterTable,
     ) -> Result<Vec<ImplicitChange>, AnalysisError> {
-        if !alter_table.can_apply() {
-            return Ok(Vec::new());
-        }
         self.alter_statements.push(alter_table.clone());
         let mut implicit_changes = Vec::new();
         for cmd in alter_table.commands() {
             match cmd {
                 AlterObjSubCommand::Activation(_) => {}
+                AlterObjSubCommand::Rejected(_) => {
+                    return AnalysisError::raise_unexpected_input("rejected ALTER TABLE command");
+                }
                 AlterObjSubCommand::ReplicaIdentity(change) => {
                     self.replica_identity = change.identity().clone();
                 }
@@ -993,6 +994,8 @@ impl CreateTable {
                         self.columns.rename_column(rename);
                     }
                 }
+                AlterObjSubCommand::DropColumn(change)
+                    if change.outcome() == ColumnDropOutcome::Skipped => {}
                 AlterObjSubCommand::DropColumn(_) => {
                     todo!("DROP COLUMN catalog application (#1076)")
                 }

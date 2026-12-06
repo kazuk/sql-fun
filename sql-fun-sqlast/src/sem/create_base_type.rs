@@ -1,8 +1,6 @@
 mod alter;
 
-pub use self::alter::{
-    BaseTypeSetting, BaseTypeSettingValue, BaseTypeSettingsChange, SupportFunctionError,
-};
+pub use self::alter::{BaseTypeSetting, BaseTypeSettingValue, BaseTypeSettingsChange};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,8 +9,7 @@ use crate::{
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, AstAndContextPair, ExactFunction, SemAst, TypeDefinition,
-        TypeReference,
+        AnalysisError, AnalysisProblem, AstAndContextPair, SemAst, TypeDefinition, TypeReference,
         pg_type::{PhysicalTypeLayout, TypeCategory, TypeStorage},
     },
 };
@@ -26,6 +23,7 @@ impl CreateType {
                 Ok(SemAst::CreateBaseType(Box::new(BaseTypeDeclaration {
                     definition: TypeDefinition::Shell(reference),
                     options: Vec::new(),
+                    support_functions: BTreeMap::new(),
                     like_type: None,
                 })))
             } else {
@@ -48,7 +46,7 @@ impl CreateType {
                 invalid("type already exists"),
             ));
         }
-        match Self::validate_definition(options, &name, &reference, context) {
+        match Self::validate_definition(options, &name, context) {
             Ok(declaration) => Ok(SemAst::CreateBaseType(Box::new(declaration))),
             Err(failure) => {
                 context.report_analysis_problem(AnalysisProblem::invalid_base_type(
@@ -63,13 +61,12 @@ impl CreateType {
     fn validate_definition(
         options: &[BaseTypeOption],
         name: &FullName,
-        reference: &TypeReference,
         context: &impl ParseContext,
     ) -> Result<BaseTypeDeclaration, InvalidDefinition> {
         if context.get_type_impl(name).is_none() {
             return Err(invalid("a shell declaration is required"));
         }
-        let mut support = SupportFunctions::default();
+        let mut support_functions = BTreeMap::new();
         let mut seen = BTreeSet::new();
         let mut category = TypeCategory::try_from('U').expect("valid default category");
         let mut collatable = false;
@@ -81,7 +78,9 @@ impl CreateType {
             }
             match role {
                 "input" | "output" | "receive" | "send" | "typmod_in" | "typmod_out"
-                | "analyze" | "subscript" => support.insert(option)?,
+                | "analyze" | "subscript" => {
+                    support_functions.insert(role.to_owned(), option.qualified_name()?);
+                }
                 "like" => like_type = Some(option.resolve_like_type(context)?),
                 "element" => option.validate_element(context)?,
                 "category" => category = option.category()?,
@@ -92,7 +91,11 @@ impl CreateType {
                 unknown => return Err(invalid(&format!("unrecognized {unknown} option"))),
             }
         }
-        support.validate(context, reference)?;
+        for required in ["input", "output"] {
+            if !support_functions.contains_key(required) {
+                return Err(invalid(&format!("{required} function is required")));
+            }
+        }
         let definition = TypeDefinition::base(name, category, collatable);
         let definition = if like_type.is_some() {
             definition
@@ -102,6 +105,7 @@ impl CreateType {
         Ok(BaseTypeDeclaration {
             definition,
             options: options.to_vec(),
+            support_functions,
             like_type,
         })
     }
@@ -137,21 +141,30 @@ mod application_tests {
         for sql in [
             "CREATE TYPE public.source AS ENUM ('value')",
             "CREATE TYPE public.demo",
-            "CREATE FUNCTION public.demo_in(pg_catalog.cstring) RETURNS public.demo LANGUAGE internal AS 'int4in'",
-            "CREATE FUNCTION public.demo_out(public.demo) RETURNS pg_catalog.cstring LANGUAGE internal AS 'int4out'",
         ] {
             context = apply_ownership_sql(context, sql)?.into_context();
         }
         let result = apply_ownership_sql(
             context,
-            "CREATE TYPE public.demo (STORAGE = extended, LIKE = source, INPUT = public.demo_in, OUTPUT = public.demo_out, INTERNALLENGTH = 4)",
+            r#"CREATE TYPE public.demo (
+                STORAGE = extended, LIKE = source,
+                INPUT = "Support.Schema"."DemoIn", OUTPUT = demo_out,
+                INTERNALLENGTH = 4, ANALYSE = "DemoAnalyze"
+            )"#,
         )?;
         let SemAst::CreateBaseType(declaration) = result.ast() else {
             panic!("expected completed base type");
         };
         assert_eq!(
             declaration.option_names().collect::<Vec<_>>(),
-            ["storage", "like", "input", "output", "internallength"]
+            [
+                "storage",
+                "like",
+                "input",
+                "output",
+                "internallength",
+                "analyse"
+            ]
         );
         assert_eq!(
             declaration.options[0].storage().ok(),
@@ -163,6 +176,18 @@ mod application_tests {
                 &FullName::with_schema("public", "source"),
                 false,
             ))
+        );
+        assert_eq!(
+            declaration.support_function_name("input"),
+            Some(&FullName::with_schema("Support.Schema", "DemoIn"))
+        );
+        assert_eq!(
+            declaration.support_function_name("output"),
+            Some(&FullName::from_local_name("demo_out"))
+        );
+        assert_eq!(
+            declaration.support_function_name("analyze"),
+            Some(&FullName::from_local_name("DemoAnalyze"))
         );
         assert!(declaration.definition().physical_layout().is_none());
         assert!(
@@ -179,6 +204,8 @@ mod application_tests {
         "LIKE = public.missing",
         "type public.missing does not exist or is incomplete"
     )]
+    #[case("OUTPUT = demo_out", "input function is required")]
+    #[case("INPUT = demo_in", "output function is required")]
     #[case(
         "CATEGORY = ''",
         "type category must begin with a printable ASCII character"
@@ -221,6 +248,7 @@ mod application_tests {
 pub struct BaseTypeDeclaration {
     definition: TypeDefinition,
     options: Vec<BaseTypeOption>,
+    support_functions: BTreeMap<String, FullName>,
     like_type: Option<TypeReference>,
 }
 
@@ -235,6 +263,12 @@ impl BaseTypeDeclaration {
     #[must_use]
     pub const fn like_type(&self) -> Option<&TypeReference> {
         self.like_type.as_ref()
+    }
+
+    /// The opaque support-function name for a normalized option such as `input` or `analyze`.
+    #[must_use]
+    pub fn support_function_name(&self, option: &str) -> Option<&FullName> {
+        self.support_functions.get(option)
     }
 
     /// Names of explicitly written options in declaration order.
@@ -507,83 +541,5 @@ impl BaseTypeOption {
             return Err(invalid("a pseudo-type cannot be an element type"));
         }
         Ok(())
-    }
-}
-
-#[derive(Default)]
-struct SupportFunctions<'a>(BTreeMap<&'a str, FullName>);
-
-impl<'a> SupportFunctions<'a> {
-    fn insert(&mut self, option: &'a BaseTypeOption) -> Result<(), InvalidDefinition> {
-        self.0.insert(option.role(), option.qualified_name()?);
-        Ok(())
-    }
-
-    fn validate(
-        self,
-        context: &impl ParseContext,
-        reference: &TypeReference,
-    ) -> Result<(), InvalidDefinition> {
-        for required in ["input", "output"] {
-            if !self.0.contains_key(required) {
-                return Err(invalid(&format!("{required} function is required")));
-            }
-        }
-        for (role, routine) in self.0 {
-            Self::resolve_support_function(context, reference, role, &routine, false)
-                .map_err(|error| invalid(&error.message(role, &routine)))?;
-        }
-        Ok(())
-    }
-
-    fn resolve_support_function(
-        context: &impl ParseContext,
-        base: &TypeReference,
-        role: &str,
-        routine: &FullName,
-        altering: bool,
-    ) -> Result<ExactFunction, SupportFunctionError> {
-        let builtin = |name| {
-            TypeReference::concrete_type_ref(&FullName::with_schema("pg_catalog", name), false)
-        };
-        let (args, result, alternate) = match role {
-            "input" => (vec![builtin("cstring")], base.clone(), true),
-            "output" => (vec![base.clone()], builtin("cstring"), false),
-            "receive" => (vec![builtin("internal")], base.clone(), true),
-            "send" => (vec![base.clone()], builtin("bytea"), false),
-            "typmod_in" => (
-                vec![TypeReference::concrete_type_ref(
-                    &FullName::with_schema("pg_catalog", "cstring"),
-                    true,
-                )],
-                builtin("int4"),
-                false,
-            ),
-            "typmod_out" => (vec![builtin("int4")], builtin("cstring"), false),
-            "analyze" => (vec![builtin("internal")], builtin("bool"), false),
-            "subscript" => (vec![builtin("internal")], builtin("internal"), false),
-            _ => unreachable!("only recognized support roles reach signature lookup"),
-        };
-        let mut args = args.into_iter().map(Some).collect::<Vec<_>>();
-        let mut exact = context.find_exact_function(routine, &args);
-        if alternate && (exact.is_none() || altering) {
-            args.extend([Some(builtin("oid")), Some(builtin("int4"))]);
-            let alternate = context.find_exact_function(routine, &args);
-            if exact.is_some() && alternate.is_some() {
-                return Err(SupportFunctionError::Ambiguous);
-            }
-            exact = exact.or(alternate);
-        }
-        let function = exact.ok_or(SupportFunctionError::NotFound)?;
-        if function.overload().ret_type().as_ref() != Some(&result) {
-            return Err(SupportFunctionError::InvalidReturn(Box::new(function)));
-        }
-        if altering
-            && role == "subscript"
-            && function.name() == &FullName::with_schema("pg_catalog", "array_subscript_handler")
-        {
-            return Err(SupportFunctionError::ReservedHandler(Box::new(function)));
-        }
-        Ok(function)
     }
 }

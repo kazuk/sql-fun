@@ -136,42 +136,34 @@
     }
   },
   {
-    "name": "missing_support_function",
+    "name": "send_accepts_name_missing_from_catalog",
     "sql": "ALTER TYPE base_value SET (SEND = public.missing)",
     "expected": {
-      "diagnostics": [
-        "base_type_invalid_definition"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
   {
-    "name": "wrong_support_function_result",
+    "name": "send_accepts_name_with_different_return_type",
     "sql": "ALTER TYPE base_value SET (SEND = public.base_value_out)",
     "expected": {
-      "diagnostics": [
-        "base_type_invalid_definition"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
   {
-    "name": "wrong_support_function_argument",
+    "name": "send_accepts_name_with_different_argument_type",
     "sql": "ALTER TYPE base_value SET (SEND = pg_catalog.int4send)",
     "expected": {
-      "diagnostics": [
-        "base_type_invalid_definition"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
   {
-    "name": "wrong_subscript_function_result",
+    "name": "subscript_accepts_name_with_different_return_type",
     "sql": "ALTER TYPE base_value SET (SUBSCRIPT = public.base_value_analyze)",
     "expected": {
-      "diagnostics": [
-        "base_type_invalid_definition"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
@@ -224,12 +216,10 @@
     }
   },
   {
-    "name": "ambiguous_receive",
+    "name": "receive_accepts_name_with_multiple_overloads",
     "sql": "ALTER TYPE base_value SET (RECEIVE = public.base_value_recv)",
     "expected": {
-      "diagnostics": [
-        "base_type_invalid_definition"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
@@ -270,6 +260,57 @@
         "query_deparse"
       ],
       "columns": []
+    }
+  },
+  {
+    "name": "varchar_receive_from_filtered_inventory",
+    "sql": "ALTER TYPE pg_catalog.varchar SET (RECEIVE = pg_catalog.varcharrecv)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "malformed_support_function_name",
+    "sql": "ALTER TYPE public.base_value SET (SEND = 42)",
+    "expected": {
+      "diagnostics": [
+        "base_type_invalid_definition"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "ordinary_send_function_call",
+    "sql": "SELECT pg_catalog.int4send(42) AS bytes",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "bytes",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bytea",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "ordinary_send_function_rejects_incompatible_argument",
+    "sql": "SELECT pg_catalog.int4send(true)",
+    "expected": {
+      "diagnostics": [
+        "function_overload_resolution_failed"
+      ],
+      "columns": [
+        {
+          "name": "int4send",
+          "nullability": "unknown"
+        }
+      ]
     }
   }
 ]

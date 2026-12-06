@@ -26,8 +26,16 @@ not install database input/output functions or validate values at runtime.
 In PostgreSQL schema and extension analysis, a shell declaration
 (`CREATE TYPE name`) reserves the type name so its input and output functions
 can declare it as an argument or result. A subsequent base definition
-(`CREATE TYPE name (...)`) resolves its support functions and makes the
+(`CREATE TYPE name (...)`) requires `INPUT` and `OUTPUT` and makes the
 completed type and its `name[]` array form available to subsequent analysis.
+Analysis retains the names supplied in `INPUT`, `OUTPUT`, `RECEIVE`, `SEND`,
+`TYPMOD_IN`, `TYPMOD_OUT`, `ANALYZE` (also spelled `ANALYSE`), and
+`SUBSCRIPT` as opaque identifiers. The names keep their qualification and quoted
+identifier values. Analysis skips routine lookup, existence checks, signature
+checks, and internal ABI validation for these settings. PostgreSQL validates
+the callbacks at execution. Ordinary SQL function calls use normal function
+resolution.
+
 A shell cannot serve as a table column type. Base definitions retain the
 written physical-layout options in order.
 A `LIKE` clause resolves its source type using PostgreSQL type names and
@@ -62,20 +70,17 @@ completed PostgreSQL base types. A schema-qualified name selects the type
 directly, and an unqualified name resolves through the active search path.
 
 `RECEIVE`, `SEND`, `TYPMOD_IN`, `TYPMOD_OUT`, `ANALYZE`, and
-`SUBSCRIPT` accept a support function with the required argument and return
-types, or `NONE` to remove the function in PostgreSQL. Analysis validates
-these settings without invoking the functions. `STORAGE` accepts `plain`,
+`SUBSCRIPT` accept an opaque support-function name, or `NONE` to remove the
+function in PostgreSQL. Analysis uses the same name handling as for a base
+type declaration. For example, `ALTER TYPE pg_catalog.varchar SET (RECEIVE =
+pg_catalog.varcharrecv)` can be analyzed with the bundled catalog.
+`STORAGE` accepts `plain`,
 `external`, `extended`, or `main`. Subsequent statements use the updated
 storage setting. Fixed-size types require `plain`, and a type with a
 non-plain setting cannot return to `plain`. If a statement repeats
 `STORAGE`, each assignment is checked against the setting before the
 statement and the last value takes effect. A rejected statement preserves
 the type and its previous settings.
-
-Some builtin type support functions, such as `pg_catalog.varcharrecv` and
-`pg_catalog.jsonb_subscript_handler`, are missing from the routine catalog.
-Naming one in an alteration produces a support-function diagnostic
-([#1260](https://github.com/kazuk/sql-fun/issues/1260)).
 
 A catalog extracted before base type eligibility and storage metadata were
 available may need a fresh extraction to analyze these alterations. PostgreSQL

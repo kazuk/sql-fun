@@ -1369,21 +1369,13 @@ impl CreateTable {
             })
     }
 
-    pub(crate) fn remove_catalog_foreign_key(
-        &mut self,
-        identity: &str,
-        source: &AlterTable,
-        record_history: bool,
-    ) -> bool {
+    pub(crate) fn remove_catalog_foreign_key(&mut self, identity: &str) -> bool {
         if self
             .constraints
             .get(identity)
             .is_some_and(|entry| entry.as_foreign_key().is_some())
         {
             self.constraints.remove(identity);
-            if record_history {
-                self.record_cascade_source(source);
-            }
             return true;
         }
         false
@@ -1403,8 +1395,6 @@ impl CreateTable {
         &mut self,
         name: Option<&str>,
         slot: Option<usize>,
-        source: &AlterTable,
-        record_history: bool,
     ) -> bool {
         let target = self
             .columns
@@ -1422,15 +1412,12 @@ impl CreateTable {
                 name.unwrap_or_default(),
                 &ConstraintTarget::Inline(Box::new(target)),
             );
-            if record_history {
-                self.record_cascade_source(source);
-            }
             return true;
         }
         false
     }
 
-    fn record_cascade_source(&mut self, source: &AlterTable) {
+    pub(crate) fn record_cascade_source(&mut self, source: &AlterTable) {
         let location = source.source_span();
         if self.alter_statements.last().is_some_and(|previous| {
             let previous = previous.source_span();

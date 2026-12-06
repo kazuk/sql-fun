@@ -67,7 +67,8 @@ sequence, or materialized view under a requested name still causes an error.
 materialized view would remain. You can include dependent ordinary views
 in the same `DROP VIEW` statement. `CASCADE` also removes transitively
 dependent views and materialized views. Rules and triggers owned by a
-removed view disappear with it. A rejected statement leaves every target
+removed view disappear with it, as do indexes on a removed materialized
+view. A rejected statement leaves every target
 available. Subsequent statements see removed names as absent and can
 recreate them.
 
@@ -75,9 +76,9 @@ An extension script can drop its own member views. A direct drop outside
 that script is rejected while the extension still owns the view.
 
 A column default on a surviving view can also block `RESTRICT`. Analysis
-stops if `CASCADE` would need to remove such a default, an index on a
-dependent materialized view, or an extension. Dependency registration
-currently covers view queries and view column defaults. Other objects,
+stops if `CASCADE` would need to remove such a default or an extension.
+Dependency registration covers view queries, view column defaults, and
+indexes attached to materialized views. Other objects,
 including dependencies inside SQL-standard routine bodies, need separate
 catalog support.
 Further dependency coverage is tracked in

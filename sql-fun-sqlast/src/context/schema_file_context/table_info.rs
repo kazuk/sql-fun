@@ -116,7 +116,7 @@ impl SchemaFileContext {
             {
                 self.apply_dependency_removals(
                     change.dependency_removals(),
-                    DependencyRemovalSource::AlterTable(statement),
+                    DependencyRemovalSource::from_alter_table(statement),
                 )?;
                 self.clear_dependencies(&DependencyIdentity::Constraint(
                     table.clone(),

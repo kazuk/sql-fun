@@ -252,8 +252,7 @@ pub enum OperatorDefinition {
 }
 
 impl OperatorDefinition {
-    /// Visit each exact retained operand signature.
-    pub fn visit_operands(
+    pub(crate) fn visit_operands(
         &self,
         mut visit: impl FnMut(Option<&TypeReference>, Option<&TypeReference>),
     ) {

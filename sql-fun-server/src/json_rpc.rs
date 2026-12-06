@@ -72,6 +72,14 @@ impl From<SqlFunServerApiError> for JsonRpcError {
 }
 
 impl JsonRpcError {
+    pub(crate) fn describe_error(code: i32, message: &str) -> Self {
+        Self {
+            code,
+            message: message.to_owned(),
+            data: None,
+        }
+    }
+
     /// error code for parameter missing
     // TODO: Fixme value
     const CODE_PARAMETER_REQUIRED: i32 = 0;

@@ -8,7 +8,7 @@ use serde_json::Value;
 use sql_fun_client::{
     ConnectionOptions, JsonRpcResponse, TcpJsonRpcClientAsync,
     payloads::{
-        AnalyzeQueryArgs, DescribeTableArgs, EchoArgs, InitializeSchemaArgs, ReadCollectionArgs,
+        AnalyzeQueryArgs, EchoArgs, InitializeSchemaArgs, ReadCollectionArgs,
         ReleaseCollectionArgs, ReportLintExpectationsArgs,
     },
 };
@@ -173,12 +173,12 @@ impl ApiInput {
             "tokenize_sql" => typed::<::sql_fun_server_api::payloads::TokenizeSqlArgs>(params),
             "echo" => typed::<EchoArgs>(params),
             "initialize_schema_context" => typed::<InitializeSchemaArgs>(params),
+            "describe_object" => typed::<::sql_fun_client::payloads::DescribeObjectArgs>(params),
             "list_object" => typed::<::sql_fun_client::payloads::ListObjectArgs>(params),
             "read_collection" => typed::<ReadCollectionArgs>(params),
             "release_collection" => typed::<ReleaseCollectionArgs>(params),
             "analyze_query" => typed::<AnalyzeQueryArgs>(params),
             "report_lint_expectations" => typed::<ReportLintExpectationsArgs>(params),
-            "describe_table" => typed::<DescribeTableArgs>(params),
             _ => anyhow::bail!("unknown API method {method}"),
         }
     }
@@ -224,8 +224,10 @@ mod test_input {
         r#"{"context_handle":"c","query":{"Text":"select 1"}}"#
     )]
     #[case::lint_report("report_lint_expectations", r#"{"context_handle":"c"}"#)]
-    #[case::describe("describe_table", r#"{"schema_name":"public","local_name":"t"}"#)]
-    #[case::positional("describe_table", r#"["public","t"]"#)]
+    #[case::describe(
+        "describe_object",
+        r#"{"context_handle":"c","resource_id":"schema:public"}"#
+    )]
     fn uses_public_argument_types(#[case] method: &str, #[case] params: &str) {
         let line = format!(r#"{{"method":"{method}","params":{params}}}"#);
         let request = ApiInput::parse(&line).unwrap();
@@ -244,7 +246,7 @@ mod test_input {
             "release_collection",
             "analyze_query",
             "report_lint_expectations",
-            "describe_table"
+            "describe_object"
         )]
         method: &str,
     ) {

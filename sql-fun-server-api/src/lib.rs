@@ -118,12 +118,23 @@ mod rpc_schema {
     use crate::{
         Collection,
         payloads::{
-            AnalyzeQueryArgs, AnalyzeQueryResponse, EchoArgs, InitializeSchemaArgs, ListObjectArgs,
-            ObjectSummary, ReadCollectionArgs, ReleaseCollectionArgs, ReportLintExpectationsArgs,
-            ReportLintExpectationsResponse, SchemaContext, SqlToken, TokenizeSqlArgs,
+            AnalyzeQueryArgs, AnalyzeQueryResponse, DescribeObjectArgs, DescribeObjectResponse,
+            EchoArgs, InitializeSchemaArgs, ListObjectArgs, ObjectSummary, ReadCollectionArgs,
+            ReleaseCollectionArgs, ReportLintExpectationsArgs, ReportLintExpectationsResponse,
+            SchemaContext, SqlToken, TokenizeSqlArgs,
         },
     };
     use ::typed_openrpc::RpcMethod;
+
+    pub struct DescribeObjectMethod;
+
+    impl RpcMethod for DescribeObjectMethod {
+        const NAME: &'static str = "describe_object";
+        const SUMMARY: &'static str = "describe the exact resource in the selected schema context";
+
+        type Params = DescribeObjectArgs;
+        type Result = DescribeObjectResponse;
+    }
 
     pub struct ListObjectMethod;
 
@@ -209,6 +220,7 @@ mod rpc_schema {
         registry.register_method::<TokenizeSqlMethod>();
         registry.register_method::<InitializeSchemaContextMethod>();
         registry.register_method::<ListObjectMethod>();
+        registry.register_method::<DescribeObjectMethod>();
         registry.register_method::<ReadCollectionMethod>();
         registry.register_method::<ReleaseCollectionMethod>();
         registry.register_method::<AnalyzeQueryMethod>();

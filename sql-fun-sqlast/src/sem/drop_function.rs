@@ -150,7 +150,7 @@ impl FunctionTombstone {
 pub enum ViewDropCause {
     /// A DROP FUNCTION cascade.
     Function(Arc<DropFunction>),
-    /// A DROP VIEW statement.
+    /// A DROP VIEW or DROP MATERIALIZED VIEW statement.
     View(Arc<DropView>),
     /// A DROP OPERATOR cascade.
     Operator,

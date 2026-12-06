@@ -1,6 +1,9 @@
 use crate::{
-    ast::{self, Dialect, ObjectKind},
-    context::ParseContext,
+    ast::{self, Dialect, Name, ObjectKind},
+    context::{
+        ParseContext,
+        dependency::{DependencyDropAnalysis, DependencyIdentity, DependencyRegistration},
+    },
     names::{CatalogName, FullName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, DropDependencyBehavior, Kind, OwnershipIdentity,
@@ -81,7 +84,7 @@ impl DropViewTarget {
     }
 }
 
-/// DROP VIEW and the outcome of its catalog validation.
+/// A view drop and the outcome of its catalog validation.
 #[derive(Clone, Debug, derive_getters::Getters)]
 pub struct DropView {
     targets: Vec<DropViewTarget>,
@@ -97,6 +100,10 @@ pub struct DropView {
     blocking_members: Vec<FullName>,
     #[getter(copy)]
     applicable: bool,
+    #[getter(copy)]
+    materialized: bool,
+    #[getter(skip)]
+    dependency_removals: Vec<DependencyRegistration>,
 }
 
 impl DropView {
@@ -104,30 +111,75 @@ impl DropView {
         ast: &ast::DropView,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
+        Self::analyze_targets(
+            ast.targets(),
+            ast.if_exists(),
+            ast.behavior(),
+            false,
+            context,
+        )
+    }
+
+    pub(crate) fn analyze_materialized(
+        ast: &ast::DropMaterializedView,
+        context: &mut impl ParseContext,
+    ) -> Result<Self, AnalysisError> {
+        Self::analyze_targets(
+            ast.targets(),
+            ast.if_exists(),
+            ast.behavior(),
+            true,
+            context,
+        )
+    }
+
+    fn analyze_targets(
+        targets: &[Name],
+        if_exists: bool,
+        behavior: ast::DropBehavior,
+        materialized: bool,
+        context: &mut impl ParseContext,
+    ) -> Result<Self, AnalysisError> {
         let mut statement = Self {
             targets: Vec::new(),
             source: context.get_source_path_with_span().cloned(),
-            if_exists: ast.if_exists(),
-            behavior: DropDependencyBehavior::from_ast(&ast.behavior()),
+            if_exists,
+            behavior: DropDependencyBehavior::from_ast(&behavior),
             removals: Vec::new(),
             trigger_removals: Vec::new(),
             dependent_views: Vec::new(),
             blocking_members: Vec::new(),
             applicable: true,
+            materialized,
+            dependency_removals: Vec::new(),
         };
-        for name in ast.targets() {
+        for name in targets {
             statement.resolve_target(FullName::from_ast_name(name)?, context)?;
         }
         if context.dialect() == Dialect::postgres()
             && statement.applicable
             && !statement.removals.is_empty()
         {
-            statement.validate_dependencies(context)?;
+            if materialized {
+                statement.resolve_registered_dependencies(context)?;
+            } else {
+                statement.validate_dependencies(context)?;
+            }
         }
         if statement.applicable {
             statement.resolve_trigger_removals(context)?;
         }
         Ok(statement)
+    }
+
+    pub(crate) fn dependency_removals(&self) -> &[DependencyRegistration] {
+        &self.dependency_removals
+    }
+
+    pub(crate) fn application_roots(&self) -> impl Iterator<Item = &FullName> {
+        self.removals
+            .iter()
+            .filter(|name| !self.materialized || !self.dependent_views.contains(name))
     }
 
     fn resolve_trigger_removals(
@@ -175,7 +227,7 @@ impl DropView {
         let outcome = if sqlite {
             Self::lookup_sqlite(&request, context, turso)
         } else {
-            Self::lookup_postgres(&request, context)
+            Self::lookup_postgres(&request, self.materialized, context)
         };
         let problem = match &outcome {
             DropViewLookup::Resolved(name) => {
@@ -217,7 +269,11 @@ impl DropView {
         Ok(())
     }
 
-    fn lookup_postgres(request: &FullName, context: &impl ParseContext) -> DropViewLookup {
+    fn lookup_postgres(
+        request: &FullName,
+        materialized: bool,
+        context: &impl ParseContext,
+    ) -> DropViewLookup {
         match postgres_database(request.catalog().map(CatalogName::as_str), context) {
             Ok(()) => {}
             Err(DatabaseNameError::Related(_)) => return DropViewLookup::CrossDatabase,
@@ -227,7 +283,8 @@ impl DropView {
         match expand_relation_search_path(context, &name, |key| {
             context.object_kind(key).map(|kind| (key.clone(), kind))
         }) {
-            Some((name, Kind::View)) => DropViewLookup::Resolved(name),
+            Some((name, Kind::View)) if !materialized => DropViewLookup::Resolved(name),
+            Some((name, Kind::MaterializedView)) if materialized => DropViewLookup::Resolved(name),
             Some((name, kind)) => DropViewLookup::WrongKind(name, kind),
             None => DropViewLookup::Missing,
         }
@@ -366,6 +423,75 @@ mod test_sqlite {
 }
 
 impl DropView {
+    fn resolve_registered_dependencies(
+        &mut self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        let targets: Vec<_> = self
+            .removals
+            .iter()
+            .cloned()
+            .map(DependencyIdentity::Relation)
+            .collect();
+        match DependencyDropAnalysis::default().resolve_all(
+            context,
+            &targets,
+            self.behavior.is_cascade(),
+        ) {
+            Ok(removals) => self.dependency_removals = removals,
+            Err(dependent) => {
+                self.applicable = false;
+                context.report_analysis_problem(AnalysisProblem::view(
+                    &ViewProblem::drop_dependency(dependent.relation_name()),
+                ))?;
+                return Ok(());
+            }
+        }
+        self.dependent_views
+            .extend(
+                self.dependency_removals
+                    .iter()
+                    .filter_map(|edge| match edge.dependent() {
+                        DependencyIdentity::Relation(name) => Some(name.clone()),
+                        _ => None,
+                    }),
+            );
+        self.validate_extension_membership(context)?;
+        if self.applicable {
+            self.removals.extend(self.dependent_views.iter().cloned());
+        }
+        Ok(())
+    }
+
+    fn validate_extension_membership(
+        &mut self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        for name in self.removals.iter().chain(&self.dependent_views) {
+            let kind = if context.object_kind(name) == Some(Kind::MaterializedView) {
+                ObjectKind::MATERIALIZED_VIEW
+            } else {
+                ObjectKind::VIEW
+            };
+            let member = OwnershipIdentity::named(kind, name);
+            if let Some(extension) = context.extension_membership(&member)
+                && context.active_extension() != Some(extension)
+            {
+                if self.dependent_views.contains(name) {
+                    return Err(AnalysisError::unexpected_input_error(
+                        "cascading to an extension-owned view is unsupported (#1197)",
+                    ));
+                }
+                self.applicable = false;
+                self.blocking_members.push(name.clone());
+                context.report_analysis_problem(AnalysisProblem::view(
+                    &ViewProblem::drop_extension_member(name),
+                ))?;
+            }
+        }
+        Ok(())
+    }
+
     fn validate_dependencies(
         &mut self,
         context: &mut impl ParseContext,

@@ -3,7 +3,7 @@ use crate::{
     ast::ObjectKind,
     context::{
         BaseParseContext, ParseContext, TableInfoRead, TableInfoWrite,
-        dependency::DependencyIdentity,
+        dependency::{DependencyIdentity, DependencyRemovalSource},
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
@@ -114,7 +114,10 @@ impl SchemaFileContext {
                 && change.outcome() == ConstraintChangeOutcome::Valid
                 && matches!(change.action(), ConstraintAction::Drop(_))
             {
-                self.apply_dependency_removals(change.dependency_removals(), statement)?;
+                self.apply_dependency_removals(
+                    change.dependency_removals(),
+                    DependencyRemovalSource::AlterTable(statement),
+                )?;
                 self.clear_dependencies(&DependencyIdentity::Constraint(
                     table.clone(),
                     change.name().clone(),

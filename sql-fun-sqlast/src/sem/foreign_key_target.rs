@@ -2,7 +2,7 @@
 
 use crate::{
     ast::Dialect,
-    context::{ParseContext, dependency::ConstraintDropAnalysis},
+    context::{ParseContext, dependency::DependencyDropAnalysis},
     names::{ColumnName, FullName as NamesFullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CreateIndex, CreateTable, TypeReference,
@@ -77,7 +77,7 @@ pub(crate) struct ForeignKeyIndexScope<'a> {
     pub(crate) table: &'a NamesFullName,
     pub(crate) definition: Option<&'a CreateTable>,
     pub(crate) indexes: &'a [CreateIndex],
-    pub(crate) drops: Option<&'a ConstraintDropAnalysis>,
+    pub(crate) drops: Option<&'a DependencyDropAnalysis>,
 }
 
 /// A completed target lookup: `None` means the relation was unresolved.

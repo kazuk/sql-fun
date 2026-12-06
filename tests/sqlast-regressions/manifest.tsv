@@ -109,6 +109,7 @@ foreign-server	project	foreign-server.sql	4	17,18,19
 access-methods	project	access-methods.sql	3	17,18,19
 drop-function	project	drop-function.sql	9	17,18,19
 drop-operator	project	drop-operator.sql	11	17,18,19
+drop-materialized-view	project	drop-materialized-view.sql	10	17,18,19
 drop-view	project	drop-view.sql	10	17,18,19
 extension-membership	project	extension-membership.sql	7	17,18,19
 alter-function-parallel	project	alter-function-parallel.sql	14	17,18,19

@@ -1,0 +1,154 @@
+[
+  {
+    "name": "removed_mv_child",
+    "sql": "SELECT 1 AS n FROM public.mv_child",
+    "expected": {
+      "diagnostics": [
+        "relation_not_found"
+      ],
+      "columns": [
+        {
+          "name": "n",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "removed_mv_leaf",
+    "sql": "SELECT 1 AS n FROM public.mv_leaf",
+    "expected": {
+      "diagnostics": [
+        "relation_not_found"
+      ],
+      "columns": [
+        {
+          "name": "n",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "removed_mv_group",
+    "sql": "SELECT 1 AS n FROM public.mv_group",
+    "expected": {
+      "diagnostics": [
+        "relation_not_found"
+      ],
+      "columns": [
+        {
+          "name": "n",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "removed_mv_group_child",
+    "sql": "SELECT 1 AS n FROM public.mv_group_child",
+    "expected": {
+      "diagnostics": [
+        "relation_not_found"
+      ],
+      "columns": [
+        {
+          "name": "n",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "recreated",
+    "sql": "SELECT n FROM public.mv_root",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "n",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "missing",
+    "sql": "DROP MATERIALIZED VIEW public.mv_absent",
+    "expected": {
+      "diagnostics": [
+        "query_deparse",
+        "view_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "skip_missing",
+    "sql": "DROP MATERIALIZED VIEW IF EXISTS public.mv_absent",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "wrong_kind",
+    "sql": "DROP MATERIALIZED VIEW IF EXISTS public.mv_atomic, public.mv_retained_child",
+    "expected": {
+      "diagnostics": [
+        "query_deparse",
+        "drop_view_wrong_kind"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "restrict_default",
+    "sql": "DROP MATERIALIZED VIEW public.mv_retained",
+    "expected": {
+      "diagnostics": [
+        "query_deparse",
+        "drop_view_dependency"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "restrict_explicit",
+    "sql": "DROP MATERIALIZED VIEW public.mv_retained RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "query_deparse",
+        "drop_view_dependency"
+      ],
+      "columns": []
+    }
+  }
+]

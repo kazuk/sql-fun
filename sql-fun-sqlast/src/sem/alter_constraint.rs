@@ -9,7 +9,7 @@ use crate::{
     },
     context::{
         ParseContext,
-        dependency::{ConstraintDropAnalysis, DependencyIdentity, DependencyRegistration},
+        dependency::{DependencyDropAnalysis, DependencyIdentity, DependencyRegistration},
     },
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -291,7 +291,7 @@ impl AlterConstraint {
             table.as_ref(),
             &mut definition,
             false,
-            &mut ConstraintDropAnalysis::default(),
+            &mut DependencyDropAnalysis::default(),
         )?;
         Ok(Some(AlterObjSubCommand::ChangeConstraint(Box::new(change))))
     }
@@ -339,7 +339,7 @@ impl AlterConstraint {
             context.report_analysis_problem(AnalysisProblem::relation_not_found(&requested))?;
         }
         let mut commands = Vec::new();
-        let mut drops = ConstraintDropAnalysis::default();
+        let mut drops = DependencyDropAnalysis::default();
         let mut ordered: Vec<_> = ast.commands().iter().collect();
         ordered.sort_by_key(|command| {
             Self::ast_command(command).map_or_else(
@@ -403,7 +403,7 @@ impl AlterConstraint {
         table: Option<&TableName>,
         definition: &mut Option<CreateTable>,
         skipped: bool,
-        drops: &mut ConstraintDropAnalysis,
+        drops: &mut DependencyDropAnalysis,
     ) -> Result<Self, AnalysisError> {
         let mut change = Self::resolve(command, context, table, definition.as_ref(), skipped)?;
         if let ConstraintAction::Drop(options) = change.action()

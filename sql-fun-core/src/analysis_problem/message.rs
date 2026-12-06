@@ -280,7 +280,7 @@ impl DiagnosticMessage for ViewProblem {
             Self::DropWrongKind(name, kind) => vec![
                 format!("cannot drop {kind} ").into(),
                 name.into(),
-                " with DROP VIEW".into(),
+                " as the requested view kind".into(),
             ],
             Self::DropExtensionMember(name) => vec![
                 "cannot drop view ".into(),

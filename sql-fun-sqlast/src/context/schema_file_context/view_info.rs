@@ -6,6 +6,10 @@ use crate::{
     context::{
         BaseParseContext, ExtensionInfoRead, ObjectInfoRead, ParseContext, RuleInfoWrite,
         TriggerInfoWrite, ViewDependents, ViewInfoRead, ViewInfoWrite,
+        dependency::{
+            CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
+            DependencyRemovalSource,
+        },
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, OperatorName},
@@ -53,6 +57,39 @@ impl CascadeRemoval for DependentView {
 
     fn remove(&self, context: &mut SchemaFileContext) -> Result<(), AnalysisError> {
         context.remove_operator_dependent_view(&self.0)
+    }
+}
+
+impl CatalogDependent for DependentView {
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        let DependencyRemovalSource::DropView(statement) = source else {
+            return AnalysisError::raise_unexpected_input("view removal requires a view drop");
+        };
+        context.remove_view_for_drop(&self.0, statement)
+    }
+}
+
+#[derive(Debug)]
+struct DependentViewDefault(FullName);
+
+impl CatalogDependent for DependentViewDefault {
+    fn remove(
+        &self,
+        _context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        if let DependencyRemovalSource::DropView(statement) = source
+            && statement.removals().contains(&self.0)
+        {
+            return Ok(());
+        }
+        Err(AnalysisError::unexpected_input_error(
+            "cascading to a view column default is unsupported (#1197)",
+        ))
     }
 }
 
@@ -193,6 +230,37 @@ impl SchemaFileContext {
     }
 }
 
+impl SchemaFileContext {
+    fn remove_view_for_drop(
+        &mut self,
+        name: &FullName,
+        cause: &Arc<DropView>,
+    ) -> Result<(), AnalysisError> {
+        let Some(view) = self.get_view_impl(name).cloned() else {
+            return AnalysisError::raise_unexpected_input("DROP VIEW definition missing");
+        };
+        let kind = if view.is_materialized() {
+            ObjectKind::MATERIALIZED_VIEW
+        } else {
+            ObjectKind::VIEW
+        };
+        let member = OwnershipIdentity::named(kind, name);
+        if let Some(rules) = view.rules() {
+            for rule in rules.identities() {
+                self.store_rule(rule, None);
+            }
+        }
+        if let Some(extension) = self.extension_membership(&member) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &member, cause.source().as_ref());
+            self.inner.catalog.apply_extension_membership(&change);
+        }
+        let tombstone = ViewTombstone::for_view_drop(view, cause);
+        self.inner.catalog.mask_view(name.clone(), tombstone)?;
+        Ok(())
+    }
+}
+
 impl SchemaCatalog {
     pub(super) fn register_view(
         &mut self,
@@ -213,8 +281,51 @@ impl SchemaCatalog {
         for identity in &dependencies.operators {
             self.update_operator_dependent(identity, &target, Some(&removal));
         }
+        self.register_view_dependencies(name, &dependencies);
         self.views.register(name, view, dependencies);
         Ok(())
+    }
+
+    fn register_view_dependencies(&mut self, name: &FullName, dependencies: &ViewDependencies) {
+        let relation = DependencyIdentity::Relation(name.clone());
+        let default = DependencyIdentity::ViewDefault(name.clone());
+        self.clear_dependency_sources(&relation);
+        self.clear_dependency_sources(&default);
+        for referenced in &dependencies.query {
+            self.register_dependency(
+                DependencyIdentity::Relation(referenced.clone()),
+                DependencyRegistration::new(
+                    relation.clone(),
+                    DependencyKind::Normal,
+                    Arc::new(DependentView(name.clone())),
+                ),
+            );
+        }
+        if !dependencies.defaults.is_empty() {
+            let removal = Arc::new(DependentViewDefault(name.clone()));
+            self.register_dependency(
+                relation.clone(),
+                DependencyRegistration::new(
+                    default.clone(),
+                    DependencyKind::Owned,
+                    removal.clone(),
+                ),
+            );
+            for referenced in dependencies
+                .defaults
+                .iter()
+                .filter(|referenced| *referenced != name)
+            {
+                self.register_dependency(
+                    DependencyIdentity::Relation(referenced.clone()),
+                    DependencyRegistration::new(
+                        default.clone(),
+                        DependencyKind::Normal,
+                        removal.clone(),
+                    ),
+                );
+            }
+        }
     }
 
     pub(super) fn mask_view(
@@ -222,6 +333,8 @@ impl SchemaCatalog {
         name: FullName,
         tombstone: ViewTombstone,
     ) -> Result<(), AnalysisError> {
+        self.clear_dependencies(&DependencyIdentity::Relation(name.clone()));
+        self.clear_dependencies(&DependencyIdentity::ViewDefault(name.clone()));
         let target = CascadeTarget::View(name.clone());
         for identity in ViewDependencies::collect(tombstone.definition())?.operators {
             self.update_operator_dependent(&identity, &target, None);
@@ -291,37 +404,17 @@ impl ViewInfoWrite for SchemaFileContext {
             return Ok(self);
         }
         let cause = Arc::new(statement.clone());
-        let mut staged = Vec::new();
-        for name in statement.removals() {
-            let Some(view) = self.get_view_impl(name).cloned() else {
-                return AnalysisError::raise_unexpected_input("DROP VIEW definition missing");
-            };
-            staged.push((name.clone(), ViewTombstone::for_view_drop(view, &cause)));
-        }
         for identity in statement.trigger_removals() {
             self = self.cancel_trigger(identity)?;
         }
-        for (name, tombstone) in staged {
-            if let Some(rules) = tombstone.definition().rules() {
-                for rule in rules.identities() {
-                    self = self.cancel_rule(rule)?;
-                }
-            }
-            let kind = if tombstone.definition().ordinary_definition().is_some() {
-                ObjectKind::VIEW
-            } else {
-                ObjectKind::MATERIALIZED_VIEW
-            };
-            let member = OwnershipIdentity::named(kind, &name);
-            if let Some(extension) = self.extension_membership(&member) {
-                let change = ExtensionMembershipChange::removed(
-                    extension,
-                    &member,
-                    statement.source().as_ref(),
-                );
-                self.inner.catalog.apply_extension_membership(&change);
-            }
-            self.inner.catalog.mask_view(name, tombstone)?;
+        if statement.materialized() {
+            self.apply_dependency_removals(
+                statement.dependency_removals(),
+                DependencyRemovalSource::DropView(&cause),
+            )?;
+        }
+        for name in statement.application_roots() {
+            self.remove_view_for_drop(name, &cause)?;
         }
         Ok(self)
     }
@@ -446,6 +539,91 @@ impl ViewInfoWrite for SchemaFileContext {
             self.record_named_extension_member(kind, &name);
         }
         Ok(self)
+    }
+}
+
+#[cfg(test)]
+mod drop_materialized_view_tests {
+    use crate::{
+        context::{
+            BaseParseContext, IndexInfoRead, ParseContext, ViewInfoRead,
+            dependency::DependencyIdentity,
+        },
+        test_helpers::{column_rename, ownership::apply_ownership_sql},
+    };
+
+    #[test]
+    fn inherited_index_ownership_follows_rename_and_atomic_drop() -> testresult::TestResult {
+        let parent = column_rename::schema(&[
+            "CREATE MATERIALIZED VIEW public.mv AS SELECT 1::integer AS n",
+            "CREATE INDEX mv_idx ON public.mv (n)",
+            "CREATE VIEW public.dependent AS SELECT n FROM public.mv",
+        ])?
+        .freeze();
+        let catalog = apply_ownership_sql(
+            column_rename::child(&parent),
+            "ALTER INDEX public.mv_idx RENAME TO mv_key",
+        )?
+        .into_context()
+        .freeze();
+        let mv = column_rename::name("mv");
+        let idx = column_rename::name("mv_key");
+        let old = column_rename::name("mv_idx");
+        let dependent = column_rename::name("dependent");
+        let identity = DependencyIdentity::Relation(mv.clone());
+        let edges = catalog.registered_dependents(&identity);
+        assert!(
+            edges
+                .iter()
+                .any(|edge| edge.dependent() == &DependencyIdentity::Index(idx.clone()))
+        );
+        assert!(
+            !edges
+                .iter()
+                .any(|edge| edge.dependent() == &DependencyIdentity::Index(old.clone()))
+        );
+        let rejected = apply_ownership_sql(
+            column_rename::child(&catalog),
+            "DROP MATERIALIZED VIEW public.mv",
+        )?;
+        assert!(!rejected.ast().as_drop_view().unwrap().applicable());
+        assert!(rejected.context().get_view_impl(&mv).is_some());
+        assert!(rejected.context().get_index_impl(&idx).is_some());
+        let applied = apply_ownership_sql(
+            rejected.into_context(),
+            "DROP MATERIALIZED VIEW public.mv CASCADE",
+        )?;
+        assert!(applied.ast().as_drop_view().unwrap().applicable());
+        let applied = applied.into_context();
+        assert!(applied.get_view_impl(&mv).is_none());
+        assert!(applied.get_view_impl(&dependent).is_none());
+        assert!(applied.get_index_impl(&idx).is_none());
+        assert!(applied.registered_dependents(&identity).is_empty());
+        assert!(catalog.get_index_impl(&idx).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn unsupported_registered_default_preserves_the_inherited_catalog() -> testresult::TestResult {
+        let catalog = column_rename::schema(&[
+            "CREATE MATERIALIZED VIEW public.mv AS SELECT 1::integer AS n",
+            "CREATE INDEX mv_idx ON public.mv (n)",
+            "CREATE VIEW public.defaults AS SELECT true AS v",
+            "ALTER VIEW public.defaults ALTER COLUMN v SET DEFAULT ((NULL::public.mv) IS NULL)",
+        ])?
+        .freeze();
+        let result = apply_ownership_sql(
+            column_rename::child(&catalog),
+            "DROP MATERIALIZED VIEW public.mv CASCADE",
+        );
+        assert!(result.is_err());
+        assert!(catalog.get_view_impl(&column_rename::name("mv")).is_some());
+        assert!(
+            catalog
+                .get_index_impl(&column_rename::name("mv_idx"))
+                .is_some()
+        );
+        Ok(())
     }
 }
 
@@ -708,13 +886,19 @@ mod drop_view_tests {
         Ok(())
     }
 
-    #[test]
-    fn search_path_shadows_views_and_if_exists_accepts_missing_targets() -> testresult::TestResult {
+    #[rstest::rstest]
+    #[case("CREATE VIEW", "DROP VIEW")]
+    #[case("CREATE MATERIALIZED VIEW", "DROP MATERIALIZED VIEW")]
+    fn search_path_shadows_views_and_if_exists_accepts_missing_targets(
+        #[case] create: &str,
+        #[case] drop: &str,
+    ) -> testresult::TestResult {
         let mut context = ownership_context();
+        let definition = format!("{create} public.v AS SELECT 1 AS n");
         for ddl in [
             "CREATE SCHEMA shadow",
             "CREATE TABLE shadow.v (n integer)",
-            "CREATE VIEW public.v AS SELECT 1 AS n",
+            &definition,
         ] {
             context = apply_ownership_sql(context, ddl)?.into_context();
             assert!(context.problems().is_empty());
@@ -722,7 +906,8 @@ mod drop_view_tests {
         context.set_search_path(&[SchemaName::from("shadow"), SchemaName::from("public")]);
         let parent = context.freeze();
         let path = Path::new("view-path.sql");
-        let rejected = apply_ownership_sql(schema_layer(path, &parent), "DROP VIEW IF EXISTS v")?;
+        let rejected =
+            apply_ownership_sql(schema_layer(path, &parent), &format!("{drop} IF EXISTS v"))?;
         let statement = rejected.ast().as_drop_view().unwrap();
         assert!(!statement.applicable());
         assert_eq!(
@@ -731,9 +916,10 @@ mod drop_view_tests {
         );
 
         let dropped =
-            apply_ownership_sql(schema_layer(path, &parent), "DROP VIEW public.v")?.into_context();
+            apply_ownership_sql(schema_layer(path, &parent), &format!("{drop} public.v"))?
+                .into_context();
         assert!(dropped.problems().is_empty());
-        let skipped = apply_ownership_sql(dropped, "DROP VIEW IF EXISTS public.v, missing")?;
+        let skipped = apply_ownership_sql(dropped, &format!("{drop} IF EXISTS public.v, missing"))?;
         let statement = skipped.ast().as_drop_view().unwrap();
         assert!(statement.applicable());
         assert!(statement.removals().is_empty());

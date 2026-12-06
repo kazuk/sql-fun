@@ -59,7 +59,9 @@ pub use self::{
         DefaultSourceAccessService, GetSourcePathWithSpan, GetSourcePathWithSpanOpt,
         MutSourcePathWithSpan, SourceAccessService,
     },
-    table_info::{TableInfoRead, TableInfoWrite},
+    table_info::{
+        AlterTableApplication, AlterTableApplicationError, TableInfoRead, TableInfoWrite,
+    },
     text_search_dictionary_info::{TextSearchDictionaryInfoRead, TextSearchDictionaryInfoWrite},
     text_search_template_info::{TextSearchTemplateInfoRead, TextSearchTemplateInfoWrite},
     transformation_info::{TransformationInfoRead, TransformationInfoWrite},

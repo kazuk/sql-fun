@@ -578,7 +578,8 @@ mod tests {
                 .ast()
                 .alter_table_statement()
                 .unwrap()
-                .can_apply()
+                .validate_analysis()
+                .is_ok()
         );
         let context = replacement.into_context();
         let definition = context.get_index_impl(&index).expect("replacement index");
@@ -629,7 +630,14 @@ mod tests {
             context,
             "ALTER TABLE items DROP CONSTRAINT items_key, ADD COLUMN code integer",
         )?;
-        assert!(!rejected.ast().alter_table_statement().unwrap().can_apply());
+        assert!(
+            rejected
+                .ast()
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_err()
+        );
         let context = rejected.into_context();
         let definition = context.get_table(&table).unwrap();
         assert!(definition.constraint("items_key").is_some());
@@ -722,7 +730,14 @@ mod tests {
             context,
             "ALTER TABLE parent DROP CONSTRAINT z_parent_pk CASCADE, ADD COLUMN id integer",
         )?;
-        assert!(!rejected.ast().alter_table_statement().unwrap().can_apply());
+        assert!(
+            rejected
+                .ast()
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_err()
+        );
         let context = rejected.into_context();
         let original = context.get_table(&TableName::from(child.clone())).unwrap();
         assert!(original.constraint("fk_implicit").is_some());
@@ -733,11 +748,12 @@ mod tests {
             "ALTER TABLE parent DROP CONSTRAINT z_parent_pk RESTRICT",
         )?;
         assert!(
-            !restricted
+            restricted
                 .ast()
                 .alter_table_statement()
                 .unwrap()
-                .can_apply()
+                .validate_analysis()
+                .is_err()
         );
         let context = checks::apply(
             restricted.into_context(),
@@ -852,11 +868,12 @@ mod tests {
             "ALTER TABLE new_parent DROP CONSTRAINT new_pk RESTRICT",
         )?;
         assert!(
-            !restricted
+            restricted
                 .ast()
                 .alter_table_statement()
                 .unwrap()
-                .can_apply()
+                .validate_analysis()
+                .is_err()
         );
         let context = checks::apply(
             restricted.into_context(),
@@ -991,7 +1008,14 @@ mod tests {
             "ALTER TABLE items DROP CONSTRAINT positive CASCADE, DROP CONSTRAINT missing",
         ] {
             let applied = checks::apply(context, sql)?;
-            assert!(!applied.ast().alter_table_statement().unwrap().can_apply());
+            assert!(
+                applied
+                    .ast()
+                    .alter_table_statement()
+                    .unwrap()
+                    .validate_analysis()
+                    .is_err()
+            );
             context = applied.into_context();
             let table = context.get_table(&name).unwrap();
             assert!(table.constraint("positive").is_some());
@@ -1004,7 +1028,14 @@ mod tests {
             context,
             "ALTER TABLE items DROP CONSTRAINT positive CASCADE, DROP CONSTRAINT second RESTRICT",
         )?;
-        assert!(!applied.ast().alter_table_statement().unwrap().can_apply());
+        assert!(
+            applied
+                .ast()
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_err()
+        );
         context = applied.into_context();
         let table = context.get_table(&name).unwrap();
         assert!(table.constraint("positive").is_some());
@@ -1019,7 +1050,14 @@ mod tests {
             context,
             "ALTER TABLE items DROP CONSTRAINT positive CASCADE, DROP CONSTRAINT indirect",
         )?;
-        assert!(!applied.ast().alter_table_statement().unwrap().can_apply());
+        assert!(
+            applied
+                .ast()
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_err()
+        );
         context = applied.into_context();
         assert!(
             context

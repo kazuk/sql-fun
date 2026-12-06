@@ -9,13 +9,45 @@ pub trait TableInfoRead {
     fn get_table_impl(&self, key: &FullName) -> Option<&CreateTable>;
 }
 
+/// Successful ALTER TABLE application.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AlterTableApplication {
+    /// The catalog and statement history were updated together.
+    Applied,
+    /// A legal skip left the catalog and history unchanged.
+    NoOp,
+}
+
+/// Failure to apply a supported ALTER TABLE operation.
+#[derive(Debug, ::thiserror::Error)]
+pub enum AlterTableApplicationError {
+    /// Semantic validation rejected the operation. Diagnostics use the context's reporting path.
+    #[error("ALTER TABLE rejected")]
+    Rejected,
+    /// Catalog preparation or diagnostic delivery failed.
+    #[error(transparent)]
+    Fatal(#[from] AnalysisError),
+}
+
 /// table information writer
 pub trait TableInfoWrite
 where
     Self: Sized,
 {
-    /// apply `alter table` statement to current schema
-    fn apply_alter_table(self, alter_table: &AlterTable) -> Result<Self, AnalysisError>;
+    /// Apply an analyzed ALTER TABLE to the current catalog.
+    ///
+    /// Rejection and fatal failures leave the effective catalog and history unchanged.
+    /// Diagnostics are delivered through the context independently of the outcome.
+    ///
+    /// # Errors
+    /// Returns the semantic rejection or fatal failure.
+    ///
+    /// # Panics
+    /// Operations with unimplemented application paths can panic.
+    fn apply_alter_table(
+        &mut self,
+        alter_table: &AlterTable,
+    ) -> Result<AlterTableApplication, AlterTableApplicationError>;
 
     /// apply `drop table` statement to current schema
     ///

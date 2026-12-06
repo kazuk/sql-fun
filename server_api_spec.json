@@ -2638,6 +2638,11 @@
                   "const": "InvalidValue"
                 },
                 {
+                  "description": "The index named by CLUSTER ON belongs to a different relation.",
+                  "type": "string",
+                  "const": "ClusterOnWrongTable"
+                },
+                {
                   "description": "A RESET parameter supplies a value.",
                   "type": "string",
                   "const": "ResetValue"
@@ -9064,6 +9069,11 @@
                   "const": "InvalidValue"
                 },
                 {
+                  "description": "The index named by CLUSTER ON belongs to a different relation.",
+                  "type": "string",
+                  "const": "ClusterOnWrongTable"
+                },
+                {
                   "description": "A RESET parameter supplies a value.",
                   "type": "string",
                   "const": "ResetValue"
@@ -15129,6 +15139,11 @@
                   "description": "A storage value has the wrong type or range.",
                   "type": "string",
                   "const": "InvalidValue"
+                },
+                {
+                  "description": "The index named by CLUSTER ON belongs to a different relation.",
+                  "type": "string",
+                  "const": "ClusterOnWrongTable"
                 },
                 {
                   "description": "A RESET parameter supplies a value.",

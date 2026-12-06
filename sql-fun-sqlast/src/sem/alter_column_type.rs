@@ -410,8 +410,8 @@ mod analysis_tests {
         let statement = public_analysis::statement(sql, Dialect::postgres());
         let pair = AlterTable::analyze(&statement, alter_column_type::context())?;
         let analysis = pair.ast().alter_table_statement().unwrap();
-        assert_eq!(analysis.can_apply(), applicable);
-        assert!(analysis.requires_application_validation());
+        assert_eq!(analysis.validate_analysis().is_ok(), applicable);
+
         let change = analysis.commands()[0].column_type_change().unwrap();
         assert_eq!(
             change.column(),
@@ -457,7 +457,7 @@ mod analysis_tests {
                 .unwrap()
                 .is_skipped()
         );
-        assert!(!alter.can_apply());
+        assert!(alter.is_no_op());
         assert!(result.context().reported_problems().is_empty());
         Ok(())
     }
@@ -535,7 +535,7 @@ mod using_expression_tests {
         let change = alter.commands()[0].column_type_change().unwrap();
         assert!(change.value().can_assign());
         assert_eq!(change.is_valid(), valid);
-        assert_eq!(alter.can_apply(), valid);
+        assert_eq!(alter.validate_analysis().is_ok(), valid);
         assert_eq!(
             result
                 .context()
@@ -629,12 +629,10 @@ impl AlterColumnType {
                 todo!("type changes mixed with other unimplemented ALTER operations");
             }
         }
-        Ok(SemAst::alter_table(&AlterTable::analyzed_column_types(
-            table,
-            target.as_ref(),
-            &commands,
-            source,
-        )))
+        Ok(SemAst::alter_table(
+            &AlterTable::analyzed_column_types(table, target.as_ref(), &commands, source)
+                .with_missing_target_skip(skipped),
+        ))
     }
 }
 
@@ -654,7 +652,7 @@ mod relation_tests {
         );
         let result = AlterTable::analyze(&statement, alter_column_type::context())?;
         let alter = result.ast().alter_table_statement().unwrap();
-        assert!(alter.can_apply());
+        assert!(alter.validate_analysis().is_ok());
         let second = alter.commands()[1].column_type_change().unwrap();
         assert_eq!(second.value().source(), Some(&PgBuiltInType::int4()));
         assert_eq!(second.original().unwrap().is_not_null(), Some(true));
@@ -670,7 +668,7 @@ mod relation_tests {
         );
         let result = AlterTable::analyze(&statement, alter_column_type::context())?;
         let alter = result.ast().alter_table_statement().unwrap();
-        assert!(alter.can_apply());
+        assert!(alter.validate_analysis().is_ok());
         assert_eq!(alter.commands().len(), 3);
         assert!(alter.commands()[0].column_attribute_change().is_some());
         let change = alter.commands()[1].column_type_change().unwrap();

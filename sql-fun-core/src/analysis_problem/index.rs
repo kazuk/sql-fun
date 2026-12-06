@@ -20,6 +20,8 @@ pub enum IndexProblemKind {
     DuplicateParameter,
     /// A storage value has the wrong type or range.
     InvalidValue,
+    /// The index named by CLUSTER ON belongs to a different relation.
+    ClusterOnWrongTable,
     /// A RESET parameter supplies a value.
     ResetValue,
     /// The column ordinal is outside the index layout.
@@ -119,6 +121,7 @@ impl IndexProblemKind {
             Self::UnknownParameter => "index_invalid_alteration",
             Self::DuplicateParameter => "index_invalid_alteration",
             Self::InvalidValue => "index_invalid_alteration",
+            Self::ClusterOnWrongTable => "index_invalid_alteration",
             Self::ResetValue => "index_invalid_alteration",
             Self::InvalidColumn => "index_invalid_alteration",
             Self::InvalidExpression => "index_invalid_expression",
@@ -137,6 +140,7 @@ impl IndexProblemKind {
             Self::UnknownParameter => "unrecognized index storage parameter",
             Self::DuplicateParameter => "index parameter specified more than once",
             Self::InvalidValue => "invalid index storage parameter value",
+            Self::ClusterOnWrongTable => "CLUSTER ON index belongs to a different table",
             Self::ResetValue => "RESET must not include values for parameters",
             Self::InvalidExpression => "index definition uses a prohibited column or expression",
             Self::InvalidColumn => "index column number is out of range",

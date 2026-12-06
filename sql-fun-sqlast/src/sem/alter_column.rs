@@ -273,6 +273,17 @@ impl AlterColumnAttributes {
         self.binding.definition().is_some()
             && !self.problems.iter().any(AlterColumnProblem::is_error)
     }
+    pub(crate) fn skips_missing_expression(&self) -> bool {
+        self.action.drop_expression_if_exists() == Some(true)
+            && self.binding.definition().is_some_and(|column| {
+                column
+                    .constraints()
+                    .iter()
+                    .all(|constraint| constraint.as_generated().is_none())
+            })
+            && self.can_apply()
+    }
+
     pub(crate) fn apply(&self, table: &mut CreateTable) {
         if self.can_apply() {
             table.apply_column_attributes(&self.column, &self.action);

@@ -138,7 +138,7 @@ mod tests {
         let statement = public_analysis::statement(sql, Dialect::sqlite());
         let result = AlterTable::analyze(&statement, alter_column_type::sqlite_context())?;
         let alter = result.ast().alter_table_statement().unwrap();
-        assert!(!alter.can_apply());
+        assert!(alter.validate_analysis().is_err());
         let change = alter.commands()[0].column_definition_change().unwrap();
         assert!(change.original().is_some());
         assert_eq!(change.requested().name().as_ref().unwrap().as_str(), "b");

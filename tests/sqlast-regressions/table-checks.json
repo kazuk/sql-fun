@@ -598,5 +598,53 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "cluster-own-index",
+    "sql": "ALTER TABLE check_existing CLUSTER ON check_existing_index",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "cluster-missing-index",
+    "sql": "ALTER TABLE check_existing CLUSTER ON missing_index",
+    "expected": {
+      "diagnostics": [
+        "index_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cluster-index-on-another-table",
+    "sql": "ALTER TABLE check_existing CLUSTER ON check_parent_pkey_explicit",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "implicit-index-name-conflicts-with-table",
+    "sql": "ALTER TABLE check_existing ADD CONSTRAINT check_parent UNIQUE(a)",
+    "expected": {
+      "diagnostics": [
+        "conflicting_creation"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "set-default-on-missing-column",
+    "sql": "ALTER TABLE check_existing ALTER COLUMN missing_column SET DEFAULT 1",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_table"
+      ],
+      "columns": []
+    }
   }
 ]

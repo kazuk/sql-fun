@@ -30,7 +30,7 @@ fn statistics_changes_are_bound_and_applied(
         .ast()
         .alter_table_statement()
         .expect("analyzed ALTER TABLE");
-    assert_eq!(statement.can_apply(), applicable);
+    assert_eq!(statement.validate_analysis().is_ok(), applicable);
     assert_eq!(
         statement.resolved_target(),
         Some(&test_helpers::table_name())
@@ -90,7 +90,12 @@ fn statistics_default_respects_selected_version(
     let context = test_helpers::seed("CREATE TABLE t(a integer)", version)?;
     let result = test_helpers::apply(context, "ALTER TABLE t ALTER a SET STATISTICS DEFAULT")?;
     assert_eq!(
-        result.ast().alter_table_statement().unwrap().can_apply(),
+        result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_ok(),
         accepted
     );
     assert_eq!(result.context().problems().len(), usize::from(!accepted));
@@ -114,7 +119,14 @@ fn nullability_reaches_subsequent_queries(
 ) -> testresult::TestResult {
     let context = test_helpers::seed("CREATE TABLE t(a integer NOT NULL)", "17")?;
     let result = test_helpers::apply(context, &format!("ALTER TABLE t ALTER a {operation}"))?;
-    assert!(result.ast().alter_table_statement().unwrap().can_apply());
+    assert!(
+        result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_ok()
+    );
     assert!(result.context().problems().is_empty());
     let column = test_helpers::column(result.context(), "a");
     assert_eq!(column.is_not_null(), Some(expected));
@@ -148,7 +160,14 @@ fn cannot_drop_required_not_null(
         context,
         "ALTER TABLE t ALTER a SET STATISTICS 11, ALTER a DROP NOT NULL",
     )?;
-    assert!(!result.ast().alter_table_statement().unwrap().can_apply());
+    assert!(
+        result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_err()
+    );
     assert!(
         result
             .context()
@@ -180,7 +199,14 @@ fn column_options_persist_and_reset(
 ) -> testresult::TestResult {
     let context = test_helpers::seed("CREATE TABLE t(a integer)", "17")?;
     let result = test_helpers::apply(context, &format!("ALTER TABLE t ALTER a {operation}"))?;
-    assert!(result.ast().alter_table_statement().unwrap().can_apply());
+    assert!(
+        result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_ok()
+    );
     assert!(
         result.context().problems().is_empty(),
         "{:?}",
@@ -222,7 +248,7 @@ fn rejected_options_leave_catalog_unchanged(
         &format!("ALTER TABLE t ALTER a SET NOT NULL, ALTER a {operation}"),
     )?;
     let statement = result.ast().alter_table_statement().unwrap();
-    assert!(!statement.can_apply());
+    assert!(statement.validate_analysis().is_err());
     let change = statement
         .commands()
         .last()
@@ -279,7 +305,7 @@ fn failed_bindings_are_retained(
     let context = test_helpers::seed(declaration, "17")?;
     let result = test_helpers::apply(context, alteration)?;
     let statement = result.ast().alter_table_statement().unwrap();
-    assert!(!statement.can_apply());
+    assert!(statement.validate_analysis().is_err());
     assert!(
         statement.commands()[0]
             .column_attribute_change()
@@ -308,7 +334,7 @@ fn if_exists_retains_a_skipped_missing_target() -> testresult::TestResult {
         "ALTER TABLE IF EXISTS missing ALTER a SET NOT NULL",
     )?;
     let statement = result.ast().alter_table_statement().unwrap();
-    assert!(!statement.can_apply());
+    assert!(statement.is_no_op());
     assert!(statement.resolved_target().is_none());
     assert!(result.context().problems().is_empty());
     Ok(())
@@ -363,8 +389,17 @@ fn drop_expression_records_applicability(
         &format!("ALTER TABLE t ALTER g DROP EXPRESSION{clause}"),
     )?;
     assert_eq!(
-        result.ast().alter_table_statement().unwrap().can_apply(),
+        result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_ok(),
         accepted
+    );
+    assert_eq!(
+        result.ast().alter_table_statement().unwrap().is_no_op(),
+        mode.is_empty() && if_exists
     );
     if accepted {
         assert!(
@@ -417,7 +452,14 @@ fn a_failed_repeated_drop_expression_is_atomic() -> testresult::TestResult {
         context,
         "ALTER TABLE t ALTER g DROP EXPRESSION, ALTER g DROP EXPRESSION",
     )?;
-    assert!(!result.ast().alter_table_statement().unwrap().can_apply());
+    assert!(
+        result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_err()
+    );
     assert_eq!(test_helpers::column(result.context(), "g"), &original);
     assert_eq!(
         result.context().problems()[0].code(),
@@ -432,7 +474,14 @@ fn virtual_generated_column_rejects_statistics_changes() -> testresult::TestResu
         test_helpers::virtual_column_context(),
         "ALTER TABLE t ALTER g SET STATISTICS 10",
     )?;
-    assert!(!result.ast().alter_table_statement().unwrap().can_apply());
+    assert!(
+        result
+            .ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_err()
+    );
     assert_eq!(
         result.context().problems()[0].code(),
         "alter_column_virtual_generated"

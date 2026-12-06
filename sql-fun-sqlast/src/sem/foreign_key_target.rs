@@ -510,7 +510,11 @@ mod test_foreign_key_bindings {
             let context = if let Some(table) = analyzed.as_create_table() {
                 context.apply_create_table(table)?
             } else {
-                context.apply_alter_table(analyzed.alter_table_statement().unwrap())?
+                assert!(matches!(
+                    context.apply_alter_table(analyzed.alter_table_statement().unwrap()),
+                    Err(crate::context::AlterTableApplicationError::Rejected)
+                ));
+                context
             };
             (AstAndContextPair::new(analyzed, context), suppressed)
         } else {
@@ -536,7 +540,7 @@ mod test_foreign_key_bindings {
                 .ast()
                 .alter_table_statement()
                 .expect("retained ALTER");
-            assert!(!statement.can_apply());
+            assert!(statement.validate_analysis().is_err());
             let key = statement
                 .commands()
                 .iter()

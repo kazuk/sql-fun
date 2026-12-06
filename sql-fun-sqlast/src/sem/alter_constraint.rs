@@ -620,7 +620,7 @@ mod tests {
         .unwrap()?;
         let analyzed = AlterTable::analyze(&statement, context)?;
         let alter = analyzed.ast().alter_table_statement().unwrap();
-        assert!(!alter.requires_application_validation());
+
         let AlterObjSubCommand::ChangeConstraint(change) = &alter.commands()[0] else {
             panic!("expected constraint change");
         };

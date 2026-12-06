@@ -222,7 +222,7 @@ pub(crate) use crate::stack::with_stack;
 use crate::{
     StringSpan,
     ast::{Comment as AstComment, DropBehavior, Extension as AstExtension, ObjectKind},
-    context::ParseContext,
+    context::{AlterTableApplicationError, ParseContext},
     names::FullName,
     sem::traversal::{SemanticVisitor, SemanticVisitorMut},
 };
@@ -759,11 +759,14 @@ impl SemAst {
 
     pub(crate) fn apply_relation_alter<TContext: ParseContext>(
         &self,
-        context: TContext,
+        mut context: TContext,
     ) -> Result<TContext, AnalysisError> {
         match self {
             Self::UnresolvedStatement => Ok(context),
-            Self::AlterTable(table) => context.apply_alter_table(table),
+            Self::AlterTable(table) => match context.apply_alter_table(table) {
+                Ok(_) | Err(AlterTableApplicationError::Rejected) => Ok(context),
+                Err(AlterTableApplicationError::Fatal(error)) => Err(error),
+            },
             Self::AlterView(view) => context.apply_alter_view(view),
             Self::AlterSequence(sequence) => context.apply_alter_sequence(sequence),
             Self::AlterIndex(index) => context.apply_alter_index(index),

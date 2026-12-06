@@ -153,7 +153,13 @@ fn alter_retains_options_unnamed_checks_and_atomic_rejection() -> testresult::Te
         pair.into_context(),
         "ALTER TABLE public.bounds ADD CONSTRAINT valid CHECK(a IS NULL), ADD CONSTRAINT invalid CHECK(a)",
     )?;
-    assert!(!pair.ast().alter_table_statement().unwrap().can_apply());
+    assert!(
+        pair.ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_err()
+    );
     let table = pair
         .context()
         .get_table_impl(&FullName::with_schema("public", "bounds"))
@@ -311,7 +317,13 @@ fn duplicate_names_within_one_alter_are_inapplicable_before_application() -> tes
         pair.into_context(),
         "ALTER TABLE bounds ADD CONSTRAINT repeated CHECK(true), ADD CONSTRAINT repeated CHECK(false)",
     )?;
-    assert!(!pair.ast().alter_table_statement().unwrap().can_apply());
+    assert!(
+        pair.ast()
+            .alter_table_statement()
+            .unwrap()
+            .validate_analysis()
+            .is_err()
+    );
     assert_eq!(
         pair.context()
             .get_table_impl(&FullName::with_schema("public", "bounds"))
@@ -336,7 +348,7 @@ fn missing_alter_target_is_a_completed_failed_binding() -> testresult::TestResul
         "ALTER TABLE missing ADD CHECK(true)",
     )?;
     let alter = pair.ast().alter_table_statement().unwrap();
-    assert!(!alter.can_apply());
+    assert!(alter.validate_analysis().is_err());
     let [AlterObjSubCommand::AddConstraint(constraint)] = alter.commands().as_slice() else {
         panic!("retained ADD CHECK")
     };

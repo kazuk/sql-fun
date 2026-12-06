@@ -29,7 +29,7 @@ fn renamed_table_replaces_the_catalog_identity(
         .ast()
         .alter_table_statement()
         .expect("analyzed rename");
-    assert!(statement.can_apply());
+    assert!(statement.validate_analysis().is_ok());
     assert_eq!(statement.resolved_target().unwrap().full_name(), &old);
     assert_eq!(statement.rename_destination().unwrap().full_name(), &new);
     let context = result.into_context();
@@ -81,7 +81,8 @@ fn rejected_or_skipped_rename_preserves_the_catalog(
         .ast()
         .alter_table_statement()
         .expect("analyzed rename");
-    assert!(!statement.can_apply());
+    assert_eq!(statement.is_no_op(), problem_count == 0);
+    assert_eq!(statement.validate_analysis().is_err(), problem_count != 0);
     assert_eq!(statement.table().full_name().name().as_str(), requested);
     assert_eq!(result.context().problems().len(), problem_count);
     assert!(

@@ -3,16 +3,16 @@ mod ddl;
 use crate::{
     AstAndContextPair,
     ast::{Statement, StatementNode},
-    context::GetSourcePathWithSpan,
+    context::{AlterTableApplicationError, GetSourcePathWithSpan},
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
-        ActivationChange, AlterColumnAttributes, AlterColumnDefinition, AlterColumnType,
-        AlterConstraint, AnalysisError, AnalysisProblem, ColumnAddition, ColumnConstraintTrait,
-        ColumnDefinition, ColumnDrop, ColumnRename, Constraint, ConstraintChangeOutcome,
-        ConstraintNames, CreateIndex, CreateSequence, CreateTable, CreateView, Kind,
-        OwnerSpecification, ParseContext, RelationAlteration, ReplicaIdentityChange,
-        RowSecurityChange, SemScalarExpr, SourcePathWithSpan, problem::ViewProblem,
-        traversal::SemanticVisitor,
+        ActivationChange, ActivationOutcome, AlterColumnAttributes, AlterColumnDefinition,
+        AlterColumnType, AlterConstraint, AnalysisError, AnalysisProblem, ColumnAddition,
+        ColumnConstraintTrait, ColumnDefinition, ColumnDrop, ColumnDropOutcome, ColumnRename,
+        Constraint, ConstraintChangeOutcome, ConstraintNames, CreateIndex, CreateSequence,
+        CreateTable, CreateView, Kind, OwnerSpecification, ParseContext, RelationAlteration,
+        ReplicaIdentityChange, ReplicaIdentityOutcome, RowSecurityChange, RowSecurityOutcome,
+        SemScalarExpr, SourcePathWithSpan, problem::ViewProblem, traversal::SemanticVisitor,
     },
 };
 
@@ -23,7 +23,9 @@ pub struct AlterTable {
     commands: Vec<AlterObjSubCommand>,
     source_span: SourcePathWithSpan,
     #[getter(skip)]
-    applicable: bool,
+    analysis_rejected: bool,
+    #[getter(skip)]
+    skipped_missing_target: bool,
     #[getter(skip)]
     resolved_target: Option<TableName>,
     #[getter(skip)]
@@ -69,7 +71,7 @@ impl AlterTable {
     ) -> Self {
         let mut statement = Self::new(requested, commands, source);
         statement.resolved_target = target.cloned();
-        statement.applicable &= target.is_some() && applicable;
+        statement.analysis_rejected |= target.is_none() || !applicable;
         statement.addition_indexes = Some(indexes.to_vec());
         statement.addition_sequences = sequences.to_vec();
         statement
@@ -85,8 +87,8 @@ impl AlterTable {
     /// Analyze an ALTER TABLE without applying it to the schema catalog.
     ///
     /// The context supplies the selected engine, catalog, diagnostics and source
-    /// association. The returned statement retains semantic applicability;
-    /// applicability does not imply that catalog application is implemented.
+    /// association. The returned statement retains command analysis outcomes.
+    /// Catalog application performs any remaining validation.
     /// Other statement kinds are rejected as an invalid API input.
     pub fn analyze<TContext: ParseContext>(
         statement: &Statement,
@@ -129,7 +131,12 @@ mod analysis_only_tests {
         let statement = public_analysis::statement(sql, Dialect::postgres());
         let result = AlterTable::analyze(&statement, context)?;
         assert_eq!(
-            result.ast().alter_table_statement().unwrap().can_apply(),
+            result
+                .ast()
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_ok(),
             applicable
         );
         let table = result
@@ -154,7 +161,7 @@ impl AlterTable {
     ) -> Self {
         let mut statement = Self::new(table, commands, source);
         statement.resolved_target = target.cloned();
-        statement.applicable &= target.is_some();
+        statement.analysis_rejected |= target.is_none();
         statement
     }
 
@@ -176,16 +183,7 @@ impl AlterTable {
     ) -> Self {
         let mut result = Self::new(table, commands, source);
         result.resolved_target = target.cloned();
-        result.applicable = target.is_some()
-            && commands.iter().all(|command| {
-                if let Some(change) = command.column_type_change() {
-                    change.is_valid()
-                } else if let Some(change) = command.column_definition_change() {
-                    change.is_valid()
-                } else {
-                    command.can_apply_column_attributes()
-                }
-            });
+        result.analysis_rejected |= target.is_none();
         result
     }
     pub(crate) fn column_rename(
@@ -200,7 +198,7 @@ impl AlterTable {
             source,
         );
         statement.resolved_target = target.cloned();
-        statement.applicable = target.is_some() && rename.can_apply();
+        statement.analysis_rejected = target.is_none() || !rename.can_apply();
         statement
     }
     /// Completed standalone column rename, including rejected operations.
@@ -211,19 +209,24 @@ impl AlterTable {
         command.column_rename_change()
     }
 
-    /// Whether completed analysis found no rejection that prevents application.
-    ///
-    /// Column type changes and removals still require final dependency validation
-    /// by schema application; true is not a guarantee of successful application.
-    pub const fn can_apply(&self) -> bool {
-        self.applicable
+    pub(crate) fn validate_analysis(&self) -> Result<(), AlterTableApplicationError> {
+        if self.analysis_rejected && !self.is_no_op() {
+            return Err(AlterTableApplicationError::Rejected);
+        }
+        Ok(())
     }
-    /// Whether final dependency validation remains with schema application.
-    pub fn requires_application_validation(&self) -> bool {
-        self.commands.iter().any(|command| {
-            command.column_type_change().is_some() || command.column_drop().is_some()
-        })
+
+    pub(crate) const fn with_missing_target_skip(mut self, skipped: bool) -> Self {
+        self.skipped_missing_target = skipped;
+        self
     }
+
+    pub(crate) fn is_no_op(&self) -> bool {
+        self.skipped_missing_target
+            || (!self.commands.is_empty()
+                && self.commands.iter().all(AlterObjSubCommand::is_skipped))
+    }
+
     pub(crate) fn adds_primary_key(&self) -> bool {
         self.commands.iter().any(|command| {
             command
@@ -251,7 +254,7 @@ impl AlterTable {
     ) -> Self {
         let mut statement = Self::new(table, &[AlterObjSubCommand::rename_to(destination)], source);
         statement.resolved_target = target.cloned();
-        statement.applicable = target.is_some() && permitted;
+        statement.analysis_rejected = target.is_none() || !permitted;
         statement
     }
 
@@ -271,10 +274,7 @@ impl AlterTable {
     ) -> Self {
         let mut statement = Self::new(table, commands, source);
         statement.resolved_target = target.cloned();
-        statement.applicable = target.is_some()
-            && commands
-                .iter()
-                .all(AlterObjSubCommand::can_apply_column_attributes);
+        statement.analysis_rejected |= target.is_none();
         statement
     }
     pub(crate) fn validate_check_names(
@@ -295,7 +295,7 @@ impl AlterTable {
                 && reported.reserve(check.name())
             {
                 check.reject_duplicate_name(context)?;
-                self.applicable = false;
+                self.analysis_rejected = true;
             }
         }
         Ok(())
@@ -341,19 +341,10 @@ impl AlterTable {
             .find_map(AlterObjSubCommand::applied_owner)
     }
 
-    pub(crate) fn apply_activation_effects<C: ParseContext>(
-        &self,
-        context: C,
-    ) -> Result<C, AnalysisError> {
-        self.commands
-            .iter()
-            .try_fold(context, AlterObjSubCommand::apply_activation)
-    }
-
     pub(crate) fn with_activation_commands(mut self, commands: Vec<AlterObjSubCommand>) -> Self {
-        self.applicable &= commands
+        self.analysis_rejected |= commands
             .iter()
-            .all(AlterObjSubCommand::declaration_can_apply);
+            .any(|command| !command.declaration_can_apply());
         self.commands.extend(commands);
         self
     }
@@ -366,7 +357,7 @@ impl AlterTable {
     ) -> Self {
         let mut statement = Self::new(requested, commands, source);
         statement.resolved_target = target.cloned();
-        statement.applicable &= target.is_some();
+        statement.analysis_rejected |= target.is_none();
         statement
     }
 
@@ -379,9 +370,10 @@ impl AlterTable {
             table: table.clone(),
             commands: commands.to_vec(),
             source_span: source_span.clone(),
-            applicable: commands
+            analysis_rejected: commands
                 .iter()
-                .all(AlterObjSubCommand::declaration_can_apply),
+                .any(|command| !command.declaration_can_apply()),
+            skipped_missing_target: false,
             resolved_target: None,
             addition_indexes: None,
             addition_sequences: Vec::new(),
@@ -433,7 +425,7 @@ impl AlterView {
         self.replica_identity_change().map(|_| {
             self.commands
                 .iter()
-                .all(AlterObjSubCommand::declaration_can_apply)
+                .all(|command| !command.is_skipped() && command.declaration_can_apply())
         })
     }
 
@@ -447,6 +439,8 @@ impl AlterView {
 
 #[derive(Debug, Clone)]
 pub enum AlterObjSubCommand {
+    /// A command whose target validation rejected the operation.
+    Rejected(Box<Self>),
     /// Completed trigger or rule activation.
     Activation(ActivationChange),
     /// Completed row-security action and target outcome.
@@ -481,13 +475,6 @@ impl AlterObjSubCommand {
         Self::Activation(change)
     }
 
-    fn apply_activation<C: ParseContext>(context: C, command: &Self) -> Result<C, AnalysisError> {
-        match command {
-            Self::Activation(change) => change.apply(context),
-            _ => Ok(context),
-        }
-    }
-
     pub(crate) fn row_security(change: &RowSecurityChange) -> Self {
         Self::RowSecurity(change.clone())
     }
@@ -520,6 +507,7 @@ impl AlterObjSubCommand {
         relation: Option<(&FullName, bool)>,
     ) -> Result<(), AnalysisError> {
         match self {
+            Self::Rejected(command) => command.visit_references(visitor, relation),
             Self::ColumnAttributes(change) => {
                 if let Some(definition) = change.binding().definition()
                     && let Some(column) = definition.name()
@@ -652,11 +640,28 @@ mod test_alter_column_reference_traversal {
 }
 
 impl AlterObjSubCommand {
+    fn is_skipped(&self) -> bool {
+        match self {
+            Self::Activation(change) => {
+                matches!(change.outcome(), ActivationOutcome::Skipped)
+            }
+            Self::ReplicaIdentity(change) => change.outcome() == ReplicaIdentityOutcome::Skipped,
+            Self::RowSecurity(change) => change.outcome() == RowSecurityOutcome::Skipped,
+            Self::ChangeConstraint(change) => change.outcome() == ConstraintChangeOutcome::NoOp,
+            Self::DropColumn(change) => change.outcome() == ColumnDropOutcome::Skipped,
+            Self::AddColumn(addition) => addition.is_skipped(),
+            Self::ColumnAttributes(change) => change.skips_missing_expression(),
+            _ => false,
+        }
+    }
+
     fn declaration_can_apply(&self) -> bool {
         match self {
-            Self::RowSecurity(change) => change.can_apply(),
-            Self::ReplicaIdentity(change) => change.can_apply(),
-            Self::Activation(change) => change.can_apply(),
+            Self::Rejected(_) => false,
+            Self::ChangeOwner(owner) => owner.can_apply(),
+            Self::RowSecurity(change) => change.can_apply() || self.is_skipped(),
+            Self::ReplicaIdentity(change) => change.can_apply() || self.is_skipped(),
+            Self::Activation(change) => change.can_apply() || self.is_skipped(),
             Self::ChangeConstraint(change) => change.outcome() != ConstraintChangeOutcome::Rejected,
             Self::ColumnAttributes(change) => change.can_apply(),
             Self::ColumnType(change) => change.is_valid(),
@@ -721,10 +726,6 @@ impl AlterObjSubCommand {
         } else {
             None
         }
-    }
-    fn can_apply_column_attributes(&self) -> bool {
-        self.column_attribute_change()
-            .is_some_and(AlterColumnAttributes::can_apply)
     }
     pub(crate) fn apply_column_attributes(&self, table: &mut CreateTable) {
         if let Self::ColumnAttributes(value) = self {

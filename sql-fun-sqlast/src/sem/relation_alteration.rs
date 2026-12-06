@@ -87,7 +87,7 @@ mod test_analyze_alter_table_statement {
     use testresult::TestResult;
 
     #[rstest::rstest]
-    fn test_analyze_alter_table_statement(
+    fn missing_default_target_is_analyzed_without_application(
         mut test_context: TestParseContext,
         source_span: SourcePathWithSpan,
     ) -> TestResult {
@@ -101,7 +101,8 @@ mod test_analyze_alter_table_statement {
             panic!("unexpected type {res:?}")
         };
         assert_eq!(at.commands().len(), 1);
-        assert_eq!(ctx.alter_tables_len(), 1);
+        assert!(at.validate_analysis().is_err());
+        assert_eq!(ctx.alter_tables_len(), 0);
         assert_eq!(ctx.reported_problem_count(), 1);
         Ok(())
     }
@@ -249,7 +250,8 @@ mod test_analyze_type_introducing_rename {
                     statement
                         .alter_table_statement()
                         .expect("table rename")
-                        .can_apply()
+                        .validate_analysis()
+                        .is_ok()
                 );
             }
             (true, _) => assert!(matches!(
@@ -404,11 +406,13 @@ impl RelationAlteration {
                 target
             }
         });
-        if target.is_none() {
-            let existing = context.resolve_relation_name(requested.full_name());
-            if !ast.if_exists() || existing.is_some() {
-                context.report_analysis_problem(AnalysisProblem::relation_not_found(&requested))?;
-            }
+        let skipped = target.is_none()
+            && ast.if_exists()
+            && context
+                .resolve_relation_name(requested.full_name())
+                .is_none();
+        if target.is_none() && !skipped {
+            context.report_analysis_problem(AnalysisProblem::relation_not_found(&requested))?;
         }
         let original = target.as_ref().unwrap_or(&requested).full_name();
         let destination = AlterTable::rename_destination_from_ast(command, original)?;
@@ -431,13 +435,10 @@ impl RelationAlteration {
         } else {
             false
         };
-        Ok(SemAst::alter_table(&AlterTable::table_rename(
-            &requested,
-            target.as_ref(),
-            &destination,
-            permitted,
-            source,
-        )))
+        Ok(SemAst::alter_table(
+            &AlterTable::table_rename(&requested, target.as_ref(), &destination, permitted, source)
+                .with_missing_target_skip(skipped),
+        ))
     }
 }
 
@@ -522,7 +523,12 @@ mod test_table_rename_applicability {
         // Diagnostic delivery is independent of the retained applicability decision.
         let context = schema_layer(std::path::Path::new("rename.sql"), &context.freeze());
         assert!(context.problems().is_empty());
-        assert!(!ast.alter_table_statement().unwrap().can_apply());
+        assert!(
+            ast.alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_err()
+        );
         let context = ast.apply_relation_alter(context)?;
         assert!(
             context
@@ -559,12 +565,15 @@ impl RelationAlteration {
         let requested = TableName::from(FullName::from_ast_name(ast.name())?);
         let (target, rename) =
             ColumnRename::resolve(context, &requested, &from, &to, ast.if_exists())?;
-        Ok(SemAst::alter_table(&AlterTable::column_rename(
-            &requested,
-            target.as_ref(),
-            &rename,
-            source,
-        )))
+        let skipped = target.is_none()
+            && ast.if_exists()
+            && context
+                .resolve_relation_name(requested.full_name())
+                .is_none();
+        Ok(SemAst::alter_table(
+            &AlterTable::column_rename(&requested, target.as_ref(), &rename, source)
+                .with_missing_target_skip(skipped),
+        ))
     }
 }
 
@@ -643,7 +652,13 @@ mod test_column_rename_applicability {
             Some(&source_span()),
         )?;
         assert_eq!(context.analysis_state_mut().take_problems().len(), 1);
-        assert!(!statement.alter_table_statement().unwrap().can_apply());
+        assert!(
+            statement
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_err()
+        );
         let context = statement.apply_relation_alter(context)?;
         assert_eq!(
             context
@@ -715,12 +730,10 @@ impl RelationAlteration {
                 skip_missing,
             )?);
         }
-        Ok(SemAst::alter_table(&AlterTable::column_attributes(
-            table,
-            target.as_ref(),
-            &commands,
-            source,
-        )))
+        Ok(SemAst::alter_table(
+            &AlterTable::column_attributes(table, target.as_ref(), &commands, source)
+                .with_missing_target_skip(skip_missing),
+        ))
     }
 }
 
@@ -764,7 +777,13 @@ mod test_applicability {
         assert_eq!(problem.table().as_str(), "public.t");
         assert!(problem.reason().is_error());
         assert!(context.problems().is_empty());
-        assert!(!statement.alter_table_statement().unwrap().can_apply());
+        assert!(
+            statement
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_err()
+        );
         let context = statement.apply_relation_alter(context)?;
         let table = context
             .get_table(&TableName::from(FullName::with_schema("public", "t")))

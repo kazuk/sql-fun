@@ -1,10 +1,13 @@
 mod collection_registry;
 mod context_handle_registry;
+mod describe_object;
+mod describe_resolution;
 mod facade;
 mod initialization;
 mod lint_expectations;
 mod list_object;
 mod query_analysis;
+mod resource_id;
 
 use self::{
     collection_registry::CollectionRegistry, context_handle_registry::ContextHandleRegistry,

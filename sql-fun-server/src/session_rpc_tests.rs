@@ -608,3 +608,44 @@ async fn list_object_includes_an_operator_recreated_in_the_project_layer() {
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_reports_invalid_missing_and_masked_resources() {
+    let project = SchemaProject::new();
+    std::fs::write(
+        project.builtin_sql(),
+        "CREATE TABLE public.inherited(id int4); CREATE TABLE public.old_name(id int4);",
+    )
+    .unwrap();
+    let request = project.rpc_request("ALTER TABLE public.old_name RENAME TO new_name;");
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    for (id, code) in [
+        ("table:public.old_name", -32054),
+        ("table:public.absent", -32054),
+        ("table:public.bad%2eescape", -32602),
+    ] {
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({
+                    "context_handle": context, "resource_id": id
+                }),
+            )
+            .await;
+        assert_eq!(reply["error"]["code"], code, "{id}: {reply}");
+    }
+    let wrong = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({
+                "context_handle": "foreign", "resource_id": "table:public.inherited"
+            }),
+        )
+        .await;
+    assert_eq!(wrong["error"]["data"], "InvalidContextHandle");
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}

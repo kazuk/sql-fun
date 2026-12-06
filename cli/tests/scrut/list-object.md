@@ -39,3 +39,12 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 > "$SQL_FUN_BIN" list-object --name-prefix Entries --json
 []
 ```
+
+## Describe a missing identity
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> "$SQL_FUN_BIN" describe-object table:public.missing 2>&1 |
+> grep -o 'code: -32054, message: resource not found'
+code: -32054, message: resource not found
+```

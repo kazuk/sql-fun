@@ -21,12 +21,24 @@ pub(super) enum ResourceKey {
 }
 
 pub(super) struct ResourceId<'a> {
-    pub(super) kind: Kind,
-    pub(super) key: ResourceKey,
-    pub(super) wire: &'a str,
+    kind: Kind,
+    key: ResourceKey,
+    wire: &'a str,
 }
 
 impl<'a> ResourceId<'a> {
+    pub(super) const fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    pub(super) const fn key(&self) -> &ResourceKey {
+        &self.key
+    }
+
+    pub(super) const fn wire(&self) -> &'a str {
+        self.wire
+    }
+
     pub(super) fn parse(wire: &'a str) -> Option<Self> {
         use ResourceKey as Key;
         let (token, fields) = wire.split_once(':')?;

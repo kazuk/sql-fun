@@ -25,7 +25,7 @@ pub(super) enum ResourceKey {
     TextSearchTemplate(FullName),
     TextSearchDictionary(FullName),
     Routine(RoutineKind, FullName, RoutineSignature),
-    Operator(FullName, Option<TypeIdentity>, Option<TypeIdentity>),
+    Operator(FullName, TypeIdentity, TypeIdentity),
     Cast(TypeIdentity, TypeIdentity),
     Rule(FullName, String),
     Trigger(Option<FullName>, FullName),
@@ -54,28 +54,30 @@ impl RoutineKind {
 
 #[derive(PartialEq, Eq)]
 pub(super) enum TypeIdentity {
+    Absent,
     Named(FullName, bool),
     AnonymousRecord(bool),
 }
 
 impl TypeIdentity {
-    fn parse(value: &str) -> Option<Option<Self>> {
+    fn parse(value: &str) -> Option<Self> {
         if value == "!" {
-            return Some(None);
+            return Some(Self::Absent);
         }
         let element = value.strip_suffix("[]");
         let array = element.is_some();
         let name = element.unwrap_or(value);
         if name == "!record" {
-            Some(Some(Self::AnonymousRecord(array)))
+            Some(Self::AnonymousRecord(array))
         } else {
-            Some(Some(Self::Named(full_name(name)?, array)))
+            Some(Self::Named(full_name(name)?, array))
         }
     }
 
     pub(super) fn matches(&self, reference: &TypeReference) -> bool {
         let array = reference.is_array() == Some(true);
         match self {
+            Self::Absent => false,
             Self::Named(name, expected_array) => {
                 array == *expected_array && reference.full_name() == Some(name)
             }
@@ -84,13 +86,15 @@ impl TypeIdentity {
             }
         }
     }
-}
+    pub(super) const fn is_absent(&self) -> bool {
+        matches!(self, Self::Absent)
+    }
 
-pub(super) fn matches_type(key: Option<&TypeIdentity>, reference: Option<&TypeReference>) -> bool {
-    match (key, reference) {
-        (Some(key), Some(reference)) => key.matches(reference),
-        (None, None) => true,
-        _ => false,
+    pub(super) fn matches_optional(&self, reference: Option<&TypeReference>) -> bool {
+        match reference {
+            Some(reference) => self.matches(reference),
+            None => self.is_absent(),
+        }
     }
 }
 
@@ -104,7 +108,7 @@ enum ParameterMode {
 }
 
 impl ParameterMode {
-    fn of(parameter: &FunctionParam) -> Self {
+    const fn of(parameter: &FunctionParam) -> Self {
         match parameter {
             FunctionParam::In(_) => Self::In,
             FunctionParam::Out(_) => Self::Out,
@@ -128,7 +132,7 @@ impl ParameterMode {
 struct ParameterIdentity {
     mode: ParameterMode,
     defaulted: bool,
-    ty: Option<TypeIdentity>,
+    ty: TypeIdentity,
 }
 
 impl ParameterIdentity {
@@ -153,13 +157,13 @@ impl ParameterIdentity {
     fn matches(&self, parameter: &FunctionParam) -> bool {
         self.mode == ParameterMode::of(parameter)
             && self.defaulted == parameter.default_expression().is_some()
-            && matches_type(self.ty.as_ref(), parameter.get_type())
+            && self.ty.matches_optional(parameter.get_type())
     }
 }
 
 pub(super) struct RoutineSignature {
     parameters: Vec<ParameterIdentity>,
-    result: Option<TypeIdentity>,
+    result: TypeIdentity,
 }
 
 impl RoutineSignature {
@@ -185,51 +189,50 @@ impl RoutineSignature {
                 .iter()
                 .zip(params)
                 .all(|(key, parameter)| key.matches(parameter))
-            && matches_type(self.result.as_ref(), overload.ret_type().as_ref())
+            && self.result.matches_optional(overload.ret_type().as_ref())
     }
 }
 
 impl ResourceKey {
     pub(super) fn parse(wire: &str) -> Option<Self> {
-        use ResourceKey as Key;
         let (token, fields) = wire.split_once(':')?;
         let kind = KINDS.iter().find(|(_, value)| *value == token)?.0;
         let fields: Vec<_> = fields.split(':').collect();
         Some(match (kind, fields.as_slice()) {
-            (Kind::Function, [name, count, rest @ ..]) => Key::Routine(
+            (Kind::Function, [name, count, rest @ ..]) => Self::Routine(
                 RoutineKind::Function,
                 full_name(name)?,
                 RoutineSignature::parse(count, rest)?,
             ),
-            (Kind::Procedure, [name, count, rest @ ..]) => Key::Routine(
+            (Kind::Procedure, [name, count, rest @ ..]) => Self::Routine(
                 RoutineKind::Procedure,
                 full_name(name)?,
                 RoutineSignature::parse(count, rest)?,
             ),
-            (Kind::Aggregate, [name, count, rest @ ..]) => Key::Routine(
+            (Kind::Aggregate, [name, count, rest @ ..]) => Self::Routine(
                 RoutineKind::Aggregate,
                 full_name(name)?,
                 RoutineSignature::parse(count, rest)?,
             ),
             (Kind::Operator, [name, left, right]) if !(*left == "!" && *right == "!") => {
-                Key::Operator(
+                Self::Operator(
                     full_name(name)?,
                     TypeIdentity::parse(left)?,
                     TypeIdentity::parse(right)?,
                 )
             }
             (Kind::Cast, [source, target]) => {
-                let source = TypeIdentity::parse(source)??;
-                let target = TypeIdentity::parse(target)??;
+                let source = TypeIdentity::parse(source)?;
+                let target = TypeIdentity::parse(target)?;
                 if !matches!(source, TypeIdentity::Named(..))
                     || !matches!(target, TypeIdentity::Named(..))
                 {
                     return None;
                 }
-                Key::Cast(source, target)
+                Self::Cast(source, target)
             }
             (Kind::Rule, [parent, name]) => {
-                Key::Rule(full_name(parent)?, decode_resource_component(name)?)
+                Self::Rule(full_name(parent)?, decode_resource_component(name)?)
             }
             (Kind::Trigger, [parent, name]) => {
                 let parent = if *parent == "!" {
@@ -237,27 +240,27 @@ impl ResourceKey {
                 } else {
                     Some(full_name(parent)?)
                 };
-                Key::Trigger(parent, full_name(name)?)
+                Self::Trigger(parent, full_name(name)?)
             }
             (Kind::OperatorClass, [name, method]) => {
-                Key::OperatorClass(full_name(name)?, decode_resource_component(method)?)
+                Self::OperatorClass(full_name(name)?, decode_resource_component(method)?)
             }
             (Kind::OperatorFamily, [name, method]) => {
-                Key::OperatorFamily(full_name(name)?, decode_resource_component(method)?)
+                Self::OperatorFamily(full_name(name)?, decode_resource_component(method)?)
             }
-            (Kind::Schema, [name]) => Key::Schema(full_name(name)?),
-            (Kind::Table, [name]) => Key::Table(full_name(name)?),
-            (Kind::View, [name]) => Key::View(full_name(name)?),
-            (Kind::MaterializedView, [name]) => Key::MaterializedView(full_name(name)?),
-            (Kind::Sequence, [name]) => Key::Sequence(full_name(name)?),
-            (Kind::Type, [name]) => Key::Type(full_name(name)?),
-            (Kind::Index, [name]) => Key::Index(full_name(name)?),
-            (Kind::Extension, [name]) => Key::Extension(full_name(name)?),
-            (Kind::ForeignDataWrapper, [name]) => Key::ForeignDataWrapper(full_name(name)?),
-            (Kind::ForeignServer, [name]) => Key::ForeignServer(full_name(name)?),
-            (Kind::AccessMethod, [name]) => Key::AccessMethod(full_name(name)?),
-            (Kind::TextSearchTemplate, [name]) => Key::TextSearchTemplate(full_name(name)?),
-            (Kind::TextSearchDictionary, [name]) => Key::TextSearchDictionary(full_name(name)?),
+            (Kind::Schema, [name]) => Self::Schema(full_name(name)?),
+            (Kind::Table, [name]) => Self::Table(full_name(name)?),
+            (Kind::View, [name]) => Self::View(full_name(name)?),
+            (Kind::MaterializedView, [name]) => Self::MaterializedView(full_name(name)?),
+            (Kind::Sequence, [name]) => Self::Sequence(full_name(name)?),
+            (Kind::Type, [name]) => Self::Type(full_name(name)?),
+            (Kind::Index, [name]) => Self::Index(full_name(name)?),
+            (Kind::Extension, [name]) => Self::Extension(full_name(name)?),
+            (Kind::ForeignDataWrapper, [name]) => Self::ForeignDataWrapper(full_name(name)?),
+            (Kind::ForeignServer, [name]) => Self::ForeignServer(full_name(name)?),
+            (Kind::AccessMethod, [name]) => Self::AccessMethod(full_name(name)?),
+            (Kind::TextSearchTemplate, [name]) => Self::TextSearchTemplate(full_name(name)?),
+            (Kind::TextSearchDictionary, [name]) => Self::TextSearchDictionary(full_name(name)?),
             _ => return None,
         })
     }

@@ -39,6 +39,9 @@ def inventory(suite=SUITE):
         if schema != "-" and (Path(schema).name != schema or not (suite / schema).is_file()):
             raise ValueError(f"Invalid schema file: {schema}")
         cases = json.loads((suite / f"{fixture}.json").read_text())
+        if isinstance(cases, dict):
+            cases = cases["cases"]
+        preconditions = sorted({name for case in cases for name in case.get("requires", [])})
         names = [case["name"] for case in cases]
         if int(count) <= 0 or len(cases) != int(count) or any(not isinstance(n, str) or not n for n in names) or len(set(names)) != len(names):
             raise ValueError(f"Invalid cases/count/names: {fixture}")
@@ -47,6 +50,7 @@ def inventory(suite=SUITE):
                 raise ValueError(f"Invalid version: {version}")
             groups.append(dict(id=f"{fixture}-{version}", fixture=fixture, level=level,
                                schema=schema, count=int(count), version=version,
+                               preconditions=[f"precondition {name}" for name in preconditions],
                                names=[f"{suite / (fixture + '.json')}::{n}" for n in names]))
     if not groups or len({g["id"] for g in groups}) != len(groups):
         raise ValueError("Empty or duplicate group inventory")
@@ -97,31 +101,35 @@ def aggregate(groups, workers, directory):
             try:
                 document = ET.parse(directory / f"worker-{worker['worker']}" / f"{ident}.xml").getroot()
                 suites = document.findall("testsuite")
-                if document.tag != "testsuites" or len(suites) != 1:
-                    raise ValueError("Expected one testsuite")
-                suite = copy.deepcopy(suites[0])
-                cases = suite.findall("testcase")
-                names = [c.attrib["name"] for c in cases]
-                if collections.Counter(names) != collections.Counter(group["names"]):
-                    raise ValueError("Case identity mismatch")
-                counts = dict(tests=len(cases), failures=0, errors=0, skipped=0)
-                for case in cases:
-                    outcomes = [tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None]
-                    if len(outcomes) > 1:
-                        raise ValueError("Conflicting testcase outcomes")
-                    if outcomes:
-                        counts[{"failure": "failures", "error": "errors", "skipped": "skipped"}[outcomes[0]]] += 1
-                for key, value in counts.items():
-                    try:
-                        declared = int(suite.get(key, "0"))
-                    except ValueError:
-                        declared = None
-                    if declared != value:
-                        problems.append(f"{ident}: declared {key} mismatch")
-                    totals[key] += value
-                    suite.set(key, str(value))
-                suite.set("name", ident)
-                root.append(suite)
+                expected_suites = [(ident, group["names"])]
+                if group.get("preconditions"):
+                    expected_suites.append((f"{ident} preconditions", group["preconditions"]))
+                if document.tag != "testsuites" or len(suites) != len(expected_suites):
+                    raise ValueError("Unexpected testsuite count")
+                for suite, (suite_name, expected_names) in zip(suites, expected_suites):
+                    suite = copy.deepcopy(suite)
+                    cases = suite.findall("testcase")
+                    names = [c.attrib["name"] for c in cases]
+                    if collections.Counter(names) != collections.Counter(expected_names):
+                        raise ValueError("Case identity mismatch")
+                    counts = dict(tests=len(cases), failures=0, errors=0, skipped=0)
+                    for case in cases:
+                        outcomes = [tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None]
+                        if len(outcomes) > 1:
+                            raise ValueError("Conflicting testcase outcomes")
+                        if outcomes:
+                            counts[{"failure": "failures", "error": "errors", "skipped": "skipped"}[outcomes[0]]] += 1
+                    for key, value in counts.items():
+                        try:
+                            declared = int(suite.get(key, "0"))
+                        except ValueError:
+                            declared = None
+                        if declared != value:
+                            problems.append(f"{ident}: declared {key} mismatch")
+                        totals[key] += value
+                        suite.set(key, str(value))
+                    suite.set("name", suite_name)
+                    root.append(suite)
                 seen.append(ident)
             except (OSError, ET.ParseError, ValueError, KeyError) as error:
                 problems.append(f"{ident}: {error}")

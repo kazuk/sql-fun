@@ -1,8 +1,9 @@
 use crate::direct_sql::{
     expectation::Expectation,
     input::{SqlInputs, load_value},
+    preconditions::Preconditions,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ::anyhow::Context;
 use ::serde_json::Value;
@@ -10,6 +11,8 @@ use ::serde_json::Value;
 pub(super) struct TestInputs {
     sql: SqlInputs,
     expectations: Vec<Expectation>,
+    preconditions: Preconditions,
+    requirements: Vec<Vec<String>>,
 }
 
 #[derive(serde::Deserialize)]
@@ -18,6 +21,20 @@ struct NamedCase {
     name: String,
     sql: String,
     expected: Value,
+    #[serde(default)]
+    requires: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct Suite {
+    preconditions: BTreeMap<String, Declaration>,
+    cases: Vec<Value>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Declaration {
+    exists: Vec<String>,
 }
 
 impl TestInputs {
@@ -25,19 +42,39 @@ impl TestInputs {
         if let Some(expect) = expect {
             let sql = SqlInputs::load(reference)?;
             let expectations = Expectation::load(expect, &sql)?;
-            Ok(Self { sql, expectations })
+            Ok(Self {
+                sql,
+                expectations,
+                preconditions: Preconditions::default(),
+                requirements: Vec::new(),
+            })
         } else {
-            Self::from_cases(reference, &load_value(reference)?)
+            let value = load_value(reference)?;
+            if value.is_object() {
+                let suite: Suite = ::serde_json::from_value(value)
+                    .with_context(|| format!("invalid test suite {reference}"))?;
+                return Self::load_cases(reference, &suite.cases, &suite.preconditions);
+            }
+            Self::from_cases(reference, &value)
         }
     }
     fn from_cases(reference: &str, value: &Value) -> Result<Self, ::anyhow::Error> {
         let values = value
             .as_array()
-            .context("test input without --expect must be a named case array")?;
+            .context("test input without --expect must be a named case array or suite object")?;
+        Self::load_cases(reference, values, &BTreeMap::new())
+    }
+    fn load_cases(
+        reference: &str,
+        values: &[Value],
+        declarations: &BTreeMap<String, Declaration>,
+    ) -> Result<Self, ::anyhow::Error> {
         ::anyhow::ensure!(!values.is_empty(), "test case array must not be empty");
         let mut result = Self {
             sql: SqlInputs::named(reference),
             expectations: Vec::new(),
+            preconditions: Preconditions::default(),
+            requirements: Vec::new(),
         };
         let mut names = BTreeSet::new();
         for (index, value) in values.iter().enumerate() {
@@ -62,10 +99,29 @@ impl TestInputs {
                     name = case.name
                 )
             })?;
+            for name in &case.requires {
+                let declaration = declarations.get(name).with_context(|| {
+                    format!(
+                        "unknown precondition {name:?} in {reference}[{index}]::{}",
+                        case.name
+                    )
+                })?;
+                result
+                    .preconditions
+                    .add(name, &declaration.exists)
+                    .with_context(|| format!("invalid precondition {name:?} in {reference}"))?;
+            }
+            result.requirements.push(case.requires);
             result.sql.push_named(&case.name, &case.sql);
             result.expectations.push(expectation);
         }
         Ok(result)
+    }
+    pub(super) const fn preconditions(&self) -> &Preconditions {
+        &self.preconditions
+    }
+    pub(super) fn requirements(&self, index: usize) -> &[String] {
+        self.requirements.get(index).map_or(&[], Vec::as_slice)
     }
     pub(super) const fn sql(&self) -> &SqlInputs {
         &self.sql

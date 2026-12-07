@@ -135,3 +135,27 @@ $ echo '{"cases":[{"name":"a","sql":"SELECT 1","expected":[]}]}' \
 Error: SQL array elements must be strings
 [1]
 ```
+
+## Shared schema prerequisite references are validated before connection
+
+```scrut
+$ cat > "$TMPDIR/suite.json" <<'JSON'
+> {
+>   "preconditions": {"orders":{"exists":["table:public.orders"]}},
+>   "cases": [{"name":"orders-query","sql":"SELECT 1","expected":[],"requires":["typo"]}]
+> }
+> JSON
+> sql-fun test "$TMPDIR/suite.json" > "$TMPDIR/suite.log" 2>&1
+[1]
+```
+
+```scrut
+$ head -1 "$TMPDIR/suite.log" | sed "s|$TMPDIR|TMP|g"
+Error: unknown precondition "typo" in TMP/suite.json[0]::orders-query
+```
+
+Each referenced prerequisite receives one outcome. All IDs in its `exists`
+array and all prerequisites in a case's `requires` must pass. A missing
+object yields a JUnit failure with the missing IDs. An incomplete listing
+yields a JUnit error. Dependent cases are recorded as skipped and independent
+cases continue. The CLI exits with status 1 for a failed or errored prerequisite.

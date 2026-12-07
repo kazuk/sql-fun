@@ -1,5 +1,6 @@
 mod expectation;
 mod input;
+mod preconditions;
 mod report;
 mod results;
 mod test_input;
@@ -16,7 +17,7 @@ use crate::analysis::{
     PreparedDiagnostics, initialization, prepare_diagnostics, prepare_tokens, request_typed,
 };
 use crate::diagnostic::terminal_color;
-use std::{io::IsTerminal, path::PathBuf, process::ExitCode, time::Instant};
+use std::{collections::BTreeMap, io::IsTerminal, path::PathBuf, process::ExitCode, time::Instant};
 
 use ::anyhow::Context;
 use ::sql_fun_client::{
@@ -53,7 +54,7 @@ pub struct TestArgs {
     #[command(flatten)]
     input: InputArgs,
     /// Legacy SQL expectations, optionally followed by `#JSONPath`.
-    /// Without this option, INPUT is a JSON/TOML/YAML named case array,
+    /// Without this option, INPUT is a JSON/TOML/YAML named case array or suite,
     /// optionally followed by `#JSONPath`.
     #[arg(long)]
     expect: Option<String>,
@@ -112,7 +113,7 @@ impl TestArgs {
             args,
             self.input.schema_level,
             inputs.sql(),
-            Some(inputs.expectations()),
+            Some(&inputs),
             false,
             false,
             self.ignore_schema_diagnostics,
@@ -129,6 +130,7 @@ impl TestArgs {
 struct RunReport {
     cases: Vec<Case>,
     lint_issue: Option<SuiteIssue>,
+    preconditions: BTreeMap<String, Case>,
 }
 
 fn finish(
@@ -140,6 +142,9 @@ fn finish(
     let cases = &report.cases;
     // Console errors must not prevent the requested report from being written.
     let console = (|| {
+        for precondition in report.preconditions.values() {
+            precondition.print(color)?;
+        }
         for case in cases {
             if testing {
                 case.print(color)?;
@@ -149,13 +154,19 @@ fn finish(
         }
         if testing {
             use std::io::Write;
-            writeln!(
-                std::io::stdout().lock(),
-                "{} cases: {} passed, {} failed or errored",
-                cases.len(),
-                cases.iter().filter(|case| case.passed()).count(),
-                cases.iter().filter(|case| !case.passed()).count()
+            let passed = cases.iter().filter(|case| case.passed()).count();
+            let skipped = cases.iter().filter(|case| case.skipped()).count();
+            let failed = cases.len() - passed - skipped;
+            let mut output = std::io::stdout().lock();
+            write!(
+                output,
+                "{} cases: {passed} passed, {failed} failed or errored",
+                cases.len()
             )?;
+            if skipped != 0 {
+                write!(output, ", {skipped} skipped")?;
+            }
+            writeln!(output)?;
         }
         if let Some(issue) = &report.lint_issue {
             issue.print()?;
@@ -163,12 +174,20 @@ fn finish(
         Ok::<(), std::io::Error>(())
     })();
     if let Some(path) = junit {
-        report::write_report(path, cases, report.lint_issue.as_ref())
-            .with_context(|| format!("cannot write JUnit report {}", path.display()))?;
+        report::write_report(
+            path,
+            cases,
+            report.lint_issue.as_ref(),
+            &report.preconditions,
+        )
+        .with_context(|| format!("cannot write JUnit report {}", path.display()))?;
     }
     console?;
     Ok(
-        if report.lint_issue.is_none() && cases.iter().all(Case::passed) {
+        if report.lint_issue.is_none()
+            && cases.iter().all(|case| case.passed() || case.skipped())
+            && report.preconditions.values().all(Case::passed)
+        {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE
@@ -180,7 +199,7 @@ async fn execute(
     args: &SqlFunArgs,
     level: SchemaLevel,
     inputs: &SqlInputs,
-    expectations: Option<&[Expectation]>,
+    test: Option<&TestInputs>,
     analyze_access: bool,
     diagnostics_to_stderr: bool,
     schema_threshold: Option<SchemaDiagnosticThreshold>,
@@ -191,7 +210,7 @@ async fn execute(
         .enumerate()
         .map(|(index, _)| Case::new(&inputs.identity(index)))
         .collect();
-    if expectations.is_none() {
+    if test.is_none() {
         for case in &mut cases {
             case.enable_analysis();
         }
@@ -239,18 +258,11 @@ async fn execute(
             return RunReport {
                 cases,
                 lint_issue: None,
+                preconditions: BTreeMap::new(),
             };
         }
     };
-    execute_session(
-        session,
-        renderers,
-        inputs,
-        expectations,
-        analyze_access,
-        cases,
-    )
-    .await
+    execute_session(session, renderers, inputs, test, analyze_access, cases).await
 }
 
 struct SessionRenderers {
@@ -269,7 +281,7 @@ async fn execute_session(
     session: SchemaSession<'_>,
     renderers: SessionRenderers,
     inputs: &SqlInputs,
-    expectations: Option<&[Expectation]>,
+    test: Option<&TestInputs>,
     analyze_access: bool,
     mut cases: Vec<Case>,
 ) -> RunReport {
@@ -282,39 +294,48 @@ async fn execute_session(
         .context_handle()
         .as_ref()
         .expect("validated schema context");
+    let preconditions = check_preconditions(&mut client, handle, test, &mut cases).await;
     run_cases(
         &mut client,
         handle,
         &renderers,
         inputs,
-        expectations,
+        test.map(TestInputs::expectations),
         analyze_access,
         &mut cases,
     )
     .await;
-    let lint_issue = if expectations.is_some() {
+    let lint_issue = if test.is_some() {
         check_lint_expectations(&mut client, handle, datasource).await
     } else {
         None
     };
     if let Err(error) = client.finish().await {
-        let report_error = expectations.is_none() || !cases.iter().any(Case::has_error);
+        let report_error = test.is_none()
+            || !cases
+                .iter()
+                .chain(preconditions.values())
+                .any(Case::has_error);
         if report_error
             && !lint_issue.as_ref().is_some_and(SuiteIssue::has_error)
-            && let Some(case) = cases.last_mut()
+            && let Some(case) = cases.iter_mut().rev().find(|case| !case.skipped())
         {
             case.append_error(&format!("analysis session completion: {error}"));
         }
     }
 
-    RunReport { cases, lint_issue }
+    RunReport {
+        cases,
+        lint_issue,
+        preconditions,
+    }
 }
 
 #[cfg(test)]
 mod test_execute_session {
     use crate::{
         direct_sql::{
-            Case, Expectation, SchemaSession, SessionRenderers, SqlInputs, execute_session,
+            Case, SchemaSession, SessionRenderers, SqlInputs, TestInputs, execute_session,
         },
         test_helpers::direct_sql::session as test_helpers,
     };
@@ -367,8 +388,8 @@ mod test_execute_session {
         #[case] errors: usize,
     ) -> ::testresult::TestResult {
         let fixture = test_helpers::SessionInputs::new(&queries)?;
-        let inputs = SqlInputs::load(&fixture.selection())?;
-        let expected = Expectation::load(&fixture.expectations(), &inputs)?;
+        let test = TestInputs::load(&fixture.selection(), Some(&fixture.expectations()))?;
+        let inputs = test.sql();
         let renderer = test_helpers::renderer()?;
         let (client, peer) = test_helpers::peer().await;
         let cases = inputs
@@ -388,8 +409,8 @@ mod test_execute_session {
                 stdout: Some(test_helpers::renderer()?),
                 duplicate: false,
             },
-            &inputs,
-            Some(&expected),
+            inputs,
+            Some(&test),
             false,
             cases,
         )
@@ -401,6 +422,30 @@ mod test_execute_session {
         assert_eq!(cases.iter().filter(|case| case.has_error()).count(), errors);
         Ok(())
     }
+}
+
+async fn check_preconditions(
+    client: &mut TcpJsonRpcClientAsync,
+    handle: &ContextHandle,
+    test: Option<&TestInputs>,
+    cases: &mut [Case],
+) -> BTreeMap<String, Case> {
+    let Some(test) = test else {
+        return BTreeMap::new();
+    };
+    let preconditions = test.preconditions().evaluate(client, handle).await;
+    for (index, case) in cases.iter_mut().enumerate() {
+        let blockers: Vec<_> = test
+            .requirements(index)
+            .iter()
+            .map(String::as_str)
+            .filter(|name| !preconditions[*name].passed())
+            .collect();
+        if !blockers.is_empty() {
+            case.skip(&blockers);
+        }
+    }
+    preconditions
 }
 
 async fn check_lint_expectations(
@@ -441,6 +486,9 @@ async fn run_cases(
     cases: &mut [Case],
 ) {
     for (index, query) in inputs.queries().iter().enumerate() {
+        if cases[index].skipped() {
+            continue;
+        }
         let start = Instant::now();
         let result = async {
             let request = AnalyzeQueryArgs::new(handle, query);

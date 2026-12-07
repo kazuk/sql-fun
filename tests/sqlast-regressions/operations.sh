@@ -47,12 +47,13 @@ run_group() {
     echo "JUnit report missing or contains failures/errors: $fixture PostgreSQL $version" >&2
     group_failed=1
   fi
-  # Verify both the declared JUnit total and the actual testcase elements.
+  # Count SQL cases in their suite. The coordinator validates all suites.
   actual=0
   if [[ -s "$reports/$fixture-$version.xml" ]]; then
     actual=$(sed -n 's/.*<testsuite name="sql-fun test" tests="\([0-9]*\)".*/\1/p' "$reports/$fixture-$version.xml")
   fi
-  elements=$(grep -c '<testcase ' "$reports/$fixture-$version.xml" 2>/dev/null || true)
+  elements=$(sed -n '/<testsuite name="sql-fun test" /,/<\/testsuite>/p' \
+    "$reports/$fixture-$version.xml" 2>/dev/null | grep -c '<testcase ' || true)
   if [[ "$elements" != "$count" ]]; then echo "JUnit testcase count mismatch: expected $count, actual ${elements:-0}" >&2; group_failed=1; fi
   if [[ "$actual" != "$count" ]]; then echo "Case count mismatch: expected $count, actual $actual" >&2; group_failed=1; fi
   if (( group_failed != 0 )); then failed=1; result=FAIL; else result=PASS; fi

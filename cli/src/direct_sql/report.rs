@@ -12,6 +12,8 @@ pub(super) struct Case {
     failures: Vec<Difference>,
     diagnostic_context: Vec<String>,
     error: Option<String>,
+    failure_message: Option<String>,
+    skipped: Option<String>,
     analysis: Option<AnalysisReport>,
 }
 impl Case {
@@ -22,6 +24,8 @@ impl Case {
             failures: Vec::new(),
             diagnostic_context: Vec::new(),
             error: None,
+            failure_message: None,
+            skipped: None,
             analysis: None,
         }
     }
@@ -66,9 +70,22 @@ impl Case {
     pub(super) const fn has_error(&self) -> bool {
         self.error.is_some()
     }
+    pub(super) fn set_failure_message(&mut self, message: String) {
+        self.failure_message = Some(message);
+    }
+    pub(super) fn skip(&mut self, blockers: &[&str]) {
+        self.skipped = Some(format!("Blocked by preconditions: {}", blockers.join(", ")));
+    }
+    pub(super) const fn skipped(&self) -> bool {
+        self.skipped.is_some()
+    }
+    const fn failed(&self) -> bool {
+        self.failure_message.is_some() || !self.failures.is_empty()
+    }
     pub(super) fn passed(&self) -> bool {
         self.error.is_none()
-            && self.failures.is_empty()
+            && !self.skipped()
+            && !self.failed()
             && self.analysis.as_ref().is_none_or(AnalysisReport::passed)
     }
     pub(super) fn print(&self, color: bool) -> std::io::Result<()> {
@@ -77,16 +94,20 @@ impl Case {
     fn write_console(&self, output: &mut impl Write, color: bool) -> std::io::Result<()> {
         let status = if self.error.is_some() {
             "ERROR"
-        } else if self.failures.is_empty() {
-            "PASS"
-        } else {
+        } else if self.skipped() {
+            "SKIP"
+        } else if self.failed() {
             "FAIL"
+        } else {
+            "PASS"
         };
         writeln!(output, "{status} {}", self.name)?;
         for message in self
             .error
             .iter()
             .cloned()
+            .chain(self.skipped.iter().cloned())
+            .chain(self.failure_message.iter().cloned())
             .chain(self.failures.iter().map(|failure| failure.format(color)))
             .chain(self.diagnostic_context.iter().cloned())
         {
@@ -192,6 +213,7 @@ impl SuiteIssue {
             usize::from(!self.execution_error),
             usize::from(self.execution_error),
             self.duration,
+            0,
         )?;
         let kind = if self.execution_error {
             "error"
@@ -213,60 +235,18 @@ pub(super) fn write_report(
     path: &Path,
     cases: &[Case],
     lint_issue: Option<&SuiteIssue>,
+    preconditions: &std::collections::BTreeMap<String, Case>,
 ) -> Result<(), ::anyhow::Error> {
     let mut writer = Writer::new_with_indent(Vec::new(), b' ', 2);
     writer.write_event(Event::Start(BytesStart::new("testsuites")))?;
-    let failures = cases
-        .iter()
-        .filter(|case| case.error.is_none() && !case.failures.is_empty())
-        .count();
-    let errors = cases.iter().filter(|case| case.error.is_some()).count();
-    let duration = cases.iter().map(|case| case.duration).sum();
-    start_suite(
-        &mut writer,
-        "sql-fun test",
-        cases.len(),
-        failures,
-        errors,
-        duration,
-    )?;
-    for case in cases {
-        let problem = if let Some(error) = &case.error {
-            let details = if case.failures.is_empty() {
-                error.clone()
-            } else {
-                format!(
-                    "{error}\n{}",
-                    case.failures
-                        .iter()
-                        .map(|failure| failure.format(false))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                )
-            };
-            Some(("error", details))
-        } else if case.failures.is_empty() {
-            None
-        } else {
-            Some((
-                "failure",
-                case.failures
-                    .iter()
-                    .map(|failure| failure.format(false))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            ))
-        };
-        write_testcase(
+    write_case_suite(&mut writer, "sql-fun test", cases.iter())?;
+    if !preconditions.is_empty() {
+        write_case_suite(
             &mut writer,
-            &case.name,
-            case.duration,
-            problem
-                .as_ref()
-                .map(|(kind, message)| (*kind, message.as_str())),
+            "sql-fun test preconditions",
+            preconditions.values(),
         )?;
     }
-    writer.write_event(Event::End(BytesEnd::new("testsuite")))?;
     if let Some(issue) = lint_issue {
         issue.write_junit(&mut writer)?;
     }
@@ -297,7 +277,12 @@ mod tests {
         )]);
         let mut error = Case::new("source[2]");
         error.set_error("transport failure");
-        write_report(&path, &[Case::new("source[0]"), failed, error], None)?;
+        write_report(
+            &path,
+            &[Case::new("source[0]"), failed, error],
+            None,
+            &std::collections::BTreeMap::new(),
+        )?;
         let text = std::fs::read_to_string(path)?;
         assert!(!text.contains('\0'));
         assert!(text.contains('\u{fffd}'));
@@ -328,6 +313,71 @@ mod tests {
     }
 }
 
+fn write_case_suite<'a>(
+    writer: &mut Writer<Vec<u8>>,
+    name: &str,
+    cases: impl ExactSizeIterator<Item = &'a Case> + Clone,
+) -> Result<(), ::anyhow::Error> {
+    let failures = cases
+        .clone()
+        .filter(|case| !case.has_error() && case.failed())
+        .count();
+    let errors = cases.clone().filter(|case| case.error.is_some()).count();
+    let skipped = cases.clone().filter(|case| case.skipped()).count();
+    let duration = cases.clone().map(|case| case.duration).sum();
+    start_suite(
+        writer,
+        name,
+        cases.len(),
+        failures,
+        errors,
+        duration,
+        skipped,
+    )?;
+    for case in cases {
+        let problem = if let Some(error) = &case.error {
+            let details = if case.failures.is_empty() {
+                error.clone()
+            } else {
+                format!(
+                    "{error}\n{}",
+                    case.failures
+                        .iter()
+                        .map(|failure| failure.format(false))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                )
+            };
+            Some(("error", details))
+        } else if let Some(reason) = &case.skipped {
+            Some(("skipped", reason.clone()))
+        } else if let Some(message) = &case.failure_message {
+            Some(("failure", message.clone()))
+        } else if case.failures.is_empty() {
+            None
+        } else {
+            Some((
+                "failure",
+                case.failures
+                    .iter()
+                    .map(|failure| failure.format(false))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ))
+        };
+        write_testcase(
+            writer,
+            &case.name,
+            case.duration,
+            problem
+                .as_ref()
+                .map(|(kind, message)| (*kind, message.as_str())),
+        )?;
+    }
+    writer.write_event(Event::End(BytesEnd::new("testsuite")))?;
+    Ok(())
+}
+
 fn start_suite(
     writer: &mut Writer<Vec<u8>>,
     name: &str,
@@ -335,6 +385,7 @@ fn start_suite(
     failures: usize,
     errors: usize,
     duration: Duration,
+    skipped: usize,
 ) -> Result<(), ::anyhow::Error> {
     let tests = tests.to_string();
     let failures = failures.to_string();
@@ -345,6 +396,10 @@ fn start_suite(
     suite.push_attribute(("tests", tests.as_str()));
     suite.push_attribute(("failures", failures.as_str()));
     suite.push_attribute(("errors", errors.as_str()));
+    let skipped = skipped.to_string();
+    if skipped != "0" {
+        suite.push_attribute(("skipped", skipped.as_str()));
+    }
     suite.push_attribute(("time", duration.as_str()));
     writer.write_event(Event::Start(suite))?;
     Ok(())

@@ -235,6 +235,23 @@ connector = "default-connector""#,
         root.join("multiple-cases.json"),
         r#"[{"name":"multiple","sql":"mixed case","expected":[]}]"#,
     )?;
+    std::fs::write(
+        root.join("precondition-cases.json"),
+        r#"{
+          "preconditions": {
+            "model": {"exists": ["table:public.orders", "table:public.items", "schema:public"]},
+            "shared": {"exists": ["table:public.items"]},
+            "missing": {"exists": ["table:public.items", "table:public.item", "table:public.other"]},
+            "unresolved": {"exists": ["table:public.other", "view:public.inventory"]}
+          },
+          "cases": [
+            {"name":"ready","sql":"SELECT 1","expected":[],"requires":["model","shared"]},
+            {"name":"blocked","sql":"SELECT 2","expected":[],"requires":["shared","missing"]},
+            {"name":"also-blocked","sql":"SELECT 3","expected":[],"requires":["missing","unresolved"]},
+            {"name":"independent","sql":"SELECT 4","expected":[]}
+          ]
+        }"#,
+    )?;
     Ok(directory)
 }
 
@@ -251,6 +268,7 @@ async fn capture_requests(
     let mut requests = Vec::new();
     let mut initialization = None;
     let mut reported = false;
+    let mut listed = std::collections::BTreeSet::new();
     loop {
         let mut line = String::new();
         if stream.read_line(&mut line).await.unwrap() == 0 {
@@ -261,8 +279,7 @@ async fn capture_requests(
             assert!(!reported, "lint report must follow every query");
         }
         if (request["method"] == "read_collection"
-            && request["params"]["collection_handle"] == "lint"
-            && matches!(lint_report, LintReport::PageError))
+            && page_error(&request["params"]["collection_handle"], lint_report))
             || (fatal && request["method"] == "initialize_schema_context")
             || (request["method"] == "analyze_query"
                 && request["params"]["query"]["Text"] == "api_error")
@@ -282,14 +299,12 @@ async fn capture_requests(
             "initialize" => ::serde_json::json!("OK"),
             "initialize_schema_context" => {
                 initialization = Some(request["params"].clone());
-                let problems = if paged {
-                    ::serde_json::json!({"handle":"schema-diagnostics", "total_length":diagnostics.len(), "offset":0, "require_release":false, "items":[diagnostics[0].clone()]})
-                } else {
-                    page(&diagnostics)
-                };
-                ::serde_json::json!({
-                    "context_handle":if no_handle { None } else { Some("test") }, "schema_dump_hash":null, "problems":problems
-                })
+                schema_context(&diagnostics, no_handle, paged)
+            }
+            "list_object" => list_objects(&request["params"], &requests, &mut listed),
+            "read_collection" if request["params"]["collection_handle"] == "tables" => {
+                assert_eq!(request["params"]["start_offset"], 1);
+                object_page("tables", 1, "table:public.items")
             }
             "report_lint_expectations" => {
                 assert!(!reported && !requests.is_empty());
@@ -305,7 +320,10 @@ async fn capture_requests(
                 })
             }
             "release_collection" => {
-                assert_eq!(request["params"]["collection_handle"], "lint");
+                assert!(matches!(
+                    request["params"]["collection_handle"].as_str(),
+                    Some("lint" | "tables" | "views")
+                ));
                 ::serde_json::json!(null)
             }
             "read_collection" if paged => {
@@ -339,6 +357,56 @@ async fn capture_requests(
         assert!(reported);
     }
     (requests, initialization)
+}
+
+fn page_error(handle: &Value, lint_report: LintReport) -> bool {
+    handle == "views" || (handle == "lint" && matches!(lint_report, LintReport::PageError))
+}
+
+fn schema_context(diagnostics: &[Value], no_handle: bool, paged: bool) -> Value {
+    let problems = if paged {
+        ::serde_json::json!({"handle":"schema-diagnostics", "total_length":diagnostics.len(), "offset":0, "require_release":false, "items":[diagnostics[0].clone()]})
+    } else {
+        page(diagnostics)
+    };
+    ::serde_json::json!({
+        "context_handle":if no_handle { None } else { Some("test") }, "schema_dump_hash":null, "problems":problems
+    })
+}
+
+fn list_objects(
+    params: &Value,
+    queries: &[Value],
+    listed: &mut std::collections::BTreeSet<String>,
+) -> Value {
+    assert_eq!(queries, &[] as &[Value]);
+    assert_eq!(params["context_handle"], "test");
+    assert!(params["name_prefix"].is_null());
+    assert!(params["name_contains"].is_null());
+    assert!(params["schema"].is_null());
+    let kinds = params["object_kinds"].as_array().unwrap();
+    assert_eq!(kinds.len(), 1);
+    let kind = kinds[0].as_str().unwrap();
+    assert!(listed.insert(kind.to_owned()));
+    match kind {
+        "Schema" => page(&[object("schema:public")]),
+        "Table" => object_page("tables", 0, "table:public.orders"),
+        "View" => object_page("views", 0, "view:public.inventory"),
+        _ => panic!("unexpected object kind {kind}"),
+    }
+}
+
+fn object(resource_id: &str) -> Value {
+    ::serde_json::json!({
+        "resource_id": resource_id, "qualified_name": "display", "display_hint": ""
+    })
+}
+
+fn object_page(handle: &str, offset: usize, resource_id: &str) -> Value {
+    ::serde_json::json!({
+        "handle":handle, "total_length":2, "offset":offset,
+        "require_release":true, "items":[object(resource_id)]
+    })
 }
 
 fn page(items: &[Value]) -> Value {

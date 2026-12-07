@@ -35,7 +35,7 @@ pub(crate) struct ListObjectCommand {
     json: bool,
 }
 
-fn parse_kind(value: &str) -> Result<ListObjectKind, String> {
+pub(crate) fn parse_kind(value: &str) -> Result<ListObjectKind, String> {
     match value {
         "schema" => Ok(ListObjectKind::Schema),
         "table" => Ok(ListObjectKind::Table),

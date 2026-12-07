@@ -1,6 +1,6 @@
 //! Shared description envelope for schema catalog objects.
 
-use crate::payloads::{CollectionTraversal, ContextHandle, ListObjectKind};
+use crate::payloads::{CollectionTraversal, ContextHandle};
 
 /// Select a schema object by its exact identity.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
@@ -195,62 +195,81 @@ impl DescribeInlineForeignKeyReference {
     }
 }
 
-/// Uninhabited payload for the common endpoint before concrete adapters land.
+/// Kind-specific definition paired with its wire discriminator.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
-#[non_exhaustive]
-pub enum NoDescription {}
-
-/// Required kind-specific description categories.
-#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
-#[derive(::serde::Serialize, ::serde::Deserialize)]
-pub struct DescribeDefinition<A, C> {
-    /// Resolved resource kind.
-    kind: ListObjectKind,
-    /// Attributes of the resolved object.
-    attributes: DescribeMetadata<A>,
-    /// Child definitions of the resolved object.
-    children: DescribeMetadata<C>,
+#[serde(tag = "kind")]
+pub enum DescribeDefinition {
+    /// An ordinary table.
+    Table {
+        /// Retained table properties.
+        attributes: DescribeMetadata<DescribeTableAttributes>,
+        /// Retained table children.
+        children: DescribeMetadata<DescribeTableChildren>,
+    },
 }
 
-impl<A, C> DescribeDefinition<A, C> {
-    /// Construct both kind-specific description categories.
-    #[must_use]
-    pub const fn new(
-        kind: ListObjectKind,
-        attributes: DescribeMetadata<A>,
-        children: DescribeMetadata<C>,
-    ) -> Self {
-        Self {
-            kind,
-            attributes,
-            children,
-        }
-    }
+/// Retained properties of a table.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeTableAttributes {
+    /// Whether the table is temporary.
+    pub temporary: bool,
+}
 
-    /// Return the resolved resource kind.
-    #[must_use]
-    pub const fn kind(&self) -> ListObjectKind {
-        self.kind
-    }
+/// Retained children of a table.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeTableChildren {
+    /// Columns in catalog order.
+    pub columns: Vec<DescribeTableColumn>,
+    /// Named table constraints.
+    pub constraints: Vec<DescribeTableConstraint>,
+}
 
-    /// Return the kind-specific attributes.
-    #[must_use]
-    pub const fn attributes(&self) -> &DescribeMetadata<A> {
-        &self.attributes
-    }
+/// A retained table column.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeTableColumn {
+    /// Catalog column name.
+    pub name: String,
+    /// Retained type spelling.
+    pub sql_type: Option<String>,
+    /// Retained NOT NULL state.
+    pub not_null: Option<bool>,
+}
 
-    /// Return the kind-specific child definitions.
-    #[must_use]
-    pub const fn children(&self) -> &DescribeMetadata<C> {
-        &self.children
-    }
+/// A retained named table constraint.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeTableConstraint {
+    /// Catalog constraint name.
+    pub name: String,
+    /// Constraint kind.
+    pub kind: DescribeTableConstraintKind,
+}
+
+/// Supported table constraint kinds.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DescribeTableConstraintKind {
+    /// CHECK.
+    Check,
+    /// NOT NULL.
+    NotNull,
+    /// PRIMARY KEY.
+    PrimaryKey,
+    /// UNIQUE.
+    Unique,
+    /// FOREIGN KEY.
+    ForeignKey,
 }
 
 /// Description of one resolved catalog identity.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
-pub struct DescribeObjectResponse<A = NoDescription, C = NoDescription> {
+pub struct DescribeObjectResponse {
     /// Canonical resource ID.
     resource_id: String,
     /// Source location of the CREATE statement that established the object.
@@ -258,21 +277,21 @@ pub struct DescribeObjectResponse<A = NoDescription, C = NoDescription> {
     /// Locations of applied ALTER statements in application order.
     alterations: DescribeMetadata<Vec<DescribeLocation>>,
     /// Kind-specific typed attributes and child definitions.
-    definition: DescribeDefinition<A, C>,
+    definition: DescribeDefinition,
     /// Direct dependencies of the object.
     dependencies: DescribeMetadata<Vec<DescribeReference>>,
     /// Objects depending directly on the described object.
     dependents: DescribeMetadata<Vec<DescribeReference>>,
 }
 
-impl<A, C> DescribeObjectResponse<A, C> {
+impl DescribeObjectResponse {
     /// Construct a description response.
     #[must_use]
     pub fn new(
         resource_id: &str,
         creation: DescribeMetadata<DescribeLocation>,
         alterations: DescribeMetadata<Vec<DescribeLocation>>,
-        definition: DescribeDefinition<A, C>,
+        definition: DescribeDefinition,
         dependencies: DescribeMetadata<Vec<DescribeReference>>,
         dependents: DescribeMetadata<Vec<DescribeReference>>,
     ) -> Self {
@@ -306,7 +325,7 @@ impl<A, C> DescribeObjectResponse<A, C> {
 
     /// Return the kind-specific definition.
     #[must_use]
-    pub const fn definition(&self) -> &DescribeDefinition<A, C> {
+    pub const fn definition(&self) -> &DescribeDefinition {
         &self.definition
     }
 
@@ -323,4 +342,4 @@ impl<A, C> DescribeObjectResponse<A, C> {
     }
 }
 
-impl<A: Send, C: Send> CollectionTraversal for DescribeObjectResponse<A, C> {}
+impl CollectionTraversal for DescribeObjectResponse {}

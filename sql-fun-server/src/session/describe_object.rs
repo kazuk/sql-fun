@@ -24,6 +24,8 @@ use ::sql_fun_sqlast::{
     sem::{Kind, TypeReference, WithTypmod},
 };
 
+use std::collections::HashSet;
+
 /// Adapter for one exact resolved catalog object.
 pub(super) trait DescribeTarget {
     fn creation(&self) -> DescribeMetadata<DescribeLocation>;
@@ -57,9 +59,9 @@ fn describe(
         (ResourceKey::Table(name), ResolvedTarget::Table(table)) => {
             Some(assemble(wire, &TableTarget::new(catalog, name, table)))
         }
-        (ResourceKey::View(name), ResolvedTarget::View(view)) => view
-            .ordinary_definition()
-            .map(|definition| assemble(wire, &ViewTarget::new(catalog, name, view, definition))),
+        (ResourceKey::View(name), ResolvedTarget::View(view)) => {
+            ViewTarget::new(catalog, name, view).map(|target| assemble(wire, &target))
+        }
         _ => None,
     })
 }
@@ -191,6 +193,28 @@ fn retained_subset<T>(values: Vec<T>) -> DescribeMetadata<Vec<T>> {
     } else {
         DescribeMetadata::Partial(values)
     }
+}
+
+fn related_references<'a>(
+    catalog: &dyn BaseParseContext,
+    described: &DependencyIdentity,
+    identities: impl Iterator<Item = &'a DependencyIdentity>,
+) -> DescribeMetadata<Vec<DescribeReference>> {
+    let described = described.object_identity();
+    let mut seen = HashSet::new();
+    retained_subset(
+        identities
+            .map(DependencyIdentity::object_identity)
+            .filter_map(|identity| {
+                if identity == described || seen.contains(&identity) {
+                    return None;
+                }
+                let reference = reference(catalog, &identity);
+                seen.insert(identity);
+                reference
+            })
+            .collect(),
+    )
 }
 
 fn reference(

@@ -2,7 +2,7 @@
 
 use crate::{
     json_rpc::JsonRpcError,
-    session::describe_object::{DescribeTarget, reference, retained_subset, type_reference},
+    session::describe_object::{DescribeTarget, related_references, type_reference},
 };
 use ::sql_fun_server_api::payloads::{
     DescribeLocation, DescribeMetadata, DescribeReference, DescribeViewAttributes,
@@ -16,7 +16,6 @@ use ::sql_fun_sqlast::{
     names::{ColumnName, FullName},
     sem::{CreateView, ViewCheckOption, ViewLike, ViewOption},
 };
-use std::collections::HashSet;
 
 pub(super) struct ViewTarget<'a> {
     catalog: &'a dyn BaseParseContext,
@@ -26,38 +25,17 @@ pub(super) struct ViewTarget<'a> {
 }
 
 impl<'a> ViewTarget<'a> {
-    pub(super) const fn new(
+    pub(super) fn new(
         catalog: &'a dyn BaseParseContext,
         name: &'a FullName,
         view: &'a ViewLike,
-        definition: &'a CreateView,
-    ) -> Self {
-        Self {
+    ) -> Option<Self> {
+        Some(Self {
             catalog,
             name,
             view,
-            definition,
-        }
-    }
-
-    fn references<'b>(
-        &self,
-        identities: impl Iterator<Item = &'b DependencyIdentity>,
-    ) -> DescribeMetadata<Vec<DescribeReference>> {
-        let relation = DependencyIdentity::Relation(self.name.clone());
-        let mut seen = HashSet::new();
-        retained_subset(
-            identities
-                .map(|identity| match identity {
-                    DependencyIdentity::ViewDefault(owner) => {
-                        DependencyIdentity::Relation(owner.clone())
-                    }
-                    other => other.clone(),
-                })
-                .filter(|identity| *identity != relation && seen.insert(identity.clone()))
-                .filter_map(|identity| reference(self.catalog, &identity))
-                .collect(),
-        )
+            definition: view.ordinary_definition()?,
+        })
     }
 }
 
@@ -105,7 +83,9 @@ impl DescribeTarget for ViewTarget<'_> {
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
         let relation = DependencyIdentity::Relation(self.name.clone());
         let defaults = DependencyIdentity::ViewDefault(self.name.clone());
-        self.references(
+        related_references(
+            self.catalog,
+            &relation,
             self.catalog
                 .dependency_targets(&relation)
                 .iter()
@@ -115,7 +95,9 @@ impl DescribeTarget for ViewTarget<'_> {
 
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
         let relation = DependencyIdentity::Relation(self.name.clone());
-        self.references(
+        related_references(
+            self.catalog,
+            &relation,
             self.catalog
                 .registered_dependents(&relation)
                 .iter()

@@ -339,9 +339,9 @@ pub use {
 
 /// A retained handle to a source file registered by a schema context.
 #[derive(Debug, Clone)]
-pub(crate) struct SourceFileId(std::sync::Arc<std::path::Path>);
+pub(crate) struct SourceFileHandle(std::sync::Arc<std::path::Path>);
 
-impl SourceFileId {
+impl SourceFileHandle {
     pub(crate) fn new(path: &std::path::Path) -> Self {
         Self(std::sync::Arc::from(path))
     }
@@ -354,7 +354,7 @@ impl SourceFileId {
 /// source path and span pair
 #[derive(Debug, Clone)]
 pub struct SourcePathWithSpan {
-    source_file: SourceFileId,
+    source_file: SourceFileHandle,
     span: StringSpan,
 }
 
@@ -364,10 +364,10 @@ impl SourcePathWithSpan {
     where
         P: AsRef<Path>,
     {
-        Self::in_file(&SourceFileId::new(path.as_ref()), *span)
+        Self::in_file(&SourceFileHandle::new(path.as_ref()), *span)
     }
 
-    pub(crate) fn in_file(source_file: &SourceFileId, span: StringSpan) -> Self {
+    pub(crate) fn in_file(source_file: &SourceFileHandle, span: StringSpan) -> Self {
         Self {
             source_file: source_file.clone(),
             span,

@@ -67,13 +67,13 @@ impl DescribeTarget for TableTarget<'_> {
         }
     }
 
-    fn attributes(&self) -> DescribeMetadata<Self::Attributes> {
+    fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
         let owner = if let Some(owner) = self.table.owner() {
             owner.name().or(owner.session_keyword()).map(str::to_owned)
         } else {
             None
         };
-        DescribeMetadata::Present(DescribeTableAttributes::new(
+        Ok(DescribeMetadata::Present(DescribeTableAttributes::new(
             self.table.temporary(),
             DescribeTablePartitioning::new(self.table.is_partitioned(), self.table.is_partition()),
             DescribeTableRowSecurity::new(
@@ -85,7 +85,7 @@ impl DescribeTarget for TableTarget<'_> {
                 self.table.clustered_on().map(str::to_owned),
                 replica_identity(self.table.replica_identity()),
             ),
-        ))
+        )))
     }
 
     fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {

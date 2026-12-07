@@ -6809,8 +6809,14 @@
                     "string",
                     "null"
                   ]
+                },
+                "statistics": {
+                  "$ref": "#/$defs/DescribeColumnStatistics"
                 }
-              }
+              },
+              "required": [
+                "statistics"
+              ]
             },
             "DescribeGeneratedColumn": {
               "description": "Structured generated column definition.",
@@ -6827,6 +6833,33 @@
               "required": [
                 "expression"
               ]
+            },
+            "DescribeColumnStatistics": {
+              "description": "Retained per-column statistics settings.",
+              "type": "object",
+              "properties": {
+                "target": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32"
+                },
+                "distinct": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "inherited_distinct": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                }
+              }
             },
             "DescribeTableConstraint": {
               "description": "A retained table or inline column constraint.",
@@ -7070,6 +7103,16 @@
                 },
                 "options": {
                   "$ref": "#/$defs/DescribeForeignKeyOptions"
+                },
+                "temporal_key": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeConstraintReference"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -7195,6 +7238,24 @@
                   "type": "string",
                   "const": "partial"
                 }
+              ]
+            },
+            "DescribeConstraintReference": {
+              "description": "A named constraint within its owning table.",
+              "type": "object",
+              "properties": {
+                "owner_resource_id": {
+                  "description": "Canonical identity of the owning table.",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Stored constraint name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "owner_resource_id",
+                "name"
               ]
             },
             "DescribePrivilegeDeclaration": {
@@ -7540,24 +7601,6 @@
               },
               "required": [
                 "resource_id"
-              ]
-            },
-            "DescribeConstraintReference": {
-              "description": "A named constraint within its owning table.",
-              "type": "object",
-              "properties": {
-                "owner_resource_id": {
-                  "description": "Canonical identity of the owning table.",
-                  "type": "string"
-                },
-                "name": {
-                  "description": "Stored constraint name.",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "owner_resource_id",
-                "name"
               ]
             },
             "DescribeInlineForeignKeyReference": {

@@ -9,10 +9,11 @@ use crate::{
     },
 };
 use ::sql_fun_server_api::payloads::{
-    DescribeCheckConstraint, DescribeColumnDeclaration, DescribeForeignKeyAction,
-    DescribeForeignKeyActions, DescribeForeignKeyConstraint, DescribeForeignKeyMatch,
-    DescribeForeignKeyOptions, DescribeGeneratedColumn, DescribeKeyConstraint, DescribeLocation,
-    DescribeMetadata, DescribeNullabilityConstraint, DescribeReference, DescribeReplicaIdentity,
+    DescribeCheckConstraint, DescribeColumnDeclaration, DescribeColumnStatistics,
+    DescribeConstraintReference, DescribeForeignKeyAction, DescribeForeignKeyActions,
+    DescribeForeignKeyConstraint, DescribeForeignKeyMatch, DescribeForeignKeyOptions,
+    DescribeGeneratedColumn, DescribeKeyConstraint, DescribeLocation, DescribeMetadata,
+    DescribeNullabilityConstraint, DescribeReference, DescribeReplicaIdentity,
     DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
     DescribeTableConstraintKind, DescribeTableLinks, DescribeTablePartitioning,
     DescribeTableRowSecurity, DescribeTableStorage,
@@ -170,6 +171,11 @@ fn column_declaration(
         identity_always,
         generated,
         collation,
+        DescribeColumnStatistics::new(
+            column.statistics_target(),
+            column.distinct_estimate(),
+            column.inherited_distinct_estimate(),
+        ),
     ))
 }
 
@@ -243,6 +249,7 @@ fn inline_constraints(
                         key.deferrability(),
                         Some(key.is_validated()),
                     ),
+                    None,
                 )),
             ),
             _ => continue,
@@ -337,6 +344,13 @@ impl TableTarget<'_> {
                         .collect(),
                 ),
                 foreign_options(key.match_type(), key.deferrability(), key.validated()),
+                if let Some(Some(constraint)) = key.temporal_key()
+                    && let Some(owner) = table_resource_id(self.catalog, key.target_table())
+                {
+                    Some(DescribeConstraintReference::new(&owner, constraint))
+                } else {
+                    None
+                },
             )),
         };
         let name = if name.is_empty() {

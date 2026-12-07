@@ -6210,11 +6210,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata5"
+              "$ref": "#/$defs/DescribeMetadata7"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata5"
+              "$ref": "#/$defs/DescribeMetadata7"
             }
           },
           "required": [
@@ -6402,6 +6402,20 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeTableDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "An ordinary view.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "View"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeViewDefinition",
                   "required": [
                     "kind"
                   ]
@@ -7479,6 +7493,270 @@
               ]
             },
             "DescribeMetadata5": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeViewAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeViewAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeViewAttributes": {
+              "description": "Retained ordinary view properties.",
+              "type": "object",
+              "properties": {
+                "options": {
+                  "description": "Retained SQL view options.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeViewOption"
+                  }
+                },
+                "check_option": {
+                  "description": "Declared CHECK OPTION.",
+                  "$ref": "#/$defs/DescribeViewCheckOption"
+                },
+                "owner": {
+                  "description": "Explicitly retained owner, if available.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "options",
+                "check_option"
+              ]
+            },
+            "DescribeViewOption": {
+              "description": "Retained declaration of a view option.",
+              "type": "object",
+              "properties": {
+                "namespace": {
+                  "description": "Optional option namespace.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "description": "SQL option name.",
+                  "type": "string"
+                },
+                "value": {
+                  "description": "Retained value, if declared."
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "DescribeViewCheckOption": {
+              "description": "Declared SQL CHECK OPTION.",
+              "oneOf": [
+                {
+                  "description": "No declared check option.",
+                  "type": "string",
+                  "const": "none"
+                },
+                {
+                  "description": "LOCAL CHECK OPTION.",
+                  "type": "string",
+                  "const": "local"
+                },
+                {
+                  "description": "CASCADED CHECK OPTION.",
+                  "type": "string",
+                  "const": "cascaded"
+                }
+              ]
+            },
+            "DescribeMetadata6": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeViewQuery"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeViewQuery"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeViewQuery": {
+              "description": "Output interface and retained query of a view or materialized view.",
+              "type": "object",
+              "properties": {
+                "columns": {
+                  "description": "Output columns in SQL order.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeViewColumn"
+                  }
+                },
+                "query": {
+                  "description": "Retained defining query."
+                }
+              },
+              "required": [
+                "columns",
+                "query"
+              ]
+            },
+            "DescribeViewColumn": {
+              "description": "A column of the view's query output.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Effective column name, when known.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "sql_type": {
+                  "description": "Resolved column type, when available.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTypeReference"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "expression": {
+                  "description": "Retained output expression."
+                }
+              }
+            },
+            "DescribeViewDefinition": {
+              "description": "Typed definition of an ordinary view.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "$ref": "#/$defs/DescribeMetadata5"
+                },
+                "children": {
+                  "$ref": "#/$defs/DescribeMetadata6"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata7": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

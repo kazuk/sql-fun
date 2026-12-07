@@ -548,6 +548,11 @@ impl ResultColumnCollection {
             .collect()
     }
 
+    /// Read the analyzed columns in output order.
+    pub fn columns(&self) -> impl Iterator<Item = &ResultColumn> {
+        self.0.iter()
+    }
+
     /// Number of result columns.
     pub const fn len(&self) -> usize {
         self.0.len()

@@ -18,7 +18,9 @@ pub enum ViewLike {
 }
 
 impl ViewLike {
-    pub(crate) fn query(&self) -> &SelectStatement {
+    /// Retained query that defines the view.
+    #[must_use]
+    pub fn query(&self) -> &SelectStatement {
         match self {
             Self::View(view) => view.query(),
             Self::MaterializedView(view) => view.query(),

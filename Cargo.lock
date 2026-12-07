@@ -2980,7 +2980,6 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "bon",
- "compact_str",
  "derive_builder",
  "futures-util",
  "quote",
@@ -2989,7 +2988,6 @@ dependencies = [
  "scopeguard",
  "sha2 0.11.1",
  "smallvec",
- "sql-fun-client",
  "sql-fun-codegen",
  "sql-fun-core",
  "syn 3.0.10",
@@ -3086,7 +3084,6 @@ dependencies = [
  "serde-saphyr",
  "serde_json",
  "serde_json_path",
- "sha256",
  "sql-fun-core",
  "syn 3.0.10",
  "tempfile",
@@ -3133,7 +3130,6 @@ dependencies = [
  "toml",
  "toml_parser",
  "tracing",
- "url",
  "walkdir",
 ]
 

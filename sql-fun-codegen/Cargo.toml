@@ -16,7 +16,6 @@ nightly-unstable = ["proc_macro_diagnostic"]
 proc_macro_diagnostic = []
 
 [dependencies]
-assert_matches.workspace = true
 bon = "3.10.1"
 proc-macro2.workspace = true
 proc_macro2_diagnostic = "0.8.0"
@@ -24,7 +23,6 @@ quote.workspace = true
 serde_json.workspace = true
 serde_json_path.workspace = true
 serde_saphyr.workspace = true
-sha256.workspace = true
 sql-fun-core.workspace = true
 syn.workspace = true
 thiserror.workspace = true
@@ -32,6 +30,7 @@ toml.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+assert_matches.workspace = true
 derive_builder.workspace = true
 rstest.workspace = true
 rusqlite = { workspace = true, features = ["hooks"] }

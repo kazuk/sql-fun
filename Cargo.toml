@@ -153,15 +153,13 @@ which = "8.0"
 proc-macro = true
 
 [features]
-sqlite = ["sql-fun-client/sqlite", "sql-fun-codegen/sqlite", "sql-fun-core/sqlite"]
+sqlite = ["sql-fun-codegen/sqlite", "sql-fun-core/sqlite"]
 
 [dependencies]
-compact_str = { workspace = true }
 derive_builder = { workspace = true }
 quote = { workspace = true }
 sha2 = { workspace = true }
 smallvec = { workspace = true }
-sql-fun-client = { workspace = true }
 sql-fun-codegen = { workspace = true }
 sql-fun-core = { workspace = true }
 syn = { workspace = true }

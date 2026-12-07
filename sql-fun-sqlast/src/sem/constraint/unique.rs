@@ -33,7 +33,9 @@ impl UniqueConstraint {
         }
     }
 
-    pub(crate) fn key_columns(&self) -> Vec<ColumnName> {
+
+    /// Columns of the unique key in declaration order.
+    pub fn key_columns(&self) -> Vec<ColumnName> {
         self.keys.iter().cloned().collect()
     }
 
@@ -61,6 +63,11 @@ impl UniqueConstraint {
 
     pub(super) const fn is_inline(&self) -> bool {
         self.inline
+    }
+
+    /// Whether the constraint may be deferred.
+    pub const fn is_deferrable(&self) -> bool {
+        self.deferrable
     }
 
     pub(super) const fn is_immediate(&self) -> bool {

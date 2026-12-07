@@ -1,13 +1,15 @@
 use super::{DescribeTarget, location, reference, resource_name, retained_subset};
 use ::sql_fun_server_api::payloads::{
-    DescribeLocation, DescribeMetadata, DescribeReference, DescribeTableAttributes,
-    DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
+    DescribeForeignKeyAction, DescribeForeignKeyActions, DescribeForeignKeyConstraint,
+    DescribeKeyConstraint, DescribeLocation, DescribeMetadata, DescribeReference,
+    DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
     DescribeTableConstraintKind, DescribeTypeReference,
 };
 use ::sql_fun_sqlast::{
+    ast::ForeignKeyAction,
     context::BaseParseContext,
     names::FullName,
-    sem::{Constraint, CreateTable},
+    sem::{Constraint, CreateTable, Kind},
 };
 
 pub(super) struct TableTarget<'a> {
@@ -35,7 +37,17 @@ impl DescribeTarget for TableTarget<'_> {
     }
 
     fn attributes(&self) -> DescribeMetadata<Self::Attributes> {
-        DescribeMetadata::Present(DescribeTableAttributes::new(self.table.temporary()))
+        DescribeMetadata::Present(DescribeTableAttributes::new(
+            self.table.temporary(),
+            self.table.is_partitioned(),
+            self.table.is_partition(),
+            self.table.row_security_enabled(),
+            self.table.row_security_forced(),
+            self.table
+                .owner()
+                .and_then(|owner| owner.name().or_else(|| owner.session_keyword()))
+                .map(str::to_owned),
+        ))
     }
 
     fn children(&self) -> DescribeMetadata<Self::Children> {
@@ -71,9 +83,45 @@ impl DescribeTarget for TableTarget<'_> {
                     let kind = match constraint {
                         Constraint::Check(_) => Wire::Check,
                         Constraint::NotNull(..) => Wire::NotNull,
-                        Constraint::PrimaryKey(_) => Wire::PrimaryKey,
-                        Constraint::Unique(_) => Wire::Unique,
-                        Constraint::Foreign(_) => Wire::ForeignKey,
+                        Constraint::PrimaryKey(key) => {
+                            Wire::PrimaryKey(DescribeKeyConstraint::new(
+                                key.keys().iter().map(ToString::to_string).collect(),
+                                key.is_deferrable(),
+                                key.period_column().map(ToString::to_string),
+                            ))
+                        }
+                        Constraint::Unique(key) => Wire::Unique(DescribeKeyConstraint::new(
+                            key.key_columns().iter().map(ToString::to_string).collect(),
+                            key.is_deferrable(),
+                            key.period_column().map(ToString::to_string),
+                        )),
+                        Constraint::Foreign(key) => {
+                            Wire::ForeignKey(DescribeForeignKeyConstraint::new(
+                                key.source_columns()
+                                    .iter()
+                                    .map(ToString::to_string)
+                                    .collect(),
+                                key.target_table()
+                                    .map(|table| table.full_name())
+                                    .filter(|name| {
+                                        self.catalog.object_kind(name) == Some(Kind::Table)
+                                    })
+                                    .map(|name| format!("table:{}", resource_name(name))),
+                                key.target_columns().map(|columns| {
+                                    columns.iter().map(ToString::to_string).collect()
+                                }),
+                                key.supporting_index()
+                                    .map(|name| format!("index:{}", resource_name(name))),
+                                DescribeForeignKeyActions::new(
+                                    key.delete_action().map(foreign_key_action),
+                                    key.update_action().map(foreign_key_action),
+                                    key.delete_columns()
+                                        .iter()
+                                        .map(ToString::to_string)
+                                        .collect(),
+                                ),
+                            ))
+                        }
                     };
                     DescribeTableConstraint::new(name.to_owned(), kind)
                 })
@@ -99,5 +147,16 @@ impl DescribeTarget for TableTarget<'_> {
                 .filter_map(|edge| reference(self.catalog, edge.dependent()))
                 .collect(),
         )
+    }
+}
+
+fn foreign_key_action(action: &ForeignKeyAction) -> DescribeForeignKeyAction {
+    use DescribeForeignKeyAction as Wire;
+    match action {
+        ForeignKeyAction::NoAction => Wire::NoAction,
+        ForeignKeyAction::Restrict => Wire::Restrict,
+        ForeignKeyAction::SetNull => Wire::SetNull,
+        ForeignKeyAction::SetDefault => Wire::SetDefault,
+        ForeignKeyAction::Cascade => Wire::Cascade,
     }
 }

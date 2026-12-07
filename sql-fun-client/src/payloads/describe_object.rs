@@ -3,8 +3,9 @@
 mod table;
 
 pub use self::table::{
-    DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
-    DescribeTableConstraintKind, DescribeTableDefinition,
+    DescribeForeignKeyAction, DescribeForeignKeyActions, DescribeForeignKeyConstraint,
+    DescribeKeyConstraint, DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn,
+    DescribeTableConstraint, DescribeTableConstraintKind, DescribeTableDefinition,
 };
 
 use crate::payloads::{CollectionTraversal, ContextHandle};

@@ -1,6 +1,7 @@
 //! Direct, target-side catalog dependency registrations.
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     sync::Arc,
 };
@@ -30,6 +31,18 @@ pub enum DependencyIdentity {
 }
 
 impl DependencyIdentity {
+    /// Identity to expose when a dependency is presented as a catalog object.
+    ///
+    /// A view default participates in dependency tracking separately from the view,
+    /// but its public object identity is the owning relation.
+    #[must_use]
+    pub fn object_identity(&self) -> Cow<'_, Self> {
+        match self {
+            Self::ViewDefault(owner) => Cow::Owned(Self::Relation(owner.clone())),
+            _ => Cow::Borrowed(self),
+        }
+    }
+
     pub(crate) fn is_relation(&self, name: &FullName) -> bool {
         self.as_relation() == Some(name)
     }

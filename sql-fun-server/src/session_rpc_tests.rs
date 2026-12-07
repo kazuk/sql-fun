@@ -776,13 +776,13 @@ async fn describe_view_round_trips_retained_postgresql_metadata() {
     assert!(children["query"].is_object());
     assert_eq!(result["dependencies"]["status"], "partial");
     assert_eq!(
-        result["dependencies"]["value"][0]["resource_id"],
-        "table:public.items"
+        result["dependencies"]["value"],
+        ::serde_json::json!([{"kind": "object", "resource_id": "table:public.items"}])
     );
     assert_eq!(result["dependents"]["status"], "partial");
     assert_eq!(
-        result["dependents"]["value"][0]["resource_id"],
-        "view:public.consumer"
+        result["dependents"]["value"],
+        ::serde_json::json!([{"kind": "object", "resource_id": "view:public.consumer"}])
     );
 
     for (expected_id, expected_column) in [

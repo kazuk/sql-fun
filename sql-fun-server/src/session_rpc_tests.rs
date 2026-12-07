@@ -460,7 +460,7 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
     let request = project.rpc_request(
         r#"
         CREATE SCHEMA "empty.schema";
-        CREATE TABLE public."order.items" (id integer, CONSTRAINT order_key PRIMARY KEY (id));
+        CREATE TABLE public."order.items" (id integer, CONSTRAINT order_key PRIMARY KEY (id), CHECK (TRUE));
         ALTER TABLE public."order.items" ADD COLUMN label integer;
         CREATE FUNCTION public.removed(integer) RETURNS integer LANGUAGE SQL AS 'SELECT $1';
         DROP FUNCTION public.removed(integer);
@@ -518,9 +518,19 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
         children["columns"][1]["sql_type"]["resource_id"],
         "type:pg_catalog.int4"
     );
+    let constraints = children["constraints"].as_array().unwrap();
+    let check = constraints
+        .iter()
+        .find(|value| value["kind"]["kind"] == "check")
+        .unwrap();
+    assert_eq!(check["name"], ::serde_json::Value::Null);
+    let primary = constraints
+        .iter()
+        .find(|value| value["name"] == "order_key")
+        .unwrap();
     assert_eq!(
-        children["constraints"][0]["kind"]["definition"]["columns"],
-        ::serde_json::json!(["id"]),
+        primary["kind"]["definition"]["columns"],
+        ::serde_json::json!(["id"])
     );
     let unfiltered = connection.rpc("list_object", &empty).await;
     assert_eq!(unfiltered["result"]["items"], all["result"]["items"]);
@@ -547,7 +557,7 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
 async fn describe_table_preserves_source_locations_across_catalog_layers() {
     let project = SchemaProject::new();
     let builtin = project.home().join("postgres/17/schema.sql");
-    let create = "CREATE TABLE public.inherited_table (id int4)";
+    let create = "CREATE TABLE public.inherited_table (id int4 PRIMARY KEY NOT DEFERRABLE)";
     let alter = "ALTER TABLE public.inherited_table ADD COLUMN added int4";
     std::fs::write(&builtin, format!("{create};\n")).unwrap();
     let request = project.rpc_request(&format!("{alter};\n"));
@@ -591,6 +601,9 @@ async fn describe_table_preserves_source_locations_across_catalog_layers() {
         table["definition"]["children"]["value"]["columns"][1]["name"],
         "added"
     );
+    let primary = &table["definition"]["children"]["value"]["columns"][0]["constraints"][0];
+    assert_eq!(primary["kind"]["kind"], "primary_key");
+    assert_eq!(primary["kind"]["definition"]["deferrable"], false);
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }

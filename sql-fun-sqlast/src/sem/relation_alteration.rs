@@ -57,7 +57,7 @@ impl RelationAlteration {
         {
             Ok(None)
         } else {
-            AlterView::from_ast_defaults(ast, &mut context)
+            AlterView::from_ast_defaults(ast, &mut context, source)
         };
         let Some(changes) = ResolutionFailure::finish(changes, &mut context)? else {
             return Ok(AstAndContextPair::new(
@@ -278,10 +278,10 @@ impl RelationAlteration {
                 Self::table_from_ast_commands(context, name, syntax_commands, source)
             }
             AstAlterRelationKind::View => {
-                Self::view_from_ast_commands(context, name, syntax_commands, false)
+                Self::view_from_ast_commands(context, name, syntax_commands, false, source)
             }
             AstAlterRelationKind::MaterializedView => {
-                Self::view_from_ast_commands(context, name, syntax_commands, true)
+                Self::view_from_ast_commands(context, name, syntax_commands, true, source)
             }
             AstAlterRelationKind::Sequence => {
                 Self::sequence_from_ast_commands(context, name, syntax_commands)
@@ -339,6 +339,7 @@ impl RelationAlteration {
         name: &FullName,
         syntax_commands: &[AstAlterCommand],
         materialized: bool,
+        source: Option<&SourcePathWithSpan>,
     ) -> Result<SemAst, AnalysisError> {
         let resolved = expand_relation_search_path(context, name, |key| {
             context.get_view_impl(key)?;
@@ -363,7 +364,9 @@ impl RelationAlteration {
             .iter()
             .map(|command| AlterObjSubCommand::from_ast_owner(command, context))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(SemAst::alter_view(&AlterView::new(&view, &commands)))
+        Ok(SemAst::alter_view(&AlterView::new(
+            &view, &commands, source,
+        )))
     }
 
     pub(crate) fn sequence_from_ast_commands(

@@ -463,7 +463,7 @@ impl ReplicaIdentityTarget for IneligibleReplicaIdentityTarget {
         source: &SourcePathWithSpan,
     ) -> SemAst {
         if matches!(spelling, AlterRelationKind::MaterializedView) {
-            return view_statement(name, commands);
+            return view_statement(name, commands, source);
         }
         let name = TableName::from(name.clone());
         SemAst::alter_table(&AlterTable::analyzed_table_actions(
@@ -489,7 +489,7 @@ impl ReplicaIdentityTarget for CreateTable {
         source: &SourcePathWithSpan,
     ) -> SemAst {
         if matches!(spelling, AlterRelationKind::MaterializedView) {
-            return view_statement(name, commands);
+            return view_statement(name, commands, source);
         }
         let name = TableName::from(name.clone());
         SemAst::alter_table(&AlterTable::analyzed_table_actions(
@@ -518,9 +518,9 @@ impl ReplicaIdentityTarget for CreateTableAs {
         _spelling: AlterRelationKind,
         name: &FullName,
         commands: &[AlterObjSubCommand],
-        _source: &SourcePathWithSpan,
+        source: &SourcePathWithSpan,
     ) -> SemAst {
-        view_statement(name, commands)
+        view_statement(name, commands, source)
     }
 }
 
@@ -548,6 +548,14 @@ fn relation_behavior<'a>(
     &IneligibleReplicaIdentityTarget
 }
 
-fn view_statement(name: &FullName, commands: &[AlterObjSubCommand]) -> SemAst {
-    SemAst::alter_view(&AlterView::new(&ViewName::from_full_name(name), commands))
+fn view_statement(
+    name: &FullName,
+    commands: &[AlterObjSubCommand],
+    source: &SourcePathWithSpan,
+) -> SemAst {
+    SemAst::alter_view(&AlterView::new(
+        &ViewName::from_full_name(name),
+        commands,
+        Some(source),
+    ))
 }

@@ -16,7 +16,7 @@ use crate::{
         AnalysisError, AnalysisProblem, ColumnAddition, ColumnAttributeAction,
         ColumnAttributeBinding, ColumnDefinition, ColumnDrop, ColumnRename, Constraint,
         CreateTable, FromClause, OwnerSpecification, ResolutionFailure, ScalarAnalysisContext,
-        SemScalarExpr, WithClause,
+        SemScalarExpr, SourcePathWithSpan, WithClause,
         problem::{AlterColumnProblem, IndexProblem, IndexProblemKind, ViewProblem},
         search_path::expand_relation_search_path,
     },
@@ -393,6 +393,7 @@ impl AlterView {
     pub(crate) fn from_ast_defaults(
         ast: &AstAlterRelation,
         context: &mut impl ParseContext,
+        source: Option<&SourcePathWithSpan>,
     ) -> Result<Option<Self>, ResolutionFailure> {
         let requested = FullName::from_ast_name(ast.name())?;
         let Some(name) = expand_relation_search_path(context, &requested, |key| {
@@ -411,7 +412,7 @@ impl AlterView {
             };
             actions.push(action);
         }
-        let change = Self::new(&ViewName::from_full_name(&name), &actions);
+        let change = Self::new(&ViewName::from_full_name(&name), &actions, source);
         let mut view = context
             .get_view_impl(&name)
             .expect("resolved ordinary View")

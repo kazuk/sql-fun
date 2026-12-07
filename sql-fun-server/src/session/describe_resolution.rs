@@ -37,12 +37,7 @@ pub(super) enum ResolvedTarget<'a> {
     AccessMethod(&'a AccessMethodDefinition),
     TextSearchTemplate(&'a TextSearchTemplateDefinition),
     TextSearchDictionary(&'a TextSearchDictionaryDefinition),
-    Routine(
-        RoutineKind,
-        &'a FullName,
-        Box<CreateFunction>,
-        Box<OverloadVariant>,
-    ),
+    Routine(RoutineKind, &'a FullName, ResolvedRoutine),
     BinaryOperator(&'a FullName, &'a BinaryOperatorDefinition),
     LeftUnaryOperator(&'a FullName, &'a UnaryOperatorDefinition),
     RightUnaryOperator(&'a FullName, &'a UnaryOperatorDefinition),
@@ -51,6 +46,28 @@ pub(super) enum ResolvedTarget<'a> {
     Trigger(&'a CreateTrigger),
     OperatorClass(&'a OperatorClassDefinition),
     OperatorFamily(&'a OperatorFamily),
+}
+
+pub(super) struct ResolvedRoutine {
+    definition: Box<CreateFunction>,
+    overload_index: usize,
+}
+
+#[expect(
+    dead_code,
+    reason = "concrete routine adapters land in follow-up issues"
+)]
+impl ResolvedRoutine {
+    pub(super) const fn definition(&self) -> &CreateFunction {
+        &self.definition
+    }
+
+    pub(super) fn overload(&self) -> &OverloadVariant {
+        self.definition()
+            .overloads()
+            .get_at(self.overload_index)
+            .expect("resolved overload belongs to its retained definition")
+    }
 }
 
 impl ResolvedTarget<'_> {
@@ -208,25 +225,29 @@ fn routine<'a>(
     name: &'a FullName,
     signature: &RoutineSignature,
 ) -> Result<Option<ResolvedTarget<'a>>, JsonRpcError> {
-    let definitions = catalog.routine_definitions(name);
+    let mut definitions = catalog.routine_definitions(name);
     let candidate = unique(
         definitions
             .iter()
-            .filter(|definition| RoutineKind::of(definition) == kind)
-            .flat_map(|definition| {
+            .enumerate()
+            .filter(|(_, definition)| RoutineKind::of(definition) == kind)
+            .flat_map(|(definition_index, definition)| {
                 definition
                     .overloads()
                     .iter()
-                    .map(move |overload| (definition, overload))
-            })
-            .filter(|(_, overload)| signature.matches(overload)),
+                    .enumerate()
+                    .filter(|(_, overload)| signature.matches(overload))
+                    .map(move |(overload_index, _)| (definition_index, overload_index))
+            }),
     )?;
-    Ok(candidate.map(|(definition, overload)| {
+    Ok(candidate.map(|(definition_index, overload_index)| {
         ResolvedTarget::Routine(
             kind,
             name,
-            Box::new(definition.clone()),
-            Box::new(overload.clone()),
+            ResolvedRoutine {
+                definition: Box::new(definitions.swap_remove(definition_index)),
+                overload_index,
+            },
         )
     }))
 }
@@ -320,10 +341,18 @@ mod exact_resolution_tests {
         let key =
             ResourceKey::parse("func:public.overloaded:1:I!pg_catalog.int4[]:pg_catalog.int4[]")
                 .unwrap();
-        let Ok(ResolvedTarget::Routine(_, _, _, overload)) = resolve(catalog, &key) else {
+        let Ok(ResolvedTarget::Routine(_, _, routine)) = resolve(catalog, &key) else {
             panic!("expected the inherited array overload");
         };
+        let overload = routine.overload();
         assert_eq!(overload.ret_type().as_ref().unwrap().is_array(), Some(true));
+        assert!(
+            routine
+                .definition()
+                .overloads()
+                .iter()
+                .any(|retained| std::ptr::eq(retained, overload))
+        );
 
         let key = ResourceKey::parse("operator:public.%23%23:!:pg_catalog.int4").unwrap();
         assert!(matches!(

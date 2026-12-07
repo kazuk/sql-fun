@@ -18,8 +18,9 @@ mod tokenize_sql;
 mod traversal;
 
 pub use self::list_object::{
-    ListObjectArgs, ListObjectKind, ObjectSummary, ResourceName, decode_resource_component,
-    decode_resource_name, encode_resource_component, encode_resource_name,
+    ListObjectArgs, ListObjectKind, ObjectSummary, ResourceId, ResourceName,
+    decode_resource_component, decode_resource_id, decode_resource_name, encode_resource_component,
+    encode_resource_name,
 };
 pub use self::tokenize_sql::{SqlToken, TokenCategory, TokenizeSqlArgs};
 

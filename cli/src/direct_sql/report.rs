@@ -6,14 +6,77 @@ use ::quick_xml::{
     events::{BytesEnd, BytesStart, BytesText, Event},
 };
 
+enum Failure {
+    AnalysisDiagnostics,
+    Differences(Vec<Difference>),
+    Message(String),
+}
+
+impl Failure {
+    fn messages(&self, color: bool) -> Vec<String> {
+        match self {
+            Self::AnalysisDiagnostics => Vec::new(),
+            Self::Differences(differences) => differences
+                .iter()
+                .map(|difference| difference.format(color))
+                .collect(),
+            Self::Message(message) => vec![message.clone()],
+        }
+    }
+}
+
+enum Outcome {
+    Pass,
+    Fail(Failure),
+    Error(ExecutionError),
+    Skip(String),
+}
+
+struct ExecutionError {
+    message: String,
+    previous_failure: Option<Failure>,
+}
+
+impl Outcome {
+    const fn console_label(&self) -> &str {
+        match self {
+            Self::Pass => "PASS",
+            Self::Fail(_) => "FAIL",
+            Self::Error(_) => "ERROR",
+            Self::Skip(_) => "SKIP",
+        }
+    }
+
+    const fn junit_tag(&self) -> Option<&str> {
+        match self {
+            Self::Pass => None,
+            Self::Fail(_) => Some("failure"),
+            Self::Error(_) => Some("error"),
+            Self::Skip(_) => Some("skipped"),
+        }
+    }
+
+    fn messages(&self, color: bool) -> Vec<String> {
+        match self {
+            Self::Pass => Vec::new(),
+            Self::Fail(failure) => failure.messages(color),
+            Self::Error(error) => {
+                let mut messages = vec![error.message.clone()];
+                if let Some(failure) = &error.previous_failure {
+                    messages.extend(failure.messages(color));
+                }
+                messages
+            }
+            Self::Skip(reason) => vec![reason.clone()],
+        }
+    }
+}
+
 pub(super) struct Case {
     name: String,
     duration: Duration,
-    failures: Vec<Difference>,
+    outcome: Outcome,
     diagnostic_context: Vec<String>,
-    error: Option<String>,
-    failure_message: Option<String>,
-    skipped: Option<String>,
     analysis: Option<AnalysisReport>,
 }
 impl Case {
@@ -21,11 +84,8 @@ impl Case {
         Self {
             name: name.to_owned(),
             duration: Duration::ZERO,
-            failures: Vec::new(),
+            outcome: Outcome::Pass,
             diagnostic_context: Vec::new(),
-            error: None,
-            failure_message: None,
-            skipped: None,
             analysis: None,
         }
     }
@@ -41,7 +101,10 @@ impl Case {
                 &mut std::io::stdout().lock(),
                 &mut std::io::stderr().lock(),
                 &self.name,
-                self.error.as_deref(),
+                match &self.outcome {
+                    Outcome::Error(error) => Some(error.message.as_str()),
+                    _ => None,
+                },
                 color,
             )?;
         }
@@ -51,65 +114,64 @@ impl Case {
         self.duration = duration;
     }
     pub(super) fn set_failures(&mut self, failures: Vec<Difference>) {
-        self.failures = failures;
+        self.outcome = if !failures.is_empty() {
+            Outcome::Fail(Failure::Differences(failures))
+        } else if self
+            .analysis
+            .as_ref()
+            .is_some_and(|report| !report.passed())
+        {
+            Outcome::Fail(Failure::AnalysisDiagnostics)
+        } else {
+            Outcome::Pass
+        };
     }
     pub(super) fn set_diagnostic_context(&mut self, context: Vec<String>) {
         self.diagnostic_context = context;
     }
-    pub(super) fn set_error(&mut self, error: &str) {
-        self.error = Some(error.to_owned());
-    }
     pub(super) fn append_error(&mut self, error: &str) {
-        if let Some(existing) = &mut self.error {
-            existing.push('\n');
-            existing.push_str(error);
-        } else {
-            self.set_error(error);
+        if let Outcome::Error(existing) = &mut self.outcome {
+            existing.message.push('\n');
+            existing.message.push_str(error);
+            return;
         }
+        let previous_failure = match std::mem::replace(&mut self.outcome, Outcome::Pass) {
+            Outcome::Fail(failure) => Some(failure),
+            _ => None,
+        };
+        self.outcome = Outcome::Error(ExecutionError {
+            message: error.to_owned(),
+            previous_failure,
+        });
     }
     pub(super) const fn has_error(&self) -> bool {
-        self.error.is_some()
+        matches!(self.outcome, Outcome::Error(_))
     }
     pub(super) fn set_failure_message(&mut self, message: String) {
-        self.failure_message = Some(message);
+        self.outcome = Outcome::Fail(Failure::Message(message));
     }
     pub(super) fn skip(&mut self, blockers: &[&str]) {
-        self.skipped = Some(format!("Blocked by preconditions: {}", blockers.join(", ")));
+        self.outcome = Outcome::Skip(format!("Blocked by preconditions: {}", blockers.join(", ")));
     }
     pub(super) const fn skipped(&self) -> bool {
-        self.skipped.is_some()
+        matches!(self.outcome, Outcome::Skip(_))
     }
     const fn failed(&self) -> bool {
-        self.failure_message.is_some() || !self.failures.is_empty()
+        matches!(self.outcome, Outcome::Fail(_))
     }
-    pub(super) fn passed(&self) -> bool {
-        self.error.is_none()
-            && !self.skipped()
-            && !self.failed()
-            && self.analysis.as_ref().is_none_or(AnalysisReport::passed)
+    pub(super) const fn passed(&self) -> bool {
+        matches!(self.outcome, Outcome::Pass)
     }
     pub(super) fn print(&self, color: bool) -> std::io::Result<()> {
         self.write_console(&mut std::io::stdout().lock(), color)
     }
     fn write_console(&self, output: &mut impl Write, color: bool) -> std::io::Result<()> {
-        let status = if self.error.is_some() {
-            "ERROR"
-        } else if self.skipped() {
-            "SKIP"
-        } else if self.failed() {
-            "FAIL"
-        } else {
-            "PASS"
-        };
-        writeln!(output, "{status} {}", self.name)?;
+        writeln!(output, "{} {}", self.outcome.console_label(), self.name)?;
         for message in self
-            .error
+            .outcome
+            .messages(color)
             .iter()
-            .cloned()
-            .chain(self.skipped.iter().cloned())
-            .chain(self.failure_message.iter().cloned())
-            .chain(self.failures.iter().map(|failure| failure.format(color)))
-            .chain(self.diagnostic_context.iter().cloned())
+            .chain(&self.diagnostic_context)
         {
             for line in message.lines() {
                 writeln!(output, "  {line}")?;
@@ -131,7 +193,8 @@ mod test_console {
         let mut failed = Case::new("query[0]");
         failed.set_failures(vec![Difference::column_field(0, "name", "id", "other")]);
         let mut error = Case::new("query[1]");
-        error.set_error("transport failure\nconnection closed");
+        error.set_failures(vec![Difference::column_field(0, "name", "id", "other")]);
+        error.append_error("transport failure\nconnection closed");
         let mut output = Vec::new();
         failed.write_console(&mut output, false)?;
         error.write_console(&mut output, false)?;
@@ -140,7 +203,8 @@ mod test_console {
             String::from_utf8(output)?,
             concat!(
                 "FAIL query[0]\n  Column 0 · name\n    Expected: id\n    Actual:   other\n\n",
-                "ERROR query[1]\n  transport failure\n  connection closed\n\n",
+                "ERROR query[1]\n  transport failure\n  connection closed\n",
+                "  Column 0 · name\n    Expected: id\n    Actual:   other\n\n",
                 "PASS query[2]\n",
             )
         );
@@ -276,7 +340,7 @@ mod tests {
             0, "name", "<id> &", "名前\0",
         )]);
         let mut error = Case::new("source[2]");
-        error.set_error("transport failure");
+        error.append_error("transport failure");
         write_report(
             &path,
             &[Case::new("source[0]"), failed, error],
@@ -318,11 +382,8 @@ fn write_case_suite<'a>(
     name: &str,
     cases: impl ExactSizeIterator<Item = &'a Case> + Clone,
 ) -> Result<(), ::anyhow::Error> {
-    let failures = cases
-        .clone()
-        .filter(|case| !case.has_error() && case.failed())
-        .count();
-    let errors = cases.clone().filter(|case| case.error.is_some()).count();
+    let failures = cases.clone().filter(|case| case.failed()).count();
+    let errors = cases.clone().filter(|case| case.has_error()).count();
     let skipped = cases.clone().filter(|case| case.skipped()).count();
     let duration = cases.clone().map(|case| case.duration).sum();
     start_suite(
@@ -335,36 +396,10 @@ fn write_case_suite<'a>(
         skipped,
     )?;
     for case in cases {
-        let problem = if let Some(error) = &case.error {
-            let details = if case.failures.is_empty() {
-                error.clone()
-            } else {
-                format!(
-                    "{error}\n{}",
-                    case.failures
-                        .iter()
-                        .map(|failure| failure.format(false))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                )
-            };
-            Some(("error", details))
-        } else if let Some(reason) = &case.skipped {
-            Some(("skipped", reason.clone()))
-        } else if let Some(message) = &case.failure_message {
-            Some(("failure", message.clone()))
-        } else if case.failures.is_empty() {
-            None
-        } else {
-            Some((
-                "failure",
-                case.failures
-                    .iter()
-                    .map(|failure| failure.format(false))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            ))
-        };
+        let problem = case
+            .outcome
+            .junit_tag()
+            .map(|tag| (tag, case.outcome.messages(false).join("\n")));
         write_testcase(
             writer,
             &case.name,

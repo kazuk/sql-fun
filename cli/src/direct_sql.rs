@@ -253,7 +253,7 @@ async fn execute(
         Ok(setup) => setup,
         Err(error) => {
             for case in &mut cases {
-                case.set_error(&format!("schema setup: {error:#}"));
+                case.append_error(&format!("schema setup: {error:#}"));
             }
             return RunReport {
                 cases,
@@ -539,7 +539,7 @@ async fn run_cases(
         .await;
         match result {
             Ok(failures) => cases[index].set_failures(failures),
-            Err(error) => cases[index].set_error(&format!("{error:#}")),
+            Err(error) => cases[index].append_error(&format!("{error:#}")),
         }
         cases[index].set_duration(start.elapsed());
     }

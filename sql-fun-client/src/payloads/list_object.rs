@@ -21,7 +21,9 @@ pub struct ListObjectArgs {
 
 /// Concrete kinds accepted by schema enumeration.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq, ::serde::Deserialize, ::serde::Serialize)]
+#[derive(
+    Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, ::serde::Deserialize, ::serde::Serialize,
+)]
 pub enum ListObjectKind {
     /// Schema definition.
     Schema,
@@ -67,6 +69,77 @@ pub enum ListObjectKind {
     OperatorClass,
     /// A operator family definition.
     OperatorFamily,
+}
+
+// Define the wire tokens once for both encoding and decoding. The encoder's
+// exhaustive match requires a token for every new listable kind.
+macro_rules! resource_kind_tokens {
+    ($($kind:ident => $token:literal),+ $(,)?) => {
+        impl ListObjectKind {
+            /// Return the kind token used in a resource ID.
+            #[must_use]
+            pub const fn resource_token(self) -> &'static str {
+                match self {
+                    $(Self::$kind => $token,)+
+                }
+            }
+
+            fn from_resource_token(token: &str) -> Option<Self> {
+                match token {
+                    $($token => Some(Self::$kind),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+resource_kind_tokens! {
+    Schema => "schema",
+    Table => "table",
+    View => "view",
+    MaterializedView => "materialized-view",
+    Sequence => "sequence",
+    Type => "type",
+    Index => "index",
+    Function => "func",
+    Aggregate => "aggregate",
+    Procedure => "proc",
+    Operator => "operator",
+    Extension => "extension",
+    ForeignDataWrapper => "foreign-data-wrapper",
+    ForeignServer => "foreign-server",
+    AccessMethod => "access-method",
+    TextSearchTemplate => "text-search-template",
+    TextSearchDictionary => "text-search-dictionary",
+    Cast => "cast",
+    Rule => "rule",
+    Trigger => "trigger",
+    OperatorClass => "operator-class",
+    OperatorFamily => "operator-family",
+}
+
+/// The kind and untouched identity fields of a resource ID.
+#[derive(Debug, Eq, PartialEq)]
+pub struct ResourceId<'a> {
+    /// The concrete kind encoded by the resource token.
+    pub kind: ListObjectKind,
+    /// The exact part of the ID following the kind token and delimiter.
+    pub identity: &'a str,
+}
+
+/// Decode the resource ID envelope. Consumers interpreting kind-specific
+/// fields must validate those fields separately.
+#[must_use]
+pub fn decode_resource_id(value: &str) -> Option<ResourceId<'_>> {
+    let (token, identity) = value.split_once(':')?;
+    if identity.is_empty() {
+        return None;
+    }
+    Some(ResourceId {
+        kind: ListObjectKind::from_resource_token(token)?,
+        identity,
+    })
 }
 
 /// A lightweight selectable schema object.

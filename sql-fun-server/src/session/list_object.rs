@@ -66,10 +66,10 @@ fn named_summaries(
     summaries: &mut Vec<(FullName, ObjectSummary)>,
 ) {
     catalog.local_named_objects(&mut |kind_identity, name| {
-        let (kind, token) = named_kind(kind_identity);
+        let kind = named_kind(kind_identity);
         if selected(args, kind, name) {
             let qualified_name = name.to_sql(dialect).unwrap_or_else(|_| name.to_string());
-            let resource_id = named_resource_id(kind_identity, token, name);
+            let resource_id = named_resource_id(kind_identity, kind.resource_token(), name);
             summaries.push((
                 name.clone(),
                 ObjectSummary {
@@ -89,12 +89,12 @@ fn routine_summaries(
     summaries: &mut Vec<(FullName, ObjectSummary)>,
 ) {
     catalog.local_routines(&mut |name, definition| {
-        let (kind, token) = if definition.is_procedure() {
-            (ListObjectKind::Procedure, "proc")
+        let kind = if definition.is_procedure() {
+            ListObjectKind::Procedure
         } else if definition.is_aggregate() {
-            (ListObjectKind::Aggregate, "aggregate")
+            ListObjectKind::Aggregate
         } else {
-            (ListObjectKind::Function, "func")
+            ListObjectKind::Function
         };
         if !selected(args, kind, name) {
             return;
@@ -103,7 +103,7 @@ fn routine_summaries(
         for overload in definition.overloads() {
             let params = overload.params();
             let mut fields = vec![
-                token.to_owned(),
+                kind.resource_token().to_owned(),
                 resource_name(name),
                 params.len().to_string(),
             ];
@@ -151,7 +151,11 @@ fn operator_summaries(
                 ObjectSummary {
                     qualified_name,
                     display_hint: format!("({left}, {right})"),
-                    resource_id: format!("operator:{}:{left}:{right}", resource_name(name)),
+                    resource_id: format!(
+                        "{}:{}:{left}:{right}",
+                        ListObjectKind::Operator.resource_token(),
+                        resource_name(name)
+                    ),
                 },
             ));
         }
@@ -178,39 +182,36 @@ fn cast_summaries(
                 ObjectSummary {
                     qualified_name: format!("({source} AS {target})"),
                     display_hint: String::new(),
-                    resource_id: format!("cast:{source_key}:{target_key}"),
+                    resource_id: format!(
+                        "{}:{source_key}:{target_key}",
+                        ListObjectKind::Cast.resource_token()
+                    ),
                 },
             ));
         }
     }
 }
 
-const fn named_kind(kind: NamedCatalogKind<'_>) -> (ListObjectKind, &'static str) {
+const fn named_kind(kind: NamedCatalogKind<'_>) -> ListObjectKind {
     use ListObjectKind as Wire;
     match kind {
-        NamedCatalogKind::Extension => (Wire::Extension, "extension"),
-        NamedCatalogKind::ForeignDataWrapper => (Wire::ForeignDataWrapper, "foreign-data-wrapper"),
-        NamedCatalogKind::ForeignServer => (Wire::ForeignServer, "foreign-server"),
-        NamedCatalogKind::AccessMethod => (Wire::AccessMethod, "access-method"),
-        NamedCatalogKind::TextSearchTemplate => (Wire::TextSearchTemplate, "text-search-template"),
-        NamedCatalogKind::TextSearchDictionary => {
-            (Wire::TextSearchDictionary, "text-search-dictionary")
-        }
-        NamedCatalogKind::Rule(..) => (Wire::Rule, "rule"),
-        NamedCatalogKind::Trigger(..) => (Wire::Trigger, "trigger"),
-        NamedCatalogKind::OperatorClass(..) => (Wire::OperatorClass, "operator-class"),
-        NamedCatalogKind::OperatorFamily(..) => (Wire::OperatorFamily, "operator-family"),
-        NamedCatalogKind::Schema => (Wire::Schema, "schema"),
-        NamedCatalogKind::Type | NamedCatalogKind::Relation(Kind::CompositeType) => {
-            (Wire::Type, "type")
-        }
-        NamedCatalogKind::Relation(Kind::Table) => (Wire::Table, "table"),
-        NamedCatalogKind::Relation(Kind::View) => (Wire::View, "view"),
-        NamedCatalogKind::Relation(Kind::MaterializedView) => {
-            (Wire::MaterializedView, "materialized-view")
-        }
-        NamedCatalogKind::Relation(Kind::Sequence) => (Wire::Sequence, "sequence"),
-        NamedCatalogKind::Relation(Kind::Index) => (Wire::Index, "index"),
+        NamedCatalogKind::Extension => Wire::Extension,
+        NamedCatalogKind::ForeignDataWrapper => Wire::ForeignDataWrapper,
+        NamedCatalogKind::ForeignServer => Wire::ForeignServer,
+        NamedCatalogKind::AccessMethod => Wire::AccessMethod,
+        NamedCatalogKind::TextSearchTemplate => Wire::TextSearchTemplate,
+        NamedCatalogKind::TextSearchDictionary => Wire::TextSearchDictionary,
+        NamedCatalogKind::Rule(..) => Wire::Rule,
+        NamedCatalogKind::Trigger(..) => Wire::Trigger,
+        NamedCatalogKind::OperatorClass(..) => Wire::OperatorClass,
+        NamedCatalogKind::OperatorFamily(..) => Wire::OperatorFamily,
+        NamedCatalogKind::Schema => Wire::Schema,
+        NamedCatalogKind::Type | NamedCatalogKind::Relation(Kind::CompositeType) => Wire::Type,
+        NamedCatalogKind::Relation(Kind::Table) => Wire::Table,
+        NamedCatalogKind::Relation(Kind::View) => Wire::View,
+        NamedCatalogKind::Relation(Kind::MaterializedView) => Wire::MaterializedView,
+        NamedCatalogKind::Relation(Kind::Sequence) => Wire::Sequence,
+        NamedCatalogKind::Relation(Kind::Index) => Wire::Index,
     }
 }
 

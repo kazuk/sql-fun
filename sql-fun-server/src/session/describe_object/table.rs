@@ -3,22 +3,24 @@ use crate::{
     session::{
         describe_object::{
             DescribeTarget, location, privilege::declaration, reference, retained_subset,
+            type_reference,
         },
         resource_id::{named_resource_id, resource_name},
     },
 };
 use ::sql_fun_server_api::payloads::{
     DescribeCheckConstraint, DescribeColumnDeclaration, DescribeForeignKeyAction,
-    DescribeForeignKeyActions, DescribeForeignKeyConstraint, DescribeGeneratedColumn,
-    DescribeKeyConstraint, DescribeLocation, DescribeMetadata, DescribeNullabilityConstraint,
-    DescribeReference, DescribeReplicaIdentity, DescribeTableAttributes, DescribeTableChildren,
-    DescribeTableColumn, DescribeTableConstraint, DescribeTableConstraintKind, DescribeTableLinks,
-    DescribeTableStorage, DescribeTypeReference,
+    DescribeForeignKeyActions, DescribeForeignKeyConstraint, DescribeForeignKeyMatch,
+    DescribeForeignKeyOptions, DescribeGeneratedColumn, DescribeKeyConstraint, DescribeLocation,
+    DescribeMetadata, DescribeNullabilityConstraint, DescribeReference, DescribeReplicaIdentity,
+    DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
+    DescribeTableConstraintKind, DescribeTableLinks, DescribeTablePartitioning,
+    DescribeTableRowSecurity, DescribeTableStorage,
 };
 use ::sql_fun_sqlast::{
-    ast::{Dialect, ForeignKeyAction, GeneratedColumnMode},
+    ast::{Deferrability, Dialect, ForeignKeyAction, ForeignKeyMatchType, GeneratedColumnMode},
     context::{BaseParseContext, NamedCatalogKind},
-    names::{FullName, TableName},
+    names::{ColumnName, FullName, TableName},
     sem::{
         ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, ColumnNullabilityConstraint,
         Constraint, CreateTable, Kind, ReplicaIdentity, SemScalarExpr, TriggerIdentity,
@@ -57,10 +59,11 @@ impl DescribeTarget for TableTarget<'_> {
         };
         DescribeMetadata::Present(DescribeTableAttributes::new(
             self.table.temporary(),
-            self.table.is_partitioned(),
-            self.table.is_partition(),
-            self.table.row_security_enabled(),
-            self.table.row_security_forced(),
+            DescribeTablePartitioning::new(self.table.is_partitioned(), self.table.is_partition()),
+            DescribeTableRowSecurity::new(
+                self.table.row_security_enabled(),
+                self.table.row_security_forced(),
+            ),
             owner,
             DescribeTableStorage::new(
                 self.table.clustered_on().map(str::to_owned),
@@ -74,89 +77,12 @@ impl DescribeTarget for TableTarget<'_> {
             self.table
                 .columns()
                 .filter_map(|column| column.name().as_ref().map(|name| (name, column)))
-                .map(|(name, column)| {
-                    Ok(DescribeTableColumn::new(
-                        name.as_str().to_owned(),
-                        column.get_type().map(|data_type| {
-                            let resource = data_type
-                                .full_name()
-                                .filter(|name| self.catalog.get_type_impl(name).is_some())
-                                .map(|name| format!("type:{}", resource_name(name)));
-                            DescribeTypeReference::new(
-                                resource,
-                                data_type.to_string(),
-                                data_type.is_array(),
-                                column
-                                    .requested_type()
-                                    .map(|declaration| declaration.arguments().to_vec()),
-                                if let Some(declaration) = column.requested_type() {
-                                    declaration.typmod()
-                                } else {
-                                    None
-                                },
-                            )
-                        }),
-                        column.is_not_null(),
-                        column_declaration(column)?,
-                        inline_constraints(self.catalog, column)?,
-                    ))
-                })
+                .map(|(name, column)| self.column(name, column))
                 .collect::<Result<_, JsonRpcError>>()?,
             self.table
                 .named_constraints()
                 .into_iter()
-                .map(|(name, constraint)| {
-                    use DescribeTableConstraintKind as Wire;
-                    let kind = match constraint {
-                        Constraint::Check(check) => Wire::Check(DescribeCheckConstraint::new(
-                            expression(check.expression())?,
-                            check.no_inherit(),
-                            check.enforced(),
-                            Some(check.validated()),
-                        )),
-                        Constraint::NotNull(value, _) => Wire::NotNull(nullability(value)),
-                        Constraint::PrimaryKey(key) => {
-                            Wire::PrimaryKey(DescribeKeyConstraint::new(
-                                key.keys().iter().map(ToString::to_string).collect(),
-                                Some(key.is_deferrable()),
-                                key.period_column().map(ToString::to_string),
-                            ))
-                        }
-                        Constraint::Unique(key) => Wire::Unique(DescribeKeyConstraint::new(
-                            key.key_columns().iter().map(ToString::to_string).collect(),
-                            Some(key.is_deferrable()),
-                            key.period_column().map(ToString::to_string),
-                        )),
-                        Constraint::Foreign(key) => {
-                            Wire::ForeignKey(DescribeForeignKeyConstraint::new(
-                                key.source_columns()
-                                    .iter()
-                                    .map(ToString::to_string)
-                                    .collect(),
-                                table_resource_id(self.catalog, key.target_table()),
-                                key.target_columns().map(|columns| {
-                                    columns.iter().map(ToString::to_string).collect()
-                                }),
-                                key.supporting_index()
-                                    .map(|name| format!("index:{}", resource_name(name))),
-                                DescribeForeignKeyActions::new(
-                                    key.delete_action().map(foreign_key_action),
-                                    key.update_action().map(foreign_key_action),
-                                    key.delete_columns()
-                                        .iter()
-                                        .map(ToString::to_string)
-                                        .collect(),
-                                ),
-                            ))
-                        }
-                    };
-                    let name = if name.is_empty() {
-                        None
-                    } else {
-                        Some(name.to_owned())
-                    };
-                    Ok(DescribeTableConstraint::new(name, kind))
-                })
+                .map(|(name, constraint)| self.constraint(name, constraint))
                 .collect::<Result<_, JsonRpcError>>()?,
             self.table
                 .privilege_declarations()
@@ -231,7 +157,7 @@ fn column_declaration(
                     definition
                         .mode()
                         .map(|mode| *mode == GeneratedColumnMode::Stored),
-                ))
+                ));
             }
             ColumnConstraint::Collate(definition) if collation.is_none() => {
                 collation = Some(definition.collation_name().to_owned());
@@ -287,12 +213,14 @@ fn inline_constraints(
                     vec![key.column_name().to_string()],
                     key.deferrability().map(|_| true),
                     None,
+                    None,
                 )),
             ),
             ColumnConstraint::Unique(key) => (
                 None,
                 Wire::Unique(DescribeKeyConstraint::new(
                     vec![key.column_name().to_string()],
+                    None,
                     None,
                     None,
                 )),
@@ -309,6 +237,11 @@ fn inline_constraints(
                         key.delete_action().map(foreign_key_action),
                         key.update_action().map(foreign_key_action),
                         Vec::new(),
+                    ),
+                    foreign_options(
+                        key.match_type(),
+                        key.deferrability(),
+                        Some(key.is_validated()),
                     ),
                 )),
             ),
@@ -343,6 +276,85 @@ fn table_resource_id(catalog: &dyn BaseParseContext, table: Option<&TableName>) 
 }
 
 impl TableTarget<'_> {
+    fn column(
+        &self,
+        name: &ColumnName,
+        column: &ColumnDefinition,
+    ) -> Result<DescribeTableColumn, JsonRpcError> {
+        Ok(DescribeTableColumn::new(
+            name.as_str().to_owned(),
+            column
+                .get_type()
+                .map(|data_type| type_reference(self.catalog, data_type, column.requested_type())),
+            column.is_not_null(),
+            column_declaration(column)?,
+            inline_constraints(self.catalog, column)?,
+        ))
+    }
+
+    fn constraint(
+        &self,
+        name: &str,
+        constraint: &Constraint,
+    ) -> Result<DescribeTableConstraint, JsonRpcError> {
+        use DescribeTableConstraintKind as Wire;
+        let kind = match constraint {
+            Constraint::Check(check) => Wire::Check(DescribeCheckConstraint::new(
+                expression(check.expression())?,
+                check.no_inherit(),
+                check.enforced(),
+                Some(check.validated()),
+            )),
+            Constraint::NotNull(value, _) => Wire::NotNull(nullability(value)),
+            Constraint::PrimaryKey(key) => Wire::PrimaryKey(DescribeKeyConstraint::new(
+                key.keys().iter().map(ToString::to_string).collect(),
+                Some(key.is_deferrable()),
+                key.period_column().map(ToString::to_string),
+                self.owned_index(name),
+            )),
+            Constraint::Unique(key) => Wire::Unique(DescribeKeyConstraint::new(
+                key.key_columns().iter().map(ToString::to_string).collect(),
+                Some(key.is_deferrable()),
+                key.period_column().map(ToString::to_string),
+                self.owned_index(name),
+            )),
+            Constraint::Foreign(key) => Wire::ForeignKey(DescribeForeignKeyConstraint::new(
+                key.source_columns()
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect(),
+                table_resource_id(self.catalog, key.target_table()),
+                key.target_columns()
+                    .map(|columns| columns.iter().map(ToString::to_string).collect()),
+                key.supporting_index()
+                    .map(|name| format!("index:{}", resource_name(name))),
+                DescribeForeignKeyActions::new(
+                    key.delete_action().map(foreign_key_action),
+                    key.update_action().map(foreign_key_action),
+                    key.delete_columns()
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect(),
+                ),
+                foreign_options(key.match_type(), key.deferrability(), key.validated()),
+            )),
+        };
+        let name = if name.is_empty() {
+            None
+        } else {
+            Some(name.to_owned())
+        };
+        Ok(DescribeTableConstraint::new(name, kind))
+    }
+
+    fn owned_index(&self, constraint: &str) -> Option<String> {
+        self.catalog
+            .indexes_for_relation(self.name)
+            .into_iter()
+            .find(|index| index.owning_constraint() == Some((self.name, constraint)))
+            .map(|index| format!("index:{}", resource_name(index.name())))
+    }
+
     fn links(&self) -> DescribeTableLinks {
         let mut indexes: Vec<_> = self
             .catalog
@@ -394,4 +406,21 @@ impl TableTarget<'_> {
             .collect();
         DescribeTableLinks::new(indexes, sequences, triggers, rules)
     }
+}
+
+fn foreign_options(
+    match_type: Option<&ForeignKeyMatchType>,
+    deferrability: Option<&Deferrability>,
+    validated: Option<bool>,
+) -> DescribeForeignKeyOptions {
+    DescribeForeignKeyOptions::new(
+        match_type.map(|mode| match mode {
+            ForeignKeyMatchType::Simple => DescribeForeignKeyMatch::Simple,
+            ForeignKeyMatchType::Full => DescribeForeignKeyMatch::Full,
+            ForeignKeyMatchType::Partial => DescribeForeignKeyMatch::Partial,
+        }),
+        deferrability.map(Deferrability::is_deferrable),
+        deferrability.map(Deferrability::is_initially_deferred),
+        validated,
+    )
 }

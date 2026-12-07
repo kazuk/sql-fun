@@ -15,12 +15,12 @@ use ::sql_fun_server_api::{
     payloads::{
         DescribeConstraintReference, DescribeDefinition, DescribeInlineForeignKeyReference,
         DescribeLocation, DescribeMetadata, DescribeObjectArgs, DescribeObjectReference,
-        DescribeObjectResponse, DescribeReference,
+        DescribeObjectResponse, DescribeReference, DescribeTypeReference,
     },
 };
 use ::sql_fun_sqlast::{
     context::{BaseParseContext, GetSourcePathWithSpan, dependency::DependencyIdentity},
-    sem::Kind,
+    sem::{Kind, TypeReference, WithTypmod},
 };
 
 /// Adapter for one exact resolved catalog object.
@@ -104,6 +104,29 @@ where
     ))
 }
 
+fn type_reference(
+    catalog: &dyn BaseParseContext,
+    data_type: &TypeReference,
+    declaration: Option<&WithTypmod<TypeReference>>,
+) -> DescribeTypeReference {
+    let resource_id = data_type
+        .full_name()
+        .filter(|name| catalog.get_type_impl(name).is_some())
+        .map(|name| format!("type:{}", resource_name(name)));
+    let (modifiers, encoded_modifier) = if let Some(declaration) = declaration {
+        (Some(declaration.arguments().to_vec()), declaration.typmod())
+    } else {
+        (None, None)
+    };
+    DescribeTypeReference::new(
+        resource_id,
+        data_type.to_string(),
+        data_type.is_array(),
+        modifiers,
+        encoded_modifier,
+    )
+}
+
 fn location(statement: &impl GetSourcePathWithSpan) -> Option<DescribeLocation> {
     let path = statement.get_source_path().to_str()?;
     let span = statement.get_span();
@@ -170,7 +193,8 @@ mod tests {
     };
     use ::sql_fun_server_api::payloads::{
         DescribeLocation, DescribeMetadata, DescribeReference, DescribeReplicaIdentity,
-        DescribeTableAttributes, DescribeTableChildren, DescribeTableStorage,
+        DescribeTableAttributes, DescribeTableChildren, DescribeTablePartitioning,
+        DescribeTableRowSecurity, DescribeTableStorage,
     };
 
     struct RetainedTable;
@@ -190,10 +214,8 @@ mod tests {
         fn attributes(&self) -> DescribeMetadata<Self::Attributes> {
             DescribeMetadata::Present(DescribeTableAttributes::new(
                 false,
-                false,
-                false,
-                false,
-                false,
+                DescribeTablePartitioning::new(false, false),
+                DescribeTableRowSecurity::new(false, false),
                 None,
                 DescribeTableStorage::new(None, DescribeReplicaIdentity::Default),
             ))

@@ -544,6 +544,122 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
 // Deletion commit: faa7d9a874346c54a524759fdf4c32fc1712b5db. Recover from its parent.
 
 #[tokio::test(flavor = "multi_thread")]
+async fn describe_table_preserves_source_locations_across_catalog_layers() {
+    let project = SchemaProject::new();
+    let builtin = project.home().join("postgres/17/schema.sql");
+    let create = "CREATE TABLE public.inherited_table (id int4)";
+    let alter = "ALTER TABLE public.inherited_table ADD COLUMN added int4";
+    std::fs::write(&builtin, format!("{create};\n")).unwrap();
+    let request = project.rpc_request(&format!("{alter};\n"));
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({
+                "context_handle": context, "object_kinds": ["Table"],
+            }),
+        )
+        .await;
+    let table_id = &listed["result"]["items"][0]["resource_id"];
+    assert_eq!(table_id, "table:public.inherited_table", "{listed}");
+    let description = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({
+                "context_handle": context, "resource_id": table_id,
+            }),
+        )
+        .await;
+    let table = &description["result"];
+    assert_eq!(table["creation"]["status"], "present", "{description}");
+    assert_eq!(table["alterations"]["status"], "present", "{description}");
+    for (location, expected, file) in [
+        (&table["creation"]["value"], create, "schema.sql"),
+        (&table["alterations"]["value"][0], alter, "rpc.sql"),
+    ] {
+        let path = std::path::Path::new(location["path"].as_str().unwrap());
+        assert!(path.ends_with(file), "{location}");
+        let sql = std::fs::read_to_string(path).unwrap();
+        let start = usize::try_from(location["start"].as_u64().unwrap()).unwrap();
+        let end = usize::try_from(location["end"].as_u64().unwrap()).unwrap();
+        assert_eq!(sql[start..end].trim().trim_end_matches(';'), expected);
+    }
+    assert_eq!(
+        table["definition"]["children"]["value"]["columns"][1]["name"],
+        "added"
+    );
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_table_reports_retained_index_and_foreign_key_relationships() {
+    let project = SchemaProject::new();
+    let request = project.rpc_request(
+        "CREATE TABLE public.parent (id int4, CONSTRAINT parent_key PRIMARY KEY (id));
+         CREATE TABLE public.child (id int4, CONSTRAINT child_fk FOREIGN KEY (id)
+             REFERENCES public.parent (id) ON DELETE CASCADE);",
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({
+                "context_handle": context, "object_kinds": ["Table"],
+            }),
+        )
+        .await;
+    let ids = listed["result"]["items"].as_array().unwrap();
+    let [child, parent] = ["table:public.child", "table:public.parent"].map(|expected| {
+        &ids.iter()
+            .find(|item| item["resource_id"] == expected)
+            .unwrap()["resource_id"]
+    });
+    let child = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({
+                "context_handle": context, "resource_id": child,
+            }),
+        )
+        .await;
+    let parent = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({
+                "context_handle": context, "resource_id": parent,
+            }),
+        )
+        .await;
+    let index = ::serde_json::json!({
+        "kind": "object", "resource_id": "index:public.parent_key",
+    });
+    assert_eq!(
+        child["result"]["dependencies"]["status"], "partial",
+        "{child}"
+    );
+    assert_eq!(
+        parent["result"]["dependents"]["status"], "partial",
+        "{parent}"
+    );
+    assert_eq!(child["result"]["dependencies"]["value"][0], index);
+    assert_eq!(parent["result"]["dependents"]["value"][0], index);
+    let definition =
+        &child["result"]["definition"]["children"]["value"]["constraints"][0]["kind"]["definition"];
+    assert_eq!(definition["target_table"], "table:public.parent");
+    assert_eq!(definition["target_columns"], ::serde_json::json!(["id"]));
+    assert_eq!(definition["actions"]["delete"], "cascade");
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn describe_reports_invalid_missing_and_masked_resources() {
     let project = SchemaProject::new();
     std::fs::write(

@@ -11,6 +11,7 @@ use crate::{
     },
 };
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     sync::Arc,
 };
@@ -67,6 +68,20 @@ impl DependencyIdentity {
     /// Create the dependency identity for an exact operator overload.
     pub fn operator(identity: &OperatorIdentity) -> Self {
         Self::Operator(Arc::new(identity.clone()))
+    }
+
+    /// Identity to expose when a dependency is presented as a catalog object.
+    ///
+    /// A view default participates in dependency tracking separately from the view,
+    /// but its public object identity is the owning relation.
+    #[must_use]
+    pub fn object_identity(&self) -> Cow<'_, Self> {
+        match self {
+            Self::ViewDefault(id) | Self::ViewColumn(id, _) => Cow::Owned(Self::View(*id)),
+            Self::TableColumn(id, _) | Self::ColumnDefault(id, _) => Cow::Owned(Self::Table(*id)),
+            Self::Column(owner, _) => Cow::Owned(Self::Relation(owner.clone())),
+            _ => Cow::Borrowed(self),
+        }
     }
 
     pub(crate) fn is_relation(&self, name: &FullName) -> bool {

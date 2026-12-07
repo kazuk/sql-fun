@@ -6585,9 +6585,13 @@
                 },
                 "sql_type": {
                   "description": "Retained type spelling.",
-                  "type": [
-                    "string",
-                    "null"
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTypeReference"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "not_null": {
@@ -6600,6 +6604,39 @@
               },
               "required": [
                 "name"
+              ]
+            },
+            "DescribeTypeReference": {
+              "description": "A semantic type reference and its retained declaration modifiers.",
+              "type": "object",
+              "properties": {
+                "resource_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "display": {
+                  "type": "string"
+                },
+                "array": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "modifiers": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "display"
               ]
             },
             "DescribeTableConstraint": {

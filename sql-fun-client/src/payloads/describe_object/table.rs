@@ -1,4 +1,4 @@
-use super::DescribeMetadata;
+use super::{DescribeMetadata, DescribeTypeReference};
 
 /// Typed definition of a table.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
@@ -99,14 +99,18 @@ pub struct DescribeTableColumn {
     /// Catalog column name.
     name: String,
     /// Retained type spelling.
-    sql_type: Option<String>,
+    sql_type: Option<DescribeTypeReference>,
     /// Retained NOT NULL state.
     not_null: Option<bool>,
 }
 
 impl DescribeTableColumn {
     /// Construct retained table description data.
-    pub fn new(name: String, sql_type: Option<String>, not_null: Option<bool>) -> Self {
+    pub fn new(
+        name: String,
+        sql_type: Option<DescribeTypeReference>,
+        not_null: Option<bool>,
+    ) -> Self {
         Self {
             name,
             sql_type,
@@ -120,8 +124,8 @@ impl DescribeTableColumn {
     }
 
     /// Read the retained sql type.
-    pub fn sql_type(&self) -> Option<&str> {
-        self.sql_type.as_deref()
+    pub const fn sql_type(&self) -> Option<&DescribeTypeReference> {
+        self.sql_type.as_ref()
     }
 
     /// Read the retained not null.

@@ -62,6 +62,11 @@ impl PrimaryKeyConstraint {
         self.inline
     }
 
+    /// Whether the constraint may be deferred.
+    pub const fn is_deferrable(&self) -> bool {
+        self.deferrable
+    }
+
     pub(super) const fn is_immediate(&self) -> bool {
         !self.deferrable
     }

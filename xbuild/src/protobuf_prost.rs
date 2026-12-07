@@ -1,4 +1,3 @@
-mod enum_type;
 mod enum_type_value;
 mod message_type;
 mod message_type_field;
@@ -6,11 +5,11 @@ mod message_type_field;
 use std::path::PathBuf;
 
 use crate::Args;
+use ::convert_case::{Case, Casing};
 use askama::Template;
 
 use self::{
-    enum_type::EnumType, enum_type_value::EnumTypeValue, message_type::MessageType,
-    message_type_field::MessageTypeField,
+    enum_type_value::EnumTypeValue, message_type::MessageType, message_type_field::MessageTypeField,
 };
 
 #[derive(clap::Parser)]
@@ -26,6 +25,37 @@ struct ValueEnumTemplate {
     internal_enum_type_name: String,
     internal_enum_field_name: String,
     fields: Vec<MessageTypeField>,
+}
+
+/// A protobuf enum descriptor with its name and declared values.
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EnumType {
+    name: String,
+    #[serde(default)]
+    value: Vec<EnumTypeValue>,
+}
+impl EnumType {
+    /// Returns the descriptor name in `snake_case` for the generated module.
+    fn module_name(&self) -> String {
+        self.name.to_case(Case::Snake)
+    }
+    /// Returns the descriptor name in `PascalCase` for the generated Rust enum.
+    fn enum_type_name(&self) -> String {
+        self.name.to_case(Case::Pascal)
+    }
+    /// Returns the generated `OptionNone` discriminant.
+    ///
+    /// It is one greater than the largest declared discriminant, or 1 when
+    /// the descriptor has no declared values.
+    fn none_variant_value(&self) -> i32 {
+        self.value
+            .iter()
+            .map(|v| v.number)
+            .max()
+            .unwrap_or_default()
+            + 1
+    }
 }
 
 #[derive(Template)]

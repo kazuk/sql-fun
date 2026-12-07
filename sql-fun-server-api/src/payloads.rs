@@ -44,7 +44,8 @@ pub use self::{
         DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
         DescribeTableConstraintKind, DescribeTableDefinition, DescribeTableLinks,
         DescribeTablePartitioning, DescribeTableRowSecurity, DescribeTableStorage,
-        DescribeTypeReference,
+        DescribeTypeReference, DescribeViewAttributes, DescribeViewCheckOption, DescribeViewColumn,
+        DescribeViewDefinition, DescribeViewOption, DescribeViewQuery,
     },
     echo::EchoArgs,
     initialize_schema::{

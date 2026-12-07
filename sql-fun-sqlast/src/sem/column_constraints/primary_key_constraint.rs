@@ -16,6 +16,11 @@ pub struct PrimaryKeyColumnConstraint {
 }
 
 impl PrimaryKeyColumnConstraint {
+    /// Explicit deferrability of the inline primary key.
+    pub const fn deferrability(&self) -> Option<&Deferrable> {
+        self.deferrable.as_ref()
+    }
+
     pub(crate) fn rename_column(&mut self, rename: &ColumnRename, owned: bool) {
         if owned {
             rename.rename_name(&mut self.column_name);

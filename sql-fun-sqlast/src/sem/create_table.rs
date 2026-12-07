@@ -583,10 +583,6 @@ impl CreateTable {
         Ok(true)
     }
 
-    pub(crate) fn serial_sequences(&self) -> &[CreateSequence] {
-        &self.serial_sequences
-    }
-
     /// Whether analyzed column and foreign-key declarations permit catalog application.
     pub(crate) fn declarations_can_apply(&self) -> bool {
         self.columns.declarations_can_apply()
@@ -610,6 +606,11 @@ impl CreateTable {
             constraint.walk_check(&mut visitor)?;
         }
         Ok(())
+    }
+
+    /// Sequence definitions retained for serial columns.
+    pub fn serial_sequences(&self) -> &[CreateSequence] {
+        &self.serial_sequences
     }
 
     /// Retained columns in catalog order.
@@ -860,6 +861,11 @@ impl CreateTable {
     }
 
     /// Whether the table owner is subject to row-level security when enabled.
+    /// Retained name of the index selected for clustering.
+    pub fn clustered_on(&self) -> Option<&str> {
+        self.cluster_on.as_deref()
+    }
+
     /// This flag remains independent of whether row-level security is enabled.
     pub const fn row_security_forced(&self) -> bool {
         self.row_security_forced

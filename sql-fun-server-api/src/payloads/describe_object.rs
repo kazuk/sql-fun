@@ -1,5 +1,12 @@
 //! Shared description envelope for schema catalog objects.
 
+mod table;
+
+pub use self::table::{
+    DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
+    DescribeTableConstraintKind, DescribeTableDefinition,
+};
+
 use crate::payloads::{CollectionTraversal, ContextHandle};
 
 /// Select a schema object by its exact identity.
@@ -201,69 +208,7 @@ impl DescribeInlineForeignKeyReference {
 #[serde(tag = "kind")]
 pub enum DescribeDefinition {
     /// An ordinary table.
-    Table {
-        /// Retained table properties.
-        attributes: DescribeMetadata<DescribeTableAttributes>,
-        /// Retained table children.
-        children: DescribeMetadata<DescribeTableChildren>,
-    },
-}
-
-/// Retained properties of a table.
-#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
-#[derive(::serde::Serialize, ::serde::Deserialize)]
-pub struct DescribeTableAttributes {
-    /// Whether the table is temporary.
-    pub temporary: bool,
-}
-
-/// Retained children of a table.
-#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
-#[derive(::serde::Serialize, ::serde::Deserialize)]
-pub struct DescribeTableChildren {
-    /// Columns in catalog order.
-    pub columns: Vec<DescribeTableColumn>,
-    /// Named table constraints.
-    pub constraints: Vec<DescribeTableConstraint>,
-}
-
-/// A retained table column.
-#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
-#[derive(::serde::Serialize, ::serde::Deserialize)]
-pub struct DescribeTableColumn {
-    /// Catalog column name.
-    pub name: String,
-    /// Retained type spelling.
-    pub sql_type: Option<String>,
-    /// Retained NOT NULL state.
-    pub not_null: Option<bool>,
-}
-
-/// A retained named table constraint.
-#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
-#[derive(::serde::Serialize, ::serde::Deserialize)]
-pub struct DescribeTableConstraint {
-    /// Catalog constraint name.
-    pub name: String,
-    /// Constraint kind.
-    pub kind: DescribeTableConstraintKind,
-}
-
-/// Supported table constraint kinds.
-#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
-#[derive(::serde::Serialize, ::serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DescribeTableConstraintKind {
-    /// CHECK.
-    Check,
-    /// NOT NULL.
-    NotNull,
-    /// PRIMARY KEY.
-    PrimaryKey,
-    /// UNIQUE.
-    Unique,
-    /// FOREIGN KEY.
-    ForeignKey,
+    Table(DescribeTableDefinition),
 }
 
 /// Description of one resolved catalog identity.

@@ -53,14 +53,9 @@ fn describe(
     wire: &str,
 ) -> Result<DescribeObjectResponse, JsonRpcError> {
     describe_with(catalog, wire, |key, resolved| match (key, resolved) {
-        (ResourceKey::Table(name), ResolvedTarget::Table(table)) => Some(assemble(
-            wire,
-            &TableTarget {
-                catalog,
-                name,
-                table,
-            },
-        )),
+        (ResourceKey::Table(name), ResolvedTarget::Table(table)) => {
+            Some(assemble(wire, &TableTarget::new(catalog, name, table)))
+        }
         _ => None,
     })
 }

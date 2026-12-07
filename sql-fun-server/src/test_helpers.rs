@@ -43,3 +43,21 @@ pub(crate) fn extension_initialization_request(
     request["environments"]["SQL_FUN_EXTENSIONS"] = ::serde_json::json!(selected);
     ::serde_json::from_value(request).unwrap()
 }
+
+/// Analyze a SQLite fixture with the synthetic builtin seed.
+#[cfg(feature = "sqlite")]
+pub(crate) fn sqlite_schema(
+    project: &SchemaProject,
+    sql: &str,
+) -> ::sql_fun_sqlast::ParsedSchemaDump {
+    use ::sql_fun_sqlast::{SqliteDialect, context::BaseContext};
+
+    let (args, _) = project.schema_environment();
+    let metadata = ::serde_json::from_value(::serde_json::json!({
+        "engine": "SQLite", "dialect": "SQLite", "search_path": ["main"],
+    }))
+    .unwrap();
+    let base = BaseContext::new(&args, &metadata).unwrap().into();
+    let dump = project.schema("sqlite.sql", sql);
+    SqliteDialect::parse_schema_file(&dump, &base, &mut None, &args, &metadata).unwrap()
+}

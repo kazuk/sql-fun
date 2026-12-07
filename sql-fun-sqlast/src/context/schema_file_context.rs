@@ -60,9 +60,10 @@ use crate::{
         OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
         OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
         ParameterConstraints, Role, RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr,
-        SourcePathWithSpan, TextSearchDictionaryDefinition, TextSearchTemplateDefinition,
-        TriggerIdentity, TypeReference, VariableSet, ViewDeleteSupport, ViewInsertSupport,
-        ViewLike, ViewMergeSupport, ViewTombstone, ViewUpdateSupport,
+        SourceFileHandle, SourcePathWithSpan, TextSearchDictionaryDefinition,
+        TextSearchTemplateDefinition, TriggerIdentity, TypeReference, VariableSet,
+        ViewDeleteSupport, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone,
+        ViewUpdateSupport,
         conflict_info::infer_from_catalog,
         conflict_masters::{
             lookup_collation as conflict_masters_lookup_collation,
@@ -72,7 +73,7 @@ use crate::{
     },
 };
 use ::sql_fun_core::SqlFunArgs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Mutable schema layer built over an immutable base.
 ///
@@ -150,7 +151,7 @@ pub(super) struct SchemaCatalog {
     right_unary_operators: TrieMap<OperatorDefinition>,
     indexes: TrieMap<CreateIndex>,
     objects: TrieMap<Kind>,
-    sql_source_path: PathBuf,
+    sql_source_file: SourceFileHandle,
     source: Option<SourcePathWithSpan>,
 }
 
@@ -191,7 +192,12 @@ impl SchemaFileContext {
     ) -> Self {
         Self {
             inner: Box::new(SchemaFileContextInner {
-                catalog: Box::new(SchemaCatalog::new(sql_source_path, base, args, metadata)),
+                catalog: Box::new(SchemaCatalog::new(
+                    SourceFileHandle::new(sql_source_path),
+                    base,
+                    args,
+                    metadata,
+                )),
                 lint_configuration: Default::default(),
                 statement_span: StringSpan::default(),
                 active_extension: None,
@@ -211,7 +217,7 @@ impl SchemaFileContext {
 
 impl SchemaCatalog {
     fn new(
-        sql_source_path: &Path,
+        sql_source_file: SourceFileHandle,
         base: &FrozenBaseContext,
         args: &SqlFunArgs,
         metadata: &::sql_fun_core::SqlFunMetadata,
@@ -242,7 +248,7 @@ impl SchemaCatalog {
             args: args.clone(),
             metadata: metadata.clone(),
             search_path: base.get_search_path().to_vec(),
-            sql_source_path: sql_source_path.to_path_buf(),
+            sql_source_file,
             types: TypeDefinitionCollection::default(),
             tables: TableDefinitionCollection::default(),
             functions: FunctionDefinitionCollection::default(),
@@ -1215,7 +1221,7 @@ impl BaseParseContext for SchemaCatalog {
     }
 
     fn get_source_file_path(&self) -> Option<&Path> {
-        Some(self.sql_source_path.as_path())
+        Some(self.sql_source_file.path())
     }
 }
 
@@ -1611,11 +1617,16 @@ impl ParseContext for SchemaFileContext {
     {
         // Stage a sparse child layer. Failed groups discard only their writes;
         // sharing the baseline avoids cloning catalog tries or definition bodies.
-        let path = self.inner.catalog.sql_source_path.clone();
+        let source_file = self.inner.catalog.sql_source_file.clone();
         let args = self.inner.catalog.args.clone();
         let metadata = self.inner.catalog.metadata.clone();
         let baseline = FrozenBaseContext::from_boxed(self.inner.catalog);
-        self.inner.catalog = Box::new(SchemaCatalog::new(&path, &baseline, &args, &metadata));
+        self.inner.catalog = Box::new(SchemaCatalog::new(
+            source_file.clone(),
+            &baseline,
+            &args,
+            &metadata,
+        ));
         self.inner.catalog.source = baseline.get_source_path_with_span().cloned();
         let before = self.inner.problems.len();
         let mut result = operation(self)?;
@@ -1624,7 +1635,7 @@ impl ParseContext for SchemaFileContext {
             .iter()
             .any(|problem| !matches!(problem, AnalysisProblem::Lint(_)))
         {
-            *context.inner.catalog = SchemaCatalog::new(&path, &baseline, &args, &metadata);
+            *context.inner.catalog = SchemaCatalog::new(source_file, &baseline, &args, &metadata);
             context.inner.catalog.source = baseline.get_source_path_with_span().cloned();
         }
         Ok(result)
@@ -1695,9 +1706,9 @@ impl ParseContext for SchemaFileContext {
 
     fn set_statement_span(&mut self, statement_span: StringSpan) {
         self.inner.statement_span = statement_span;
-        self.inner.catalog.source = Some(SourcePathWithSpan::new(
-            &self.inner.catalog.sql_source_path,
-            &statement_span,
+        self.inner.catalog.source = Some(SourcePathWithSpan::in_file(
+            &self.inner.catalog.sql_source_file,
+            statement_span,
         ));
     }
 

@@ -93,6 +93,7 @@ impl CreateView {
             .with_temporary(ast.temporary())
             .with_column_lineage(&lineage)
             .with_options(&options, ViewCheckOption::from_ast(&ast.check_option()));
+        view.creation_location = context.get_source_path_with_span().cloned();
         let replacement_rule = if ast.replace() {
             if let Some(existing) = context.get_view(&ViewName::from_full_name(&name))
                 && let Some(references) = existing.rules()

@@ -4,7 +4,8 @@ use crate::{
     sem::{
         AlterView, AnalysisError, ColumnRename, ObjectPrivilegeDeclaration, OwnerSpecification,
         ParseContext, ResultColumnCollection, RuleIdentity, RuleReferences, SelectStatement,
-        SemScalarExpr, TriggerReferences, ViewCheckOption, ViewColumnLineage, ViewOption,
+        SemScalarExpr, SourcePathWithSpan, TriggerReferences, ViewCheckOption, ViewColumnLineage,
+        ViewOption,
         create_table::ColumnDefinition,
         problem::ViewProblem,
         traversal::{ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut},
@@ -19,6 +20,7 @@ pub struct CreateView {
     replace: bool,
 
     name: FullName,
+    creation_location: Option<SourcePathWithSpan>,
     query: SelectStatement,
     lineage: ViewColumnLineage,
     options: Vec<ViewOption>,
@@ -33,6 +35,16 @@ pub struct CreateView {
 }
 
 impl CreateView {
+    /// Source location of the CREATE statement that established the current definition.
+    pub const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
+        self.creation_location.as_ref()
+    }
+
+    /// Retained ALTER statements in application order.
+    pub fn alter_statements(&self) -> &[AlterView] {
+        &self.alter_statements
+    }
+
     /// Object privilege declarations in statement order.
     #[must_use]
     pub fn privilege_declarations(&self) -> &[ObjectPrivilegeDeclaration] {
@@ -226,6 +238,7 @@ impl CreateView {
             if_not_exists: false,
             replace: false,
             name: name.clone(),
+            creation_location: None,
             triggers: TriggerReferences::default(),
             rules: RuleReferences::default(),
             query: query.clone(),

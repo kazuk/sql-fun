@@ -550,6 +550,160 @@ impl ViewInfoWrite for SchemaFileContext {
 }
 
 #[cfg(test)]
+mod test_view_provenance {
+    use std::path::Path;
+
+    use crate::{
+        StringSpan,
+        context::{ParseContext, SchemaFileContext, ViewInfoRead},
+        names::FullName,
+        sem::{AnalysisError, CreateView, SourcePathWithSpan},
+        test_helpers::{
+            ownership::{apply_ownership_sql, ownership_context},
+            schema_layer,
+        },
+    };
+
+    fn view(catalog: &impl ViewInfoRead) -> &CreateView {
+        catalog
+            .get_view_impl(&FullName::with_schema("public", "v"))
+            .expect("view")
+            .ordinary_definition()
+            .expect("ordinary view")
+    }
+
+    fn apply(
+        mut catalog: SchemaFileContext,
+        file_sql: &str,
+        statement: &str,
+    ) -> Result<SchemaFileContext, AnalysisError> {
+        let offset = file_sql
+            .find(statement)
+            .expect("statement within source file");
+        let statement = &file_sql[offset..offset + statement.len()];
+        catalog.set_statement_span(StringSpan::new(offset, statement.len()));
+        Ok(apply_ownership_sql(catalog, statement)?.into_context())
+    }
+
+    fn assert_location(
+        location: Option<&SourcePathWithSpan>,
+        path: &str,
+        offset: usize,
+        statement: &str,
+    ) {
+        let location = location.expect("statement location");
+        assert_eq!(location.source_path(), Path::new(path));
+        assert_eq!(location.span().offset(), offset);
+        assert_eq!(location.span().len(), statement.len());
+    }
+
+    #[test]
+    fn replacement_updates_definition_location_and_keeps_applied_history() -> testresult::TestResult
+    {
+        let inventory = ownership_context().freeze();
+        let base = schema_layer(Path::new("base.sql"), &inventory);
+        let create = "CREATE OR REPLACE VIEW public.v AS SELECT 1 AS id";
+        let alter = "ALTER VIEW public.v ALTER COLUMN id SET DEFAULT 42";
+        let base_sql = format!("{create};\n{alter};");
+        let base = apply(base, &base_sql, create)?;
+        let base = apply(base, &base_sql, alter)?;
+        assert!(base.problems().is_empty(), "{:?}", base.problems());
+        let base = base.freeze();
+
+        let layer = schema_layer(Path::new("next.sql"), &base);
+        assert_location(view(&layer).creation_location(), "base.sql", 0, create);
+
+        let owner = "ALTER VIEW public.v OWNER TO alice";
+        let replace = "CREATE OR REPLACE VIEW public.v AS SELECT 2 AS id";
+        let prefix = "-- café\n";
+        let next_sql = format!("{prefix}{owner};\n{replace};");
+        let layer = apply(layer, &next_sql, owner)?;
+        assert!(layer.problems().is_empty(), "{:?}", layer.problems());
+        assert_location(view(&layer).creation_location(), "base.sql", 0, create);
+
+        let layer = apply(layer, &next_sql, replace)?;
+        assert!(layer.problems().is_empty(), "{:?}", layer.problems());
+
+        let reject = "CREATE OR REPLACE VIEW public.v AS SELECT 3 AS renamed";
+        let invalid_alter = "ALTER VIEW public.v ALTER COLUMN missing SET DEFAULT 4";
+        let invalid_owner = "ALTER VIEW public.v OWNER TO missing_role";
+        let rejected_sql = format!("{reject};\n{invalid_alter};\n{invalid_owner};");
+        let layer = schema_layer(Path::new("rejected.sql"), &layer.freeze());
+        let layer = apply(layer, &rejected_sql, reject)?;
+        assert_eq!(layer.problems().len(), 1);
+        let layer = apply(layer, &rejected_sql, invalid_alter)?;
+        assert_eq!(layer.problems().len(), 2);
+        let layer = apply(layer, &rejected_sql, invalid_owner)?;
+        assert_eq!(layer.problems().len(), 3);
+
+        let effective = view(&layer);
+        assert_location(
+            effective.creation_location(),
+            "next.sql",
+            prefix.len() + owner.len() + 2,
+            replace,
+        );
+        let [first, second] = effective.alter_statements() else {
+            panic!("expected two applied ALTER statements");
+        };
+        assert_location(first.source_location(), "base.sql", create.len() + 2, alter);
+        assert_location(second.source_location(), "next.sql", prefix.len(), owner);
+        assert_location(view(&base).creation_location(), "base.sql", 0, create);
+        assert_eq!(view(&base).alter_statements().len(), 1);
+        Ok(())
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn skipped_create_keeps_view_location() -> testresult::TestResult {
+        use crate::test_helpers::column_rename::{sqlite, sqlite_schema};
+
+        let create = "CREATE VIEW v AS SELECT 1 AS id";
+        let skipped = "CREATE VIEW IF NOT EXISTS v AS SELECT 2 AS id";
+        let mut catalog = sqlite_schema(&[])?;
+        catalog.set_statement_span(StringSpan::new(0, create.len()));
+        let mut catalog = sqlite(catalog, create)?.into_context();
+        catalog.set_statement_span(StringSpan::new(create.len() + 2, skipped.len()));
+        let catalog = sqlite(catalog, skipped)?.into_context();
+
+        assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
+        let definition = catalog
+            .get_view_impl(&FullName::with_schema("main", "v"))
+            .unwrap()
+            .ordinary_definition()
+            .unwrap();
+        assert_location(
+            definition.creation_location(),
+            "column-rename.sql",
+            0,
+            create,
+        );
+        assert!(definition.alter_statements().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn source_less_definition_keeps_location_unavailable_after_alter() -> testresult::TestResult {
+        let inventory = ownership_context().freeze();
+        let catalog = schema_layer(Path::new("view.sql"), &inventory);
+        let catalog =
+            apply_ownership_sql(catalog, "CREATE VIEW public.v AS SELECT 1 AS id")?.into_context();
+        assert!(view(&catalog).creation_location().is_none());
+
+        let alter = "ALTER VIEW public.v ALTER COLUMN id SET DEFAULT 42";
+        let catalog = apply(catalog, alter, alter)?;
+        assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
+        let definition = view(&catalog);
+        assert!(definition.creation_location().is_none());
+        let [applied] = definition.alter_statements() else {
+            panic!("expected one applied ALTER statement");
+        };
+        assert_location(applied.source_location(), "view.sql", 0, alter);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
 mod registered_view_drop_tests {
     use crate::{
         context::{

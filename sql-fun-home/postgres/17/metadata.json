@@ -1,4 +1,10 @@
 {
+  "format_version": 1,
+  "server_version_num": 170012,
+  "provenance": {
+    "source": "docker",
+    "image_id": "sha256:27aa017e1766f3ab3af3701c15f045b222603c679d06876caadc9d24f6093ade"
+  },
   "exclusion_capabilities": {
     "brin": false,
     "btree": true,
@@ -7,11 +13,5 @@
     "hash": true,
     "spgist": true
   },
-  "format_version": 1,
-  "provenance": {
-    "image_id": "sha256:ca95f67ffb26270b70c5bc95dfaecc1a58bd08cab56ba6aeb051acb2163d2aab",
-    "source": "docker"
-  },
-  "scope": "bootstrap-pg_catalog-and-information_schema",
-  "server_version_num": 170006
+  "scope": "bootstrap-pg_catalog-and-information_schema"
 }

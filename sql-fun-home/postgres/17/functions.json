@@ -1705,6 +1705,21 @@
     ]
   },
   {
+    "name": "binary_upgrade_set_next_attribute_versions",
+    "overloads": [
+      {
+        "args": [
+          "_pg_lsn"
+        ],
+        "is_strict": true,
+        "kind": "f",
+        "name": "binary_upgrade_set_next_attribute_versions",
+        "ret": "void",
+        "returns_set": false
+      }
+    ]
+  },
+  {
     "name": "binary_upgrade_set_next_heap_pg_class_oid",
     "overloads": [
       {

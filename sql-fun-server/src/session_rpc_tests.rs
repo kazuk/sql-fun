@@ -450,7 +450,8 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
     let request = project.rpc_request(
         r#"
         CREATE SCHEMA "empty.schema";
-        CREATE TABLE public."order.items" (id integer);
+        CREATE TABLE public."order.items" (id integer, CONSTRAINT order_key PRIMARY KEY (id));
+        ALTER TABLE public."order.items" ADD COLUMN label integer;
         CREATE VIEW public."order.view" AS SELECT id FROM public."order.items";
         CREATE MATERIALIZED VIEW public."order.matview" AS SELECT id FROM public."order.view";
         CREATE SEQUENCE public."removed.seq";
@@ -533,6 +534,16 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
     assert_eq!(
         table["definition"]["children"]["value"]["columns"][0]["name"],
         "id"
+    );
+    let children = &table["definition"]["children"]["value"];
+    assert_eq!(table["alterations"]["value"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        children["columns"][1]["sql_type"]["resource_id"],
+        "type:pg_catalog.int4"
+    );
+    assert_eq!(
+        children["constraints"][0]["kind"]["definition"]["columns"],
+        ::serde_json::json!(["id"]),
     );
     let unfiltered = connection.rpc("list_object", &empty).await;
     assert_eq!(unfiltered["result"]["items"], all["result"]["items"]);

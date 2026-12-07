@@ -225,6 +225,16 @@ impl ForeignKeyColumnConstraint {
         self.name.as_deref()
     }
 
+    /// Declared ON DELETE action, when supplied.
+    pub const fn delete_action(&self) -> Option<&ForeignKeyAction> {
+        self.delete_action.as_ref()
+    }
+
+    /// Declared ON UPDATE action, when supplied.
+    pub const fn update_action(&self) -> Option<&ForeignKeyAction> {
+        self.update_action.as_ref()
+    }
+
     /// Declared deferrability, when supplied.
     pub const fn deferrability(&self) -> Option<&Deferrability> {
         self.deferrablity.as_ref()

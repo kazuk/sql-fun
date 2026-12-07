@@ -1,5 +1,6 @@
 //! Resolve catalog identities and dispatch to kind-specific description providers.
 
+mod privilege;
 mod table;
 
 use self::table::TableTarget;
@@ -30,7 +31,7 @@ pub(super) trait DescribeTarget {
     type Children;
 
     fn attributes(&self) -> DescribeMetadata<Self::Attributes>;
-    fn children(&self) -> DescribeMetadata<Self::Children>;
+    fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError>;
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>>;
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>>;
 }
@@ -67,38 +68,53 @@ fn describe(
 fn describe_with(
     catalog: &dyn BaseParseContext,
     wire: &str,
-    dispatch: impl for<'a> FnOnce(&'a ResourceKey, ResolvedTarget<'a>) -> Option<DescribeObjectResponse>,
+    dispatch: impl for<'a> FnOnce(
+        &'a ResourceKey,
+        ResolvedTarget<'a>,
+    ) -> Option<Result<DescribeObjectResponse, JsonRpcError>>,
 ) -> Result<DescribeObjectResponse, JsonRpcError> {
     let key = ResourceKey::parse(wire)
         .ok_or_else(|| JsonRpcError::describe_error(-32602, "invalid resource ID"))?;
     let resolved = resolve(catalog, &key)?;
-    dispatch(&key, resolved).ok_or_else(|| {
-        JsonRpcError::describe_error(-32031, "description unavailable for resource kind")
+    dispatch(&key, resolved).unwrap_or_else(|| {
+        Err(JsonRpcError::describe_error(
+            -32031,
+            "description unavailable for resource kind",
+        ))
     })
 }
 
-fn assemble<T: DescribeTarget>(wire: &str, adapter: &T) -> DescribeObjectResponse
+fn assemble<T: DescribeTarget>(
+    wire: &str,
+    adapter: &T,
+) -> Result<DescribeObjectResponse, JsonRpcError>
 where
     DescribeDefinition: From<(
         DescribeMetadata<T::Attributes>,
         DescribeMetadata<T::Children>,
     )>,
 {
-    DescribeObjectResponse::new(
+    Ok(DescribeObjectResponse::new(
         wire,
         adapter.creation(),
         adapter.alterations(),
-        DescribeDefinition::from((adapter.attributes(), adapter.children())),
+        DescribeDefinition::from((adapter.attributes(), adapter.children()?)),
         adapter.dependencies(),
         adapter.dependents(),
-    )
+    ))
 }
 
 fn location(statement: &impl GetSourcePathWithSpan) -> Option<DescribeLocation> {
     let path = statement.get_source_path().to_str()?;
     let span = statement.get_span();
-    (!path.is_empty() && !span.is_empty())
-        .then(|| DescribeLocation::new(path, span.offset(), span.offset() + span.len()))
+    if path.is_empty() || span.is_empty() {
+        return None;
+    }
+    Some(DescribeLocation::new(
+        path,
+        span.offset(),
+        span.offset() + span.len(),
+    ))
 }
 
 fn retained_subset<T>(values: Vec<T>) -> DescribeMetadata<Vec<T>> {
@@ -147,11 +163,14 @@ fn reference(
 
 #[cfg(test)]
 mod tests {
-    use super::{DescribeTarget, assemble, describe_with};
-    use crate::schema_cache::test_helpers::SchemaProject;
+    use crate::{
+        json_rpc::JsonRpcError,
+        schema_cache::test_helpers::SchemaProject,
+        session::describe_object::{DescribeTarget, assemble, describe_with},
+    };
     use ::sql_fun_server_api::payloads::{
-        DescribeLocation, DescribeMetadata, DescribeReference, DescribeTableAttributes,
-        DescribeTableChildren,
+        DescribeLocation, DescribeMetadata, DescribeReference, DescribeReplicaIdentity,
+        DescribeTableAttributes, DescribeTableChildren, DescribeTableStorage,
     };
 
     struct RetainedTable;
@@ -170,12 +189,18 @@ mod tests {
 
         fn attributes(&self) -> DescribeMetadata<Self::Attributes> {
             DescribeMetadata::Present(DescribeTableAttributes::new(
-                false, false, false, false, false, None,
+                false,
+                false,
+                false,
+                false,
+                false,
+                None,
+                DescribeTableStorage::new(None, DescribeReplicaIdentity::Default),
             ))
         }
 
-        fn children(&self) -> DescribeMetadata<Self::Children> {
-            DescribeMetadata::NotRetained
+        fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
+            Ok(DescribeMetadata::NotRetained)
         }
 
         fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
@@ -189,8 +214,10 @@ mod tests {
 
     #[test]
     fn assembles_all_typed_metadata_categories() {
-        let reply =
-            ::serde_json::to_value(assemble("table:public.retained", &RetainedTable)).unwrap();
+        let Ok(description) = assemble("table:public.retained", &RetainedTable) else {
+            panic!("expected the shared envelope");
+        };
+        let reply = ::serde_json::to_value(description).unwrap();
         assert_eq!(
             reply,
             ::serde_json::json!({
@@ -199,7 +226,7 @@ mod tests {
                 "alterations": {"status": "present", "value": []},
                 "definition": {
                     "kind": "Table",
-                    "attributes": {"status": "present", "value": {"temporary": false, "partitioned": false, "partition": false, "row_security_enabled": false, "row_security_forced": false, "owner": null}},
+                    "attributes": {"status": "present", "value": {"temporary": false, "partitioned": false, "partition": false, "row_security_enabled": false, "row_security_forced": false, "owner": null, "storage": {"clustered_on": null, "replica_identity": {"mode": "default"}}}},
                     "children": {"status": "not_retained"}
                 },
                 "dependencies": {"status": "partial", "value": []},

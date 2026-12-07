@@ -386,9 +386,16 @@ impl AlterTable {
 pub struct AlterView {
     view: ViewName,
     commands: Vec<AlterObjSubCommand>,
+    #[getter(skip)]
+    source_location: Option<SourcePathWithSpan>,
 }
 
 impl AlterView {
+    /// Source location of this ALTER statement, when available.
+    pub const fn source_location(&self) -> Option<&SourcePathWithSpan> {
+        self.source_location.as_ref()
+    }
+
     pub(crate) fn visit_references<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
@@ -429,10 +436,15 @@ impl AlterView {
         })
     }
 
-    pub(crate) fn new(view: &ViewName, commands: &[AlterObjSubCommand]) -> Self {
+    pub(crate) fn new(
+        view: &ViewName,
+        commands: &[AlterObjSubCommand],
+        source: Option<&SourcePathWithSpan>,
+    ) -> Self {
         Self {
             view: view.clone(),
             commands: commands.to_vec(),
+            source_location: source.cloned(),
         }
     }
 }
@@ -824,6 +836,7 @@ impl AlterObjSubCommand {
     ) -> Result<bool, AnalysisError> {
         let name = match self {
             Self::SetColumnDefault(name, _) | Self::DropColumnDefault(name) => name,
+            Self::ChangeOwner(owner) => return Ok(owner.can_apply()),
             _ => return Ok(true),
         };
         if view.has_column(name) {
@@ -836,11 +849,7 @@ impl AlterObjSubCommand {
     }
     pub(crate) fn apply_to_view(&self, view: &mut CreateView) {
         match self {
-            Self::ChangeOwner(owner) => {
-                if owner.can_apply() {
-                    view.change_owner(owner);
-                }
-            }
+            Self::ChangeOwner(owner) => view.change_owner(owner),
             Self::SetColumnDefault(name, value) => view
                 .change_column_default(name, Some(value))
                 .expect("validated default column"),

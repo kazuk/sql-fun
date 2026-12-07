@@ -172,6 +172,7 @@ fn destination_stays_in_the_bound_schema_and_preserves_quoted_names() -> testres
 #[test]
 fn indexes_sequences_and_view_sources_follow_the_renamed_table() -> testresult::TestResult {
     use crate::{
+        StringSpan,
         context::{IndexInfoRead, SequenceInfoRead, ViewInfoRead},
         names::TableName,
     };
@@ -185,11 +186,10 @@ fn indexes_sequences_and_view_sources_follow_the_renamed_table() -> testresult::
         "CREATE SEQUENCE before_sequence OWNED BY before_name.id",
     )?
     .into_context();
-    let context = apply_ownership_sql(
-        context,
-        "CREATE VIEW preserved AS SELECT id FROM before_name",
-    )?
-    .into_context();
+    let create = "CREATE VIEW preserved AS SELECT id FROM before_name";
+    let mut context = context;
+    context.set_statement_span(StringSpan::new(12, create.len()));
+    let context = apply_ownership_sql(context, create)?.into_context();
     let parent = context.freeze();
     let context = apply_ownership_sql(
         test_helpers::child(&parent),
@@ -217,6 +217,17 @@ fn indexes_sequences_and_view_sources_follow_the_renamed_table() -> testresult::
         .unwrap()
         .ordinary_definition()
         .unwrap();
+    let creation = view.creation_location().expect("original view declaration");
+    let original = parent
+        .get_view_impl(&test_helpers::name("preserved"))
+        .unwrap()
+        .ordinary_definition()
+        .unwrap()
+        .creation_location()
+        .unwrap();
+    assert_eq!(creation.source_path(), original.source_path());
+    assert_eq!(creation.span(), original.span());
+    assert!(view.alter_statements().is_empty());
     let metadata = QueryMetadata::from_statement(&SemAst::select(view.query()))?;
     assert_eq!(metadata.relations(), &[test_helpers::name("after_name")]);
     test_helpers::assert_select(context, "SELECT id FROM preserved")?;

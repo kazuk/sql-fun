@@ -18,8 +18,13 @@ pub struct GeneratedColumnConstraint {
 
 impl GeneratedColumnConstraint {
     /// Analyzed generation expression, including any unresolved references.
-    pub(crate) const fn expression(&self) -> &SemScalarExpr {
+    pub const fn expression(&self) -> &SemScalarExpr {
         &self.expr
+    }
+
+    /// The retained storage mode of the generated column.
+    pub const fn mode(&self) -> Option<&GeneratedColumnMode> {
+        self.generated_when.as_ref()
     }
 
     pub(crate) fn rename_column(&mut self, rename: &ColumnRename, owned: bool) {

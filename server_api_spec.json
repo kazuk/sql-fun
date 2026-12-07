@@ -6498,6 +6498,9 @@
                     "string",
                     "null"
                   ]
+                },
+                "storage": {
+                  "$ref": "#/$defs/DescribeTableStorage"
                 }
               },
               "required": [
@@ -6505,7 +6508,90 @@
                 "partitioned",
                 "partition",
                 "row_security_enabled",
-                "row_security_forced"
+                "row_security_forced",
+                "storage"
+              ]
+            },
+            "DescribeTableStorage": {
+              "description": "Retained storage and replication settings of a table.",
+              "type": "object",
+              "properties": {
+                "clustered_on": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "replica_identity": {
+                  "$ref": "#/$defs/DescribeReplicaIdentity"
+                }
+              },
+              "required": [
+                "replica_identity"
+              ]
+            },
+            "DescribeReplicaIdentity": {
+              "description": "Retained replica identity mode.",
+              "oneOf": [
+                {
+                  "description": "The primary key, if present.",
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "const": "default"
+                    }
+                  },
+                  "required": [
+                    "mode"
+                  ]
+                },
+                {
+                  "description": "The full row.",
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "const": "full"
+                    }
+                  },
+                  "required": [
+                    "mode"
+                  ]
+                },
+                {
+                  "description": "No identifying information.",
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "const": "nothing"
+                    }
+                  },
+                  "required": [
+                    "mode"
+                  ]
+                },
+                {
+                  "description": "Selected index resource ID, if still present.",
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "const": "using_index"
+                    },
+                    "resource_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "mode",
+                    "resource_id"
+                  ]
+                }
               ]
             },
             "DescribeMetadata4": {
@@ -6590,11 +6676,29 @@
                   "items": {
                     "$ref": "#/$defs/DescribeTableConstraint"
                   }
+                },
+                "privileges": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribePrivilegeDeclaration"
+                  }
+                },
+                "row_type_privileges": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribePrivilegeDeclaration"
+                  }
+                },
+                "links": {
+                  "$ref": "#/$defs/DescribeTableLinks"
                 }
               },
               "required": [
                 "columns",
-                "constraints"
+                "constraints",
+                "privileges",
+                "row_type_privileges",
+                "links"
               ]
             },
             "DescribeTableColumn": {
@@ -6622,10 +6726,21 @@
                     "boolean",
                     "null"
                   ]
+                },
+                "declaration": {
+                  "$ref": "#/$defs/DescribeColumnDeclaration"
+                },
+                "constraints": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeTableConstraint"
+                  }
                 }
               },
               "required": [
-                "name"
+                "name",
+                "declaration",
+                "constraints"
               ]
             },
             "DescribeTypeReference": {
@@ -6655,19 +6770,74 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "encoded_modifier": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32"
                 }
               },
               "required": [
                 "display"
               ]
             },
+            "DescribeColumnDeclaration": {
+              "description": "Retained details of a column declaration.",
+              "type": "object",
+              "properties": {
+                "default_expression": true,
+                "identity_always": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "generated": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeGeneratedColumn"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "collation": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "DescribeGeneratedColumn": {
+              "description": "Structured generated column definition.",
+              "type": "object",
+              "properties": {
+                "expression": true,
+                "stored": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "expression"
+              ]
+            },
             "DescribeTableConstraint": {
-              "description": "A retained named table constraint.",
+              "description": "A retained table or inline column constraint.",
               "type": "object",
               "properties": {
                 "name": {
                   "description": "Catalog constraint name.",
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "kind": {
                   "description": "Constraint kind.",
@@ -6675,7 +6845,6 @@
                 }
               },
               "required": [
-                "name",
                 "kind"
               ]
             },
@@ -6689,10 +6858,14 @@
                     "kind": {
                       "type": "string",
                       "const": "check"
+                    },
+                    "definition": {
+                      "$ref": "#/$defs/DescribeCheckConstraint"
                     }
                   },
                   "required": [
-                    "kind"
+                    "kind",
+                    "definition"
                   ]
                 },
                 {
@@ -6702,10 +6875,31 @@
                     "kind": {
                       "type": "string",
                       "const": "not_null"
+                    },
+                    "definition": {
+                      "$ref": "#/$defs/DescribeNullabilityConstraint"
                     }
                   },
                   "required": [
-                    "kind"
+                    "kind",
+                    "definition"
+                  ]
+                },
+                {
+                  "description": "An explicit NULL constraint.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "null"
+                    },
+                    "definition": {
+                      "$ref": "#/$defs/DescribeNullabilityConstraint"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "definition"
                   ]
                 },
                 {
@@ -6761,6 +6955,52 @@
                 }
               ]
             },
+            "DescribeCheckConstraint": {
+              "description": "Retained check expression and constraint enforcement properties.",
+              "type": "object",
+              "properties": {
+                "expression": true,
+                "no_inherit": {
+                  "type": "boolean"
+                },
+                "enforced": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "validated": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "expression",
+                "no_inherit"
+              ]
+            },
+            "DescribeNullabilityConstraint": {
+              "description": "Retained properties of an explicit column nullability constraint.",
+              "type": "object",
+              "properties": {
+                "column": {
+                  "type": "string"
+                },
+                "no_inherit": {
+                  "type": "boolean"
+                },
+                "validated": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "column",
+                "no_inherit",
+                "validated"
+              ]
+            },
             "DescribeKeyConstraint": {
               "description": "Retained definition shared by primary and unique keys.",
               "type": "object",
@@ -6772,7 +7012,10 @@
                   }
                 },
                 "deferrable": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "period_column": {
                   "type": [
@@ -6782,8 +7025,7 @@
                 }
               },
               "required": [
-                "columns",
-                "deferrable"
+                "columns"
               ]
             },
             "DescribeForeignKeyConstraint": {
@@ -6889,6 +7131,204 @@
                   "type": "string",
                   "const": "cascade"
                 }
+              ]
+            },
+            "DescribePrivilegeDeclaration": {
+              "description": "A recorded GRANT or REVOKE operation.",
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "$ref": "#/$defs/DescribePrivilegeOperation"
+                },
+                "privileges": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeDeclaredPrivilege"
+                  }
+                },
+                "grantees": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribePrivilegeRole"
+                  }
+                },
+                "grantor": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribePrivilegeRole"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "operation",
+                "privileges",
+                "grantees"
+              ]
+            },
+            "DescribePrivilegeOperation": {
+              "description": "Retained GRANT or REVOKE options.",
+              "oneOf": [
+                {
+                  "description": "GRANT and whether it includes the grant option.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "grant"
+                    },
+                    "options": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "options"
+                  ]
+                },
+                {
+                  "description": "REVOKE options.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "revoke"
+                    },
+                    "options": {
+                      "$ref": "#/$defs/DescribeRevokeOptions"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "options"
+                  ]
+                }
+              ]
+            },
+            "DescribeRevokeOptions": {
+              "description": "Retained options for REVOKE.",
+              "type": "object",
+              "properties": {
+                "grant_option_only": {
+                  "type": "boolean"
+                },
+                "cascade": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "grant_option_only",
+                "cascade"
+              ]
+            },
+            "DescribeDeclaredPrivilege": {
+              "description": "A privilege and its explicitly listed columns.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "columns"
+              ]
+            },
+            "DescribePrivilegeRole": {
+              "description": "Grantee or grantor in a recorded privilege declaration.",
+              "oneOf": [
+                {
+                  "description": "PUBLIC pseudo-role.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "public"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "Explicitly named role.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "named"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "name"
+                  ]
+                },
+                {
+                  "description": "Symbolic session role.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "session"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "name"
+                  ]
+                }
+              ]
+            },
+            "DescribeTableLinks": {
+              "description": "Retained relations between the table and independently describable objects.",
+              "type": "object",
+              "properties": {
+                "indexes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "serial_sequences": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "triggers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "rules": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "indexes",
+                "serial_sequences",
+                "triggers",
+                "rules"
               ]
             },
             "DescribeTableDefinition": {

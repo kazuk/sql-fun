@@ -1,4 +1,6 @@
-use super::{DescribeMetadata, DescribeTypeReference};
+use crate::payloads::{
+    DescribeDefinition, DescribeMetadata, DescribePrivilegeDeclaration, DescribeTypeReference,
+};
 
 /// Typed definition of a table.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
@@ -24,7 +26,7 @@ impl
     From<(
         DescribeMetadata<DescribeTableAttributes>,
         DescribeMetadata<DescribeTableChildren>,
-    )> for super::DescribeDefinition
+    )> for DescribeDefinition
 {
     fn from(
         (attributes, children): (
@@ -50,6 +52,7 @@ pub struct DescribeTableAttributes {
     row_security_enabled: bool,
     row_security_forced: bool,
     owner: Option<String>,
+    storage: DescribeTableStorage,
 }
 
 impl DescribeTableAttributes {
@@ -61,6 +64,7 @@ impl DescribeTableAttributes {
         row_security_enabled: bool,
         row_security_forced: bool,
         owner: Option<String>,
+        storage: DescribeTableStorage,
     ) -> Self {
         Self {
             temporary,
@@ -69,6 +73,7 @@ impl DescribeTableAttributes {
             row_security_enabled,
             row_security_forced,
             owner,
+            storage,
         }
     }
 
@@ -92,6 +97,11 @@ impl DescribeTableAttributes {
         self.row_security_forced
     }
 
+    /// Retained storage and replication settings.
+    pub const fn storage(&self) -> &DescribeTableStorage {
+        &self.storage
+    }
+
     /// Retained owner name or session keyword.
     pub fn owner(&self) -> Option<&str> {
         self.owner.as_deref()
@@ -111,6 +121,9 @@ pub struct DescribeTableChildren {
     columns: Vec<DescribeTableColumn>,
     /// Named table constraints.
     constraints: Vec<DescribeTableConstraint>,
+    privileges: Vec<DescribePrivilegeDeclaration>,
+    row_type_privileges: Vec<DescribePrivilegeDeclaration>,
+    links: DescribeTableLinks,
 }
 
 impl DescribeTableChildren {
@@ -118,11 +131,32 @@ impl DescribeTableChildren {
     pub fn new(
         columns: Vec<DescribeTableColumn>,
         constraints: Vec<DescribeTableConstraint>,
+        privileges: Vec<DescribePrivilegeDeclaration>,
+        row_type_privileges: Vec<DescribePrivilegeDeclaration>,
+        links: DescribeTableLinks,
     ) -> Self {
         Self {
             columns,
             constraints,
+            privileges,
+            row_type_privileges,
+            links,
         }
+    }
+
+    /// IDs of related schema objects retained by the table and catalog.
+    pub const fn links(&self) -> &DescribeTableLinks {
+        &self.links
+    }
+
+    /// Recorded privileges on the table.
+    pub fn privileges(&self) -> &[DescribePrivilegeDeclaration] {
+        &self.privileges
+    }
+
+    /// Recorded privileges on the table's row type.
+    pub fn row_type_privileges(&self) -> &[DescribePrivilegeDeclaration] {
+        &self.row_type_privileges
     }
 
     /// Read the retained columns.
@@ -146,6 +180,8 @@ pub struct DescribeTableColumn {
     sql_type: Option<DescribeTypeReference>,
     /// Retained NOT NULL state.
     not_null: Option<bool>,
+    declaration: DescribeColumnDeclaration,
+    constraints: Vec<DescribeTableConstraint>,
 }
 
 impl DescribeTableColumn {
@@ -154,12 +190,26 @@ impl DescribeTableColumn {
         name: String,
         sql_type: Option<DescribeTypeReference>,
         not_null: Option<bool>,
+        declaration: DescribeColumnDeclaration,
+        constraints: Vec<DescribeTableConstraint>,
     ) -> Self {
         Self {
             name,
             sql_type,
             not_null,
+            declaration,
+            constraints,
         }
+    }
+
+    /// Retained column constraints in declaration order.
+    pub fn constraints(&self) -> &[DescribeTableConstraint] {
+        &self.constraints
+    }
+
+    /// Retained declaration details.
+    pub const fn declaration(&self) -> &DescribeColumnDeclaration {
+        &self.declaration
     }
 
     /// Read the retained name.
@@ -178,25 +228,25 @@ impl DescribeTableColumn {
     }
 }
 
-/// A retained named table constraint.
+/// A retained table or inline column constraint.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 pub struct DescribeTableConstraint {
     /// Catalog constraint name.
-    name: String,
+    name: Option<String>,
     /// Constraint kind.
     kind: DescribeTableConstraintKind,
 }
 
 impl DescribeTableConstraint {
     /// Construct retained table description data.
-    pub fn new(name: String, kind: DescribeTableConstraintKind) -> Self {
+    pub fn new(name: Option<String>, kind: DescribeTableConstraintKind) -> Self {
         Self { name, kind }
     }
 
     /// Read the retained name.
-    pub fn name(&self) -> &str {
-        &self.name
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     /// Read the retained kind.
@@ -211,9 +261,11 @@ impl DescribeTableConstraint {
 #[serde(tag = "kind", content = "definition", rename_all = "snake_case")]
 pub enum DescribeTableConstraintKind {
     /// CHECK.
-    Check,
+    Check(DescribeCheckConstraint),
     /// NOT NULL.
-    NotNull,
+    NotNull(DescribeNullabilityConstraint),
+    /// An explicit NULL constraint.
+    Null(DescribeNullabilityConstraint),
     /// PRIMARY KEY.
     PrimaryKey(DescribeKeyConstraint),
     /// UNIQUE.
@@ -227,13 +279,17 @@ pub enum DescribeTableConstraintKind {
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 pub struct DescribeKeyConstraint {
     columns: Vec<String>,
-    deferrable: bool,
+    deferrable: Option<bool>,
     period_column: Option<String>,
 }
 
 impl DescribeKeyConstraint {
     /// Construct the retained key definition.
-    pub fn new(columns: Vec<String>, deferrable: bool, period_column: Option<String>) -> Self {
+    pub fn new(
+        columns: Vec<String>,
+        deferrable: Option<bool>,
+        period_column: Option<String>,
+    ) -> Self {
         Self {
             columns,
             deferrable,
@@ -247,7 +303,7 @@ impl DescribeKeyConstraint {
     }
 
     /// Whether the key may be deferred.
-    pub const fn deferrable(&self) -> bool {
+    pub const fn deferrable(&self) -> Option<bool> {
         self.deferrable
     }
 
@@ -366,4 +422,248 @@ pub enum DescribeForeignKeyAction {
     SetDefault,
     /// CASCADE.
     Cascade,
+}
+
+/// Retained check expression and constraint enforcement properties.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeCheckConstraint {
+    expression: ::serde_json::Value,
+    no_inherit: bool,
+    enforced: Option<bool>,
+    validated: Option<bool>,
+}
+
+impl DescribeCheckConstraint {
+    /// Construct a check constraint from its retained definition.
+    pub fn new(
+        expression: ::serde_json::Value,
+        no_inherit: bool,
+        enforced: Option<bool>,
+        validated: Option<bool>,
+    ) -> Self {
+        Self {
+            expression,
+            no_inherit,
+            enforced,
+            validated,
+        }
+    }
+
+    /// Structured analyzed expression.
+    pub const fn expression(&self) -> &::serde_json::Value {
+        &self.expression
+    }
+
+    /// Whether the constraint is declared NO INHERIT.
+    pub const fn no_inherit(&self) -> bool {
+        self.no_inherit
+    }
+
+    /// Explicit enforcement choice when available.
+    pub const fn enforced(&self) -> Option<bool> {
+        self.enforced
+    }
+
+    /// Whether the check is validated.
+    pub const fn validated(&self) -> Option<bool> {
+        self.validated
+    }
+}
+
+/// Retained details of a column declaration.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeColumnDeclaration {
+    default_expression: Option<::serde_json::Value>,
+    identity_always: Option<bool>,
+    generated: Option<DescribeGeneratedColumn>,
+    collation: Option<String>,
+}
+
+impl DescribeColumnDeclaration {
+    /// Construct the column declaration details retained in the catalog.
+    pub fn new(
+        default_expression: Option<::serde_json::Value>,
+        identity_always: Option<bool>,
+        generated: Option<DescribeGeneratedColumn>,
+        collation: Option<String>,
+    ) -> Self {
+        Self {
+            default_expression,
+            identity_always,
+            generated,
+            collation,
+        }
+    }
+
+    /// Structured analyzed default expression.
+    pub const fn default_expression(&self) -> Option<&::serde_json::Value> {
+        self.default_expression.as_ref()
+    }
+
+    /// Whether an identity column uses GENERATED ALWAYS.
+    pub const fn identity_always(&self) -> Option<bool> {
+        self.identity_always
+    }
+
+    /// Retained generated column definition.
+    pub const fn generated(&self) -> Option<&DescribeGeneratedColumn> {
+        self.generated.as_ref()
+    }
+
+    /// The retained collation name.
+    pub fn collation(&self) -> Option<&str> {
+        self.collation.as_deref()
+    }
+}
+
+/// Structured generated column definition.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeGeneratedColumn {
+    expression: ::serde_json::Value,
+    stored: Option<bool>,
+}
+
+impl DescribeGeneratedColumn {
+    /// Construct the retained generation expression and storage mode.
+    pub const fn new(expression: ::serde_json::Value, stored: Option<bool>) -> Self {
+        Self { expression, stored }
+    }
+
+    /// Structured analyzed generation expression.
+    pub const fn expression(&self) -> &::serde_json::Value {
+        &self.expression
+    }
+
+    /// Whether the generated value is stored or computed at read time, if specified.
+    pub const fn stored(&self) -> Option<bool> {
+        self.stored
+    }
+}
+
+/// Retained properties of an explicit column nullability constraint.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeNullabilityConstraint {
+    column: String,
+    no_inherit: bool,
+    validated: bool,
+}
+
+impl DescribeNullabilityConstraint {
+    /// Construct the retained nullability constraint definition.
+    pub fn new(column: String, no_inherit: bool, validated: bool) -> Self {
+        Self {
+            column,
+            no_inherit,
+            validated,
+        }
+    }
+
+    /// Name of the constrained column.
+    pub fn column(&self) -> &str {
+        &self.column
+    }
+
+    /// Whether the constraint is declared NO INHERIT.
+    pub const fn no_inherit(&self) -> bool {
+        self.no_inherit
+    }
+
+    /// Whether the constraint is validated.
+    pub const fn validated(&self) -> bool {
+        self.validated
+    }
+}
+
+/// Retained storage and replication settings of a table.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeTableStorage {
+    clustered_on: Option<String>,
+    replica_identity: DescribeReplicaIdentity,
+}
+
+impl DescribeTableStorage {
+    /// Construct settings from the semantic table definition.
+    pub fn new(clustered_on: Option<String>, replica_identity: DescribeReplicaIdentity) -> Self {
+        Self {
+            clustered_on,
+            replica_identity,
+        }
+    }
+
+    /// Retained clustering index name.
+    pub fn clustered_on(&self) -> Option<&str> {
+        self.clustered_on.as_deref()
+    }
+
+    /// Configured replica identity.
+    pub const fn replica_identity(&self) -> &DescribeReplicaIdentity {
+        &self.replica_identity
+    }
+}
+
+/// Retained replica identity mode.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(tag = "mode", content = "resource_id", rename_all = "snake_case")]
+pub enum DescribeReplicaIdentity {
+    /// The primary key, if present.
+    Default,
+    /// The full row.
+    Full,
+    /// No identifying information.
+    Nothing,
+    /// Selected index resource ID, if still present.
+    UsingIndex(Option<String>),
+}
+
+/// Retained relations between the table and independently describable objects.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeTableLinks {
+    indexes: Vec<String>,
+    serial_sequences: Vec<String>,
+    triggers: Vec<String>,
+    rules: Vec<String>,
+}
+
+impl DescribeTableLinks {
+    /// Construct links from the effective catalog.
+    pub fn new(
+        indexes: Vec<String>,
+        serial_sequences: Vec<String>,
+        triggers: Vec<String>,
+        rules: Vec<String>,
+    ) -> Self {
+        Self {
+            indexes,
+            serial_sequences,
+            triggers,
+            rules,
+        }
+    }
+
+    /// Index resource IDs.
+    pub fn indexes(&self) -> &[String] {
+        &self.indexes
+    }
+
+    /// Resource IDs of retained serial-column sequences.
+    pub fn serial_sequences(&self) -> &[String] {
+        &self.serial_sequences
+    }
+
+    /// Trigger resource IDs.
+    pub fn triggers(&self) -> &[String] {
+        &self.triggers
+    }
+
+    /// Rule resource IDs.
+    pub fn rules(&self) -> &[String] {
+        &self.rules
+    }
 }

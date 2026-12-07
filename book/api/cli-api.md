@@ -102,10 +102,19 @@ Initialize the context on the same connection and copy the ID from
 that are still visible. Each description records creation, applied ALTERs,
 typed attributes and children, and direct dependencies in both directions.
 The `definition` object contains `kind`, `attributes`, and `children`.
-For tables, the definition shows whether the table is temporary, its columns
-in catalog order, and retained named table constraints. Column type and
-nullability can be unavailable. The dependency lists report retained catalog
+For tables, attributes include the retained owner, partition and row security
+settings, clustering, and replica identity. Children include ordered columns,
+constraints, recorded privilege declarations, and links to retained indexes,
+sequences, triggers, and rules. Column definitions include the retained type,
+nullability, default, identity, generated expression, and collation details.
+A type reference can carry the exact resource ID, array status, and ordered
+type modifier arguments. The resource ID is available when the type has a
+resolvable catalog identity. The dependency lists report retained catalog
 relationships and may be partial.
+
+For example, copy a table ID from `sql-fun list-object --kind table` and pass
+it as the positional argument to `sql-fun describe-object` using the same
+datasource and schema level.
 Locations use zero-based UTF-8 byte offsets with an exclusive end.
 Metadata states are `present`, `absent`, `not_retained`, and `partial`.
 A `present` empty collection means the catalog recorded zero entries.

@@ -6480,10 +6480,32 @@
                 "temporary": {
                   "description": "Whether the table is temporary.",
                   "type": "boolean"
+                },
+                "partitioned": {
+                  "type": "boolean"
+                },
+                "partition": {
+                  "type": "boolean"
+                },
+                "row_security_enabled": {
+                  "type": "boolean"
+                },
+                "row_security_forced": {
+                  "type": "boolean"
+                },
+                "owner": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
-                "temporary"
+                "temporary",
+                "partitioned",
+                "partition",
+                "row_security_enabled",
+                "row_security_forced"
               ]
             },
             "DescribeMetadata4": {
@@ -6662,28 +6684,210 @@
               "oneOf": [
                 {
                   "description": "CHECK.",
-                  "type": "string",
-                  "const": "check"
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "check"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
                 },
                 {
                   "description": "NOT NULL.",
-                  "type": "string",
-                  "const": "not_null"
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "not_null"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
                 },
                 {
                   "description": "PRIMARY KEY.",
-                  "type": "string",
-                  "const": "primary_key"
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "primary_key"
+                    },
+                    "definition": {
+                      "$ref": "#/$defs/DescribeKeyConstraint"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "definition"
+                  ]
                 },
                 {
                   "description": "UNIQUE.",
-                  "type": "string",
-                  "const": "unique"
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "unique"
+                    },
+                    "definition": {
+                      "$ref": "#/$defs/DescribeKeyConstraint"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "definition"
+                  ]
                 },
                 {
                   "description": "FOREIGN KEY.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "foreign_key"
+                    },
+                    "definition": {
+                      "$ref": "#/$defs/DescribeForeignKeyConstraint"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "definition"
+                  ]
+                }
+              ]
+            },
+            "DescribeKeyConstraint": {
+              "description": "Retained definition shared by primary and unique keys.",
+              "type": "object",
+              "properties": {
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "deferrable": {
+                  "type": "boolean"
+                },
+                "period_column": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "columns",
+                "deferrable"
+              ]
+            },
+            "DescribeForeignKeyConstraint": {
+              "description": "Retained definition of a foreign key.",
+              "type": "object",
+              "properties": {
+                "source_columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "target_table": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "target_columns": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "supporting_index": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "actions": {
+                  "$ref": "#/$defs/DescribeForeignKeyActions"
+                }
+              },
+              "required": [
+                "source_columns",
+                "actions"
+              ]
+            },
+            "DescribeForeignKeyActions": {
+              "description": "Retained foreign key actions and affected delete columns.",
+              "type": "object",
+              "properties": {
+                "delete": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeForeignKeyAction"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "update": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeForeignKeyAction"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "delete_columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "delete_columns"
+              ]
+            },
+            "DescribeForeignKeyAction": {
+              "description": "A declared action on the referenced row.",
+              "oneOf": [
+                {
+                  "description": "NO ACTION.",
                   "type": "string",
-                  "const": "foreign_key"
+                  "const": "no_action"
+                },
+                {
+                  "description": "RESTRICT.",
+                  "type": "string",
+                  "const": "restrict"
+                },
+                {
+                  "description": "SET NULL.",
+                  "type": "string",
+                  "const": "set_null"
+                },
+                {
+                  "description": "SET DEFAULT.",
+                  "type": "string",
+                  "const": "set_default"
+                },
+                {
+                  "description": "CASCADE.",
+                  "type": "string",
+                  "const": "cascade"
                 }
               ]
             },

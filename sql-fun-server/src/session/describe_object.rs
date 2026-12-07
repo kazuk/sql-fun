@@ -169,7 +169,9 @@ mod tests {
         }
 
         fn attributes(&self) -> DescribeMetadata<Self::Attributes> {
-            DescribeMetadata::Present(DescribeTableAttributes::new(false))
+            DescribeMetadata::Present(DescribeTableAttributes::new(
+                false, false, false, false, false, None,
+            ))
         }
 
         fn children(&self) -> DescribeMetadata<Self::Children> {
@@ -197,7 +199,7 @@ mod tests {
                 "alterations": {"status": "present", "value": []},
                 "definition": {
                     "kind": "Table",
-                    "attributes": {"status": "present", "value": {"temporary": false}},
+                    "attributes": {"status": "present", "value": {"temporary": false, "partitioned": false, "partition": false, "row_security_enabled": false, "row_security_forced": false, "owner": null}},
                     "children": {"status": "not_retained"}
                 },
                 "dependencies": {"status": "partial", "value": []},

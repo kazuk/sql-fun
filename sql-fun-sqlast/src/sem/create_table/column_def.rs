@@ -127,7 +127,8 @@ impl ColumnDefinition {
             .chain(self.default.as_deref_mut())
     }
 
-    pub(crate) fn default_expression(&self) -> Option<&SemScalarExpr> {
+    /// Effective retained default expression.
+    pub fn default_expression(&self) -> Option<&SemScalarExpr> {
         self.retained_default().map(TableExpression::expression)
     }
 

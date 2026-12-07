@@ -1883,6 +1883,35 @@ mod test_freeze {
     }
 
     #[test]
+    fn staged_catalog_shares_source_path_with_frozen_parent() -> testresult::TestResult {
+        use crate::{AstAndContextPair, sem::SemAst};
+
+        let base = test_helpers::empty_base();
+        let mut context = schema_layer(Path::new("shared.sql"), &base);
+        context.set_statement_span(StringSpan::new(0, 12));
+        let table = test_helpers::table_with_id();
+        let staged = context.apply_creation_group(|mut layer| {
+            let previous = layer.inner.catalog.source.clone().expect("parent source");
+            layer.set_statement_span(StringSpan::new(16, 11));
+            let next = layer.inner.catalog.source.as_ref().expect("child source");
+            assert!(std::ptr::eq(previous.source_path(), next.source_path()));
+            assert_ne!(previous.span().offset(), next.span().offset());
+            Ok(AstAndContextPair::new(SemAst::CreateTable(table), layer))
+        })?;
+        let frozen = staged.into_context().freeze();
+        assert_eq!(frozen.get_source_file_path(), Some(Path::new("shared.sql")));
+        assert_eq!(
+            frozen
+                .get_source_path_with_span()
+                .expect("frozen source")
+                .span()
+                .offset(),
+            16,
+        );
+        Ok(())
+    }
+
+    #[test]
     fn child_alteration_leaves_shared_parent_and_sibling_unchanged() -> testresult::TestResult {
         let base = test_helpers::empty_base();
         let table = test_helpers::table_with_key_candidates();

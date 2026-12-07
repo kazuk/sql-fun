@@ -9,11 +9,11 @@ pub use self::privilege::{
 };
 
 pub use self::table::{
-    DescribeCheckConstraint, DescribeColumnDeclaration, DescribeForeignKeyAction,
-    DescribeForeignKeyActions, DescribeForeignKeyConstraint, DescribeForeignKeyMatch,
-    DescribeForeignKeyOptions, DescribeGeneratedColumn, DescribeKeyConstraint,
-    DescribeNullabilityConstraint, DescribeReplicaIdentity, DescribeTableAttributes,
-    DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
+    DescribeCheckConstraint, DescribeColumnDeclaration, DescribeColumnStatistics,
+    DescribeForeignKeyAction, DescribeForeignKeyActions, DescribeForeignKeyConstraint,
+    DescribeForeignKeyMatch, DescribeForeignKeyOptions, DescribeGeneratedColumn,
+    DescribeKeyConstraint, DescribeNullabilityConstraint, DescribeReplicaIdentity,
+    DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
     DescribeTableConstraintKind, DescribeTableDefinition, DescribeTableLinks,
     DescribeTablePartitioning, DescribeTableRowSecurity, DescribeTableStorage,
 };

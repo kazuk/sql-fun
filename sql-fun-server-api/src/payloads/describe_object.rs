@@ -2,6 +2,7 @@
 
 mod privilege;
 mod table;
+mod view;
 
 pub use self::privilege::{
     DescribeDeclaredPrivilege, DescribePrivilegeDeclaration, DescribePrivilegeOperation,
@@ -16,6 +17,11 @@ pub use self::table::{
     DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
     DescribeTableConstraintKind, DescribeTableDefinition, DescribeTableLinks,
     DescribeTablePartitioning, DescribeTableRowSecurity, DescribeTableStorage,
+};
+
+pub use self::view::{
+    DescribeViewAttributes, DescribeViewCheckOption, DescribeViewColumn, DescribeViewDefinition,
+    DescribeViewOption, DescribeViewQuery,
 };
 
 use crate::payloads::{CollectionTraversal, ContextHandle};
@@ -281,6 +287,8 @@ impl DescribeTypeReference {
 pub enum DescribeDefinition {
     /// An ordinary table.
     Table(DescribeTableDefinition),
+    /// An ordinary view.
+    View(DescribeViewDefinition),
 }
 
 /// Description of one resolved catalog identity.

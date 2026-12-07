@@ -146,7 +146,7 @@ connector = 'orders-connector'
     pub(crate) fn service(&self) -> SchemaCacheService {
         SchemaCacheService::new(self.home()).unwrap()
     }
-    pub(super) fn schema(&self, name: &str, sql: &str) -> PathBuf {
+    pub(crate) fn schema(&self, name: &str, sql: &str) -> PathBuf {
         let path = self.directory.path().join(name);
         std::fs::write(&path, sql).unwrap();
         path
@@ -166,7 +166,7 @@ connector = 'orders-connector'
         let (args, metadata) = self.analysis_inputs(datasource);
         SchemaSelection::new(datasource, &args, &metadata, extensions, dump, expected).unwrap()
     }
-    pub(super) fn schema_environment(&self) -> (SqlFunArgs, SqlFunMetadata) {
+    pub(crate) fn schema_environment(&self) -> (SqlFunArgs, SqlFunMetadata) {
         SchemaCacheService::schema_environment(
             self.home(),
             &"17".parse().unwrap(),

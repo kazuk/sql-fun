@@ -2,8 +2,9 @@
 
 mod privilege;
 mod table;
+mod view;
 
-use self::table::TableTarget;
+use self::{table::TableTarget, view::ViewTarget};
 use crate::json_rpc::JsonRpcError;
 use crate::session::{
     describe_resolution::{ResolvedTarget, resolve},
@@ -30,7 +31,7 @@ pub(super) trait DescribeTarget {
     type Attributes;
     type Children;
 
-    fn attributes(&self) -> DescribeMetadata<Self::Attributes>;
+    fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError>;
     fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError>;
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>>;
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>>;
@@ -56,8 +57,57 @@ fn describe(
         (ResourceKey::Table(name), ResolvedTarget::Table(table)) => {
             Some(assemble(wire, &TableTarget::new(catalog, name, table)))
         }
+        (ResourceKey::View(name), ResolvedTarget::View(view)) => view
+            .ordinary_definition()
+            .map(|definition| assemble(wire, &ViewTarget::new(catalog, name, view, definition))),
         _ => None,
     })
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod test_sqlite_description {
+    use crate::{
+        schema_cache::test_helpers::SchemaProject,
+        session::{describe_object::describe, resource_id::named_resource_id},
+        test_helpers::sqlite_schema,
+    };
+    use ::sql_fun_sqlast::{
+        context::{BaseParseContext, NamedCatalogKind},
+        sem::Kind,
+    };
+
+    #[test]
+    fn describes_the_canonical_catalog_identity_for_a_quoted_view() {
+        // The server cache initializes PostgreSQL contexts only (#1448).
+        let project = SchemaProject::new();
+        let catalog = sqlite_schema(
+            &project,
+            r#"
+            CREATE TABLE main.Items (id INTEGER);
+            CREATE VIEW main."Item.IDs" (item_id) AS SELECT id FROM main.Items;
+            "#,
+        );
+        let catalog = catalog.base_context();
+        let mut resource_id = None;
+        catalog.local_named_objects(&mut |kind, name| {
+            if matches!(kind, NamedCatalogKind::Relation(Kind::View)) {
+                assert!(resource_id.is_none());
+                resource_id = Some(named_resource_id(kind, "view", name));
+            }
+        });
+        let resource_id = resource_id.unwrap();
+        assert_eq!(resource_id, "view:main.item%2Eids");
+        let Ok(response) = describe(catalog, &resource_id) else {
+            panic!("expected a description for {resource_id}");
+        };
+        let response = ::serde_json::to_value(response).unwrap();
+        assert_eq!(response["resource_id"], resource_id);
+        assert_eq!(response["definition"]["kind"], "View");
+        assert_eq!(
+            response["definition"]["children"]["value"]["columns"][0]["name"],
+            "item_id"
+        );
+    }
 }
 
 fn describe_with(
@@ -93,7 +143,7 @@ where
         wire,
         adapter.creation(),
         adapter.alterations(),
-        DescribeDefinition::from((adapter.attributes(), adapter.children()?)),
+        DescribeDefinition::from((adapter.attributes()?, adapter.children()?)),
         adapter.dependencies(),
         adapter.dependents(),
     ))
@@ -206,14 +256,14 @@ mod tests {
             DescribeMetadata::Present(vec![])
         }
 
-        fn attributes(&self) -> DescribeMetadata<Self::Attributes> {
-            DescribeMetadata::Present(DescribeTableAttributes::new(
+        fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
+            Ok(DescribeMetadata::Present(DescribeTableAttributes::new(
                 false,
                 DescribeTablePartitioning::new(false, false),
                 DescribeTableRowSecurity::new(false, false),
                 None,
                 DescribeTableStorage::new(None, DescribeReplicaIdentity::Default),
-            ))
+            )))
         }
 
         fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {

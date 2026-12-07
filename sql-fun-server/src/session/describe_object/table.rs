@@ -24,14 +24,29 @@ use ::sql_fun_sqlast::{
     names::{ColumnName, FullName, TableName},
     sem::{
         ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, ColumnNullabilityConstraint,
-        Constraint, CreateTable, Kind, ReplicaIdentity, SemScalarExpr, TriggerIdentity,
+        Constraint, CreateTable, Kind, PrimaryKeyColumnConstraint, ReplicaIdentity, SemScalarExpr,
+        TriggerIdentity,
     },
 };
 
 pub(super) struct TableTarget<'a> {
-    pub(super) catalog: &'a dyn BaseParseContext,
-    pub(super) name: &'a FullName,
-    pub(super) table: &'a CreateTable,
+    catalog: &'a dyn BaseParseContext,
+    name: &'a FullName,
+    table: &'a CreateTable,
+}
+
+impl<'a> TableTarget<'a> {
+    pub(super) const fn new(
+        catalog: &'a dyn BaseParseContext,
+        name: &'a FullName,
+        table: &'a CreateTable,
+    ) -> Self {
+        Self {
+            catalog,
+            name,
+            table,
+        }
+    }
 }
 
 impl DescribeTarget for TableTarget<'_> {
@@ -193,7 +208,7 @@ fn inline_constraints(
 ) -> Result<Vec<DescribeTableConstraint>, JsonRpcError> {
     use DescribeTableConstraintKind as Wire;
     let mut result = Vec::new();
-    for constraint in column.constraints() {
+    for (position, constraint) in column.constraints().iter().enumerate() {
         let (name, definition) = match constraint {
             ColumnConstraint::Check(check) => (
                 check.name(),
@@ -215,17 +230,16 @@ fn inline_constraints(
             }
             ColumnConstraint::PrimaryKey(key) => (
                 None,
-                Wire::PrimaryKey(DescribeKeyConstraint::new(
-                    vec![key.column_name().to_string()],
-                    key.deferrability().map(|_| true),
-                    None,
-                    None,
+                Wire::PrimaryKey(inline_primary_key(
+                    key,
+                    &column.constraints()[position + 1..],
                 )),
             ),
             ColumnConstraint::Unique(key) => (
                 None,
                 Wire::Unique(DescribeKeyConstraint::new(
                     vec![key.column_name().to_string()],
+                    None,
                     None,
                     None,
                     None,
@@ -316,12 +330,14 @@ impl TableTarget<'_> {
             Constraint::PrimaryKey(key) => Wire::PrimaryKey(DescribeKeyConstraint::new(
                 key.keys().iter().map(ToString::to_string).collect(),
                 Some(key.is_deferrable()),
+                None,
                 key.period_column().map(ToString::to_string),
                 self.owned_index(name),
             )),
             Constraint::Unique(key) => Wire::Unique(DescribeKeyConstraint::new(
                 key.key_columns().iter().map(ToString::to_string).collect(),
                 Some(key.is_deferrable()),
+                None,
                 key.period_column().map(ToString::to_string),
                 self.owned_index(name),
             )),
@@ -353,10 +369,10 @@ impl TableTarget<'_> {
                 },
             )),
         };
-        let name = if name.is_empty() {
+        let name = if constraint.name().is_empty() {
             None
         } else {
-            Some(name.to_owned())
+            Some(constraint.name().to_owned())
         };
         Ok(DescribeTableConstraint::new(name, kind))
     }
@@ -437,4 +453,73 @@ fn foreign_options(
         deferrability.map(Deferrability::is_initially_deferred),
         validated,
     )
+}
+
+fn inline_primary_key(
+    key: &PrimaryKeyColumnConstraint,
+    following: &[ColumnConstraint],
+) -> DescribeKeyConstraint {
+    // Deferrable represents only DEFERRABLE keys. Its bool records initial timing.
+    // PostgreSQL can also retain the attributes as adjacent column constraints.
+    let (mut deferrable, mut initially_deferred) = match key.deferrability() {
+        Some(value) => (Some(true), Some(value.is_initially_deferred())),
+        None => (None, None),
+    };
+    for attribute in following {
+        match attribute {
+            ColumnConstraint::AttrDeferrability(value) => {
+                deferrable = Some(value.is_deferrable());
+            }
+            ColumnConstraint::AttrDeferred(_) => initially_deferred = Some(true),
+            ColumnConstraint::AttrImmediate(_) => initially_deferred = Some(false),
+            _ => break,
+        }
+    }
+    DescribeKeyConstraint::new(
+        vec![key.column_name().to_string()],
+        deferrable,
+        initially_deferred,
+        None,
+        None,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::session::describe_object::table::inline_primary_key;
+    use ::sql_fun_sqlast::{
+        ast::Deferrable,
+        names::{ColumnName, FullName, TableName},
+        sem::{AttrDeferrabilityColumnConstraint, ColumnConstraint, PrimaryKeyColumnConstraint},
+    };
+
+    #[test]
+    fn inline_primary_key_preserves_retained_initial_timing() {
+        let table = TableName::from(FullName::with_schema("public", "items"));
+        let column = ColumnName::from("id");
+        for (retained, expected) in [
+            (None, (None, None)),
+            (Some(Deferrable::new(false)), (Some(true), Some(false))),
+            (Some(Deferrable::new(true)), (Some(true), Some(true))),
+        ] {
+            let key = PrimaryKeyColumnConstraint::new(&table, &column, None, retained);
+            let description = inline_primary_key(&key, &[]);
+            assert_eq!(
+                (description.deferrable(), description.initially_deferred()),
+                expected
+            );
+        }
+    }
+    #[test]
+    fn inline_primary_key_preserves_explicit_not_deferrable() {
+        let table = TableName::from(FullName::with_schema("public", "items"));
+        let column = ColumnName::from("id");
+        let key = PrimaryKeyColumnConstraint::new(&table, &column, None, None);
+        let attribute = ColumnConstraint::attr_deferrability(
+            AttrDeferrabilityColumnConstraint::new(&table, &column, false),
+        );
+        let description = inline_primary_key(&key, &[attribute]);
+        assert_eq!(description.deferrable(), Some(false));
+        assert_eq!(description.initially_deferred(), None);
+    }
 }

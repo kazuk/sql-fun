@@ -227,10 +227,7 @@ use crate::{
     sem::traversal::{SemanticVisitor, SemanticVisitorMut},
 };
 pub use ::sql_fun_core::AccessKind;
-use std::{
-    fmt::Debug,
-    path::{Path, PathBuf},
-};
+use std::{fmt::Debug, path::Path};
 pub use {
     self::{
         alter_column::{
@@ -340,10 +337,24 @@ pub use {
     crate::error::AnalysisError,
 };
 
+/// A retained handle to a source file registered by a schema context.
+#[derive(Debug, Clone)]
+pub(crate) struct SourceFileId(std::sync::Arc<std::path::Path>);
+
+impl SourceFileId {
+    pub(crate) fn new(path: &std::path::Path) -> Self {
+        Self(std::sync::Arc::from(path))
+    }
+
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
 /// source path and span pair
 #[derive(Debug, Clone)]
 pub struct SourcePathWithSpan {
-    source_path: PathBuf,
+    source_file: SourceFileId,
     span: StringSpan,
 }
 
@@ -353,15 +364,19 @@ impl SourcePathWithSpan {
     where
         P: AsRef<Path>,
     {
+        Self::in_file(&SourceFileId::new(path.as_ref()), *span)
+    }
+
+    pub(crate) fn in_file(source_file: &SourceFileId, span: StringSpan) -> Self {
         Self {
-            source_path: path.as_ref().to_path_buf(),
-            span: *span,
+            source_file: source_file.clone(),
+            span,
         }
     }
 
     /// get a source path
     pub fn source_path(&self) -> &Path {
-        &self.source_path
+        self.source_file.path()
     }
 
     /// get a source span

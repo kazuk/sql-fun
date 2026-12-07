@@ -340,6 +340,7 @@ pub enum DescribeTableConstraintKind {
 pub struct DescribeKeyConstraint {
     columns: Vec<String>,
     deferrable: Option<bool>,
+    initially_deferred: Option<bool>,
     period_column: Option<String>,
     owned_index: Option<String>,
 }
@@ -350,12 +351,14 @@ impl DescribeKeyConstraint {
     pub const fn new(
         columns: Vec<String>,
         deferrable: Option<bool>,
+        initially_deferred: Option<bool>,
         period_column: Option<String>,
         owned_index: Option<String>,
     ) -> Self {
         Self {
             columns,
             deferrable,
+            initially_deferred,
             period_column,
             owned_index,
         }
@@ -377,6 +380,12 @@ impl DescribeKeyConstraint {
     #[must_use]
     pub const fn deferrable(&self) -> Option<bool> {
         self.deferrable
+    }
+
+    /// Whether a deferrable key is initially deferred, when retained.
+    #[must_use]
+    pub const fn initially_deferred(&self) -> Option<bool> {
+        self.initially_deferred
     }
 
     /// Retained temporal key column.

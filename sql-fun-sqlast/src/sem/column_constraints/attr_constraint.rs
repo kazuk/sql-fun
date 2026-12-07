@@ -14,6 +14,12 @@ pub struct AttrDeferrabilityColumnConstraint {
 }
 
 impl AttrDeferrabilityColumnConstraint {
+    /// Whether this explicit declaration permits deferral.
+    #[must_use]
+    pub const fn is_deferrable(&self) -> bool {
+        self.deferrable
+    }
+
     pub(crate) fn rename_column(&mut self, rename: &ColumnRename, owned: bool) {
         if owned {
             rename.rename_name(&mut self.column_name);

@@ -10,6 +10,41 @@ use self::test_helpers::{
 
 use self::test_helpers::request_peer::{LintReport, run_test};
 
+#[tokio::test]
+async fn shared_schema_preconditions_gate_only_dependent_queries() -> ::testresult::TestResult {
+    let (output, queries, xml) = run_test(
+        &["test", "precondition-cases.json"],
+        &[],
+        "never",
+        LintReport::Empty,
+    )
+    .await?;
+    let stdout = String::from_utf8(output.stdout)?;
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert_eq!(queries.len(), 2);
+    assert_eq!(queries[0]["query"]["Text"], "SELECT 1");
+    assert_eq!(queries[1]["query"]["Text"], "SELECT 4");
+    assert!(stdout.contains("PASS precondition model"));
+    assert!(stdout.contains("PASS precondition shared"));
+    assert_eq!(stdout.matches("FAIL precondition missing").count(), 1);
+    assert!(stdout.contains("Missing resource IDs:\n  table:public.item\n  table:public.other"));
+    assert!(stdout.contains("ERROR precondition unresolved"));
+    assert!(stdout.contains("cannot list view objects"));
+    assert!(stdout.contains("injected internal failure"));
+    assert!(stdout.contains("Blocked by preconditions: missing, unresolved"));
+    assert!(stdout.contains("4 cases: 2 passed, 0 failed or errored, 2 skipped"));
+    assert!(
+        xml.contains("name=\"sql-fun test\" tests=\"4\" failures=\"0\" errors=\"0\" skipped=\"2\"")
+    );
+    assert!(
+        xml.contains("name=\"sql-fun test preconditions\" tests=\"4\" failures=\"1\" errors=\"1\"")
+    );
+    assert_eq!(xml.matches("<skipped>").count(), 2);
+    assert_eq!(xml.matches("<failure>").count(), 1);
+    assert_eq!(xml.matches("<error>").count(), 1);
+    Ok(())
+}
+
 #[rstest::rstest]
 #[case::empty(
     "cases.json",

@@ -54,12 +54,15 @@ directory and uploads the reports as workflow evidence. Each run preserves
 earlier reports.
 
 `manifest.tsv` explicitly selects each fixture, schema level, optional project
-schema, expected case count and PostgreSQL versions. Each JSON fixture is an
-array of self-contained cases with `name`, `sql` and `expected` fields. Keep
-each
-SQL input and its expectation in the same object when adding, deleting or
-reordering cases. Names preserve original Rust case identities and must be
-nonempty and unique within the fixture. The runner validates manifest case
+schema, expected case count and PostgreSQL versions. Each JSON fixture contains
+self-contained cases with `name`, `sql` and `expected` fields. Use a case array
+or a suite object as documented in the [test manual](../../book/cli/test.md).
+The manifest count covers SQL cases. The combined report also retains
+precondition outcomes. The `schema-join` fixture checks both input tables in
+the project catalog. Keep each SQL input and its expectation in the same
+object when adding, deleting or reordering cases. Names preserve original
+Rust case identities and must be nonempty and unique within the fixture.
+The runner validates manifest case
 counts and passes fixture files directly to `sql-fun test`. The CLI validates
 case objects and names before analysis.
 Console/JUnit identities include the fixture path and case name; failure diagnostic

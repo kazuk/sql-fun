@@ -70,20 +70,55 @@ For example, `cases.json` can assert a literal's result columns:
 ]
 ```
 
-The document root must be a nonempty case array. An optional `#JSONPath` can
-select an array inside a structured document, for example
+Use a nonempty case array or a suite object with schema preconditions. An optional
+`#JSONPath` can select either form inside a structured document, for example
 `'cases.toml#$.tests'`; it must match exactly one node. Each case requires a
 nonempty string `name`, a string `sql`, and an `expected` contract using the
 [expectation rules below](#expectations), including diagnostic-array shorthand.
-Names must be unique within the selected array, using exact, case-sensitive
+Case names must be unique within the selected input, using exact, case-sensitive
 comparison. Names are preserved without trimming. Unknown fields and malformed
 cases are input errors. All cases are validated before analysis or server
 connection begins. SQL text retains its existing semantics: zero or multiple
 statement results fail the assertion.
 
-Without `--expect`, only the case-array form is accepted. With `--expect`, the
-input is a legacy SQL source and the separate expectation source is required;
-case objects are not accepted as SQL strings.
+## Shared schema preconditions
+
+Use a suite object in JSON, TOML, or YAML to share a schema prerequisite
+between cases. This example uses JSON.
+
+```json
+{
+  "preconditions": {
+    "order-model": {
+      "exists": ["table:public.orders", "table:public.order_items"]
+    },
+    "customer-model": {
+      "exists": ["table:public.customers"]
+    }
+  },
+  "cases": [
+    {
+      "name": "order-details",
+      "sql": "SELECT id FROM public.orders",
+      "expected": [],
+      "requires": ["order-model", "customer-model"]
+    }
+  ]
+}
+```
+
+Copy each complete `resource_id` from `sql-fun list-object --json` using
+the same datasource and schema level as the test. The listing covers the
+selected layer's definitions. Keep the full ID, including percent escapes.
+Provide at least one ID in the `exists` array, even for a single-object
+prerequisite. Every ID in the array must exist, and every named prerequisite in
+a case's `requires` must pass. Cases can omit `requires` to run independently.
+
+Each referenced precondition is reported once. A failure lists all missing
+IDs. An evaluation error indicates that a required lookup could not complete.
+Both outcomes cause exit status 1 and cause dependent cases to be skipped.
+Other cases still run. JUnit records the named outcomes in the
+`sql-fun test preconditions` suite and marks affected SQL cases as skipped.
 
 ## SQL sources with separate expectations
 
@@ -211,7 +246,8 @@ Legacy SQL sources retain their source/selector and array-index identities.
 Passing cases print only `PASS` and their identity; expected query diagnostics are
 not displayed. Failed cases print `FAIL` before their expected/actual differences
 and relevant actual diagnostic context, including case and statement indices.
-Execution errors are reported as `ERROR`. A final case count is printed.
+Execution errors print `ERROR`. Cases blocked by a precondition print `SKIP`.
+The final SQL case summary counts skips separately.
 `--term-color auto` enables colors for a terminal; `never` disables them and
 `ansi` explicitly enables them. Redirected automatic output is plain text.
 Independent cases continue after assertion failures and attributable API errors.
@@ -230,7 +266,8 @@ are replaced with the Unicode replacement character. The report supports JUnit
 consumers such as the repository's existing GitHub Actions test reporter. No
 report file is accessed when the option is absent.
 
-Exit status is 0 when every case passes and suite lint expectations pass,
-1 for assertion or execution errors
-(including report-write failure), and 2 for invalid CLI usage. Producing a JUnit
+Exit status is 0 when every case and referenced precondition passes and suite
+lint expectations pass. Assertion or execution failures, including a missing
+prerequisite or a report-write failure, yield status 1. Invalid CLI usage yields
+status 2. Producing a JUnit
 report does not turn a failing run into success.

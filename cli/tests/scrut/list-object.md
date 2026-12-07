@@ -40,6 +40,20 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 []
 ```
 
+## Describe a listed table
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> resource_id=$("$SQL_FUN_BIN" list-object --kind table --json |
+>   jq -r '.[0].resource_id')
+> "$SQL_FUN_BIN" describe-object "$resource_id" |
+>   jq -r '.resource_id, .definition.kind,
+>     .definition.children.value.columns[0].sql_type.resource_id'
+table:public.entries
+Table
+type:pg_catalog.int4
+```
+
 ## Describe a missing identity
 
 ```scrut

@@ -36,6 +36,7 @@ pub use self::{
         DescribeLocation, DescribeMetadata, DescribeObjectArgs, DescribeObjectReference,
         DescribeObjectResponse, DescribeReference, DescribeTableAttributes, DescribeTableChildren,
         DescribeTableColumn, DescribeTableConstraint, DescribeTableConstraintKind,
+        DescribeTableDefinition,
     },
     echo::EchoArgs,
     initialize_schema::{

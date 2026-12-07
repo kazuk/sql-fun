@@ -6399,20 +6399,11 @@
                     "kind": {
                       "type": "string",
                       "const": "Table"
-                    },
-                    "attributes": {
-                      "description": "Retained table properties.",
-                      "$ref": "#/$defs/DescribeMetadata3"
-                    },
-                    "children": {
-                      "description": "Retained table children.",
-                      "$ref": "#/$defs/DescribeMetadata4"
                     }
                   },
+                  "$ref": "#/$defs/DescribeTableDefinition",
                   "required": [
-                    "kind",
-                    "attributes",
-                    "children"
+                    "kind"
                   ]
                 }
               ]
@@ -6657,6 +6648,22 @@
                   "type": "string",
                   "const": "foreign_key"
                 }
+              ]
+            },
+            "DescribeTableDefinition": {
+              "description": "Typed definition of a table.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "$ref": "#/$defs/DescribeMetadata3"
+                },
+                "children": {
+                  "$ref": "#/$defs/DescribeMetadata4"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
               ]
             },
             "DescribeMetadata5": {

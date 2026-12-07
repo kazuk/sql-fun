@@ -7022,6 +7022,12 @@
                     "string",
                     "null"
                   ]
+                },
+                "owned_index": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -7061,11 +7067,15 @@
                 },
                 "actions": {
                   "$ref": "#/$defs/DescribeForeignKeyActions"
+                },
+                "options": {
+                  "$ref": "#/$defs/DescribeForeignKeyOptions"
                 }
               },
               "required": [
                 "source_columns",
-                "actions"
+                "actions",
+                "options"
               ]
             },
             "DescribeForeignKeyActions": {
@@ -7130,6 +7140,60 @@
                   "description": "CASCADE.",
                   "type": "string",
                   "const": "cascade"
+                }
+              ]
+            },
+            "DescribeForeignKeyOptions": {
+              "description": "Retained foreign key match, deferral and validation settings.",
+              "type": "object",
+              "properties": {
+                "match_type": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeForeignKeyMatch"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "deferrable": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "initially_deferred": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "validated": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "DescribeForeignKeyMatch": {
+              "description": "Explicit foreign key match type.",
+              "oneOf": [
+                {
+                  "description": "MATCH SIMPLE.",
+                  "type": "string",
+                  "const": "simple"
+                },
+                {
+                  "description": "MATCH FULL.",
+                  "type": "string",
+                  "const": "full"
+                },
+                {
+                  "description": "MATCH PARTIAL.",
+                  "type": "string",
+                  "const": "partial"
                 }
               ]
             },

@@ -7,7 +7,7 @@ pub use self::column_def::{ColumnCollation, ColumnDefinition};
 pub(crate) use self::serial::SerialSequences;
 use crate::{
     ast::{CreateTableMode, Dialect},
-    context::{GetSourcePathWithSpan, ParseContext},
+    context::{GetSourcePathWithSpan, ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, CheckConstraint,
@@ -704,6 +704,34 @@ impl CreateTable {
             .collect();
         constraints.sort_unstable_by(|left, right| left.0.cmp(right.0));
         constraints
+    }
+
+    /// Catalog identities owned by this table and eligible for dependency lookup.
+    pub fn dependency_identities<'a>(
+        &'a self,
+        name: &'a FullName,
+    ) -> impl Iterator<Item = DependencyIdentity> + 'a {
+        let table_constraints = self.named_constraints().into_iter().map(|(constraint, _)| {
+            DependencyIdentity::Constraint(name.clone(), constraint.to_owned())
+        });
+        let inline_foreign_keys = self
+            .columns()
+            .flat_map(ColumnDefinition::constraints)
+            .filter_map(ColumnConstraint::as_foreign_key)
+            .filter_map(|key| {
+                if let Some(constraint) = key.name() {
+                    Some(DependencyIdentity::Constraint(
+                        name.clone(),
+                        constraint.to_owned(),
+                    ))
+                } else {
+                    key.catalog_slot()
+                        .map(|slot| DependencyIdentity::InlineForeignKey(name.clone(), slot))
+                }
+            });
+        std::iter::once(DependencyIdentity::Relation(name.clone()))
+            .chain(table_constraints)
+            .chain(inline_foreign_keys)
     }
 
     /// Applied ALTER statements in source order, retaining their original bindings and spans.

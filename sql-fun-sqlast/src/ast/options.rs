@@ -336,7 +336,9 @@ pub struct Deferrable {
 }
 
 impl Deferrable {
-    pub(crate) const fn is_initially_deferred(&self) -> bool {
+    /// Whether the deferrable constraint starts deferred.
+    #[must_use]
+    pub const fn is_initially_deferred(&self) -> bool {
         self.init_deferred
     }
     /// create instance

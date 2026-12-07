@@ -7353,6 +7353,12 @@
                     "null"
                   ]
                 },
+                "initially_deferred": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
                 "period_column": {
                   "type": [
                     "string",

@@ -12,7 +12,8 @@ pub struct DescribePrivilegeDeclaration {
 
 impl DescribePrivilegeDeclaration {
     /// Construct a privilege declaration in catalog order.
-    pub fn new(
+    #[must_use]
+    pub const fn new(
         operation: DescribePrivilegeOperation,
         privileges: Vec<DescribeDeclaredPrivilege>,
         grantees: Vec<DescribePrivilegeRole>,
@@ -27,21 +28,25 @@ impl DescribePrivilegeDeclaration {
     }
 
     /// Read the operation.
+    #[must_use]
     pub const fn operation(&self) -> &DescribePrivilegeOperation {
         &self.operation
     }
 
     /// Read the privileges.
+    #[must_use]
     pub fn privileges(&self) -> &[DescribeDeclaredPrivilege] {
         &self.privileges
     }
 
     /// Read the grantees.
+    #[must_use]
     pub fn grantees(&self) -> &[DescribePrivilegeRole] {
         &self.grantees
     }
 
     /// Read the explicit grantor.
+    #[must_use]
     pub const fn grantor(&self) -> Option<&DescribePrivilegeRole> {
         self.grantor.as_ref()
     }
@@ -57,16 +62,19 @@ pub struct DescribeDeclaredPrivilege {
 
 impl DescribeDeclaredPrivilege {
     /// Construct a privilege and its column scope.
-    pub fn new(name: String, columns: Vec<String>) -> Self {
+    #[must_use]
+    pub const fn new(name: String, columns: Vec<String>) -> Self {
         Self { name, columns }
     }
 
     /// Read the privilege name.
+    #[must_use]
     pub fn name(&self) -> &str {
         &self.name
     }
 
     /// Read the explicit column scope.
+    #[must_use]
     pub fn columns(&self) -> &[String] {
         &self.columns
     }
@@ -93,6 +101,7 @@ pub struct DescribeRevokeOptions {
 
 impl DescribeRevokeOptions {
     /// Construct the retained options.
+    #[must_use]
     pub const fn new(grant_option_only: bool, cascade: bool) -> Self {
         Self {
             grant_option_only,
@@ -101,11 +110,13 @@ impl DescribeRevokeOptions {
     }
 
     /// Whether the operation revokes the grant option only.
+    #[must_use]
     pub const fn grant_option_only(&self) -> bool {
         self.grant_option_only
     }
 
     /// Whether the operation uses CASCADE.
+    #[must_use]
     pub const fn cascade(&self) -> bool {
         self.cascade
     }

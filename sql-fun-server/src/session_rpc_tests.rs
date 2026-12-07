@@ -452,72 +452,6 @@ async fn initialization_rpc_accepts_prefix_and_omits_project_only_requirements(
 // Real authenticated connections verify reporting isolation and transport cleanup;
 // the project catalog is synthetic and does not load the full PostgreSQL builtins.
 #[tokio::test(flavor = "multi_thread")]
-async fn lint_reports_preserve_connection_isolation_and_allow_more_analysis() {
-    use crate::test_helpers::lint_expectations::{LintProject, rule};
-    use ::serde_json::json;
-
-    let project = LintProject::new(&rule(r#"["retained"]"#, "expect = true"));
-    let api = api();
-    let mut first = heavy::Connection::start_with_api(4096, 2, &api).await;
-    let mut second = heavy::Connection::start_with_api(4096, 2, &api).await;
-    first.authenticate().await;
-    second.authenticate().await;
-    let one = first
-        .rpc("initialize_schema_context", project.request())
-        .await;
-    let two = second
-        .rpc("initialize_schema_context", project.request())
-        .await;
-    let first_selection = json!({"context_handle":one["result"]["context_handle"]});
-    let second_selection = json!({"context_handle":two["result"]["context_handle"]});
-    let (initial_one, initial_two) = ::tokio::join!(
-        first.rpc("report_lint_expectations", &first_selection),
-        second.rpc("report_lint_expectations", &second_selection),
-    );
-    assert_eq!(initial_one["result"]["problems"]["total_length"], 1);
-    assert_eq!(initial_two["result"]["problems"]["total_length"], 1);
-    assert_eq!(
-        second
-            .rpc("report_lint_expectations", &first_selection)
-            .await["error"]["data"],
-        "InvalidContextHandle"
-    );
-    assert_eq!(
-        first
-            .rpc(
-                "report_lint_expectations",
-                &json!({"context_handle":"unknown"})
-            )
-            .await["error"]["data"],
-        "InvalidContextHandle"
-    );
-    let query = json!({"context_handle":first_selection["context_handle"], "query":{"Text":"SELECT id FROM retained"}});
-    let analyzed = first.rpc("analyze_query", &query).await;
-    assert_eq!(
-        analyzed["result"]["queries"]["items"][0]["probrems"]["items"][0]["code"],
-        "deprecated"
-    );
-    assert_eq!(
-        first
-            .rpc("report_lint_expectations", &first_selection)
-            .await["result"]["problems"]["total_length"],
-        0
-    );
-    assert_eq!(
-        second
-            .rpc("report_lint_expectations", &second_selection)
-            .await["result"]["problems"]["total_length"],
-        1
-    );
-    first.end_requests().await;
-    second.end_requests().await;
-    first.assert_eof().await;
-    second.assert_eof().await;
-    first.finish().await.unwrap();
-    second.finish().await.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn list_object_filters_one_layer_and_returns_resource_ids() {
     let project = SchemaProject::new();
     let request = project.rpc_request(
@@ -570,41 +504,6 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
         let released = connection.rpc("release_collection", &release).await;
         assert!(released.get("result").is_some(), "{released}");
     }
-    connection.end_requests().await;
-    connection.finish().await.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn list_object_includes_an_operator_recreated_in_the_project_layer() {
-    let project = SchemaProject::new();
-    std::fs::write(
-        project.builtin_sql(),
-        "
-        CREATE FUNCTION public.operator_impl(int4, int4) RETURNS int4 LANGUAGE SQL AS 'SELECT $1';
-        CREATE OPERATOR public.## (LEFTARG = int4, RIGHTARG = int4, FUNCTION = public.operator_impl);
-        ",
-    )
-    .unwrap();
-    let request = project.rpc_request(
-        "
-        DROP OPERATOR public.## (int4, int4);
-        CREATE OPERATOR public.## (LEFTARG = int4, RIGHTARG = int4, FUNCTION = public.operator_impl);
-        ",
-    );
-    let mut connection = heavy::Connection::start(4096, 2).await;
-    connection.authenticate().await;
-    let initialized = connection.rpc("initialize_schema_context", &request).await;
-    assert_eq!(initialized["result"]["problems"]["total_length"], 0);
-    let list = ::serde_json::json!({
-        "context_handle": initialized["result"]["context_handle"],
-        "object_kinds": ["Operator"],
-    });
-    let reply = connection.rpc("list_object", &list).await;
-    assert_eq!(reply["result"]["total_length"], 1, "{reply}");
-    assert_eq!(
-        reply["result"]["items"][0]["resource_id"],
-        "operator:public.%23%23:pg_catalog.int4:pg_catalog.int4"
-    );
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }

@@ -377,6 +377,9 @@ async fn query_rpc_preserves_source_spans_and_independent_hint_state(
     connection.finish().await.unwrap();
 }
 
+// Removed query_rpc_accepts_only_explicit_input_and_retains_file_results after a CI timeout.
+// Deletion commit: faa7d9a874346c54a524759fdf4c32fc1712b5db. Recover from its parent.
+
 #[rstest::rstest]
 #[case::inferred("SELECT $1 + 1 AS value")]
 #[case::case("SELECT CASE WHEN ${condition:bool} THEN ${value:int4} ELSE 1 END AS value")]
@@ -402,6 +405,9 @@ async fn query_rpc_reuses_existing_expression_type_analysis(#[case] sql: &str) {
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
+
+// Removed query_rpc_classifies_valid_statement_kinds after a CI timeout.
+// Deletion commit: faa7d9a874346c54a524759fdf4c32fc1712b5db. Recover from its parent.
 
 // Timed-out test query_rpc_preserves_failed_statement_source was removed in 65f5ccbb13e0.
 #[rstest::rstest]
@@ -478,3 +484,6 @@ async fn query_rpc_rejects_invalid_request_shape(#[case] params: &str) {
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
+
+// Removed access_analysis_is_opt_in_and_uses_the_single_paged_collection after a CI timeout.
+// Deletion commit: faa7d9a874346c54a524759fdf4c32fc1712b5db. Recover from its parent.

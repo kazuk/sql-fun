@@ -76,6 +76,8 @@ CREATE VIEW public.v AS SELECT id AS key, value, calc, value+1 AS computed FROM 
 }
 
 #[rstest::rstest]
+// Removed case::insert_trigger after a CI timeout.
+// Deletion commit: faa7d9a874346c54a524759fdf4c32fc1712b5db. Recover from its parent.
 #[case::update_trigger(
     "CREATE TRIGGER tu INSTEAD OF UPDATE ON public.v FOR EACH ROW EXECUTE FUNCTION public.noop();",
     false,
@@ -83,6 +85,12 @@ CREATE VIEW public.v AS SELECT id AS key, value, calc, value+1 AS computed FROM 
     true,
     false
 )]
+// Removed case::both_triggers after a CI timeout.
+// Deletion commit: faa7d9a874346c54a524759fdf4c32fc1712b5db. Recover from its parent.
+// Removed case::insert_rule after a CI timeout.
+// Deletion commit: faa7d9a874346c54a524759fdf4c32fc1712b5db. Recover from its parent.
+// Removed case::update_rule after a CI timeout.
+// Deletion commit: faa7d9a874346c54a524759fdf4c32fc1712b5db. Recover from its parent.
 #[case::rule_returning(
     "CREATE RULE ri AS ON INSERT TO public.v DO INSTEAD INSERT INTO public.items VALUES(NEW.id) RETURNING id;",
     true,

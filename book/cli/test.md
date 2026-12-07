@@ -115,7 +115,8 @@ prerequisite. Every ID in the array must exist, and every named prerequisite in
 a case's `requires` must pass. Cases can omit `requires` to run independently.
 
 Each referenced precondition is reported once. A failure lists all missing
-IDs. An evaluation error indicates that a required lookup could not complete.
+IDs. An evaluation error reports any incomplete lookups and lists any IDs
+confirmed missing by completed lookups.
 Both outcomes cause exit status 1 and cause dependent cases to be skipped.
 Other cases still run. JUnit records the named outcomes in the
 `sql-fun test preconditions` suite and marks affected SQL cases as skipped.

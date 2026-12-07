@@ -3,17 +3,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use ::anyhow::Context;
 use ::sql_fun_client::{
     Collection, TcpJsonRpcClientAsync,
-    payloads::{ContextHandle, ListObjectArgs, ListObjectKind, ObjectSummary},
+    payloads::{ContextHandle, ListObjectArgs, ListObjectKind, ObjectSummary, decode_resource_id},
 };
 
-use crate::{analysis::request_typed, list_object::parse_kind};
+use crate::analysis::request_typed;
 
 use crate::direct_sql::report::Case;
 
 #[derive(Default)]
 pub(super) struct Preconditions {
-    declarations: BTreeMap<String, BTreeSet<String>>,
-    kinds: BTreeMap<String, ListObjectKind>,
+    declarations: BTreeMap<String, BTreeSet<(ListObjectKind, String)>>,
+    kinds: BTreeSet<ListObjectKind>,
 }
 
 impl Preconditions {
@@ -22,16 +22,16 @@ impl Preconditions {
             return Ok(());
         }
         ::anyhow::ensure!(!ids.is_empty(), "exists must contain a resource ID");
-        for id in ids {
-            let (prefix, _) = id
-                .split_once(':')
-                .filter(|(_, path)| !path.is_empty())
-                .with_context(|| format!("expected a complete resource ID, got {id:?}"))?;
-            let kind = parse_kind(prefix).map_err(::anyhow::Error::msg)?;
-            self.kinds.insert(prefix.to_owned(), kind);
-        }
-        self.declarations
-            .insert(name.to_owned(), ids.iter().cloned().collect());
+        let resources = ids
+            .iter()
+            .map(|id| {
+                let resource = decode_resource_id(id)
+                    .with_context(|| format!("expected a complete resource ID, got {id:?}"))?;
+                Ok((resource.kind, id.clone()))
+            })
+            .collect::<Result<BTreeSet<_>, ::anyhow::Error>>()?;
+        self.kinds.extend(resources.iter().map(|(kind, _)| *kind));
+        self.declarations.insert(name.to_owned(), resources);
         Ok(())
     }
 
@@ -41,7 +41,7 @@ impl Preconditions {
         handle: &ContextHandle,
     ) -> BTreeMap<String, Case> {
         let mut listings = BTreeMap::new();
-        for (prefix, kind) in &self.kinds {
+        for kind in &self.kinds {
             let request = ListObjectArgs {
                 context_handle: handle.clone(),
                 object_kinds: vec![*kind],
@@ -52,7 +52,7 @@ impl Preconditions {
             let response: Result<Collection<ObjectSummary>, _> =
                 request_typed(client, "list_object", &request).await;
             listings.insert(
-                prefix.as_str(),
+                *kind,
                 response.map(|collection| {
                     collection
                         .items()
@@ -67,8 +67,7 @@ impl Preconditions {
             .map(|(name, ids)| {
                 let mut missing = Vec::new();
                 let mut errors = BTreeMap::new();
-                for id in ids {
-                    let (kind, _) = id.split_once(':').expect("validated resource ID");
+                for (kind, id) in ids {
                     match &listings[kind] {
                         Ok(found) if found.contains(id) => {}
                         Ok(_) => missing.push(id.as_str()),
@@ -78,14 +77,17 @@ impl Preconditions {
                     }
                 }
                 let mut case = Case::new(&format!("precondition {name}"));
-                if !errors.is_empty() {
-                    for (kind, error) in errors {
-                        case.append_error(&format!("cannot list {kind} objects: {error:#}"));
-                    }
-                } else if !missing.is_empty() {
+                if !missing.is_empty() {
+                    missing.sort_unstable();
                     case.set_failure_message(format!(
                         "Missing resource IDs:\n{}",
                         missing.join("\n")
+                    ));
+                }
+                for (kind, error) in errors {
+                    case.append_error(&format!(
+                        "cannot list {} objects: {error:#}",
+                        kind.resource_token()
                     ));
                 }
                 (name.clone(), case)

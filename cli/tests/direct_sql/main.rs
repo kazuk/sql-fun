@@ -28,7 +28,21 @@ async fn shared_schema_preconditions_gate_only_dependent_queries() -> ::testresu
     assert!(stdout.contains("PASS precondition shared"));
     assert_eq!(stdout.matches("FAIL precondition missing").count(), 1);
     assert!(stdout.contains("Missing resource IDs:\n  table:public.item\n  table:public.other"));
-    assert!(stdout.contains("ERROR precondition unresolved"));
+    let mixed = stdout
+        .split_once("ERROR precondition unresolved")
+        .unwrap()
+        .1;
+    assert!(mixed.contains("Missing resource IDs:\n  table:public.unresolved_parent"));
+    let error = xml
+        .split_once("<error>")
+        .unwrap()
+        .1
+        .split_once("</error>")
+        .unwrap()
+        .0;
+    assert!(error.contains("cannot list view objects"));
+    assert!(error.contains("table:public.unresolved_parent"));
+    assert!(!error.contains("view:public.inventory"));
     assert!(stdout.contains("cannot list view objects"));
     assert!(stdout.contains("injected internal failure"));
     assert!(stdout.contains("Blocked by preconditions: missing, unresolved"));

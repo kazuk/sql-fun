@@ -239,10 +239,10 @@ connector = "default-connector""#,
         root.join("precondition-cases.json"),
         r#"{
           "preconditions": {
-            "model": {"exists": ["table:public.orders", "table:public.items", "schema:public"]},
+            "model": {"exists": ["table:public.orders", "table:public.items", "schema:public", "func:public.cost:1:I!pg_catalog.int4:pg_catalog.int4", "proc:public.refresh:0:!"]},
             "shared": {"exists": ["table:public.items"]},
             "missing": {"exists": ["table:public.items", "table:public.item", "table:public.other"]},
-            "unresolved": {"exists": ["table:public.other", "view:public.inventory"]}
+            "unresolved": {"exists": ["table:public.unresolved_parent", "view:public.inventory"]}
           },
           "cases": [
             {"name":"ready","sql":"SELECT 1","expected":[],"requires":["model","shared"]},
@@ -389,6 +389,10 @@ fn list_objects(
     let kind = kinds[0].as_str().unwrap();
     assert!(listed.insert(kind.to_owned()));
     match kind {
+        "Function" => page(&[object(
+            "func:public.cost:1:I!pg_catalog.int4:pg_catalog.int4",
+        )]),
+        "Procedure" => page(&[object("proc:public.refresh:0:!")]),
         "Schema" => page(&[object("schema:public")]),
         "Table" => object_page("tables", 0, "table:public.orders"),
         "View" => object_page("views", 0, "view:public.inventory"),

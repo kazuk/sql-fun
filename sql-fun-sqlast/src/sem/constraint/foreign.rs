@@ -221,6 +221,13 @@ impl ForeignKeyConstraint {
         self.deferrability.as_ref()
     }
 
+    /// The retained validation state of the foreign key, if recorded.
+    pub fn validated(&self) -> Option<bool> {
+        self.validity
+            .as_ref()
+            .map(|validity| !validity.skips_validation())
+    }
+
     /// Declared constraint validation state.
     pub const fn validity(&self) -> Option<&Validity> {
         self.validity.as_ref()

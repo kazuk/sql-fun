@@ -412,7 +412,9 @@ impl CreateIndex {
             })
     }
 
-    pub(crate) fn owning_constraint(&self) -> Option<&str> {
+    /// Retained relation and constraint name that own this index.
+    pub fn owning_constraint(&self) -> Option<&str> {
+        // Implicit key indexes are created with their owning constraint's name.
         if self.constraint_owned {
             Some(self.name.name().as_str())
         } else {

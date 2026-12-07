@@ -10,10 +10,12 @@ pub use self::privilege::{
 
 pub use self::table::{
     DescribeCheckConstraint, DescribeColumnDeclaration, DescribeForeignKeyAction,
-    DescribeForeignKeyActions, DescribeForeignKeyConstraint, DescribeGeneratedColumn,
-    DescribeKeyConstraint, DescribeNullabilityConstraint, DescribeReplicaIdentity,
-    DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
-    DescribeTableConstraintKind, DescribeTableDefinition, DescribeTableLinks, DescribeTableStorage,
+    DescribeForeignKeyActions, DescribeForeignKeyConstraint, DescribeForeignKeyMatch,
+    DescribeForeignKeyOptions, DescribeGeneratedColumn, DescribeKeyConstraint,
+    DescribeNullabilityConstraint, DescribeReplicaIdentity, DescribeTableAttributes,
+    DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
+    DescribeTableConstraintKind, DescribeTableDefinition, DescribeTableLinks,
+    DescribeTablePartitioning, DescribeTableRowSecurity, DescribeTableStorage,
 };
 
 use crate::payloads::{CollectionTraversal, ContextHandle};
@@ -224,7 +226,8 @@ pub struct DescribeTypeReference {
 
 impl DescribeTypeReference {
     /// Construct a reference using the catalog identity and declaration metadata.
-    pub fn new(
+    #[must_use]
+    pub const fn new(
         resource_id: Option<String>,
         display: String,
         array: Option<bool>,
@@ -241,26 +244,31 @@ impl DescribeTypeReference {
     }
 
     /// Exact ID of the catalog type, if resolvable.
+    #[must_use]
     pub fn resource_id(&self) -> Option<&str> {
         self.resource_id.as_deref()
     }
 
     /// Display spelling of the retained type.
+    #[must_use]
     pub fn display(&self) -> &str {
         &self.display
     }
 
     /// Retained array status.
+    #[must_use]
     pub const fn array(&self) -> Option<bool> {
         self.array
     }
 
     /// Encoded modifier retained by semantic type analysis.
+    #[must_use]
     pub const fn encoded_modifier(&self) -> Option<i32> {
         self.encoded_modifier
     }
 
     /// Ordered modifier arguments, where a declaration is retained.
+    #[must_use]
     pub fn modifiers(&self) -> Option<&[String]> {
         self.modifiers.as_deref()
     }

@@ -97,8 +97,8 @@ with parameters matching their public API argument types. See the
 initialization and analysis examples.
 
 The `describe_object` request takes `context_handle` and `resource_id`.
-Initialize the context on the same connection and copy the ID from
-`list_object`. Lookup uses the effective catalog, including inherited objects
+Initialize a PostgreSQL schema context on the same connection and copy the ID
+from `list_object`. Lookup uses the effective catalog, including inherited objects
 that are still visible. Each description records creation, applied ALTERs,
 typed attributes and children, and direct dependencies in both directions.
 The `definition` object contains `kind`, `attributes`, and `children`.
@@ -110,7 +110,8 @@ nullability, default, identity, generated expression, and collation details.
 A type reference can carry the exact resource ID, array status, and ordered
 type modifier arguments. The resource ID is available when the type has a
 resolvable catalog identity. The dependency lists report retained catalog
-relationships and may be partial.
+relationships and may be partial. Semantic retention of modifiers such as
+`NULLS NOT DISTINCT` is tracked in [#563](https://github.com/kazuk/sql-fun/issues/563).
 
 For example, copy a table ID from `sql-fun list-object --kind table` and pass
 it as the positional argument to `sql-fun describe-object` using the same

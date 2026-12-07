@@ -690,6 +690,22 @@ impl CreateTable {
         Ok(())
     }
 
+    /// Retained columns in catalog order.
+    pub fn columns(&self) -> impl Iterator<Item = &ColumnDefinition> {
+        self.columns.0.iter()
+    }
+
+    /// Retained named table constraints in name order.
+    pub fn named_constraints(&self) -> Vec<(&str, &Constraint)> {
+        let mut constraints: Vec<_> = self
+            .constraints
+            .iter()
+            .map(|(name, constraint)| (name.as_str(), constraint))
+            .collect();
+        constraints.sort_unstable_by(|left, right| left.0.cmp(right.0));
+        constraints
+    }
+
     /// Applied ALTER statements in source order, retaining their original bindings and spans.
     pub fn alter_statements(&self) -> &[AlterTable] {
         &self.alter_statements

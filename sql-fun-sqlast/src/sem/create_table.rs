@@ -692,6 +692,11 @@ impl CreateTable {
         Ok(())
     }
 
+    /// Sequence definitions retained for serial columns.
+    pub fn serial_sequences(&self) -> &[CreateSequence] {
+        &self.serial_sequences
+    }
+
     /// Retained columns in catalog order.
     pub fn columns(&self) -> impl Iterator<Item = &ColumnDefinition> {
         self.columns.0.iter()
@@ -963,6 +968,11 @@ impl CreateTable {
     }
 
     /// Whether the table owner is subject to row-level security when enabled.
+    /// Retained name of the index selected for clustering.
+    pub fn clustered_on(&self) -> Option<&str> {
+        self.cluster_on.as_deref()
+    }
+
     /// This flag remains independent of whether row-level security is enabled.
     pub const fn row_security_forced(&self) -> bool {
         self.row_security_forced

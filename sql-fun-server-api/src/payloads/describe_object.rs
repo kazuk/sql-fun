@@ -1,11 +1,19 @@
 //! Shared description envelope for schema catalog objects.
 
+mod privilege;
 mod table;
 
+pub use self::privilege::{
+    DescribeDeclaredPrivilege, DescribePrivilegeDeclaration, DescribePrivilegeOperation,
+    DescribePrivilegeRole, DescribeRevokeOptions,
+};
+
 pub use self::table::{
-    DescribeForeignKeyAction, DescribeForeignKeyActions, DescribeForeignKeyConstraint,
-    DescribeKeyConstraint, DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn,
-    DescribeTableConstraint, DescribeTableConstraintKind, DescribeTableDefinition,
+    DescribeCheckConstraint, DescribeColumnDeclaration, DescribeForeignKeyAction,
+    DescribeForeignKeyActions, DescribeForeignKeyConstraint, DescribeGeneratedColumn,
+    DescribeKeyConstraint, DescribeNullabilityConstraint, DescribeReplicaIdentity,
+    DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
+    DescribeTableConstraintKind, DescribeTableDefinition, DescribeTableLinks, DescribeTableStorage,
 };
 
 use crate::payloads::{CollectionTraversal, ContextHandle};
@@ -211,6 +219,7 @@ pub struct DescribeTypeReference {
     display: String,
     array: Option<bool>,
     modifiers: Option<Vec<String>>,
+    encoded_modifier: Option<i32>,
 }
 
 impl DescribeTypeReference {
@@ -220,12 +229,14 @@ impl DescribeTypeReference {
         display: String,
         array: Option<bool>,
         modifiers: Option<Vec<String>>,
+        encoded_modifier: Option<i32>,
     ) -> Self {
         Self {
             resource_id,
             display,
             array,
             modifiers,
+            encoded_modifier,
         }
     }
 
@@ -242,6 +253,11 @@ impl DescribeTypeReference {
     /// Retained array status.
     pub const fn array(&self) -> Option<bool> {
         self.array
+    }
+
+    /// Encoded modifier retained by semantic type analysis.
+    pub const fn encoded_modifier(&self) -> Option<i32> {
+        self.encoded_modifier
     }
 
     /// Ordered modifier arguments, where a declaration is retained.

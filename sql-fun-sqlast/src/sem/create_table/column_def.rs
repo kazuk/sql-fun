@@ -118,8 +118,9 @@ impl ColumnDefinition {
         }
     }
 
+    /// Effective retained default expression.
     #[expect(deprecated)]
-    pub(crate) fn default_expression(&self) -> Option<&SemScalarExpr> {
+    pub fn default_expression(&self) -> Option<&SemScalarExpr> {
         self.constraints
             .iter()
             .find_map(|constraint| constraint.as_default().map(DefaultColumnConstraint::expr))

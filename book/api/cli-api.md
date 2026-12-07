@@ -102,6 +102,10 @@ Initialize the context on the same connection and copy the ID from
 that are still visible. Each description records creation, applied ALTERs,
 typed attributes and children, and direct dependencies in both directions.
 The `definition` object contains `kind`, `attributes`, and `children`.
+For tables, the definition shows whether the table is temporary, its columns
+in catalog order, and retained named table constraints. Column type and
+nullability can be unavailable. The dependency lists report retained catalog
+relationships and may be partial.
 Locations use zero-based UTF-8 byte offsets with an exclusive end.
 Metadata states are `present`, `absent`, `not_retained`, and `partial`.
 A `present` empty collection means the catalog recorded zero entries.

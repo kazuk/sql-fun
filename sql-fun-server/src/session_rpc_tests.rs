@@ -735,3 +735,107 @@ async fn describe_reports_invalid_missing_and_masked_resources() {
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_view_round_trips_retained_postgresql_metadata() {
+    let project = SchemaProject::new();
+    let request = project.rpc_request(
+        r#"
+        CREATE SCHEMA other;
+        CREATE TABLE public.items (id int4, quantity int4);
+        CREATE VIEW public."item.summary" (amount, item_id)
+            WITH (security_barrier = true) AS SELECT quantity, id FROM public.items
+            WITH LOCAL CHECK OPTION;
+        ALTER VIEW public."item.summary" ALTER COLUMN amount SET DEFAULT 1;
+        CREATE VIEW other."item.summary" AS SELECT id FROM public.items;
+        CREATE VIEW "fixture.db".public."item.summary" AS SELECT id AS catalog_id FROM public.items;
+        CREATE VIEW public.consumer AS SELECT amount FROM public."item.summary";
+        CREATE VIEW public.removed AS SELECT id FROM public.items;
+        DROP VIEW public.removed;
+        "#,
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({"context_handle": context, "object_kinds": ["View"]}),
+        )
+        .await;
+    let items = listed["result"]["items"].as_array().unwrap();
+    let id = &items
+        .iter()
+        .find(|item| item["resource_id"] == "view:public.item%2Esummary")
+        .unwrap()["resource_id"];
+    let reply = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({"context_handle": context, "resource_id": id}),
+        )
+        .await;
+
+    let result = &reply["result"];
+    assert_eq!(&result["resource_id"], id, "{reply}");
+    assert_eq!(result["creation"]["status"], "not_retained");
+    assert_eq!(result["alterations"]["status"], "not_retained");
+    let definition = &result["definition"];
+    assert_eq!(definition["kind"], "View");
+    assert_eq!(definition["attributes"]["value"]["check_option"], "local");
+    assert_eq!(
+        definition["attributes"]["value"]["options"][0]["name"],
+        "security_barrier"
+    );
+    let children = &definition["children"]["value"];
+    let columns = children["columns"].as_array().unwrap();
+    assert_eq!(columns[0]["name"], "amount");
+    assert_eq!(columns[1]["name"], "item_id");
+    assert_eq!(
+        columns[0]["sql_type"]["resource_id"],
+        "type:pg_catalog.int4"
+    );
+    assert!(columns[0]["expression"].is_object());
+    assert!(children["query"].is_object());
+    assert_eq!(result["dependencies"]["status"], "partial");
+    assert_eq!(
+        result["dependencies"]["value"][0]["resource_id"],
+        "table:public.items"
+    );
+    assert_eq!(result["dependents"]["status"], "partial");
+    assert_eq!(
+        result["dependents"]["value"][0]["resource_id"],
+        "view:public.consumer"
+    );
+
+    for (expected_id, expected_column) in [
+        ("view:other.item%2Esummary", "id"),
+        ("view:fixture%2Edb.public.item%2Esummary", "catalog_id"),
+    ] {
+        let id = &items
+            .iter()
+            .find(|item| item["resource_id"] == expected_id)
+            .unwrap_or_else(|| panic!("missing {expected_id} in {listed}"))["resource_id"];
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle": context, "resource_id": id}),
+            )
+            .await;
+        assert_eq!(&reply["result"]["resource_id"], id, "{reply}");
+        assert_eq!(
+            reply["result"]["definition"]["children"]["value"]["columns"][0]["name"],
+            expected_column
+        );
+    }
+
+    let missing = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({"context_handle": context, "resource_id": "view:public.removed"}),
+        )
+        .await;
+    assert_eq!(missing["error"]["code"], -32054);
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}

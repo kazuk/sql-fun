@@ -20,3 +20,25 @@ distinguishes known absence, information the catalog did not retain, and
 partially retained collections. An existing object whose kind does not yet
 have a description provider produces an explicit error. Description providers
 are tracked in [#1065](https://github.com/kazuk/sql-fun/issues/1065).
+
+## Ordinary views
+
+For a `view:` resource ID, the definition includes declared view options,
+CHECK OPTION and owner where retained. The children include the effective
+output columns in order, their resolved types and expressions where available,
+and JSON representing the analyzed defining query. The query JSON follows the
+retained analysis representation and has no stable expression schema.
+The child definition is marked `partial` because nested output expressions
+and some retained view properties are [not yet projected][view-projection].
+
+[view-projection]: https://github.com/kazuk/sql-fun/issues/1447
+
+View CREATE and applied ALTER locations currently report `not_retained`.
+The catalog dependency lists can be partial.
+See [view source locations](https://github.com/kazuk/sql-fun/issues/1446) and
+[operator relationships](https://github.com/kazuk/sql-fun/issues/1445).
+
+Schema browsing currently initializes PostgreSQL schema contexts. SQLite
+schema context initialization is tracked in [#1448][sqlite-initialization].
+
+[sqlite-initialization]: https://github.com/kazuk/sql-fun/issues/1448

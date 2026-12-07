@@ -62,3 +62,22 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 > grep -o 'code: -32054, message: resource not found'
 code: -32054, message: resource not found
 ```
+
+## Describe a listed view
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> printf '%s\n' \
+>   'CREATE VIEW public."entry.ids" (entry_id) AS' \
+>   'SELECT id FROM public.entries;' >> sqlfun.develop.sql
+> resource_id=$("$SQL_FUN_BIN" list-object --kind view --json |
+>   jq -r '.[0].resource_id')
+> "$SQL_FUN_BIN" describe-object "$resource_id" |
+>   jq -r '.resource_id, .definition.kind,
+>     .definition.children.value.columns[0].name,
+>     (.definition.children.value.query | type)'
+view:public.entry%2Eids
+View
+entry_id
+object
+```

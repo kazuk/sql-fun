@@ -422,11 +422,13 @@ impl GetSourcePathWithSpan for CreateTable {
 }
 
 impl CreateTable {
-    pub(crate) const fn is_partitioned(&self) -> bool {
+    /// Whether this table is partitioned.
+    pub const fn is_partitioned(&self) -> bool {
         self.partitioned
     }
 
-    pub(crate) const fn is_partition(&self) -> bool {
+    /// Whether this table is itself a partition.
+    pub const fn is_partition(&self) -> bool {
         self.partition
     }
 

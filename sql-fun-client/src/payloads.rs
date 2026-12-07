@@ -31,11 +31,13 @@ pub use self::{
         ColumnAccess, ParameterDescribe, QueryKind, RelationName, ResultSetColumn,
     },
     describe_object::{
-        DescribeConstraintReference, DescribeDefinition, DescribeInlineForeignKeyReference,
-        DescribeLocation, DescribeMetadata, DescribeObjectArgs, DescribeObjectReference,
-        DescribeObjectResponse, DescribeReference, DescribeTableAttributes, DescribeTableChildren,
-        DescribeTableColumn, DescribeTableConstraint, DescribeTableConstraintKind,
-        DescribeTableDefinition, DescribeTypeReference,
+        DescribeConstraintReference, DescribeDefinition, DescribeForeignKeyAction,
+        DescribeForeignKeyActions, DescribeForeignKeyConstraint, DescribeInlineForeignKeyReference,
+        DescribeKeyConstraint, DescribeLocation, DescribeMetadata, DescribeObjectArgs,
+        DescribeObjectReference, DescribeObjectResponse, DescribeReference,
+        DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn,
+        DescribeTableConstraint, DescribeTableConstraintKind, DescribeTableDefinition,
+        DescribeTypeReference,
     },
     echo::EchoArgs,
     initialize_schema::{

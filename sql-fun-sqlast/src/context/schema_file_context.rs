@@ -71,7 +71,7 @@ use crate::{
     },
 };
 use ::sql_fun_core::SqlFunArgs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Mutable schema layer built over an immutable base.
 ///
@@ -149,7 +149,7 @@ pub(super) struct SchemaCatalog {
     right_unary_operators: TrieMap<OperatorDefinition>,
     indexes: TrieMap<CreateIndex>,
     objects: TrieMap<Kind>,
-    sql_source_path: PathBuf,
+    sql_source_file: crate::sem::SourceFileId,
     source: Option<SourcePathWithSpan>,
 }
 
@@ -241,7 +241,7 @@ impl SchemaCatalog {
             args: args.clone(),
             metadata: metadata.clone(),
             search_path: base.get_search_path().to_vec(),
-            sql_source_path: sql_source_path.to_path_buf(),
+            sql_source_file: crate::sem::SourceFileId::new(sql_source_path),
             types: TypeDefinitionCollection::default(),
             tables: TableDefinitionCollection::default(),
             functions: FunctionDefinitionCollection::default(),
@@ -1214,7 +1214,7 @@ impl BaseParseContext for SchemaCatalog {
     }
 
     fn get_source_file_path(&self) -> Option<&Path> {
-        Some(self.sql_source_path.as_path())
+        Some(self.sql_source_file.path())
     }
 }
 
@@ -1580,7 +1580,7 @@ impl ParseContext for SchemaFileContext {
     {
         // Stage a sparse child layer. Failed groups discard only their writes;
         // sharing the baseline avoids cloning catalog tries or definition bodies.
-        let path = self.inner.catalog.sql_source_path.clone();
+        let path = self.inner.catalog.sql_source_file.path().to_path_buf();
         let args = self.inner.catalog.args.clone();
         let metadata = self.inner.catalog.metadata.clone();
         let baseline = FrozenBaseContext::from_boxed(self.inner.catalog);
@@ -1664,9 +1664,9 @@ impl ParseContext for SchemaFileContext {
 
     fn set_statement_span(&mut self, statement_span: StringSpan) {
         self.inner.statement_span = statement_span;
-        self.inner.catalog.source = Some(SourcePathWithSpan::new(
-            &self.inner.catalog.sql_source_path,
-            &statement_span,
+        self.inner.catalog.source = Some(SourcePathWithSpan::in_file(
+            &self.inner.catalog.sql_source_file,
+            statement_span,
         ));
     }
 

@@ -33,7 +33,8 @@ pub use self::{
     describe_object::{
         DescribeConstraintReference, DescribeDefinition, DescribeInlineForeignKeyReference,
         DescribeLocation, DescribeMetadata, DescribeObjectArgs, DescribeObjectReference,
-        DescribeObjectResponse, DescribeReference, NoDescription,
+        DescribeObjectResponse, DescribeReference, DescribeTableAttributes, DescribeTableChildren,
+        DescribeTableColumn, DescribeTableConstraint, DescribeTableConstraintKind,
     },
     echo::EchoArgs,
     initialize_schema::{

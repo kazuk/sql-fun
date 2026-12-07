@@ -556,6 +556,24 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
             .as_str()
             .is_some_and(|id| id.starts_with("func:public.removed:"))
     }));
+    let table_id = &all_items
+        .iter()
+        .find(|item| item["resource_id"] == "table:public.order%2Eitems")
+        .unwrap()["resource_id"];
+    let description = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({"context_handle": context, "resource_id": table_id}),
+        )
+        .await;
+    let table = &description["result"];
+    assert_eq!(&table["resource_id"], table_id, "{description}");
+    assert_eq!(table["creation"]["status"], "present", "{description}");
+    assert_eq!(table["definition"]["kind"], "Table");
+    assert_eq!(
+        table["definition"]["children"]["value"]["columns"][0]["name"],
+        "id"
+    );
     let unfiltered = connection.rpc("list_object", &empty).await;
     assert_eq!(unfiltered["result"]["items"], all["result"]["items"]);
     let filtered = connection.rpc("list_object", &selected).await;

@@ -1,5 +1,6 @@
 use crate::payloads::{
-    DescribeDefinition, DescribeMetadata, DescribePrivilegeDeclaration, DescribeTypeReference,
+    DescribeConstraintReference, DescribeDefinition, DescribeMetadata,
+    DescribePrivilegeDeclaration, DescribeTypeReference,
 };
 
 /// Typed definition of a table.
@@ -395,6 +396,7 @@ pub struct DescribeForeignKeyConstraint {
     supporting_index: Option<String>,
     actions: DescribeForeignKeyActions,
     options: DescribeForeignKeyOptions,
+    temporal_key: Option<DescribeConstraintReference>,
 }
 
 impl DescribeForeignKeyConstraint {
@@ -407,6 +409,7 @@ impl DescribeForeignKeyConstraint {
         supporting_index: Option<String>,
         actions: DescribeForeignKeyActions,
         options: DescribeForeignKeyOptions,
+        temporal_key: Option<DescribeConstraintReference>,
     ) -> Self {
         Self {
             source_columns,
@@ -415,7 +418,14 @@ impl DescribeForeignKeyConstraint {
             supporting_index,
             actions,
             options,
+            temporal_key,
         }
+    }
+
+    /// The target constraint selected for a temporal foreign key.
+    #[must_use]
+    pub const fn temporal_key(&self) -> Option<&DescribeConstraintReference> {
+        self.temporal_key.as_ref()
     }
 
     /// Retained match, deferral and validation settings.
@@ -575,6 +585,7 @@ pub struct DescribeColumnDeclaration {
     identity_always: Option<bool>,
     generated: Option<DescribeGeneratedColumn>,
     collation: Option<String>,
+    statistics: DescribeColumnStatistics,
 }
 
 impl DescribeColumnDeclaration {
@@ -585,12 +596,14 @@ impl DescribeColumnDeclaration {
         identity_always: Option<bool>,
         generated: Option<DescribeGeneratedColumn>,
         collation: Option<String>,
+        statistics: DescribeColumnStatistics,
     ) -> Self {
         Self {
             default_expression,
             identity_always,
             generated,
             collation,
+            statistics,
         }
     }
 
@@ -610,6 +623,12 @@ impl DescribeColumnDeclaration {
     #[must_use]
     pub const fn generated(&self) -> Option<&DescribeGeneratedColumn> {
         self.generated.as_ref()
+    }
+
+    /// Retained planner settings for this column.
+    #[must_use]
+    pub const fn statistics(&self) -> &DescribeColumnStatistics {
+        &self.statistics
     }
 
     /// The retained collation name.
@@ -850,4 +869,47 @@ pub enum DescribeForeignKeyMatch {
     Full,
     /// MATCH PARTIAL.
     Partial,
+}
+
+/// Retained per-column statistics settings.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeColumnStatistics {
+    target: Option<i32>,
+    distinct: Option<f64>,
+    inherited_distinct: Option<f64>,
+}
+
+impl DescribeColumnStatistics {
+    /// Construct settings without assuming the database defaults.
+    #[must_use]
+    pub const fn new(
+        target: Option<i32>,
+        distinct: Option<f64>,
+        inherited_distinct: Option<f64>,
+    ) -> Self {
+        Self {
+            target,
+            distinct,
+            inherited_distinct,
+        }
+    }
+
+    /// Explicit statistics target.
+    #[must_use]
+    pub const fn target(&self) -> Option<i32> {
+        self.target
+    }
+
+    /// Explicit estimate of distinct values.
+    #[must_use]
+    pub const fn distinct(&self) -> Option<f64> {
+        self.distinct
+    }
+
+    /// Explicit estimate of distinct values including inheritance.
+    #[must_use]
+    pub const fn inherited_distinct(&self) -> Option<f64> {
+        self.inherited_distinct
+    }
 }

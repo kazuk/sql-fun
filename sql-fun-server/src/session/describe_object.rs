@@ -4,26 +4,28 @@ use crate::json_rpc::JsonRpcError;
 use crate::session::{
     describe_resolution::{ResolvedTarget, resolve},
     facade::Session,
-    resource_id::ResourceKey,
+    resource_id::{ResourceKey, resource_name},
 };
 use ::sql_fun_server_api::{
     SqlFunServerApiError,
     payloads::{
-        DescribeDefinition, DescribeLocation, DescribeMetadata, DescribeObjectArgs,
-        DescribeObjectResponse, DescribeReference, NoDescription,
+        DescribeConstraintReference, DescribeDefinition, DescribeInlineForeignKeyReference,
+        DescribeLocation, DescribeMetadata, DescribeObjectArgs, DescribeObjectReference,
+        DescribeObjectResponse, DescribeReference, DescribeTableAttributes, DescribeTableChildren,
+        DescribeTableColumn, DescribeTableConstraint, DescribeTableConstraintKind,
     },
 };
-use ::sql_fun_sqlast::context::BaseParseContext;
+use ::sql_fun_sqlast::{
+    context::{BaseParseContext, GetSourcePathWithSpan, dependency::DependencyIdentity},
+    names::FullName,
+    sem::{Constraint, CreateTable, Kind},
+};
 
 /// Adapter for one exact resolved catalog object.
 pub(super) trait DescribeTarget {
-    type Attributes;
-    type Children;
-
     fn creation(&self) -> DescribeMetadata<DescribeLocation>;
     fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>>;
-    fn attributes(&self) -> DescribeMetadata<Self::Attributes>;
-    fn children(&self) -> DescribeMetadata<Self::Children>;
+    fn definition(&self) -> DescribeDefinition;
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>>;
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>>;
 }
@@ -36,146 +38,179 @@ impl Session<'_, '_> {
         let schema = self
             .context(args.context_handle())
             .ok_or(SqlFunServerApiError::InvalidContextHandle)?;
-        describe(schema.base_context(), args.resource_id(), pending_adapter)
+        describe(schema.base_context(), args.resource_id())
     }
 }
 
-type Adapter<'a, A, C> = Box<dyn DescribeTarget<Attributes = A, Children = C> + 'a>;
-
-fn pending_adapter<'a>(
-    _: &'a dyn BaseParseContext,
-    _: &'a ResolvedTarget<'a>,
-) -> Option<Adapter<'a, NoDescription, NoDescription>> {
-    None
-}
-
-fn describe<A, C>(
+fn describe(
     catalog: &dyn BaseParseContext,
     wire: &str,
-    dispatch: impl for<'a> FnOnce(
-        &'a dyn BaseParseContext,
-        &'a ResolvedTarget<'a>,
-    ) -> Option<Adapter<'a, A, C>>,
-) -> Result<DescribeObjectResponse<A, C>, JsonRpcError> {
+) -> Result<DescribeObjectResponse, JsonRpcError> {
     let key = ResourceKey::parse(wire)
         .ok_or_else(|| JsonRpcError::describe_error(-32602, "invalid resource ID"))?;
     let resolved = resolve(catalog, &key)?;
-    let kind = resolved.kind();
-    let adapter = dispatch(catalog, &resolved).ok_or_else(|| {
-        JsonRpcError::describe_error(-32031, "description unavailable for resource kind")
-    })?;
+    let adapter: Box<dyn DescribeTarget + '_> = match (&key, resolved) {
+        (ResourceKey::Table(name), ResolvedTarget::Table(table)) => Box::new(TableTarget {
+            catalog,
+            name,
+            table,
+        }),
+        _ => {
+            return Err(JsonRpcError::describe_error(
+                -32031,
+                "description unavailable for resource kind",
+            ));
+        }
+    };
     Ok(DescribeObjectResponse::new(
         wire,
         adapter.creation(),
         adapter.alterations(),
-        DescribeDefinition::new(kind, adapter.attributes(), adapter.children()),
+        adapter.definition(),
         adapter.dependencies(),
         adapter.dependents(),
     ))
 }
 
-#[cfg(test)]
-mod tests {
-    use crate::schema_cache::test_helpers::SchemaProject;
-    use crate::session::{
-        describe_object::{Adapter, DescribeTarget, describe},
-        describe_resolution::ResolvedTarget,
-    };
-    use ::sql_fun_server_api::payloads::{
-        DescribeConstraintReference, DescribeLocation, DescribeMetadata, DescribeObjectReference,
-        DescribeReference,
-    };
-    use ::sql_fun_sqlast::sem::CreateTable;
+struct TableTarget<'a> {
+    catalog: &'a dyn BaseParseContext,
+    name: &'a FullName,
+    table: &'a CreateTable,
+}
 
-    struct Table<'a>(&'a CreateTable);
+impl DescribeTarget for TableTarget<'_> {
+    fn creation(&self) -> DescribeMetadata<DescribeLocation> {
+        location(self.table).map_or(DescribeMetadata::NotRetained, DescribeMetadata::Present)
+    }
 
-    impl DescribeTarget for Table<'_> {
-        type Attributes = bool;
-        type Children = Vec<String>;
-
-        fn creation(&self) -> DescribeMetadata<DescribeLocation> {
-            DescribeMetadata::Present(DescribeLocation::new("registry.sql", 0, 44))
-        }
-
-        fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
-            DescribeMetadata::Present(vec![])
-        }
-
-        fn attributes(&self) -> DescribeMetadata<Self::Attributes> {
-            DescribeMetadata::Present(self.0.name().full_name().name().as_str() == "retained")
-        }
-
-        fn children(&self) -> DescribeMetadata<Self::Children> {
-            DescribeMetadata::NotRetained
-        }
-
-        fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-            DescribeMetadata::Partial(vec![DescribeReference::Object(
-                DescribeObjectReference::from("type:pg_catalog.int4"),
-            )])
-        }
-
-        fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-            DescribeMetadata::Present(vec![DescribeReference::Constraint(
-                DescribeConstraintReference::new("table:public.other", "fk"),
-            )])
+    fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
+        let history = self.table.alter_statements();
+        let locations: Vec<_> = history.iter().filter_map(location).collect();
+        if history.len() == locations.len() {
+            DescribeMetadata::Present(locations)
+        } else {
+            retained_subset(locations)
         }
     }
 
-    #[tokio::test]
-    async fn resolved_target_yields_all_typed_metadata_categories() {
-        fn dispatch<'a>(
-            _: &'a dyn ::sql_fun_sqlast::context::BaseParseContext,
-            resolved: &'a ResolvedTarget<'a>,
-        ) -> Option<Adapter<'a, bool, Vec<String>>> {
-            let ResolvedTarget::Table(table) = resolved else {
-                return None;
+    fn definition(&self) -> DescribeDefinition {
+        DescribeDefinition::Table {
+            attributes: DescribeMetadata::Present(DescribeTableAttributes {
+                temporary: self.table.temporary(),
+            }),
+            children: DescribeMetadata::Present(DescribeTableChildren {
+                columns: self
+                    .table
+                    .columns()
+                    .filter_map(|column| {
+                        Some(DescribeTableColumn {
+                            name: column.name().as_ref()?.as_str().to_owned(),
+                            sql_type: column.get_type().map(ToString::to_string),
+                            not_null: column.is_not_null(),
+                        })
+                    })
+                    .collect(),
+                constraints: self
+                    .table
+                    .named_constraints()
+                    .into_iter()
+                    .map(|(name, constraint)| {
+                        use DescribeTableConstraintKind as Wire;
+                        let kind = match constraint {
+                            Constraint::Check(_) => Wire::Check,
+                            Constraint::NotNull(..) => Wire::NotNull,
+                            Constraint::PrimaryKey(_) => Wire::PrimaryKey,
+                            Constraint::Unique(_) => Wire::Unique,
+                            Constraint::Foreign(_) => Wire::ForeignKey,
+                        };
+                        DescribeTableConstraint {
+                            name: name.to_owned(),
+                            kind,
+                        }
+                    })
+                    .collect(),
+            }),
+        }
+    }
+
+    fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+        let relation = DependencyIdentity::Relation(self.name.clone());
+        let constraints =
+            self.table.named_constraints().into_iter().map(|(name, _)| {
+                DependencyIdentity::Constraint(self.name.clone(), name.to_owned())
+            });
+        retained_subset(
+            std::iter::once(relation)
+                .chain(constraints)
+                .flat_map(|identity| self.catalog.dependency_targets(&identity))
+                .filter_map(|target| reference(self.catalog, target))
+                .collect(),
+        )
+    }
+
+    fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+        let relation = DependencyIdentity::Relation(self.name.clone());
+        let constraints =
+            self.table.named_constraints().into_iter().map(|(name, _)| {
+                DependencyIdentity::Constraint(self.name.clone(), name.to_owned())
+            });
+        retained_subset(
+            std::iter::once(relation)
+                .chain(constraints)
+                .flat_map(|identity| self.catalog.registered_dependents(&identity))
+                .filter_map(|edge| reference(self.catalog, edge.dependent()))
+                .collect(),
+        )
+    }
+}
+
+fn location(statement: &impl GetSourcePathWithSpan) -> Option<DescribeLocation> {
+    let path = statement.get_source_path().to_str()?;
+    let span = statement.get_span();
+    (!path.is_empty() && !span.is_empty())
+        .then(|| DescribeLocation::new(path, span.offset(), span.offset() + span.len()))
+}
+
+fn retained_subset<T>(values: Vec<T>) -> DescribeMetadata<Vec<T>> {
+    if values.is_empty() {
+        DescribeMetadata::NotRetained
+    } else {
+        DescribeMetadata::Partial(values)
+    }
+}
+
+fn reference(
+    catalog: &dyn BaseParseContext,
+    identity: &DependencyIdentity,
+) -> Option<DescribeReference> {
+    let (kind, name) = match identity {
+        DependencyIdentity::Constraint(owner, name) => {
+            return Some(DescribeReference::Constraint(
+                DescribeConstraintReference::new(&format!("table:{}", resource_name(owner)), name),
+            ));
+        }
+        DependencyIdentity::InlineForeignKey(owner, slot) => {
+            return Some(DescribeReference::InlineForeignKey(
+                DescribeInlineForeignKeyReference::new(
+                    &format!("table:{}", resource_name(owner)),
+                    *slot,
+                ),
+            ));
+        }
+        DependencyIdentity::Index(name) => ("index", name),
+        DependencyIdentity::Relation(name) | DependencyIdentity::ViewDefault(name) => {
+            let kind = match catalog.object_kind(name)? {
+                Kind::Table => "table",
+                Kind::View => "view",
+                Kind::MaterializedView => "materialized-view",
+                Kind::Sequence => "sequence",
+                Kind::Index => "index",
+                Kind::CompositeType => "type",
             };
-            Some(Box::new(Table(table)))
+            (kind, name)
         }
-
-        let project = SchemaProject::new();
-        let schema = project.initialized_schema(&project.service()).await;
-        let result = describe(schema.base_context(), "table:public.retained", dispatch);
-        let reply = result.map_or_else(
-            |error| ::serde_json::to_value(error).unwrap(),
-            |response| ::serde_json::to_value(response).unwrap(),
-        );
-        assert_eq!(
-            reply,
-            ::serde_json::json!({
-                "resource_id": "table:public.retained",
-                "creation": {"status": "present", "value": {"path": "registry.sql", "start": 0, "end": 44}},
-                "alterations": {"status": "present", "value": []},
-                "definition": {
-                    "kind": "Table",
-                    "attributes": {"status": "present", "value": true},
-                    "children": {"status": "not_retained"}
-                },
-                "dependencies": {"status": "partial", "value": [
-                    {"kind": "object", "resource_id": "type:pg_catalog.int4"}
-                ]},
-                "dependents": {"status": "present", "value": [
-                    {"kind": "constraint", "owner_resource_id": "table:public.other", "name": "fk"}
-                ]}
-            })
-        );
-    }
-    #[tokio::test]
-    async fn resolved_resource_without_selected_adapter_returns_explicit_error() {
-        let project = SchemaProject::new();
-        let schema = project.initialized_schema(&project.service()).await;
-        let result = describe::<bool, Vec<String>>(
-            schema.base_context(),
-            "table:public.retained",
-            |_, resolved| {
-                assert!(matches!(resolved, ResolvedTarget::Table(_)));
-                None
-            },
-        );
-        let Err(error) = result else {
-            panic!("expected unavailable adapter error");
-        };
-        assert_eq!(::serde_json::to_value(error).unwrap()["code"], -32031);
-    }
+    };
+    Some(DescribeReference::Object(DescribeObjectReference::from(
+        format!("{kind}:{}", resource_name(name)).as_str(),
+    )))
 }

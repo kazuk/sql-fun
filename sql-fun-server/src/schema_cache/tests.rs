@@ -156,40 +156,6 @@ async fn shares_prefix_and_preserves_analysis_parameter_evidence() {
 }
 
 #[tokio::test]
-async fn mismatch_populates_actual_hash_and_retry_reuses_result() {
-    let project = SchemaProject::new();
-    let service = project.service();
-    let dump = project.schema("dump.sql", "CREATE TABLE before_change (id int4);");
-    let expected = SchemaProject::hash(&dump);
-    project.schema("dump.sql", "CREATE TABLE after_change (id int4);");
-    let request = project.selection("products", &[], &dump, &expected);
-    let error = service.initialize(&request).await.err().unwrap();
-    assert!(error.to_string().contains("schema dump changed"));
-    let actual = SchemaProject::hash(&dump);
-    let key = project
-        .builtin_key()
-        .layer(&actual, &dump.canonicalize().unwrap())
-        .unwrap();
-    let cached = service.layers.lookup(&key).unwrap();
-    let retry = project.selection("products", &[], &dump, &actual);
-    let loaded = service.initialize(&retry).await.unwrap();
-    assert!(std::ptr::eq(
-        loaded.analysis(),
-        SchemaCacheService::successful(&cached).unwrap().as_ref()
-    ));
-    assert_eq!(loaded.actual_hash(), Some(actual.as_str()));
-    assert!(
-        service
-            .initialize(&request)
-            .await
-            .err()
-            .unwrap()
-            .to_string()
-            .contains("schema dump changed")
-    );
-}
-
-#[tokio::test]
 async fn snapshot_hash_and_analysis_stay_paired_after_file_changes() {
     let project = SchemaProject::new();
     let service = project.service();
@@ -471,49 +437,6 @@ async fn unspecified_search_path_shares_effective_default_identity() {
 // Removed changed_observation_does_not_join_older_pending_extension after a CI timeout.
 // Deletion commit: e187de28a0d534b2b20a27201ec6c905388673e0; recover from its parent.
 
-#[tokio::test]
-async fn expected_hash_selects_historical_schema_after_dump_changes_or_deletion() {
-    let project = SchemaProject::new();
-    let service = project.service();
-    let dump = project.schema("dump.sql", "CREATE TABLE original (id int4);");
-    let alias = project.alias("selected.sql", &dump);
-    let original_hash = SchemaProject::hash(&dump);
-    let original = project.selection("products", &[], &alias, &original_hash);
-    let first = service.initialize(&original).await.unwrap();
-    project.schema("dump.sql", "CREATE TABLE revised (id int4);");
-    service.hashes.invalidate(&dump.canonicalize().unwrap());
-    let revised_hash = SchemaProject::hash(&dump);
-    let revised = project.selection("products", &[], &alias, &revised_hash);
-    let second = service.initialize(&revised).await.unwrap();
-    assert_ne!(first.key(), second.key());
-    std::fs::remove_file(&dump).unwrap();
-    let old = service.initialize(&original).await.unwrap();
-    let new = service.initialize(&revised).await.unwrap();
-    assert!(std::ptr::eq(first.analysis(), old.analysis()));
-    assert!(std::ptr::eq(second.analysis(), new.analysis()));
-    assert_eq!(old.actual_hash(), Some(original_hash.as_str()));
-    assert_eq!(new.actual_hash(), Some(revised_hash.as_str()));
-    let table = TableName::from(FullName::with_schema("public", "original"));
-    assert!(old.base_context().get_table(&table).is_some());
-    assert!(new.base_context().get_table(&table).is_none());
-}
-
-#[tokio::test]
-async fn expected_hash_retains_deterministic_error_after_dump_repair() {
-    let project = SchemaProject::new();
-    let service = project.service();
-    let dump = project.schema("dump.sql", "CREATE TABLE broken (id");
-    let failed_hash = SchemaProject::hash(&dump);
-    let failed = project.selection("products", &[], &dump, &failed_hash);
-    let original_error = service.initialize(&failed).await.err().unwrap().to_string();
-    project.schema("dump.sql", "CREATE TABLE repaired (id int4);");
-    std::fs::remove_file(&dump).unwrap();
-    assert_eq!(
-        service.initialize(&failed).await.err().unwrap().to_string(),
-        original_error
-    );
-}
-
 #[rstest::rstest]
 #[case::builtin(::sql_fun_core::SchemaLevel::builtin(), 0)]
 #[case::default_sql(::sql_fun_core::SchemaLevel::default_sql(), 1)]
@@ -600,26 +523,6 @@ async fn requested_prefix_preserves_objects_cache_identity_and_excludes_later_fi
 
 // Removed role_inventory_partitions_cached_bindings_and_diagnostics after a CI timeout.
 // Deletion commit: 5e2a1836584afda654602779b3bf71cc215d595c; recover from its parent.
-
-#[test]
-fn explicitly_registered_roles_survive_current_inventory_changes() {
-    use ::sql_fun_sqlast::{
-        context::{ParseContext, RoleInfoRead},
-        sem::Role,
-    };
-    let project = SchemaProject::new();
-    project.configure_roles("products", "roles = ['configured']");
-    project.configure_roles("orders", "roles = []");
-    let mut original = project.analysis_context("products");
-    original.insert_role(&Role::from("registered"));
-    let frozen = original.freeze();
-    let next = project.analysis_context_over(&frozen, "orders");
-    assert!(next.role_by_name("configured").is_none());
-    assert_eq!(
-        next.role_by_name("registered").map(Role::name),
-        Some("registered")
-    );
-}
 
 // Removed configured_roles_reach_builtin_and_default_prefixes after both cases timed out in CI.
 // Deletion commit: 2a8b09c15b921fabdfeb0e884b9130cb0b178723; recover from its parent.

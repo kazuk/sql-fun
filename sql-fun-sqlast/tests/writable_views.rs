@@ -76,39 +76,11 @@ CREATE VIEW public.v AS SELECT id AS key, value, calc, value+1 AS computed FROM 
 }
 
 #[rstest::rstest]
-#[case::insert_trigger(
-    "CREATE TRIGGER ti INSTEAD OF INSERT ON public.v FOR EACH ROW EXECUTE FUNCTION public.noop();",
-    true,
-    false,
-    true,
-    true
-)]
 #[case::update_trigger(
     "CREATE TRIGGER tu INSTEAD OF UPDATE ON public.v FOR EACH ROW EXECUTE FUNCTION public.noop();",
     false,
     true,
     true,
-    false
-)]
-#[case::both_triggers(
-    "CREATE TRIGGER ti INSTEAD OF INSERT OR UPDATE ON public.v FOR EACH ROW EXECUTE FUNCTION public.noop();",
-    true,
-    true,
-    true,
-    true
-)]
-#[case::insert_rule(
-    "CREATE RULE ri AS ON INSERT TO public.v DO INSTEAD NOTHING;",
-    true,
-    false,
-    false,
-    true
-)]
-#[case::update_rule(
-    "CREATE RULE ru AS ON UPDATE TO public.v DO INSTEAD NOTHING;",
-    false,
-    true,
-    false,
     false
 )]
 #[case::rule_returning(

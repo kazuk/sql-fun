@@ -51,11 +51,8 @@ fn describe(
     catalog: &dyn BaseParseContext,
     wire: &str,
 ) -> Result<DescribeObjectResponse, JsonRpcError> {
-    let key = ResourceKey::parse(wire)
-        .ok_or_else(|| JsonRpcError::describe_error(-32602, "invalid resource ID"))?;
-    let resolved = resolve(catalog, &key)?;
-    match (&key, resolved) {
-        (ResourceKey::Table(name), ResolvedTarget::Table(table)) => Ok(assemble(
+    describe_with(catalog, wire, |key, resolved| match (key, resolved) {
+        (ResourceKey::Table(name), ResolvedTarget::Table(table)) => Some(assemble(
             wire,
             &TableTarget {
                 catalog,
@@ -63,11 +60,21 @@ fn describe(
                 table,
             },
         )),
-        _ => Err(JsonRpcError::describe_error(
-            -32031,
-            "description unavailable for resource kind",
-        )),
-    }
+        _ => None,
+    })
+}
+
+fn describe_with(
+    catalog: &dyn BaseParseContext,
+    wire: &str,
+    dispatch: impl for<'a> FnOnce(&'a ResourceKey, ResolvedTarget<'a>) -> Option<DescribeObjectResponse>,
+) -> Result<DescribeObjectResponse, JsonRpcError> {
+    let key = ResourceKey::parse(wire)
+        .ok_or_else(|| JsonRpcError::describe_error(-32602, "invalid resource ID"))?;
+    let resolved = resolve(catalog, &key)?;
+    dispatch(&key, resolved).ok_or_else(|| {
+        JsonRpcError::describe_error(-32031, "description unavailable for resource kind")
+    })
 }
 
 fn assemble<T: DescribeTarget>(wire: &str, adapter: &T) -> DescribeObjectResponse
@@ -136,4 +143,77 @@ fn reference(
     Some(DescribeReference::Object(DescribeObjectReference::from(
         format!("{kind}:{}", resource_name(name)).as_str(),
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DescribeTarget, assemble, describe_with};
+    use crate::schema_cache::test_helpers::SchemaProject;
+    use ::sql_fun_server_api::payloads::{
+        DescribeLocation, DescribeMetadata, DescribeReference, DescribeTableAttributes,
+        DescribeTableChildren,
+    };
+
+    struct RetainedTable;
+
+    impl DescribeTarget for RetainedTable {
+        type Attributes = DescribeTableAttributes;
+        type Children = DescribeTableChildren;
+
+        fn creation(&self) -> DescribeMetadata<DescribeLocation> {
+            DescribeMetadata::Present(DescribeLocation::new("registry.sql", 0, 44))
+        }
+
+        fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
+            DescribeMetadata::Present(vec![])
+        }
+
+        fn attributes(&self) -> DescribeMetadata<Self::Attributes> {
+            DescribeMetadata::Present(DescribeTableAttributes::new(false))
+        }
+
+        fn children(&self) -> DescribeMetadata<Self::Children> {
+            DescribeMetadata::NotRetained
+        }
+
+        fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+            DescribeMetadata::Partial(vec![])
+        }
+
+        fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+            DescribeMetadata::Present(vec![])
+        }
+    }
+
+    #[test]
+    fn assembles_all_typed_metadata_categories() {
+        let reply =
+            ::serde_json::to_value(assemble("table:public.retained", &RetainedTable)).unwrap();
+        assert_eq!(
+            reply,
+            ::serde_json::json!({
+                "resource_id": "table:public.retained",
+                "creation": {"status": "present", "value": {"path": "registry.sql", "start": 0, "end": 44}},
+                "alterations": {"status": "present", "value": []},
+                "definition": {
+                    "kind": "Table",
+                    "attributes": {"status": "present", "value": {"temporary": false}},
+                    "children": {"status": "not_retained"}
+                },
+                "dependencies": {"status": "partial", "value": []},
+                "dependents": {"status": "present", "value": []}
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn resolved_resource_without_selected_adapter_returns_explicit_error() {
+        let project = SchemaProject::new();
+        let schema = project.initialized_schema(&project.service()).await;
+        let Err(error) = describe_with(schema.base_context(), "table:public.retained", |_, _| None)
+        else {
+            panic!("expected unavailable adapter error");
+        };
+        assert_eq!(::serde_json::to_value(error).unwrap()["code"], -32031);
+    }
 }

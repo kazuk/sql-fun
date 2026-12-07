@@ -202,6 +202,53 @@ impl DescribeInlineForeignKeyReference {
     }
 }
 
+/// A semantic type reference and its retained declaration modifiers.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeTypeReference {
+    resource_id: Option<String>,
+    display: String,
+    array: Option<bool>,
+    modifiers: Option<Vec<String>>,
+}
+
+impl DescribeTypeReference {
+    /// Construct a reference using the catalog identity and declaration metadata.
+    pub fn new(
+        resource_id: Option<String>,
+        display: String,
+        array: Option<bool>,
+        modifiers: Option<Vec<String>>,
+    ) -> Self {
+        Self {
+            resource_id,
+            display,
+            array,
+            modifiers,
+        }
+    }
+
+    /// Exact ID of the catalog type, if resolvable.
+    pub fn resource_id(&self) -> Option<&str> {
+        self.resource_id.as_deref()
+    }
+
+    /// Display spelling of the retained type.
+    pub fn display(&self) -> &str {
+        &self.display
+    }
+
+    /// Retained array status.
+    pub const fn array(&self) -> Option<bool> {
+        self.array
+    }
+
+    /// Ordered modifier arguments, where a declaration is retained.
+    pub fn modifiers(&self) -> Option<&[String]> {
+        self.modifiers.as_deref()
+    }
+}
+
 /// Kind-specific definition paired with its wire discriminator.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize)]

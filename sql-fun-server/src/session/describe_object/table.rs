@@ -1,8 +1,8 @@
-use super::{DescribeTarget, location, reference, retained_subset};
+use super::{DescribeTarget, location, reference, resource_name, retained_subset};
 use ::sql_fun_server_api::payloads::{
     DescribeLocation, DescribeMetadata, DescribeReference, DescribeTableAttributes,
     DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
-    DescribeTableConstraintKind,
+    DescribeTableConstraintKind, DescribeTypeReference,
 };
 use ::sql_fun_sqlast::{
     context::BaseParseContext,
@@ -45,7 +45,20 @@ impl DescribeTarget for TableTarget<'_> {
                 .filter_map(|column| {
                     Some(DescribeTableColumn::new(
                         column.name().as_ref()?.as_str().to_owned(),
-                        column.get_type().map(ToString::to_string),
+                        column.get_type().map(|data_type| {
+                            let resource = data_type
+                                .full_name()
+                                .filter(|name| self.catalog.get_type_impl(name).is_some())
+                                .map(|name| format!("type:{}", resource_name(name)));
+                            DescribeTypeReference::new(
+                                resource,
+                                data_type.to_string(),
+                                data_type.is_array(),
+                                column
+                                    .requested_type()
+                                    .map(|declaration| declaration.arguments().to_vec()),
+                            )
+                        }),
                         column.is_not_null(),
                     ))
                 })

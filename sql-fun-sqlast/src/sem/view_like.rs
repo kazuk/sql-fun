@@ -79,7 +79,9 @@ impl ViewLike {
         }
     }
 
-    pub(crate) fn query(&self) -> &SelectStatement {
+    /// Retained query that defines the view.
+    #[must_use]
+    pub fn query(&self) -> &SelectStatement {
         match &self.definition {
             ViewDefinition::View(view) => view.query(),
             ViewDefinition::MaterializedView(view) => view.query(),

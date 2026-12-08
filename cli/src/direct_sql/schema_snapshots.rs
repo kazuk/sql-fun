@@ -63,7 +63,25 @@ impl SchemaSnapshot {
             })
             .collect()
     }
+}
 
+#[cfg(test)]
+mod test_parse_all {
+    use crate::direct_sql::schema_snapshots::SchemaSnapshot;
+    use ::serde_json::json;
+
+    #[test]
+    fn expected_is_required_and_accepts_null() -> ::testresult::TestResult {
+        let mut declaration = json!({"name":"null","resource_id":"table:public.orders","path":"$"});
+        assert!(SchemaSnapshot::parse_all(vec![declaration.clone()]).is_err());
+        declaration["expected"] = json!(null);
+        let snapshots = SchemaSnapshot::parse_all(vec![declaration])?;
+        assert!(snapshots[0].expected().is_null());
+        Ok(())
+    }
+}
+
+impl SchemaSnapshot {
     fn case(&self) -> Case {
         Case::new(&self.declaration.name)
     }
@@ -84,7 +102,7 @@ impl SchemaSnapshot {
         match self.describe(client, handle).await {
             Ok(response) => {
                 if let Some(problem) = self.compare(&response) {
-                    case.set_failures(vec![Difference::Snapshot(problem)]);
+                    case.set_failures(vec![Difference::snapshot(problem)]);
                 }
             }
             Err(error) => case.append_error(&format!(
@@ -127,7 +145,28 @@ impl SchemaSnapshot {
         let count = matches.len();
         matches.exactly_one().map_err(|_| count)
     }
+}
 
+#[cfg(test)]
+mod test_select {
+    use crate::direct_sql::schema_snapshots::SchemaSnapshot;
+    use ::serde_json::json;
+
+    #[test]
+    fn distinguishes_matched_null_from_zero_and_multiple_matches() -> ::testresult::TestResult {
+        let snapshots = SchemaSnapshot::parse_all(vec![
+            json!({"name":"null","resource_id":"table:public.orders","path":"$.values[*]","expected":null}),
+        ])?;
+        let snapshot = &snapshots[0];
+        let null = json!(null);
+        assert_eq!(snapshot.select(&json!({"values":[null]})), Ok(&null));
+        assert_eq!(snapshot.select(&json!({"values":[]})), Err(0));
+        assert_eq!(snapshot.select(&json!({"values":[null,null]})), Err(2));
+        Ok(())
+    }
+}
+
+impl SchemaSnapshot {
     async fn describe(
         &self,
         client: &mut TcpJsonRpcClientAsync,
@@ -137,34 +176,6 @@ impl SchemaSnapshot {
         let result: DescribeObjectResponse =
             request_typed(client, "describe_object", &args).await?;
         Ok(::serde_json::to_value(result)?)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::direct_sql::schema_snapshots::SchemaSnapshot;
-    use ::serde_json::json;
-
-    #[test]
-    fn validates_declarations_and_distinguishes_selection_cardinality() -> ::testresult::TestResult
-    {
-        let inputs = SchemaSnapshot::parse_all(vec![
-            json!({"name":"null","resource_id":"table:public.orders","path":"$.values[*]","expected":null}),
-        ])?;
-        let snapshot = &inputs[0];
-        assert_eq!(
-            snapshot.select(&json!({"values":[null]})),
-            Ok(snapshot.expected())
-        );
-        assert_eq!(snapshot.select(&json!({"values":[]})), Err(0));
-        assert_eq!(snapshot.select(&json!({"values":[null,null]})), Err(2));
-        assert!(
-            SchemaSnapshot::parse_all(vec![
-                json!({"name":"missing","resource_id":"table:public.orders","path":"$"}),
-            ])
-            .is_err()
-        );
-        Ok(())
     }
 }
 

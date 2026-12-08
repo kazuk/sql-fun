@@ -15,10 +15,10 @@ use ::sql_fun_server_api::payloads::{
 };
 use ::sql_fun_sqlast::{
     context::{BaseParseContext, dependency::DependencyIdentity},
-    names::FullName,
+    names::{FullName, TableName},
     sem::{
-        CompositeFieldDefinition, DeclarationCollation, TypeCategory, TypeDefinition,
-        TypeReference, TypeStorage,
+        BuiltinTypeDefinition, CompositeFieldDefinition, CreateCompositeType, CreateDomain,
+        DeclarationCollation, TypeCategory, TypeDefinition, TypeReference, TypeStorage,
     },
 };
 use std::collections::HashSet;
@@ -75,44 +75,89 @@ impl<'a> TypeTarget<'a> {
 
     fn form(&self) -> DescribeTypeForm {
         match self.definition {
-            TypeDefinition::Builtin(definition) => DescribeTypeForm::builtin(
-                self.properties(definition.collatable()),
-                definition.alterable_base(),
-                self.catalog
-                    .builtin_array_catalog_name(self.name)
-                    .map(|name| name.to_string())
-                    .as_deref(),
-                self.array_element()
-                    .as_ref()
-                    .map(|element| type_reference(self.catalog, element, None)),
-            ),
-            TypeDefinition::Base(definition) => {
-                DescribeTypeForm::base(self.properties(definition.collatable()))
-            }
+            TypeDefinition::Builtin(definition) => self.builtin_form(definition),
+            TypeDefinition::Base(definition) => self.base_form(definition),
             TypeDefinition::Shell(_) => DescribeTypeForm::Shell,
             TypeDefinition::Enum(_) => DescribeTypeForm::Enum,
             TypeDefinition::CompositeType(_) => DescribeTypeForm::Composite,
-            TypeDefinition::Domain(domain) => DescribeTypeForm::domain(
-                domain
-                    .base_type()
-                    .map(|base| type_reference(self.catalog, base, domain.requested_base())),
-                domain
-                    .requested_base()
-                    .map(|base| base.value().to_string())
-                    .as_deref(),
-                collation(domain.declaration_collation()),
-            ),
-            TypeDefinition::Array(array) => {
-                DescribeTypeForm::array(type_reference(self.catalog, array.element(), None))
-            }
-            TypeDefinition::TableRef(relation, _) => DescribeTypeForm::relation_row(
-                &relation.full_name().to_string(),
-                self.relation_reference(relation.full_name())
-                    .as_ref()
-                    .map(DescribeObjectReference::resource_id),
-            ),
+            TypeDefinition::Domain(domain) => self.domain_form(domain),
+            TypeDefinition::Array(array) => self.array_form(array.element()),
+            TypeDefinition::TableRef(relation, _) => self.relation_row_form(relation),
             TypeDefinition::ImplicitComposite(_) => DescribeTypeForm::ImplicitComposite,
         }
+    }
+
+    fn builtin_form(&self, definition: &BuiltinTypeDefinition) -> DescribeTypeForm {
+        let array_name = self.catalog.builtin_array_catalog_name(self.name);
+        let element = self.array_element();
+        DescribeTypeForm::builtin(
+            self.properties(definition.collatable()),
+            definition.alterable_base(),
+            array_name.map(|name| name.to_string()).as_deref(),
+            element
+                .as_ref()
+                .map(|ty| type_reference(self.catalog, ty, None)),
+        )
+    }
+
+    fn base_form(&self, definition: &BuiltinTypeDefinition) -> DescribeTypeForm {
+        DescribeTypeForm::base(self.properties(definition.collatable()))
+    }
+
+    fn domain_form(&self, domain: &CreateDomain) -> DescribeTypeForm {
+        let requested = domain.requested_base();
+        let base = domain
+            .base_type()
+            .map(|ty| type_reference(self.catalog, ty, requested));
+        DescribeTypeForm::domain(
+            base,
+            requested.map(|ty| ty.value().to_string()).as_deref(),
+            collation(domain.declaration_collation()),
+        )
+    }
+
+    fn array_form(&self, element: &TypeReference) -> DescribeTypeForm {
+        DescribeTypeForm::array(type_reference(self.catalog, element, None))
+    }
+
+    fn relation_row_form(&self, relation: &TableName) -> DescribeTypeForm {
+        let name = relation.full_name();
+        let reference = self.relation_reference(name);
+        DescribeTypeForm::relation_row(
+            &name.to_string(),
+            reference.as_ref().map(DescribeObjectReference::resource_id),
+        )
+    }
+
+    fn relation_row_creation(&self, relation: &TableName) -> DescribeMetadata<DescribeLocation> {
+        if let Some(table) = self.catalog.get_table_impl(relation.full_name())
+            && let Some(source) = location(table)
+        {
+            DescribeMetadata::Present(source)
+        } else {
+            DescribeMetadata::NotRetained
+        }
+    }
+
+    fn composite_children(&self, composite: &CreateCompositeType) -> DescribeTypeChildren {
+        let fields = composite
+            .fields()
+            .map(|field| self.describe_field(field))
+            .collect();
+        DescribeTypeChildren::composite(fields)
+    }
+
+    fn describe_field(&self, field: &CompositeFieldDefinition) -> DescribeTypeField {
+        let requested = field.requested_type();
+        let ty = field.get_type();
+        DescribeTypeField::new(
+            field.name(),
+            ty.as_ref()
+                .map(|ty| type_reference(self.catalog, ty, requested)),
+            requested.map(|ty| ty.value().to_string()).as_deref(),
+            field.not_null(),
+            collation(field.declaration_collation()),
+        )
     }
 
     fn referenced_types(&self) -> Vec<TypeReference> {
@@ -127,6 +172,14 @@ impl<'a> TypeTarget<'a> {
     }
 }
 
+fn collation(declaration: &DeclarationCollation) -> Option<DescribeTypeCollation> {
+    let lookup = declaration.lookup()?;
+    Some(DescribeTypeCollation::new(
+        &lookup.requested().to_string(),
+        lookup.resolved_name().map(ToString::to_string).as_deref(),
+    ))
+}
+
 impl DescribeTarget for TypeTarget<'_> {
     type Attributes = DescribeTypeAttributes;
     type Children = DescribeTypeChildren;
@@ -134,15 +187,7 @@ impl DescribeTarget for TypeTarget<'_> {
     fn creation(&self) -> DescribeMetadata<DescribeLocation> {
         match self.definition {
             TypeDefinition::Builtin(_) => DescribeMetadata::Absent,
-            TypeDefinition::TableRef(relation, _) => {
-                if let Some(table) = self.catalog.get_table_impl(relation.full_name())
-                    && let Some(source) = location(table)
-                {
-                    DescribeMetadata::Present(source)
-                } else {
-                    DescribeMetadata::NotRetained
-                }
-            }
+            TypeDefinition::TableRef(relation, _) => self.relation_row_creation(relation),
             _ => DescribeMetadata::NotRetained,
         }
     }
@@ -187,25 +232,7 @@ impl DescribeTarget for TypeTarget<'_> {
                 DescribeMetadata::Present(DescribeTypeChildren::enumeration(definition.labels()))
             }
             TypeDefinition::CompositeType(composite) => {
-                let fields = composite
-                    .fields()
-                    .map(|field| {
-                        DescribeTypeField::new(
-                            field.name(),
-                            field
-                                .get_type()
-                                .as_ref()
-                                .map(|ty| type_reference(self.catalog, ty, field.requested_type())),
-                            field
-                                .requested_type()
-                                .map(|decl| decl.value().to_string())
-                                .as_deref(),
-                            field.not_null(),
-                            collation(field.declaration_collation()),
-                        )
-                    })
-                    .collect();
-                DescribeMetadata::Present(DescribeTypeChildren::composite(fields))
+                DescribeMetadata::Present(self.composite_children(composite))
             }
             // Domain constraints and builtin structural children are not retained.
             TypeDefinition::Domain(_) | TypeDefinition::Builtin(_) => DescribeMetadata::NotRetained,
@@ -240,10 +267,215 @@ impl DescribeTarget for TypeTarget<'_> {
     }
 }
 
-fn collation(declaration: &DeclarationCollation) -> Option<DescribeTypeCollation> {
-    let lookup = declaration.lookup()?;
-    Some(DescribeTypeCollation::new(
-        &lookup.requested().to_string(),
-        lookup.resolved_name().map(ToString::to_string).as_deref(),
-    ))
+#[cfg(test)]
+mod tests {
+    use crate::{schema_cache::test_helpers::SchemaProject, test_helpers::heavy};
+    #[cfg(feature = "sqlite")]
+    use crate::{session::describe_object::describe, test_helpers::sqlite_schema};
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn describe_type_round_trips_listed_definitions() {
+        let project = SchemaProject::new();
+        std::fs::write(
+            project.builtin_sql(),
+            "CREATE TABLE public.original (id int4);",
+        )
+        .unwrap();
+        std::fs::write(
+            project.builtin_sql().with_file_name("pg_type.json"),
+            r#"[{"schema":"pg_catalog","name":"int4","collatable":false,"category":"N",
+                "array_name":{"schema":"pg_catalog","name":"_int4"}},
+                {"schema":"pg_catalog","name":"varchar","collatable":true,"category":"S"}]"#,
+        )
+        .unwrap();
+        let request = project.rpc_request(
+            r#"
+            CREATE SCHEMA other;
+            CREATE TYPE public."Item:State" AS ENUM ('opened', 'closed');
+            CREATE TYPE other."Item:State" AS ENUM ('other');
+            CREATE TYPE "fixture.db".public."Item.Spec" AS (state public."Item:State", count int4);
+            CREATE DOMAIN public.item_label AS varchar(12) COLLATE pg_catalog."default";
+            CREATE TYPE public.pending;
+            CREATE TYPE public.custom;
+            CREATE TYPE public.custom (INPUT = custom_in, OUTPUT = custom_out, INTERNALLENGTH = 4);
+            ALTER TABLE public.original RENAME TO current_item;
+            "#,
+        );
+        let mut connection = heavy::Connection::start(4096, 2).await;
+        connection.authenticate().await;
+        let initialized = connection.rpc("initialize_schema_context", &request).await;
+        let context = &initialized["result"]["context_handle"];
+        let listed = connection
+            .rpc(
+                "list_object",
+                &::serde_json::json!({"context_handle": context, "object_kinds": ["Type"]}),
+            )
+            .await;
+        let items = listed["result"]["items"].as_array().unwrap();
+        for (expected, form) in [
+            ("type:public.Item%3AState", "enum"),
+            ("type:other.Item%3AState", "enum"),
+            ("type:fixture%2Edb.public.Item%2ESpec", "composite"),
+            ("type:public.item_label", "domain"),
+            ("type:public.pending", "shell"),
+            ("type:public.custom", "base"),
+            ("type:public.current_item", "relation_row"),
+        ] {
+            let id = &items
+                .iter()
+                .find(|item| item["resource_id"] == expected)
+                .unwrap_or_else(|| {
+                    panic!("missing {expected} in {listed}, initialization: {initialized}")
+                })["resource_id"];
+            let reply = connection
+                .rpc(
+                    "describe_object",
+                    &::serde_json::json!({"context_handle": context, "resource_id": id}),
+                )
+                .await;
+            let result = &reply["result"];
+            assert_eq!(&result["resource_id"], id, "{reply}");
+            assert_eq!(result["definition"]["kind"], "Type");
+            assert_eq!(result["alterations"]["status"], "not_retained");
+            assert_eq!(result["dependents"]["status"], "not_retained");
+            let attributes = &result["definition"]["attributes"]["value"];
+            assert_eq!(attributes["form"]["form"], form);
+            assert_retained_type(expected, result);
+        }
+        for (id, code) in [
+            ("type:public.original", -32054),
+            ("type:public.bad%QQ", -32602),
+        ] {
+            let reply = connection
+                .rpc(
+                    "describe_object",
+                    &::serde_json::json!({"context_handle": context, "resource_id": id}),
+                )
+                .await;
+            assert_eq!(reply["error"]["code"], code, "{reply}");
+        }
+        assert_builtin_type_is_visible(&mut connection, request, context).await;
+        connection.end_requests().await;
+        connection.finish().await.unwrap();
+    }
+
+    fn assert_retained_type(expected: &str, result: &::serde_json::Value) {
+        let attributes = &result["definition"]["attributes"]["value"];
+        let children = &result["definition"]["children"]["value"];
+        match expected {
+            "type:public.Item%3AState" => {
+                assert_eq!(attributes["category"], "E");
+                assert_eq!(
+                    children["labels"],
+                    ::serde_json::json!(["opened", "closed"])
+                );
+            }
+            "type:other.Item%3AState" => {
+                assert_eq!(children["labels"], ::serde_json::json!(["other"]));
+            }
+            "type:fixture%2Edb.public.Item%2ESpec" => {
+                assert_eq!(children["fields"][0]["name"], "state");
+                assert_eq!(
+                    children["fields"][0]["sql_type"]["resource_id"],
+                    "type:public.Item%3AState"
+                );
+                assert_eq!(children["fields"][1]["name"], "count");
+                assert_eq!(result["dependencies"]["status"], "partial");
+                assert_eq!(result["dependencies"]["value"].as_array().unwrap().len(), 2);
+            }
+            "type:public.item_label" => {
+                assert_eq!(result["definition"]["attributes"]["status"], "partial");
+                assert_eq!(result["definition"]["children"]["status"], "not_retained");
+                assert_eq!(
+                    attributes["form"]["base_type"]["resource_id"],
+                    "type:pg_catalog.varchar"
+                );
+                assert_eq!(
+                    attributes["form"]["base_type"]["modifiers"],
+                    ::serde_json::json!(["12"])
+                );
+                assert_eq!(attributes["form"]["base_type"]["encoded_modifier"], 16);
+                assert!(attributes["form"]["collation"]["resolved"].is_string());
+                assert_eq!(
+                    result["dependencies"]["value"][0]["resource_id"],
+                    "type:pg_catalog.varchar"
+                );
+            }
+            "type:public.pending" => {
+                assert!(attributes["category"].is_null());
+                assert_eq!(result["creation"]["status"], "not_retained");
+            }
+            "type:public.custom" => {
+                assert_eq!(attributes["form"]["properties"]["layout"]["length"], 4);
+            }
+            "type:public.current_item" => {
+                assert_eq!(
+                    attributes["form"]["resource_id"],
+                    "table:public.current_item"
+                );
+                assert_eq!(result["creation"]["status"], "present");
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    async fn assert_builtin_type_is_visible(
+        connection: &mut heavy::Connection,
+        mut builtin_request: ::serde_json::Value,
+        context: &::serde_json::Value,
+    ) {
+        builtin_request["schema_level"] = ::serde_json::json!("builtin");
+        let builtin_context = connection
+            .rpc("initialize_schema_context", &builtin_request)
+            .await;
+        let builtin_context = &builtin_context["result"]["context_handle"];
+        let builtin_types = connection
+            .rpc(
+                "list_object",
+                &::serde_json::json!({"context_handle": builtin_context, "object_kinds": ["Type"]}),
+            )
+            .await;
+        let int_id = &builtin_types["result"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["resource_id"] == "type:pg_catalog.int4")
+            .unwrap()["resource_id"];
+        for handle in [builtin_context, context] {
+            let builtin = connection
+                .rpc(
+                    "describe_object",
+                    &::serde_json::json!({"context_handle": handle, "resource_id": int_id}),
+                )
+                .await;
+            assert_eq!(&builtin["result"]["resource_id"], int_id, "{builtin}");
+            assert_eq!(
+                builtin["result"]["creation"]["status"], "absent",
+                "{builtin}"
+            );
+            let attributes = &builtin["result"]["definition"]["attributes"]["value"];
+            assert_eq!(attributes["form"]["form"], "builtin");
+            assert_eq!(attributes["category"], "N");
+            assert_eq!(attributes["form"]["array_catalog_name"], "pg_catalog._int4");
+        }
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn sqlite_description_has_no_postgres_category() {
+        let project = SchemaProject::new();
+        std::fs::write(
+            project.builtin_sql().with_file_name("pg_type.json"),
+            r#"[{"schema":"pg_catalog","name":"int4","collatable":false,"category":"N"}]"#,
+        )
+        .unwrap();
+        let catalog = sqlite_schema(&project, "CREATE TABLE main.items (id INTEGER);");
+        let Ok(description) = describe(catalog.base_context(), "type:pg_catalog.int4") else {
+            panic!("expected a description for the synthetic builtin type");
+        };
+        let description = ::serde_json::to_value(description).unwrap();
+        let attributes = &description["definition"]["attributes"]["value"];
+        assert_eq!(attributes["form"]["form"], "builtin");
+        assert!(attributes["category"].is_null());
+    }
 }

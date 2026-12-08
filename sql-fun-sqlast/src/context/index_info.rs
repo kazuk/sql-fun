@@ -16,6 +16,67 @@ pub trait IndexInfoRead {
     /// Enumerate indexes bound to a qualified relation.
     fn indexes_for_relation(&self, relation: &FullName) -> Vec<&CreateIndex>;
 
+    /// Find the effective index owned by this exact table constraint.
+    fn index_for_constraint(&self, table: &FullName, constraint: &str) -> Option<&CreateIndex> {
+        self.indexes_for_relation(table)
+            .into_iter()
+            .find(|index| index.owning_constraint() == Some((table, constraint)))
+    }
+
     /// Read an index by its exact qualified identity, without search-path expansion.
     fn get_index_impl(&self, index_name: &FullName) -> Option<&CreateIndex>;
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        context::{IndexInfoRead, ParseContext},
+        names::FullName,
+        test_helpers::column_attributes as catalog,
+    };
+
+    #[test]
+    fn finds_only_the_effective_constraint_owned_index() -> testresult::TestResult {
+        let context = catalog::seed(
+            "CREATE TABLE t (id integer CONSTRAINT t_key PRIMARY KEY)",
+            "17",
+        )?;
+        let context = catalog::apply(context, "CREATE INDEX ordinary ON t (id)")?.into_context();
+        let parent = context.freeze();
+        let child = catalog::child(parent.clone());
+        let table = catalog::table_name();
+        let index_name = FullName::with_schema("public", "t_key");
+        assert_eq!(
+            child
+                .index_for_constraint(table.full_name(), "t_key")
+                .unwrap()
+                .name(),
+            &index_name
+        );
+        assert!(
+            child
+                .index_for_constraint(table.full_name(), "ordinary")
+                .is_none()
+        );
+        assert!(
+            child
+                .index_for_constraint(&FullName::with_schema("other", "t"), "t_key")
+                .is_none()
+        );
+
+        let result = catalog::apply(child, "ALTER TABLE t DROP CONSTRAINT t_key")?;
+        assert!(result.context().problems().is_empty());
+        assert!(
+            result
+                .context()
+                .index_for_constraint(table.full_name(), "t_key")
+                .is_none()
+        );
+        assert!(
+            parent
+                .index_for_constraint(table.full_name(), "t_key")
+                .is_some()
+        );
+        Ok(())
+    }
 }

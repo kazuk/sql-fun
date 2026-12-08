@@ -1,7 +1,7 @@
 use crate::sem::ColumnConstraintTrait;
 mod ddl;
 mod serial;
-pub use self::column_def::ColumnDefinition;
+pub use self::column_def::{ColumnCollation, ColumnDefinition};
 pub(crate) use self::serial::SerialSequences;
 use crate::{
     ast::{CreateTableMode, Dialect},

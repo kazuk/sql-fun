@@ -61,3 +61,34 @@ pub(crate) fn sqlite_schema(
     let dump = project.schema("sqlite.sql", sql);
     SqliteDialect::parse_schema_file(&dump, &base, &mut None, &args, &metadata).unwrap()
 }
+
+/// Check retained locations for a builtin definition altered by the RPC fixture.
+pub(crate) fn assert_layered_source_locations(
+    description: &::serde_json::Value,
+    create: &str,
+    alters: &[&str],
+) {
+    assert_eq!(
+        description["creation"]["status"], "present",
+        "{description}"
+    );
+    assert_eq!(
+        description["alterations"]["status"], "present",
+        "{description}"
+    );
+    assert_source_location(&description["creation"]["value"], create, "schema.sql");
+    let locations = description["alterations"]["value"].as_array().unwrap();
+    assert_eq!(locations.len(), alters.len(), "{description}");
+    for (location, sql) in locations.iter().zip(alters) {
+        assert_source_location(location, sql, "rpc.sql");
+    }
+}
+
+fn assert_source_location(location: &::serde_json::Value, expected: &str, file: &str) {
+    let path = std::path::Path::new(location["path"].as_str().unwrap());
+    assert!(path.ends_with(file), "{location}");
+    let sql = std::fs::read_to_string(path).unwrap();
+    let start = usize::try_from(location["start"].as_u64().unwrap()).unwrap();
+    let end = usize::try_from(location["end"].as_u64().unwrap()).unwrap();
+    assert_eq!(sql[start..end].trim().trim_end_matches(';'), expected);
+}

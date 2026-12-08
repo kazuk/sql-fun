@@ -4,7 +4,7 @@
 
 DROP TABLE analysis looks up the requested tables but does **not** remove their
 definitions or free their names for another CREATE during subsequent schema
-analysis.
+analysis ([#1468](https://github.com/kazuk/sql-fun/issues/1468)).
 
 ```sql
 DROP TABLE public.items;

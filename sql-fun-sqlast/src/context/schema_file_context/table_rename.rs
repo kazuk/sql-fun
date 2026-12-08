@@ -30,6 +30,7 @@ impl SchemaFileContext {
         let Some(mut definition) = self.get_table_impl(original.full_name()).cloned() else {
             return AnalysisError::raise_unexpected_none("bound rename table");
         };
+        let previous = definition.clone();
         definition.stage_alter(alteration)?;
         definition.rename_relation(original, destination);
         definition.rename_expressions(original, destination)?;
@@ -63,6 +64,10 @@ impl SchemaFileContext {
             }
         }
         self.rename_foreign_key_owners(&key, destination.full_name(), &definition);
+        self.inner.catalog.clear_sequence_defaults(&key, &previous);
+        self.inner
+            .catalog
+            .refresh_sequence_defaults(destination.full_name(), &definition, None);
         updates.commit(&mut self.inner.catalog, destination);
         Ok(())
     }
@@ -240,7 +245,7 @@ impl RenameUpdates {
             catalog.store_index(&index);
         }
         for mut sequence in self.sequences {
-            sequence.set_owned_by(new);
+            sequence.rename_owning_table(new);
             catalog.store_sequence(sequence.name(), &sequence);
         }
     }

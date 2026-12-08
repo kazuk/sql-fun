@@ -1,9 +1,9 @@
 use crate::{
     ast::AlterSequence as AstAlterSequence,
-    names::{FullName, TableName},
+    names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, AstAndContextPair, CreateSequence, OwnerSpecification,
-        ParseContext, SemAst, SourcePathWithSpan, alter_table::AlterObjSubCommand,
+        AnalysisError, AstAndContextPair, CreateSequence, OwnerSpecification, ParseContext, SemAst,
+        SourcePathWithSpan, alter_table::AlterObjSubCommand,
     },
 };
 
@@ -45,8 +45,11 @@ impl AlterSequence {
         !self.rejected
     }
 
-    pub(crate) fn with_owned_by(mut self, relation: Option<&TableName>) -> Self {
-        self.owned_by = Some(SequenceDependency::from(relation));
+    pub(crate) fn with_owned_by(mut self, column: Option<(TableName, ColumnName)>) -> Self {
+        self.owned_by = Some(SequenceDependency {
+            relation: column.as_ref().map(|(table, _)| table.clone()),
+            column: column.map(|(_, column)| column),
+        });
         self
     }
 
@@ -67,16 +70,27 @@ impl AlterSequence {
 
 /// An explicit sequence dependency, distinguishing OWNED BY NONE from an omitted edit.
 #[derive(Clone, Debug)]
-pub struct SequenceDependency(Option<TableName>);
+pub struct SequenceDependency {
+    relation: Option<TableName>,
+    column: Option<ColumnName>,
+}
 impl From<Option<&TableName>> for SequenceDependency {
     fn from(relation: Option<&TableName>) -> Self {
-        Self(relation.cloned())
+        Self {
+            relation: relation.cloned(),
+            column: None,
+        }
     }
 }
 impl SequenceDependency {
+    /// Bound owning column for an explicit OWNED BY target.
+    pub const fn column(&self) -> Option<&ColumnName> {
+        self.column.as_ref()
+    }
+
     /// Bound owning relation; None is the explicit OWNED BY NONE choice.
     pub const fn relation(&self) -> Option<&TableName> {
-        self.0.as_ref()
+        self.relation.as_ref()
     }
 }
 
@@ -95,21 +109,20 @@ impl AlterSequence {
             .with_source_location(context.get_source_path_with_span());
         for option in ast.options() {
             if option.name() == "owned_by" {
-                let relation =
-                    if let Some(requested) = CreateSequence::owned_table_from_ast_option(option)? {
-                        if let Some(relation) = context.resolve_table_name(&requested) {
-                            Some(relation)
-                        } else {
-                            context.report_analysis_problem(AnalysisProblem::table_not_found(
-                                &requested,
-                            ))?;
-                            alter_sequence.rejected = true;
-                            continue;
-                        }
-                    } else {
-                        None
+                let binding = if let Some((requested, column)) =
+                    CreateSequence::owned_column_from_ast_option(option)?
+                {
+                    let Some(table) =
+                        CreateSequence::resolve_owning_column(&mut context, &requested, &column)?
+                    else {
+                        alter_sequence.rejected = true;
+                        continue;
                     };
-                alter_sequence = alter_sequence.with_owned_by(relation.as_ref());
+                    Some((table, column))
+                } else {
+                    None
+                };
+                alter_sequence = alter_sequence.with_owned_by(binding);
             }
         }
         let context = context.apply_alter_sequence(&alter_sequence)?;

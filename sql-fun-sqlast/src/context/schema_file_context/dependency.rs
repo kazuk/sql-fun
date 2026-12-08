@@ -143,10 +143,9 @@ impl SchemaFileContext {
             self.inner.catalog.store_table(&name, &definition);
         }
         let destination = DependencyIdentity::Index(new.clone());
-        for edge in dependents {
-            self.unregister_dependency(&original, edge.dependent());
-            self.register_dependency(destination.clone(), edge);
-        }
+        self.inner
+            .catalog
+            .rekey_dependency_target(&original, &destination);
         self.clear_dependencies(&original);
         Arc::make_mut(&mut self.inner.catalog.dropped_indexes).insert(old.clone());
         self.store_created_index(replacement);
@@ -338,6 +337,17 @@ impl SchemaCatalog {
         let dependencies = Arc::make_mut(&mut self.dependencies);
         dependencies.replace(target.clone(), dependents);
         dependencies.replace_sources(dependent.clone(), targets);
+    }
+
+    pub(super) fn rekey_dependency_target(
+        &mut self,
+        original: &DependencyIdentity,
+        destination: &DependencyIdentity,
+    ) {
+        for edge in self.registered_dependents(original).to_vec() {
+            self.unregister_dependency(original, edge.dependent());
+            self.register_dependency(destination.clone(), edge);
+        }
     }
 
     pub(super) fn clear_dependencies(&mut self, identity: &DependencyIdentity) {

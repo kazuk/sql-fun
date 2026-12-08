@@ -15,8 +15,8 @@ use crate::{
         AlterColumnAttributes, AlterConstraint, AlterObjSubCommand, AlterTable, AlterView,
         AnalysisError, AnalysisProblem, ColumnAddition, ColumnAttributeAction,
         ColumnAttributeBinding, ColumnDefinition, ColumnDrop, ColumnRename, Constraint,
-        CreateTable, FromClause, OwnerSpecification, ResolutionFailure, ScalarAnalysisContext,
-        SemScalarExpr, SourcePathWithSpan, WithClause,
+        CreateTable, DefaultColumnConstraint, FromClause, OwnerSpecification, ResolutionFailure,
+        ScalarAnalysisContext, SemScalarExpr, SourcePathWithSpan, WithClause,
         problem::{AlterColumnProblem, IndexProblem, IndexProblemKind, ViewProblem},
         search_path::expand_relation_search_path,
     },
@@ -178,8 +178,8 @@ impl AlterObjSubCommand {
         expr: &AstExpr,
     ) -> Result<Self, AnalysisError> {
         let name = ColumnName::from(name);
-        let expr = SemScalarExpr::from_ast_in(expr, context, &ScalarAnalysisContext::default())?;
-        let change = Self::column_default(&name, &expr);
+        let default = DefaultColumnConstraint::from_ast_expression(context, table, &name, expr)?;
+        let change = Self::SetTableColumnDefault(Box::new(default));
         if !Self::check_ast_missing_column(context, table, &name)? {
             return Ok(Self::Rejected(Box::new(change)));
         }
@@ -192,8 +192,8 @@ mod test_analyze_alter_obj_column_default {
     use crate::{
         names::{ColumnName, FullName, TableName},
         sem::{
-            ColumnDefinition, ScalarConstExpr, SemScalarExpr, SourcePathWithSpan,
-            alter_table::AlterObjSubCommand,
+            ColumnConstraintTrait, ColumnDefinition, ScalarConstExpr, SemScalarExpr,
+            SourcePathWithSpan, alter_table::AlterObjSubCommand,
         },
         test_helpers::{TestParseContext, alter_syntax, source_span, test_context},
     };
@@ -222,14 +222,14 @@ mod test_analyze_alter_obj_column_default {
         let table_name = TableName::from(FullName::with_schema("public", "table1"));
         let (res, test_context) =
             AlterObjSubCommand::from_ast_and_report(&command, test_context, &table_name)?;
-        let AlterObjSubCommand::SetColumnDefault(col_name, expr) = res else {
+        let AlterObjSubCommand::SetTableColumnDefault(default) = res else {
             panic!("unexpected response {res:#?}");
         };
-        assert_eq!(col_name.as_str(), "value");
-        let SemScalarExpr::Const(ScalarConstExpr::Integer(val)) = *expr else {
-            panic!("unexpected expr {expr:#?}");
+        assert_eq!(default.column_name().as_str(), "value");
+        let SemScalarExpr::Const(ScalarConstExpr::Integer(val)) = default.expr() else {
+            panic!("unexpected default {default:#?}");
         };
-        assert_eq!(val, 0);
+        assert_eq!(*val, 0);
         assert_eq!(test_context.reported_problem_count(), 0);
 
         Ok(())

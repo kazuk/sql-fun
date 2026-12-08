@@ -2,13 +2,17 @@ use crate::{
     TrieMap,
     ast::ObjectKind,
     context::{
-        ParseContext, SequenceInfoRead, SequenceInfoWrite,
+        BaseParseContext, ParseContext, SequenceInfoRead, SequenceInfoWrite, TableInfoRead,
+        dependency::{
+            CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
+            DependencyRemovalSource,
+        },
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
-    names::{FullName, TableName},
+    names::{ColumnName, FullName, TableName},
     sem::{
-        AlterSequence, AnalysisError, AnalysisProblem, CreateSequence, Kind,
-        search_path::expand_relation_search_path,
+        AlterSequence, AnalysisError, AnalysisProblem, CreateSequence, CreateTable, Kind,
+        OwnerSpecification, search_path::expand_relation_search_path,
     },
 };
 
@@ -37,10 +41,13 @@ impl SequenceInfoRead for SchemaCatalog {
     fn sequence_names(&self) -> Vec<FullName> {
         let mut names = self.base.sequence_names();
         for (_, definition) in self.sequences.0.iter() {
-            if !names.contains(definition.name()) {
+            if self.get_sequence_impl(definition.name()).is_some()
+                && !names.contains(definition.name())
+            {
                 names.push(definition.name().clone());
             }
         }
+        names.retain(|name| self.get_sequence_impl(name).is_some());
         names
     }
 
@@ -51,10 +58,14 @@ impl SequenceInfoRead for SchemaCatalog {
                 sequences.push(inherited);
             }
         }
+        sequences.retain(|definition| self.get_sequence_impl(definition.name()).is_some());
         sequences
     }
 
     fn get_sequence_impl(&self, key: &FullName) -> Option<&CreateSequence> {
+        if self.renamed_relations.contains(key) {
+            return None;
+        }
         if let Some(s) = self.sequences.get(key) {
             Some(s)
         } else {
@@ -87,6 +98,9 @@ impl SequenceInfoWrite for SchemaFileContext {
         mut self,
         create_sequence: &CreateSequence,
     ) -> Result<Self, AnalysisError> {
+        if !create_sequence.can_apply() {
+            return Ok(self);
+        }
         let name = self.creation_name(create_sequence.name(), create_sequence.temporary())?;
         if !self.permits_relation_creation(
             &name,
@@ -94,6 +108,11 @@ impl SequenceInfoWrite for SchemaFileContext {
             create_sequence.if_not_exists(),
             false,
         )? {
+            return Ok(self);
+        }
+        if let Some(table) = create_sequence.owned_by()
+            && !self.permits_sequence_ownership(&name, create_sequence.owner(), table)?
+        {
             return Ok(self);
         }
         self.inner
@@ -207,6 +226,364 @@ mod test_sequence_provenance {
         assert_eq!(location.source_path(), Path::new("alter.sql"));
         assert_eq!(location.span().offset(), 0);
         assert_eq!(location.span().len(), alter.len());
+        Ok(())
+    }
+}
+
+impl SchemaCatalog {
+    fn mask_sequence(&mut self, name: &FullName) {
+        self.renamed_relations.insert(name.clone());
+    }
+
+    pub(super) fn register_sequence_owner(&mut self, name: &FullName, definition: &CreateSequence) {
+        let sequence = DependencyIdentity::Sequence(name.clone());
+        let next = definition
+            .owned_by()
+            .zip(definition.owning_column())
+            .map(|(table, column)| {
+                DependencyIdentity::Column(table.full_name().clone(), column.clone())
+            });
+        let current = self
+            .dependency_targets(&sequence)
+            .iter()
+            .find(|target| matches!(target, DependencyIdentity::Column(_, _)));
+        if current == next.as_ref() {
+            return;
+        }
+        if let Some(target) = current.cloned() {
+            self.unregister_dependency(&target, &sequence);
+        }
+        if let Some(target) = next {
+            self.register_dependency(
+                target,
+                DependencyRegistration::new(
+                    sequence,
+                    DependencyKind::Owned,
+                    std::sync::Arc::new(OwnedSequence(name.clone())),
+                ),
+            );
+        }
+    }
+
+    pub(super) fn refresh_sequence_defaults(
+        &mut self,
+        name: &FullName,
+        table: &CreateTable,
+        previous: Option<&CreateTable>,
+    ) {
+        if let Some(previous) = previous {
+            self.clear_sequence_defaults(name, previous);
+        }
+        for column in table.column_names() {
+            let Some(definition) = table.find_column(&column, false) else {
+                continue;
+            };
+            let dependent = DependencyIdentity::ColumnDefault(name.clone(), column.clone());
+            for target in definition.default_sequence_references() {
+                self.register_dependency(
+                    DependencyIdentity::Sequence(target.clone()),
+                    DependencyRegistration::new(
+                        dependent.clone(),
+                        DependencyKind::Normal,
+                        std::sync::Arc::new(SequenceDefault {
+                            table: name.clone(),
+                            column: column.clone(),
+                        }),
+                    ),
+                );
+            }
+        }
+    }
+
+    pub(super) fn clear_sequence_defaults(&mut self, name: &FullName, table: &CreateTable) {
+        for column in table.column_names() {
+            self.clear_dependency_sources(&DependencyIdentity::ColumnDefault(name.clone(), column));
+        }
+    }
+}
+
+#[derive(Debug)]
+struct OwnedSequence(FullName);
+
+impl CatalogDependent for OwnedSequence {
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        _source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        context.inner.catalog.mask_sequence(&self.0);
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct SequenceDefault {
+    table: FullName,
+    column: ColumnName,
+}
+
+impl CatalogDependent for SequenceDefault {
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        if let Some(mut table) = context.get_table_impl(&self.table).cloned() {
+            table.clear_column_default(&self.column);
+            source.record_table_history(&self.table, &mut table);
+            context.inner.catalog.store_table(&self.table, &table);
+        }
+        Ok(())
+    }
+}
+
+impl SchemaFileContext {
+    fn permits_sequence_ownership(
+        &mut self,
+        sequence: &FullName,
+        owner: Option<&OwnerSpecification>,
+        table: &TableName,
+    ) -> Result<bool, AnalysisError> {
+        let relation = table.full_name();
+        let same_schema =
+            sequence.catalog() == relation.catalog() && sequence.schema() == relation.schema();
+        let different_owners = if let Some(owner) = owner
+            && let Some(sequence_role) = owner.name()
+            && let Some(table) = self.get_table_impl(relation)
+            && let Some(owner) = table.owner()
+            && let Some(table_role) = owner.name()
+        {
+            sequence_role != table_role
+        } else {
+            false
+        };
+        if same_schema && !different_owners {
+            return Ok(true);
+        }
+        self.report_analysis_problem(AnalysisProblem::SequenceOwnershipMismatch)?;
+        Ok(false)
+    }
+}
+
+#[cfg(test)]
+mod sequence_dependency_lifecycle_tests {
+    use std::path::Path;
+
+    use crate::{
+        context::{
+            BaseParseContext, MutSourcePathWithSpan, ParseContext, SequenceInfoRead, TableInfoRead,
+            dependency::{
+                DependencyDropAnalysis, DependencyIdentity, DependencyKind, DependencyRemovalSource,
+            },
+        },
+        names::{ColumnName, FullName, TableName},
+        sem::AlterTable,
+        test_helpers::{ownership::apply_ownership_sql, schema_layer, serial, source_span},
+    };
+
+    #[test]
+    fn catalog_rekeys_and_removes_a_sequence_target() -> testresult::TestResult {
+        let context = serial::context();
+        let context =
+            apply_ownership_sql(context, "CREATE TABLE items (id serial)")?.into_context();
+        let initial_name = FullName::with_schema("public", "items_id_seq");
+        let replacement = FullName::with_schema("public", "counter");
+        let initial = DependencyIdentity::Sequence(initial_name.clone());
+        let destination = DependencyIdentity::Sequence(replacement.clone());
+        let column = ColumnName::from("id");
+        let table_name = FullName::with_schema("public", "items");
+        let default = DependencyIdentity::ColumnDefault(table_name.clone(), column.clone());
+
+        let base = context.freeze();
+        let mut child = schema_layer(Path::new("rename.sql"), &base);
+        let catalog = &mut child.inner.catalog;
+        let renamed = catalog
+            .get_sequence_impl(&initial_name)
+            .unwrap()
+            .with_catalog_name(&replacement);
+        catalog.rekey_dependency_target(&initial, &destination);
+        catalog.clear_dependencies(&initial);
+        catalog.mask_sequence(&initial_name);
+        catalog.store_sequence(&replacement, &renamed);
+        assert!(child.get_sequence_impl(&initial_name).is_none());
+        assert_eq!(
+            child.dependency_targets(&default),
+            std::slice::from_ref(&destination)
+        );
+        assert_eq!(
+            child.registered_dependents(&destination)[0].dependent(),
+            &default
+        );
+
+        let edges = DependencyDropAnalysis::default()
+            .resolve(&child, destination.clone(), true)
+            .unwrap();
+        let source = AlterTable::new(&TableName::from(table_name.clone()), &[], &source_span());
+        child.apply_dependency_removals(
+            &edges,
+            DependencyRemovalSource::from_alter_table(&source),
+        )?;
+        child.inner.catalog.clear_dependencies(&destination);
+        child.inner.catalog.mask_sequence(&replacement);
+        assert!(child.get_sequence_impl(&replacement).is_none());
+        assert!(child.dependency_targets(&default).is_empty());
+        assert!(
+            child
+                .get_table_impl(&table_name)
+                .unwrap()
+                .find_column(&column, false)
+                .unwrap()
+                .default_expression()
+                .is_none()
+        );
+        assert_eq!(
+            base.dependency_targets(&default),
+            std::slice::from_ref(&initial)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn ownership_and_defaults_follow_effective_catalog_changes() -> testresult::TestResult {
+        use DependencyIdentity::{Column, ColumnDefault, Sequence};
+
+        let base = serial::context().freeze();
+        let mut context = schema_layer(Path::new("base.sql"), &base);
+        context.set_source_path_with_span(&source_span());
+        for sql in [
+            "CREATE TABLE items (id serial, other integer)",
+            "CREATE TABLE consumers (a bigint DEFAULT nextval('public.items_id_seq'::regclass), b bigint DEFAULT nextval('items_id_seq'), late bigint DEFAULT nextval('items_id_seq'::text))",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let items = FullName::with_schema("public", "items");
+        let consumers = FullName::with_schema("public", "consumers");
+        let sequence_name = FullName::with_schema("public", "items_id_seq");
+        let sequence = Sequence(sequence_name.clone());
+        let id = ColumnName::from("id");
+        let source = Column(items.clone(), id.clone());
+        let own_default = ColumnDefault(items.clone(), id.clone());
+        let external = ColumnDefault(consumers.clone(), ColumnName::from("a"));
+        let implicit = ColumnDefault(consumers.clone(), ColumnName::from("b"));
+        let late = ColumnDefault(consumers.clone(), ColumnName::from("late"));
+        assert_eq!(
+            context.dependency_targets(&sequence),
+            std::slice::from_ref(&source)
+        );
+        assert_eq!(
+            context.registered_dependents(&source)[0].kind(),
+            DependencyKind::Owned
+        );
+        for dependent in [&own_default, &external, &implicit] {
+            assert_eq!(
+                context.dependency_targets(dependent),
+                std::slice::from_ref(&sequence)
+            );
+        }
+        assert!(context.dependency_targets(&late).is_empty());
+        let inbound = context.registered_dependents(&sequence);
+        assert_eq!(inbound.len(), 3);
+        assert!(
+            inbound
+                .iter()
+                .all(|edge| edge.kind() == DependencyKind::Normal)
+        );
+        assert!(
+            DependencyDropAnalysis::default()
+                .resolve(&context, sequence.clone(), false)
+                .is_none()
+        );
+
+        let base = context.freeze();
+        let mut child = schema_layer(Path::new("child.sql"), &base);
+        child.set_source_path_with_span(&source_span());
+        child = apply_ownership_sql(child, "ALTER SEQUENCE items_id_seq OWNED BY items.missing")?
+            .into_context();
+        assert_eq!(child.problems().len(), 1);
+        assert_eq!(
+            child.dependency_targets(&sequence),
+            std::slice::from_ref(&source)
+        );
+        for sql in [
+            "ALTER SEQUENCE items_id_seq OWNED BY items.other",
+            "ALTER TABLE items RENAME COLUMN other TO renamed",
+            "ALTER TABLE items RENAME TO renamed_items",
+            "ALTER TABLE consumers ALTER COLUMN a SET DEFAULT 42",
+        ] {
+            child = apply_ownership_sql(child, sql)?.into_context();
+        }
+        assert_eq!(child.problems().len(), 1, "{:?}", child.problems());
+        let renamed = FullName::with_schema("public", "renamed_items");
+        let reassigned = Column(renamed.clone(), ColumnName::from("renamed"));
+        assert_eq!(
+            child.dependency_targets(&sequence),
+            std::slice::from_ref(&reassigned)
+        );
+        assert!(child.registered_dependents(&source).is_empty());
+        assert!(child.dependency_targets(&external).is_empty());
+        assert!(child.dependency_targets(&own_default).is_empty());
+        let renamed_default = ColumnDefault(renamed.clone(), id);
+        assert_eq!(
+            child.dependency_targets(&renamed_default),
+            std::slice::from_ref(&sequence)
+        );
+        assert_eq!(
+            base.dependency_targets(&sequence),
+            std::slice::from_ref(&source)
+        );
+        assert_eq!(
+            base.dependency_targets(&external),
+            std::slice::from_ref(&sequence)
+        );
+
+        let mut detached = schema_layer(Path::new("detach.sql"), &base);
+        detached.set_source_path_with_span(&source_span());
+        let detached = apply_ownership_sql(detached, "ALTER SEQUENCE items_id_seq OWNED BY NONE")?
+            .into_context();
+        assert!(detached.dependency_targets(&sequence).is_empty());
+        assert_eq!(detached.registered_dependents(&sequence).len(), 3);
+
+        let targets = [reassigned, renamed_default];
+        assert!(
+            DependencyDropAnalysis::default()
+                .resolve_all(&child, &targets, false)
+                .is_err()
+        );
+        assert!(child.get_sequence_impl(&sequence_name).is_some());
+        let edges = DependencyDropAnalysis::default()
+            .resolve_all(&child, &targets, true)
+            .unwrap();
+        let source = AlterTable::new(&TableName::from(renamed), &[], &source_span());
+        child.apply_dependency_removals(
+            &edges,
+            DependencyRemovalSource::from_alter_table(&source),
+        )?;
+        for target in &targets {
+            child.clear_dependencies(target);
+        }
+        assert!(child.get_sequence_impl(&sequence_name).is_none());
+        assert!(child.registered_dependents(&sequence).is_empty());
+        assert!(child.dependency_targets(&implicit).is_empty());
+        assert!(
+            child
+                .get_table_impl(&consumers)
+                .unwrap()
+                .find_column(&ColumnName::from("b"), false)
+                .unwrap()
+                .default_expression()
+                .is_none()
+        );
+        assert!(
+            child
+                .get_table_impl(&consumers)
+                .unwrap()
+                .find_column(&ColumnName::from("late"), false)
+                .unwrap()
+                .default_expression()
+                .is_some()
+        );
+        assert!(base.get_sequence_impl(&sequence_name).is_some());
         Ok(())
     }
 }

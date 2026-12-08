@@ -2,12 +2,13 @@ use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{Dialect, Expr},
     context::BaseParseContext,
-    names::TableName,
+    names::{FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, InputTypeConstraint, ParseContext, QueryNameResolution,
         ResolvedCast, SemScalarExpr, TypeReference, WildcardQualifiers, WildcardRewriteError,
         parameter_resolution::ParameterResolution,
         scalar_expr::SemScalarExprNode,
+        search_path::expand_relation_search_path,
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
@@ -19,6 +20,8 @@ pub struct ImplicitCastExpr {
     cast_target: TypeReference,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     result_may_be_null: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sequence_reference: Option<FullName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     element_result_may_be_null: Option<bool>,
 }
@@ -39,6 +42,7 @@ impl ImplicitCastExpr {
             value: Box::new(value.clone()),
             cast_target: cast_target.clone(),
             result_may_be_null: false,
+            sequence_reference: None,
             element_result_may_be_null: None,
         }
     }
@@ -48,6 +52,7 @@ impl ImplicitCastExpr {
         context: &impl ParseContext,
         conversion: Option<&ResolvedCast>,
     ) -> Self {
+        self.sequence_reference = bound_sequence(context, &self.cast_target, &self.value);
         if let Some(conversion) = conversion {
             self.set_conversion(context, conversion);
         }
@@ -88,6 +93,8 @@ pub struct TypeCastExpr {
     arg: Box<SemScalarExpr>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     result_may_be_null: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sequence_reference: Option<FullName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     element_result_may_be_null: Option<bool>,
 }
@@ -152,6 +159,7 @@ impl TypeCastExpr {
             resolution: QueryNameResolution::type_reference(target_type),
             arg: Box::new(arg.clone()),
             result_may_be_null: false,
+            sequence_reference: None,
             element_result_may_be_null: None,
         }
     }
@@ -161,6 +169,7 @@ impl TypeCastExpr {
         context: &impl ParseContext,
         conversion: Option<&ResolvedCast>,
     ) -> Self {
+        self.sequence_reference = bound_sequence(context, &self.target_type, &self.arg);
         self.set_conversion(context, conversion);
         self
     }
@@ -269,6 +278,9 @@ impl TypeCastExpr {
         Ok(())
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
+        if let Some(sequence) = &self.sequence_reference {
+            visitor.schema_sequence(sequence)?;
+        }
         self.resolution.visit_type(visitor)?;
         self.arg.visit(visitor)?;
         Ok(())
@@ -284,6 +296,9 @@ impl ImplicitCastExpr {
         Ok(())
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
+        if let Some(sequence) = &self.sequence_reference {
+            visitor.schema_sequence(sequence)?;
+        }
         visitor.schema_type(&self.cast_target)?;
         self.value.visit(visitor)?;
         Ok(())
@@ -391,4 +406,24 @@ impl TypeCastExpr {
         let (argument, target) = self.projection_operand();
         argument.projection_cast(target, bindings)
     }
+}
+
+fn bound_sequence(
+    context: &impl ParseContext,
+    target: &TypeReference,
+    value: &SemScalarExpr,
+) -> Option<FullName> {
+    if context.dialect() != Dialect::postgres()
+        || target != &TypeReference::from_full_name(FullName::with_schema("pg_catalog", "regclass"))
+    {
+        return None;
+    }
+    let literal = value.as_const()?.as_string()?;
+    let name = FullName::parse_regclass(literal)?;
+    expand_relation_search_path(context, &name, |key| {
+        context
+            .object_kind(key)
+            .map(|_| context.get_sequence_impl(key).map(|_| key.clone()))
+    })
+    .flatten()
 }

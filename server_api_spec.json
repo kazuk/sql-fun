@@ -537,6 +537,11 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A sequence and its requested owning table have incompatible ownership.",
+                  "type": "string",
+                  "const": "SequenceOwnershipMismatch"
+                },
+                {
                   "description": "Syntax is unavailable on the explicitly selected engine version.",
                   "type": "object",
                   "properties": {
@@ -6968,6 +6973,11 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A sequence and its requested owning table have incompatible ownership.",
+                  "type": "string",
+                  "const": "SequenceOwnershipMismatch"
+                },
+                {
                   "description": "Syntax is unavailable on the explicitly selected engine version.",
                   "type": "object",
                   "properties": {
@@ -13038,6 +13048,11 @@
                     "Serial"
                   ],
                   "additionalProperties": false
+                },
+                {
+                  "description": "A sequence and its requested owning table have incompatible ownership.",
+                  "type": "string",
+                  "const": "SequenceOwnershipMismatch"
                 },
                 {
                   "description": "Syntax is unavailable on the explicitly selected engine version.",

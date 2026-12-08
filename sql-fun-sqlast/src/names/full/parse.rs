@@ -1,10 +1,23 @@
 use crate::names::FullName;
 
 impl FullName {
+    pub(crate) fn parse_regclass(input: &str) -> Option<Self> {
+        Self::parse_identifier_components(input.trim(), true)
+    }
+
     pub(crate) fn parse_components(input: &str) -> Option<Self> {
+        Self::parse_identifier_components(input, false)
+    }
+
+    fn parse_identifier_components(input: &str, postgres: bool) -> Option<Self> {
         let mut chars = input.chars().peekable();
         let mut parts = Vec::new();
         loop {
+            if postgres {
+                while chars.peek().is_some_and(|c| c.is_ascii_whitespace()) {
+                    chars.next();
+                }
+            }
             let mut part = String::new();
             if chars.peek() == Some(&'"') {
                 chars.next();
@@ -21,17 +34,26 @@ impl FullName {
                 }
             } else {
                 while let Some(&character) = chars.peek() {
-                    if character == '.' {
+                    if character == '.' || (postgres && character.is_ascii_whitespace()) {
                         break;
                     }
                     if !(character.is_alphanumeric() || matches!(character, '_' | '$')) {
                         return None;
                     }
-                    part.push(character);
+                    part.push(if postgres {
+                        character.to_ascii_lowercase()
+                    } else {
+                        character
+                    });
                     chars.next();
                 }
                 if part.is_empty() {
                     return None;
+                }
+            }
+            if postgres {
+                while chars.peek().is_some_and(|c| c.is_ascii_whitespace()) {
+                    chars.next();
                 }
             }
             parts.push(part);

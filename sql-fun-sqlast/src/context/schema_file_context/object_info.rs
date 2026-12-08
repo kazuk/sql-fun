@@ -123,6 +123,7 @@ impl SchemaCatalog {
         self.renamed_relations.remove(name);
         self.view_tombstones.remove(name);
         self.sequences.insert(name, definition);
+        self.register_sequence_owner(name, definition);
         self.objects.insert(&name.to_string(), Kind::sequence());
     }
     pub(super) fn store_index(&mut self, definition: &CreateIndex) {

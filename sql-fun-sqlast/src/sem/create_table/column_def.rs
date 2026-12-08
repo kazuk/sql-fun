@@ -107,6 +107,23 @@ impl ColumnDefinition {
         }
     }
 
+    pub(crate) fn default_sequence_references(&self) -> &[NamesFullName] {
+        self.constraints
+            .iter()
+            .find_map(ColumnConstraint::as_default)
+            .map_or(&[], DefaultColumnConstraint::sequence_references)
+    }
+
+    #[expect(deprecated)]
+    pub(crate) fn replace_default(&mut self, default: Option<DefaultColumnConstraint>) {
+        self.default = None;
+        self.constraints
+            .retain(|constraint| constraint.as_default().is_none());
+        if let Some(default) = default {
+            self.push_constraint(ColumnConstraint::default(default));
+        }
+    }
+
     #[expect(deprecated)]
     pub(crate) fn default_expression(&self) -> Option<&SemScalarExpr> {
         self.constraints

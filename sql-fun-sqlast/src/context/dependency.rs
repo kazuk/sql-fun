@@ -7,7 +7,7 @@ use std::{
 
 use crate::{
     context::{ParseContext, SchemaFileContext},
-    names::FullName,
+    names::{ColumnName, FullName},
     sem::{
         AlterConstraint, AlterTable, AnalysisError, CreateTable, DropView, OperatorIdentity,
         SourcePathWithSpan, ViewDropCause,
@@ -19,6 +19,12 @@ use crate::{
 pub enum DependencyIdentity {
     /// A relation identified by its canonical name.
     Relation(FullName),
+    /// A sequence identified by its canonical catalog name.
+    Sequence(FullName),
+    /// A table column qualified by its canonical table identity.
+    Column(FullName, ColumnName),
+    /// The current default of a bound table column.
+    ColumnDefault(FullName, ColumnName),
     /// A view default that references a relation or its row type.
     ViewDefault(FullName),
     /// A constraint identified by its canonical table and local constraint name.
@@ -52,6 +58,9 @@ impl DependencyIdentity {
     pub(crate) const fn relation_name(&self) -> Option<&FullName> {
         match self {
             Self::Relation(name)
+            | Self::Sequence(name)
+            | Self::Column(name, _)
+            | Self::ColumnDefault(name, _)
             | Self::ViewDefault(name)
             | Self::Index(name)
             | Self::Constraint(name, _)

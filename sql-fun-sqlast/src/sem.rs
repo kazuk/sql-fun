@@ -270,7 +270,9 @@ pub use {
         },
         create_schema::CreateSchema,
         create_seq::CreateSequence,
-        create_table::{ColumnCollection, ColumnDefinition, CreateTable, DropTable},
+        create_table::{
+            ColumnCollation, ColumnCollection, ColumnDefinition, CreateTable, DropTable,
+        },
         create_table_as::CreateTableAs,
         create_view::CreateView,
         cte::{CteStatement, WithClause},

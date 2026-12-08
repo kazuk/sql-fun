@@ -3,13 +3,23 @@ use crate::{
     ast::Dialect,
     names::{ColumnName, FullName as NamesFullName, TableName},
     sem::{
-        AnalysisError, CatalogNameLookup, ColumnConstraint, ColumnDrop,
+        AnalysisError, CatalogNameLookup, CollateColumnConstraint, ColumnConstraint, ColumnDrop,
         ColumnNullabilityConstraint, ColumnRename, ConstraintAction, ConstraintNames,
         DeclarationCollation, DefaultColumnConstraint, DropDependencyKind,
-        GeneratedColumnConstraint, ParseContext, SemScalarExpr, TypeReference, WithTypmod,
+        GeneratedColumnConstraint, IdentityColumnConstraint, ParseContext, SemScalarExpr,
+        TypeReference, WithTypmod,
         traversal::{ColumnRenamer, SemanticVisitor, SemanticVisitorMut},
     },
 };
+
+/// The retained source of an explicit column collation.
+#[derive(Clone, Copy, Debug)]
+pub enum ColumnCollation<'a> {
+    /// A declaration with a catalog lookup result.
+    Declaration(&'a CatalogNameLookup),
+    /// An inline collation constraint.
+    Inline(&'a CollateColumnConstraint),
+}
 
 /// column definitions
 #[derive(Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -272,9 +282,7 @@ impl ColumnDefinition {
         self.set_not_null(Some(value));
     }
     pub(crate) fn has_identity(&self) -> bool {
-        self.constraints
-            .iter()
-            .any(|constraint| constraint.as_identity().is_some())
+        self.identity_constraint().is_some()
     }
     pub(crate) fn has_inline_primary_key(&self) -> bool {
         self.constraints
@@ -282,9 +290,7 @@ impl ColumnDefinition {
             .any(|constraint| constraint.as_primary_key().is_some())
     }
     pub(crate) fn has_generation(&self) -> bool {
-        self.constraints
-            .iter()
-            .any(|constraint| constraint.as_generated().is_some())
+        self.generated_constraint().is_some()
     }
     pub(crate) fn has_stored_generation(&self) -> bool {
         self.constraints.iter().any(|constraint| {
@@ -299,6 +305,117 @@ impl ColumnDefinition {
                 .as_generated()
                 .is_some_and(GeneratedColumnConstraint::is_virtual)
         })
+    }
+}
+
+impl ColumnDefinition {
+    /// The last retained IDENTITY declaration in constraint order.
+    pub fn identity_constraint(&self) -> Option<&IdentityColumnConstraint> {
+        self.constraints
+            .iter()
+            .rev()
+            .find_map(ColumnConstraint::as_identity)
+    }
+
+    /// The last retained generated-column declaration in constraint order.
+    pub fn generated_constraint(&self) -> Option<&GeneratedColumnConstraint> {
+        self.constraints
+            .iter()
+            .rev()
+            .find_map(ColumnConstraint::as_generated)
+    }
+
+    /// The explicit collation lookup, or the first retained inline COLLATE constraint.
+    pub fn explicit_collation(&self) -> Option<ColumnCollation<'_>> {
+        if let Some(lookup) = self.declaration_collation().lookup() {
+            return Some(ColumnCollation::Declaration(lookup));
+        }
+        self.constraints
+            .iter()
+            .find_map(ColumnConstraint::as_collate)
+            .map(ColumnCollation::Inline)
+    }
+}
+
+#[cfg(test)]
+mod test_retained_declarations {
+    use crate::{
+        ast::{GeneratedColumnMode, IdentityColumnMode},
+        names::{ColumnName, FullName},
+        sem::{
+            CatalogNameLookup, CollateColumnConstraint, ColumnConstraint, DeclarationCollation,
+            GeneratedColumnConstraint, IdentityColumnConstraint, ScalarConstExpr, SemScalarExpr,
+            create_table::column_def::{ColumnCollation, ColumnDeclaration, ColumnDefinition},
+        },
+        test_helpers::column_attributes,
+    };
+
+    #[test]
+    fn selects_the_last_retained_identity_and_generation() {
+        let table = column_attributes::table_name();
+        let name = ColumnName::from("id");
+        let mut column = ColumnDefinition::new(&Some(name.clone()), None, None, &[]);
+        assert!(column.identity_constraint().is_none());
+        assert!(column.generated_constraint().is_none());
+
+        for mode in [IdentityColumnMode::Always, IdentityColumnMode::ByDefault] {
+            column.push_constraint(ColumnConstraint::identity(IdentityColumnConstraint::new(
+                &table, &name, mode,
+            )));
+        }
+        let expression = SemScalarExpr::new_const(ScalarConstExpr::new_integer(2));
+        column.push_constraint(ColumnConstraint::generated(GeneratedColumnConstraint::new(
+            &table,
+            &name,
+            SemScalarExpr::new_const(ScalarConstExpr::new_integer(1)),
+            None,
+        )));
+        assert!(column.generated_constraint().unwrap().mode().is_none());
+        column.push_constraint(ColumnConstraint::generated(GeneratedColumnConstraint::new(
+            &table,
+            &name,
+            expression.clone(),
+            Some(GeneratedColumnMode::Stored),
+        )));
+
+        assert!(!column.identity_constraint().unwrap().is_always());
+        let generated = column.generated_constraint().unwrap();
+        assert_eq!(generated.mode(), Some(&GeneratedColumnMode::Stored));
+        assert_eq!(generated.expression(), &expression);
+    }
+
+    #[test]
+    fn prefers_a_retained_lookup_to_the_first_inline_collation() {
+        let table = column_attributes::table_name();
+        let name = ColumnName::from("label");
+        let mut column = ColumnDefinition::new(&Some(name.clone()), None, None, &[]);
+        assert!(column.explicit_collation().is_none());
+        for collation in ["NOCASE", "BINARY"] {
+            column.push_constraint(ColumnConstraint::collate(CollateColumnConstraint::new(
+                &table, &name, collation,
+            )));
+        }
+        assert!(matches!(
+            column.explicit_collation(),
+            Some(ColumnCollation::Inline(inline)) if inline.collation_name() == "NOCASE"
+        ));
+
+        let requested = FullName::from_local_name("custom");
+        let resolved = FullName::with_schema("public", "custom");
+        let context = column_attributes::context("18");
+        for lookup in [
+            CatalogNameLookup::found(&requested, &resolved),
+            CatalogNameLookup::missing(&requested),
+        ] {
+            column.declaration = Some(Box::new(ColumnDeclaration {
+                collation: DeclarationCollation::validate(&context, None, Some(&lookup)),
+                ..ColumnDeclaration::default()
+            }));
+            assert!(matches!(
+                column.explicit_collation(),
+                Some(ColumnCollation::Declaration(actual)) if actual == &lookup
+            ));
+        }
     }
 }
 

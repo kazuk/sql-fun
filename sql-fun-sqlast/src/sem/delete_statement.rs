@@ -184,3 +184,9 @@ impl DeleteStatement {
         result.map(|column| column.create_column_definition())
     }
 }
+
+crate::sem::definition::definition_struct!(DeleteStatement {
+    plain: [target, inherit, indexed, not_indexed],
+    nested: [with, from, predicate, returning],
+    analysis: [target_found, view_support],
+});

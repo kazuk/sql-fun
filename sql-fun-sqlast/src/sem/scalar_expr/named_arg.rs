@@ -59,3 +59,9 @@ impl SemScalarExprNode for NamedArgExpr {
         self.value.is_not_null()
     }
 }
+
+crate::sem::definition::definition_struct!(NamedArgExpr {
+    plain: [name],
+    nested: [value],
+    analysis: [source_span],
+});

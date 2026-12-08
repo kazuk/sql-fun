@@ -24,9 +24,11 @@ trigger or rule ALTER VIEW operations are rejected by the view alteration path;
 broader ALTER VIEW operations remain incomplete. Do not infer support for SQLite
 ALTER VIEW or arbitrary PostgreSQL view alterations from CREATE VIEW support.
 
-PostgreSQL `ALTER VIEW … RENAME TO` and `ALTER VIEW … RENAME COLUMN` do not
-update the analyzed catalog. SET/RESET view options also lack semantic
-application. These limitations are tracked in
+PostgreSQL `ALTER VIEW … RENAME COLUMN` can fail during schema context
+initialization with an unexpected top-level PostgreSQL statement error.
+`ALTER VIEW … RENAME TO` does not update the analyzed catalog.
+SET/RESET view options also lack semantic application. These limitations are
+tracked in
 [#544](https://github.com/kazuk/sql-fun/issues/544).
 
 ## Diagnostics

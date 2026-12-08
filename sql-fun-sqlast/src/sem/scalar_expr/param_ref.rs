@@ -78,3 +78,9 @@ impl ParamRef {
         self.node = None;
     }
 }
+
+crate::sem::definition::definition_struct!(ParamRef {
+    plain: [position],
+    nested: [],
+    analysis: [location, constraint, node],
+});

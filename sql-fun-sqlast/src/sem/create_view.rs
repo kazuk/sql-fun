@@ -125,11 +125,18 @@ impl CreateView {
         self.lineage = lineage.clone();
         self
     }
-    pub(crate) fn apply_column_default(&self, column: &mut ColumnDefinition) {
-        if let Some((_, value)) = self
-            .defaults
+    /// The standalone default currently declared for this view column.
+    #[must_use]
+    pub fn column_default(&self, column: &ColumnName) -> Option<&SemScalarExpr> {
+        self.defaults
             .iter()
-            .find(|(name, _)| column.name().as_ref() == Some(name))
+            .find(|(name, _)| name == column)
+            .map(|(_, value)| value)
+    }
+
+    pub(crate) fn apply_column_default(&self, column: &mut ColumnDefinition) {
+        if let Some(name) = column.name().as_ref()
+            && let Some(value) = self.column_default(name)
         {
             column.replace_view_default(&self.name, value);
         }

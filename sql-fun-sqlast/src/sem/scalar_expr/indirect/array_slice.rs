@@ -138,3 +138,9 @@ impl ArraySlice {
         result
     }
 }
+
+crate::sem::definition::definition_struct!(ArraySlice {
+    plain: [],
+    nested: [array, lower, upper],
+    analysis: [],
+});

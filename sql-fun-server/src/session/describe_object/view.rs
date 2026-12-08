@@ -2,21 +2,26 @@
 
 use crate::{
     json_rpc::JsonRpcError,
-    session::describe_object::{
-        DescribeTarget, related_references, retained_location, retained_locations, type_reference,
+    session::{
+        describe_object::{
+            DescribeTarget, privilege, related_references, retained_location, retained_locations,
+            type_reference,
+        },
+        resource_id::named_resource_id,
     },
 };
 use ::sql_fun_server_api::payloads::{
-    DescribeLocation, DescribeMetadata, DescribeReference, DescribeViewAttributes,
-    DescribeViewCheckOption, DescribeViewColumn, DescribeViewOption, DescribeViewQuery,
+    DescribeLocation, DescribeMetadata, DescribeObjectReference, DescribeReference,
+    DescribeViewAttributes, DescribeViewCheckOption, DescribeViewColumn, DescribeViewOption,
+    DescribeViewQuery, ListObjectKind,
 };
 use ::sql_fun_sqlast::{
     context::{
-        BaseParseContext,
+        BaseParseContext, NamedCatalogKind,
         dependency::{DependencyIdentity, DependencyRegistration},
     },
     names::{ColumnName, FullName},
-    sem::{CreateView, ViewCheckOption, ViewLike, ViewOption},
+    sem::{CreateView, SemScalarExpr, ViewCheckOption, ViewLike, ViewOption},
 };
 
 pub(super) struct ViewTarget<'a> {
@@ -38,6 +43,37 @@ impl<'a> ViewTarget<'a> {
             view,
             definition: view.ordinary_definition()?,
         })
+    }
+    fn rule_references(&self) -> Vec<DescribeReference> {
+        self.definition
+            .rules()
+            .resolve(self.catalog)
+            .into_iter()
+            .map(|rule| {
+                let identity = rule.identity();
+                attachment_reference(
+                    NamedCatalogKind::Rule(identity.target()),
+                    ListObjectKind::Rule,
+                    identity.name(),
+                )
+            })
+            .collect()
+    }
+
+    fn trigger_references(&self) -> Vec<DescribeReference> {
+        self.definition
+            .triggers()
+            .resolve(self.catalog, self.name)
+            .into_iter()
+            .map(|trigger| {
+                let identity = trigger.identity();
+                attachment_reference(
+                    NamedCatalogKind::Trigger(identity.relation()),
+                    ListObjectKind::Trigger,
+                    identity.name(),
+                )
+            })
+            .collect()
     }
 }
 
@@ -75,14 +111,24 @@ impl DescribeTarget for ViewTarget<'_> {
         } else {
             None
         };
+        let privilege_declarations = self
+            .definition
+            .privilege_declarations()
+            .iter()
+            .map(privilege::declaration)
+            .collect();
         Ok(DescribeMetadata::Present(DescribeViewAttributes::new(
-            options, check, owner,
+            options,
+            check,
+            owner,
+            self.rule_references(),
+            self.trigger_references(),
+            privilege_declarations,
         )))
     }
 
     fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
-        // The existing query encoding omits nested output expressions (#1447).
-        describe_query(self.catalog, self.view).map(DescribeMetadata::Partial)
+        describe_query(self.catalog, self.view).map(DescribeMetadata::Present)
     }
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
@@ -111,6 +157,15 @@ impl DescribeTarget for ViewTarget<'_> {
     }
 }
 
+fn attachment_reference(
+    kind: NamedCatalogKind<'_>,
+    wire: ListObjectKind,
+    name: &FullName,
+) -> DescribeReference {
+    let id = named_resource_id(kind, wire.resource_token(), name);
+    DescribeReference::Object(DescribeObjectReference::from(id.as_str()))
+}
+
 fn view_option(option: &ViewOption) -> Result<DescribeViewOption, JsonRpcError> {
     Ok(DescribeViewOption::new(
         option.namespace(),
@@ -133,18 +188,74 @@ pub(super) fn describe_query(
                 .col_type()
                 .as_ref()
                 .map(|value| type_reference(catalog, value, None));
+            let name = column.column_name().as_ref();
+            let default = match (name, view.ordinary_definition()) {
+                (Some(name), Some(view)) => view.column_default(name),
+                _ => None,
+            };
             Ok(DescribeViewColumn::new(
-                column.column_name().as_ref().map(ColumnName::as_str),
+                name.map(ColumnName::as_str),
                 sql_type,
-                column
-                    .expression()
-                    .map(::serde_json::to_value)
-                    .transpose()?,
+                expression_definition(column.expression())?,
+                expression_definition(default)?,
             ))
         })
         .collect::<Result<_, JsonRpcError>>()?;
     Ok(DescribeViewQuery::new(
         columns,
-        ::serde_json::to_value(query)?,
+        ::serde_json::to_value(query.definition())?,
     ))
+}
+
+#[cfg(test)]
+mod test_describe_query {
+    use crate::{
+        schema_cache::test_helpers::SchemaProject, session::describe_object::view::describe_query,
+    };
+    use ::sql_fun_sqlast::{
+        PostgresDialect,
+        context::{BaseContext, ViewInfoRead},
+        names::FullName,
+    };
+
+    #[test]
+    fn ordinary_and_materialized_views_share_the_query_projection() {
+        let project = SchemaProject::new();
+        let (args, metadata) = project.schema_environment();
+        let base = BaseContext::new(&args, &metadata).unwrap().into();
+        let dump = project.schema(
+            "view.sql",
+            "CREATE VIEW a AS SELECT 1 AS n UNION ALL SELECT 2 AS n;
+             CREATE MATERIALIZED VIEW b AS SELECT 1 AS n UNION ALL SELECT 2 AS n;",
+        );
+        let parsed =
+            PostgresDialect::parse_schema_file(&dump, &base, &mut None, &args, &metadata).unwrap();
+        let catalog = parsed.base_context();
+        let a = catalog
+            .get_view_impl(&FullName::with_schema("public", "a"))
+            .unwrap();
+        let b = catalog
+            .get_view_impl(&FullName::with_schema("public", "b"))
+            .unwrap();
+        assert!(b.is_materialized());
+        let (Ok(ordinary), Ok(materialized)) =
+            (describe_query(catalog, a), describe_query(catalog, b))
+        else {
+            panic!("expected query descriptions for both view kinds");
+        };
+        assert_eq!(ordinary.query(), materialized.query());
+        assert_eq!(
+            materialized.query()["Query"]["body"]["Set"]["right"]["Query"]["body"]["Simple"]["result_columns"]
+                [0]["expression"]["Const"]["Integer"],
+            2,
+        );
+    }
+}
+
+fn expression_definition(
+    expression: Option<&SemScalarExpr>,
+) -> Result<Option<::serde_json::Value>, ::serde_json::Error> {
+    expression
+        .map(|value| ::serde_json::to_value(value.definition()))
+        .transpose()
 }

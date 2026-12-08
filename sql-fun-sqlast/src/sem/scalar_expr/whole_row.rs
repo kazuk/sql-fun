@@ -434,3 +434,9 @@ impl RowSource {
         }
     }
 }
+
+crate::sem::definition::definition_struct!(WholeRowExpr {
+    plain: [qualifier],
+    nested: [],
+    analysis: [lookup, fields],
+});

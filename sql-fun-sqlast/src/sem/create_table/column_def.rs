@@ -725,3 +725,17 @@ impl ColumnDefinition {
         Ok(())
     }
 }
+
+crate::sem::definition::definition_struct!(
+    #[allow(deprecated)]
+    ColumnDefinition {
+        plain: [name, type_ref],
+        nested: [declaration],
+        analysis: [is_not_null, default, constraints, attributes],
+    }
+);
+crate::sem::definition::definition_struct!(ColumnDeclaration {
+    plain: [],
+    nested: [requested_type, collation],
+    analysis: [rejected],
+});

@@ -99,3 +99,9 @@ impl SystemColumnRef {
         Some((self.alias.as_str(), &self.column))
     }
 }
+
+crate::sem::definition::definition_struct!(SystemColumnRef {
+    plain: [alias, column, attribute, table],
+    nested: [],
+    analysis: [column_type, source_nullable],
+});

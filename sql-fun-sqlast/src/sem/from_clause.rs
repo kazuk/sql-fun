@@ -553,3 +553,5 @@ impl FromClause {
         Ok(())
     }
 }
+
+crate::sem::definition::definition_newtype!(FromClause);

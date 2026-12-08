@@ -187,3 +187,9 @@ impl GroupedDataSource {
         Ok(ProjectionColumns::from(columns).names())
     }
 }
+
+crate::sem::definition::definition_struct!(GroupedDataSource {
+    plain: [alias],
+    nested: [source],
+    analysis: [],
+});

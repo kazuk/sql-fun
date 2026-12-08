@@ -19,15 +19,23 @@ impl SchemaFileContext {
         let Some(mut table) = self.get_table_impl(target.full_name()).cloned() else {
             return AnalysisError::raise_unexpected_none("bound column rename table");
         };
-        let previous = table.clone();
         table.stage_alter(alteration)?;
         table.rename_column_dependencies(rename, true)?;
         let updates = RenameUpdates::prepare_column(self, rename)?;
         self.inner.catalog.store_table(target.full_name(), &table);
         updates.commit(&mut self.inner.catalog, target);
-        self.inner
-            .catalog
-            .refresh_sequence_defaults(target.full_name(), &table, Some(&previous));
+        if let Some(source) = rename.source()
+            && let Some(column) = source.name()
+        {
+            let mut destination = column.clone();
+            rename.rename_name(&mut destination);
+            self.inner.catalog.move_column_default(
+                target.full_name(),
+                &table,
+                column,
+                &destination,
+            );
+        }
         for mut sequence in self.sequences_owned_by(target) {
             if let Some(mut column) = sequence.owning_column().cloned() {
                 rename.rename_name(&mut column);

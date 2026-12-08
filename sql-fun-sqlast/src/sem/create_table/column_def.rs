@@ -107,6 +107,19 @@ impl ColumnDefinition {
         }
     }
 
+    pub(crate) fn rekey_default_sequence(
+        &mut self,
+        old: &NamesFullName,
+        new: &NamesFullName,
+    ) -> Result<(), AnalysisError> {
+        for constraint in &mut self.constraints {
+            if let ColumnConstraint::Default(default) = constraint {
+                default.rekey_sequence_reference(old, new)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn default_sequence_references(&self) -> &[NamesFullName] {
         self.constraints
             .iter()

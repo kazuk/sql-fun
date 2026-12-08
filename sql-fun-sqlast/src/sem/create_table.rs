@@ -12,10 +12,10 @@ use crate::{
         ColumnAttributeAction, ColumnConstraint, ColumnDrop, ColumnDropOutcome,
         ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintAction,
         ConstraintChangeOutcome, ConstraintNames, ConstraintTarget, CreateIndex, CreateSequence,
-        ForeignKeyColumnConstraint, ForeignKeyConstraint, ImplicitChange, IndirectionExpr,
-        InsertArbiter, Kind, ObjectPrivilegeDeclaration, OwnerSpecification, ReplicaIdentity,
-        RuleIdentity, RuleReferences, SemScalarExpr, SourcePathWithSpan, TriggerReferences,
-        TypeReference,
+        DefaultColumnConstraint, ForeignKeyColumnConstraint, ForeignKeyConstraint, ImplicitChange,
+        IndirectionExpr, InsertArbiter, Kind, ObjectPrivilegeDeclaration, OwnerSpecification,
+        ReplicaIdentity, RuleIdentity, RuleReferences, SemScalarExpr, SourcePathWithSpan,
+        TriggerReferences, TypeReference,
         alter_table::AlterObjSubCommand,
         problem::{AlterColumnProblem, CreationProblem},
         traversal::{RelationRenamer, SemanticVisitor, SemanticVisitorMut},
@@ -582,6 +582,20 @@ impl CreateTable {
         Ok(true)
     }
 
+    pub(crate) fn has_serial_sequence(&self, name: &FullName) -> bool {
+        self.serial_sequences
+            .iter()
+            .any(|sequence| sequence.name() == name)
+    }
+
+    pub(crate) fn rekey_serial_sequence(&mut self, old: &FullName, new: &FullName) {
+        for sequence in &mut self.serial_sequences {
+            if sequence.name() == old {
+                *sequence = sequence.with_catalog_name(new);
+            }
+        }
+    }
+
     pub(crate) fn serial_sequences(&self) -> &[CreateSequence] {
         &self.serial_sequences
     }
@@ -766,6 +780,24 @@ impl CreateTable {
     #[must_use]
     pub fn get_column_at(&self, column_index: usize) -> Option<&ColumnDefinition> {
         self.columns.get_at(column_index)
+    }
+
+    fn apply_analyzed_default(&mut self, default: &DefaultColumnConstraint) {
+        if let Some(column) = self.columns.get_column_mut(default.column_name()) {
+            column.replace_default(Some(default.clone()));
+        }
+    }
+
+    pub(crate) fn rekey_default_sequence(
+        &mut self,
+        column: &ColumnName,
+        old: &FullName,
+        new: &FullName,
+    ) -> Result<(), AnalysisError> {
+        let Some(definition) = self.columns.get_column_mut(column) else {
+            return AnalysisError::raise_unexpected_none("sequence default column");
+        };
+        definition.rekey_default_sequence(old, new)
     }
 
     pub(crate) fn clear_column_default(&mut self, column: &ColumnName) {
@@ -972,9 +1004,7 @@ impl CreateTable {
                     }
                 }
                 AlterObjSubCommand::SetTableColumnDefault(default) => {
-                    if let Some(column) = self.columns.get_column_mut(default.column_name()) {
-                        column.replace_default(Some(default.as_ref().clone()));
-                    }
+                    self.apply_analyzed_default(default);
                 }
                 AlterObjSubCommand::DropColumnDefault(_) => todo!(),
                 AlterObjSubCommand::AddConstraint(constraint) => {

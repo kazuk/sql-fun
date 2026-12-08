@@ -12,3 +12,4 @@ CREATE SEQUENCE serial_collision_id_seq;
 CREATE TABLE serial_collision(id serial);
 CREATE TABLE "Serial Table"("Serial Column" bigserial);
 CREATE SCHEMA serial_other;
+CREATE TABLE serial_other.items (id integer);

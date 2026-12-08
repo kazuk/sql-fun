@@ -320,5 +320,15 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "alter-owning-table-must-share-sequence-schema",
+    "sql": "ALTER SEQUENCE serial_collision_id_seq OWNED BY serial_other.items.id",
+    "expected": {
+      "diagnostics": [
+        "sequence_ownership_mismatch"
+      ],
+      "columns": []
+    }
   }
 ]

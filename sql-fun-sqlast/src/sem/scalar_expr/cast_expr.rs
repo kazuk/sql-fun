@@ -270,6 +270,12 @@ fn cast_nullability(result_may_be_null: bool, operand: &SemScalarExpr) -> Option
 }
 
 impl TypeCastExpr {
+    pub(crate) fn rekey_sequence_reference(&mut self, old: &FullName, new: &FullName) {
+        if self.sequence_reference.as_ref() == Some(old) {
+            self.sequence_reference = Some(new.clone());
+        }
+    }
+
     pub(crate) fn walk<V: SemanticVisitorMut>(
         &mut self,
         visitor: &mut V,
@@ -288,6 +294,12 @@ impl TypeCastExpr {
 }
 
 impl ImplicitCastExpr {
+    pub(crate) fn rekey_sequence_reference(&mut self, old: &FullName, new: &FullName) {
+        if self.sequence_reference.as_ref() == Some(old) {
+            self.sequence_reference = Some(new.clone());
+        }
+    }
+
     pub(crate) fn walk<V: SemanticVisitorMut>(
         &mut self,
         visitor: &mut V,

@@ -137,3 +137,9 @@ impl ArrayIndex {
         result
     }
 }
+
+crate::sem::definition::definition_struct!(ArrayIndex {
+    plain: [],
+    nested: [array, index],
+    analysis: [item_type],
+});

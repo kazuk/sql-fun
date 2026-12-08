@@ -286,3 +286,15 @@ impl MergeRecordDataSource {
         self.source().projection_is_table_dependent(context)
     }
 }
+
+crate::sem::definition::definition_struct!(MergeRecordDataSource {
+    plain: [role, target_alias],
+    nested: [source],
+    analysis: [
+        nullable,
+        merge_action_available,
+        old_nullable,
+        new_nullable,
+        row_images_enabled
+    ],
+});

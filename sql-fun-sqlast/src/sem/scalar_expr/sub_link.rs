@@ -94,3 +94,9 @@ impl SubLinkExpr {
         Ok(())
     }
 }
+
+crate::sem::definition::definition_struct!(SubLinkExpr {
+    plain: [],
+    nested: [subselect],
+    analysis: [type_ref],
+});

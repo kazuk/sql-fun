@@ -172,3 +172,15 @@ mod test_analyzed_json_table {
         assert!(parameters.parameter(2).is_some());
     }
 }
+
+crate::sem::definition::definition_struct!(JsonTableSource {
+    plain: [alias, options, row_path_name],
+    nested: [arguments, columns],
+    analysis: [],
+});
+
+crate::sem::definition::definition_struct!(JsonTableColumn {
+    plain: [kind, path_name, path_operand, options],
+    nested: [definition, children],
+    analysis: [],
+});

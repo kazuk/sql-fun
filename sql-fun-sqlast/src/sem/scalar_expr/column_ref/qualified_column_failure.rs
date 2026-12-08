@@ -135,3 +135,9 @@ impl QualifiedColumnFailure {
         Self::report(context, qualifier, column, FailureKind::ambiguous())
     }
 }
+
+crate::sem::definition::definition_struct!(QualifiedColumnFailure {
+    plain: [qualifier, column],
+    nested: [],
+    analysis: [kind],
+});

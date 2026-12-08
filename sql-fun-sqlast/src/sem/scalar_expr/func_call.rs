@@ -500,6 +500,23 @@ mod implementation {
             );
         }
     }
+    crate::sem::definition::definition_struct!(FuncCallArgs {
+        plain: [],
+        nested: [arg_expr],
+        analysis: [arg_definition, position],
+    });
+
+    crate::sem::definition::definition_struct!(FuncCallExpr {
+        plain: [func_name],
+        nested: [args, modifiers],
+        analysis: [name_resolution, candidates, overload, signature_deferred],
+    });
+
+    crate::sem::definition::definition_struct!(FunctionBinding {
+        plain: [name],
+        nested: [modifiers],
+        analysis: [resolution, overload, candidates, argument_definitions],
+    });
 }
 
 pub use self::implementation::{FuncCallArgs, FuncCallExpr, FunctionBinding};

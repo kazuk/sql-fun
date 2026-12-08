@@ -349,3 +349,10 @@ impl SemScalarExpr {
         self.as_indirection()?.selected_row_field()
     }
 }
+
+crate::sem::definition::definition_enum!(IndirectionExpr {
+    plain: [],
+    nested: [ArrayIndex, ArraySlice, ArraySubscripts, MemberRef],
+    transparent: [],
+    unit: [],
+});

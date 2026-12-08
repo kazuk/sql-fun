@@ -878,3 +878,23 @@ impl MembershipExpr {
         Ok(())
     }
 }
+
+crate::sem::definition::definition_struct!(MembershipExpr {
+    plain: [negated],
+    nested: [left, right],
+    analysis: [
+        binding,
+        comparisons,
+        types,
+        invalid,
+        comparison_not_null,
+        node
+    ],
+});
+
+crate::sem::definition::definition_enum!(MembershipOperands {
+    plain: [],
+    nested: [List, Query],
+    transparent: [],
+    unit: [],
+});

@@ -735,3 +735,15 @@ impl SetOperationQuery {
         self.columns.walk(visitor)
     }
 }
+
+crate::sem::definition::definition_struct!(SetOperationQuery {
+    plain: [kind],
+    nested: [left, right],
+    analysis: [
+        columns,
+        results,
+        width_invalid,
+        recursive_binding,
+        recursive_type_invalid
+    ],
+});

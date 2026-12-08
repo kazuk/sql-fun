@@ -670,3 +670,15 @@ impl CaseExpr {
         self.condition_nodes.clear();
     }
 }
+
+crate::sem::definition::definition_struct!(CaseWhen {
+    plain: [],
+    nested: [when_value, result],
+    analysis: [comparison],
+});
+
+crate::sem::definition::definition_struct!(CaseExpr {
+    plain: [],
+    nested: [arg_expr, when_exprs, default_expr],
+    analysis: [case_expr_type, is_not_null, types, node, condition_nodes],
+});

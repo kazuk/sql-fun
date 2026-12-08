@@ -102,3 +102,9 @@ impl CteColumnRef {
         Some((self.alias.as_str(), &self.column_name))
     }
 }
+
+crate::sem::definition::definition_struct!(CteColumnRef {
+    plain: [alias, cte_name, column_name],
+    nested: [unqualified],
+    analysis: [column_def, source_nullable],
+});

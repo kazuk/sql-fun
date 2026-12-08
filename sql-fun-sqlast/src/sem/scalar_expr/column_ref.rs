@@ -649,3 +649,29 @@ impl ColumnReferenceExpr {
         Ok(())
     }
 }
+
+crate::sem::definition::definition_enum!(ColumnReferenceExpr {
+    plain: [
+        UndefinedAlias,
+        UndefinedTableOrView,
+        UndefinedFunction,
+        UndefinedColumn,
+        AmbiguousColumnRef
+    ],
+    nested: [
+        DeleteRow,
+        QualifiedFailure,
+        MergeRecord,
+        OutputColumn,
+        CteColumn,
+        TableColumn,
+        SystemColumn,
+        ViewColumn,
+        TableFuncColumn,
+        JsonTableColumn,
+        XmlTableColumn,
+        SubQueryColumn
+    ],
+    transparent: [],
+    unit: [],
+});

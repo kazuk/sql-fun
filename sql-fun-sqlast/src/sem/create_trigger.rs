@@ -2,7 +2,7 @@ mod ast;
 
 use crate::{
     ast::Dialect,
-    context::{bind_trigger_relation, trigger_relation_name},
+    context::{BaseParseContext, bind_trigger_relation, trigger_relation_name},
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnDrop, ColumnRename,
@@ -215,6 +215,26 @@ impl TriggerReferences {
     }
     pub(crate) fn dissociate(&mut self, name: &FullName) {
         self.0.retain(|stored| stored != name);
+    }
+    /// Resolve each reference through the effective context, using its dialect namespace.
+    pub fn resolve<'a>(
+        &self,
+        context: &'a (impl BaseParseContext + ?Sized),
+        target: &FullName,
+    ) -> Vec<&'a CreateTrigger> {
+        let sqlite = Dialect::from(context.metadata()) == Dialect::sqlite();
+        let mut definitions = Vec::new();
+        for name in &self.0 {
+            let identity = if sqlite {
+                TriggerIdentity::sqlite(name)
+            } else {
+                TriggerIdentity::postgres(target, name)
+            };
+            if let Some(definition) = context.trigger(&identity) {
+                definitions.push(definition);
+            }
+        }
+        definitions
     }
 }
 

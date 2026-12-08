@@ -67,6 +67,7 @@ pub(crate) use self::{
     document::{DocumentFormat, DocumentOption},
     whole_row::WholeRowFields,
 };
+use crate::sem::definition::DefinitionRef;
 use crate::{
     StringSpan,
     ast::{Dialect, Expr as AstExpr, Name, TypeName, ddl::AlterDefinition as AstAlterDefinition},
@@ -2334,3 +2335,51 @@ impl SemScalarExpr {
         }
     }
 }
+
+impl SemScalarExpr {
+    /// Serialize the retained SQL definition independently of the semantic encoding.
+    #[must_use]
+    pub const fn definition(&self) -> impl ::serde::Serialize + '_ {
+        DefinitionRef(self)
+    }
+}
+
+crate::sem::definition::definition_enum!(SemScalarExpr {
+    plain: [Const, SqlValue, Unexpected],
+    nested: [
+        SourceColumn,
+        WholeRow,
+        Row,
+        Array,
+        ArraySubquery,
+        Document,
+        ColumnRef,
+        FuncCall,
+        Grouping,
+        Arith,
+        TypeCast,
+        Case,
+        Boolean,
+        NullTest,
+        TruthTest,
+        Distinct,
+        Membership,
+        SubLink,
+        Exists,
+        Coalesce,
+        MinMax,
+        Collate,
+        Param,
+        Constrained,
+        NamedArg,
+        Indirection,
+        List,
+        Raise
+    ],
+    transparent: [ImplicitCast],
+    unit: [MergeAction],
+});
+
+crate::sem::definition::definition_newtype!(ListExpr);
+
+crate::sem::definition::definition_newtype!(RowExpr);

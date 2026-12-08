@@ -345,3 +345,16 @@ mod test_resolves_portal_in_current_context {
         );
     }
 }
+
+crate::sem::definition::definition_struct!(DeleteCursor {
+    plain: [name, parameter],
+    nested: [],
+    analysis: [binding],
+});
+
+crate::sem::definition::definition_enum!(DeletePredicate {
+    plain: [],
+    nested: [Expression, CurrentOf],
+    transparent: [],
+    unit: [],
+});

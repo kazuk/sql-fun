@@ -64,6 +64,7 @@ mod cursor_info;
 mod data_source;
 mod declaration_collation;
 mod def_elem;
+mod definition;
 mod delete_statement;
 mod deprecated_lint;
 mod dml_target;

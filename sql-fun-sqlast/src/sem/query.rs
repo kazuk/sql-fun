@@ -1241,3 +1241,73 @@ impl SelectDestination {
         &self.persistence
     }
 }
+
+crate::sem::definition::definition_struct!(QueryName {
+    plain: [name],
+    nested: [],
+    analysis: [resolution],
+});
+crate::sem::definition::definition_struct!(QueryOrder {
+    plain: [descending, nulls_first],
+    nested: [expression, using],
+    analysis: [],
+});
+crate::sem::definition::definition_struct!(QueryFrame {
+    plain: [mode, exclusion],
+    nested: [start, end],
+    analysis: [],
+});
+crate::sem::definition::definition_struct!(QueryWindow {
+    plain: [name, reference_only],
+    nested: [reference, partition, order, frame],
+    analysis: [],
+});
+crate::sem::definition::definition_struct!(SelectClauses {
+    plain: [group_distinct, into],
+    nested: [distinct, group, having, windows],
+    analysis: [],
+});
+crate::sem::definition::definition_struct!(FunctionModifiers {
+    plain: [distinct, star, variadic, within_group],
+    nested: [within_order, order, filter, over],
+    analysis: [],
+});
+crate::sem::definition::definition_struct!(QueryLock {
+    plain: [strength, wait],
+    nested: [relations],
+    analysis: [],
+});
+crate::sem::definition::definition_struct!(SemanticQuery {
+    plain: [recursive, with_ties, set_all],
+    nested: [with, body, order, limit, offset, locks],
+    analysis: [],
+});
+crate::sem::definition::definition_struct!(SemanticValues {
+    plain: [],
+    nested: [rows],
+    analysis: [columns],
+});
+crate::sem::definition::definition_struct!(QueryCte {
+    plain: [name, columns, materialized],
+    nested: [statement],
+    analysis: [resolution_order],
+});
+crate::sem::definition::definition_struct!(ResolvedOperator {
+    plain: [name],
+    nested: [],
+    analysis: [resolution, signatures, application_overloads],
+});
+
+crate::sem::definition::definition_enum!(QueryGrouping {
+    plain: [],
+    nested: [Expression, Rollup, Cube, Sets, Simple],
+    transparent: [],
+    unit: [Empty],
+});
+
+crate::sem::definition::definition_enum!(QueryFrameBound {
+    plain: [],
+    nested: [Preceding, Following],
+    transparent: [],
+    unit: [UnboundedPreceding, CurrentRow, UnboundedFollowing],
+});

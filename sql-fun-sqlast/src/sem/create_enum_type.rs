@@ -78,6 +78,11 @@ impl CreateEnum {
         definition
     }
 
+    /// Labels in declaration order.
+    pub fn labels(&self) -> impl Iterator<Item = &str> {
+        self.values.iter().map(|value| value.name.as_str())
+    }
+
     /// get values
     #[must_use]
     pub const fn values(&self) -> &Vec<EnumValueDefinition> {
@@ -88,13 +93,6 @@ impl CreateEnum {
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EnumValueDefinition {
     name: String,
-}
-
-impl EnumValueDefinition {
-    /// Label as stored in the enum definition.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
 }
 
 // Ownership is not part of SQL type identity or the serialized definition.

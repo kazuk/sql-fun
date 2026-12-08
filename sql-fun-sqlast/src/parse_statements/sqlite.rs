@@ -124,7 +124,7 @@ mod diagnostic_tests {
 
 impl std::iter::FusedIterator for SqliteStatements<'_> {}
 
-fn error_position(error: &TursoError) -> Option<StringSpan> {
+const fn error_position(error: &TursoError) -> Option<StringSpan> {
     // Match the primary diagnostic labels in the pinned Turso error definition.
     let span = match error {
         TursoError::UnrecognizedToken { span, .. }

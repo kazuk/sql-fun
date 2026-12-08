@@ -454,6 +454,14 @@ impl TypeInfoRead for BaseContext {
         self.array_names.get(&key.to_string()).cloned()
     }
 
+    fn builtin_array_catalog_name(&self, element: &FullName) -> Option<FullName> {
+        let (name, _) = self
+            .array_names
+            .iter()
+            .find(|(_, array)| array.full_name() == Some(element))?;
+        name.parse().ok()
+    }
+
     fn get_array_item_type(&self, type_name: &TypeReference) -> Option<TypeReference> {
         if type_name.is_array() == Some(true) {
             Some(type_name.element_type())

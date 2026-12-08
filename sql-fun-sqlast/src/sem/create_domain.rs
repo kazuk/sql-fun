@@ -142,7 +142,8 @@ impl CreateDomain {
     }
 
     /// Resolved base type, including array qualification, when lookup succeeded.
-    pub(crate) const fn base_type(&self) -> Option<&TypeReference> {
+    /// Resolved base type of the domain.
+    pub const fn base_type(&self) -> Option<&TypeReference> {
         self.base_type.as_ref()
     }
 

@@ -22,6 +22,12 @@ pub trait TypeInfoRead {
         None
     }
 
+    /// Return the recorded PostgreSQL array catalog name for a builtin element type.
+    /// Generated names inferred for SQL declarations are excluded.
+    fn builtin_array_catalog_name(&self, _element: &FullName) -> Option<FullName> {
+        None
+    }
+
     /// Whether a builtin has a default B-tree comparison implementation,
     /// including PostgreSQL binary-compatible operator-class input types.
     /// `Some(true)` and `Some(false)` are catalog-backed answers; `None` means

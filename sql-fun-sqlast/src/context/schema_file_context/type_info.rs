@@ -55,6 +55,10 @@ impl TypeInfoRead for SchemaCatalog {
         self.types.generated_array_type(key, &self.renamed_types)
     }
 
+    fn builtin_array_catalog_name(&self, element: &FullName) -> Option<FullName> {
+        self.base.builtin_array_catalog_name(element)
+    }
+
     fn get_array_item_type(&self, type_name: &TypeReference) -> Option<TypeReference> {
         if type_name.is_array() == Some(true) {
             Some(type_name.element_type())
@@ -83,6 +87,10 @@ impl TypeInfoRead for SchemaFileContext {
 
     fn array_type_by_catalog_name(&self, key: &FullName) -> Option<TypeReference> {
         self.inner.catalog.array_type_by_catalog_name(key)
+    }
+
+    fn builtin_array_catalog_name(&self, element: &FullName) -> Option<FullName> {
+        self.inner.catalog.builtin_array_catalog_name(element)
     }
 
     fn get_array_item_type(&self, type_name: &TypeReference) -> Option<TypeReference> {

@@ -90,6 +90,13 @@ pub struct EnumValueDefinition {
     name: String,
 }
 
+impl EnumValueDefinition {
+    /// Label as stored in the enum definition.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
 // Ownership is not part of SQL type identity or the serialized definition.
 impl PartialEq for CreateEnum {
     fn eq(&self, other: &Self) -> bool {

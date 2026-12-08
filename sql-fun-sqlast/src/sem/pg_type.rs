@@ -41,8 +41,9 @@ pub enum TypeDefinition {
     ImplicitComposite(ColumnCollection),
 }
 
+/// Retained physical representation of a PostgreSQL type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub(crate) struct PhysicalTypeLayout {
+pub struct PhysicalTypeLayout {
     length: i16,
     alignment: char,
     by_value: bool,
@@ -78,6 +79,21 @@ impl TypeStorage {
 }
 
 impl PhysicalTypeLayout {
+    /// PostgreSQL catalog length in bytes, or a negative layout code.
+    pub const fn length(self) -> i16 {
+        self.length
+    }
+
+    /// PostgreSQL catalog alignment code.
+    pub const fn alignment(self) -> char {
+        self.alignment
+    }
+
+    /// Whether PostgreSQL passes values by value.
+    pub const fn by_value(self) -> bool {
+        self.by_value
+    }
+
     pub(crate) const fn is_varlena(self) -> bool {
         self.length == -1
     }
@@ -109,6 +125,18 @@ pub struct BuiltinTypeDefinition {
     alterable_base: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     storage: Option<TypeStorage>,
+}
+
+impl BuiltinTypeDefinition {
+    /// Whether the catalog records this type as collatable.
+    pub const fn collatable(&self) -> Option<bool> {
+        self.collatable
+    }
+
+    /// Whether the catalog identifies this builtin as an alterable base type.
+    pub const fn alterable_base(&self) -> Option<bool> {
+        self.alterable_base
+    }
 }
 
 impl PartialEq for BuiltinTypeDefinition {
@@ -229,7 +257,7 @@ impl TypeDefinition {
     ///
     /// Missing metadata, unresolved domains, and non-PostgreSQL contexts
     /// return `None`, distinct from the PostgreSQL codes `X` and `U`.
-    pub fn category(&self, context: &impl BaseParseContext) -> Option<TypeCategory> {
+    pub fn category(&self, context: &(impl BaseParseContext + ?Sized)) -> Option<TypeCategory> {
         if Dialect::from(context.metadata()) != Dialect::postgres() {
             return None;
         }
@@ -440,7 +468,8 @@ impl TypeDefinition {
         })
     }
 
-    pub(crate) const fn physical_layout(&self) -> Option<PhysicalTypeLayout> {
+    /// Physical representation recorded by the catalog.
+    pub const fn physical_layout(&self) -> Option<PhysicalTypeLayout> {
         match self {
             Self::Builtin(definition) | Self::Base(definition) => definition.physical_layout,
             _ => None,
@@ -469,7 +498,8 @@ impl TypeDefinition {
         }
     }
 
-    pub(crate) const fn storage(&self) -> Option<TypeStorage> {
+    /// PostgreSQL storage strategy recorded by the catalog.
+    pub const fn storage(&self) -> Option<TypeStorage> {
         match self {
             Self::Builtin(definition) | Self::Base(definition) => definition.storage,
             _ => None,

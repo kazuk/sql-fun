@@ -162,6 +162,10 @@ impl TypeInfoRead for ParsedSchemaDump {
         self.base_context().array_type_by_catalog_name(key)
     }
 
+    fn builtin_array_catalog_name(&self, element: &FullName) -> Option<FullName> {
+        self.base_context().builtin_array_catalog_name(element)
+    }
+
     fn get_array_item_type(&self, _type_name: &TypeReference) -> Option<TypeReference> {
         todo!()
     }

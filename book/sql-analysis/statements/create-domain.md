@@ -44,3 +44,11 @@ These paths do not acquire PostgreSQL semantics from similarly named commands.
   version.
 
 Declaration collations can emit their shared lookup and capability diagnostics.
+
+## Catalog descriptions
+
+The [Type description](../../cli/describe-object.md#types) includes the
+resolved domain base, retained modifiers, and explicit collation. Its
+attributes are partial because the catalog does not retain the full
+DEFAULT, NOT NULL, and CHECK definitions
+([#548](https://github.com/kazuk/sql-fun/issues/548)).

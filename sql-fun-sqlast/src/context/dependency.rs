@@ -32,6 +32,11 @@ pub enum DependencyIdentity {
 }
 
 impl DependencyIdentity {
+    /// Create the dependency identity for an exact operator overload.
+    pub fn operator(identity: &OperatorIdentity) -> Self {
+        Self::Operator(Arc::new(identity.clone()))
+    }
+
     pub(crate) fn is_relation(&self, name: &FullName) -> bool {
         self.as_relation() == Some(name)
     }

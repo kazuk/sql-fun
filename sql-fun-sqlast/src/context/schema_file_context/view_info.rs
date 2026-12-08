@@ -309,9 +309,7 @@ impl SchemaCatalog {
                 dependencies
                     .operators
                     .iter()
-                    .cloned()
-                    .map(Arc::new)
-                    .map(DependencyIdentity::Operator),
+                    .map(DependencyIdentity::operator),
             );
         let removal = Arc::new(DependentView(name.clone()));
         for target in targets {
@@ -371,7 +369,7 @@ impl SchemaCatalog {
 
 #[cfg(test)]
 mod test_operator_dependencies {
-    use std::{path::Path, sync::Arc};
+    use std::path::Path;
 
     use crate::{
         context::{
@@ -428,14 +426,11 @@ mod test_operator_dependencies {
         let small = PgBuiltInType::int4();
         let large = PgBuiltInType::int8();
         let first_identity = OperatorIdentity::bound(&operator, Some(&small), &small);
-        let first = DependencyIdentity::Operator(Arc::new(first_identity.clone()));
-        let second = DependencyIdentity::Operator(Arc::new(OperatorIdentity::bound(
-            &operator,
-            Some(&large),
-            &large,
-        )));
+        let first = DependencyIdentity::operator(&first_identity);
+        let second =
+            DependencyIdentity::operator(&OperatorIdentity::bound(&operator, Some(&large), &large));
         let builtin = OperatorIdentity::builtin_signature("=", Some(small.clone()), small);
-        let builtin_target = DependencyIdentity::Operator(Arc::new(builtin.clone()));
+        let builtin_target = DependencyIdentity::operator(&builtin);
         let view = DependencyIdentity::Relation(FullName::with_schema("public", "v"));
         let peer = DependencyIdentity::Relation(FullName::with_schema("public", "peer"));
         let source = DependencyIdentity::Relation(FullName::with_schema("public", "source"));

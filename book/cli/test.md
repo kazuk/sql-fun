@@ -1,6 +1,7 @@
 # Test SQL contracts
 
-`sql-fun test` checks diagnostic-code sets and statically analyzed result columns.
+`sql-fun test` checks diagnostic-code sets, statically analyzed result columns,
+and selected schema descriptions.
 See the [diagnostic reference](../diagnostics/) for code meanings and
 suggested corrections.
 
@@ -70,7 +71,8 @@ For example, `cases.json` can assert a literal's result columns:
 ]
 ```
 
-Use a nonempty case array or a suite object with schema preconditions. An optional
+Use a nonempty case array or a suite object. A suite can include schema
+preconditions and description snapshots. An optional
 `#JSONPath` can select either form inside a structured document, for example
 `'cases.toml#$.tests'`; it must match exactly one node. Each case requires a
 nonempty string `name`, a string `sql`, and an `expected` contract using the
@@ -120,6 +122,39 @@ confirmed missing by completed lookups.
 Both outcomes cause exit status 1 and cause dependent cases to be skipped.
 Other cases still run. JUnit records the named outcomes in the
 `sql-fun test preconditions` suite and marks affected SQL cases as skipped.
+
+## Schema description snapshots
+
+Add `schema_snapshots` to a structured test suite to check selected parts of a
+schema object's description. A suite can contain snapshots alone or include
+SQL cases under `cases`. Each snapshot runs independently.
+
+```json
+{
+  "schema_snapshots": [
+    {
+      "name": "orders-definition-kind",
+      "resource_id": "table:public.orders",
+      "path": "$.definition.kind",
+      "expected": "Table"
+    }
+  ]
+}
+```
+
+Use the same datasource and schema level for `list-object --json`,
+`describe-object`, and `test`. Copy the complete `resource_id` from the listing
+and inspect its description to choose a JSONPath. Use `$` to compare the whole
+description. The path must match exactly one value. If you want to compare an
+array, select the array itself. A matched JSON null can satisfy an explicit
+`null` expectation in JSON or YAML. A path with no matches fails the assertion.
+
+Object member order is ignored. Array order, source paths, and byte offsets are
+compared as returned. A difference reports the location within the selected
+value and shows the expected and actual values. An RPC or response error is
+reported as an evaluation error. Both contribute to a failed test run while
+independent assertions and SQL cases continue. JUnit lists snapshots in their
+own suite.
 
 ## SQL sources with separate expectations
 

@@ -7,7 +7,7 @@ use crate::{
     },
     context::ParseContext,
     names::{FullName, LocalName, TableName},
-    sem::{AnalysisError, AnalysisProblem, CreateSequence},
+    sem::{AnalysisError, AnalysisProblem, CreateSequence, SourcePathWithSpan},
 };
 use ::sql_fun_core::analysis_problem::SerialProblem;
 
@@ -17,6 +17,13 @@ pub(crate) struct SerialSequences(Vec<CreateSequence>);
 impl SerialSequences {
     pub(crate) fn into_sequences(self) -> Vec<CreateSequence> {
         self.0
+    }
+
+    pub(super) fn into_sequences_at(mut self, source: &SourcePathWithSpan) -> Vec<CreateSequence> {
+        for sequence in &mut self.0 {
+            sequence.set_creation_location(Some(source));
+        }
+        self.into_sequences()
     }
 
     pub(in crate::sem::create_table) fn stage(

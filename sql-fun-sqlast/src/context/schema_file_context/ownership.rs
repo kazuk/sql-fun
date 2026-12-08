@@ -1,15 +1,16 @@
 use crate::{
     ast::ObjectKind,
     context::{
-        OwnershipInfoRead, RoleInfoRead, SequenceInfoRead, TableInfoRead, TypeInfoRead,
-        ViewInfoRead,
+        GetSourcePathWithSpanOpt, OwnershipInfoRead, RoleInfoRead, SequenceInfoRead, TableInfoRead,
+        TypeInfoRead, ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
     sem::{
-        AlterOwner, AnalysisError, CreateFunction, CreateSchema, ObjectPrivilegeChange,
-        ObjectPrivilegeDeclaration, OwnedObjectDefinition, OwnerSpecification, OwnershipIdentity,
-        Role, RoleMembershipDeclaration, TypeDefinition, ViewLike, ownership::model_definitions,
+        AlterOwner, AlterSequence, AnalysisError, CreateFunction, CreateSchema,
+        ObjectPrivilegeChange, ObjectPrivilegeDeclaration, OwnedObjectDefinition,
+        OwnerSpecification, OwnershipIdentity, Role, RoleMembershipDeclaration, TypeDefinition,
+        ViewLike, ownership::model_definitions,
     },
 };
 
@@ -340,7 +341,7 @@ impl SchemaFileContext {
         let owner = alteration.owner();
         match identity.kind() {
             ObjectKind::TABLE => self.change_table_owner(identity, owner),
-            ObjectKind::SEQUENCE => self.change_sequence_owner(identity, owner),
+            ObjectKind::SEQUENCE => self.change_sequence_owner(identity, owner)?,
             ObjectKind::MATERIALIZED_VIEW | ObjectKind::VIEW => {
                 self.change_view_owner(identity, owner)?
             }
@@ -362,12 +363,19 @@ impl SchemaFileContext {
         }
     }
 
-    fn change_sequence_owner(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
+    fn change_sequence_owner(
+        &mut self,
+        identity: &OwnershipIdentity,
+        owner: &OwnerSpecification,
+    ) -> Result<(), AnalysisError> {
         let name = identity.name();
         if let Some(mut definition) = self.get_sequence_impl(name).cloned() {
-            definition.change_owner(owner);
+            let alteration =
+                AlterSequence::change_owner(name, owner, self.get_source_path_with_span());
+            definition.apply_alter(&alteration)?;
             self.inner.catalog.store_sequence(name, &definition);
         }
+        Ok(())
     }
 
     fn change_view_owner(

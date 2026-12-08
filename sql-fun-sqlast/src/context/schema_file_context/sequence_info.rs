@@ -77,8 +77,10 @@ impl SequenceInfoWrite for SchemaFileContext {
             self.report_analysis_problem(AnalysisProblem::sequence_not_found(seq_name))?;
             return Ok(self);
         };
-        seq.apply_alter(alter_seq)?;
-        self.inner.catalog.store_sequence(&key, &seq);
+        if alter_seq.can_apply() {
+            seq.apply_alter(alter_seq)?;
+            self.inner.catalog.store_sequence(&key, &seq);
+        }
         Ok(self)
     }
 
@@ -100,5 +102,109 @@ impl SequenceInfoWrite for SchemaFileContext {
             .store_sequence(&name, &create_sequence.with_catalog_name(&name));
         self.record_named_extension_member(ObjectKind::SEQUENCE, &name);
         Ok(self)
+    }
+}
+
+#[cfg(test)]
+mod test_sequence_provenance {
+    use std::path::Path;
+
+    use crate::{
+        context::{ParseContext, SequenceInfoRead, SequenceInfoWrite},
+        names::FullName,
+        sem::{CreateSequence, Role},
+        test_helpers::{
+            ownership::{apply_located_ownership_sql, apply_ownership_sql, ownership_context},
+            schema_layer, serial,
+        },
+    };
+
+    #[rstest::rstest]
+    #[case::explicit("CREATE SEQUENCE public.items_id_seq")]
+    #[case::serial("CREATE TABLE public.items (id serial)")]
+    fn catalog_retains_sequence_statement_locations(
+        #[case] create: &str,
+    ) -> testresult::TestResult {
+        let name = FullName::with_schema("public", "items_id_seq");
+        let mut inventory = serial::context();
+        inventory.insert_role(&Role::from("alice"));
+        let base = schema_layer(Path::new("create.sql"), &inventory.freeze());
+        let prefix = "-- café\n";
+        let alter = "ALTER SEQUENCE public.items_id_seq OWNED BY NONE";
+        let source = format!("{prefix}{create};\n{alter};");
+        let base = apply_located_ownership_sql(base, &source, create)?;
+        let base = apply_located_ownership_sql(base, &source, alter)?;
+        assert!(base.problems().is_empty(), "{:?}", base.problems());
+        let base = base.freeze();
+
+        let next = schema_layer(Path::new("alter.sql"), &base);
+        let owner = "ALTER SEQUENCE public.items_id_seq OWNER TO alice";
+        let create_skipped = "CREATE SEQUENCE IF NOT EXISTS public.items_id_seq";
+        let create_conflict = "CREATE SEQUENCE public.items_id_seq";
+        let invalid_dependency = "ALTER SEQUENCE public.items_id_seq OWNED BY public.missing.id";
+        let invalid_owner = "ALTER SEQUENCE public.items_id_seq OWNER TO missing";
+        let missing_target = "ALTER SEQUENCE public.missing OWNED BY NONE";
+        let next_sql = format!("{prefix}{owner};");
+        let mut next = apply_located_ownership_sql(next, &next_sql, owner)?;
+        next = apply_ownership_sql(next, create_skipped)?.into_context();
+        assert!(next.problems().is_empty(), "{:?}", next.problems());
+        for rejected in [
+            create_conflict,
+            invalid_dependency,
+            invalid_owner,
+            missing_target,
+        ] {
+            next = apply_ownership_sql(next, rejected)?.into_context();
+        }
+        assert_eq!(next.problems().len(), 4, "{:?}", next.problems());
+
+        let definition = next.get_sequence_impl(&name).unwrap();
+        let creation = definition.creation_location().unwrap();
+        assert_eq!(creation.source_path(), Path::new("create.sql"));
+        assert_eq!(creation.span().offset(), prefix.len());
+        assert_eq!(creation.span().len(), create.len());
+        let [first, second] = definition.alter_statements() else {
+            panic!("expected two applied alterations");
+        };
+        let first = first.source_location().unwrap();
+        assert_eq!(first.source_path(), Path::new("create.sql"));
+        assert_eq!(first.span().offset(), prefix.len() + create.len() + 2);
+        assert_eq!(first.span().len(), alter.len());
+        let second = second.source_location().unwrap();
+        assert_eq!(second.source_path(), Path::new("alter.sql"));
+        assert_eq!(second.span().offset(), prefix.len());
+        assert_eq!(second.span().len(), owner.len());
+        assert_eq!(
+            base.get_sequence_impl(&name)
+                .unwrap()
+                .alter_statements()
+                .len(),
+            1
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn definition_created_without_sql_can_gain_located_history() -> testresult::TestResult {
+        let name = FullName::with_schema("public", "s");
+        let inventory = ownership_context().freeze();
+        let catalog = schema_layer(Path::new("alter.sql"), &inventory)
+            .apply_create_sequence(&CreateSequence::new(&name))?;
+        let definition = catalog.get_sequence_impl(&name).unwrap();
+        assert!(definition.creation_location().is_none());
+        assert!(definition.alter_statements().is_empty());
+
+        let alter = "ALTER SEQUENCE public.s OWNED BY NONE";
+        let catalog = apply_located_ownership_sql(catalog, alter, alter)?;
+        let definition = catalog.get_sequence_impl(&name).unwrap();
+        assert!(definition.creation_location().is_none());
+        let [applied] = definition.alter_statements() else {
+            panic!("expected one applied alteration");
+        };
+        let location = applied.source_location().unwrap();
+        assert_eq!(location.source_path(), Path::new("alter.sql"));
+        assert_eq!(location.span().offset(), 0);
+        assert_eq!(location.span().len(), alter.len());
+        Ok(())
     }
 }

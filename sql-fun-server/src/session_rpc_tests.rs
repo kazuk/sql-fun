@@ -810,3 +810,100 @@ async fn describe_view_round_trips_retained_postgresql_metadata() {
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_sequence_round_trips_listed_identities_and_retained_metadata() {
+    let project = SchemaProject::new();
+    std::fs::write(project.builtin_sql(), "CREATE SEQUENCE public.inherited;").unwrap();
+    let request = project.rpc_request(
+        r#"
+        CREATE SCHEMA other;
+        CREATE TABLE public.items (id serial);
+        CREATE TABLE other.items (id int4);
+        CREATE SEQUENCE public."item:ids";
+        ALTER SEQUENCE public."item:ids" OWNED BY public.items.id;
+        ALTER SEQUENCE public."item:ids" OWNER TO CURRENT_USER;
+        GRANT USAGE ON SEQUENCE public."item:ids" TO PUBLIC;
+        CREATE SEQUENCE other."item:ids" OWNED BY other.items.id;
+        CREATE SEQUENCE "fixture.db".public."item:ids";
+        ALTER SEQUENCE other."item:ids" OWNED BY NONE;
+        "#,
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({"context_handle": context, "object_kinds": ["Sequence"]}),
+        )
+        .await;
+    let items = listed["result"]["items"].as_array().unwrap();
+    for (expected_id, owned) in [
+        ("sequence:public.item%3Aids", true),
+        ("sequence:public.items_id_seq", true),
+        ("sequence:other.item%3Aids", false),
+        ("sequence:fixture%2Edb.public.item%3Aids", false),
+    ] {
+        let id = &items
+            .iter()
+            .find(|item| item["resource_id"] == expected_id)
+            .unwrap_or_else(|| panic!("missing {expected_id} in {listed}"))["resource_id"];
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle": context, "resource_id": id}),
+            )
+            .await;
+        let result = &reply["result"];
+        assert_eq!(&result["resource_id"], id, "{reply}");
+        assert_eq!(result["definition"]["kind"], "Sequence");
+        assert_eq!(result["definition"]["children"]["status"], "absent");
+        assert_eq!(result["definition"]["attributes"]["status"], "partial");
+        let attributes = &result["definition"]["attributes"]["value"];
+        assert_eq!(attributes["temporary"], false);
+        if expected_id == "sequence:public.item%3Aids" {
+            assert_eq!(attributes["owner"], "CURRENT_USER", "{reply}");
+            assert_eq!(
+                attributes["privilege_declarations"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                1
+            );
+        }
+        for category in ["creation", "alterations", "dependents"] {
+            assert_eq!(result[category]["status"], "not_retained");
+        }
+        if owned {
+            assert_eq!(
+                result["dependencies"],
+                ::serde_json::json!({
+                    "status": "partial",
+                    "value": [{"kind": "object", "resource_id": "table:public.items"}]
+                })
+            );
+        } else {
+            assert_eq!(result["dependencies"]["status"], "not_retained");
+        }
+    }
+    for (id, visible) in [
+        ("sequence:public.inherited", true),
+        ("sequence:public.missing", false),
+    ] {
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle": context, "resource_id": id}),
+            )
+            .await;
+        if visible {
+            assert_eq!(reply["result"]["resource_id"], id, "{reply}");
+        } else {
+            assert_eq!(reply["error"]["code"], -32054, "{reply}");
+        }
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}

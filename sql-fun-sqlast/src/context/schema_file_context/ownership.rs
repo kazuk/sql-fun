@@ -369,10 +369,11 @@ impl SchemaFileContext {
         owner: &OwnerSpecification,
     ) -> Result<(), AnalysisError> {
         let name = identity.name();
-        if let Some(mut definition) = self.get_sequence_impl(name).cloned() {
-            let alteration =
-                AlterSequence::change_owner(name, owner, self.get_source_path_with_span());
-            definition.apply_alter(&alteration)?;
+        let Some(mut definition) = self.get_sequence_impl(name).cloned() else {
+            return Ok(());
+        };
+        let alteration = AlterSequence::change_owner(name, owner, self.get_source_path_with_span());
+        if definition.apply_alter_if_applicable(&alteration)? {
             self.inner.catalog.store_sequence(name, &definition);
         }
         Ok(())

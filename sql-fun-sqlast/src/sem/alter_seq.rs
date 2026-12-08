@@ -14,7 +14,7 @@ pub struct AlterSequence {
     #[getter(skip)]
     source_location: Option<SourcePathWithSpan>,
     #[getter(skip)]
-    rejected_dependency: bool,
+    rejected: bool,
     commands: Vec<AlterObjSubCommand>,
     /// Explicit dependency change; absent means preserve the current dependency.
     owned_by: Option<SequenceDependency>,
@@ -41,12 +41,8 @@ impl AlterSequence {
             .with_source_location(location)
     }
 
-    pub(crate) fn can_apply(&self) -> bool {
-        !self.rejected_dependency
-            && self.commands.iter().all(|command| match command {
-                AlterObjSubCommand::ChangeOwner(owner) => owner.can_apply(),
-                _ => true,
-            })
+    pub(crate) const fn can_apply(&self) -> bool {
+        !self.rejected
     }
 
     pub(crate) fn with_owned_by(mut self, relation: Option<&TableName>) -> Self {
@@ -61,7 +57,9 @@ impl AlterSequence {
             seq_name: seq_name.clone(),
             commands: commands.to_vec(),
             source_location: None,
-            rejected_dependency: false,
+            rejected: commands
+                .iter()
+                .any(|command| !command.declaration_can_apply()),
             owned_by: None,
         }
     }
@@ -105,7 +103,7 @@ impl AlterSequence {
                             context.report_analysis_problem(AnalysisProblem::table_not_found(
                                 &requested,
                             ))?;
-                            alter_sequence.rejected_dependency = true;
+                            alter_sequence.rejected = true;
                             continue;
                         }
                     } else {

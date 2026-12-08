@@ -111,13 +111,20 @@ impl CreateSequence {
 
     /// apply `alter sequence`
     pub fn apply_alter(&mut self, alter_seq: &AlterSequence) -> Result<(), AnalysisError> {
+        self.apply_alter_if_applicable(alter_seq).map(|_| ())
+    }
+
+    pub(crate) fn apply_alter_if_applicable(
+        &mut self,
+        alter_seq: &AlterSequence,
+    ) -> Result<bool, AnalysisError> {
         if !alter_seq.can_apply() {
-            return Ok(());
+            return Ok(false);
         }
         let mut updated = self.clone();
         updated.apply_alter_in(alter_seq)?;
         *self = updated;
-        Ok(())
+        Ok(true)
     }
     fn apply_alter_in(&mut self, alter_seq: &AlterSequence) -> Result<(), AnalysisError> {
         self.alter_statements.push(alter_seq.clone());

@@ -667,7 +667,7 @@ impl AlterObjSubCommand {
         }
     }
 
-    fn declaration_can_apply(&self) -> bool {
+    pub(super) fn declaration_can_apply(&self) -> bool {
         match self {
             Self::Rejected(_) => false,
             Self::ChangeOwner(owner) => owner.can_apply(),

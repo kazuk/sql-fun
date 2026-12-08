@@ -49,7 +49,7 @@ mod create_function;
 mod create_operator;
 pub use create_operator::{
     AlterOperator, CascadeRemoval, CascadeTarget, CreateOperator, DropOperator, DropOperatorTarget,
-    OperatorIdentity, OperatorLinks,
+    OperatorIdentity, OperatorLinks, OperatorOperands,
 };
 mod create_index;
 mod create_rule;

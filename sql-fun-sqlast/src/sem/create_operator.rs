@@ -30,6 +30,21 @@ pub struct OperatorIdentity {
     right: TypeReference,
 }
 
+/// Borrowed operand types of an exact PostgreSQL operator overload.
+pub struct OperatorOperands<'a>(Option<&'a TypeReference>, &'a TypeReference);
+
+impl<'a> OperatorOperands<'a> {
+    /// The left operand type, absent for prefix operators.
+    pub const fn left(&self) -> Option<&'a TypeReference> {
+        self.0
+    }
+
+    /// The right operand type.
+    pub const fn right(&self) -> &'a TypeReference {
+        self.1
+    }
+}
+
 impl OperatorIdentity {
     pub(crate) fn resolve_binary(
         name: &OperatorName,
@@ -56,8 +71,8 @@ impl OperatorIdentity {
     }
 
     /// The exact operand types, with no left operand for prefix operators.
-    pub const fn operands(&self) -> (Option<&TypeReference>, &TypeReference) {
-        (self.left.as_ref(), &self.right)
+    pub const fn operands(&self) -> OperatorOperands<'_> {
+        OperatorOperands(self.left.as_ref(), &self.right)
     }
 
     pub(crate) fn matches_binary(

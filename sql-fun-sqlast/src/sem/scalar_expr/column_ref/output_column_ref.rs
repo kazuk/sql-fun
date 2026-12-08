@@ -38,3 +38,9 @@ impl OutputColumnRef {
         &self.name
     }
 }
+
+crate::sem::definition::definition_struct!(OutputColumnRef {
+    plain: [name, index],
+    nested: [],
+    analysis: [definition],
+});

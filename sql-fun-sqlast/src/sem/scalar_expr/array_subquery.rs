@@ -412,3 +412,9 @@ impl ArraySubqueryExpr {
         self.node = None;
     }
 }
+
+crate::sem::definition::definition_struct!(ArraySubqueryExpr {
+    plain: [],
+    nested: [query],
+    analysis: [types, invalid_shape, node],
+});

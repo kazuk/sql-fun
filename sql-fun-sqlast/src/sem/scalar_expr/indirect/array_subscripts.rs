@@ -235,3 +235,15 @@ impl ArraySubscript {
         Ok(Self::slice(lower.as_ref(), upper.as_ref()))
     }
 }
+
+crate::sem::definition::definition_struct!(ArraySubscript {
+    plain: [slice],
+    nested: [lower, upper],
+    analysis: [],
+});
+
+crate::sem::definition::definition_struct!(ArraySubscripts {
+    plain: [],
+    nested: [array, subscripts],
+    analysis: [result_type],
+});

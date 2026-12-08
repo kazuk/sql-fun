@@ -485,3 +485,9 @@ impl TruthTestExpr {
         self.node = None;
     }
 }
+
+crate::sem::definition::definition_struct!(TruthTestExpr {
+    plain: [value, negated],
+    nested: [argument],
+    analysis: [types, node],
+});

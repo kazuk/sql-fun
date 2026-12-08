@@ -724,6 +724,13 @@ async fn describe_view_round_trips_retained_postgresql_metadata() {
         CREATE VIEW other."item.summary" AS SELECT id FROM public.items;
         CREATE VIEW "fixture.db".public."item.summary" AS SELECT id AS catalog_id FROM public.items;
         CREATE VIEW public.consumer AS SELECT amount FROM public."item.summary";
+        CREATE RULE "ignore:insert" AS ON INSERT TO public."item.summary" DO INSTEAD NOTHING;
+        GRANT SELECT (amount) ON public."item.summary" TO PUBLIC;
+        CREATE VIEW public.nested AS
+          WITH RECURSIVE seed AS (SELECT 11 AS n UNION ALL SELECT 12 AS n FROM seed WHERE n < 12)
+          SELECT d.n, (SELECT 14) AS scalar_value
+          FROM (SELECT n FROM seed WHERE n > 0) AS d
+          ORDER BY d.n LIMIT 1;
         CREATE VIEW public.removed AS SELECT id FROM public.items;
         DROP VIEW public.removed;
         "#,
@@ -750,34 +757,19 @@ async fn describe_view_round_trips_retained_postgresql_metadata() {
         )
         .await;
 
-    let result = &reply["result"];
-    assert_eq!(&result["resource_id"], id, "{reply}");
-    assert_layered_source_locations(result, create, &[alter]);
-    let definition = &result["definition"];
-    assert_eq!(definition["kind"], "View");
-    let attributes = &definition["attributes"]["value"];
-    assert_eq!(attributes["check_option"], "local");
-    assert_eq!(attributes["options"][0]["name"], "security_barrier");
-    let children = &definition["children"]["value"];
-    let columns = children["columns"].as_array().unwrap();
-    assert_eq!(columns[0]["name"], "amount");
-    assert_eq!(columns[1]["name"], "item_id");
-    assert_eq!(
-        columns[0]["sql_type"]["resource_id"],
-        "type:pg_catalog.int4"
-    );
-    assert!(columns[0]["expression"].is_object());
-    assert!(children["query"].is_object());
-    assert_eq!(result["dependencies"]["status"], "partial");
-    assert_eq!(
-        result["dependencies"]["value"],
-        ::serde_json::json!([{"kind": "object", "resource_id": "table:public.items"}])
-    );
-    assert_eq!(result["dependents"]["status"], "partial");
-    assert_eq!(
-        result["dependents"]["value"],
-        ::serde_json::json!([{"kind": "object", "resource_id": "view:public.consumer"}])
-    );
+    assert_view_metadata(&reply, id, create, alter);
+
+    let nested_id = &items
+        .iter()
+        .find(|item| item["resource_id"] == "view:public.nested")
+        .unwrap()["resource_id"];
+    let nested = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({"context_handle": context, "resource_id": nested_id}),
+        )
+        .await;
+    assert_nested_view_query(&nested);
 
     for (expected_id, expected_column) in [
         ("view:other.item%2Esummary", "id"),
@@ -809,6 +801,95 @@ async fn describe_view_round_trips_retained_postgresql_metadata() {
     assert_eq!(missing["error"]["code"], -32054);
     connection.end_requests().await;
     connection.finish().await.unwrap();
+}
+
+fn assert_view_metadata(
+    reply: &::serde_json::Value,
+    id: &::serde_json::Value,
+    create: &str,
+    alter: &str,
+) {
+    let result = &reply["result"];
+    assert_eq!(&result["resource_id"], id, "{reply}");
+    assert_layered_source_locations(result, create, &[alter]);
+    let definition = &result["definition"];
+    assert_eq!(definition["kind"], "View");
+    let attributes = &definition["attributes"]["value"];
+    assert_eq!(attributes["check_option"], "local");
+    assert_eq!(attributes["options"][0]["name"], "security_barrier");
+    assert_eq!(
+        attributes["rules"][0]["resource_id"],
+        "rule:public.item%2Esummary:ignore%3Ainsert",
+    );
+    assert_eq!(attributes["triggers"], ::serde_json::json!([]));
+    assert_eq!(
+        attributes["privilege_declarations"][0]["privileges"][0]["columns"],
+        ::serde_json::json!(["amount"])
+    );
+    assert_eq!(definition["children"]["status"], "present");
+    let children = &definition["children"]["value"];
+    let columns = children["columns"].as_array().unwrap();
+    assert_eq!(columns[0]["name"], "amount");
+    assert_eq!(columns[1]["name"], "item_id");
+    assert_eq!(
+        columns[0]["sql_type"]["resource_id"],
+        "type:pg_catalog.int4"
+    );
+    assert!(columns[0]["expression"].is_object());
+    assert_eq!(columns[0]["default"]["Const"]["Integer"], 1);
+    assert!(columns[1].get("default").is_none());
+    assert!(children["query"].is_object());
+    assert_eq!(result["dependencies"]["status"], "partial");
+    assert_eq!(
+        result["dependencies"]["value"],
+        ::serde_json::json!([{"kind": "object", "resource_id": "table:public.items"}])
+    );
+    assert_eq!(result["dependents"]["status"], "partial");
+    assert_eq!(
+        result["dependents"]["value"],
+        ::serde_json::json!([{"kind": "object", "resource_id": "view:public.consumer"}])
+    );
+}
+
+fn assert_nested_view_query(nested: &::serde_json::Value) {
+    let query = &nested["result"]["definition"]["children"]["value"]["query"]["Query"];
+    let cte = &query["with"][0];
+    assert_eq!(cte["name"], "seed", "{nested}");
+    assert!(cte.get("resolution_order").is_none());
+    let union = &cte["statement"]["Select"]["Query"];
+    assert_eq!(union["set_all"], true, "{nested}");
+    let set = &union["body"]["Set"];
+    assert_eq!(
+        set["left"]["Query"]["body"]["Simple"]["result_columns"][0]["expression"]["Const"]["Integer"],
+        11,
+        "{nested}"
+    );
+    assert_eq!(
+        set["right"]["Query"]["body"]["Simple"]["result_columns"][0]["expression"]["Const"]["Integer"],
+        12,
+        "{nested}"
+    );
+    assert!(set.get("results").is_none());
+    assert!(set.get("width_invalid").is_none());
+    assert!(set.get("recursive_binding").is_none());
+    assert_eq!(
+        set["right"]["Query"]["body"]["Simple"]["from_clause"][0]["CteQuery"]["name"], "seed",
+        "{nested}",
+    );
+    let body = &query["body"]["Simple"];
+    assert!(
+        body["from_clause"][0]["SubQuery"]["select_statement"]["Query"]["body"]["Simple"]["where_clause"]
+            .is_object(),
+        "{nested}"
+    );
+    assert_eq!(
+        body["result_columns"][1]["expression"]["SubLink"]["subselect"]["Query"]["body"]["Simple"]
+            ["result_columns"][0]["expression"]["Const"]["Integer"],
+        14,
+        "{nested}"
+    );
+    assert_eq!(query["limit"]["Const"]["Integer"], 1);
+    assert_eq!(query["order"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

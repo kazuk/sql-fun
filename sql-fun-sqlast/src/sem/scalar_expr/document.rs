@@ -341,3 +341,9 @@ mod test_document_child_bindings {
         Ok(())
     }
 }
+
+crate::sem::definition::definition_struct!(DocumentScalarExpr {
+    plain: [name, options],
+    nested: [arguments, modifiers],
+    analysis: [result_type, nullability],
+});

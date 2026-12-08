@@ -77,3 +77,9 @@ impl UndefinedTableFuncDataSource {
         self.output.columns()
     }
 }
+
+crate::sem::definition::definition_struct!(UndefinedTableFuncDataSource {
+    plain: [func_name, alias],
+    nested: [args, output],
+    analysis: [],
+});

@@ -68,17 +68,26 @@ code: -32054, message: resource not found
 ```scrut
 $ cd "$SQL_FUN_API_FIXTURE/list-project"
 > printf '%s\n' \
->   'CREATE VIEW public."entry.ids" (entry_id) AS' \
->   'SELECT id FROM public.entries;' >> sqlfun.develop.sql
+>   'CREATE VIEW public."entry.ids" (entry_id, spare_id) AS' \
+>   'SELECT id, id FROM (SELECT id FROM public.entries) AS derived;' \
+>   'ALTER VIEW public."entry.ids" ALTER COLUMN entry_id SET DEFAULT 4;' \
+>   'ALTER VIEW public."entry.ids" ALTER COLUMN spare_id SET DEFAULT 5;' \
+>   'ALTER VIEW public."entry.ids" ALTER COLUMN spare_id DROP DEFAULT;' \
+>   >> sqlfun.develop.sql
 > resource_id=$("$SQL_FUN_BIN" list-object --kind view --json |
 >   jq -r '.[0].resource_id')
 > "$SQL_FUN_BIN" describe-object "$resource_id" |
 >   jq -r '.resource_id, .definition.kind,
->     .definition.children.value.columns[0].name,
->     (.definition.children.value.query | type)'
+>     (.definition.children.value.columns[0] | .name, .default.Const.Integer),
+>     (.definition.children.value.columns[1] | has("default")),
+>     (.definition.children.value.query.Query.body.Simple |
+>      .from_clause[0].SubQuery.select_statement.Query.body.Simple |
+>      .result_columns[0].expression | type)'
 view:public.entry%2Eids
 View
 entry_id
+4
+false
 object
 ```
 

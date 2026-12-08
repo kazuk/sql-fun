@@ -388,3 +388,9 @@ mod test_collate_operand_metadata {
         Ok(())
     }
 }
+
+crate::sem::definition::definition_struct!(CollateExpr {
+    plain: [],
+    nested: [argument, collation],
+    analysis: [source_span, checked_type],
+});

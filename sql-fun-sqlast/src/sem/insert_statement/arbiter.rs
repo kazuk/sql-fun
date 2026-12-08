@@ -253,3 +253,23 @@ impl InsertArbiterLookup {
         matches!(self, Self::Untargeted)
     }
 }
+
+crate::sem::definition::definition_struct!(InsertConstraintLookup {
+    plain: [name],
+    nested: [],
+    analysis: [table, kind],
+});
+
+impl crate::sem::definition::Definition for InsertArbiterLookup {
+    fn serialize_definition<S: ::serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use crate::sem::definition::DefinitionRef;
+        use ::serde::Serialize as _;
+        match self {
+            Self::Constraint(value) => Some(DefinitionRef(value)).serialize(serializer),
+            Self::Untargeted | Self::Inferred(_) | Self::NotFound => serializer.serialize_none(),
+        }
+    }
+}

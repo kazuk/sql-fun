@@ -849,3 +849,28 @@ mod test_retains_expression_binding_and_serialization {
         assert!(!source.has_invalid_expression());
     }
 }
+
+crate::sem::definition::definition_struct!(DataSourceRowFunctions {
+    plain: [alias, ordinality],
+    nested: [functions, outer_definition],
+    analysis: [],
+});
+
+crate::sem::definition::definition_struct!(DataSourceRowsFromFunc {
+    plain: [],
+    nested: [source],
+    analysis: [],
+});
+
+crate::sem::definition::definition_struct!(RowsFromExpression {
+    plain: [name],
+    nested: [value, output],
+    analysis: [invalid_expression, placement_pending, columns],
+});
+
+crate::sem::definition::definition_enum!(RowsFromSource {
+    plain: [],
+    nested: [Invocation, Expression],
+    transparent: [],
+    unit: [],
+});

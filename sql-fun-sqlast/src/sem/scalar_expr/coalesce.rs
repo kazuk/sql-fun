@@ -530,3 +530,9 @@ impl CoalesceExpr {
         self.node = None;
     }
 }
+
+crate::sem::definition::definition_struct!(CoalesceExpr {
+    plain: [],
+    nested: [arg_exprs],
+    analysis: [coalesce_type, join_key_not_null, join_key_name, types, node],
+});

@@ -729,3 +729,15 @@ impl DataSource {
         }
     }
 }
+
+crate::sem::definition::definition_struct!(TableSampleSource {
+    plain: [requested_method],
+    nested: [source, arguments, repeatable],
+    analysis: [method, relation_valid],
+});
+
+crate::sem::definition::definition_struct!(SamplingInput {
+    plain: [],
+    nested: [expression],
+    analysis: [target, seed, checked_type, type_valid, invalid_expression],
+});

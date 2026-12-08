@@ -363,3 +363,21 @@ impl WithTypmod<TypeReference> {
         Ok(arguments)
     }
 }
+
+impl<T: ::serde::Serialize> super::definition::Definition for WithTypmod<T> {
+    fn serialize_definition<S: ::serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use ::serde::ser::SerializeStruct as _;
+        let Self {
+            value,
+            arguments,
+            interpretation: _,
+        } = self;
+        let mut fields = serializer.serialize_struct("WithTypmod", 2)?;
+        fields.serialize_field("value", value)?;
+        fields.serialize_field("arguments", arguments)?;
+        fields.end()
+    }
+}

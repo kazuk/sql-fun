@@ -264,3 +264,27 @@ impl XmlOperand {
         visitor.xml_operand(self)
     }
 }
+
+crate::sem::definition::definition_struct!(XmlTableSource {
+    plain: [alias],
+    nested: [document, row_path, namespaces, columns],
+    analysis: [],
+});
+
+crate::sem::definition::definition_struct!(XmlNamespace {
+    plain: [name],
+    nested: [uri],
+    analysis: [],
+});
+
+crate::sem::definition::definition_struct!(XmlTableColumn {
+    plain: [ordinality],
+    nested: [definition, path, default],
+    analysis: [],
+});
+
+crate::sem::definition::definition_struct!(XmlOperand {
+    plain: [],
+    nested: [expression],
+    analysis: [target, invalid_placement],
+});

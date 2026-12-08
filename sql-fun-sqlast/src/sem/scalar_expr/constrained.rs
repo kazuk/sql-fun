@@ -233,3 +233,18 @@ impl ConstrainedExpr {
         self.binding_validation_pending = false;
     }
 }
+
+crate::sem::definition::definition_struct!(ConstrainedExpr {
+    plain: [operation],
+    nested: [operator_binding, semantic_call, indirection, arguments],
+    analysis: [
+        operator_declaration,
+        binding_validation_pending,
+        cast_binding,
+        cast_element_result_may_be_null,
+        types,
+        not_null,
+        name,
+        node
+    ],
+});

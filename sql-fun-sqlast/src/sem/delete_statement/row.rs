@@ -161,3 +161,9 @@ impl DeleteRowColumn {
         self.source.get_column_name()
     }
 }
+
+crate::sem::definition::definition_struct!(DeleteRowColumn {
+    plain: [version],
+    nested: [source],
+    analysis: [],
+});

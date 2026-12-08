@@ -160,3 +160,9 @@ impl TableColumnRef {
         Some((self.alias.as_str(), &self.column))
     }
 }
+
+crate::sem::definition::definition_struct!(TableColumnRef {
+    plain: [alias, column, table_name],
+    nested: [derived_name, unqualified],
+    analysis: [column_def, datasource_nullable],
+});

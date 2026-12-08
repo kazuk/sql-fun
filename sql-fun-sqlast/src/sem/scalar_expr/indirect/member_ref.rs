@@ -547,3 +547,9 @@ impl MemberRef {
         Ok(())
     }
 }
+
+crate::sem::definition::definition_struct!(MemberRef {
+    plain: [member],
+    nested: [base],
+    analysis: [member_type, member_not_null],
+});

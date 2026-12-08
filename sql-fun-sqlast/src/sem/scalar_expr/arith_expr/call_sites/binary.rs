@@ -353,3 +353,22 @@ impl UndefinedOperatorCallSite {
         self.binding.as_deref()
     }
 }
+
+crate::sem::definition::definition_struct!(BinaryOpCallSite {
+    plain: [operator_name],
+    nested: [left_arg, right_arg],
+    analysis: [
+        binding,
+        declaration,
+        left_arg_type,
+        right_arg_type,
+        return_type,
+        strict
+    ],
+});
+
+crate::sem::definition::definition_struct!(UndefinedOperatorCallSite {
+    plain: [operator_name],
+    nested: [larg, rarg],
+    analysis: [binding],
+});

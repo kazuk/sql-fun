@@ -123,6 +123,10 @@ pub(super) struct ColumnDifference {
 }
 
 impl Difference {
+    pub(super) const fn snapshot(difference: SnapshotDifference) -> Self {
+        Self::Snapshot(difference)
+    }
+
     const fn statement_count(actual: usize) -> Self {
         Self::StatementCount(actual)
     }

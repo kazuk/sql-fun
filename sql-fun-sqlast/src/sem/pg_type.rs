@@ -246,9 +246,9 @@ impl TypeDefinition {
     #[must_use]
     pub fn applied_alter_locations(&self) -> &[SourcePathWithSpan] {
         match self {
-            Self::Enum(definition) => &definition.applied_alter_locations,
-            Self::CompositeType(definition) => &definition.applied_alter_locations,
-            Self::Domain(definition) => &definition.applied_alter_locations,
+            Self::Enum(definition) => definition.applied_alter_locations(),
+            Self::CompositeType(definition) => definition.applied_alter_locations(),
+            Self::Domain(definition) => definition.applied_alter_locations(),
             Self::Builtin(definition) | Self::Base(definition) => {
                 &definition.applied_alter_locations
             }
@@ -258,17 +258,22 @@ impl TypeDefinition {
     }
 
     pub(crate) fn extend_applied_alter_locations(&mut self, locations: &[SourcePathWithSpan]) {
-        let history = match self {
-            Self::Enum(definition) => &mut definition.applied_alter_locations,
-            Self::CompositeType(definition) => &mut definition.applied_alter_locations,
-            Self::Domain(definition) => &mut definition.applied_alter_locations,
+        match self {
+            Self::Enum(definition) => definition.extend_applied_alter_locations(locations),
+            Self::CompositeType(definition) => definition.extend_applied_alter_locations(locations),
+            Self::Domain(definition) => definition.extend_applied_alter_locations(locations),
             Self::Builtin(definition) | Self::Base(definition) => {
-                &mut definition.applied_alter_locations
+                definition
+                    .applied_alter_locations
+                    .extend_from_slice(locations);
             }
-            Self::Shell(definition) => &mut definition.applied_alter_locations,
-            _ => return,
-        };
-        history.extend_from_slice(locations);
+            Self::Shell(definition) => {
+                definition
+                    .applied_alter_locations
+                    .extend_from_slice(locations);
+            }
+            _ => {}
+        }
     }
 
     /// Construct a shell definition from its nominal type reference.

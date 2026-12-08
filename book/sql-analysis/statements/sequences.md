@@ -3,11 +3,21 @@
 ## Overview
 
 CREATE SEQUENCE retains a PostgreSQL sequence identity, temporary/existence
-flags and available OWNED BY table association. Catalog creation participates in
-the shared relation namespace. ALTER SEQUENCE resolves its sequence target and
-updates the retained OWNED BY association, including clearing it for OWNED BY
-NONE. Serial-family CREATE TABLE declarations also register their implicit
-sequences and sequence-backed column defaults.
+flags and a bound OWNED BY table column when one is specified. Catalog
+creation participates in the shared relation namespace. ALTER SEQUENCE
+resolves its sequence target and updates the retained OWNED BY association,
+including clearing it for OWNED BY NONE. The owning column and sequence must
+be in the same schema. Analysis also checks for conflicting role owners when
+both are known.
+
+Catalog consumers can inspect the direct dependency from a sequence to its
+owning column and the direct dependency from each column default to the
+sequence it references. SERIAL declarations establish both relationships.
+A default such as `nextval('public.item_ids'::regclass)` binds the sequence
+during analysis. A runtime lookup such as `nextval('public.item_ids'::text)`
+does not establish a static dependency. Changing OWNED BY leaves the default
+dependency intact. Replacing a default updates that default's sequence
+dependencies. The role owner is separate from these relationships.
 
 Sequence creation locations identify the originating SQL statement. Explicit
 sequences point to CREATE SEQUENCE, and implicit serial sequences point to the
@@ -21,17 +31,26 @@ CREATE SEQUENCE public.item_ids;
 ALTER SEQUENCE public.item_ids OWNED BY NONE;
 ```
 
-The association is used by later schema changes, such as table renames and
-dependent ownership updates. Analysis never allocates or advances a sequence
-value.
+Table and column renames preserve these bindings.
+Analysis never allocates or advances a sequence value.
 
 ## Dialect and engine-specific behavior
 
 The current metadata application is narrower than PostgreSQL's full sequence
 command behavior: increment/start/minimum/maximum/cache/cycle options and
 runtime sequence state must not be inferred as validated/applied from retained
-syntax. Ownership currently identifies the table only; the owning column is
-not retained ([#545](https://github.com/kazuk/sql-fun/issues/545)). When the
+syntax. Remaining sequence option analysis is tracked in
+[#545](https://github.com/kazuk/sql-fun/issues/545). PostgreSQL DROP SEQUENCE
+and ALTER SEQUENCE RENAME TO do not update sequence catalog entries yet
+([#1453](https://github.com/kazuk/sql-fun/issues/1453),
+[#1466](https://github.com/kazuk/sql-fun/issues/1466)). ALTER TABLE DROP
+COLUMN and DROP DEFAULT do not apply the respective removals to the catalog
+([#1076](https://github.com/kazuk/sql-fun/issues/1076),
+[#1407](https://github.com/kazuk/sql-fun/issues/1407)). DROP TABLE records
+the drop without removing the table or its sequence dependencies
+([#1468](https://github.com/kazuk/sql-fun/issues/1468)).
+OWNED BY does not bind to a view column
+([#1469](https://github.com/kazuk/sql-fun/issues/1469)). When the
 OWNED BY table in CREATE SEQUENCE cannot be resolved, analysis reports
 `table_not_found` and can still register the sequence without the association
 ([#545](https://github.com/kazuk/sql-fun/issues/545)).
@@ -54,3 +73,5 @@ These paths do not acquire PostgreSQL semantics from similarly named commands.
   cannot be resolved.
 - [sequence_not_found](../../diagnostics/sequence_not_found.md): ALTER SEQUENCE
   cannot resolve its sequence target.
+- [sequence_ownership_mismatch](../../diagnostics/sequence_ownership_mismatch.md):
+  the sequence and owning table have different schemas or known role owners.

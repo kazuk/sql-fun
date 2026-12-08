@@ -1,7 +1,10 @@
 //! Prepare every dependent edit before publishing any catalog changes.
 
 use crate::{
-    context::{SchemaFileContext, TableInfoRead, schema_file_context::table_rename::RenameUpdates},
+    context::{
+        SchemaFileContext, SequenceInfoRead, TableInfoRead,
+        schema_file_context::table_rename::RenameUpdates,
+    },
     sem::{AlterTable, AnalysisError, ColumnRename},
 };
 impl SchemaFileContext {
@@ -16,11 +19,26 @@ impl SchemaFileContext {
         let Some(mut table) = self.get_table_impl(target.full_name()).cloned() else {
             return AnalysisError::raise_unexpected_none("bound column rename table");
         };
+        let previous = table.clone();
         table.stage_alter(alteration)?;
         table.rename_column_dependencies(rename, true)?;
         let updates = RenameUpdates::prepare_column(self, rename)?;
         self.inner.catalog.store_table(target.full_name(), &table);
         updates.commit(&mut self.inner.catalog, target);
+        self.inner
+            .catalog
+            .refresh_sequence_defaults(target.full_name(), &table, Some(&previous));
+        for mut sequence in self.sequences_owned_by(target) {
+            if let Some(mut column) = sequence.owning_column().cloned() {
+                rename.rename_name(&mut column);
+                if sequence.owning_column() != Some(&column) {
+                    sequence.bind_owner(target, &column);
+                    self.inner
+                        .catalog
+                        .store_sequence(sequence.name(), &sequence);
+                }
+            }
+        }
         Ok(())
     }
 }

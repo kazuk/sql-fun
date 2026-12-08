@@ -1,9 +1,10 @@
 use crate::{
     ast::Expr as AstExpr,
-    names::{ColumnName, TableName},
+    names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnConstraint, ColumnConstraintKind, ColumnConstraintTrait, ColumnRename,
-        ParseContext, ScalarAnalysisContext, SemScalarExpr, traversal::SemanticVisitorMut,
+        ParseContext, ScalarAnalysisContext, SemScalarExpr,
+        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -13,6 +14,8 @@ pub struct DefaultColumnConstraint {
     table_name: TableName,
     column_name: ColumnName,
     expr: SemScalarExpr,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sequence_references: Vec<FullName>,
 }
 
 impl DefaultColumnConstraint {
@@ -33,6 +36,15 @@ impl DefaultColumnConstraint {
         self.table_name.rename_reference(old, new);
     }
 
+    /// Canonical sequence references bound during default expression analysis.
+    pub fn sequence_references(&self) -> &[FullName] {
+        &self.sequence_references
+    }
+
+    pub(crate) fn bind_serial_sequence(&mut self, sequence: FullName) {
+        self.sequence_references = vec![sequence];
+    }
+
     /// get default value expression
     pub const fn expr(&self) -> &SemScalarExpr {
         &self.expr
@@ -46,6 +58,7 @@ impl DefaultColumnConstraint {
             table_name: table_name.clone(),
             column_name: column_name.clone(),
             expr,
+            sequence_references: Vec::new(),
         }
     }
 }
@@ -83,16 +96,38 @@ impl ColumnConstraint {
 // Analysis owned by the semantic definitions in this module.
 
 impl DefaultColumnConstraint {
-    pub(in crate::sem::column_constraints) fn from_ast_expression(
+    pub(in crate::sem) fn from_ast_expression(
         context: &mut impl ParseContext,
         table: &TableName,
         column: &ColumnName,
         expression: &AstExpr,
     ) -> Result<Self, AnalysisError> {
-        Ok(Self::new(
-            table,
-            column,
-            SemScalarExpr::from_ast_in(expression, context, &ScalarAnalysisContext::default())?,
-        ))
+        let expr =
+            SemScalarExpr::from_ast_in(expression, context, &ScalarAnalysisContext::default())?;
+        Self::from_analyzed_expression(table, column, expr)
+    }
+
+    fn from_analyzed_expression(
+        table: &TableName,
+        column: &ColumnName,
+        expr: SemScalarExpr,
+    ) -> Result<Self, AnalysisError> {
+        let mut references = DefaultReferences::default();
+        expr.visit(&mut references)?;
+        let mut default = Self::new(table, column, expr);
+        default.sequence_references = references.0;
+        Ok(default)
+    }
+}
+
+#[derive(Default)]
+struct DefaultReferences(Vec<FullName>);
+
+impl SemanticVisitor for DefaultReferences {
+    fn schema_sequence(&mut self, name: &FullName) -> Result<(), AnalysisError> {
+        if !self.0.contains(name) {
+            self.0.push(name.clone());
+        }
+        Ok(())
     }
 }

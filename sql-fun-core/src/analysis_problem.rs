@@ -468,6 +468,8 @@ pub enum AnalysisProblem {
     Check(CheckProblem),
     /// An invalid serial column declaration.
     Serial(SerialProblem),
+    /// A sequence and its requested owning table have incompatible ownership.
+    SequenceOwnershipMismatch,
     /// Syntax is unavailable on the explicitly selected engine version.
     IncompatibleEngineVersion(EngineVersionProblem),
 
@@ -1030,6 +1032,7 @@ impl AnalysisProblem {
             Self::Index(problem) => problem.code(),
             Self::AlterColumn(problem) => problem.code(),
             Self::Serial(problem) => problem.code(),
+            Self::SequenceOwnershipMismatch => "sequence_ownership_mismatch",
             Self::Creation(_) => "conflicting_creation",
             Self::AlterFunctionDuplicateAttribute => "alter_function_duplicate_attribute",
             Self::DropFunctionDependency(_) => "drop_function_dependency",
@@ -1137,6 +1140,7 @@ impl AnalysisProblem {
             Self::RowSecurityRequiresTable
             | Self::ReplicaIdentity(..)
             | Self::IncompatibleEngineVersion(_)
+            | Self::SequenceOwnershipMismatch
             | Self::ForeignKeyReferencedPrimaryKeyMissing(_)
             | Self::InlineForeignKeyTargetArity(_)
             | Self::ForeignKeyTargetNotImmediate(_)
@@ -1363,6 +1367,9 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::OpaqueDoBody(_) => "The DO body is opaque. sql-fun does not analyze or execute it. Subsequent analysis does not reflect its catalog effects.".to_owned(),
             Self::InvalidBaseType(problem) => problem.diagnostic_message(),
             Self::Ownership(problem) => problem.diagnostic_message(),
+            Self::SequenceOwnershipMismatch => {
+                "sequence and owning table must have the same schema and role owner".to_owned()
+            }
             Self::Privilege(problem) => problem.diagnostic_message(),
             Self::Trigger(problem) => problem.diagnostic_message(),
             Self::View(problem) => problem.diagnostic_message(),

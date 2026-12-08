@@ -325,7 +325,11 @@ impl ColumnDefinition {
         )?);
         column.set_not_null(Some(true));
         let default = AstColumnConstraint::serial_default(&sequence_name);
-        column.push_constraint(ColumnConstraint::from_ast(&default, context, table, &name)?);
+        let mut default = ColumnConstraint::from_ast(&default, context, table, &name)?;
+        if let ColumnConstraint::Default(default) = &mut default {
+            default.bind_serial_sequence(sequence_name);
+        }
+        column.push_constraint(default);
         Ok(column)
     }
 }

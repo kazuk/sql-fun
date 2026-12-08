@@ -19,6 +19,10 @@ pub(crate) trait SemanticVisitor {
     }
 
     /// Canonical relation binding in the shared table/view namespace.
+    fn schema_sequence(&mut self, _name: &FullName) -> Result<(), AnalysisError> {
+        Ok(())
+    }
+
     fn schema_relation_identity(&mut self, _name: &FullName) -> Result<(), AnalysisError> {
         Ok(())
     }

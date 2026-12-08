@@ -7,42 +7,42 @@ use crate::{
         SyntaxOption as AstSyntaxOption, SyntaxValue as AstSyntaxValue,
     },
     context::ParseContext,
-    names::{FullName, TableName},
+    names::{ColumnName, FullName, TableName},
     sem::{AnalysisError, AnalysisProblem, CreateSequence, SemAst},
 };
 
 impl CreateSequence {
-    pub(crate) fn owned_table_from_ast_option(
+    pub(crate) fn owned_column_from_ast_option(
         ast: &AstSyntaxOption,
-    ) -> Result<Option<TableName>, AnalysisError> {
+    ) -> Result<Option<(TableName, ColumnName)>, AnalysisError> {
         if ast.name() != "owned_by" {
             return Ok(None);
         }
         let Some(AstSyntaxValue::Expression(expression)) = &ast.value() else {
             return AnalysisError::raise_unexpected_input("sequence OWNED BY target");
         };
-        Self::owned_table_from_ast_expression(expression)
+        Self::owned_column_from_ast_expression(expression)
     }
 
-    pub(crate) fn owned_table_from_ast_expression(
+    pub(crate) fn owned_column_from_ast_expression(
         ast: &AstExpr,
-    ) -> Result<Option<TableName>, AnalysisError> {
+    ) -> Result<Option<(TableName, ColumnName)>, AnalysisError> {
         match ast {
-            AstExpr::List(parts) => Self::owned_table_from_ast_parts(parts),
-            AstExpr::Column(name) => Self::owned_table_from_ast_name(name),
-            AstExpr::Literal(literal) => Self::owned_table_from_ast_literal(literal),
+            AstExpr::List(parts) => Self::owned_column_from_ast_parts(parts),
+            AstExpr::Column(name) => Self::owned_column_from_ast_name(name),
+            AstExpr::Literal(literal) => Self::owned_column_from_ast_literal(literal),
             _ => AnalysisError::raise_unexpected_input("sequence OWNED BY identity"),
         }
     }
 
-    pub(crate) fn owned_table_from_ast_parts(
+    pub(crate) fn owned_column_from_ast_parts(
         parts: &[AstExpr],
-    ) -> Result<Option<TableName>, AnalysisError> {
+    ) -> Result<Option<(TableName, ColumnName)>, AnalysisError> {
         let mut names = Vec::new();
         for part in parts {
             names.push(Self::owned_identifier_from_ast_expression(part)?);
         }
-        Self::owned_table_from_ast_name(&AstName::from_parts(&names))
+        Self::owned_column_from_ast_name(&AstName::from_parts(&names))
     }
 
     pub(crate) fn owned_identifier_from_ast_expression(
@@ -54,23 +54,24 @@ impl CreateSequence {
         }
     }
 
-    pub(crate) fn owned_table_from_ast_name(
+    pub(crate) fn owned_column_from_ast_name(
         ast: &AstName,
-    ) -> Result<Option<TableName>, AnalysisError> {
+    ) -> Result<Option<(TableName, ColumnName)>, AnalysisError> {
         if ast.parts().len() == 1 && ast.parts()[0].eq_ignore_ascii_case("none") {
             return Ok(None);
         }
-        let Some((_, table)) = ast.parts().split_last() else {
+        let Some((column, table)) = ast.parts().split_last() else {
             return AnalysisError::raise_unexpected_input("sequence OWNED BY column");
         };
-        Ok(Some(TableName::from(FullName::from_ast_name(
-            &AstName::from_parts(table),
-        )?)))
+        Ok(Some((
+            TableName::from(FullName::from_ast_name(&AstName::from_parts(table))?),
+            ColumnName::from(column.as_str()),
+        )))
     }
 
-    pub(crate) fn owned_table_from_ast_literal(
+    pub(crate) fn owned_column_from_ast_literal(
         ast: &AstLiteral,
-    ) -> Result<Option<TableName>, AnalysisError> {
+    ) -> Result<Option<(TableName, ColumnName)>, AnalysisError> {
         if let AstLiteral::Keyword(keyword) = ast
             && keyword.eq_ignore_ascii_case("none")
         {
@@ -91,6 +92,27 @@ impl CreateSequence {
 }
 
 impl CreateSequence {
+    pub(crate) fn resolve_owning_column(
+        context: &mut impl ParseContext,
+        requested: &TableName,
+        column: &ColumnName,
+    ) -> Result<Option<TableName>, AnalysisError> {
+        let Some(table) = context.resolve_table_name(requested) else {
+            context.report_analysis_problem(AnalysisProblem::table_not_found(requested))?;
+            return Ok(None);
+        };
+        if !context
+            .get_table(&table)
+            .is_some_and(|definition| definition.has_column(column))
+        {
+            context.report_analysis_problem(AnalysisProblem::column_not_found_in_table(
+                &table, column,
+            ))?;
+            return Ok(None);
+        }
+        Ok(Some(table))
+    }
+
     pub(crate) fn from_ast_and_apply<TContext>(
         ast: &AstSequence,
         mut context: TContext,
@@ -105,13 +127,13 @@ impl CreateSequence {
             .with_temporary(ast.temporary());
         sequence.set_creation_location(context.get_source_path_with_span());
         for option in ast.options() {
-            if let Some(table) = Self::owned_table_from_ast_option(option)? {
-                let Some(resolved) = context.resolve_table_name(&table) else {
-                    context.report_analysis_problem(AnalysisProblem::table_not_found(&table))?;
-                    continue;
-                };
-                let table = resolved;
-                sequence.set_owned_by(&table);
+            if let Some((table, column)) = Self::owned_column_from_ast_option(option)? {
+                if let Some(resolved) = Self::resolve_owning_column(&mut context, &table, &column)?
+                {
+                    sequence.bind_owner(&resolved, &column);
+                } else {
+                    sequence.rejected = true;
+                }
             }
         }
         let context = context.apply_create_sequence(&sequence)?;

@@ -768,6 +768,12 @@ impl CreateTable {
         self.columns.get_at(column_index)
     }
 
+    pub(crate) fn clear_column_default(&mut self, column: &ColumnName) {
+        if let Some(definition) = self.columns.get_column_mut(column) {
+            definition.replace_default(None);
+        }
+    }
+
     pub(crate) fn column_names(&self) -> Vec<ColumnName> {
         self.columns.names()
     }
@@ -963,6 +969,11 @@ impl CreateTable {
                 AlterObjSubCommand::SetColumnDefault(column_name, sem_scalar_expr) => {
                     if let Some(column) = self.columns.get_column_mut(column_name) {
                         column.set_default(sem_scalar_expr);
+                    }
+                }
+                AlterObjSubCommand::SetTableColumnDefault(default) => {
+                    if let Some(column) = self.columns.get_column_mut(default.column_name()) {
+                        column.replace_default(Some(default.as_ref().clone()));
                     }
                 }
                 AlterObjSubCommand::DropColumnDefault(_) => todo!(),

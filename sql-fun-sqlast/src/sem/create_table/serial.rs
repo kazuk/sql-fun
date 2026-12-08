@@ -6,7 +6,7 @@ use crate::{
         TypeName as AstTypeName,
     },
     context::ParseContext,
-    names::{FullName, LocalName, TableName},
+    names::{ColumnName, FullName, LocalName, TableName},
     sem::{AnalysisError, AnalysisProblem, CreateSequence, SourcePathWithSpan},
 };
 use ::sql_fun_core::analysis_problem::SerialProblem;
@@ -35,7 +35,7 @@ impl SerialSequences {
     ) -> FullName {
         let name = self.next_name(context, table, column);
         let mut sequence = CreateSequence::new(&name).with_temporary(temporary);
-        sequence.set_owned_by(table);
+        sequence.bind_owner(table, &ColumnName::from(column));
         self.0.push(sequence);
         name
     }

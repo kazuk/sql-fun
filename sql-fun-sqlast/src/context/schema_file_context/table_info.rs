@@ -244,6 +244,9 @@ impl SchemaFileContext {
         }
         self.apply_registered_constraint_changes(alter_table)?;
         self.register_new_foreign_keys(&key, &table, Some(&previous_table));
+        self.inner
+            .catalog
+            .refresh_sequence_defaults(&key, &table, Some(&previous_table));
         Ok(())
     }
 }
@@ -314,6 +317,9 @@ impl TableInfoWrite for SchemaFileContext {
         table: &CreateTable,
     ) -> Result<(), AnalysisError> {
         self.register_new_foreign_keys(name, table, None);
+        self.inner
+            .catalog
+            .refresh_sequence_defaults(name, table, None);
         Ok(())
     }
 

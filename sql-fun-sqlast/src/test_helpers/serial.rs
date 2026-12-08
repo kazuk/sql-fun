@@ -17,6 +17,7 @@ pub(crate) fn context() -> SchemaFileContext {
         TypeReference::from_full_name(FullName::with_schema("pg_catalog", "int2")),
         PgBuiltInType::int4(),
         PgBuiltInType::int8(),
+        PgBuiltInType::text(),
         TypeReference::from_full_name(FullName::with_schema("pg_catalog", "regclass")),
     ] {
         base.setup_type(ty);
@@ -24,7 +25,7 @@ pub(crate) fn context() -> SchemaFileContext {
     base.set_get_implicit_cast_result(
         &PgBuiltInType::text(),
         &TypeReference::from_full_name(FullName::with_schema("pg_catalog", "regclass")),
-        Some(CastDefinition::new(CastContext::explicit())),
+        Some(CastDefinition::new(CastContext::implicit())),
     );
     let overload = OverloadVariant::new(
         &Some(PgBuiltInType::int8()),

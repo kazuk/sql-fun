@@ -1,6 +1,6 @@
 mod ddl;
 use crate::{
-    names::{FullName, TableName},
+    names::{ColumnName, FullName, TableName},
     sem::{
         AlterSequence, AnalysisError, ObjectPrivilegeDeclaration, OwnerSpecification,
         SourcePathWithSpan, alter_table::AlterObjSubCommand,
@@ -18,6 +18,8 @@ pub struct CreateSequence {
     alter_statements: Vec<AlterSequence>,
     owner: Option<OwnerSpecification>,
     owned_by: Option<TableName>,
+    owning_column: Option<ColumnName>,
+    rejected: bool,
     privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
 }
 
@@ -74,8 +76,27 @@ impl CreateSequence {
     pub const fn owned_by(&self) -> Option<&TableName> {
         self.owned_by.as_ref()
     }
+    /// The bound column participating in OWNED BY, when available.
+    pub const fn owning_column(&self) -> Option<&ColumnName> {
+        self.owning_column.as_ref()
+    }
+
+    pub(crate) fn bind_owner(&mut self, table: &TableName, column: &ColumnName) {
+        self.owned_by = Some(table.clone());
+        self.owning_column = Some(column.clone());
+    }
+
+    pub(crate) const fn can_apply(&self) -> bool {
+        !self.rejected
+    }
+
     /// Retain a known OWNED BY relation dependency.
     pub fn set_owned_by(&mut self, table: &TableName) {
+        self.owned_by = Some(table.clone());
+        self.owning_column = None;
+    }
+
+    pub(crate) fn rename_owning_table(&mut self, table: &TableName) {
         self.owned_by = Some(table.clone());
     }
 
@@ -100,6 +121,8 @@ impl CreateSequence {
             owner: Default::default(),
             privilege_declarations: Vec::new(),
             owned_by: None,
+            owning_column: None,
+            rejected: false,
         }
     }
 
@@ -130,6 +153,7 @@ impl CreateSequence {
         self.alter_statements.push(alter_seq.clone());
         if let Some(dependency) = alter_seq.owned_by() {
             self.owned_by = dependency.relation().cloned();
+            self.owning_column = dependency.column().cloned();
         }
 
         for cmd in alter_seq.commands() {
@@ -153,6 +177,7 @@ impl CreateSequence {
                 | AlterObjSubCommand::RenameColumn(_)
                 | AlterObjSubCommand::DropColumn(_)
                 | AlterObjSubCommand::DropColumnDefault(_)
+                | AlterObjSubCommand::SetTableColumnDefault(_)
                 | AlterObjSubCommand::SetColumnDefault(_, _) => {
                     AnalysisError::raise_unexpected_input("unexpected alter sequence alter cmd")?;
                     AnalysisError::never()

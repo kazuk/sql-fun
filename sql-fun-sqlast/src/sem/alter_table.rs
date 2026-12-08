@@ -10,9 +10,10 @@ use crate::{
         AlterColumnType, AlterConstraint, AnalysisError, AnalysisProblem, ColumnAddition,
         ColumnConstraintTrait, ColumnDefinition, ColumnDrop, ColumnDropOutcome, ColumnRename,
         Constraint, ConstraintChangeOutcome, ConstraintNames, CreateIndex, CreateSequence,
-        CreateTable, CreateView, Kind, OwnerSpecification, ParseContext, RelationAlteration,
-        ReplicaIdentityChange, ReplicaIdentityOutcome, RowSecurityChange, RowSecurityOutcome,
-        SemScalarExpr, SourcePathWithSpan, problem::ViewProblem, traversal::SemanticVisitor,
+        CreateTable, CreateView, DefaultColumnConstraint, Kind, OwnerSpecification, ParseContext,
+        RelationAlteration, ReplicaIdentityChange, ReplicaIdentityOutcome, RowSecurityChange,
+        RowSecurityOutcome, SemScalarExpr, SourcePathWithSpan, problem::ViewProblem,
+        traversal::SemanticVisitor,
     },
 };
 
@@ -467,6 +468,8 @@ pub enum AlterObjSubCommand {
     ColumnDefinition(Box<AlterColumnDefinition>),
     ChangeOwner(OwnerSpecification),
     SetColumnDefault(ColumnName, Box<SemScalarExpr>),
+    /// A table column default with its bound expression references.
+    SetTableColumnDefault(Box<DefaultColumnConstraint>),
     /// Remove a column default.
     DropColumnDefault(ColumnName),
     AddConstraint(Constraint),
@@ -534,6 +537,12 @@ impl AlterObjSubCommand {
                     visitor.schema_column(name, view, column)?;
                 }
                 expression.visit(visitor)
+            }
+            Self::SetTableColumnDefault(default) => {
+                if let Some((name, view)) = relation {
+                    visitor.schema_column(name, view, default.column_name())?;
+                }
+                default.expr().visit(visitor)
             }
             Self::DropColumnDefault(column) => {
                 if let Some((name, view)) = relation {

@@ -290,5 +290,35 @@
         }
       ]
     }
+  },
+  {
+    "name": "owning-column-must-exist-on-create",
+    "sql": "CREATE SEQUENCE serial_owned_test OWNED BY serial_family.missing",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_table"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "owning-column-must-exist-on-alter",
+    "sql": "ALTER SEQUENCE serial_collision_id_seq OWNED BY serial_family.missing",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_table"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "owning-table-must-share-sequence-schema",
+    "sql": "CREATE SEQUENCE serial_other.counter OWNED BY public.serial_family.a",
+    "expected": {
+      "diagnostics": [
+        "sequence_ownership_mismatch"
+      ],
+      "columns": []
+    }
   }
 ]

@@ -325,6 +325,7 @@
   - [row_security_requires_table](diagnostics/row_security_requires_table.md)
   - [rule_invalid_definition](diagnostics/rule_invalid_definition.md)
   - [sequence_not_found](diagnostics/sequence_not_found.md)
+  - [sequence_ownership_mismatch](diagnostics/sequence_ownership_mismatch.md)
   - [serial_array](diagnostics/serial_array.md)
   - [serial_default_conflict](diagnostics/serial_default_conflict.md)
   - [serial_generated_conflict](diagnostics/serial_generated_conflict.md)

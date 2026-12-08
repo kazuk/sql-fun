@@ -118,3 +118,9 @@ impl RightUnaryCallSite {
         self.binding.as_deref()
     }
 }
+
+crate::sem::definition::definition_struct!(RightUnaryCallSite {
+    plain: [operator_name],
+    nested: [arg],
+    analysis: [binding, declaration, operator_def],
+});

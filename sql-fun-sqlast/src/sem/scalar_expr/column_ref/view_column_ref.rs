@@ -116,3 +116,9 @@ impl ViewColumnRef {
         Some((self.alias.as_str(), &self.column))
     }
 }
+
+crate::sem::definition::definition_struct!(ViewColumnRef {
+    plain: [alias, column, view_name],
+    nested: [unqualified],
+    analysis: [column_def, datasource_nullable],
+});

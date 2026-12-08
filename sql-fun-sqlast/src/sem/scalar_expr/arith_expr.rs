@@ -380,3 +380,29 @@ impl ArithExpr {
         Ok(None)
     }
 }
+
+crate::sem::definition::definition_struct!(BetweenExpr {
+    plain: [not],
+    nested: [left, start, end],
+    analysis: [],
+});
+
+crate::sem::definition::definition_enum!(ArithExpr {
+    plain: [],
+    nested: [
+        OpBinary,
+        OpLeftUnary,
+        OpRightUnary,
+        OpAnyBinary,
+        OpAllBinary,
+        UndefinedOperator,
+        UndefinedOperatorAny,
+        UndefinedOperatorAll,
+        NullIfExpr,
+        Pattern,
+        SqliteLike,
+        Between
+    ],
+    transparent: [],
+    unit: [],
+});

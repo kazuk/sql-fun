@@ -93,3 +93,9 @@ impl SubQueryColumnRef {
         Some((self.alias.as_str(), &self.column))
     }
 }
+
+crate::sem::definition::definition_struct!(SubQueryColumnRef {
+    plain: [alias, column],
+    nested: [unqualified],
+    analysis: [column_def, datasource_nullable],
+});

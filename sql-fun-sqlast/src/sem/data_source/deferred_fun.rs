@@ -256,3 +256,9 @@ impl DeferredTableFunction {
         }
     }
 }
+
+crate::sem::definition::definition_struct!(DeferredTableFunction {
+    plain: [alias],
+    nested: [call, output],
+    analysis: [inference, shape_known],
+});

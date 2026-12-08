@@ -424,3 +424,9 @@ impl DeclarationCollation {
         Ok(())
     }
 }
+
+crate::sem::definition::definition_struct!(DeclarationCollation {
+    plain: [],
+    nested: [lookup],
+    analysis: [outcome],
+});

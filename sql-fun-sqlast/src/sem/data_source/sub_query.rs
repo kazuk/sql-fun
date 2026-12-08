@@ -253,3 +253,9 @@ impl SubQueryDataSource {
         self.select_statement.result_columns().names()
     }
 }
+
+crate::sem::definition::definition_struct!(SubQueryDataSource {
+    plain: [alias],
+    nested: [select_statement],
+    analysis: [],
+});

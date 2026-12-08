@@ -21,6 +21,32 @@ pub enum ColumnCollation<'a> {
     Inline(&'a CollateColumnConstraint),
 }
 
+impl<'a> ColumnCollation<'a> {
+    const fn declaration(lookup: &'a CatalogNameLookup) -> Self {
+        Self::Declaration(lookup)
+    }
+
+    const fn inline(constraint: &'a CollateColumnConstraint) -> Self {
+        Self::Inline(constraint)
+    }
+
+    /// Retained catalog lookup for a declaration collation.
+    pub const fn lookup(&self) -> Option<&'a CatalogNameLookup> {
+        match self {
+            Self::Declaration(lookup) => Some(lookup),
+            Self::Inline(_) => None,
+        }
+    }
+
+    /// Name retained by an inline COLLATE constraint.
+    pub fn inline_name(&self) -> Option<&'a str> {
+        match self {
+            Self::Declaration(_) => None,
+            Self::Inline(constraint) => Some(constraint.collation_name()),
+        }
+    }
+}
+
 /// column definitions
 #[derive(Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ColumnDefinition {
@@ -328,12 +354,12 @@ impl ColumnDefinition {
     /// The explicit collation lookup, or the first retained inline COLLATE constraint.
     pub fn explicit_collation(&self) -> Option<ColumnCollation<'_>> {
         if let Some(lookup) = self.declaration_collation().lookup() {
-            return Some(ColumnCollation::Declaration(lookup));
+            return Some(ColumnCollation::declaration(lookup));
         }
         self.constraints
             .iter()
             .find_map(ColumnConstraint::as_collate)
-            .map(ColumnCollation::Inline)
+            .map(ColumnCollation::inline)
     }
 }
 
@@ -345,7 +371,7 @@ mod test_retained_declarations {
         sem::{
             CatalogNameLookup, CollateColumnConstraint, ColumnConstraint, DeclarationCollation,
             GeneratedColumnConstraint, IdentityColumnConstraint, ScalarConstExpr, SemScalarExpr,
-            create_table::column_def::{ColumnCollation, ColumnDeclaration, ColumnDefinition},
+            create_table::column_def::{ColumnDeclaration, ColumnDefinition},
         },
         test_helpers::column_attributes,
     };
@@ -395,10 +421,9 @@ mod test_retained_declarations {
                 &table, &name, collation,
             )));
         }
-        assert!(matches!(
-            column.explicit_collation(),
-            Some(ColumnCollation::Inline(inline)) if inline.collation_name() == "NOCASE"
-        ));
+        let collation = column.explicit_collation().unwrap();
+        assert_eq!(collation.inline_name(), Some("NOCASE"));
+        assert!(collation.lookup().is_none());
 
         let requested = FullName::from_local_name("custom");
         let resolved = FullName::with_schema("public", "custom");
@@ -411,10 +436,9 @@ mod test_retained_declarations {
                 collation: DeclarationCollation::validate(&context, None, Some(&lookup)),
                 ..ColumnDeclaration::default()
             }));
-            assert!(matches!(
-                column.explicit_collation(),
-                Some(ColumnCollation::Declaration(actual)) if actual == &lookup
-            ));
+            let collation = column.explicit_collation().unwrap();
+            assert_eq!(collation.lookup(), Some(&lookup));
+            assert!(collation.inline_name().is_none());
         }
     }
 }

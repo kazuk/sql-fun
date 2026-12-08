@@ -43,16 +43,16 @@ pub struct DescribeTypeAttributes {
 impl DescribeTypeAttributes {
     /// Construct the type properties.
     #[must_use]
-    pub const fn new(
+    pub fn new(
         form: DescribeTypeForm,
         category: Option<char>,
-        owner: Option<String>,
+        owner: Option<&str>,
         privilege_declarations: Vec<DescribePrivilegeDeclaration>,
     ) -> Self {
         Self {
             form,
             category,
-            owner,
+            owner: owner.map(str::to_owned),
             privilege_declarations,
         }
     }
@@ -86,16 +86,16 @@ pub enum DescribeTypeForm {
 impl DescribeTypeForm {
     /// Construct the retained builtin definition.
     #[must_use]
-    pub const fn builtin(
+    pub fn builtin(
         properties: DescribePhysicalTypeProperties,
         alterable_base: Option<bool>,
-        array_catalog_name: Option<String>,
+        array_catalog_name: Option<&str>,
         element: Option<DescribeTypeReference>,
     ) -> Self {
         Self::Builtin(DescribeBuiltinType {
             properties,
             alterable_base,
-            array_catalog_name,
+            array_catalog_name: array_catalog_name.map(str::to_owned),
             element,
         })
     }
@@ -108,14 +108,14 @@ impl DescribeTypeForm {
 
     /// Construct the retained domain definition.
     #[must_use]
-    pub const fn domain(
+    pub fn domain(
         base_type: Option<DescribeTypeReference>,
-        requested_base: Option<String>,
+        requested_base: Option<&str>,
         collation: Option<DescribeTypeCollation>,
     ) -> Self {
         Self::Domain(DescribeDomainType {
             base_type,
-            requested_base,
+            requested_base: requested_base.map(str::to_owned),
             collation,
         })
     }
@@ -128,10 +128,10 @@ impl DescribeTypeForm {
 
     /// Construct the retained relation row definition.
     #[must_use]
-    pub const fn relation_row(relation: String, resource_id: Option<String>) -> Self {
+    pub fn relation_row(relation: &str, resource_id: Option<&str>) -> Self {
         Self::RelationRow(DescribeRelationRowType {
-            relation,
-            resource_id,
+            relation: relation.to_owned(),
+            resource_id: resource_id.map(str::to_owned),
         })
     }
 }
@@ -213,8 +213,10 @@ pub enum DescribeTypeChildren {
 impl DescribeTypeChildren {
     /// Construct the retained enum definition.
     #[must_use]
-    pub const fn enumeration(labels: Vec<String>) -> Self {
-        Self::Enum(DescribeEnumLabels { labels })
+    pub fn enumeration<'a>(labels: impl IntoIterator<Item = &'a str>) -> Self {
+        Self::Enum(DescribeEnumLabels {
+            labels: labels.into_iter().map(str::to_owned).collect(),
+        })
     }
 
     /// Construct the retained composite definition.
@@ -238,17 +240,17 @@ pub struct DescribeTypeField {
 impl DescribeTypeField {
     /// Construct a field and its declaration details.
     #[must_use]
-    pub const fn new(
-        name: String,
+    pub fn new(
+        name: &str,
         sql_type: Option<DescribeTypeReference>,
-        requested_type: Option<String>,
+        requested_type: Option<&str>,
         not_null: Option<bool>,
         collation: Option<DescribeTypeCollation>,
     ) -> Self {
         Self {
-            name,
+            name: name.to_owned(),
             sql_type,
-            requested_type,
+            requested_type: requested_type.map(str::to_owned),
             not_null,
             collation,
         }
@@ -266,10 +268,10 @@ pub struct DescribeTypeCollation {
 impl DescribeTypeCollation {
     /// Construct a collation declaration with its resolved name.
     #[must_use]
-    pub const fn new(requested: String, resolved: Option<String>) -> Self {
+    pub fn new(requested: &str, resolved: Option<&str>) -> Self {
         Self {
-            requested,
-            resolved,
+            requested: requested.to_owned(),
+            resolved: resolved.map(str::to_owned),
         }
     }
 }

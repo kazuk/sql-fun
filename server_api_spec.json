@@ -6513,11 +6513,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata7"
+              "$ref": "#/$defs/DescribeMetadata9"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata7"
+              "$ref": "#/$defs/DescribeMetadata9"
             }
           },
           "required": [
@@ -6719,6 +6719,20 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeViewDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A sequence.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "Sequence"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeSequenceDefinition",
                   "required": [
                     "kind"
                   ]
@@ -8060,6 +8074,182 @@
               ]
             },
             "DescribeMetadata7": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeSequenceAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeSequenceAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeSequenceAttributes": {
+              "description": "Retained sequence properties.",
+              "type": "object",
+              "properties": {
+                "temporary": {
+                  "description": "Whether the sequence was declared temporary.",
+                  "type": "boolean"
+                },
+                "owner": {
+                  "description": "Retained role owner, when available.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "privilege_declarations": {
+                  "description": "Retained privilege declarations in statement order.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribePrivilegeDeclaration"
+                  }
+                }
+              },
+              "required": [
+                "temporary",
+                "privilege_declarations"
+              ]
+            },
+            "DescribeMetadata8": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "type": "null"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "type": "null"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeSequenceDefinition": {
+              "description": "Typed definition of a sequence.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "The retained subset of the sequence's properties.",
+                  "$ref": "#/$defs/DescribeMetadata7"
+                },
+                "children": {
+                  "description": "A sequence has no child definitions.",
+                  "$ref": "#/$defs/DescribeMetadata8"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata9": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

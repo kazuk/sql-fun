@@ -121,7 +121,9 @@ impl CreateSequence {
         self.privilege_declarations.push(declaration.clone());
     }
 
-    pub(crate) const fn temporary(&self) -> bool {
+    /// Whether the sequence was declared temporary.
+    #[must_use]
+    pub const fn temporary(&self) -> bool {
         self.temporary
     }
     pub(crate) const fn with_temporary(mut self, value: bool) -> Self {

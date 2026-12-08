@@ -1,10 +1,11 @@
 //! Resolve catalog identities and dispatch to kind-specific description providers.
 
 mod privilege;
+mod sequence;
 mod table;
 mod view;
 
-use self::{table::TableTarget, view::ViewTarget};
+use self::{sequence::SequenceTarget, table::TableTarget, view::ViewTarget};
 use crate::json_rpc::JsonRpcError;
 use crate::session::{
     describe_resolution::{ResolvedTarget, resolve},
@@ -61,6 +62,9 @@ fn describe(
         }
         (ResourceKey::View(name), ResolvedTarget::View(view)) => {
             ViewTarget::new(catalog, name, view).map(|target| assemble(wire, &target))
+        }
+        (ResourceKey::Sequence(_), ResolvedTarget::Sequence(sequence)) => {
+            Some(assemble(wire, &SequenceTarget::new(catalog, sequence)))
         }
         _ => None,
     })

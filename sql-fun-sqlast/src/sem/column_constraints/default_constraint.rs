@@ -45,6 +45,30 @@ impl DefaultColumnConstraint {
         self.sequence_references = vec![sequence];
     }
 
+    pub(crate) fn visit_alter_references(
+        &self,
+        visitor: &mut impl SemanticVisitor,
+        relation: Option<(&FullName, bool)>,
+    ) -> Result<(), AnalysisError> {
+        if let Some((name, view)) = relation {
+            visitor.schema_column(name, view, &self.column_name)?;
+        }
+        self.expr.visit(visitor)
+    }
+
+    pub(crate) fn rekey_sequence_reference(
+        &mut self,
+        old: &FullName,
+        new: &FullName,
+    ) -> Result<(), AnalysisError> {
+        for reference in &mut self.sequence_references {
+            if reference == old {
+                reference.clone_from(new);
+            }
+        }
+        self.expr.walk(&mut DefaultSequenceRekey { old, new })
+    }
+
     /// get default value expression
     pub const fn expr(&self) -> &SemScalarExpr {
         &self.expr
@@ -127,6 +151,22 @@ impl SemanticVisitor for DefaultReferences {
     fn schema_sequence(&mut self, name: &FullName) -> Result<(), AnalysisError> {
         if !self.0.contains(name) {
             self.0.push(name.clone());
+        }
+        Ok(())
+    }
+}
+
+struct DefaultSequenceRekey<'a> {
+    old: &'a FullName,
+    new: &'a FullName,
+}
+
+impl SemanticVisitorMut for DefaultSequenceRekey<'_> {
+    fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
+        match expression {
+            SemScalarExpr::TypeCast(cast) => cast.rekey_sequence_reference(self.old, self.new),
+            SemScalarExpr::ImplicitCast(cast) => cast.rekey_sequence_reference(self.old, self.new),
+            _ => {}
         }
         Ok(())
     }

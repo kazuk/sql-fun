@@ -67,7 +67,7 @@ impl SchemaFileContext {
         self.inner.catalog.clear_sequence_defaults(&key, &previous);
         self.inner
             .catalog
-            .refresh_sequence_defaults(destination.full_name(), &definition, None);
+            .register_table_sequence_defaults(destination.full_name(), &definition);
         updates.commit(&mut self.inner.catalog, destination);
         Ok(())
     }

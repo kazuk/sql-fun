@@ -246,7 +246,7 @@ impl SchemaFileContext {
         self.register_new_foreign_keys(&key, &table, Some(&previous_table));
         self.inner
             .catalog
-            .refresh_sequence_defaults(&key, &table, Some(&previous_table));
+            .sync_altered_sequence_defaults(&key, &table, alter_table);
         Ok(())
     }
 }
@@ -319,7 +319,7 @@ impl TableInfoWrite for SchemaFileContext {
         self.register_new_foreign_keys(name, table, None);
         self.inner
             .catalog
-            .refresh_sequence_defaults(name, table, None);
+            .register_table_sequence_defaults(name, table);
         Ok(())
     }
 

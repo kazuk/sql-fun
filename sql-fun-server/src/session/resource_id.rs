@@ -1,8 +1,8 @@
 //! Exact identities shared by schema browsing requests.
 
 use ::sql_fun_server_api::payloads::{
-    ListObjectKind as Kind, ResourceName, decode_resource_component, decode_resource_name,
-    encode_resource_component, encode_resource_name,
+    ListObjectKind as Kind, ResourceId, ResourceName, decode_resource_component,
+    decode_resource_id, decode_resource_name, encode_resource_component, encode_resource_name,
 };
 use ::sql_fun_sqlast::{
     context::NamedCatalogKind,
@@ -195,9 +195,8 @@ impl RoutineSignature {
 
 impl ResourceKey {
     pub(super) fn parse(wire: &str) -> Option<Self> {
-        let (token, fields) = wire.split_once(':')?;
-        let kind = KINDS.iter().find(|(_, value)| *value == token)?.0;
-        let fields: Vec<_> = fields.split(':').collect();
+        let ResourceId { kind, identity } = decode_resource_id(wire)?;
+        let fields: Vec<_> = identity.split(':').collect();
         Some(match (kind, fields.as_slice()) {
             (Kind::Function, [name, count, rest @ ..]) => Self::Routine(
                 RoutineKind::Function,
@@ -305,39 +304,6 @@ mod parse_tests {
     }
 }
 
-const KINDS: &[(Kind, &str)] = &[
-    (Kind::Schema, "schema"),
-    (Kind::Table, "table"),
-    (Kind::View, "view"),
-    (Kind::MaterializedView, "materialized-view"),
-    (Kind::Sequence, "sequence"),
-    (Kind::Type, "type"),
-    (Kind::Index, "index"),
-    (Kind::Function, "func"),
-    (Kind::Procedure, "proc"),
-    (Kind::Aggregate, "aggregate"),
-    (Kind::Operator, "operator"),
-    (Kind::Cast, "cast"),
-    (Kind::Rule, "rule"),
-    (Kind::Trigger, "trigger"),
-    (Kind::OperatorClass, "operator-class"),
-    (Kind::OperatorFamily, "operator-family"),
-    (Kind::Extension, "extension"),
-    (Kind::ForeignDataWrapper, "foreign-data-wrapper"),
-    (Kind::ForeignServer, "foreign-server"),
-    (Kind::AccessMethod, "access-method"),
-    (Kind::TextSearchTemplate, "text-search-template"),
-    (Kind::TextSearchDictionary, "text-search-dictionary"),
-];
-
-pub(super) fn token(kind: Kind) -> &'static str {
-    KINDS
-        .iter()
-        .find(|(candidate, _)| *candidate == kind)
-        .expect("every list kind has an ID token")
-        .1
-}
-
 fn full_name(value: &str) -> Option<FullName> {
     let ResourceName {
         catalog,
@@ -372,7 +338,7 @@ pub(super) fn routine_id(
     result: Option<&TypeReference>,
 ) -> String {
     let mut fields = vec![
-        token(kind).to_owned(),
+        kind.resource_token().to_owned(),
         resource_name(name),
         params.len().to_string(),
     ];
@@ -407,13 +373,13 @@ pub(super) fn resource_type(reference: Option<&TypeReference>) -> String {
 pub(super) fn operator_id(name: &FullName, left: &str, right: &str) -> String {
     format!(
         "{}:{}:{left}:{right}",
-        token(Kind::Operator),
+        Kind::Operator.resource_token(),
         resource_name(name)
     )
 }
 
 pub(super) fn cast_id(source: &str, target: &str) -> String {
-    format!("{}:{source}:{target}", token(Kind::Cast))
+    format!("{}:{source}:{target}", Kind::Cast.resource_token())
 }
 
 pub(super) fn named_resource_id(

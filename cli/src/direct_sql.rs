@@ -3,6 +3,8 @@ mod input;
 mod preconditions;
 mod report;
 mod results;
+mod schema_snapshots;
+mod snapshot_difference;
 mod test_input;
 
 use crate::{DiagnosticRenderer, api::ApiArgs};
@@ -131,6 +133,7 @@ struct RunReport {
     cases: Vec<Case>,
     lint_issue: Option<SuiteIssue>,
     preconditions: BTreeMap<String, Case>,
+    snapshots: Vec<Case>,
 }
 
 fn finish(
@@ -142,8 +145,8 @@ fn finish(
     let cases = &report.cases;
     // Console errors must not prevent the requested report from being written.
     let console = (|| {
-        for precondition in report.preconditions.values() {
-            precondition.print(color)?;
+        for case in report.preconditions.values().chain(&report.snapshots) {
+            case.print(color)?;
         }
         for case in cases {
             if testing {
@@ -154,14 +157,18 @@ fn finish(
         }
         if testing {
             use std::io::Write;
-            let passed = cases.iter().filter(|case| case.passed()).count();
+            let passed = cases
+                .iter()
+                .chain(&report.snapshots)
+                .filter(|case| case.passed())
+                .count();
             let skipped = cases.iter().filter(|case| case.skipped()).count();
-            let failed = cases.len() - passed - skipped;
+            let total = cases.len() + report.snapshots.len();
+            let failed = total - passed - skipped;
             let mut output = std::io::stdout().lock();
             write!(
                 output,
-                "{} cases: {passed} passed, {failed} failed or errored",
-                cases.len()
+                "{total} cases: {passed} passed, {failed} failed or errored"
             )?;
             if skipped != 0 {
                 write!(output, ", {skipped} skipped")?;
@@ -179,6 +186,7 @@ fn finish(
             cases,
             report.lint_issue.as_ref(),
             &report.preconditions,
+            &report.snapshots,
         )
         .with_context(|| format!("cannot write JUnit report {}", path.display()))?;
     }
@@ -187,6 +195,7 @@ fn finish(
         if report.lint_issue.is_none()
             && cases.iter().all(|case| case.passed() || case.skipped())
             && report.preconditions.values().all(Case::passed)
+            && report.snapshots.iter().all(Case::passed)
         {
             ExitCode::SUCCESS
         } else {
@@ -259,6 +268,12 @@ async fn execute(
                 cases,
                 lint_issue: None,
                 preconditions: BTreeMap::new(),
+                snapshots: test.map_or_else(Vec::new, |test| {
+                    test.snapshots()
+                        .iter()
+                        .map(|snapshot| snapshot.setup_error(&error))
+                        .collect()
+                }),
             };
         }
     };
@@ -305,6 +320,12 @@ async fn execute_session(
         &mut cases,
     )
     .await;
+    let mut snapshots = Vec::new();
+    if let Some(test) = test {
+        for snapshot in test.snapshots() {
+            snapshots.push(snapshot.evaluate(&mut client, handle).await);
+        }
+    }
     let lint_issue = if test.is_some() {
         check_lint_expectations(&mut client, handle, datasource).await
     } else {
@@ -315,12 +336,17 @@ async fn execute_session(
             || !cases
                 .iter()
                 .chain(preconditions.values())
+                .chain(&snapshots)
                 .any(Case::has_error);
-        if report_error
-            && !lint_issue.as_ref().is_some_and(SuiteIssue::has_error)
-            && let Some(case) = cases.iter_mut().rev().find(|case| !case.skipped())
-        {
-            case.append_error(&format!("analysis session completion: {error}"));
+        if report_error && !lint_issue.as_ref().is_some_and(SuiteIssue::has_error) {
+            let last_case = if let Some(snapshot) = snapshots.last_mut() {
+                Some(snapshot)
+            } else {
+                cases.iter_mut().rev().find(|case| !case.skipped())
+            };
+            if let Some(case) = last_case {
+                case.append_error(&format!("analysis session completion: {error}"));
+            }
         }
     }
 
@@ -328,6 +354,7 @@ async fn execute_session(
         cases,
         lint_issue,
         preconditions,
+        snapshots,
     }
 }
 

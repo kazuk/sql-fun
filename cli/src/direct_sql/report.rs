@@ -300,6 +300,7 @@ pub(super) fn write_report(
     cases: &[Case],
     lint_issue: Option<&SuiteIssue>,
     preconditions: &std::collections::BTreeMap<String, Case>,
+    snapshots: &[Case],
 ) -> Result<(), ::anyhow::Error> {
     let mut writer = Writer::new_with_indent(Vec::new(), b' ', 2);
     writer.write_event(Event::Start(BytesStart::new("testsuites")))?;
@@ -309,6 +310,13 @@ pub(super) fn write_report(
             &mut writer,
             "sql-fun test preconditions",
             preconditions.values(),
+        )?;
+    }
+    if !snapshots.is_empty() {
+        write_case_suite(
+            &mut writer,
+            "sql-fun test schema snapshots",
+            snapshots.iter(),
         )?;
     }
     if let Some(issue) = lint_issue {
@@ -346,6 +354,7 @@ mod tests {
             &[Case::new("source[0]"), failed, error],
             None,
             &std::collections::BTreeMap::new(),
+            &[],
         )?;
         let text = std::fs::read_to_string(path)?;
         assert!(!text.contains('\0'));

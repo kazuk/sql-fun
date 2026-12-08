@@ -3035,6 +3035,7 @@ dependencies = [
  "serde_json_path",
  "sha256",
  "shellexpand",
+ "similar",
  "sql-fun-client",
  "sql-fun-codegen",
  "sql-fun-core",

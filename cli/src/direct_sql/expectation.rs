@@ -4,7 +4,10 @@ use ::anyhow::Context;
 use ::serde_json::Value;
 use ::sql_fun_client::payloads::{AnalyzeQueryResponse, ResultSetColumn};
 
-use crate::direct_sql::input::{SqlInputs, load_value};
+use crate::direct_sql::{
+    input::{SqlInputs, load_value},
+    schema_snapshots::SnapshotDifference,
+};
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -84,6 +87,7 @@ fn code_list(codes: &[String]) -> String {
 /// Structured assertion mismatches; formatting never determines equality.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Difference {
+    Snapshot(SnapshotDifference),
     StatementCount(usize),
     Diagnostics(DiagnosticDifference),
     ColumnCount(ColumnCountDifference),
@@ -187,6 +191,7 @@ impl Difference {
             }
         };
         match self {
+            Self::Snapshot(difference) => difference.format(color),
             Self::StatementCount(actual) => {
                 format!("expected exactly one statement result, actual {actual}")
             }

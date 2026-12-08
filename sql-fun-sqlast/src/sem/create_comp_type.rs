@@ -5,8 +5,8 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, ColumnCollection, ColumnDefinition, DeclarationCollation,
-        Nullable, ObjectPrivilegeDeclaration, OwnerSpecification, TypeReference, WithTypmod,
-        traversal::SemanticVisitor,
+        Nullable, ObjectPrivilegeDeclaration, OwnerSpecification, SourcePathWithSpan,
+        TypeReference, WithTypmod, traversal::SemanticVisitor,
     },
 };
 use std::convert::Infallible;
@@ -65,6 +65,8 @@ pub struct CreateCompositeType {
     fields: CompositeFieldCollection,
     #[serde(skip)]
     privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
+    #[serde(skip)]
+    pub(super) applied_alter_locations: Vec<SourcePathWithSpan>,
 }
 
 impl CreateCompositeType {
@@ -110,6 +112,7 @@ impl CreateCompositeType {
         Self {
             owner: None,
             privilege_declarations: Vec::new(),
+            applied_alter_locations: Vec::new(),
             type_ref: Some(TypeReference::from_full_name(name.clone())),
             fields: fields.clone(),
         }
@@ -153,6 +156,7 @@ impl CreateCompositeType {
         Self {
             owner: None,
             privilege_declarations: Vec::new(),
+            applied_alter_locations: Vec::new(),
             type_ref: None,
             fields: fields.clone(),
         }

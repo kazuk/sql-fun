@@ -4,7 +4,7 @@ use crate::{
     names::{FullName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, DeclarationCollation, ObjectPrivilegeDeclaration,
-        OwnerSpecification, TypeCategory, TypeReference, WithTypmod,
+        OwnerSpecification, SourcePathWithSpan, TypeCategory, TypeReference, WithTypmod,
     },
 };
 
@@ -23,6 +23,8 @@ pub struct CreateDomain {
     category: Option<TypeCategory>,
     #[serde(skip)]
     privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
+    #[serde(skip)]
+    pub(super) applied_alter_locations: Vec<SourcePathWithSpan>,
 }
 
 impl CreateDomain {
@@ -86,6 +88,7 @@ impl CreateDomain {
         Self {
             owner: None,
             privilege_declarations: Vec::new(),
+            applied_alter_locations: Vec::new(),
             category: None,
             type_ref: type_ref.clone(),
             base_type: base_type.clone(),

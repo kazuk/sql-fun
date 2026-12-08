@@ -67,11 +67,16 @@ impl BaseTypeSettingsChange {
             }
         });
         if let Some(storage) = storage {
-            let definition = context
+            let mut definition = context
                 .get_type_impl(&self.name)
                 .expect("resolved target in the same catalog")
                 .clone()
                 .with_storage(Some(storage));
+            definition.extend_applied_alter_locations(
+                context
+                    .get_source_path_with_span()
+                    .map_or(&[], std::slice::from_ref),
+            );
             context.replace_type_settings(&self.name, &definition);
         }
     }
@@ -88,6 +93,88 @@ mod catalog_transition_tests {
         },
         test_helpers::ownership::{apply_ownership_sql, ownership_context},
     };
+
+    #[test]
+    fn history_follows_applied_changes_across_catalog_layers() -> testresult::TestResult {
+        use crate::{
+            StringSpan,
+            context::{MutSourcePathWithSpan, ParseContext},
+            sem::SourcePathWithSpan,
+            test_helpers::schema_layer,
+        };
+        use std::path::Path;
+
+        let mut context = ownership_context();
+        let name = FullName::with_schema("public", "demo");
+        let definition = TypeDefinition::builtin(&name, Some(false))
+            .with_builtin_alterability(Some(true))
+            .with_physical_layout(PhysicalTypeLayout::new(-1, 'i', false))
+            .with_storage(Some(TypeStorage::Plain));
+        let imported: TypeDefinition = serde_json::from_value(serde_json::to_value(definition)?)?;
+        context.insert_shell_or_base_type(&name, &imported);
+        let base = context.freeze();
+        let mut context = schema_layer(Path::new("z.sql"), &base);
+        let first = SourcePathWithSpan::new("z.sql", &StringSpan::new(15, 37));
+        context.set_source_path_with_span(&first);
+        let context =
+            apply_ownership_sql(context, "ALTER TYPE demo OWNER TO alice")?.into_context();
+
+        let parent = context.freeze();
+        let mut context = schema_layer(Path::new("a.sql"), &parent);
+        let second = SourcePathWithSpan::new("a.sql", &StringSpan::new(2, 52));
+        context.set_source_path_with_span(&second);
+        let mut context = apply_ownership_sql(
+            context,
+            "ALTER TYPE demo SET (STORAGE = extended, SEND = NONE)",
+        )?
+        .into_context();
+        let ignored = SourcePathWithSpan::new("a.sql", &StringSpan::new(55, 34));
+        context.set_source_path_with_span(&ignored);
+        for sql in [
+            "ALTER TYPE demo SET (SEND = NONE)",
+            "ALTER TYPE demo SET (STORAGE = plain)",
+            "ALTER TYPE demo OWNER TO missing_role",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        let third = SourcePathWithSpan::new("a.sql", &StringSpan::new(210, 38));
+        context.set_source_path_with_span(&third);
+        let mut context = apply_ownership_sql(context, "ALTER TYPE demo SET (STORAGE = extended)")?
+            .into_context();
+
+        let history = context
+            .get_type_impl(&name)
+            .unwrap()
+            .applied_alter_locations();
+        assert_eq!(history.len(), 3);
+        for (actual, expected) in history.iter().zip([first, second, third]) {
+            assert_eq!(actual.source_path(), expected.source_path());
+            assert_eq!(actual.span(), expected.span());
+        }
+        assert!(
+            base.get_type_impl(&name)
+                .unwrap()
+                .applied_alter_locations()
+                .is_empty()
+        );
+        assert_eq!(
+            parent
+                .get_type_impl(&name)
+                .unwrap()
+                .applied_alter_locations()
+                .len(),
+            1
+        );
+        context.insert_shell_or_base_type(&name, &imported);
+        assert!(
+            context
+                .get_type_impl(&name)
+                .unwrap()
+                .applied_alter_locations()
+                .is_empty()
+        );
+        Ok(())
+    }
 
     #[test]
     fn updates_only_storage_and_rejects_partial_changes() -> testresult::TestResult {

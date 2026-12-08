@@ -86,6 +86,17 @@ A catalog extracted before base type eligibility and storage metadata were
 available may need a fresh extraction to analyze these alterations. PostgreSQL
 enforces ownership and superuser requirements when executing the statement.
 
+The schema catalog retains source locations in application order for
+`ALTER TYPE ... OWNER TO` and for settings statements that apply a
+`STORAGE` assignment. A support-function-only settings statement supplies
+analysis metadata without updating the type in the catalog. A type loaded
+from an extracted catalog can accumulate ALTER locations even when its
+CREATE location is unavailable.
+
+`ALTER TYPE ... RENAME TO` does not rename the catalog entry, and
+enum `ADD VALUE` and `RENAME VALUE` do not update catalog labels
+([#1467](https://github.com/kazuk/sql-fun/issues/1467)).
+
 PostgreSQL ALTER TYPE operations that alter composite types remain unimplemented
 and can terminate analysis
 ([#543](https://github.com/kazuk/sql-fun/issues/543)).

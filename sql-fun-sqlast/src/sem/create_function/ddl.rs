@@ -301,7 +301,7 @@ impl CreateFunction {
         // with the SETOF flag independent of the array spelling.
         let reference = TypeReference::concrete_type_ref(&name, false);
         *declaration = FunctionDeclarationOutcome::Applicable(Some(Box::new(
-            TypeDefinition::Shell(reference.clone()),
+            TypeDefinition::shell(reference.clone()),
         )));
         Ok(Some(reference))
     }

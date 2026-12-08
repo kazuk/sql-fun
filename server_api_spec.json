@@ -6500,11 +6500,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata9"
+              "$ref": "#/$defs/DescribeMetadata11"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata9"
+              "$ref": "#/$defs/DescribeMetadata11"
             }
           },
           "required": [
@@ -6720,6 +6720,20 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeSequenceDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A catalog type.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "Type"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeTypeDefinition",
                   "required": [
                     "kind"
                   ]
@@ -8344,6 +8358,643 @@
               ]
             },
             "DescribeMetadata9": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeTypeAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeTypeAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeTypeAttributes": {
+              "description": "Type properties retained by the selected catalog.",
+              "type": "object",
+              "properties": {
+                "form": {
+                  "$ref": "#/$defs/DescribeTypeForm"
+                },
+                "category": {
+                  "description": "PostgreSQL type category code, where known.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 1
+                },
+                "owner": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "privilege_declarations": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribePrivilegeDeclaration"
+                  }
+                }
+              },
+              "required": [
+                "form",
+                "privilege_declarations"
+              ]
+            },
+            "DescribeTypeForm": {
+              "description": "Definition forms distinguished by the catalog.",
+              "oneOf": [
+                {
+                  "description": "Builtin catalog entry, which may retain physical properties and an array element.",
+                  "type": "object",
+                  "properties": {
+                    "form": {
+                      "type": "string",
+                      "const": "builtin"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeBuiltinType",
+                  "required": [
+                    "form"
+                  ]
+                },
+                {
+                  "description": "Base type defined by schema DDL.",
+                  "type": "object",
+                  "properties": {
+                    "form": {
+                      "type": "string",
+                      "const": "base"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeBaseType",
+                  "required": [
+                    "form"
+                  ]
+                },
+                {
+                  "description": "A declared type awaiting its full definition.",
+                  "type": "object",
+                  "properties": {
+                    "form": {
+                      "type": "string",
+                      "const": "shell"
+                    }
+                  },
+                  "required": [
+                    "form"
+                  ]
+                },
+                {
+                  "description": "Enumerated type.",
+                  "type": "object",
+                  "properties": {
+                    "form": {
+                      "type": "string",
+                      "const": "enum"
+                    }
+                  },
+                  "required": [
+                    "form"
+                  ]
+                },
+                {
+                  "description": "Composite type.",
+                  "type": "object",
+                  "properties": {
+                    "form": {
+                      "type": "string",
+                      "const": "composite"
+                    }
+                  },
+                  "required": [
+                    "form"
+                  ]
+                },
+                {
+                  "description": "Domain over a retained base type.",
+                  "type": "object",
+                  "properties": {
+                    "form": {
+                      "type": "string",
+                      "const": "domain"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeDomainType",
+                  "required": [
+                    "form"
+                  ]
+                },
+                {
+                  "description": "Structural array.",
+                  "type": "object",
+                  "properties": {
+                    "form": {
+                      "type": "string",
+                      "const": "array"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeArrayType",
+                  "required": [
+                    "form"
+                  ]
+                },
+                {
+                  "description": "Implicit type defined by a relation.",
+                  "type": "object",
+                  "properties": {
+                    "form": {
+                      "type": "string",
+                      "const": "relation_row"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeRelationRowType",
+                  "required": [
+                    "form"
+                  ]
+                },
+                {
+                  "description": "Anonymous composite definition.",
+                  "type": "object",
+                  "properties": {
+                    "form": {
+                      "type": "string",
+                      "const": "implicit_composite"
+                    }
+                  },
+                  "required": [
+                    "form"
+                  ]
+                }
+              ]
+            },
+            "DescribePhysicalTypeProperties": {
+              "description": "Retained physical and collation properties of a nominal type.",
+              "type": "object",
+              "properties": {
+                "collatable": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "layout": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribePhysicalTypeLayout"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "storage": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTypeStorage"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "DescribePhysicalTypeLayout": {
+              "description": "Recorded PostgreSQL representation of a type value.",
+              "type": "object",
+              "properties": {
+                "length": {
+                  "description": "Byte length or negative PostgreSQL layout code.",
+                  "type": "integer",
+                  "format": "int16",
+                  "minimum": -32768,
+                  "maximum": 32767
+                },
+                "alignment": {
+                  "description": "PostgreSQL alignment code.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1
+                },
+                "by_value": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "length",
+                "alignment",
+                "by_value"
+              ]
+            },
+            "DescribeTypeStorage": {
+              "description": "Recorded PostgreSQL storage strategy.",
+              "oneOf": [
+                {
+                  "description": "Inline without compression.",
+                  "type": "string",
+                  "const": "plain"
+                },
+                {
+                  "description": "Out-of-line storage without compression.",
+                  "type": "string",
+                  "const": "external"
+                },
+                {
+                  "description": "Compression and out-of-line storage.",
+                  "type": "string",
+                  "const": "extended"
+                },
+                {
+                  "description": "Prefer inline storage with compression.",
+                  "type": "string",
+                  "const": "main"
+                }
+              ]
+            },
+            "DescribeBuiltinType": {
+              "description": "A builtin type and its retained catalog properties.",
+              "type": "object",
+              "properties": {
+                "properties": {
+                  "description": "Retained physical and collation properties.",
+                  "$ref": "#/$defs/DescribePhysicalTypeProperties"
+                },
+                "alterable_base": {
+                  "description": "Whether PostgreSQL records this builtin as an alterable base type.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "array_catalog_name": {
+                  "description": "Recorded qualified name of the corresponding array type.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "element": {
+                  "description": "Element identified by the retained array catalog mapping.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTypeReference"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "properties"
+              ]
+            },
+            "DescribeBaseType": {
+              "description": "Retained properties of a base type.",
+              "type": "object",
+              "properties": {
+                "properties": {
+                  "description": "Retained physical and collation properties.",
+                  "$ref": "#/$defs/DescribePhysicalTypeProperties"
+                }
+              },
+              "required": [
+                "properties"
+              ]
+            },
+            "DescribeTypeCollation": {
+              "description": "Requested collation name and its retained catalog binding.",
+              "type": "object",
+              "properties": {
+                "requested": {
+                  "type": "string"
+                },
+                "resolved": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "requested"
+              ]
+            },
+            "DescribeDomainType": {
+              "description": "Retained domain base and collation.",
+              "type": "object",
+              "properties": {
+                "base_type": {
+                  "description": "Resolved domain base type and declaration modifiers.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTypeReference"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "requested_base": {
+                  "description": "Retained declaration spelling of the base type.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "collation": {
+                  "description": "Explicit collation declaration, if present.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTypeCollation"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "DescribeArrayType": {
+              "description": "Retained structural array element.",
+              "type": "object",
+              "properties": {
+                "element": {
+                  "description": "Structural element type.",
+                  "$ref": "#/$defs/DescribeTypeReference"
+                }
+              },
+              "required": [
+                "element"
+              ]
+            },
+            "DescribeRelationRowType": {
+              "description": "Retained identity of the generating relation.",
+              "type": "object",
+              "properties": {
+                "relation": {
+                  "description": "Qualified name of the generating relation.",
+                  "type": "string"
+                },
+                "resource_id": {
+                  "description": "Exact identity of the relation when it resolves.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "relation"
+              ]
+            },
+            "DescribeMetadata10": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeTypeChildren"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeTypeChildren"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeTypeChildren": {
+              "description": "Ordered elements retained by a type definition.",
+              "oneOf": [
+                {
+                  "description": "Enum labels in catalog order.",
+                  "type": "object",
+                  "properties": {
+                    "form": {
+                      "type": "string",
+                      "const": "enum"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeEnumLabels",
+                  "required": [
+                    "form"
+                  ]
+                },
+                {
+                  "description": "Composite fields in catalog order.",
+                  "type": "object",
+                  "properties": {
+                    "form": {
+                      "type": "string",
+                      "const": "composite"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeCompositeFields",
+                  "required": [
+                    "form"
+                  ]
+                }
+              ]
+            },
+            "DescribeEnumLabels": {
+              "description": "Labels retained by an enum type.",
+              "type": "object",
+              "properties": {
+                "labels": {
+                  "description": "Ordered labels.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "labels"
+              ]
+            },
+            "DescribeTypeField": {
+              "description": "Retained composite field.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "sql_type": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTypeReference"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "requested_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "not_null": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "collation": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTypeCollation"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "DescribeCompositeFields": {
+              "description": "Fields retained by a composite type.",
+              "type": "object",
+              "properties": {
+                "fields": {
+                  "description": "Ordered field definitions.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeTypeField"
+                  }
+                }
+              },
+              "required": [
+                "fields"
+              ]
+            },
+            "DescribeTypeDefinition": {
+              "description": "The retained definition of a catalog type.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "$ref": "#/$defs/DescribeMetadata9"
+                },
+                "children": {
+                  "$ref": "#/$defs/DescribeMetadata10"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata11": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

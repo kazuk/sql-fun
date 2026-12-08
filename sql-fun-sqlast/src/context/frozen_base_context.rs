@@ -770,6 +770,10 @@ impl crate::context::TypeInfoRead for FrozenBaseContext {
         self.catalog().array_type_by_catalog_name(key)
     }
 
+    fn builtin_array_catalog_name(&self, element: &FullName) -> Option<FullName> {
+        self.catalog().builtin_array_catalog_name(element)
+    }
+
     fn get_array_item_type(&self, name: &TypeReference) -> Option<TypeReference> {
         self.catalog().get_array_item_type(name)
     }

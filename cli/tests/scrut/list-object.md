@@ -108,3 +108,34 @@ Sequence
 partial
 table:public.entries
 ```
+
+## Describe a listed type
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> printf '%s\n' 'CREATE TYPE public."Entry.State" AS ENUM' \
+>   "('open', 'closed');" \
+>   >> sqlfun.develop.sql
+> resource_id=$("$SQL_FUN_BIN" list-object --kind type --json |
+>   jq -r '.[] | select(.resource_id == "type:public.Entry%2EState") | .resource_id')
+> "$SQL_FUN_BIN" describe-object "$resource_id" |
+>   jq -r '.resource_id, .definition.kind, .definition.attributes.value.category,
+>     .definition.children.value.labels[]'
+type:public.Entry%2EState
+Type
+E
+open
+closed
+```
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> resource_id=$("$SQL_FUN_BIN" list-object --kind type --json |
+>   jq -r '.[] | select(.resource_id == "type:public.Entry%2EState") | .resource_id')
+> jq -n --arg id "$resource_id" '{schema_snapshots:[
+>   {name:"enum-order",resource_id:$id,path:"$.definition.children.value.labels",expected:["open","closed"]}
+> ]}' > type-snapshots.json
+> "$SQL_FUN_BIN" test type-snapshots.json --junit-xml type-snapshots.xml
+PASS enum-order
+1 cases: 1 passed, 0 failed or errored
+```

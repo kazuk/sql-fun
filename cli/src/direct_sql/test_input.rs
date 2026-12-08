@@ -2,6 +2,7 @@ use crate::direct_sql::{
     expectation::Expectation,
     input::{SqlInputs, load_value},
     preconditions::Preconditions,
+    schema_snapshots::SchemaSnapshot,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,6 +14,7 @@ pub(super) struct TestInputs {
     expectations: Vec<Expectation>,
     preconditions: Preconditions,
     requirements: Vec<Vec<String>>,
+    snapshots: Vec<SchemaSnapshot>,
 }
 
 #[derive(serde::Deserialize)]
@@ -27,8 +29,12 @@ struct NamedCase {
 
 #[derive(serde::Deserialize)]
 struct Suite {
+    #[serde(default)]
     preconditions: BTreeMap<String, Declaration>,
+    #[serde(default)]
     cases: Vec<Value>,
+    #[serde(default)]
+    schema_snapshots: Vec<Value>,
 }
 
 #[derive(serde::Deserialize)]
@@ -47,13 +53,16 @@ impl TestInputs {
                 expectations,
                 preconditions: Preconditions::default(),
                 requirements: Vec::new(),
+                snapshots: Vec::new(),
             })
         } else {
             let value = load_value(reference)?;
             if value.is_object() {
                 let suite: Suite = ::serde_json::from_value(value)
                     .with_context(|| format!("invalid test suite {reference}"))?;
-                return Self::load_cases(reference, &suite.cases, &suite.preconditions);
+                let snapshots = SchemaSnapshot::parse_all(suite.schema_snapshots)
+                    .with_context(|| format!("invalid test suite {reference}"))?;
+                return Self::load_cases(reference, &suite.cases, &suite.preconditions, snapshots);
             }
             Self::from_cases(reference, &value)
         }
@@ -62,19 +71,25 @@ impl TestInputs {
         let values = value
             .as_array()
             .context("test input without --expect must be a named case array or suite object")?;
-        Self::load_cases(reference, values, &BTreeMap::new())
+        ::anyhow::ensure!(!values.is_empty(), "test case array must not be empty");
+        Self::load_cases(reference, values, &BTreeMap::new(), Vec::new())
     }
     fn load_cases(
         reference: &str,
         values: &[Value],
         declarations: &BTreeMap<String, Declaration>,
+        snapshots: Vec<SchemaSnapshot>,
     ) -> Result<Self, ::anyhow::Error> {
-        ::anyhow::ensure!(!values.is_empty(), "test case array must not be empty");
+        ::anyhow::ensure!(
+            !values.is_empty() || !snapshots.is_empty(),
+            "test input must contain at least one SQL case or schema snapshot"
+        );
         let mut result = Self {
             sql: SqlInputs::named(reference),
             expectations: Vec::new(),
             preconditions: Preconditions::default(),
             requirements: Vec::new(),
+            snapshots,
         };
         let mut names = BTreeSet::new();
         for (index, value) in values.iter().enumerate() {
@@ -116,6 +131,9 @@ impl TestInputs {
             result.expectations.push(expectation);
         }
         Ok(result)
+    }
+    pub(super) fn snapshots(&self) -> &[SchemaSnapshot] {
+        &self.snapshots
     }
     pub(super) const fn preconditions(&self) -> &Preconditions {
         &self.preconditions

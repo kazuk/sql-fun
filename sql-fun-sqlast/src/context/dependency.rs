@@ -9,8 +9,8 @@ use crate::{
     context::{ParseContext, SchemaFileContext},
     names::FullName,
     sem::{
-        AlterConstraint, AlterTable, AnalysisError, CreateTable, DropView, SourcePathWithSpan,
-        ViewDropCause,
+        AlterConstraint, AlterTable, AnalysisError, CreateTable, DropView, OperatorIdentity,
+        SourcePathWithSpan, ViewDropCause,
     },
 };
 
@@ -25,6 +25,8 @@ pub enum DependencyIdentity {
     Constraint(FullName, String),
     /// An index identified by its canonical catalog name.
     Index(FullName),
+    /// An operator identified by its qualified name and exact operand types.
+    Operator(Arc<OperatorIdentity>),
     /// An unnamed inline foreign key and its retained declaration slot.
     InlineForeignKey(FullName, usize),
 }
@@ -42,13 +44,14 @@ impl DependencyIdentity {
         }
     }
 
-    pub(crate) const fn relation_name(&self) -> &FullName {
+    pub(crate) const fn relation_name(&self) -> Option<&FullName> {
         match self {
             Self::Relation(name)
             | Self::ViewDefault(name)
             | Self::Index(name)
             | Self::Constraint(name, _)
-            | Self::InlineForeignKey(name, _) => name,
+            | Self::InlineForeignKey(name, _) => Some(name),
+            Self::Operator(_) => None,
         }
     }
 }

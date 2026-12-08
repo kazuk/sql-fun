@@ -300,13 +300,27 @@ impl SchemaCatalog {
         let default = DependencyIdentity::ViewDefault(name.clone());
         self.clear_dependency_sources(&relation);
         self.clear_dependency_sources(&default);
-        for referenced in &dependencies.query {
+        let targets = dependencies
+            .query
+            .iter()
+            .cloned()
+            .map(DependencyIdentity::Relation)
+            .chain(
+                dependencies
+                    .operators
+                    .iter()
+                    .cloned()
+                    .map(Arc::new)
+                    .map(DependencyIdentity::Operator),
+            );
+        let removal = Arc::new(DependentView(name.clone()));
+        for target in targets {
             self.register_dependency(
-                DependencyIdentity::Relation(referenced.clone()),
+                target,
                 DependencyRegistration::new(
                     relation.clone(),
                     DependencyKind::Normal,
-                    Arc::new(DependentView(name.clone())),
+                    removal.clone(),
                 ),
             );
         }
@@ -351,6 +365,122 @@ impl SchemaCatalog {
         // The relation and its composite row type disappear together.
         self.renamed_types.insert(name.clone());
         self.view_tombstones.insert(name, tombstone);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_operator_dependencies {
+    use std::{path::Path, sync::Arc};
+
+    use crate::{
+        context::{
+            BaseParseContext, MutSourcePathWithSpan, OperatorInfoRead, ParseContext,
+            SchemaFileContext, dependency::DependencyIdentity,
+        },
+        names::{FullName, OperatorName},
+        sem::{AnalysisError, OperatorIdentity, PgBuiltInType},
+        test_helpers::{
+            heavy::selected_root as heavy, ownership::apply_ownership_sql, schema_layer,
+            source_span,
+        },
+    };
+
+    fn assert_dependents(
+        context: &impl BaseParseContext,
+        operator: &DependencyIdentity,
+        expected: &[&DependencyIdentity],
+    ) {
+        let edges = context.registered_dependents(operator);
+        assert_eq!(edges.len(), expected.len());
+        for view in expected {
+            assert!(edges.iter().any(|edge| edge.dependent() == *view));
+        }
+    }
+
+    #[test]
+    fn operator_edges_follow_view_lifecycle_across_catalog_layers() -> testresult::TestResult {
+        // The real catalog marks builtin operator overloads as system-required.
+        let catalog = heavy::selected_root()?;
+        let apply = |mut context: SchemaFileContext, sql: &str| -> Result<_, AnalysisError> {
+            context.set_source_path_with_span(&source_span());
+            let context = apply_ownership_sql(context, sql)?.into_context();
+            assert!(
+                context.problems().is_empty(),
+                "{sql}: {:?}",
+                context.problems()
+            );
+            Ok(context)
+        };
+        let mut base = schema_layer(Path::new("base.sql"), &catalog);
+        for sql in [
+            "CREATE OPERATOR public.=== (LEFTARG=integer, RIGHTARG=integer, FUNCTION=pg_catalog.int4eq)",
+            "CREATE OPERATOR public.=== (LEFTARG=bigint, RIGHTARG=bigint, FUNCTION=pg_catalog.int8eq)",
+            "CREATE TABLE public.items(i integer, b bigint)",
+            "CREATE VIEW public.source AS SELECT i, b FROM public.items",
+            "CREATE VIEW public.v AS SELECT i FROM public.source WHERE i OPERATOR(public.===) 1 AND i OPERATOR(public.===) 1",
+            "CREATE VIEW public.peer AS SELECT i FROM public.source WHERE i OPERATOR(public.===) 1 AND i = 1",
+        ] {
+            base = apply(base, sql)?;
+        }
+        let base = base.freeze();
+        let operator = OperatorName::from_parts(Some("public"), "===");
+        let small = PgBuiltInType::int4();
+        let large = PgBuiltInType::int8();
+        let first_identity = OperatorIdentity::bound(&operator, Some(&small), &small);
+        let first = DependencyIdentity::Operator(Arc::new(first_identity.clone()));
+        let second = DependencyIdentity::Operator(Arc::new(OperatorIdentity::bound(
+            &operator,
+            Some(&large),
+            &large,
+        )));
+        let builtin = OperatorIdentity::builtin_signature("=", Some(small.clone()), small);
+        let builtin_target = DependencyIdentity::Operator(Arc::new(builtin.clone()));
+        let view = DependencyIdentity::Relation(FullName::with_schema("public", "v"));
+        let peer = DependencyIdentity::Relation(FullName::with_schema("public", "peer"));
+        let source = DependencyIdentity::Relation(FullName::with_schema("public", "source"));
+
+        let child = schema_layer(Path::new("child.sql"), &base);
+        assert_eq!(
+            child.dependency_targets(&view),
+            &[source.clone(), first.clone()]
+        );
+        assert_dependents(&child, &first, &[&view, &peer]);
+        assert_dependents(&child, &second, &[]);
+        assert!(child.dependency_targets(&peer).contains(&builtin_target));
+        assert_dependents(&child, &builtin_target, &[&peer]);
+        assert!(child.operator_is_system_required(&builtin));
+        let definition = child.get_operator_op(builtin.name(), true, true).unwrap();
+        assert!(builtin.dependents(definition).unwrap().entries().is_empty());
+
+        let child = apply(
+            child,
+            "CREATE OR REPLACE VIEW public.v AS SELECT i FROM public.source WHERE b OPERATOR(public.===) b",
+        )?;
+        assert_eq!(child.dependency_targets(&view), &[source, second.clone()]);
+        assert_dependents(&child, &first, &[&peer]);
+        assert_dependents(&child, &second, &[&view]);
+        let definition = child.get_operator_op(&operator, true, true).unwrap();
+        assert_eq!(
+            first_identity
+                .dependents(definition)
+                .unwrap()
+                .entries()
+                .len(),
+            1
+        );
+
+        let child = apply(child, "DROP VIEW public.v")?;
+        assert!(child.dependency_targets(&view).is_empty());
+        assert_dependents(&child, &second, &[]);
+        assert_dependents(&child, &first, &[&peer]);
+
+        let child = apply(child, "DROP VIEW public.source CASCADE")?;
+        assert!(child.dependency_targets(&peer).is_empty());
+        assert_dependents(&child, &first, &[]);
+        assert_dependents(&child, &builtin_target, &[]);
+        assert_dependents(&base, &first, &[&view, &peer]);
+        assert_dependents(&base, &builtin_target, &[&peer]);
         Ok(())
     }
 }

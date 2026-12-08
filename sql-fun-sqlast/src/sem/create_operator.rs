@@ -55,7 +55,8 @@ impl OperatorIdentity {
         &self.name
     }
 
-    pub(crate) const fn operands(&self) -> (Option<&TypeReference>, &TypeReference) {
+    /// The exact operand types, with no left operand for prefix operators.
+    pub const fn operands(&self) -> (Option<&TypeReference>, &TypeReference) {
         (self.left.as_ref(), &self.right)
     }
 
@@ -138,11 +139,8 @@ impl OperatorIdentity {
             })
     }
 
-    pub(crate) fn bound(
-        name: &OperatorName,
-        left: Option<&TypeReference>,
-        right: &TypeReference,
-    ) -> Self {
+    /// Construct an identity from the qualified name and types of a bound overload.
+    pub fn bound(name: &OperatorName, left: Option<&TypeReference>, right: &TypeReference) -> Self {
         Self {
             name: name.clone(),
             left: left.cloned(),

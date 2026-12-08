@@ -437,8 +437,13 @@ impl DropView {
             Ok(removals) => self.dependency_removals = removals,
             Err(dependent) => {
                 self.applicable = false;
+                let Some(name) = dependent.relation_name() else {
+                    return AnalysisError::raise_unexpected_input(
+                        "view removal blocked by a dependency without a relation",
+                    );
+                };
                 context.report_analysis_problem(AnalysisProblem::view(
-                    &ViewProblem::drop_dependency(dependent.relation_name()),
+                    &ViewProblem::drop_dependency(name),
                 ))?;
                 return Ok(());
             }

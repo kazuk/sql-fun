@@ -3,6 +3,7 @@
 mod privilege;
 mod sequence;
 mod table;
+mod type_definition;
 mod view;
 
 pub use self::privilege::{
@@ -20,6 +21,14 @@ pub use self::table::{
     DescribeTableAttributes, DescribeTableChildren, DescribeTableColumn, DescribeTableConstraint,
     DescribeTableConstraintKind, DescribeTableDefinition, DescribeTableLinks,
     DescribeTablePartitioning, DescribeTableRowSecurity, DescribeTableStorage,
+};
+
+pub use self::type_definition::{
+    DescribeArrayType, DescribeBaseType, DescribeBuiltinType, DescribeCompositeFields,
+    DescribeDomainType, DescribeEnumLabels, DescribePhysicalTypeLayout,
+    DescribePhysicalTypeProperties, DescribeRelationRowType, DescribeTypeAttributes,
+    DescribeTypeChildren, DescribeTypeCollation, DescribeTypeDefinition, DescribeTypeField,
+    DescribeTypeForm, DescribeTypeStorage,
 };
 
 pub use self::view::{
@@ -294,6 +303,8 @@ pub enum DescribeDefinition {
     View(DescribeViewDefinition),
     /// A sequence.
     Sequence(DescribeSequenceDefinition),
+    /// A catalog type.
+    Type(DescribeTypeDefinition),
 }
 
 /// Description of one resolved catalog identity.

@@ -3,9 +3,12 @@
 mod privilege;
 mod sequence;
 mod table;
+mod type_definition;
 mod view;
 
-use self::{sequence::SequenceTarget, table::TableTarget, view::ViewTarget};
+use self::{
+    sequence::SequenceTarget, table::TableTarget, type_definition::TypeTarget, view::ViewTarget,
+};
 use crate::json_rpc::JsonRpcError;
 use crate::session::{
     describe_resolution::{ResolvedTarget, resolve},
@@ -65,6 +68,9 @@ fn describe(
         }
         (ResourceKey::Sequence(_), ResolvedTarget::Sequence(sequence)) => {
             Some(assemble(wire, &SequenceTarget::new(catalog, sequence)))
+        }
+        (ResourceKey::Type(name), ResolvedTarget::Type(definition)) => {
+            Some(assemble(wire, &TypeTarget::new(catalog, name, definition)))
         }
         _ => None,
     })
@@ -129,6 +135,24 @@ mod test_sqlite_description {
             "item_id"
         );
     }
+
+    #[test]
+    fn sqlite_description_has_no_postgres_category() {
+        let project = SchemaProject::new();
+        std::fs::write(
+            project.builtin_sql().with_file_name("pg_type.json"),
+            r#"[{"schema":"pg_catalog","name":"int4","collatable":false,"category":"N"}]"#,
+        )
+        .unwrap();
+        let catalog = sqlite_schema(&project, "CREATE TABLE main.items (id INTEGER);");
+        let Ok(description) = describe(catalog.base_context(), "type:pg_catalog.int4") else {
+            panic!("expected a description for the synthetic builtin type");
+        };
+        let description = ::serde_json::to_value(description).unwrap();
+        let attributes = &description["definition"]["attributes"]["value"];
+        assert_eq!(attributes["form"]["form"], "builtin");
+        assert!(attributes["category"].is_null());
+    }
 }
 
 fn describe_with(
@@ -175,10 +199,7 @@ fn type_reference(
     data_type: &TypeReference,
     declaration: Option<&WithTypmod<TypeReference>>,
 ) -> DescribeTypeReference {
-    let resource_id = data_type
-        .full_name()
-        .filter(|name| catalog.get_type_impl(name).is_some())
-        .map(|name| format!("type:{}", resource_name(name)));
+    let resource_id = type_resource_id(catalog, data_type);
     let (modifiers, encoded_modifier) = if let Some(declaration) = declaration {
         (Some(declaration.arguments().to_vec()), declaration.typmod())
     } else {
@@ -191,6 +212,13 @@ fn type_reference(
         modifiers,
         encoded_modifier,
     )
+}
+
+fn type_resource_id(catalog: &dyn BaseParseContext, data_type: &TypeReference) -> Option<String> {
+    data_type
+        .full_name()
+        .filter(|name| catalog.get_type_impl(name).is_some())
+        .map(|name| format!("type:{}", resource_name(name)))
 }
 
 fn location(statement: &impl GetSourcePathWithSpan) -> Option<DescribeLocation> {

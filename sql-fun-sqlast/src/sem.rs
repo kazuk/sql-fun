@@ -39,6 +39,7 @@ pub use self::create_base_type::{
     BaseTypeDeclaration, BaseTypeSetting, BaseTypeSettingValue, BaseTypeSettingsChange,
     RejectedBaseType,
 };
+pub use self::create_comp_type::CompositeFieldDefinition;
 pub use self::pg_type::{BaseTypeOptions, PhysicalTypeLayout, ShellTypeDefinition, TypeStorage};
 mod create_comp_type;
 mod create_domain;
@@ -193,7 +194,6 @@ pub(crate) use self::{
     alter_table::AlterObjSubCommand,
     common_type::CommonType,
     constraint::{ConstraintNames, ForeignKeyConstraint, UniqueConstraint},
-    create_comp_type::CompositeFieldDefinition,
     create_index::{IndexElementCollection, IndexTargetBehavior},
     data_source::{
         DeclaredOutput, JoinUsingClause, JsonTableColumn, ProjectionColumn, TableFunctionOutput,

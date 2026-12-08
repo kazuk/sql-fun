@@ -70,3 +70,34 @@ dependent objects are reported as `not_retained`. Progress is tracked in
 [#545](https://github.com/kazuk/sql-fun/issues/545),
 [#1451](https://github.com/kazuk/sql-fun/issues/1451), and
 [#1452](https://github.com/kazuk/sql-fun/issues/1452).
+
+## Types
+
+For a `type:` resource ID, `definition.attributes.value.form` identifies the
+retained definition form. The separate `category` field gives the
+PostgreSQL type category code when available. A catalog entry can carry a
+category without a full definition of that form.
+
+Enum labels and composite fields appear in declaration order under
+`definition.children`. Composite fields and domains include resolved type
+references with declaration modifiers and explicit collations where retained.
+A relation row type refers to its generating relation. Builtin and base types
+include retained physical and storage properties where available. Ownership
+and privilege declarations reflect the recorded catalog data. Base type
+options are only partially retained. Domain constraint definitions and
+builtin structural children are reported as `not_retained`. See
+[CREATE TYPE](../sql-analysis/statements/create-type.md#catalog-descriptions)
+and [CREATE DOMAIN](../sql-analysis/statements/create-domain.md#catalog-descriptions).
+
+Creation can point to the generating statement of a relation row type. A
+builtin loaded without originating SQL has an `absent` creation location.
+Type creation and applied ALTER locations are otherwise limited by catalog
+retention. Retained direct references appear as partial dependencies. General
+reverse type dependencies are currently `not_retained`. Follow the work in
+[#1462](https://github.com/kazuk/sql-fun/issues/1462),
+[#1460](https://github.com/kazuk/sql-fun/issues/1460), and
+[#1461](https://github.com/kazuk/sql-fun/issues/1461).
+
+A builtin entry can include the recorded catalog name of its corresponding
+array. An array catalog name is a SQL name and may have no separately listed
+resource ID.

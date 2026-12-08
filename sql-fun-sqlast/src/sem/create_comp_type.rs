@@ -145,6 +145,11 @@ impl CreateCompositeType {
         }
     }
 
+    /// Fields in declaration order with their declaration metadata.
+    pub fn fields(&self) -> impl Iterator<Item = &CompositeFieldDefinition> {
+        self.fields.0.iter()
+    }
+
     /// name of composite type,
     ///
     /// When instance is dynamic type and no-name , returns None
@@ -191,6 +196,7 @@ impl CreateCompositeType {
     }
 }
 
+/// An analyzed field in a composite type declaration.
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CompositeFieldDefinition {
     name: String,
@@ -232,7 +238,7 @@ impl CompositeFieldDefinition {
         self.field_type.is_some() && self.declaration_collation.can_apply()
     }
 
-    pub fn new(
+    pub(crate) fn new(
         name: &str,
         field_type: &Option<TypeReference>,
         is_not_null: &Option<Nullable>,
@@ -246,10 +252,17 @@ impl CompositeFieldDefinition {
         }
     }
 
+    /// Whether NOT NULL was recorded for the field.
+    pub const fn not_null(&self) -> Option<Nullable> {
+        self.is_not_null
+    }
+
+    /// Resolved type of the field, if available.
     pub fn get_type(&self) -> Option<TypeReference> {
         self.field_type.clone()
     }
 
+    /// Name of this field.
     pub fn name(&self) -> &str {
         &self.name
     }

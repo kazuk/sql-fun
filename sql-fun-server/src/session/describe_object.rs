@@ -91,14 +91,21 @@ mod test_sqlite_description {
             r#"
             CREATE TABLE main.Items (id INTEGER);
             CREATE VIEW main."Item.IDs" (item_id) AS SELECT id FROM main.Items;
+            CREATE TRIGGER main."audit:ids" INSTEAD OF INSERT ON "Item.IDs"
+            BEGIN SELECT 1; END;
             "#,
         );
         let catalog = catalog.base_context();
         let mut resource_id = None;
+        let mut trigger_id = None;
         catalog.local_named_objects(&mut |kind, name| {
             if matches!(kind, NamedCatalogKind::Relation(Kind::View)) {
                 assert!(resource_id.is_none());
                 resource_id = Some(named_resource_id(kind, "view", name));
+            }
+            if matches!(kind, NamedCatalogKind::Trigger(_)) {
+                assert!(trigger_id.is_none());
+                trigger_id = Some(named_resource_id(kind, "trigger", name));
             }
         });
         let resource_id = resource_id.unwrap();
@@ -109,6 +116,10 @@ mod test_sqlite_description {
         let response = ::serde_json::to_value(response).unwrap();
         assert_eq!(response["resource_id"], resource_id);
         assert_eq!(response["definition"]["kind"], "View");
+        assert_eq!(
+            response["definition"]["attributes"]["value"]["triggers"][0]["resource_id"],
+            trigger_id.expect("listed trigger"),
+        );
         assert_eq!(
             response["alterations"],
             ::serde_json::json!({"status": "present", "value": []})

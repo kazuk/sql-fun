@@ -763,3 +763,54 @@ impl InsertStatement {
         result.map(|column| column.create_column_definition())
     }
 }
+
+crate::sem::definition::definition_struct!(InsertStatement {
+    plain: [target, overriding, or_conflict],
+    nested: [columns, source, with, returning, conflicts],
+    analysis: [view_support],
+});
+crate::sem::definition::definition_struct!(InsertClauseSemantics {
+    plain: [],
+    nested: [targets, values],
+    analysis: [],
+});
+crate::sem::definition::definition_struct!(InsertTarget {
+    plain: [],
+    nested: [destination],
+    analysis: [column],
+});
+crate::sem::definition::definition_struct!(InsertConflict {
+    plain: [],
+    nested: [inference, modifiers, predicate, arbiter],
+    analysis: [],
+});
+crate::sem::definition::definition_struct!(InsertInferenceModifiers {
+    plain: [],
+    nested: [collations, operator_class],
+    analysis: [],
+});
+
+crate::sem::definition::definition_newtype!(InsertTargetCollection);
+
+crate::sem::definition::definition_newtype!(InsertValueCollection);
+
+crate::sem::definition::definition_enum!(InsertSource {
+    plain: [],
+    nested: [Values, Query],
+    transparent: [],
+    unit: [DefaultValues],
+});
+
+crate::sem::definition::definition_enum!(InsertClauseValues {
+    plain: [],
+    nested: [Values],
+    transparent: [],
+    unit: [DefaultValues],
+});
+
+crate::sem::definition::definition_enum!(InsertValue {
+    plain: [],
+    nested: [Expression],
+    transparent: [],
+    unit: [Default],
+});

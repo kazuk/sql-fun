@@ -7597,6 +7597,30 @@
                     "string",
                     "null"
                   ]
+                },
+                "rules": {
+                  "description": "Effective attached rule references.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeReference"
+                  },
+                  "default": []
+                },
+                "triggers": {
+                  "description": "Effective attached trigger references.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeReference"
+                  },
+                  "default": []
+                },
+                "privilege_declarations": {
+                  "description": "Recorded GRANT and REVOKE declarations in application order.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribePrivilegeDeclaration"
+                  },
+                  "default": []
                 }
               },
               "required": [
@@ -7645,6 +7669,86 @@
                   "type": "string",
                   "const": "cascaded"
                 }
+              ]
+            },
+            "DescribeReference": {
+              "description": "A retained endpoint of a catalog dependency.",
+              "oneOf": [
+                {
+                  "description": "An independently identifiable catalog object.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "object"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeObjectReference",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A constraint with a retained name.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "constraint"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeConstraintReference",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "An unnamed inline foreign key with a retained declaration position.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "inline_foreign_key"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeInlineForeignKeyReference",
+                  "required": [
+                    "kind"
+                  ]
+                }
+              ]
+            },
+            "DescribeObjectReference": {
+              "description": "Canonical reference to a standalone catalog object.",
+              "type": "object",
+              "properties": {
+                "resource_id": {
+                  "description": "Canonical resource ID in the selected context.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "resource_id"
+              ]
+            },
+            "DescribeInlineForeignKeyReference": {
+              "description": "An unnamed inline foreign key within its owning table.",
+              "type": "object",
+              "properties": {
+                "owner_resource_id": {
+                  "description": "Canonical identity of the owning table.",
+                  "type": "string"
+                },
+                "slot": {
+                  "description": "Declaration slot in the owning table.",
+                  "type": "integer",
+                  "format": "uint",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "owner_resource_id",
+                "slot"
               ]
             },
             "DescribeMetadata6": {
@@ -7756,6 +7860,9 @@
                 },
                 "expression": {
                   "description": "Retained output expression."
+                },
+                "default": {
+                  "description": "Standalone default declared on the ordinary view column."
                 }
               }
             },
@@ -8020,86 +8127,6 @@
                     "value"
                   ]
                 }
-              ]
-            },
-            "DescribeReference": {
-              "description": "A retained endpoint of a catalog dependency.",
-              "oneOf": [
-                {
-                  "description": "An independently identifiable catalog object.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "object"
-                    }
-                  },
-                  "$ref": "#/$defs/DescribeObjectReference",
-                  "required": [
-                    "kind"
-                  ]
-                },
-                {
-                  "description": "A constraint with a retained name.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "constraint"
-                    }
-                  },
-                  "$ref": "#/$defs/DescribeConstraintReference",
-                  "required": [
-                    "kind"
-                  ]
-                },
-                {
-                  "description": "An unnamed inline foreign key with a retained declaration position.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "inline_foreign_key"
-                    }
-                  },
-                  "$ref": "#/$defs/DescribeInlineForeignKeyReference",
-                  "required": [
-                    "kind"
-                  ]
-                }
-              ]
-            },
-            "DescribeObjectReference": {
-              "description": "Canonical reference to a standalone catalog object.",
-              "type": "object",
-              "properties": {
-                "resource_id": {
-                  "description": "Canonical resource ID in the selected context.",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "resource_id"
-              ]
-            },
-            "DescribeInlineForeignKeyReference": {
-              "description": "An unnamed inline foreign key within its owning table.",
-              "type": "object",
-              "properties": {
-                "owner_resource_id": {
-                  "description": "Canonical identity of the owning table.",
-                  "type": "string"
-                },
-                "slot": {
-                  "description": "Declaration slot in the owning table.",
-                  "type": "integer",
-                  "format": "uint",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "owner_resource_id",
-                "slot"
               ]
             }
           }

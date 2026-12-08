@@ -450,3 +450,28 @@ impl UpdateStatement {
         result.map(|column| column.create_column_definition())
     }
 }
+
+crate::sem::definition::definition_struct!(UpdateStatement {
+    plain: [target, or_conflict, inherit, indexed, not_indexed],
+    nested: [assignments, with, from, predicate, returning],
+    analysis: [view_support],
+});
+crate::sem::definition::definition_struct!(UpdateAssignment {
+    plain: [],
+    nested: [destination, value],
+    analysis: [column],
+});
+crate::sem::definition::definition_struct!(UpdateQueryValue {
+    plain: [index],
+    nested: [query],
+    analysis: [],
+});
+
+crate::sem::definition::definition_newtype!(UpdateAssignmentCollection);
+
+crate::sem::definition::definition_enum!(UpdateValue {
+    plain: [],
+    nested: [Expression, Query],
+    transparent: [],
+    unit: [Default],
+});

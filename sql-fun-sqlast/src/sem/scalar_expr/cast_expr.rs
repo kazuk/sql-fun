@@ -392,3 +392,24 @@ impl TypeCastExpr {
         argument.projection_cast(target, bindings)
     }
 }
+
+crate::sem::definition::definition_struct!(TypeCastExpr {
+    plain: [target_type],
+    nested: [arg],
+    analysis: [resolution, result_may_be_null, element_result_may_be_null],
+});
+
+impl crate::sem::definition::Definition for ImplicitCastExpr {
+    fn serialize_definition<S: ::serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let Self {
+            value,
+            cast_target: _,
+            result_may_be_null: _,
+            element_result_may_be_null: _,
+        } = self;
+        value.serialize_definition(serializer)
+    }
+}

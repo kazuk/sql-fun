@@ -309,3 +309,9 @@ impl ArrayExpr {
         self.node = None;
     }
 }
+
+crate::sem::definition::definition_struct!(ArrayExpr {
+    plain: [explicit_target, multidimensional],
+    nested: [values],
+    analysis: [types, node],
+});

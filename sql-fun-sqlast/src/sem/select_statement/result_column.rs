@@ -970,3 +970,25 @@ impl ResultColumnCollection {
         Ok(())
     }
 }
+
+crate::sem::definition::definition_struct!(ResultColumn {
+    plain: [col_name],
+    nested: [expression],
+    analysis: [
+        star_expansion,
+        explicit_name,
+        expanded,
+        join_sensitive_star,
+        col_type,
+        is_not_null
+    ],
+});
+
+crate::sem::definition::definition_newtype!(ResultColumnCollection);
+
+crate::sem::definition::definition_enum!(StarExpansion {
+    plain: [],
+    nested: [],
+    transparent: [Pending, Invalid],
+    unit: [],
+});

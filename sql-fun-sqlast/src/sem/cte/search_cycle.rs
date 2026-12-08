@@ -467,3 +467,24 @@ fn reject(context: &mut impl ParseContext, detail: &str) -> Result<bool, Analysi
     ))?;
     Ok(false)
 }
+
+crate::sem::definition::definition_struct!(SearchCycleCte {
+    plain: [],
+    nested: [body, search, cycle],
+    analysis: [columns, valid],
+});
+crate::sem::definition::definition_struct!(PathColumn {
+    plain: [name, breadth_first],
+    nested: [keys],
+    analysis: [],
+});
+crate::sem::definition::definition_struct!(KeyBinding {
+    plain: [name],
+    nested: [],
+    analysis: [position],
+});
+crate::sem::definition::definition_struct!(CycleColumns {
+    plain: [mark],
+    nested: [value, default, path],
+    analysis: [mark_type, comparison],
+});

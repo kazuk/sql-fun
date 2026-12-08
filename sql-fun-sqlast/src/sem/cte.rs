@@ -339,3 +339,30 @@ impl WithClause {
         Ok(())
     }
 }
+
+impl crate::sem::definition::Definition for WithClause {
+    fn serialize_definition<S: ::serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use crate::sem::definition::DefinitionRef;
+        let Self {
+            definitions,
+            resolution_order: _,
+            recursive_anchors: _,
+            rejected_definitions: _,
+        } = self;
+        serializer.collect_map(
+            definitions
+                .iter()
+                .map(|(name, body)| (name, DefinitionRef(body))),
+        )
+    }
+}
+
+crate::sem::definition::definition_enum!(CteStatement {
+    plain: [],
+    nested: [SearchCycle, Select, Insert, Update, Delete, Merge],
+    transparent: [InvalidRecursive],
+    unit: [Unresolved],
+});

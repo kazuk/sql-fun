@@ -106,7 +106,7 @@ impl TriggerReferences {
     /// Resolve each reference through the effective context, using its dialect namespace.
     pub fn resolve<'a>(
         &self,
-        context: &'a impl BaseParseContext,
+        context: &'a (impl BaseParseContext + ?Sized),
         target: &FullName,
     ) -> Vec<&'a CreateTrigger> {
         let sqlite = Dialect::from(context.metadata()) == Dialect::sqlite();

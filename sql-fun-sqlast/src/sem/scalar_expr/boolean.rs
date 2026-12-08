@@ -256,3 +256,22 @@ mod test_null_test_infers_any {
         assert_eq!(output.is_not_null(), &Some(true));
     }
 }
+
+crate::sem::definition::definition_struct!(BooleanExpr {
+    plain: [],
+    nested: [body],
+    analysis: [],
+});
+
+crate::sem::definition::definition_struct!(NullTestExpr {
+    plain: [null_test_type],
+    nested: [arg_expr],
+    analysis: [],
+});
+
+crate::sem::definition::definition_enum!(BooleanExprBody {
+    plain: [],
+    nested: [And, Or, Not],
+    transparent: [],
+    unit: [],
+});

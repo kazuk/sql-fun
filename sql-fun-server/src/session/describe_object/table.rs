@@ -2,8 +2,8 @@ use crate::{
     json_rpc::JsonRpcError,
     session::{
         describe_object::{
-            DescribeTarget, location, privilege::declaration, reference, retained_subset,
-            type_reference,
+            DescribeTarget, location, privilege::declaration, reference, retained_locations,
+            retained_subset, type_reference,
         },
         resource_id::{named_resource_id, resource_name},
     },
@@ -58,13 +58,7 @@ impl DescribeTarget for TableTarget<'_> {
     }
 
     fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
-        let history = self.table.alter_statements();
-        let locations: Vec<_> = history.iter().filter_map(location).collect();
-        if history.len() == locations.len() {
-            DescribeMetadata::Present(locations)
-        } else {
-            retained_subset(locations)
-        }
+        retained_locations(self.table.alter_statements(), location)
     }
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {

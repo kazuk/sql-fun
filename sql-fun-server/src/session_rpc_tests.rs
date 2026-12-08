@@ -1,4 +1,8 @@
-use crate::{Api, schema_cache::test_helpers::SchemaProject, test_helpers::heavy};
+use crate::{
+    Api,
+    schema_cache::test_helpers::SchemaProject,
+    test_helpers::{assert_layered_source_locations, heavy},
+};
 use std::sync::{Arc, OnceLock};
 
 fn api() -> Arc<Api> {
@@ -644,19 +648,7 @@ async fn describe_table_preserves_source_locations_across_catalog_layers() {
         )
         .await;
     let table = &description["result"];
-    assert_eq!(table["creation"]["status"], "present", "{description}");
-    assert_eq!(table["alterations"]["status"], "present", "{description}");
-    for (location, expected, file) in [
-        (&table["creation"]["value"], create, "schema.sql"),
-        (&table["alterations"]["value"][0], alter, "rpc.sql"),
-    ] {
-        let path = std::path::Path::new(location["path"].as_str().unwrap());
-        assert!(path.ends_with(file), "{location}");
-        let sql = std::fs::read_to_string(path).unwrap();
-        let start = usize::try_from(location["start"].as_u64().unwrap()).unwrap();
-        let end = usize::try_from(location["end"].as_u64().unwrap()).unwrap();
-        assert_eq!(sql[start..end].trim().trim_end_matches(';'), expected);
-    }
+    assert_layered_source_locations(table, create, &[alter]);
     assert_eq!(
         table["definition"]["children"]["value"]["columns"][1]["name"],
         "added"
@@ -811,21 +803,26 @@ async fn describe_reports_invalid_missing_and_masked_resources() {
 #[tokio::test(flavor = "multi_thread")]
 async fn describe_view_round_trips_retained_postgresql_metadata() {
     let project = SchemaProject::new();
-    let request = project.rpc_request(
+    let create = r#"CREATE VIEW public."item.summary" (amount, item_id)
+            WITH (security_barrier = true) AS SELECT quantity, id FROM public.items
+            WITH LOCAL CHECK OPTION"#;
+    let alter = r#"ALTER VIEW public."item.summary" ALTER COLUMN amount SET DEFAULT 1"#;
+    std::fs::write(
+        project.builtin_sql(),
+        format!("CREATE TABLE public.items (id int4, quantity int4);\n{create};\n"),
+    )
+    .unwrap();
+    let request = project.rpc_request(&format!(
         r#"
         CREATE SCHEMA other;
-        CREATE TABLE public.items (id int4, quantity int4);
-        CREATE VIEW public."item.summary" (amount, item_id)
-            WITH (security_barrier = true) AS SELECT quantity, id FROM public.items
-            WITH LOCAL CHECK OPTION;
-        ALTER VIEW public."item.summary" ALTER COLUMN amount SET DEFAULT 1;
+        {alter};
         CREATE VIEW other."item.summary" AS SELECT id FROM public.items;
         CREATE VIEW "fixture.db".public."item.summary" AS SELECT id AS catalog_id FROM public.items;
         CREATE VIEW public.consumer AS SELECT amount FROM public."item.summary";
         CREATE VIEW public.removed AS SELECT id FROM public.items;
         DROP VIEW public.removed;
         "#,
-    );
+    ));
     let mut connection = heavy::Connection::start(4096, 2).await;
     connection.authenticate().await;
     let initialized = connection.rpc("initialize_schema_context", &request).await;
@@ -850,15 +847,12 @@ async fn describe_view_round_trips_retained_postgresql_metadata() {
 
     let result = &reply["result"];
     assert_eq!(&result["resource_id"], id, "{reply}");
-    assert_eq!(result["creation"]["status"], "not_retained");
-    assert_eq!(result["alterations"]["status"], "not_retained");
+    assert_layered_source_locations(result, create, &[alter]);
     let definition = &result["definition"];
     assert_eq!(definition["kind"], "View");
-    assert_eq!(definition["attributes"]["value"]["check_option"], "local");
-    assert_eq!(
-        definition["attributes"]["value"]["options"][0]["name"],
-        "security_barrier"
-    );
+    let attributes = &definition["attributes"]["value"];
+    assert_eq!(attributes["check_option"], "local");
+    assert_eq!(attributes["options"][0]["name"], "security_barrier");
     let children = &definition["children"]["value"];
     let columns = children["columns"].as_array().unwrap();
     assert_eq!(columns[0]["name"], "amount");

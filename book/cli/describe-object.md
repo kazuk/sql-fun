@@ -33,9 +33,12 @@ and some retained view properties are [not yet projected][view-projection].
 
 [view-projection]: https://github.com/kazuk/sql-fun/issues/1447
 
-View CREATE and applied ALTER locations currently report `not_retained`.
-The catalog dependency lists can be partial.
-See [view source locations](https://github.com/kazuk/sql-fun/issues/1446) and
+For ordinary views, the description reports retained CREATE and applied ALTER
+file paths and byte ranges. A view with no recorded alterations has an empty
+ALTER list. If the catalog recorded only some locations for applied
+alterations, the list is marked `partial`.
+
+The catalog dependency lists can be partial. See
 [operator relationships](https://github.com/kazuk/sql-fun/issues/1445).
 
 Schema browsing currently initializes PostgreSQL schema contexts. SQLite

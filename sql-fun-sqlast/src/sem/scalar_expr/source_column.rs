@@ -89,3 +89,9 @@ impl SemScalarExpr {
         }
     }
 }
+
+crate::sem::definition::definition_struct!(SourceColumnExpr {
+    plain: [alias, name],
+    nested: [],
+    analysis: [value, nullable],
+});

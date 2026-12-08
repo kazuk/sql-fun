@@ -23,15 +23,26 @@ are tracked in [#1065](https://github.com/kazuk/sql-fun/issues/1065).
 
 ## Ordinary views
 
-For a `view:` resource ID, the definition includes declared view options,
-CHECK OPTION and owner where retained. The children include the effective
-output columns in order, their resolved types and expressions where available,
-and JSON representing the analyzed defining query. The query JSON follows the
-retained analysis representation and has no stable expression schema.
-The child definition is marked `partial` because nested output expressions
-and some retained view properties are [not yet projected][view-projection].
+For a `view:` resource ID, attributes include declared view options, CHECK
+OPTION, retained ownership, attached rule and trigger resource references, and
+recorded GRANT and REVOKE declarations. Rule and trigger references use the
+resource IDs returned by `list-object`. Privilege declarations describe the
+recorded statements. Effective permissions can also depend on role membership
+and other grants.
 
-[view-projection]: https://github.com/kazuk/sql-fun/issues/1447
+The children list effective output columns in order, with resolved types and
+expressions where available. A column with a standalone view default has a
+`default` expression. The SELECT expression remains in `expression`.
+
+The defining `query` is JSON. A `Simple` node contains its own ordered
+`result_columns` and SELECT clauses. A `Set` node has `left` and `right` query
+operands. A `Query` node holds the CTEs, its `body`, and trailing clauses.
+A `Values` node holds the value rows. For example, the first projection
+of the right operand of a top-level UNION is under
+`children.value.query.Query.body.Set.right.Query.body.Simple.result_columns[0].expression`
+when the UNION is represented inside a query boundary. Subqueries in expressions
+use the same query representation. The representation reflects the definition
+retained after analysis. Expression variants may evolve as SQL support expands.
 
 For ordinary views, the description reports retained CREATE and applied ALTER
 file paths and byte ranges. A view with no recorded alterations has an empty

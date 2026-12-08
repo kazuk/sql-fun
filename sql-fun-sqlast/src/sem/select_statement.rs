@@ -7,6 +7,7 @@ pub use self::{
     result_column::ResultColumnCollection,
     set_operation::{SetOperationKind, SetOperationQuery},
 };
+use crate::sem::definition::DefinitionRef;
 use crate::{
     names::ColumnName,
     sem::{
@@ -417,5 +418,57 @@ impl SelectStatement {
             columns.get_column_with_skip_count(column, skip)
         };
         result.map(|column| column.create_column_definition())
+    }
+}
+
+impl SelectStatement {
+    /// Serialize the retained SQL definition independently of the semantic encoding.
+    #[must_use]
+    pub const fn definition(&self) -> impl ::serde::Serialize + '_ {
+        DefinitionRef(self)
+    }
+}
+
+crate::sem::definition::definition_enum!(SelectStatement {
+    plain: [],
+    nested: [Query, Values, Simple, Set],
+    transparent: [],
+    unit: [],
+});
+
+crate::sem::definition::definition_struct!(SelectStatementNode {
+    plain: [],
+    nested: [
+        result_columns,
+        with_clause,
+        from_clause,
+        where_clause,
+        clauses
+    ],
+    analysis: [],
+});
+
+#[cfg(test)]
+mod test_definition {
+    use crate::test_helpers::query::query;
+
+    #[test]
+    fn preserves_definition_expressions_and_the_separate_semantic_encoding() {
+        let query = query("SELECT 1 AS n UNION ALL SELECT 2 AS n");
+        let semantic = ::serde_json::to_value(&query).unwrap();
+        let definition = ::serde_json::to_value(query.definition()).unwrap();
+
+        let semantic_set = &semantic["Query"]["body"]["Set"];
+        let definition_set = &definition["Query"]["body"]["Set"];
+        assert!(semantic_set["results"].is_array());
+        assert!(definition_set.get("results").is_none());
+        assert!(definition_set.get("recursive_binding").is_none());
+        for (side, value) in [("left", 1), ("right", 2)] {
+            let semantic_column =
+                &semantic_set[side]["Query"]["body"]["Simple"]["result_columns"][0];
+            assert!(semantic_column.get("expression").is_none());
+            let column = &definition_set[side]["Query"]["body"]["Simple"]["result_columns"][0];
+            assert_eq!(column["expression"]["Const"]["Integer"], value);
+        }
     }
 }

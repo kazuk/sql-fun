@@ -1,4 +1,7 @@
-use crate::payloads::{DescribeDefinition, DescribeMetadata, DescribeTypeReference};
+use crate::payloads::{
+    DescribeDefinition, DescribeMetadata, DescribePrivilegeDeclaration, DescribeReference,
+    DescribeTypeReference,
+};
 use ::serde_json::Value;
 
 /// Typed definition of an ordinary view.
@@ -52,6 +55,15 @@ pub struct DescribeViewAttributes {
     check_option: DescribeViewCheckOption,
     /// Explicitly retained owner, if available.
     owner: Option<String>,
+    /// Effective attached rule references.
+    #[serde(default)]
+    rules: Vec<DescribeReference>,
+    /// Effective attached trigger references.
+    #[serde(default)]
+    triggers: Vec<DescribeReference>,
+    /// Recorded GRANT and REVOKE declarations in application order.
+    #[serde(default)]
+    privilege_declarations: Vec<DescribePrivilegeDeclaration>,
 }
 
 impl DescribeViewAttributes {
@@ -61,11 +73,17 @@ impl DescribeViewAttributes {
         options: Vec<DescribeViewOption>,
         check_option: DescribeViewCheckOption,
         owner: Option<String>,
+        rules: Vec<DescribeReference>,
+        triggers: Vec<DescribeReference>,
+        privilege_declarations: Vec<DescribePrivilegeDeclaration>,
     ) -> Self {
         Self {
             options,
             check_option,
             owner,
+            rules,
+            triggers,
+            privilege_declarations,
         }
     }
 }
@@ -135,6 +153,9 @@ pub struct DescribeViewColumn {
     sql_type: Option<DescribeTypeReference>,
     /// Retained output expression.
     expression: Option<Value>,
+    /// Standalone default declared on the ordinary view column.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    default: Option<Value>,
 }
 
 impl DescribeViewColumn {
@@ -144,11 +165,13 @@ impl DescribeViewColumn {
         name: Option<&str>,
         sql_type: Option<DescribeTypeReference>,
         expression: Option<Value>,
+        default: Option<Value>,
     ) -> Self {
         Self {
             name: name.map(str::to_owned),
             sql_type,
             expression,
+            default,
         }
     }
 }

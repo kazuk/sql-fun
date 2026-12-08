@@ -249,3 +249,9 @@ impl ExistsExpr {
         self.query.visit(visitor)
     }
 }
+
+crate::sem::definition::definition_struct!(ExistsExpr {
+    plain: [],
+    nested: [query],
+    analysis: [],
+});

@@ -508,3 +508,23 @@ impl DataSource {
         }
     }
 }
+
+crate::sem::definition::definition_enum!(DataSource {
+    plain: [CteQuery, Table, View],
+    nested: [
+        JoinExpr,
+        MergeRecord,
+        Group,
+        SubQuery,
+        JsonTable,
+        XmlTable,
+        CallTableFunc,
+        DeferredTableFunc,
+        UndefinedTableFunc,
+        RowFunctions,
+        RangeTableSample
+    ],
+    transparent: [],
+    unit: [],
+    tuples: [Unknown(name, alias)],
+});

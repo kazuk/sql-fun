@@ -731,3 +731,15 @@ impl GroupingScope {
         }
     }
 }
+
+crate::sem::definition::definition_struct!(GroupingArgument {
+    plain: [],
+    nested: [expression],
+    analysis: [key_index],
+});
+
+crate::sem::definition::definition_struct!(GroupingExpr {
+    plain: [],
+    nested: [arguments],
+    analysis: [query_id, levels_up, valid, completed],
+});

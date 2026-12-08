@@ -78,3 +78,9 @@ impl NullIfExpr {
         }
     }
 }
+
+crate::sem::definition::definition_struct!(NullIfExpr {
+    plain: [],
+    nested: [return_value, comparison_value],
+    analysis: [],
+});

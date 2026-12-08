@@ -177,3 +177,9 @@ impl CatalogNameLookup {
         Ok(())
     }
 }
+
+crate::sem::definition::definition_struct!(CatalogNameLookup {
+    plain: [requested],
+    nested: [],
+    analysis: [outcome],
+});

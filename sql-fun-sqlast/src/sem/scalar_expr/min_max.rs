@@ -244,3 +244,9 @@ impl MinMaxExpr {
         self.node = None;
     }
 }
+
+crate::sem::definition::definition_struct!(MinMaxExpr {
+    plain: [operation],
+    nested: [arguments],
+    analysis: [types, node],
+});

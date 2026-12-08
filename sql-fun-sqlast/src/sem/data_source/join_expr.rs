@@ -644,3 +644,9 @@ impl JoinUsingClause {
         ))
     }
 }
+
+crate::sem::definition::definition_struct!(JoinExprDataSource {
+    plain: [kind, alias, using_clause, natural],
+    nested: [left, right, qualifications],
+    analysis: [],
+});

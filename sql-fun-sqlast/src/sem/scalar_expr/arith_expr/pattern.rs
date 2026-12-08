@@ -299,3 +299,9 @@ mod test_postgres_patterns_retain_bound_operators {
         Ok(())
     }
 }
+
+crate::sem::definition::definition_struct!(PatternExpr {
+    plain: [],
+    nested: [operands, binding],
+    analysis: [],
+});

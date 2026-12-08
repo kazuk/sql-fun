@@ -290,3 +290,16 @@ mod test_resolves_portal_in_current_context {
         assert_eq!(cursor.binding().is_none(), missing);
     }
 }
+
+crate::sem::definition::definition_struct!(UpdateCursor {
+    plain: [name],
+    nested: [],
+    analysis: [binding],
+});
+
+crate::sem::definition::definition_enum!(UpdatePredicate {
+    plain: [],
+    nested: [Expression, CurrentOf],
+    transparent: [],
+    unit: [],
+});

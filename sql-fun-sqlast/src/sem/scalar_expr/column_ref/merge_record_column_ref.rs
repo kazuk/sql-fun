@@ -77,3 +77,9 @@ impl ColumnReference for MergeRecordColumnRef {
         self.column_name()
     }
 }
+
+crate::sem::definition::definition_struct!(MergeRecordColumnRef {
+    plain: [role],
+    nested: [source],
+    analysis: [nullable],
+});

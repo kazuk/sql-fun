@@ -291,3 +291,9 @@ impl TableFunctionDataSource {
         }
     }
 }
+
+crate::sem::definition::definition_struct!(TableFunctionDataSource {
+    plain: [alias],
+    nested: [function_name, args, output],
+    analysis: [function],
+});

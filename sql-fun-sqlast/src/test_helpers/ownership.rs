@@ -1,7 +1,7 @@
 //! Explicit catalog fixtures for ownership semantics.
 
 use crate::{
-    PostgresDialect,
+    PostgresDialect, StringSpan,
     ast::{StatementNode, TryFromWithTokens},
     context::{MutSourcePathWithSpan, ParseContext, SchemaFileContext},
     names::{FullName, SchemaName},
@@ -46,6 +46,16 @@ pub(crate) fn apply_ownership_sql<C: ParseContext>(
         context,
         &mut create_cache_context(),
     )
+}
+
+pub(crate) fn apply_located_ownership_sql(
+    mut context: SchemaFileContext,
+    source: &str,
+    statement: &str,
+) -> Result<SchemaFileContext, AnalysisError> {
+    let offset = source.find(statement).expect("statement in source file");
+    context.set_statement_span(StringSpan::new(offset, statement.len()));
+    Ok(apply_ownership_sql(context, statement)?.into_context())
 }
 
 pub(crate) fn known_owner_count(definitions: &[OwnedObjectDefinition]) -> usize {

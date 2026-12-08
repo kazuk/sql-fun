@@ -103,6 +103,7 @@ impl CreateSequence {
         let mut sequence = Self::new(&name)
             .with_if_not_exists(ast.if_not_exists())
             .with_temporary(ast.temporary());
+        sequence.set_creation_location(context.get_source_path_with_span());
         for option in ast.options() {
             if let Some(table) = Self::owned_table_from_ast_option(option)? {
                 let Some(resolved) = context.resolve_table_name(&table) else {

@@ -2,9 +2,7 @@
 
 use crate::session::{
     facade::Session,
-    resource_id::{
-        cast_id, name_order, named_resource_id, operator_id, resource_type, routine_id, token,
-    },
+    resource_id::{cast_id, name_order, named_resource_id, operator_id, resource_type, routine_id},
 };
 use ::sql_fun_server_api::{
     SqlFunServerApiError,
@@ -71,7 +69,7 @@ fn named_summaries(
         let kind = named_kind(kind_identity);
         if selected(args, kind, name) {
             let qualified_name = name.to_sql(dialect).unwrap_or_else(|_| name.to_string());
-            let resource_id = named_resource_id(kind_identity, token(kind), name);
+            let resource_id = named_resource_id(kind_identity, kind.resource_token(), name);
             summaries.push((
                 name.clone(),
                 ObjectSummary {

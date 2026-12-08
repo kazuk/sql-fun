@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 // Removed function after a standard timeout; restore from
 // 1df6db5acb5bb0400190f91726ff006e1c682dd0.
 // Removed timed-out CTE case; restore from 1906f3271e57fea65bef60e47d993fc265529370.
+// Timed-out derived COALESCE case removed in d9b2f097ee6cf289863a354e6b0d4a1653216ffc.
 #[rstest::rstest]
 #[case::numeric("COALESCE($1::smallint,1)", "int4")]
 #[case::single("COALESCE($1::integer)", "int4")]

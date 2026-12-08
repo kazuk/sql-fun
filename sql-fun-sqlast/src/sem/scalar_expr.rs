@@ -2340,7 +2340,7 @@ impl SemScalarExpr {
     /// Serialize the retained SQL definition independently of the semantic encoding.
     #[must_use]
     pub const fn definition(&self) -> impl ::serde::Serialize + '_ {
-        DefinitionRef(self)
+        DefinitionRef::new(self)
     }
 }
 

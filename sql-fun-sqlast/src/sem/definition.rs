@@ -7,7 +7,13 @@ pub(super) trait Definition {
     fn serialize_definition<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error>;
 }
 
-pub(super) struct DefinitionRef<'a, T>(pub(super) &'a T);
+pub(super) struct DefinitionRef<'a, T>(&'a T);
+
+impl<'a, T> DefinitionRef<'a, T> {
+    pub(super) const fn new(value: &'a T) -> Self {
+        Self(value)
+    }
+}
 
 impl<T: Definition> Serialize for DefinitionRef<'_, T> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -23,13 +29,13 @@ impl<T: Definition> Definition for Box<T> {
 
 impl<T: Definition> Definition for Option<T> {
     fn serialize_definition<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.as_ref().map(DefinitionRef).serialize(serializer)
+        self.as_ref().map(DefinitionRef::new).serialize(serializer)
     }
 }
 
 impl<T: Definition> Definition for Vec<T> {
     fn serialize_definition<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.iter().map(DefinitionRef))
+        serializer.collect_seq(self.iter().map(DefinitionRef::new))
     }
 }
 
@@ -53,7 +59,7 @@ macro_rules! definition_struct {
                 $(fields.serialize_field(stringify!($plain), $plain)?;)*
                 $(fields.serialize_field(
                     stringify!($nested),
-                    &$crate::sem::definition::DefinitionRef($nested),
+                    &$crate::sem::definition::DefinitionRef::new($nested),
                 )?;)*
                 fields.end()
             }
@@ -80,7 +86,7 @@ macro_rules! definition_enum {
                     ),)*
                     $(Self::$nested(value) => $crate::sem::definition::variant(
                         serializer, stringify!($nested),
-                        &$crate::sem::definition::DefinitionRef(value),
+                        &$crate::sem::definition::DefinitionRef::new(value),
                     ),)*
                     $(Self::$transparent(value) => value.serialize_definition(serializer),)*
                     $(Self::$unit => serializer.serialize_str(stringify!($unit)),)*
@@ -111,13 +117,13 @@ pub(super) use {definition_enum, definition_newtype, definition_struct};
 
 impl<T: Definition, const N: usize> Definition for [T; N] {
     fn serialize_definition<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.iter().map(DefinitionRef))
+        serializer.collect_seq(self.iter().map(DefinitionRef::new))
     }
 }
 
 impl<T: Definition> Definition for ::sql_fun_core::IVec<T> {
     fn serialize_definition<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.iter().map(DefinitionRef))
+        serializer.collect_seq(self.iter().map(DefinitionRef::new))
     }
 }
 

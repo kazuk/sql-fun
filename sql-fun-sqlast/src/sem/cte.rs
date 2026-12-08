@@ -355,7 +355,7 @@ impl crate::sem::definition::Definition for WithClause {
         serializer.collect_map(
             definitions
                 .iter()
-                .map(|(name, body)| (name, DefinitionRef(body))),
+                .map(|(name, body)| (name, DefinitionRef::new(body))),
         )
     }
 }

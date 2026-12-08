@@ -80,7 +80,8 @@ impl<'a> TypeTarget<'a> {
                 definition.alterable_base(),
                 self.catalog
                     .builtin_array_catalog_name(self.name)
-                    .map(|name| name.to_string()),
+                    .map(|name| name.to_string())
+                    .as_deref(),
                 self.array_element()
                     .as_ref()
                     .map(|element| type_reference(self.catalog, element, None)),
@@ -95,16 +96,20 @@ impl<'a> TypeTarget<'a> {
                 domain
                     .base_type()
                     .map(|base| type_reference(self.catalog, base, domain.requested_base())),
-                domain.requested_base().map(|base| base.value().to_string()),
+                domain
+                    .requested_base()
+                    .map(|base| base.value().to_string())
+                    .as_deref(),
                 collation(domain.declaration_collation()),
             ),
             TypeDefinition::Array(array) => {
                 DescribeTypeForm::array(type_reference(self.catalog, array.element(), None))
             }
             TypeDefinition::TableRef(relation, _) => DescribeTypeForm::relation_row(
-                relation.full_name().to_string(),
+                &relation.full_name().to_string(),
                 self.relation_reference(relation.full_name())
-                    .map(|object| object.resource_id().to_owned()),
+                    .as_ref()
+                    .map(DescribeObjectReference::resource_id),
             ),
             TypeDefinition::ImplicitComposite(_) => DescribeTypeForm::ImplicitComposite,
         }
@@ -149,7 +154,7 @@ impl DescribeTarget for TypeTarget<'_> {
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
         let owner = if let Some(owner) = self.definition.owner() {
-            owner.name().or(owner.session_keyword()).map(str::to_owned)
+            owner.name().or(owner.session_keyword())
         } else {
             None
         };
@@ -179,24 +184,22 @@ impl DescribeTarget for TypeTarget<'_> {
     fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
         Ok(match self.definition {
             TypeDefinition::Enum(definition) => {
-                let labels = definition
-                    .values()
-                    .iter()
-                    .map(|label| label.name().to_owned())
-                    .collect();
-                DescribeMetadata::Present(DescribeTypeChildren::enumeration(labels))
+                DescribeMetadata::Present(DescribeTypeChildren::enumeration(definition.labels()))
             }
             TypeDefinition::CompositeType(composite) => {
                 let fields = composite
                     .fields()
                     .map(|field| {
                         DescribeTypeField::new(
-                            field.name().to_owned(),
+                            field.name(),
                             field
                                 .get_type()
                                 .as_ref()
                                 .map(|ty| type_reference(self.catalog, ty, field.requested_type())),
-                            field.requested_type().map(|decl| decl.value().to_string()),
+                            field
+                                .requested_type()
+                                .map(|decl| decl.value().to_string())
+                                .as_deref(),
                             field.not_null(),
                             collation(field.declaration_collation()),
                         )
@@ -240,7 +243,7 @@ impl DescribeTarget for TypeTarget<'_> {
 fn collation(declaration: &DeclarationCollation) -> Option<DescribeTypeCollation> {
     let lookup = declaration.lookup()?;
     Some(DescribeTypeCollation::new(
-        lookup.requested().to_string(),
-        lookup.resolved_name().map(ToString::to_string),
+        &lookup.requested().to_string(),
+        lookup.resolved_name().map(ToString::to_string).as_deref(),
     ))
 }

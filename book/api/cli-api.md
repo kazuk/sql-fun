@@ -113,6 +113,13 @@ resolvable catalog identity. The dependency lists report retained catalog
 relationships and may be partial. Semantic retention of modifiers such as
 `NULLS NOT DISTINCT` is tracked in [#563](https://github.com/kazuk/sql-fun/issues/563).
 
+For sequences, the attributes report temporary status, role owner and privilege
+declarations where retained. The attributes are partial because the sequence
+value type and options are unavailable. A retained OWNED BY table association
+can appear in the partial dependency list. Sequences have no child definitions.
+See the [sequence description reference](../cli/describe-object.md#sequences)
+for availability details.
+
 For example, copy a table ID from `sql-fun list-object --kind table` and pass
 it as the positional argument to `sql-fun describe-object` using the same
 datasource and schema level.

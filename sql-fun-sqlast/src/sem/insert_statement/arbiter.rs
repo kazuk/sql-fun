@@ -268,7 +268,7 @@ impl crate::sem::definition::Definition for InsertArbiterLookup {
         use crate::sem::definition::DefinitionRef;
         use ::serde::Serialize as _;
         match self {
-            Self::Constraint(value) => Some(DefinitionRef(value)).serialize(serializer),
+            Self::Constraint(value) => Some(DefinitionRef::new(value)).serialize(serializer),
             Self::Untargeted | Self::Inferred(_) | Self::NotFound => serializer.serialize_none(),
         }
     }

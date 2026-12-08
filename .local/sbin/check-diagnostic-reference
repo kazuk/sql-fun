@@ -241,7 +241,7 @@ SOURCE_WITNESS = {
         "OwnershipProblem": 1
     },
     "sql-fun-sqlast/src/sem/scalar_expr/column_ref.rs": {
-        "UndefinedColumn": 7
+        "UndefinedColumn": 8
     }
 }
 

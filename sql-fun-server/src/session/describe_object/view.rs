@@ -2,7 +2,9 @@
 
 use crate::{
     json_rpc::JsonRpcError,
-    session::describe_object::{DescribeTarget, related_references, type_reference},
+    session::describe_object::{
+        DescribeTarget, related_references, retained_location, retained_locations, type_reference,
+    },
 };
 use ::sql_fun_server_api::payloads::{
     DescribeLocation, DescribeMetadata, DescribeReference, DescribeViewAttributes,
@@ -44,13 +46,16 @@ impl DescribeTarget for ViewTarget<'_> {
     type Children = DescribeViewQuery;
 
     fn creation(&self) -> DescribeMetadata<DescribeLocation> {
-        // View source locations are tracked in #1446.
-        DescribeMetadata::NotRetained
+        let Some(source) = self.definition.creation_location() else {
+            return DescribeMetadata::NotRetained;
+        };
+        retained_location(source).map_or(DescribeMetadata::NotRetained, DescribeMetadata::Present)
     }
 
     fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
-        // Applied view alterations have no retained source locations (#1446).
-        DescribeMetadata::NotRetained
+        retained_locations(self.definition.alter_statements(), |alteration| {
+            retained_location(alteration.source_location()?)
+        })
     }
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {

@@ -21,7 +21,7 @@ use ::sql_fun_server_api::{
 };
 use ::sql_fun_sqlast::{
     context::{BaseParseContext, GetSourcePathWithSpan, dependency::DependencyIdentity},
-    sem::{Kind, TypeReference, WithTypmod},
+    sem::{Kind, SourcePathWithSpan, TypeReference, WithTypmod},
 };
 
 use std::collections::HashSet;
@@ -106,6 +106,10 @@ mod test_sqlite_description {
         assert_eq!(response["resource_id"], resource_id);
         assert_eq!(response["definition"]["kind"], "View");
         assert_eq!(
+            response["alterations"],
+            ::serde_json::json!({"status": "present", "value": []})
+        );
+        assert_eq!(
             response["definition"]["children"]["value"]["columns"][0]["name"],
             "item_id"
         );
@@ -175,8 +179,12 @@ fn type_reference(
 }
 
 fn location(statement: &impl GetSourcePathWithSpan) -> Option<DescribeLocation> {
-    let path = statement.get_source_path().to_str()?;
-    let span = statement.get_span();
+    retained_location(statement.get_source_path_with_span())
+}
+
+fn retained_location(source: &SourcePathWithSpan) -> Option<DescribeLocation> {
+    let path = source.source_path().to_str()?;
+    let span = source.span();
     if path.is_empty() || span.is_empty() {
         return None;
     }
@@ -185,6 +193,18 @@ fn location(statement: &impl GetSourcePathWithSpan) -> Option<DescribeLocation> 
         span.offset(),
         span.offset() + span.len(),
     ))
+}
+
+fn retained_locations<T>(
+    history: &[T],
+    location_of: impl FnMut(&T) -> Option<DescribeLocation>,
+) -> DescribeMetadata<Vec<DescribeLocation>> {
+    let locations: Vec<_> = history.iter().filter_map(location_of).collect();
+    if history.len() == locations.len() {
+        DescribeMetadata::Present(locations)
+    } else {
+        retained_subset(locations)
+    }
 }
 
 fn retained_subset<T>(values: Vec<T>) -> DescribeMetadata<Vec<T>> {

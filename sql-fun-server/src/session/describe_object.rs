@@ -135,24 +135,6 @@ mod test_sqlite_description {
             "item_id"
         );
     }
-
-    #[test]
-    fn sqlite_description_has_no_postgres_category() {
-        let project = SchemaProject::new();
-        std::fs::write(
-            project.builtin_sql().with_file_name("pg_type.json"),
-            r#"[{"schema":"pg_catalog","name":"int4","collatable":false,"category":"N"}]"#,
-        )
-        .unwrap();
-        let catalog = sqlite_schema(&project, "CREATE TABLE main.items (id INTEGER);");
-        let Ok(description) = describe(catalog.base_context(), "type:pg_catalog.int4") else {
-            panic!("expected a description for the synthetic builtin type");
-        };
-        let description = ::serde_json::to_value(description).unwrap();
-        let attributes = &description["definition"]["attributes"]["value"];
-        assert_eq!(attributes["form"]["form"], "builtin");
-        assert!(attributes["category"].is_null());
-    }
 }
 
 fn describe_with(

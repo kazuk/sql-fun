@@ -13,7 +13,7 @@ use crate::{
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         ColumnCollection, CreateCompositeType, CreateDomain, CreateEnum,
-        ObjectPrivilegeDeclaration, OwnerSpecification,
+        ObjectPrivilegeDeclaration, OwnerSpecification, SourcePathWithSpan,
     },
 };
 use std::collections::HashSet;
@@ -32,13 +32,36 @@ pub enum TypeDefinition {
     /// a builtin type
     Builtin(BuiltinTypeDefinition),
     /// A declared PostgreSQL type awaiting its full definition.
-    Shell(TypeReference),
+    Shell(ShellTypeDefinition),
     /// A PostgreSQL base type defined by schema DDL.
     Base(BuiltinTypeDefinition),
     /// table
     TableRef(TableName, TypeReference),
     /// implicit composite type
     ImplicitComposite(ColumnCollection),
+}
+
+/// A shell type's nominal reference and in-memory provenance.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+pub struct ShellTypeDefinition {
+    reference: TypeReference,
+    #[serde(skip)]
+    applied_alter_locations: Vec<SourcePathWithSpan>,
+}
+
+impl PartialEq for ShellTypeDefinition {
+    fn eq(&self, other: &Self) -> bool {
+        self.reference == other.reference
+    }
+}
+
+impl Eq for ShellTypeDefinition {}
+
+impl std::hash::Hash for ShellTypeDefinition {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.reference.hash(state);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -103,6 +126,8 @@ pub struct BuiltinTypeDefinition {
     collatable: Option<bool>,
     #[serde(skip)]
     privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
+    #[serde(skip)]
+    applied_alter_locations: Vec<SourcePathWithSpan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     physical_layout: Option<PhysicalTypeLayout>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -217,6 +242,44 @@ where
 }
 
 impl TypeDefinition {
+    /// Source locations of applied ALTER statements, in catalog application order.
+    #[must_use]
+    pub fn applied_alter_locations(&self) -> &[SourcePathWithSpan] {
+        match self {
+            Self::Enum(definition) => &definition.applied_alter_locations,
+            Self::CompositeType(definition) => &definition.applied_alter_locations,
+            Self::Domain(definition) => &definition.applied_alter_locations,
+            Self::Builtin(definition) | Self::Base(definition) => {
+                &definition.applied_alter_locations
+            }
+            Self::Shell(definition) => &definition.applied_alter_locations,
+            _ => &[],
+        }
+    }
+
+    pub(crate) fn extend_applied_alter_locations(&mut self, locations: &[SourcePathWithSpan]) {
+        let history = match self {
+            Self::Enum(definition) => &mut definition.applied_alter_locations,
+            Self::CompositeType(definition) => &mut definition.applied_alter_locations,
+            Self::Domain(definition) => &mut definition.applied_alter_locations,
+            Self::Builtin(definition) | Self::Base(definition) => {
+                &mut definition.applied_alter_locations
+            }
+            Self::Shell(definition) => &mut definition.applied_alter_locations,
+            _ => return,
+        };
+        history.extend_from_slice(locations);
+    }
+
+    /// Construct a shell definition from its nominal type reference.
+    #[must_use]
+    pub const fn shell(reference: TypeReference) -> Self {
+        Self::Shell(ShellTypeDefinition {
+            reference,
+            applied_alter_locations: Vec::new(),
+        })
+    }
+
     pub(crate) fn has_enum_label(&self, label: &str) -> bool {
         if let Self::Enum(definition) = self {
             definition.has_label(label)
@@ -434,6 +497,7 @@ impl TypeDefinition {
             category,
             collatable,
             privilege_declarations: Vec::new(),
+            applied_alter_locations: Vec::new(),
             physical_layout: None,
             alterable_base: None,
             storage: None,
@@ -519,6 +583,7 @@ impl TypeDefinition {
             category: Some(category),
             collatable: Some(collatable),
             privilege_declarations: Vec::new(),
+            applied_alter_locations: Vec::new(),
             physical_layout: None,
             alterable_base: None,
             storage: None,
@@ -602,7 +667,8 @@ impl TypeDefinition {
             Self::Builtin(definition) | Self::Base(definition) => Some(&definition.reference),
             Self::Domain(ct) => Some(ct.type_ref()),
             Self::CompositeType(ct) => ct.type_ref().as_ref(),
-            Self::TableRef(_, tr) | Self::Shell(tr) => Some(tr),
+            Self::TableRef(_, tr) => Some(tr),
+            Self::Shell(shell) => Some(&shell.reference),
             Self::ImplicitComposite(_) => None,
         }
     }
@@ -617,7 +683,7 @@ impl TypeDefinition {
             Self::Domain(create_domain) => Some(create_domain.name()),
             Self::Builtin(definition) | Self::Base(definition) => definition.reference.full_name(),
             Self::TableRef(t, _) => Some(t.full_name()),
-            Self::Shell(reference) => reference.full_name(),
+            Self::Shell(shell) => shell.reference.full_name(),
             Self::ImplicitComposite(_) => None,
         }
     }

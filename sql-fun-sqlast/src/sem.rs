@@ -39,7 +39,7 @@ pub use self::create_base_type::{
     BaseTypeDeclaration, BaseTypeSetting, BaseTypeSettingValue, BaseTypeSettingsChange,
     RejectedBaseType,
 };
-pub use self::pg_type::TypeStorage;
+pub use self::pg_type::{ShellTypeDefinition, TypeStorage};
 mod create_comp_type;
 mod create_domain;
 mod create_enum_type;

@@ -19,6 +19,11 @@ domain participates in conversions; [COLLATE](../expressions/collate.md) owns
 declaration validation. A missing base or invalid declaration collation does not
 establish a usable domain definition.
 
+The schema catalog retains source locations for applied
+`ALTER DOMAIN ... OWNER TO` statements in application order.
+`ALTER DOMAIN ... RENAME TO` does not rename the catalog entry
+([#1467](https://github.com/kazuk/sql-fun/issues/1467)).
+
 ## Dialect and engine-specific behavior
 
 This is PostgreSQL domain metadata analysis. General domain-constraint analysis

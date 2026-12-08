@@ -3,7 +3,7 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, AstAndContextPair, ObjectPrivilegeDeclaration, OwnerSpecification,
-        ParseContext, SemAst, TypeReference,
+        ParseContext, SemAst, SourcePathWithSpan, TypeReference,
     },
 };
 
@@ -16,6 +16,8 @@ pub struct CreateEnum {
     values: Vec<EnumValueDefinition>,
     #[serde(skip)]
     privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
+    #[serde(skip)]
+    pub(super) applied_alter_locations: Vec<SourcePathWithSpan>,
 }
 
 impl CreateEnum {
@@ -48,6 +50,7 @@ impl CreateEnum {
         Self {
             owner: None,
             privilege_declarations: Vec::new(),
+            applied_alter_locations: Vec::new(),
             type_ref: TypeReference::from_full_name(name.clone()),
             values: values
                 .iter()

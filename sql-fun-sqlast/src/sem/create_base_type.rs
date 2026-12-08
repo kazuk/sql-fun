@@ -21,7 +21,7 @@ impl CreateType {
         let Some(options) = self.definition() else {
             return if context.permits_type_creation(&name)? {
                 Ok(SemAst::CreateBaseType(Box::new(BaseTypeDeclaration {
-                    definition: TypeDefinition::Shell(reference),
+                    definition: TypeDefinition::shell(reference),
                     options: Vec::new(),
                     support_functions: BTreeMap::new(),
                     like_type: None,
@@ -120,6 +120,16 @@ impl CreateType {
         if let SemAst::CreateBaseType(declaration) = &statement {
             let definition = declaration.definition();
             let name = definition.full_name().expect("named definition");
+            let mut completed;
+            let definition = if !definition.is_shell()
+                && let Some(shell) = context.get_type_impl(name).filter(|ty| ty.is_shell())
+            {
+                completed = definition.clone();
+                completed.extend_applied_alter_locations(shell.applied_alter_locations());
+                &completed
+            } else {
+                definition
+            };
             context.insert_shell_or_base_type(name, definition);
         }
         Ok(AstAndContextPair::new(statement, context))
@@ -134,6 +144,36 @@ mod application_tests {
         sem::{AnalysisProblem, SemAst, TypeReference, pg_type::TypeStorage},
         test_helpers::ownership::{apply_ownership_sql, ownership_context},
     };
+
+    #[test]
+    fn completing_shell_preserves_applied_alter_locations() -> testresult::TestResult {
+        let context =
+            apply_ownership_sql(ownership_context(), "CREATE TYPE public.demo")?.into_context();
+        let context =
+            apply_ownership_sql(context, "ALTER TYPE public.demo OWNER TO alice")?.into_context();
+        let name = FullName::with_schema("public", "demo");
+        let shell = context.get_type_impl(&name).unwrap();
+        assert_eq!(shell.applied_alter_locations().len(), 1);
+        let reference = serde_json::to_value(shell.type_reference().unwrap())?;
+        assert_eq!(
+            serde_json::to_value(shell)?,
+            serde_json::json!({ "Shell": reference })
+        );
+        let context = apply_ownership_sql(
+            context,
+            "CREATE TYPE public.demo (INPUT = demo_in, OUTPUT = demo_out)",
+        )?
+        .into_context();
+        assert_eq!(
+            context
+                .get_type_impl(&name)
+                .unwrap()
+                .applied_alter_locations()
+                .len(),
+            1
+        );
+        Ok(())
+    }
 
     #[test]
     fn retains_written_options_and_resolved_like_source() -> testresult::TestResult {

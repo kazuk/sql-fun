@@ -47,17 +47,12 @@ fn syntax_failure_is_emitted_once_and_ends_iteration() {
     assert!(error.is_syntax());
     assert!(error.is_boundary_discovery());
     assert!(!error.is_recoverable());
+    let position = error.position().expect("parser-provided token location");
     assert_eq!(
-        error
-            .position()
-            .expect("parser-provided token location")
-            .seek_pos(),
+        position.seek_pos(),
         std::io::SeekFrom::Start(sql.find("FROM").expect("bad token") as u64)
     );
-    assert_eq!(
-        error.position().and_then(|span| span.get_from(sql)),
-        Some("FROM")
-    );
+    assert_eq!(position.get_from(sql), Some("FROM"));
     assert_eq!(error.span().get_from(sql), Some("SELECT FROM; SELECT 3"));
     assert!(statements.next().is_none());
     assert!(statements.next().is_none());

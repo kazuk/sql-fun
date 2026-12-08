@@ -521,3 +521,30 @@ mod test_on_predicate_traversal {
         assert_eq!(rewrite.0, [Some(ty)]);
     }
 }
+
+crate::sem::definition::definition_struct!(MergeStatement {
+    plain: [target, inherit],
+    nested: [with, from, on, clauses, returning],
+    analysis: [view_support],
+});
+crate::sem::definition::definition_struct!(MergeWhen {
+    plain: [kind],
+    nested: [condition, action],
+    analysis: [],
+});
+crate::sem::definition::definition_struct!(MergeInsert {
+    plain: [overriding],
+    nested: [clause],
+    analysis: [],
+});
+
+crate::sem::definition::definition_newtype!(MergeWhenCollection);
+
+crate::sem::definition::definition_newtype!(MergeUpdate);
+
+crate::sem::definition::definition_enum!(MergeAction {
+    plain: [],
+    nested: [Update, Insert],
+    transparent: [],
+    unit: [Unresolved, Delete, Nothing],
+});

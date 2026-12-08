@@ -157,3 +157,10 @@ mod test_from_ast_raise {
         Ok(())
     }
 }
+
+crate::sem::definition::definition_enum!(RaiseExpr {
+    plain: [],
+    nested: [Rollback, Abort, Fail],
+    transparent: [],
+    unit: [Ignore],
+});

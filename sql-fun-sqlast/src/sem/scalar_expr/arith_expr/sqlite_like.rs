@@ -207,3 +207,9 @@ impl ArithExpr {
         }
     }
 }
+
+crate::sem::definition::definition_struct!(SqliteLikeExpr {
+    plain: [negated],
+    nested: [value, pattern, escape],
+    analysis: [],
+});

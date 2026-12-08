@@ -749,3 +749,22 @@ impl DistinctExpr {
         self.node = None;
     }
 }
+
+crate::sem::definition::definition_struct!(DistinctExpr {
+    plain: [negated],
+    nested: [comparison],
+    analysis: [types, not_null, node],
+});
+
+crate::sem::definition::definition_struct!(DeferredEquality {
+    plain: [],
+    nested: [operands, binding],
+    analysis: [],
+});
+
+crate::sem::definition::definition_enum!(DistinctComparison {
+    plain: [],
+    nested: [Equality, Deferred, Operands, Rows, Invalid],
+    transparent: [],
+    unit: [],
+});

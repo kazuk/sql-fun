@@ -529,3 +529,15 @@ impl TableFunctionOutput {
         "nullif".to_owned()
     }
 }
+
+crate::sem::definition::definition_struct!(TableFunctionOutput {
+    plain: [],
+    nested: [declarations],
+    analysis: [columns, problems],
+});
+
+crate::sem::definition::definition_struct!(RecordColumn {
+    plain: [name],
+    nested: [requested_type, collation],
+    analysis: [resolved_type, validation],
+});

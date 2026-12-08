@@ -17,10 +17,18 @@ pub struct CreateEnum {
     #[serde(skip)]
     privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
     #[serde(skip)]
-    pub(super) applied_alter_locations: Vec<SourcePathWithSpan>,
+    applied_alter_locations: Vec<SourcePathWithSpan>,
 }
 
 impl CreateEnum {
+    pub(super) fn applied_alter_locations(&self) -> &[SourcePathWithSpan] {
+        &self.applied_alter_locations
+    }
+
+    pub(super) fn extend_applied_alter_locations(&mut self, locations: &[SourcePathWithSpan]) {
+        self.applied_alter_locations.extend_from_slice(locations);
+    }
+
     /// Object privilege declarations in statement order.
     #[must_use]
     pub fn privilege_declarations(&self) -> &[ObjectPrivilegeDeclaration] {

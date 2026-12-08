@@ -10,6 +10,7 @@ use crate::{
     ast::{Dialect, Statement, StatementNode},
     parse_statements::ParseStatementError,
 };
+use ::turso_parser::error::Error as TursoError;
 #[cfg(not(feature = "workaround_turso_9791"))]
 use ::turso_parser::parser::Parser;
 
@@ -26,24 +27,6 @@ pub(super) fn parse(
     }
 }
 
-#[cfg(all(test, feature = "workaround_turso_9791"))]
-mod diagnostic_tests {
-    #[cfg(feature = "sqlite")]
-    use crate::parse_statements::sqlite::parse;
-
-    #[test]
-    fn unsupported_join_reports_the_sql_word_without_result_debug() {
-        let sql = "SELECT 1 FROM t LEFT surprising JOIN u";
-        let error = parse(sql).next().unwrap().unwrap_err();
-        assert_eq!(error.to_string(), "unsupported JOIN type: surprising");
-        assert!(error.is_syntax());
-        assert!(error.is_boundary_discovery());
-        assert!(!error.is_recoverable());
-        assert_eq!(error.span().offset(), 0);
-        assert_eq!(error.span().len(), sql.len());
-    }
-}
-
 struct SqliteStatements<'a> {
     parser: Parser<'a>,
     input: &'a str,
@@ -51,7 +34,7 @@ struct SqliteStatements<'a> {
 }
 
 impl SqliteStatements<'_> {
-    fn next_statement(&mut self) -> Result<Option<SqliteStatement>, ::turso_parser::error::Error> {
+    fn next_statement(&mut self) -> Result<Option<SqliteStatement>, TursoError> {
         let start = self.parser.offset();
         let Some(command) = self.parser.next().transpose()? else {
             return Ok(None);
@@ -86,10 +69,8 @@ impl Iterator for SqliteStatements<'_> {
                     StringSpan::new(start, self.input.len() - start),
                     &error.to_string(),
                 );
-                if let Some(mut labels) = ::miette::Diagnostic::labels(&error)
-                    && let Some(label) = labels.next()
-                {
-                    failure = failure.with_position(StringSpan::new(label.offset(), label.len()));
+                if let Some(position) = error_position(&error) {
+                    failure = failure.with_position(position);
                 }
                 return Some(Err(failure));
             }
@@ -122,4 +103,41 @@ impl Iterator for SqliteStatements<'_> {
     }
 }
 
+#[cfg(all(test, feature = "workaround_turso_9791"))]
+mod diagnostic_tests {
+    #[cfg(feature = "sqlite")]
+    use crate::parse_statements::sqlite::parse;
+
+    #[test]
+    fn unsupported_join_reports_the_sql_word_without_result_debug() {
+        let sql = "SELECT 1 FROM t LEFT surprising JOIN u";
+        let error = parse(sql).next().unwrap().unwrap_err();
+        assert_eq!(error.to_string(), "unsupported JOIN type: surprising");
+        assert!(error.is_syntax());
+        assert!(error.is_boundary_discovery());
+        assert!(!error.is_recoverable());
+        assert!(error.position().is_none());
+        assert_eq!(error.span().offset(), 0);
+        assert_eq!(error.span().len(), sql.len());
+    }
+}
+
 impl std::iter::FusedIterator for SqliteStatements<'_> {}
+
+fn error_position(error: &TursoError) -> Option<StringSpan> {
+    // Match the primary diagnostic labels in the pinned Turso error definition.
+    let span = match error {
+        TursoError::UnrecognizedToken { span, .. }
+        | TursoError::UnterminatedLiteral { span, .. }
+        | TursoError::UnterminatedBracket { span, .. }
+        | TursoError::UnterminatedBlockComment { span, .. }
+        | TursoError::BadNumber { span, .. }
+        | TursoError::BadFractionalPart { span, .. }
+        | TursoError::BadExponentPart { span, .. }
+        | TursoError::ExpectedEqualsSign { span, .. }
+        | TursoError::MalformedHexInteger { span, .. } => span,
+        TursoError::ParseUnexpectedToken { parsed_offset, .. } => parsed_offset,
+        _ => return None,
+    };
+    Some(StringSpan::new(span.offset(), span.len()))
+}

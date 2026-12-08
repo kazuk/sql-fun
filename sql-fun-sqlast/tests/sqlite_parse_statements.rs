@@ -54,9 +54,32 @@ fn syntax_failure_is_emitted_once_and_ends_iteration() {
             .seek_pos(),
         std::io::SeekFrom::Start(sql.find("FROM").expect("bad token") as u64)
     );
+    assert_eq!(
+        error.position().and_then(|span| span.get_from(sql)),
+        Some("FROM")
+    );
     assert_eq!(error.span().get_from(sql), Some("SELECT FROM; SELECT 3"));
     assert!(statements.next().is_none());
     assert!(statements.next().is_none());
+}
+
+#[rstest::rstest]
+#[case::lexer_error("SELECT !", Some("!"))]
+#[case::incomplete_input("SELECT", None)]
+fn syntax_failure_preserves_optional_token_range(
+    #[case] sql: &str,
+    #[case] expected_token: Option<&str>,
+) {
+    let error = parse_statements(sql, Dialect::sqlite())
+        .next()
+        .expect("failed statement")
+        .expect_err("syntax error");
+    assert!(error.is_boundary_discovery());
+    assert_eq!(error.span().get_from(sql), Some(sql));
+    assert_eq!(
+        error.position().map(|span| span.get_from(sql)),
+        expected_token.map(Some)
+    );
 }
 
 #[rstest::rstest]

@@ -3194,7 +3194,6 @@ dependencies = [
  "hex",
  "itertools 0.15.0",
  "memchr",
- "miette",
  "pg_query",
  "rstest",
  "rusqlite",

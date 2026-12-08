@@ -77,8 +77,7 @@ impl SequenceInfoWrite for SchemaFileContext {
             self.report_analysis_problem(AnalysisProblem::sequence_not_found(seq_name))?;
             return Ok(self);
         };
-        if alter_seq.can_apply() {
-            seq.apply_alter(alter_seq)?;
+        if seq.apply_alter_if_applicable(alter_seq)? {
             self.inner.catalog.store_sequence(&key, &seq);
         }
         Ok(self)
@@ -144,16 +143,19 @@ mod test_sequence_provenance {
         let invalid_dependency = "ALTER SEQUENCE public.items_id_seq OWNED BY public.missing.id";
         let invalid_owner = "ALTER SEQUENCE public.items_id_seq OWNER TO missing";
         let missing_target = "ALTER SEQUENCE public.missing OWNED BY NONE";
+        let next = apply_ownership_sql(next, invalid_dependency)?.into_context();
+        let next = apply_ownership_sql(next, invalid_owner)?.into_context();
+        assert_eq!(next.problems().len(), 2, "{:?}", next.problems());
+        assert!(std::ptr::eq(
+            next.get_sequence_impl(&name).unwrap(),
+            base.get_sequence_impl(&name).unwrap(),
+        ));
+
         let next_sql = format!("{prefix}{owner};");
         let mut next = apply_located_ownership_sql(next, &next_sql, owner)?;
         next = apply_ownership_sql(next, create_skipped)?.into_context();
-        assert!(next.problems().is_empty(), "{:?}", next.problems());
-        for rejected in [
-            create_conflict,
-            invalid_dependency,
-            invalid_owner,
-            missing_target,
-        ] {
+        assert_eq!(next.problems().len(), 2, "{:?}", next.problems());
+        for rejected in [create_conflict, missing_target] {
             next = apply_ownership_sql(next, rejected)?.into_context();
         }
         assert_eq!(next.problems().len(), 4, "{:?}", next.problems());
@@ -194,7 +196,7 @@ mod test_sequence_provenance {
         assert!(definition.creation_location().is_none());
         assert!(definition.alter_statements().is_empty());
 
-        let alter = "ALTER SEQUENCE public.s OWNED BY NONE";
+        let alter = "ALTER SEQUENCE public.s OWNER TO CURRENT_USER";
         let catalog = apply_located_ownership_sql(catalog, alter, alter)?;
         let definition = catalog.get_sequence_impl(&name).unwrap();
         assert!(definition.creation_location().is_none());

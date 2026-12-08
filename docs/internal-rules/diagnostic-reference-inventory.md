@@ -256,6 +256,10 @@ and unresolved-argument outcomes. The guarded reporter emits only failure
 outcomes. The existing analysis-stage code covers extension membership
 validation errors.
 
+The #1447 definition serializer matches `ColumnReferenceExpr::UndefinedColumn`
+to serialize the existing column reference. The witness counts this additional
+variant match. The serializer has no diagnostic emission path.
+
 Production entry points come from the root/workspace Cargo manifests, including
 explicit binary paths and nested workspace members. The scanner follows ordinary
 modules and explicit path attributes, excluding test-only modules. Unsupported

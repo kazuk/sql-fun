@@ -1,6 +1,7 @@
 //! Shared description envelope for schema catalog objects.
 
 mod privilege;
+mod sequence;
 mod table;
 mod view;
 
@@ -8,6 +9,8 @@ pub use self::privilege::{
     DescribeDeclaredPrivilege, DescribePrivilegeDeclaration, DescribePrivilegeOperation,
     DescribePrivilegeRole, DescribeRevokeOptions,
 };
+
+pub use self::sequence::{DescribeSequenceAttributes, DescribeSequenceDefinition};
 
 pub use self::table::{
     DescribeCheckConstraint, DescribeColumnDeclaration, DescribeColumnStatistics,
@@ -289,6 +292,8 @@ pub enum DescribeDefinition {
     Table(DescribeTableDefinition),
     /// An ordinary view.
     View(DescribeViewDefinition),
+    /// A sequence.
+    Sequence(DescribeSequenceDefinition),
 }
 
 /// Description of one resolved catalog identity.

@@ -116,6 +116,10 @@ columns in schema analysis depends on
 The sequence-option form of ALTER SEQUENCE still reports a missing sequence
 with IF EXISTS.
 
+PostgreSQL DROP SEQUENCE does not remove the sequence from the analyzed
+catalog. The analyzer treats it as a table drop and may report a missing
+table ([#1453](https://github.com/kazuk/sql-fun/issues/1453)).
+
 SQLite/Turso CREATE SEQUENCE and DROP SEQUENCE analysis remains unimplemented;
 see the [statement support
 inventory](../statements.md#unimplemented-sqlite-and-turso-statement-analysis).

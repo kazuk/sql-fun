@@ -29,3 +29,12 @@ DROP VIEW public.drop_view_replaced_source;
 CREATE VIEW public.drop_view_signature_type AS SELECT 1 AS value;
 CREATE FUNCTION public.drop_view_signature_consumer(public.drop_view_signature_type[])
 RETURNS integer LANGUAGE sql AS 'SELECT 1';
+
+CREATE VIEW public.drop_view_group_type AS SELECT 1 AS value;
+CREATE VIEW public.drop_view_group_type_consumer AS
+    SELECT NULL::public.drop_view_group_type AS value;
+DROP VIEW public.drop_view_group_type, public.drop_view_group_type_consumer RESTRICT;
+
+CREATE VIEW public.drop_view_surviving_type AS SELECT 1 AS value;
+CREATE VIEW public.drop_view_surviving_type_consumer AS
+    SELECT NULL::public.drop_view_surviving_type AS value;

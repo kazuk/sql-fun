@@ -233,12 +233,11 @@ impl SchemaFileContext {
         table.record_added_sequences(alter_table.addition_sequences());
         self.apply_activation_effects(alter_table)?;
         if self.dialect() == Dialect::postgres() {
-            self.inner
-                .catalog
-                .clear_column_types(&key, previous_table.declared_columns());
-            self.inner
-                .catalog
-                .register_column_types(&key, table.declared_columns());
+            self.inner.catalog.update_column_types(
+                &key,
+                previous_table.declared_columns(),
+                table.declared_columns(),
+            );
         }
         self.inner.catalog.store_table(&key, &table);
         if let Some(owner) = alter_table.applied_owner() {

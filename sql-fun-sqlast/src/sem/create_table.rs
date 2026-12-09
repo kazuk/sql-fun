@@ -212,6 +212,12 @@ impl ColumnCollection {
         self.0.is_empty()
     }
 
+    pub(crate) fn named_types(&self) -> impl Iterator<Item = (&ColumnName, &TypeReference)> {
+        self.0
+            .iter()
+            .filter_map(|column| Some((column.name().as_ref()?, column.get_type()?)))
+    }
+
     /// Named columns in declaration order, preserving duplicate names.
     #[must_use]
     pub fn names(&self) -> Vec<ColumnName> {

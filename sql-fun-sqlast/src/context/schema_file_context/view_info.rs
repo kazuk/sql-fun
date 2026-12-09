@@ -554,6 +554,11 @@ impl ViewInfoWrite for SchemaFileContext {
                 self = self.cancel_trigger(identity)?;
             }
         }
+        for name in statement.removals() {
+            if let Some(view) = self.get_view_impl(name).cloned() {
+                self.inner.catalog.clear_view_column_types(name, &view)?;
+            }
+        }
         self.apply_dependency_removals(statement.dependency_removals(), source)?;
         for name in statement.application_roots() {
             self.remove_view_for_drop(name, source)?;

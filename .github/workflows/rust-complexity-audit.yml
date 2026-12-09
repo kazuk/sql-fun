@@ -47,6 +47,7 @@ jobs:
           set -euo pipefail
           body="$RUNNER_TEMP/rust-complexity-audit/issue.md"
           if [[ -s "$body" ]]; then
+            printf '\n' >> "$GITHUB_STEP_SUMMARY"
             gh issue create --repo "$GITHUB_REPOSITORY" \
               --title "Rust function complexity audit ($(git rev-parse --short HEAD))" \
               --body-file "$body" >> "$GITHUB_STEP_SUMMARY"

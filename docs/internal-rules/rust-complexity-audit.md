@@ -16,7 +16,10 @@ inline test scopes. It excludes the generated syntax definitions and the
 two vendored SQLite parser sources. It measures syntax the parser can see
 before macro expansion. The workflow follows the upstream default branch of
 [rust-code-analysis][analyzer] and records its actual commit and the analyzed
-sql-fun commit. A syntax or extraction error prevents publication.
+sql-fun commit. If the Rust parser rejects a file, the audit omits that file
+from the ranking and lists its path and diagnostics in the issue and run
+summary. Each run tries the file again. Infrastructure and extraction failures
+stop publication.
 
 The report uses the analyzer's cognitive and cyclomatic sums and LLOC.
 An enclosing function can include contributions from nested functions and

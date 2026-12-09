@@ -105,11 +105,35 @@ fn named_spaces(space: &FuncSpace) -> impl Iterator<Item = &FuncSpace> {
     })
 }
 
+fn collect_parse_diagnostics(node: Node<'_>, diagnostics: &mut Vec<String>) {
+    if !node.has_error() {
+        return;
+    }
+    let syntax = node.0;
+    if syntax.is_error() || syntax.is_missing() {
+        let start = syntax.start_position();
+        let detail = if syntax.is_missing() {
+            format!("missing {}", syntax.kind())
+        } else {
+            "unexpected Rust syntax".to_owned()
+        };
+        diagnostics.push(format!("{}:{}: {detail}", start.row + 1, start.column + 1));
+        return;
+    }
+    for child in syntax.children(&mut syntax.walk()) {
+        collect_parse_diagnostics(child.into(), diagnostics);
+    }
+}
+
 fn analyze(path: &Path, output: &mut impl io::Write) -> Result<(), Box<dyn std::error::Error>> {
     let parser = RustParser::new(fs::read(path)?, path, None);
     let root = parser.get_root();
     if root.has_error() {
-        return Err("Rust parser reported a syntax error".into());
+        let mut diagnostics = Vec::new();
+        collect_parse_diagnostics(root, &mut diagnostics);
+        let excluded = json!({ "path": path, "parse_diagnostics": diagnostics });
+        writeln!(output, "{excluded}")?;
+        return Ok(());
     }
     let measures = metrics(&parser, path).ok_or("analyzer returned no metrics")?;
     let mut functions = Vec::new();

@@ -73,37 +73,42 @@ impl SchemaCatalog {
                 .is_some_and(TypeDefinition::is_builtin)
         {
             let canonical = TypeReference::concrete_type_ref(name, is_array);
-            let owner = match dependent {
-                DependencyIdentity::Column(name, _) => Some(name.clone()),
-                _ => None,
-            };
-            self.register_dependency(
-                DependencyIdentity::Type(canonical),
-                DependencyRegistration::new(
-                    dependent.clone(),
-                    DependencyKind::Normal,
-                    Arc::new(UnimplementedTypeRemoval(owner)),
-                ),
-            );
+            self.register_normal_type_edge(DependencyIdentity::Type(canonical), dependent);
         }
     }
 
-    pub(super) fn move_type_dependency_endpoint(
+    fn register_normal_type_edge(
+        &mut self,
+        target: DependencyIdentity,
+        dependent: &DependencyIdentity,
+    ) {
+        let owner = match dependent {
+            DependencyIdentity::Column(name, _) => Some(name.clone()),
+            _ => None,
+        };
+        self.register_dependency(
+            target,
+            DependencyRegistration::new(
+                dependent.clone(),
+                DependencyKind::Normal,
+                Arc::new(UnimplementedTypeRemoval(owner)),
+            ),
+        );
+    }
+
+    pub(super) fn move_outgoing_type_dependencies(
         &mut self,
         old: &DependencyIdentity,
         new: &DependencyIdentity,
     ) {
-        for target in self.dependency_targets(old).to_vec() {
-            for registration in self.registered_dependents(&target).to_vec() {
-                if registration.dependent() == old {
-                    self.unregister_dependency(&target, old);
-                    self.register_dependency(target.clone(), registration.with_dependent(new));
-                }
-            }
+        if old == new {
+            return;
         }
-        for registration in self.registered_dependents(old).to_vec() {
-            self.unregister_dependency(old, registration.dependent());
-            self.register_dependency(new.clone(), registration);
+        for target in self.dependency_targets(old).to_vec() {
+            if matches!(target, DependencyIdentity::Type(_)) {
+                self.unregister_dependency(&target, old);
+                self.register_normal_type_edge(target, new);
+            }
         }
     }
 
@@ -114,18 +119,22 @@ impl SchemaCatalog {
         columns: &ColumnCollection,
     ) {
         for array in [false, true] {
-            self.move_type_dependency_endpoint(
-                &DependencyIdentity::Type(TypeReference::concrete_type_ref(old, array)),
-                &DependencyIdentity::Type(TypeReference::concrete_type_ref(new, array)),
-            );
+            let old_type = DependencyIdentity::Type(TypeReference::concrete_type_ref(old, array));
+            let new_type = DependencyIdentity::Type(TypeReference::concrete_type_ref(new, array));
+            for edge in self.registered_dependents(&old_type).to_vec() {
+                if edge.kind() == DependencyKind::Normal {
+                    self.unregister_dependency(&old_type, edge.dependent());
+                    self.register_normal_type_edge(new_type.clone(), edge.dependent());
+                }
+            }
         }
-        self.unregister_dependency(
-            &DependencyIdentity::Relation(old.clone()),
-            &DependencyIdentity::Type(TypeReference::concrete_type_ref(new, false)),
-        );
+        let old_row = DependencyIdentity::Type(TypeReference::concrete_type_ref(old, false));
+        let old_array = DependencyIdentity::Type(TypeReference::concrete_type_ref(old, true));
+        self.unregister_dependency(&old_row, &old_array);
+        self.unregister_dependency(&DependencyIdentity::Relation(old.clone()), &old_row);
         self.register_row_type_dependency(new);
         for column in columns.names() {
-            self.move_type_dependency_endpoint(
+            self.move_outgoing_type_dependencies(
                 &DependencyIdentity::Column(old.clone(), column.clone()),
                 &DependencyIdentity::Column(new.clone(), column),
             );
@@ -149,25 +158,45 @@ impl SchemaCatalog {
     }
 
     pub(super) fn register_column_types(&mut self, name: &FullName, columns: &ColumnCollection) {
-        for index in 0.. {
-            let Some(column) = columns.column_at(index) else {
-                break;
-            };
-            if let (Some(attribute), Some(reference)) = (column.name(), column.get_type()) {
-                let dependent = DependencyIdentity::Column(name.clone(), attribute.clone());
+        for (attribute, reference) in columns.named_types() {
+            let dependent = DependencyIdentity::Column(name.clone(), attribute.clone());
+            self.register_type_reference(&dependent, reference);
+        }
+    }
+
+    pub(super) fn update_column_types(
+        &mut self,
+        table: &FullName,
+        previous: &ColumnCollection,
+        current: &ColumnCollection,
+    ) {
+        if previous.named_types().eq(current.named_types()) {
+            return;
+        }
+        let mut remaining: HashMap<_, _> = previous.named_types().collect();
+        for (name, reference) in current.named_types() {
+            if remaining.remove(name) != Some(reference) {
+                let dependent = DependencyIdentity::Column(table.clone(), name.clone());
+                self.clear_column_type(&dependent);
                 self.register_type_reference(&dependent, reference);
+            }
+        }
+        for name in remaining.into_keys() {
+            self.clear_column_type(&DependencyIdentity::Column(table.clone(), name.clone()));
+        }
+    }
+
+    fn clear_column_type(&mut self, dependent: &DependencyIdentity) {
+        for target in self.dependency_targets(dependent).to_vec() {
+            if matches!(target, DependencyIdentity::Type(_)) {
+                self.unregister_dependency(&target, dependent);
             }
         }
     }
 
     pub(super) fn clear_column_types(&mut self, name: &FullName, columns: &ColumnCollection) {
         for attribute in columns.names() {
-            let dependent = DependencyIdentity::Column(name.clone(), attribute);
-            for target in self.dependency_targets(&dependent).to_vec() {
-                if matches!(target, DependencyIdentity::Type(_)) {
-                    self.unregister_dependency(&target, &dependent);
-                }
-            }
+            self.clear_column_type(&DependencyIdentity::Column(name.clone(), attribute));
         }
     }
 
@@ -216,11 +245,14 @@ mod type_dependency_tests {
     use crate::{
         context::{
             BaseParseContext, ParseContext,
-            dependency::{DependencyIdentity, DependencyKind},
+            dependency::{
+                DependencyIdentity, DependencyKind, DependencyRegistration, DependencyRemovalSource,
+            },
+            schema_file_context::dependency::GeneratedRelationType,
         },
         names::FullName,
         sem::TypeReference,
-        test_helpers::schema_creation,
+        test_helpers::{checks, schema_creation},
     };
 
     fn named_type(name: &str, array: bool) -> DependencyIdentity {
@@ -351,6 +383,67 @@ mod type_dependency_tests {
              DROP VIEW v CASCADE;",
         )
         .expect("applicable fixture");
+    }
+
+    #[test]
+    fn unrelated_alter_keeps_the_inherited_registration() -> testresult::TestResult {
+        let base = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE TABLE t (value mood);",
+        )?
+        .freeze();
+        let target = named_type("mood", false);
+        let [original] = base.registered_dependents(&target) else {
+            panic!("expected one inherited registration");
+        };
+        let after = schema_creation::apply(
+            schema_creation::child(base.clone()),
+            "ALTER TABLE t REPLICA IDENTITY FULL;",
+        )?;
+        let [retained] = after.registered_dependents(&target) else {
+            panic!("expected one effective registration");
+        };
+        assert!(std::ptr::eq(original, retained));
+        let after = schema_creation::apply(
+            after,
+            "ALTER TABLE t ADD COLUMN keep integer; ALTER TABLE t DROP COLUMN value;",
+        )?;
+        assert!(after.registered_dependents(&target).is_empty());
+        assert_eq!(base.registered_dependents(&target).len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn renamed_registration_actions_use_the_new_relation() -> testresult::TestResult {
+        let context = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE TABLE t (value mood);
+             ALTER TABLE t RENAME TO renamed;",
+        )?;
+        let alteration = checks::apply(context, "ALTER TABLE renamed REPLICA IDENTITY FULL")?;
+        let (statement, mut context) = alteration.into_parts();
+        let name = FullName::with_schema("public", "renamed");
+        let relation = DependencyIdentity::Relation(name.clone());
+        let scheduled = [DependencyRegistration::new(
+            relation.clone(),
+            DependencyKind::Internal,
+            std::sync::Arc::new(GeneratedRelationType(name)),
+        )];
+        let source = DependencyRemovalSource::from_alter_table(
+            statement.alter_table_statement().expect("ALTER TABLE"),
+        )
+        .with_dependents(&scheduled);
+        for target in [
+            named_type("mood", false),
+            relation,
+            named_type("renamed", false),
+        ] {
+            let [edge] = context.registered_dependents(&target) else {
+                panic!("expected one dependent");
+            };
+            edge.clone().remove(&mut context, source)?;
+        }
+        Ok(())
     }
 
     #[test]

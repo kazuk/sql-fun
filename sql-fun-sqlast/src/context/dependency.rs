@@ -251,11 +251,6 @@ impl DependencyRegistration {
         }
     }
 
-    pub(crate) fn with_dependent(mut self, dependent: &DependencyIdentity) -> Self {
-        self.dependent = dependent.clone();
-        self
-    }
-
     pub(crate) fn remove(
         &self,
         context: &mut SchemaFileContext,
@@ -354,9 +349,7 @@ impl DependencyDropAnalysis {
                 .chain(ordered.iter().map(DependencyRegistration::dependent))
             {
                 for edge in context.registered_dependents(identity) {
-                    if !self.removed.contains(edge.dependent())
-                        && !visited.contains(edge.dependent())
-                    {
+                    if !self.is_scheduled_for_removal(edge.dependent(), &visited) {
                         return Err(edge.dependent().clone());
                     }
                 }
@@ -364,6 +357,17 @@ impl DependencyDropAnalysis {
         }
         self.removed.extend(visited);
         Ok(ordered)
+    }
+
+    fn is_scheduled_for_removal(
+        &self,
+        dependent: &DependencyIdentity,
+        scheduled: &HashSet<DependencyIdentity>,
+    ) -> bool {
+        let contains = |identity| scheduled.contains(identity) || self.removed.contains(identity);
+        contains(dependent)
+            || matches!(dependent, DependencyIdentity::Column(owner, _)
+                if contains(&DependencyIdentity::Relation(owner.clone())))
     }
 
     fn collect(

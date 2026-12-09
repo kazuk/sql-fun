@@ -30,7 +30,7 @@ impl SchemaFileContext {
             let mut destination = column.clone();
             rename.rename_name(&mut destination);
             let name = target.full_name();
-            self.inner.catalog.move_type_dependency_endpoint(
+            self.inner.catalog.move_outgoing_type_dependencies(
                 &DependencyIdentity::Column(name.clone(), column.clone()),
                 &DependencyIdentity::Column(name.clone(), destination.clone()),
             );

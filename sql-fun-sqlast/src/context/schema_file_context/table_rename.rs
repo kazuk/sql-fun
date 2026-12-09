@@ -239,7 +239,7 @@ impl RenameUpdates {
             catalog.rules.insert(rule.identity().clone(), Some(rule));
         }
         for (old, new) in self.routine_dependency_moves {
-            catalog.move_type_dependency_endpoint(&old, &new);
+            catalog.move_outgoing_type_dependencies(&old, &new);
         }
         for (name, definitions) in self.routines {
             catalog

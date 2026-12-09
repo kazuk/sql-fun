@@ -161,5 +161,27 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "restrict_removes_group_with_row_type_consumer",
+    "sql": "DROP VIEW public.drop_view_group_type_consumer",
+    "expected": {
+      "diagnostics": [
+        "query_deparse",
+        "view_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "restrict_reports_surviving_row_type_consumer",
+    "sql": "DROP VIEW public.drop_view_surviving_type RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "query_deparse",
+        "drop_view_dependency"
+      ],
+      "columns": []
+    }
   }
 ]

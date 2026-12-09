@@ -56,3 +56,18 @@ CREATE TYPE public.like_value (
 );
 CREATE TABLE public.like_values (item public.like_value);
 CREATE TYPE public.missing_like;
+
+CREATE TYPE public.inherited_fixed;
+CREATE TYPE public.inherited_fixed (
+  INPUT = fixed_in, OUTPUT = fixed_out, LIKE = pg_catalog.int4
+);
+CREATE TYPE public.overridden_layout;
+CREATE TYPE public.overridden_layout (
+  INPUT = override_in, OUTPUT = override_out, INTERNALLENGTH = VARIABLE,
+  ALIGNMENT = double, PASSEDBYVALUE = false, STORAGE = plain,
+  LIKE = pg_catalog.int4
+);
+CREATE TYPE public.inherited_varlena;
+CREATE TYPE public.inherited_varlena (
+  INPUT = varlena_in, OUTPUT = varlena_out, LIKE = public.base_value
+);

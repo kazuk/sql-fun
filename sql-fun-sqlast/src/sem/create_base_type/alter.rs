@@ -59,26 +59,36 @@ impl BaseTypeSettingsChange {
         if !self.applicable() {
             return;
         }
-        let storage = self.settings.iter().rev().find_map(|setting| {
-            if let BaseTypeSettingValue::Storage(value) = setting.value {
-                Some(value)
-            } else {
-                None
+        let mut definition = context
+            .get_type_impl(&self.name)
+            .expect("resolved target in the same catalog")
+            .clone();
+        for setting in &self.settings {
+            match &setting.value {
+                BaseTypeSettingValue::Storage(value) => {
+                    definition = definition.with_storage(Some(*value));
+                }
+                BaseTypeSettingValue::SupportFunctionName(name) => {
+                    definition
+                        .base_type_options_mut()
+                        .routines
+                        .insert(setting.name.clone(), Some(name.clone()));
+                }
+                BaseTypeSettingValue::RemoveRoutine => {
+                    definition
+                        .base_type_options_mut()
+                        .routines
+                        .insert(setting.name.clone(), None);
+                }
+                BaseTypeSettingValue::Invalid(_) => unreachable!("validated settings"),
             }
-        });
-        if let Some(storage) = storage {
-            let mut definition = context
-                .get_type_impl(&self.name)
-                .expect("resolved target in the same catalog")
-                .clone()
-                .with_storage(Some(storage));
-            definition.extend_applied_alter_locations(
-                context
-                    .get_source_path_with_span()
-                    .map_or(&[], std::slice::from_ref),
-            );
-            context.replace_type_settings(&self.name, &definition);
         }
+        definition.extend_applied_alter_locations(
+            context
+                .get_source_path_with_span()
+                .map_or(&[], std::slice::from_ref),
+        );
+        context.replace_type_settings(&self.name, &definition);
     }
 }
 
@@ -131,21 +141,43 @@ mod catalog_transition_tests {
         let ignored = SourcePathWithSpan::new("a.sql", &StringSpan::new(55, 34));
         context.set_source_path_with_span(&ignored);
         for sql in [
-            "ALTER TYPE demo SET (SEND = NONE)",
-            "ALTER TYPE demo SET (STORAGE = plain)",
+            "ALTER TYPE demo SET (SEND = replacement, STORAGE = plain)",
             "ALTER TYPE demo OWNER TO missing_role",
         ] {
             context = apply_ownership_sql(context, sql)?.into_context();
         }
         let third = SourcePathWithSpan::new("a.sql", &StringSpan::new(210, 38));
         context.set_source_path_with_span(&third);
-        let mut context = apply_ownership_sql(context, "ALTER TYPE demo SET (STORAGE = extended)")?
-            .into_context();
+        let mut context =
+            apply_ownership_sql(context, "ALTER TYPE demo SET (RECEIVE = new_receive)")?
+                .into_context();
 
         let history = context
             .get_type_impl(&name)
             .unwrap()
             .applied_alter_locations();
+        let effective = context.get_type_impl(&name).unwrap();
+        assert_eq!(effective.type_reference(), imported.type_reference());
+        let options = effective.base_type_options().unwrap();
+        assert_eq!(options.support_function("send"), Some(None));
+        assert_eq!(
+            options.support_function("receive"),
+            Some(Some(&FullName::from_local_name("new_receive")))
+        );
+        assert_eq!(options.support_function("analyze"), None);
+        assert!(
+            base.get_type_impl(&name)
+                .unwrap()
+                .base_type_options()
+                .is_none()
+        );
+        assert!(
+            parent
+                .get_type_impl(&name)
+                .unwrap()
+                .base_type_options()
+                .is_none()
+        );
         assert_eq!(history.len(), 3);
         for (actual, expected) in history.iter().zip([first, second, third]) {
             assert_eq!(actual.source_path(), expected.source_path());
@@ -177,7 +209,131 @@ mod catalog_transition_tests {
     }
 
     #[test]
-    fn updates_only_storage_and_rejects_partial_changes() -> testresult::TestResult {
+    fn callback_replacement_preserves_creation_location_and_history() -> testresult::TestResult {
+        use crate::{
+            context::{BaseParseContext, ParseContext},
+            test_helpers::{ownership::apply_located_ownership_sql, schema_layer},
+        };
+        use std::path::Path;
+
+        let inventory = ownership_context().freeze();
+        let base = schema_layer(Path::new("base.sql"), &inventory);
+        let shell = "CREATE TYPE public.demo";
+        let create = "CREATE TYPE public.demo (INPUT = input, OUTPUT = output, SEND = initial)";
+        let base = apply_located_ownership_sql(base, shell, shell)?;
+        let base = apply_located_ownership_sql(base, create, create)?.freeze();
+
+        let name = FullName::with_schema("public", "demo");
+        let layer = schema_layer(Path::new("alter.sql"), &base);
+        let replace = r#"ALTER TYPE public.demo SET (SEND = "Support"."Replacement")"#;
+        let clear = "ALTER TYPE public.demo SET (SEND = NONE)";
+        let source = format!("{replace};\n{clear};");
+        let layer = apply_located_ownership_sql(layer, &source, replace)?;
+        let replaced = layer.get_type_impl(&name).unwrap();
+        assert_eq!(
+            replaced
+                .base_type_options()
+                .unwrap()
+                .support_function("send"),
+            Some(Some(&FullName::with_schema("Support", "Replacement")))
+        );
+
+        let layer = apply_located_ownership_sql(layer, &source, clear)?;
+        let effective = layer.get_type_impl(&name).unwrap();
+        let original = base.get_type_impl(&name).unwrap();
+        assert_eq!(effective.type_reference(), original.type_reference());
+        assert_eq!(
+            original
+                .base_type_options()
+                .unwrap()
+                .support_function("send"),
+            Some(Some(&FullName::from_local_name("initial")))
+        );
+        assert_eq!(
+            effective
+                .base_type_options()
+                .unwrap()
+                .support_function("send"),
+            Some(None)
+        );
+        let creation = layer.type_creation_location(&name).unwrap();
+        assert_eq!(creation.source_path(), Path::new("base.sql"));
+        assert_eq!(creation.span().len(), create.len());
+        assert!(original.applied_alter_locations().is_empty());
+        let history = effective.applied_alter_locations();
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0].span().offset(), 0);
+        assert_eq!(history[1].span().offset(), replace.len() + 2);
+        Ok(())
+    }
+
+    #[test]
+    fn storage_validation_uses_known_inherited_and_overridden_facts() -> testresult::TestResult {
+        let mut context = ownership_context();
+        let source = FullName::with_schema("public", "fixed_source");
+        let layout = PhysicalTypeLayout::new(4, 'i', true);
+        let source_definition = TypeDefinition::builtin(&source, Some(false))
+            .with_physical_layout(layout)
+            .with_storage(Some(TypeStorage::Plain));
+        context.insert_shell_or_base_type(&source, &source_definition);
+        for sql in [
+            "CREATE TYPE public.inherited_fixed",
+            "CREATE TYPE public.inherited_fixed (
+                INPUT = input, OUTPUT = output, LIKE = fixed_source
+            )",
+            "CREATE TYPE public.overridden",
+            "CREATE TYPE public.overridden (
+                INPUT = input, OUTPUT = output, INTERNALLENGTH = VARIABLE,
+                PASSEDBYVALUE = false, ALIGNMENT = double, LIKE = fixed_source, STORAGE = external
+            )",
+            "CREATE TYPE public.source AS ENUM ('value')",
+            "CREATE TYPE public.unknown_layout",
+            "CREATE TYPE public.unknown_layout (INPUT = input, OUTPUT = output, LIKE = source)",
+            "CREATE TYPE public.known_length",
+            "CREATE TYPE public.known_length (
+                INPUT = input, OUTPUT = output, LIKE = source, INTERNALLENGTH = VARIABLE
+            )",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+
+        let inherited = context
+            .get_type_impl(&FullName::with_schema("public", "inherited_fixed"))
+            .unwrap();
+        assert_eq!(inherited.physical_layout(), Some(layout));
+        assert_eq!(inherited.storage(), Some(TypeStorage::Plain));
+        let overridden = context
+            .get_type_impl(&FullName::with_schema("public", "overridden"))
+            .unwrap();
+        assert_eq!(
+            overridden.physical_layout(),
+            Some(PhysicalTypeLayout::new(-1, 'd', false))
+        );
+        assert_eq!(overridden.storage(), Some(TypeStorage::External));
+
+        for (sql, applicable) in [
+            ("ALTER TYPE unknown_layout SET (STORAGE = extended)", false),
+            ("ALTER TYPE known_length SET (STORAGE = plain)", false),
+            ("ALTER TYPE known_length SET (STORAGE = extended)", true),
+        ] {
+            let result = apply_ownership_sql(context, sql)?;
+            assert!(matches!(result.ast(), SemAst::AlterTypeSettings(change)
+                if change.applicable() == applicable));
+            context = result.into_context();
+        }
+        let effective = context
+            .get_type_impl(&FullName::with_schema("public", "known_length"))
+            .unwrap();
+        let layout = effective.physical_layout().unwrap();
+        assert_eq!(layout.length(), Some(-1));
+        assert_eq!(layout.alignment(), None);
+        assert_eq!(layout.by_value(), None);
+        assert_eq!(effective.storage(), Some(TypeStorage::Extended));
+        Ok(())
+    }
+
+    #[test]
+    fn updates_settings_and_rejects_partial_changes() -> testresult::TestResult {
         let mut context = ownership_context();
         let name = FullName::with_schema("public", "demo");
         let original = TypeDefinition::base(&name, 'U'.try_into()?, true)
@@ -220,7 +376,11 @@ mod catalog_transition_tests {
         )?;
         assert!(matches!(accepted.ast(), SemAst::AlterTypeSettings(change) if change.applicable()));
         let context = accepted.into_context();
-        let expected = original.with_storage(Some(TypeStorage::Main));
+        let mut expected = original.with_storage(Some(TypeStorage::Main));
+        expected
+            .base_type_options_mut()
+            .routines
+            .insert("send".to_owned(), None);
         assert_eq!(context.get_type_impl(&name), Some(&expected));
 
         let rejected = apply_ownership_sql(context, "ALTER TYPE demo SET (STORAGE = plain)")?;
@@ -427,10 +587,15 @@ mod support_function_tests {
                 && matches!(change.settings()[1].value(), BaseTypeSettingValue::SupportFunctionName(name)
                     if name == &FullName::with_schema("Support.Schema", "DemoRecv"))
         ));
+        let context = result.into_context();
+        let effective = context.get_type_impl(&target).unwrap();
+        let options = effective.base_type_options().unwrap();
+        assert_eq!(effective.type_reference(), type_definition.type_reference());
         assert_eq!(
-            result.into_context().get_type_impl(&target),
-            Some(&type_definition)
+            options.support_function("receive"),
+            Some(Some(&FullName::with_schema("Support.Schema", "DemoRecv")))
         );
+        assert_eq!(options.support_function("analyze"), None);
         Ok(())
     }
 }
@@ -450,9 +615,13 @@ fn validate_storage(
             }
         }
     } else {
-        match definition.physical_layout() {
-            Some(layout) if layout.is_varlena() => {}
-            Some(_) => return Err(invalid("fixed-size types must have storage PLAIN")),
+        match definition
+            .physical_layout()
+            .unwrap_or_default()
+            .is_varlena()
+        {
+            Some(true) => {}
+            Some(false) => return Err(invalid("fixed-size types must have storage PLAIN")),
             None => {
                 return Err(invalid(
                     "catalog does not establish the type's physical layout",

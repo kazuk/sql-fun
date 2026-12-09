@@ -410,12 +410,12 @@ mod type_dependency_tests {
             .find(|edge| edge.dependent() == &column)
             .expect("effective column registration");
         assert!(std::ptr::eq(original, retained));
-        let after = schema_creation::apply(
-            after,
-            "ALTER TABLE t ADD COLUMN keep integer; ALTER TABLE t DROP COLUMN value;",
-        )?;
-        assert!(after.direct_dependencies(&column).is_empty());
-        assert_edge(&base, &column, &target, DependencyKind::Normal);
+        let after = schema_creation::apply(after, "ALTER TABLE t ADD COLUMN other mood;")?;
+        let added =
+            DependencyIdentity::Column(FullName::with_schema("public", "t"), "other".into());
+        assert_edge(&after, &column, &target, DependencyKind::Normal);
+        assert_edge(&after, &added, &target, DependencyKind::Normal);
+        assert!(base.direct_dependencies(&added).is_empty());
         Ok(())
     }
 

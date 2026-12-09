@@ -49,6 +49,6 @@ jobs:
           if [[ -s "$body" ]]; then
             printf '\n' >> "$GITHUB_STEP_SUMMARY"
             gh issue create --repo "$GITHUB_REPOSITORY" \
-              --title "Rust function complexity audit ($(git rev-parse --short HEAD))" \
+              --title "[Maintenance] Rust function complexity audit ($(git rev-parse --short HEAD))" \
               --body-file "$body" >> "$GITHUB_STEP_SUMMARY"
           fi

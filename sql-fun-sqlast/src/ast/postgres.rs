@@ -1005,6 +1005,7 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                     syn::ObjectType::ObjectTable
                         | syn::ObjectType::ObjectView
                         | syn::ObjectType::ObjectIndex
+                        | syn::ObjectType::ObjectSequence
                         | syn::ObjectType::ObjectType
                         | syn::ObjectType::ObjectDomain
                 )

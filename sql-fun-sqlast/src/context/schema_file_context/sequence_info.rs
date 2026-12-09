@@ -91,6 +91,19 @@ impl SequenceInfoWrite for SchemaFileContext {
         if !alter_seq.can_apply() {
             return Ok(self);
         }
+        if let Some(rename) = alter_seq.rename() {
+            let Some((old, new)) = rename.catalog_keys() else {
+                return AnalysisError::raise_unexpected_input(
+                    "applicable sequence rename without catalog keys",
+                );
+            };
+            if !self.rekey_sequence_with_history(old, new, Some(alter_seq))? {
+                return AnalysisError::raise_unexpected_input(
+                    "validated sequence rename could not be applied",
+                );
+            }
+            return Ok(self);
+        }
         let seq_name = alter_seq.seq_name();
         let Some((key, mut seq)) = expand_relation_search_path(&self, seq_name, |key| {
             self.get_sequence_impl(key)
@@ -540,13 +553,25 @@ impl SchemaFileContext {
         old: &FullName,
         new: &FullName,
     ) -> Result<bool, AnalysisError> {
+        self.rekey_sequence_with_history(old, new, None)
+    }
+
+    fn rekey_sequence_with_history(
+        &mut self,
+        old: &FullName,
+        new: &FullName,
+        statement: Option<&AlterSequence>,
+    ) -> Result<bool, AnalysisError> {
         let Some(sequence) = self.get_sequence_impl(old) else {
             return Ok(false);
         };
         if self.object_kind(new).is_some() {
             return Ok(false);
         }
-        let renamed = sequence.with_catalog_name(new);
+        let mut renamed = sequence.with_catalog_name(new);
+        if let Some(statement) = statement {
+            renamed.apply_alter(statement)?;
+        }
         let from = DependencyIdentity::Sequence(old.clone());
         let to = DependencyIdentity::Sequence(new.clone());
         let tables = self.prepare_sequence_table_rekey(&from, sequence, new)?;

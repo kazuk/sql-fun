@@ -48,6 +48,8 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 
 ## Codes
 
+- [alter_sequence_wrong_kind](alter_sequence_wrong_kind.md)
+- [cross_database_alter_sequence](cross_database_alter_sequence.md)
 - [cross_database_drop_sequence](cross_database_drop_sequence.md)
 - [cross_database_drop_view](cross_database_drop_view.md)
 - [deprecated](deprecated.md)

@@ -1,0 +1,70 @@
+{
+  "preconditions": {
+    "renamed-sequence": {
+      "exists": [
+        "sequence:rename_source.Item%2ESequence"
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "new_name_resolves",
+      "sql": "ALTER SEQUENCE rename_source.\"Item.Sequence\" RENAME TO next_name",
+      "expected": {
+        "diagnostics": [],
+        "columns": []
+      },
+      "requires": [
+        "renamed-sequence"
+      ]
+    },
+    {
+      "name": "retired_name_is_missing",
+      "sql": "ALTER SEQUENCE rename_source.items_id_seq RENAME TO next_name",
+      "expected": {
+        "diagnostics": [
+          "sequence_not_found"
+        ],
+        "columns": []
+      }
+    },
+    {
+      "name": "if_exists_skips_retired_name",
+      "sql": "ALTER SEQUENCE IF EXISTS rename_source.items_id_seq RENAME TO next_name",
+      "expected": {
+        "diagnostics": [],
+        "columns": []
+      }
+    },
+    {
+      "name": "if_exists_reports_wrong_kind",
+      "sql": "ALTER SEQUENCE IF EXISTS rename_source.items RENAME TO next_name",
+      "expected": {
+        "diagnostics": [
+          "alter_sequence_wrong_kind"
+        ],
+        "columns": []
+      }
+    },
+    {
+      "name": "destination_relation_collision",
+      "sql": "ALTER SEQUENCE rename_source.\"Item.Sequence\" RENAME TO occupied",
+      "expected": {
+        "diagnostics": [
+          "conflicting_creation"
+        ],
+        "columns": []
+      }
+    },
+    {
+      "name": "bound_default_follows_rename",
+      "sql": "DROP SEQUENCE rename_source.\"Item.Sequence\" RESTRICT",
+      "expected": {
+        "diagnostics": [
+          "drop_sequence_dependency"
+        ],
+        "columns": []
+      }
+    }
+  ]
+}

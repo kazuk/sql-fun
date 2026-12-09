@@ -555,6 +555,32 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "ALTER SEQUENCE resolves to a different kind of relation.",
+                  "type": "object",
+                  "properties": {
+                    "AlterSequenceWrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "AlterSequenceWrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "ALTER SEQUENCE specifies a different database.",
+                  "type": "object",
+                  "properties": {
+                    "CrossDatabaseAlterSequence": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "CrossDatabaseAlterSequence"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Syntax is unavailable on the explicitly selected engine version.",
                   "type": "object",
                   "properties": {
@@ -7061,6 +7087,32 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "ALTER SEQUENCE resolves to a different kind of relation.",
+                  "type": "object",
+                  "properties": {
+                    "AlterSequenceWrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "AlterSequenceWrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "ALTER SEQUENCE specifies a different database.",
+                  "type": "object",
+                  "properties": {
+                    "CrossDatabaseAlterSequence": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "CrossDatabaseAlterSequence"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Syntax is unavailable on the explicitly selected engine version.",
                   "type": "object",
                   "properties": {
@@ -13204,6 +13256,32 @@
                   },
                   "required": [
                     "DropSequence"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "ALTER SEQUENCE resolves to a different kind of relation.",
+                  "type": "object",
+                  "properties": {
+                    "AlterSequenceWrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "AlterSequenceWrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "ALTER SEQUENCE specifies a different database.",
+                  "type": "object",
+                  "properties": {
+                    "CrossDatabaseAlterSequence": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "CrossDatabaseAlterSequence"
                   ],
                   "additionalProperties": false
                 },

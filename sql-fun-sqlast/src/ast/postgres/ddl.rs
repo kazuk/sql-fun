@@ -58,7 +58,8 @@ impl TryFromWithTokens<&syn::RenameStmt> for AlterRelation {
             }
             syn::ObjectType::ObjectTable
             | syn::ObjectType::ObjectView
-            | syn::ObjectType::ObjectIndex => {
+            | syn::ObjectType::ObjectIndex
+            | syn::ObjectType::ObjectSequence => {
                 let relation = required(value.get_relation().as_inner(), "rename.relation")?;
                 (
                     AstAlterRelationKind::try_from(object)?,

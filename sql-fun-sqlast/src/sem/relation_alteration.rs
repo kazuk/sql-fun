@@ -422,7 +422,7 @@ impl RelationAlteration {
                 Self::view_from_ast_commands(context, name, syntax_commands, true, source)
             }
             AstAlterRelationKind::Sequence => {
-                Self::sequence_from_ast_commands(context, name, syntax_commands, source)
+                Self::sequence_from_ast_commands(context, name, syntax_commands, source, if_exists)
             }
             AstAlterRelationKind::Index => {
                 Self::index_from_ast_commands(context, name, syntax_commands, if_exists)
@@ -512,7 +512,13 @@ impl RelationAlteration {
         name: &FullName,
         syntax_commands: &[AstAlterCommand],
         source: Option<&SourcePathWithSpan>,
+        if_exists: bool,
     ) -> Result<SemAst, AnalysisError> {
+        if let [AstAlterCommand::Rename(destination)] = syntax_commands {
+            let statement =
+                AlterSequence::resolve_rename(context, name, destination, if_exists, source)?;
+            return Ok(SemAst::alter_sequence(&statement));
+        }
         if context.get_sequence(name).is_none() {
             context.report_analysis_problem(AnalysisProblem::sequence_not_found(name))?;
         }

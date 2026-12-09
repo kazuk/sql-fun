@@ -6,11 +6,10 @@ use crate::{
         ParseContext,
         dependency::{DependencyDropAnalysis, DependencyIdentity, DependencyRegistration},
     },
-    names::{CatalogName, FullName},
+    names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, DropDependencyBehavior, Kind,
-        OwnershipIdentity, SemAst, SourcePathWithSpan,
-        search_path::{expand_relation_search_path, postgres_database},
+        OwnershipIdentity, SemAst, SequenceLookup, SourcePathWithSpan,
     },
 };
 
@@ -45,17 +44,11 @@ impl DropSequenceTarget {
     }
 
     fn lookup_target(target: &FullName, context: &impl ParseContext) -> DropSequenceLookup {
-        if postgres_database(target.catalog().map(CatalogName::as_str), context).is_err() {
-            return DropSequenceLookup::CrossDatabase;
-        }
-        let name = FullName::new(&None, &target.schema().cloned(), target.name());
-        let resolved = expand_relation_search_path(context, &name, |key| {
-            context.object_kind(key).map(|kind| (key.clone(), kind))
-        });
-        match resolved {
-            Some((name, Kind::Sequence)) => Self::validate_sequence(name, context),
-            Some((name, kind)) => DropSequenceLookup::WrongKind(name, kind),
-            None => DropSequenceLookup::Missing,
+        match SequenceLookup::resolve(target, context) {
+            SequenceLookup::Resolved(name) => Self::validate_sequence(name, context),
+            SequenceLookup::WrongKind(name, kind) => DropSequenceLookup::WrongKind(name, kind),
+            SequenceLookup::Missing => DropSequenceLookup::Missing,
+            SequenceLookup::CrossDatabase => DropSequenceLookup::CrossDatabase,
         }
     }
 

@@ -34,6 +34,26 @@ ALTER SEQUENCE public.item_ids OWNED BY NONE;
 Table and column renames preserve these bindings.
 Analysis never allocates or advances a sequence value.
 
+## Rename sequences
+
+`ALTER SEQUENCE [IF EXISTS] name RENAME TO new_name` renames a PostgreSQL
+sequence within its current schema. Unqualified source names follow the
+relation search path. Qualify the source to select a sequence shadowed by
+another relation. The destination is a single identifier and must be free in
+the source schema's relation namespace. Renaming a sequence to its current
+name reports a collision.
+
+With `IF EXISTS`, an absent source is skipped. A visible relation of another
+kind still reports an error. Rejected and skipped renames leave the catalog
+unchanged.
+
+Subsequent analysis and object listings use the new name in the resulting
+schema layer. Earlier layers retain the original name. The old name can be
+used for a new definition in the resulting layer. The sequence keeps its
+owning column and role owner, and bound column defaults follow the new name.
+Defaults that look up a sequence name at runtime still use their original
+expression.
+
 ## Drop sequences
 
 `DROP SEQUENCE [IF EXISTS] name [, ...] [CASCADE | RESTRICT]` removes the
@@ -63,9 +83,7 @@ The current metadata application is narrower than PostgreSQL's full sequence
 command behavior: increment/start/minimum/maximum/cache/cycle options and
 runtime sequence state must not be inferred as validated/applied from retained
 syntax. Remaining sequence option analysis is tracked in
-[#545](https://github.com/kazuk/sql-fun/issues/545). PostgreSQL ALTER SEQUENCE RENAME TO
-does not update sequence catalog entries yet
-([#1466](https://github.com/kazuk/sql-fun/issues/1466)). ALTER TABLE DROP
+[#545](https://github.com/kazuk/sql-fun/issues/545). ALTER TABLE DROP
 COLUMN and DROP DEFAULT do not apply the respective removals to the catalog
 ([#1076](https://github.com/kazuk/sql-fun/issues/1076),
 [#1407](https://github.com/kazuk/sql-fun/issues/1407)). DROP TABLE records
@@ -76,9 +94,8 @@ OWNED BY does not bind to a view column
 OWNED BY table in CREATE SEQUENCE cannot be resolved, analysis reports
 `table_not_found` and can still register the sequence without the association
 ([#545](https://github.com/kazuk/sql-fun/issues/545)).
-ALTER SEQUENCE IF EXISTS syntax does not currently establish a no-diagnostic
-absent-target behavior; the implementation still reports a missing
-sequence.
+The sequence-option form of ALTER SEQUENCE still reports a missing sequence
+with IF EXISTS.
 
 SQLite/Turso CREATE SEQUENCE and DROP SEQUENCE analysis remains unimplemented;
 see the [statement support
@@ -95,6 +112,10 @@ These paths do not acquire PostgreSQL semantics from similarly named commands.
   or DROP SEQUENCE cannot resolve its sequence target.
 - [sequence_ownership_mismatch](../../diagnostics/sequence_ownership_mismatch.md):
   the sequence and owning table have different schemas or known role owners.
+- [alter_sequence_wrong_kind](../../diagnostics/alter_sequence_wrong_kind.md)
+  reports a rename target that resolves to a different relation kind.
+- [cross_database_alter_sequence](../../diagnostics/cross_database_alter_sequence.md)
+  reports a rename target in another database.
 - [drop_sequence_wrong_kind](../../diagnostics/drop_sequence_wrong_kind.md):
   the visible relation is a different kind.
 - [drop_sequence_dependency](../../diagnostics/drop_sequence_dependency.md):

@@ -143,6 +143,8 @@
 ## SQL diagnostic reference
 
 - [Diagnostic reference](diagnostics/README.md)
+  - [alter_sequence_wrong_kind](diagnostics/alter_sequence_wrong_kind.md)
+  - [cross_database_alter_sequence](diagnostics/cross_database_alter_sequence.md)
   - [cross_database_drop_sequence](diagnostics/cross_database_drop_sequence.md)
   - [cross_database_drop_view](diagnostics/cross_database_drop_view.md)
   - [drop_column_dependency](diagnostics/drop_column_dependency.md)

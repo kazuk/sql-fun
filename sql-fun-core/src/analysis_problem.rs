@@ -474,6 +474,10 @@ pub enum AnalysisProblem {
     SequenceOwnershipMismatch,
     /// A PostgreSQL DROP SEQUENCE validation failure.
     DropSequence(DropSequenceProblem),
+    /// ALTER SEQUENCE resolves to a different kind of relation.
+    AlterSequenceWrongKind(FullName),
+    /// ALTER SEQUENCE specifies a different database.
+    CrossDatabaseAlterSequence(FullName),
     /// Syntax is unavailable on the explicitly selected engine version.
     IncompatibleEngineVersion(EngineVersionProblem),
 
@@ -1038,6 +1042,8 @@ impl AnalysisProblem {
             Self::Serial(problem) => problem.code(),
             Self::SequenceOwnershipMismatch => "sequence_ownership_mismatch",
             Self::DropSequence(problem) => problem.code(),
+            Self::AlterSequenceWrongKind(_) => "alter_sequence_wrong_kind",
+            Self::CrossDatabaseAlterSequence(_) => "cross_database_alter_sequence",
             Self::Creation(_) => "conflicting_creation",
             Self::AlterFunctionDuplicateAttribute => "alter_function_duplicate_attribute",
             Self::DropFunctionDependency(_) => "drop_function_dependency",
@@ -1146,6 +1152,8 @@ impl AnalysisProblem {
             | Self::ReplicaIdentity(..)
             | Self::IncompatibleEngineVersion(_)
             | Self::DropSequence(_)
+            | Self::AlterSequenceWrongKind(_)
+            | Self::CrossDatabaseAlterSequence(_)
             | Self::SequenceOwnershipMismatch
             | Self::ForeignKeyReferencedPrimaryKeyMissing(_)
             | Self::InlineForeignKeyTargetArity(_)
@@ -1374,6 +1382,8 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::InvalidBaseType(problem) => problem.diagnostic_message(),
             Self::Ownership(problem) => problem.diagnostic_message(),
             Self::DropSequence(problem) => problem.diagnostic_message(),
+            Self::AlterSequenceWrongKind(name) => format!("ALTER SEQUENCE target {name} is not a sequence."),
+            Self::CrossDatabaseAlterSequence(name) => format!("ALTER SEQUENCE cannot reference sequence {name} in another database."),
             Self::SequenceOwnershipMismatch => {
                 "sequence and owning table must have the same schema and role owner".to_owned()
             }

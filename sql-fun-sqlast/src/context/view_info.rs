@@ -20,9 +20,19 @@ impl ViewDependents {
         Self { queries, defaults }
     }
 
-    /// Split defining-query dependencies and column-default dependencies.
+    /// Views whose defining queries depend on the relation.
     #[must_use]
-    pub fn into_parts(self) -> (Vec<FullName>, Vec<FullName>) {
+    pub const fn queries(&self) -> &[FullName] {
+        self.queries.as_slice()
+    }
+
+    /// Views whose column defaults depend on the relation.
+    #[must_use]
+    pub const fn defaults(&self) -> &[FullName] {
+        self.defaults.as_slice()
+    }
+
+    pub(crate) fn into_parts(self) -> (Vec<FullName>, Vec<FullName>) {
         (self.queries, self.defaults)
     }
 }

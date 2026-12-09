@@ -62,7 +62,11 @@ impl SchemaCatalog {
         reference: &TypeReference,
     ) {
         let is_array = reference.is_array() == Some(true);
-        let element = is_array.then(|| reference.element_type());
+        let element = if is_array {
+            Some(reference.element_type())
+        } else {
+            None
+        };
         if let Some(name) = element.as_ref().unwrap_or(reference).full_name()
             && !self
                 .get_type_impl(name)

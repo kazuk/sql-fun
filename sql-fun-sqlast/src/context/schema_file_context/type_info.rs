@@ -2,7 +2,7 @@ use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, TypeInfoRead, TypeInfoWrite,
+        BaseParseContext, GetSourcePathWithSpanOpt, TypeInfoRead, TypeInfoWrite,
         dependency::DependencyIdentity,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
@@ -12,7 +12,14 @@ use crate::{
 
 impl TypeInfoRead for SchemaCatalog {
     fn local_type_references(&self) -> Vec<TypeReference> {
-        self.types.defined_type_references().collect()
+        self.types
+            .defined_type_references()
+            .filter(|reference| {
+                reference
+                    .full_name()
+                    .is_none_or(|name| !self.renamed_types.contains(name))
+            })
+            .collect()
     }
 
     fn type_references(&self) -> Vec<TypeReference> {
@@ -237,6 +244,7 @@ impl TypeInfoWrite for SchemaFileContext {
         name: &FullName,
         create_comp_type: &CreateCompositeType,
     ) {
+        self.inner.catalog.renamed_relations.remove(name);
         self.inner.catalog.renamed_types.remove(name);
         self.inner
             .catalog
@@ -283,6 +291,46 @@ impl TypeInfoWrite for SchemaFileContext {
         }
     }
 
+    fn rename_type(
+        &mut self,
+        old: &FullName,
+        new: &FullName,
+    ) -> Result<(), crate::error::AnalysisError> {
+        use crate::context::schema_file_context::table_rename::RenameUpdates;
+        let Some(mut definition) = self.get_type_impl(old).cloned() else {
+            return crate::error::AnalysisError::raise_unexpected_none("validated type rename");
+        };
+        let is_composite = definition.is_composite_type();
+        let kind = if matches!(definition, TypeDefinition::Domain(_)) {
+            ObjectKind::DOMAIN
+        } else {
+            ObjectKind::TYPE
+        };
+        let original = TableName::from(old.clone());
+        let destination = TableName::from(new.clone());
+        let updates = RenameUpdates::prepare_type(self, &original, &destination)?;
+        definition.rename_relation(&original, &destination);
+        definition.extend_applied_alter_locations(
+            self.get_source_path_with_span()
+                .map_or(&[], std::slice::from_ref),
+        );
+        let catalog = &mut self.inner.catalog;
+        catalog.renamed_types.insert(old.clone());
+        catalog.renamed_types.remove(new);
+        catalog.types.replace_definition(new, &definition);
+        if is_composite {
+            catalog.renamed_relations.insert(old.clone());
+            catalog.renamed_relations.remove(new);
+            catalog
+                .objects
+                .insert(&new.to_string(), Kind::composite_type());
+        }
+        catalog.rename_extension_member(kind, old, new);
+        catalog.rename_declared_type_dependencies(old, new, &definition);
+        updates.commit(catalog, &destination);
+        Ok(())
+    }
+
     fn replace_type_settings(&mut self, name: &FullName, definition: &TypeDefinition) {
         self.inner
             .catalog
@@ -298,6 +346,140 @@ impl TypeInfoWrite for SchemaFileContext {
             .insert_create_enum(name, create_enum);
         self.inner.catalog.register_array_dependency(name, false);
         self.record_named_extension_member(ObjectKind::TYPE, name);
+    }
+}
+
+#[cfg(test)]
+mod type_rename_tests {
+    use crate::{
+        context::{BaseParseContext, ParseContext, TypeInfoRead, dependency::DependencyIdentity},
+        names::FullName,
+        sem::TypeReference,
+        test_helpers::{ownership::apply_ownership_sql, schema_creation, table_rename},
+    };
+
+    #[test]
+    fn rejected_rename_preserves_catalog_and_history() -> testresult::TestResult {
+        let original = schema_creation::postgres(
+            "CREATE TYPE public.mood AS ENUM ('ok');
+             CREATE TYPE public.target AS ENUM ('other');
+             ALTER TYPE public.mood RENAME TO state;",
+        )?;
+        let name = FullName::with_schema("public", "state");
+        let destination = FullName::with_schema("public", "target");
+        let history = original
+            .get_type_impl(&name)
+            .unwrap()
+            .applied_alter_locations()
+            .to_vec();
+        assert_eq!(history.len(), 1);
+        let original = original.freeze();
+        let child = schema_creation::child(original.clone());
+        let result = apply_ownership_sql(child, "ALTER TYPE public.state RENAME TO target")?;
+        assert!(
+            matches!(result.ast(), crate::sem::SemAst::RenameType(rename)
+            if rename.rejection() == Some("type rename destination already exists"))
+        );
+        let child = result.into_context();
+        assert_eq!(child.problems().len(), 1);
+        for key in [&name, &destination] {
+            let unchanged = original.get_type_impl(key).unwrap();
+            let current = child.get_type_impl(key).unwrap();
+            assert_eq!(current, unchanged);
+            let locations = |definition: &crate::sem::TypeDefinition| {
+                definition
+                    .applied_alter_locations()
+                    .iter()
+                    .map(|location| {
+                        (
+                            location.source_path().to_owned(),
+                            location.span().offset(),
+                            location.span().len(),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(locations(current), locations(unchanged));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn retained_base_type_element_follows_renamed_type() -> testresult::TestResult {
+        let context = table_rename::table_layer(true)?;
+        let context =
+            apply_ownership_sql(context, "CREATE TYPE public.label AS ENUM ('ok')")?.into_context();
+        let context = apply_ownership_sql(context, "CREATE TYPE public.custom")?.into_context();
+        let context = apply_ownership_sql(context,
+            "CREATE TYPE public.custom (INPUT = custom_in, OUTPUT = custom_out, SUBSCRIPT = pg_catalog.jsonb_subscript_handler, ELEMENT = public.label[])",
+        )?.into_context();
+        let context = apply_ownership_sql(context, "ALTER TYPE public.label RENAME TO renamed")?
+            .into_context();
+        let context = apply_ownership_sql(context, "CREATE TYPE public.label AS ENUM ('other')")?
+            .into_context();
+        let definition = context
+            .get_type_impl(&FullName::with_schema("public", "custom"))
+            .unwrap();
+        let expected =
+            TypeReference::concrete_type_ref(&FullName::with_schema("public", "renamed"), true);
+        assert_eq!(
+            definition.base_type_options().unwrap().element(),
+            Some(Some(&expected))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn old_name_reuse_preserves_bound_references_and_dependencies() -> testresult::TestResult {
+        let context = schema_creation::postgres(
+            "CREATE TYPE public.mood AS ENUM ('a');
+             CREATE DOMAIN public.feeling AS public.mood;
+             CREATE TABLE public.items (m public.mood, ms public.mood[]);
+             ALTER TYPE public.mood RENAME TO state;
+             CREATE TYPE public.mood AS ENUM ('different');",
+        )?;
+        let old = FullName::with_schema("public", "mood");
+        let new = FullName::with_schema("public", "state");
+        let domain = FullName::with_schema("public", "feeling");
+        let table = FullName::with_schema("public", "items");
+        for (column, array) in [("m", false), ("ms", true)] {
+            let dependent = DependencyIdentity::Column(table.clone(), column.into());
+            let renamed = DependencyIdentity::Type(TypeReference::concrete_type_ref(&new, array));
+            let previous = DependencyIdentity::Type(TypeReference::concrete_type_ref(&old, array));
+            let dependencies = context.direct_dependencies(&dependent);
+            assert_eq!(dependencies.len(), 1);
+            assert_eq!(dependencies[0].target(), &renamed);
+            assert!(
+                context
+                    .direct_dependents(&renamed)
+                    .contains(&dependencies[0])
+            );
+            assert!(
+                !context
+                    .direct_dependents(&previous)
+                    .contains(&dependencies[0])
+            );
+        }
+        let scalar = DependencyIdentity::Type(TypeReference::concrete_type_ref(&new, false));
+        let array = DependencyIdentity::Type(TypeReference::concrete_type_ref(&new, true));
+        assert!(
+            context
+                .direct_dependencies(&array)
+                .iter()
+                .any(|edge| edge.target() == &scalar)
+        );
+        let domain = DependencyIdentity::Type(TypeReference::concrete_type_ref(&domain, false));
+        assert!(
+            context
+                .direct_dependencies(&domain)
+                .iter()
+                .any(|edge| edge.target() == &scalar)
+        );
+        assert_eq!(
+            context.array_type_by_catalog_name(&FullName::with_schema("public", "_state")),
+            Some(TypeReference::concrete_type_ref(&new, true))
+        );
+        Ok(())
     }
 }
 

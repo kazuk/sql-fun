@@ -61,5 +61,51 @@
         }
       ]
     }
+  },
+  {
+    "name": "renamed_enum_and_domain_remain_bound_after_name_reuse",
+    "sql": "SELECT stage, stages, alias FROM public.stage_items",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "stage",
+          "type": {
+            "schema_name": "public",
+            "local_name": "phase",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "stages",
+          "type": {
+            "schema_name": "public",
+            "local_name": "phase",
+            "is_array": true
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "alias",
+          "type": {
+            "schema_name": "public",
+            "local_name": "phase_alias",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "enum_position_requires_existing_anchor",
+    "sql": "ALTER TYPE public.phase ADD VALUE 'new' AFTER 'absent'",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
   }
 ]

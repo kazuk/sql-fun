@@ -641,9 +641,11 @@ impl TypeDefinition {
             }
             Self::ImplicitComposite(columns) => columns.rename_relation(old, new),
             Self::Base(definition) | Self::Builtin(definition) => {
+                definition.reference.rename_relation(old, new);
                 definition.rename_element_relation(old, new);
             }
-            Self::Enum(_) | Self::Shell(_) => {}
+            Self::Enum(definition) => definition.rename_type_reference(old, new),
+            Self::Shell(definition) => definition.reference.rename_relation(old, new),
         }
     }
 

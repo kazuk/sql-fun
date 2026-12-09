@@ -103,6 +103,7 @@ mod query;
 mod query_access;
 mod query_metadata;
 mod relation_alteration;
+pub use self::relation_alteration::TypeRename;
 mod replica_identity;
 mod resolution;
 mod resolved_types;
@@ -264,7 +265,7 @@ pub use {
         constraint::{CheckConstraint, Constraint, PrimaryKeyConstraint},
         create_comp_type::{CompositeFieldCollection, CreateCompositeType},
         create_domain::CreateDomain,
-        create_enum_type::CreateEnum,
+        create_enum_type::{CreateEnum, EnumLabelAlteration},
         create_function::CreateFunction,
         create_index::{
             CreateIndex, IndexElement, IndexElementWithOrder, IndexStorageValue,
@@ -492,6 +493,10 @@ pub enum SemAst {
 
     /// An analyzed PostgreSQL base-type settings change.
     AlterTypeSettings(Box<BaseTypeSettingsChange>),
+    /// A validated PostgreSQL type rename.
+    RenameType(TypeRename),
+    /// A PostgreSQL enum label alteration.
+    AlterEnum(EnumLabelAlteration),
 
     /// `create function` / `create procedure` statement
     CreateFunction(CreateFunction),
@@ -791,6 +796,10 @@ impl SemAst {
             Self::AlterView(view) => context.apply_alter_view(view),
             Self::AlterSequence(sequence) => context.apply_alter_sequence(sequence),
             Self::AlterIndex(index) => context.apply_alter_index(index),
+            Self::RenameType(rename) => {
+                rename.apply(&mut context)?;
+                Ok(context)
+            }
             _ => AnalysisError::raise_unexpected_input("alter relation result"),
         }
     }

@@ -55,6 +55,7 @@ impl SqlEmit for StatementNode {
             Self::CreateOperatorClass(_) => writer.unsupported("CREATE OPERATOR CLASS"),
             Self::CreateOperatorFamily(_) => writer.unsupported("CREATE OPERATOR FAMILY"),
             Self::AlterOperatorFamily(_) => writer.unsupported("ALTER OPERATOR FAMILY"),
+            Self::AlterEnum(value) => value.emit(writer),
             Self::AlterTypeSettings(value) => value.emit(writer),
             Self::CreateType(_) => writer.unsupported("CREATE TYPE"),
             Self::Sequence(v) => v.emit(writer),
@@ -79,6 +80,43 @@ impl SqlEmit for StatementNode {
             Self::AlterRelation(v) => v.emit(writer),
         })
         .map_err(|error| error.context(&self.kind().to_string()))
+    }
+}
+
+impl SqlEmit for crate::ast::AlterEnum {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        use crate::ast::{EnumChange, EnumPosition};
+        writer.postgres_only("enum label alteration")?;
+        writer.sql("ALTER TYPE ");
+        self.name.emit(writer)?;
+        match &self.change {
+            EnumChange::Add {
+                label,
+                position,
+                if_not_exists,
+            } => {
+                writer.sql(" ADD VALUE ");
+                if *if_not_exists {
+                    writer.sql("IF NOT EXISTS ");
+                }
+                writer.string(label)?;
+                if let Some(position) = position {
+                    let (keyword, anchor) = match position {
+                        EnumPosition::Before(anchor) => (" BEFORE ", anchor),
+                        EnumPosition::After(anchor) => (" AFTER ", anchor),
+                    };
+                    writer.sql(keyword);
+                    writer.string(anchor)?;
+                }
+            }
+            EnumChange::Rename { old, new } => {
+                writer.sql(" RENAME VALUE ");
+                writer.string(old)?;
+                writer.sql(" TO ");
+                writer.string(new)?;
+            }
+        }
+        Ok(())
     }
 }
 

@@ -21,8 +21,9 @@ establish a usable domain definition.
 
 The schema catalog retains source locations for applied
 `ALTER DOMAIN ... OWNER TO` statements in application order.
-`ALTER DOMAIN ... RENAME TO` does not rename the catalog entry
-([#1467](https://github.com/kazuk/sql-fun/issues/1467)).
+`ALTER DOMAIN ... RENAME TO` changes the domain's name in the schema
+catalog. Existing references, including array references, follow the renamed
+domain. Applied renames also appear in the domain's ALTER history.
 
 ## Dialect and engine-specific behavior
 

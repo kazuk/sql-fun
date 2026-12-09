@@ -113,6 +113,9 @@ impl CreateCompositeType {
     }
 
     pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
+        if let Some(reference) = &mut self.type_ref {
+            reference.rename_relation(old, new);
+        }
         self.fields.rename_relation(old, new);
     }
 

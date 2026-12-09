@@ -6,7 +6,7 @@ Code: `sequence_not_found`. Severity: Error.
 
 ## When it is reported
 
-A sequence-specific alteration or catalog application cannot find the requested
+A sequence-specific alteration or drop cannot find the requested
 sequence.
 
 ## What analysis knows and does not know

@@ -48,6 +48,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 
 ## Codes
 
+- [cross_database_drop_sequence](cross_database_drop_sequence.md)
 - [cross_database_drop_view](cross_database_drop_view.md)
 - [deprecated](deprecated.md)
 - [long_identifier](long_identifier.md)
@@ -56,6 +57,9 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [unmet_lint_expectation](unmet_lint_expectation.md)
 - [drop_column_dependency](drop_column_dependency.md)
 - [drop_function_dependency](drop_function_dependency.md)
+- [drop_sequence_dependency](drop_sequence_dependency.md)
+- [drop_sequence_extension_member](drop_sequence_extension_member.md)
+- [drop_sequence_wrong_kind](drop_sequence_wrong_kind.md)
 - [drop_view_dependency](drop_view_dependency.md)
 - [drop_view_extension_member](drop_view_extension_member.md)
 - [drop_view_wrong_kind](drop_view_wrong_kind.md)

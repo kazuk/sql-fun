@@ -9,8 +9,8 @@ use crate::{
     context::{ParseContext, SchemaFileContext},
     names::{ColumnName, FullName},
     sem::{
-        AlterConstraint, AlterTable, AnalysisError, CreateTable, DropView, OperatorIdentity,
-        OwnershipIdentity, SourcePathWithSpan, TypeReference, ViewDropCause,
+        AlterConstraint, AlterTable, AnalysisError, CreateTable, DropSequence, DropView,
+        OperatorIdentity, OwnershipIdentity, SourcePathWithSpan, TypeReference, ViewDropCause,
     },
 };
 
@@ -139,6 +139,7 @@ pub struct DependencyRemovalSource<'a> {
 enum RemovalStatement<'a> {
     AlterTable(&'a AlterTable),
     DropView(&'a Arc<DropView>),
+    DropSequence(&'a DropSequence),
 }
 
 impl<'a> DependencyRemovalSource<'a> {
@@ -160,6 +161,14 @@ impl<'a> DependencyRemovalSource<'a> {
         }
     }
 
+    pub(crate) const fn from_sequence_drop(statement: &'a DropSequence) -> Self {
+        Self {
+            statement: RemovalStatement::DropSequence(statement),
+            dependents: &[],
+            removed_relations: &[],
+        }
+    }
+
     pub(crate) const fn with_dependents(self, dependents: &'a [DependencyRegistration]) -> Self {
         Self { dependents, ..self }
     }
@@ -169,6 +178,7 @@ impl<'a> DependencyRemovalSource<'a> {
         match self.statement {
             RemovalStatement::AlterTable(statement) => Some(statement.source_span()),
             RemovalStatement::DropView(statement) => statement.source().as_ref(),
+            RemovalStatement::DropSequence(statement) => statement.source(),
         }
     }
 
@@ -186,6 +196,9 @@ impl<'a> DependencyRemovalSource<'a> {
         match self.statement {
             RemovalStatement::AlterTable(statement) => ViewDropCause::alter_table(statement),
             RemovalStatement::DropView(statement) => ViewDropCause::view(statement),
+            RemovalStatement::DropSequence(statement) => {
+                ViewDropCause::Sequence(Arc::new(statement.clone()))
+            }
         }
     }
 

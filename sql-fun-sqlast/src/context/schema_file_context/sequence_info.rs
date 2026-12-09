@@ -4,8 +4,8 @@ use crate::{
     TrieMap,
     ast::ObjectKind,
     context::{
-        BaseParseContext, ObjectInfoRead, ParseContext, SequenceInfoRead, SequenceInfoWrite,
-        TableInfoRead,
+        BaseParseContext, ExtensionInfoRead, ObjectInfoRead, ParseContext, SequenceInfoRead,
+        SequenceInfoWrite, TableInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -15,7 +15,8 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterSequence, AlterTable, AnalysisError, AnalysisProblem, ColumnDefinition,
-        CreateSequence, CreateTable, Kind, search_path::expand_relation_search_path,
+        CreateSequence, CreateTable, DropSequence, ExtensionMembershipChange, Kind,
+        OwnershipIdentity, search_path::expand_relation_search_path,
     },
 };
 
@@ -66,7 +67,12 @@ impl SequenceInfoRead for SchemaCatalog {
     }
 
     fn get_sequence_impl(&self, key: &FullName) -> Option<&CreateSequence> {
-        if self.renamed_relations.contains(key) {
+        if self.renamed_relations.contains(key)
+            || self
+                .objects
+                .get(&key.to_string())
+                .is_some_and(|kind| *kind != Kind::Sequence)
+        {
             return None;
         }
         if let Some(s) = self.sequences.get(key) {
@@ -96,6 +102,25 @@ impl SequenceInfoWrite for SchemaFileContext {
         };
         if seq.apply_alter_if_applicable(alter_seq)? {
             self.inner.catalog.store_sequence(&key, &seq);
+        }
+        Ok(self)
+    }
+
+    fn apply_drop_sequence(mut self, statement: &DropSequence) -> Result<Self, AnalysisError> {
+        if !statement.applicable() {
+            return Ok(self);
+        }
+        let source = DependencyRemovalSource::from_sequence_drop(statement);
+        self.apply_dependency_removals(statement.dependency_removals(), source)?;
+        for name in statement.removals() {
+            let member = OwnershipIdentity::named(ObjectKind::SEQUENCE, name);
+            if let Some(extension) = self.extension_membership(&member) {
+                let change =
+                    ExtensionMembershipChange::removed(extension, &member, source.source_span());
+                self.inner.catalog.apply_extension_membership(&change);
+            }
+            self.inner.catalog.mask_sequence(name);
+            self.clear_dependencies(&DependencyIdentity::Sequence(name.clone()));
         }
         Ok(self)
     }
@@ -227,6 +252,93 @@ mod test_sequence_provenance {
         assert_eq!(location.source_path(), Path::new("alter.sql"));
         assert_eq!(location.span().offset(), 0);
         assert_eq!(location.span().len(), alter.len());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod drop_sequence_tests {
+    use crate::{
+        context::{
+            BaseParseContext, ObjectInfoRead, ParseContext, SequenceInfoRead, TableInfoRead,
+            dependency::DependencyIdentity,
+        },
+        names::{ColumnName, FullName, TableName},
+        sem::Kind,
+        test_helpers::{
+            schema_creation::{apply, child},
+            serial,
+        },
+    };
+
+    #[test]
+    fn drops_inherited_sequences_and_bound_defaults_atomically() -> testresult::TestResult {
+        let initial = apply(
+            serial::context(),
+            "CREATE TABLE items (id serial);
+             CREATE SEQUENCE public.unused;
+             CREATE SEQUENCE public.owned OWNED BY public.items.id;",
+        )?
+        .freeze();
+        let unused = FullName::with_schema("public", "unused");
+        let serial = FullName::with_schema("public", "items_id_seq");
+        let owned = FullName::with_schema("public", "owned");
+        let items = FullName::with_schema("public", "items");
+        let identity = DependencyIdentity::Sequence(serial.clone());
+
+        let rejected = apply(
+            child(initial.clone()),
+            "DROP SEQUENCE public.unused, public.missing;
+             DROP SEQUENCE public.unused, public.items_id_seq RESTRICT;",
+        )?;
+        assert_eq!(rejected.problems().len(), 2);
+        assert!(rejected.get_sequence_impl(&unused).is_some());
+        assert!(rejected.get_sequence_impl(&serial).is_some());
+
+        let dropped = apply(
+            rejected,
+            "DROP SEQUENCE public.owned;
+             DROP SEQUENCE IF EXISTS public.missing, public.unused, public.items_id_seq CASCADE;",
+        )?;
+        assert_eq!(dropped.problems().len(), 2);
+        for name in [&serial, &unused, &owned] {
+            assert!(dropped.get_sequence_impl(name).is_none());
+            assert_eq!(dropped.object_kind(name), None);
+            assert!(!dropped.sequence_names().contains(name));
+            assert!(initial.get_sequence_impl(name).is_some());
+        }
+        let table_name = TableName::from(items.clone());
+        assert!(dropped.sequences_owned_by(&table_name).is_empty());
+        assert_eq!(initial.sequences_owned_by(&table_name).len(), 2);
+        assert!(!initial.registered_dependents(&identity).is_empty());
+        assert!(dropped.registered_dependents(&identity).is_empty());
+        assert!(dropped.dependency_targets(&identity).is_empty());
+        let column = ColumnName::from("id");
+        let default = DependencyIdentity::ColumnDefault(items.clone(), column.clone());
+        assert!(dropped.dependency_targets(&default).is_empty());
+        let column = dropped
+            .get_table_impl(&items)
+            .unwrap()
+            .get_column_def(&column)
+            .unwrap();
+        assert!(column.default_expression().is_none());
+
+        let recreated = apply(
+            dropped,
+            "CREATE SEQUENCE public.items_id_seq; CREATE TABLE public.unused (id integer);",
+        )?;
+        assert_eq!(recreated.problems().len(), 2);
+        assert!(
+            recreated
+                .get_sequence_impl(&serial)
+                .unwrap()
+                .owned_by()
+                .is_none()
+        );
+        let table = recreated.get_table_impl(&items).unwrap();
+        assert!(recreated.serial_sequences_for_table(table).is_empty());
+        assert_eq!(recreated.object_kind(&unused), Some(Kind::Table));
+        assert!(recreated.get_sequence_impl(&unused).is_none());
         Ok(())
     }
 }

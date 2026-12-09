@@ -461,6 +461,14 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
         r#"
         CREATE SCHEMA "empty.schema";
         CREATE TABLE public."order.items" (id integer);
+        CREATE SEQUENCE public."removed.seq";
+        DROP SEQUENCE public."removed.seq";
+        CREATE SEQUENCE public."recreated.seq";
+        DROP SEQUENCE public."recreated.seq";
+        CREATE SEQUENCE public."recreated.seq";
+        CREATE SEQUENCE public."shadowed.seq";
+        DROP SEQUENCE public."shadowed.seq";
+        CREATE TABLE public."shadowed.seq" (id integer);
         CREATE FUNCTION public.removed(integer) RETURNS integer LANGUAGE SQL AS 'SELECT $1';
         DROP FUNCTION public.removed(integer);
         "#,
@@ -477,7 +485,12 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
     });
     let all = connection.rpc("list_object", &omitted).await;
     let all_items = all["result"]["items"].as_array().unwrap();
-    for id in ["schema:empty%2Eschema", "table:public.order%2Eitems"] {
+    for id in [
+        "schema:empty%2Eschema",
+        "table:public.order%2Eitems",
+        "sequence:public.recreated%2Eseq",
+        "table:public.shadowed%2Eseq",
+    ] {
         assert!(
             all_items.iter().any(|item| item["resource_id"] == id),
             "{all}"
@@ -493,10 +506,19 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
             .as_str()
             .is_some_and(|id| id.starts_with("func:public.removed:"))
     }));
+    for id in [
+        "sequence:public.removed%2Eseq",
+        "sequence:public.shadowed%2Eseq",
+    ] {
+        assert!(
+            !all_items.iter().any(|item| item["resource_id"] == id),
+            "{all}"
+        );
+    }
     let unfiltered = connection.rpc("list_object", &empty).await;
     assert_eq!(unfiltered["result"]["items"], all["result"]["items"]);
     let filtered = connection.rpc("list_object", &selected).await;
-    assert_eq!(filtered["result"]["total_length"], 2, "{filtered}");
+    assert_eq!(filtered["result"]["total_length"], 3, "{filtered}");
     for (reply, handle) in [
         (&all, &all["result"]["handle"]),
         (&unfiltered, &unfiltered["result"]["handle"]),

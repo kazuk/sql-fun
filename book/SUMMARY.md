@@ -88,7 +88,7 @@
     - [CREATE ACCESS METHOD](./sql-analysis/statements/create-access-method.md)
     - [CREATE OPERATOR CLASS](./sql-analysis/statements/create-operator-class.md)
     - [CREATE OPERATOR FAMILY and ALTER OPERATOR FAMILY](./sql-analysis/statements/operator-families.md)
-    - [CREATE SEQUENCE / ALTER SEQUENCE](./sql-analysis/statements/sequences.md)
+    - [CREATE SEQUENCE / ALTER SEQUENCE / DROP SEQUENCE](./sql-analysis/statements/sequences.md)
     - [CREATE SCHEMA](./sql-analysis/statements/create-schema.md)
     - [ALTER ... OWNER TO](./sql-analysis/statements/alter-owner.md)
     - [DROP TABLE](./sql-analysis/statements/drop-table.md)
@@ -143,9 +143,13 @@
 ## SQL diagnostic reference
 
 - [Diagnostic reference](diagnostics/README.md)
+  - [cross_database_drop_sequence](diagnostics/cross_database_drop_sequence.md)
   - [cross_database_drop_view](diagnostics/cross_database_drop_view.md)
   - [drop_column_dependency](diagnostics/drop_column_dependency.md)
   - [drop_function_dependency](diagnostics/drop_function_dependency.md)
+  - [drop_sequence_dependency](diagnostics/drop_sequence_dependency.md)
+  - [drop_sequence_extension_member](diagnostics/drop_sequence_extension_member.md)
+  - [drop_sequence_wrong_kind](diagnostics/drop_sequence_wrong_kind.md)
   - [drop_view_dependency](diagnostics/drop_view_dependency.md)
   - [drop_view_extension_member](diagnostics/drop_view_extension_member.md)
   - [drop_view_wrong_kind](diagnostics/drop_view_wrong_kind.md)

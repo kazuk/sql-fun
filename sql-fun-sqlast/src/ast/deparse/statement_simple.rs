@@ -1,8 +1,8 @@
 use crate::ast::{
     AlterFunction, AlterOwner, AlterSequence, CastTarget, Comment, Dialect, DropBehavior,
-    DropFunction, DropTable, EnumType, Expr, Extension, Literal, Name, ObjectArgument, ObjectKind,
-    ObjectTarget, Role, Sequence, SyntaxOption, SyntaxValue, VariableSet, VariableSetKind, View,
-    ViewCheckOption,
+    DropFunction, DropSequence, DropTable, EnumType, Expr, Extension, Literal, Name,
+    ObjectArgument, ObjectKind, ObjectTarget, Role, Sequence, SyntaxOption, SyntaxValue,
+    VariableSet, VariableSetKind, View, ViewCheckOption,
     create_cast::{CastContext, CastMethod, CreateCast},
     deparse::{DeparseError, SqlEmit, SqlWriter},
 };
@@ -583,6 +583,33 @@ impl Expr {
     fn emit_owned_by_none(writer: &mut SqlWriter) -> Result<(), DeparseError> {
         writer.sql("NONE");
         Ok(())
+    }
+}
+
+impl SqlEmit for DropSequence {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("DROP SEQUENCE")?;
+        writer.sql("DROP SEQUENCE ");
+        if self.if_exists() {
+            writer.sql("IF EXISTS ");
+        }
+        writer.list(self.targets(), ", ")?;
+        if self.behavior() == DropBehavior::Cascade {
+            writer.sql(" CASCADE");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod drop_sequence_tests {
+    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+
+    #[test]
+    fn preserves_qualified_target_list_and_drop_options() {
+        assert_native_deparse_round_trip(
+            r#"DROP SEQUENCE IF EXISTS "App"."Item.Id", public.other CASCADE"#,
+        );
     }
 }
 

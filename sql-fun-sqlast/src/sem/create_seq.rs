@@ -1,5 +1,7 @@
 mod ddl;
 
+use std::sync::Arc;
+
 use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -69,6 +71,9 @@ pub struct CreateSequence {
     if_not_exists: bool,
 
     name: FullName,
+    // Catalog copies and renames retain this identity. A new declaration at
+    // the same name gets a separate identity.
+    identity: Arc<()>,
     creation_location: Option<SourcePathWithSpan>,
     alter_statements: Vec<AlterSequence>,
     owner: Option<OwnerSpecification>,
@@ -181,6 +186,7 @@ impl CreateSequence {
             temporary: false,
             if_not_exists: false,
             name: name.clone(),
+            identity: Arc::new(()),
             creation_location: None,
             alter_statements: Default::default(),
             owner: Default::default(),
@@ -188,6 +194,10 @@ impl CreateSequence {
             owned_by: None,
             rejected: false,
         }
+    }
+
+    pub(crate) fn same_catalog_identity(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.identity, &other.identity)
     }
 
     /// get sequence name

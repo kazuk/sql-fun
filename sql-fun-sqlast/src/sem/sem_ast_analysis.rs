@@ -11,10 +11,11 @@ use crate::{
         CreateFunction, CreateIndex, CreateLanguage, CreateOperator, CreateOperatorClass,
         CreateOperatorFamily, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
         CreateTextSearchDictionary, CreateTextSearchTemplate, CreateTrigger, CreateView,
-        DeleteStatement, DropFunction, DropOperator, DropRule, DropTable, DropTrigger, DropView,
-        EngineFeatureValidation, ExtensionMembershipChange, InsertStatement, MergeStatement,
-        ObjectPrivilegeChange, ParameterConstraints, RelationAlteration, RoleMembershipDeclaration,
-        SelectStatement, SemAst, SqliteMaintenance, UpdateStatement, VariableSet, cast::CreateCast,
+        DeleteStatement, DropFunction, DropOperator, DropRule, DropSequence, DropTable,
+        DropTrigger, DropView, EngineFeatureValidation, ExtensionMembershipChange, InsertStatement,
+        MergeStatement, ObjectPrivilegeChange, ParameterConstraints, RelationAlteration,
+        RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance, UpdateStatement,
+        VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -46,6 +47,9 @@ impl SemAst {
             }
             AstStatementNode::DropFunction(ast) => {
                 DropFunction::analyze(ast, context).map(Self::DropFunction)
+            }
+            AstStatementNode::DropSequence(ast) => {
+                DropSequence::analyze(ast, context).map(Self::DropSequence)
             }
             AstStatementNode::DropView(ast) => DropView::analyze(ast, context).map(Self::DropView),
             AstStatementNode::DropMaterializedView(ast) => {
@@ -300,6 +304,14 @@ impl SemAst {
                 let context = context.apply_drop_function(&statement)?;
                 Ok(AstAndContextPair::new(
                     Self::DropFunction(statement),
+                    context,
+                ))
+            }
+            AstStatementNode::DropSequence(ast) => {
+                let statement = DropSequence::analyze(ast, &mut context)?;
+                let context = context.apply_drop_sequence(&statement)?;
+                Ok(AstAndContextPair::new(
+                    Self::DropSequence(statement),
                     context,
                 ))
             }

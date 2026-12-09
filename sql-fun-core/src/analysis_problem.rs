@@ -7,6 +7,7 @@ mod collate;
 mod creation;
 mod delete;
 mod distinct;
+mod drop_sequence;
 mod engine_version;
 mod facts;
 mod foreign_data_wrapper;
@@ -40,6 +41,7 @@ pub use self::{
     creation::CreationProblem,
     delete::{CursorNameProblem, CursorTargetMismatchProblem, DeleteProblem, DeleteProblemKind},
     distinct::DistinctProblem,
+    drop_sequence::DropSequenceProblem,
     engine_version::EngineVersionProblem,
     facts::{
         ArgumentBindingCollection, ExpressionList, OperatorDefinition, OperatorSignature,
@@ -470,6 +472,8 @@ pub enum AnalysisProblem {
     Serial(SerialProblem),
     /// A sequence and its requested owning table have incompatible ownership.
     SequenceOwnershipMismatch,
+    /// A PostgreSQL DROP SEQUENCE validation failure.
+    DropSequence(DropSequenceProblem),
     /// Syntax is unavailable on the explicitly selected engine version.
     IncompatibleEngineVersion(EngineVersionProblem),
 
@@ -1033,6 +1037,7 @@ impl AnalysisProblem {
             Self::AlterColumn(problem) => problem.code(),
             Self::Serial(problem) => problem.code(),
             Self::SequenceOwnershipMismatch => "sequence_ownership_mismatch",
+            Self::DropSequence(problem) => problem.code(),
             Self::Creation(_) => "conflicting_creation",
             Self::AlterFunctionDuplicateAttribute => "alter_function_duplicate_attribute",
             Self::DropFunctionDependency(_) => "drop_function_dependency",
@@ -1140,6 +1145,7 @@ impl AnalysisProblem {
             Self::RowSecurityRequiresTable
             | Self::ReplicaIdentity(..)
             | Self::IncompatibleEngineVersion(_)
+            | Self::DropSequence(_)
             | Self::SequenceOwnershipMismatch
             | Self::ForeignKeyReferencedPrimaryKeyMissing(_)
             | Self::InlineForeignKeyTargetArity(_)
@@ -1367,6 +1373,7 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::OpaqueDoBody(_) => "The DO body is opaque. sql-fun does not analyze or execute it. Subsequent analysis does not reflect its catalog effects.".to_owned(),
             Self::InvalidBaseType(problem) => problem.diagnostic_message(),
             Self::Ownership(problem) => problem.diagnostic_message(),
+            Self::DropSequence(problem) => problem.diagnostic_message(),
             Self::SequenceOwnershipMismatch => {
                 "sequence and owning table must have the same schema and role owner".to_owned()
             }

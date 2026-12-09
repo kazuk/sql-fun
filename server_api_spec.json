@@ -542,6 +542,19 @@
                   "const": "SequenceOwnershipMismatch"
                 },
                 {
+                  "description": "A PostgreSQL DROP SEQUENCE validation failure.",
+                  "type": "object",
+                  "properties": {
+                    "DropSequence": {
+                      "$ref": "#/$defs/DropSequenceProblem"
+                    }
+                  },
+                  "required": [
+                    "DropSequence"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Syntax is unavailable on the explicitly selected engine version.",
                   "type": "object",
                   "properties": {
@@ -2081,6 +2094,63 @@
                   "description": "A generated expression conflicts with the sequence default. Diagnostic code: `serial_generated_conflict`.",
                   "type": "string",
                   "const": "Generated"
+                }
+              ]
+            },
+            "DropSequenceProblem": {
+              "description": "A PostgreSQL DROP SEQUENCE validation failure.",
+              "oneOf": [
+                {
+                  "description": "The target resolves to another relation kind.",
+                  "type": "object",
+                  "properties": {
+                    "WrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "WrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A dependent relation prevents restrictive removal.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target belongs to an extension.",
+                  "type": "object",
+                  "properties": {
+                    "ExtensionMember": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "ExtensionMember"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target specifies a different database.",
+                  "type": "object",
+                  "properties": {
+                    "CrossDatabase": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "CrossDatabase"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             },
@@ -6978,6 +7048,19 @@
                   "const": "SequenceOwnershipMismatch"
                 },
                 {
+                  "description": "A PostgreSQL DROP SEQUENCE validation failure.",
+                  "type": "object",
+                  "properties": {
+                    "DropSequence": {
+                      "$ref": "#/$defs/DropSequenceProblem"
+                    }
+                  },
+                  "required": [
+                    "DropSequence"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Syntax is unavailable on the explicitly selected engine version.",
                   "type": "object",
                   "properties": {
@@ -8517,6 +8600,63 @@
                   "description": "A generated expression conflicts with the sequence default. Diagnostic code: `serial_generated_conflict`.",
                   "type": "string",
                   "const": "Generated"
+                }
+              ]
+            },
+            "DropSequenceProblem": {
+              "description": "A PostgreSQL DROP SEQUENCE validation failure.",
+              "oneOf": [
+                {
+                  "description": "The target resolves to another relation kind.",
+                  "type": "object",
+                  "properties": {
+                    "WrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "WrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A dependent relation prevents restrictive removal.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target belongs to an extension.",
+                  "type": "object",
+                  "properties": {
+                    "ExtensionMember": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "ExtensionMember"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target specifies a different database.",
+                  "type": "object",
+                  "properties": {
+                    "CrossDatabase": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "CrossDatabase"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             },
@@ -13055,6 +13195,19 @@
                   "const": "SequenceOwnershipMismatch"
                 },
                 {
+                  "description": "A PostgreSQL DROP SEQUENCE validation failure.",
+                  "type": "object",
+                  "properties": {
+                    "DropSequence": {
+                      "$ref": "#/$defs/DropSequenceProblem"
+                    }
+                  },
+                  "required": [
+                    "DropSequence"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Syntax is unavailable on the explicitly selected engine version.",
                   "type": "object",
                   "properties": {
@@ -14594,6 +14747,63 @@
                   "description": "A generated expression conflicts with the sequence default. Diagnostic code: `serial_generated_conflict`.",
                   "type": "string",
                   "const": "Generated"
+                }
+              ]
+            },
+            "DropSequenceProblem": {
+              "description": "A PostgreSQL DROP SEQUENCE validation failure.",
+              "oneOf": [
+                {
+                  "description": "The target resolves to another relation kind.",
+                  "type": "object",
+                  "properties": {
+                    "WrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "WrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A dependent relation prevents restrictive removal.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target belongs to an extension.",
+                  "type": "object",
+                  "properties": {
+                    "ExtensionMember": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "ExtensionMember"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target specifies a different database.",
+                  "type": "object",
+                  "properties": {
+                    "CrossDatabase": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "CrossDatabase"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             },

@@ -5,9 +5,9 @@ use crate::{
     context::ParseContext,
     names::FullName,
     sem::{
-        AlterTable, AnalysisError, AnalysisProblem, CreateFunction, DropView, OverloadVariant,
-        OwnershipIdentity, OwnershipLookup, SemScalarExpr, SourcePathWithSpan, TypeReference,
-        ViewLike, ownership::RequestedIdentity, traversal::SemanticVisitor,
+        AlterTable, AnalysisError, AnalysisProblem, CreateFunction, DropSequence, DropView,
+        OverloadVariant, OwnershipIdentity, OwnershipLookup, SemScalarExpr, SourcePathWithSpan,
+        TypeReference, ViewLike, ownership::RequestedIdentity, traversal::SemanticVisitor,
     },
 };
 
@@ -152,6 +152,8 @@ pub enum ViewDropCause {
     Function(Arc<DropFunction>),
     /// A DROP VIEW or DROP MATERIALIZED VIEW statement.
     View(Arc<DropView>),
+    /// A registered removal propagated from DROP SEQUENCE.
+    Sequence(Arc<DropSequence>),
     /// A registered removal propagated from ALTER TABLE.
     AlterTable(Arc<AlterTable>),
     /// A DROP OPERATOR cascade.

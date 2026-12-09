@@ -197,6 +197,8 @@ pub enum StatementKind {
     DropTable,
     /// ALTER SEQUENCE.
     AlterSequence,
+    /// DROP SEQUENCE.
+    DropSequence,
     /// COMMENT.
     Comment,
     /// An ownership change.
@@ -273,6 +275,7 @@ impl std::fmt::Display for StatementKind {
             Self::ShellType | Self::BaseType => "CREATE TYPE",
             Self::Sequence => "CREATE SEQUENCE",
             Self::DropTable => "DROP TABLE",
+            Self::DropSequence => "DROP SEQUENCE",
             Self::AlterSequence => "ALTER SEQUENCE",
             Self::Comment => "COMMENT",
             Self::AlterOwner => "ALTER OWNER",
@@ -512,6 +515,7 @@ impl StatementNode {
             Self::CreateType(value) => value.kind(),
             Self::Sequence(_) => StatementKind::sequence(),
             Self::DropTable(_) => StatementKind::drop_table(),
+            Self::DropSequence(_) => StatementKind::DropSequence,
             Self::AlterSequence(_) => StatementKind::alter_sequence(),
             Self::Comment(_) => StatementKind::comment(),
             Self::AlterOwner(_) => StatementKind::alter_owner(),

@@ -1,0 +1,66 @@
+[
+  {
+    "name": "removed_sequence",
+    "sql": "ALTER SEQUENCE public.\"Dropped.Sequence\" OWNED BY NONE",
+    "expected": {
+      "diagnostics": [
+        "sequence_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "skip_missing_sequence",
+    "sql": "DROP SEQUENCE IF EXISTS public.\"Dropped.Sequence\"",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "if_exists_still_reports_wrong_kind",
+    "sql": "DROP SEQUENCE IF EXISTS public.sequence_owner",
+    "expected": {
+      "diagnostics": [
+        "drop_sequence_wrong_kind"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "restrict_reports_bound_default",
+    "sql": "DROP SEQUENCE public.sequence_dependent_id_seq",
+    "expected": {
+      "diagnostics": [
+        "drop_sequence_dependency"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cascade_accepts_bound_default",
+    "sql": "DROP SEQUENCE public.sequence_dependent_id_seq CASCADE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "owner_column_survives",
+    "sql": "SELECT id FROM public.sequence_owner",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  }
+]

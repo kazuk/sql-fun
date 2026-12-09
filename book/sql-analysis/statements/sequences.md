@@ -1,4 +1,4 @@
-# CREATE SEQUENCE / ALTER SEQUENCE
+# CREATE SEQUENCE / ALTER SEQUENCE / DROP SEQUENCE
 
 ## Overview
 
@@ -34,16 +34,34 @@ ALTER SEQUENCE public.item_ids OWNED BY NONE;
 Table and column renames preserve these bindings.
 Analysis never allocates or advances a sequence value.
 
+## Drop sequences
+
+`DROP SEQUENCE [IF EXISTS] name [, ...] [CASCADE | RESTRICT]` removes the
+selected PostgreSQL sequences from the analyzed schema. Unqualified names
+follow the relation search path. A schema-qualified name selects that schema,
+and a database qualifier must name the selected database. `IF EXISTS` skips
+missing sequences. A visible table or other relation of a different kind
+causes an error even with `IF EXISTS`.
+
+`RESTRICT` is the default. A bound column default that uses the sequence
+prevents removal under `RESTRICT`. With `CASCADE`, the dependent default is
+removed and the table and column remain. Directly dropping an owned sequence
+also preserves its owning column. A rejected statement leaves every target
+in place.
+
+A removed sequence is absent from subsequent analysis and object listings for
+the resulting schema layer. An earlier schema layer still contains its
+original definition. The name can be reused in the resulting layer.
+
 ## Dialect and engine-specific behavior
 
 The current metadata application is narrower than PostgreSQL's full sequence
 command behavior: increment/start/minimum/maximum/cache/cycle options and
 runtime sequence state must not be inferred as validated/applied from retained
 syntax. Remaining sequence option analysis is tracked in
-[#545](https://github.com/kazuk/sql-fun/issues/545). PostgreSQL DROP SEQUENCE
-and ALTER SEQUENCE RENAME TO do not update sequence catalog entries yet
-([#1453](https://github.com/kazuk/sql-fun/issues/1453),
-[#1466](https://github.com/kazuk/sql-fun/issues/1466)). ALTER TABLE DROP
+[#545](https://github.com/kazuk/sql-fun/issues/545). PostgreSQL ALTER SEQUENCE RENAME TO
+does not update sequence catalog entries yet
+([#1466](https://github.com/kazuk/sql-fun/issues/1466)). ALTER TABLE DROP
 COLUMN and DROP DEFAULT do not apply the respective removals to the catalog
 ([#1076](https://github.com/kazuk/sql-fun/issues/1076),
 [#1407](https://github.com/kazuk/sql-fun/issues/1407)). DROP TABLE records
@@ -56,9 +74,7 @@ OWNED BY table in CREATE SEQUENCE cannot be resolved, analysis reports
 ([#545](https://github.com/kazuk/sql-fun/issues/545)).
 ALTER SEQUENCE IF EXISTS syntax does not currently establish a no-diagnostic
 absent-target behavior; the implementation still reports a missing
-sequence. PostgreSQL DROP SEQUENCE does not remove the sequence from the
-analysis catalog ([#1453](https://github.com/kazuk/sql-fun/issues/1453)).
-SQLite does not have this PostgreSQL sequence-analysis path.
+sequence.
 
 SQLite/Turso CREATE SEQUENCE and DROP SEQUENCE analysis remains unimplemented;
 see the [statement support
@@ -72,6 +88,14 @@ These paths do not acquire PostgreSQL semantics from similarly named commands.
 - [table_not_found](../../diagnostics/table_not_found.md): an OWNED BY table
   cannot be resolved.
 - [sequence_not_found](../../diagnostics/sequence_not_found.md): ALTER SEQUENCE
-  cannot resolve its sequence target.
+  or DROP SEQUENCE cannot resolve its sequence target.
 - [sequence_ownership_mismatch](../../diagnostics/sequence_ownership_mismatch.md):
   the sequence and owning table have different schemas or known role owners.
+- [drop_sequence_wrong_kind](../../diagnostics/drop_sequence_wrong_kind.md):
+  the visible relation is a different kind.
+- [drop_sequence_dependency](../../diagnostics/drop_sequence_dependency.md):
+  a dependent object prevents a restrictive drop.
+- [drop_sequence_extension_member](../../diagnostics/drop_sequence_extension_member.md):
+  the sequence belongs to an extension.
+- [cross_database_drop_sequence](../../diagnostics/cross_database_drop_sequence.md):
+  the name specifies a database outside the selected catalog.

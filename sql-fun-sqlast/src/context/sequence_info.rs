@@ -1,6 +1,6 @@
 use crate::{
     names::{FullName, TableName},
-    sem::{AlterSequence, AnalysisError, CreateSequence, CreateTable},
+    sem::{AlterSequence, AnalysisError, CreateSequence, CreateTable, DropSequence},
 };
 
 /// get sequence definition
@@ -20,7 +20,10 @@ pub trait SequenceInfoRead {
         table
             .serial_sequences()
             .iter()
-            .filter_map(|sequence| self.get_sequence_impl(sequence.name()))
+            .filter_map(|sequence| {
+                self.get_sequence_impl(sequence.name())
+                    .filter(|visible| visible.same_catalog_identity(sequence))
+            })
             .collect()
     }
 
@@ -75,6 +78,9 @@ where
 {
     /// apply `alter sequence` statement to current schema
     fn apply_alter_sequence(self, alter_seq: &AlterSequence) -> Result<Self, AnalysisError>;
+
+    /// Apply a validated PostgreSQL sequence drop to the current schema.
+    fn apply_drop_sequence(self, statement: &DropSequence) -> Result<Self, AnalysisError>;
 
     /// apply `create sequence` statement to current schema
     fn apply_create_sequence(self, create_sequence: &CreateSequence)

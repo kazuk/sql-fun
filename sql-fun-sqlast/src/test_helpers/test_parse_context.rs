@@ -22,7 +22,7 @@ use crate::{
         CastDefinition, CatalogNameLookup, ColumnDefinition, Comment, CreateCompositeType,
         CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper, CreateFunction,
         CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
-        CreateTrigger, CreateView, CursorInfo, DataSource, DropTable, DropView,
+        CreateTrigger, CreateView, CursorInfo, DataSource, DropSequence, DropTable, DropView,
         ExtensionMembershipChange, ForeignServerDefinition, FromClause, FunctionOverloadCollection,
         FunctionParam, InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition,
         OperatorDefinition, OperatorFamily, OverloadVariant, OwnedObjectDefinition,
@@ -795,6 +795,10 @@ impl TypeInfoWrite for TestParseContext {
 
 impl SequenceInfoWrite for TestParseContext {
     fn apply_alter_sequence(self, _alter_seq: &AlterSequence) -> Result<Self, AnalysisError> {
+        todo!()
+    }
+
+    fn apply_drop_sequence(self, _statement: &DropSequence) -> Result<Self, AnalysisError> {
         todo!()
     }
 

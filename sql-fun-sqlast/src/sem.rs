@@ -67,6 +67,8 @@ mod def_elem;
 mod delete_statement;
 mod deprecated_lint;
 pub(crate) mod drop_function;
+mod drop_sequence;
+pub use self::drop_sequence::DropSequence;
 mod drop_view;
 pub use self::drop_view::{DropView, DropViewLookup, DropViewTarget};
 mod extension_membership;
@@ -519,6 +521,8 @@ pub enum SemAst {
     DropFunction(DropFunction),
     /// PostgreSQL DROP VIEW.
     DropView(DropView),
+    /// PostgreSQL sequence removal.
+    DropSequence(DropSequence),
     /// Analyzed PostgreSQL DROP MATERIALIZED VIEW.
     DropMaterializedView(DropView),
 

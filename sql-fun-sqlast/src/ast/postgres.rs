@@ -5,8 +5,8 @@ use crate::{
         BooleanExpr, BooleanOperator, Call, CallKind, Case, CaseArm, Cast, CastTarget, Collate,
         Comment, CompositeType, CreateOperator, CreateRule, CreateTrigger, CreateType, CurrentOf,
         DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior, DropFunction,
-        DropMaterializedView, DropRule, DropTable, DropTrigger, DropView, EnumType, Expr,
-        Extension, ExtensionMembership, ForeignDataWrapper, ForeignServer, ForeignTable,
+        DropMaterializedView, DropRule, DropSequence, DropTable, DropTrigger, DropView, EnumType,
+        Expr, Extension, ExtensionMembership, ForeignDataWrapper, ForeignServer, ForeignTable,
         Indirection, Insert, Literal, Merge, Name, NamedArgument, Notify, NullTest, ObjectArgument,
         ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter,
         Query, Role, RoleMembership, Sequence, Slice, SqlValue, StatementNode, Subquery,
@@ -933,6 +933,9 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                 Some(syn::ObjectType::ObjectRule) => {
                     Ok(Self::drop_rule(DropRule::try_from(&drop)?))
                 }
+                Some(syn::ObjectType::ObjectSequence) => {
+                    Ok(Self::DropSequence(DropSequence::try_from(&drop)?))
+                }
                 Some(syn::ObjectType::ObjectView) => {
                     Ok(Self::drop_view(DropView::try_from(&drop)?))
                 }
@@ -1398,6 +1401,18 @@ fn drop_relation_names(value: &syn::DropStmt) -> Result<Vec<Name>, AnalysisError
         .iter()
         .map(|object| Name::try_from(object.as_list().get_items()))
         .collect()
+}
+
+impl TryFrom<&syn::DropStmt> for DropSequence {
+    type Error = AnalysisError;
+
+    fn try_from(value: &syn::DropStmt) -> Result<Self, AnalysisError> {
+        Ok(Self {
+            targets: drop_relation_names(value)?,
+            if_exists: value.get_missing_ok(),
+            behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,
+        })
+    }
 }
 
 impl TryFrom<&syn::DropStmt> for DropView {

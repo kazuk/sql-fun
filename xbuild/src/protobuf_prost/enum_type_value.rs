@@ -3,7 +3,7 @@ use convert_case::{Case, Casing};
 #[derive(serde::Deserialize, serde::Serialize)]
 pub struct EnumTypeValue {
     name: String,
-    pub(crate) number: i32,
+    number: i32,
 }
 
 impl EnumTypeValue {

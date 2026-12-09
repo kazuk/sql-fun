@@ -5,8 +5,7 @@ use crate::{
     names::{OperatorName, SchemaName},
     sem::{
         CommonType, OperatorDefinition, OperatorFamilyKey, OperatorIdentity, TypeReference,
-        conflict_masters::OperatorClasses,
-        operator_family::{MemberObject, OperatorFamilyStrategy},
+        conflict_masters::OperatorClasses, operator_family::OperatorFamilyStrategy,
         search_path::operator_search_keys,
     },
 };
@@ -30,24 +29,7 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
         family: &OperatorFamilyKey,
     ) -> Option<Vec<i32>> {
         let family = self.0.operator_family(family)?;
-        let mut strategies = family
-            .members
-            .iter()
-            .filter_map(|(slot, member)| {
-                let MemberObject::Operator(name) = &member.object else {
-                    return None;
-                };
-                if member.order_family.is_none()
-                    && declaration.matches_binary(name, &slot.left, &slot.right)
-                {
-                    Some(slot.number)
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>();
-        strategies.sort_unstable();
-        Some(strategies)
+        Some(family.search_strategies(declaration))
     }
 
     /// Known search registrations in the selected method, ordered by family and
@@ -62,18 +44,18 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
         let mut registrations = Vec::new();
         for family in self.0.operator_families() {
             let key = family.key();
-            if key.method == method
+            if key.method() == method
                 && let Some(strategies) = self.search_strategies(declaration, key)
             {
                 registrations.extend(strategies.into_iter().map(|strategy| (key, strategy)));
             }
         }
         registrations.sort_by(|(a, left), (b, right)| {
-            a.name
+            a.name()
                 .schema()
                 .map(SchemaName::as_str)
-                .cmp(&b.name.schema().map(SchemaName::as_str))
-                .then(a.name.name().as_str().cmp(b.name.name().as_str()))
+                .cmp(&b.name().schema().map(SchemaName::as_str))
+                .then(a.name().name().as_str().cmp(b.name().name().as_str()))
                 .then(left.cmp(right))
         });
         registrations

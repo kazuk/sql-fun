@@ -98,7 +98,7 @@ impl SemAst {
             AstStatementNode::AlterTypeSettings(ast) => ast.analyze(context),
             AstStatementNode::AlterEnum(ast) => Ok(Self::AlterEnum(ast.analyze(context)?)),
             AstStatementNode::Do(ast) => {
-                let span = ast.keyword_span.map(|span| {
+                let span = ast.keyword_span().map(|span| {
                     ::sql_fun_core::analysis_problem::StringSpan::new(span.offset(), span.len())
                 });
                 context.report_analysis_problem(AnalysisProblem::OpaqueDoBody(span))?;

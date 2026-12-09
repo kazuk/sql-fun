@@ -158,7 +158,7 @@ impl CreateOperatorClass {
             statement.failures.push(ClassFailure::Family);
             return Ok(statement);
         };
-        statement.family = Some(family.key.clone());
+        statement.family = Some(family.key().clone());
         let Some(input) = statement.input_type.clone() else {
             return Ok(statement);
         };
@@ -179,7 +179,7 @@ impl CreateOperatorClass {
                 match member {
                     MemberAnalysis::Bound(bound) => {
                         let (slot, member) = bound.binding.as_ref();
-                        family.members.insert(slot.clone(), member.clone());
+                        family.publish_validated_member(slot.clone(), member.clone());
                     }
                     MemberAnalysis::Storage(value) if value.typ != input => {
                         storage = Some(&value.typ)
@@ -189,7 +189,7 @@ impl CreateOperatorClass {
             }
             let class = OperatorClassDefinition::from_declaration(
                 &name,
-                &family.key,
+                family.key(),
                 &input,
                 syntax.is_default(),
                 storage,
@@ -257,7 +257,7 @@ impl CreateOperatorClass {
             }
             let Some((slot, member)) = resolve_family_member(
                 member,
-                &family.key,
+                family.key(),
                 Some(input),
                 MemberOwner::Class(Box::new(name.clone())),
                 context,

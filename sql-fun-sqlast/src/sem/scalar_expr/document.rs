@@ -17,8 +17,14 @@ use crate::{
 /// Format and encoding as written on an input or output clause.
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct DocumentFormat {
-    pub(crate) format: JsonFormatType,
-    pub(crate) encoding: JsonEncoding,
+    format: JsonFormatType,
+    encoding: JsonEncoding,
+}
+
+impl DocumentFormat {
+    pub(crate) const fn new(format: JsonFormatType, encoding: JsonEncoding) -> Self {
+        Self { format, encoding }
+    }
 }
 
 /// An option with explicit references into the analyzed operand list.

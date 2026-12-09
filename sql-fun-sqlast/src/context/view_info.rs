@@ -8,9 +8,23 @@ use crate::{
 #[derive(Default)]
 pub struct ViewDependents {
     /// Views whose defining queries depend on the relation.
-    pub queries: Vec<FullName>,
+    queries: Vec<FullName>,
     /// Views with column defaults that depend on the relation.
-    pub defaults: Vec<FullName>,
+    defaults: Vec<FullName>,
+}
+
+impl ViewDependents {
+    /// Construct the dependencies reported by a catalog.
+    #[must_use]
+    pub const fn new(queries: Vec<FullName>, defaults: Vec<FullName>) -> Self {
+        Self { queries, defaults }
+    }
+
+    /// Split defining-query dependencies and column-default dependencies.
+    #[must_use]
+    pub fn into_parts(self) -> (Vec<FullName>, Vec<FullName>) {
+        (self.queries, self.defaults)
+    }
 }
 
 /// get view definition

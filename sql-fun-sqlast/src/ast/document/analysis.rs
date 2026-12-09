@@ -409,10 +409,7 @@ impl JsonFormat {
     }
 
     const fn semantic(&self) -> DocumentFormat {
-        DocumentFormat {
-            format: self.format_type,
-            encoding: self.encoding,
-        }
+        DocumentFormat::new(self.format_type, self.encoding)
     }
 
     fn record_input(&self, operand: usize, options: &mut Vec<DocumentOption>) {

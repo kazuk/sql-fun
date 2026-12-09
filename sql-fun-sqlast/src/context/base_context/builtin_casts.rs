@@ -22,9 +22,9 @@ pub struct PgBuiltinCasts {}
 
 #[derive(Debug, serde::Deserialize)]
 pub struct CastInfo {
-    pub func: String,
+    func: String,
     method: CastMethod,
-    pub context: String,
+    context: String,
     #[serde(default, rename = "is_prefferd")]
     preferred: bool,
 }

@@ -190,8 +190,8 @@ impl ConstrainedExpr {
         {
             let conversion = TypeCastExpr::resolved_conversion(context, argument, target);
             let nullability = ConversionNullability::analyze(context, conversion.as_ref());
-            self.cast_element_result_may_be_null = nullability.element;
-            self.not_null = if nullability.result {
+            self.cast_element_result_may_be_null = nullability.element();
+            self.not_null = if nullability.result() {
                 Some(false)
             } else if self.cast_element_result_may_be_null.is_some()
                 || (argument.as_array().is_some() && argument.get_type().as_ref() == Some(target))

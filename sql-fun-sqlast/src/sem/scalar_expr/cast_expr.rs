@@ -65,8 +65,8 @@ impl ImplicitCastExpr {
         conversion: &ResolvedCast,
     ) {
         let nullability = ConversionNullability::analyze(context, Some(conversion));
-        self.result_may_be_null = nullability.result;
-        self.element_result_may_be_null = nullability.element;
+        self.result_may_be_null = nullability.result();
+        self.element_result_may_be_null = nullability.element();
     }
 
     #[cfg(test)]
@@ -176,8 +176,8 @@ impl TypeCastExpr {
 
     fn set_conversion(&mut self, context: &impl ParseContext, conversion: Option<&ResolvedCast>) {
         let nullability = ConversionNullability::analyze(context, conversion);
-        self.result_may_be_null = nullability.result;
-        self.element_result_may_be_null = nullability.element;
+        self.result_may_be_null = nullability.result();
+        self.element_result_may_be_null = nullability.element();
     }
 
     pub(super) fn analyze_conversion(
@@ -243,11 +243,19 @@ impl SemScalarExprNode for TypeCastExpr {
 }
 
 pub(super) struct ConversionNullability {
-    pub(super) result: bool,
-    pub(super) element: Option<bool>,
+    result: bool,
+    element: Option<bool>,
 }
 
 impl ConversionNullability {
+    pub(super) const fn result(&self) -> bool {
+        self.result
+    }
+
+    pub(super) const fn element(&self) -> Option<bool> {
+        self.element
+    }
+
     pub(super) fn analyze(context: &impl ParseContext, conversion: Option<&ResolvedCast>) -> Self {
         Self {
             result: conversion.is_some_and(|cast| cast.may_return_null_for_non_null_input(context)),

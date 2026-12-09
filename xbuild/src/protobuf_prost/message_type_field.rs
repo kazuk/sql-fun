@@ -9,10 +9,14 @@ pub struct MessageTypeField {
     r#type: String,
     json_name: String,
     type_name: Option<String>,
-    pub(crate) oneof_index: Option<i32>,
+    oneof_index: Option<i32>,
 }
 
 impl MessageTypeField {
+    pub const fn is_oneof_member(&self) -> bool {
+        self.oneof_index.is_some()
+    }
+
     /// `field_name`
     pub fn field_name(&self) -> &str {
         &self.name

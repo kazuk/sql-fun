@@ -274,12 +274,7 @@ impl CreateTable {
                     context.creation_name(table.name().full_name(), table.temporary())?;
                 let indexes = table.declared_indexes(&identity)?;
                 let definition = table.clone();
-                let scope = ForeignKeyIndexScope {
-                    table: &identity,
-                    definition: Some(&definition),
-                    indexes: &indexes,
-                    drops: None,
-                };
+                let scope = ForeignKeyIndexScope::new(&identity, Some(&definition), &indexes, None);
                 for constraint in table.constraints.values_mut() {
                     if let Constraint::Foreign(key) = constraint {
                         key.resolve_supporting_index(context, &scope)?;
@@ -374,7 +369,7 @@ impl CreateTable {
                 let target_type = if let Some(target) = target.relation()
                     && let Some(referenced_column) = referenced_column
                 {
-                    let definition = if target.full_name() == scope.table {
+                    let definition = if target.full_name() == scope.table() {
                         Some(&*self)
                     } else {
                         context.get_table_impl(target.full_name())

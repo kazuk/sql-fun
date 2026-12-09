@@ -714,12 +714,12 @@ impl AdditionAnalysis {
             }
         }
         if context.dialect() == Dialect::postgres() {
-            let scope = ForeignKeyIndexScope {
-                table: table.full_name(),
-                definition: self.staged.as_ref(),
-                indexes: &self.indexes,
-                drops: Some(&self.constraint_drops),
-            };
+            let scope = ForeignKeyIndexScope::new(
+                table.full_name(),
+                self.staged.as_ref(),
+                &self.indexes,
+                Some(&self.constraint_drops),
+            );
             for command in &mut self.commands {
                 match command {
                     AlterObjSubCommand::AddConstraint(Constraint::Foreign(key)) => {

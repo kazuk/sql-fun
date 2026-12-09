@@ -74,10 +74,30 @@ mod test_rename_supporting_index {
 }
 
 pub(crate) struct ForeignKeyIndexScope<'a> {
-    pub(crate) table: &'a NamesFullName,
-    pub(crate) definition: Option<&'a CreateTable>,
-    pub(crate) indexes: &'a [CreateIndex],
-    pub(crate) drops: Option<&'a DependencyDropAnalysis>,
+    table: &'a NamesFullName,
+    definition: Option<&'a CreateTable>,
+    indexes: &'a [CreateIndex],
+    drops: Option<&'a DependencyDropAnalysis>,
+}
+
+impl<'a> ForeignKeyIndexScope<'a> {
+    pub(crate) const fn table(&self) -> &'a NamesFullName {
+        self.table
+    }
+
+    pub(crate) const fn new(
+        table: &'a NamesFullName,
+        definition: Option<&'a CreateTable>,
+        indexes: &'a [CreateIndex],
+        drops: Option<&'a DependencyDropAnalysis>,
+    ) -> Self {
+        Self {
+            table,
+            definition,
+            indexes,
+            drops,
+        }
+    }
 }
 
 /// A completed target lookup: `None` means the relation was unresolved.

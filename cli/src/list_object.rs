@@ -74,13 +74,13 @@ impl ListObjectCommand {
             .context_handle()
             .as_ref()
             .context("schema initialization returned no context")?;
-        let request = ListObjectArgs {
-            context_handle: context_handle.clone(),
-            object_kinds: self.kind.clone(),
-            name_prefix: self.name_prefix.clone(),
-            name_contains: self.name_contains.clone(),
-            schema: self.schema.clone(),
-        };
+        let request = ListObjectArgs::new(
+            context_handle.clone(),
+            self.kind.clone(),
+            self.name_prefix.clone(),
+            self.name_contains.clone(),
+            self.schema.clone(),
+        );
         let result: Collection<ObjectSummary> =
             request_typed(&mut client, "list_object", &request).await?;
         let mut output = std::io::stdout().lock();
@@ -89,13 +89,15 @@ impl ListObjectCommand {
             writeln!(output)?;
         } else {
             for item in result.items() {
-                if item.display_hint.is_empty() {
-                    writeln!(output, "{}\t{}", item.qualified_name, item.resource_id)?;
+                if item.display_hint().is_empty() {
+                    writeln!(output, "{}\t{}", item.qualified_name(), item.resource_id())?;
                 } else {
                     writeln!(
                         output,
                         "{}\t{}\t{}",
-                        item.qualified_name, item.display_hint, item.resource_id
+                        item.qualified_name(),
+                        item.display_hint(),
+                        item.resource_id()
                     )?;
                 }
             }

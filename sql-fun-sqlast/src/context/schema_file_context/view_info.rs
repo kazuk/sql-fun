@@ -47,9 +47,8 @@ impl CascadeRemoval for DependentView {
     }
 
     fn dependents(&self, catalog: &dyn BaseParseContext) -> Vec<Box<dyn CascadeRemoval>> {
-        catalog
-            .view_dependents(&self.0)
-            .queries
+        let (queries, _) = catalog.view_dependents(&self.0).into_parts();
+        queries
             .into_iter()
             .map(|name| Box::new(Self(name)) as Box<dyn CascadeRemoval>)
             .collect()
@@ -503,10 +502,10 @@ impl ViewInfoRead for SchemaCatalog {
     }
 
     fn view_dependents(&self, name: &FullName) -> ViewDependents {
-        let mut dependents = self.base.view_dependents(name);
+        let (mut queries, mut defaults) = self.base.view_dependents(name).into_parts();
         for (owners, index) in [
-            (&mut dependents.queries, &self.views.query_dependents),
-            (&mut dependents.defaults, &self.views.default_dependents),
+            (&mut queries, &self.views.query_dependents),
+            (&mut defaults, &self.views.default_dependents),
         ] {
             owners.retain(|owner| !self.views.dependencies.contains_key(owner));
             if let Some(local) = index.get(name) {
@@ -519,7 +518,7 @@ impl ViewInfoRead for SchemaCatalog {
                 )
             });
         }
-        dependents
+        ViewDependents::new(queries, defaults)
     }
 
     fn get_view_impl(&self, key: &FullName) -> Option<&ViewLike> {

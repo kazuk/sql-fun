@@ -51,7 +51,7 @@ impl EnumType {
     fn none_variant_value(&self) -> i32 {
         self.value
             .iter()
-            .map(|v| v.number)
+            .map(EnumTypeValue::variant_value)
             .max()
             .unwrap_or_default()
             + 1
@@ -144,7 +144,7 @@ impl StructTypesCommand {
             if struct_type.struct_type_name() == "SummaryResult" {
                 continue;
             }
-            if struct_type.field().iter().all(|f| f.oneof_index.is_none()) {
+            if struct_type.field().iter().all(|f| !f.is_oneof_member()) {
                 eprintln!("{struct_type:?}");
 
                 let mut struct_source = String::new();

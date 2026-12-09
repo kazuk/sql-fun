@@ -12,19 +12,53 @@ pub struct TestProjectDir(tempfile::TempDir);
 /// Test fixture containing a manifest and matching schema dump.
 pub struct TestMetadataProject {
     /// Path to the generated manifest fixture.
-    pub metadata_file: PathBuf,
+    metadata_file: PathBuf,
     /// Path to the generated schema dump fixture.
-    pub schema_file: PathBuf,
+    schema_file: PathBuf,
+}
+
+impl TestMetadataProject {
+    /// Return the fixture metadata file path.
+    #[must_use]
+    pub fn metadata_file(&self) -> &Path {
+        &self.metadata_file
+    }
+
+    /// Return the fixture schema file path.
+    #[must_use]
+    pub fn schema_file(&self) -> &Path {
+        &self.schema_file
+    }
 }
 
 /// Test fixture containing a manifest, schema dump, and CTE catalog directory.
 pub struct TestMetadataProjectWithCte {
     /// Path to the generated manifest fixture.
-    pub metadata_file: PathBuf,
+    metadata_file: PathBuf,
     /// Path to the generated schema dump fixture.
-    pub schema_file: PathBuf,
+    schema_file: PathBuf,
     /// Path to the generated CTE catalog directory fixture.
-    pub cte_catalog_dir: PathBuf,
+    cte_catalog_dir: PathBuf,
+}
+
+impl TestMetadataProjectWithCte {
+    /// Return the fixture metadata file path.
+    #[must_use]
+    pub fn metadata_file(&self) -> &Path {
+        &self.metadata_file
+    }
+
+    /// Return the fixture schema file path.
+    #[must_use]
+    pub fn schema_file(&self) -> &Path {
+        &self.schema_file
+    }
+
+    /// Return the fixture cte catalog dir path.
+    #[must_use]
+    pub fn cte_catalog_dir(&self) -> &Path {
+        &self.cte_catalog_dir
+    }
 }
 
 /// Builder for environment collections used by metadata argument tests.

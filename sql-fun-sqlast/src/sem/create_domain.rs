@@ -87,6 +87,7 @@ impl CreateDomain {
     }
 
     pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
+        self.type_ref.rename_relation(old, new);
         if let Some(base) = &mut self.base_type {
             base.rename_relation(old, new);
         }

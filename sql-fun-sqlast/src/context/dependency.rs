@@ -264,6 +264,11 @@ impl DependencyRegistration {
         }
     }
 
+    pub(crate) fn with_dependent(mut self, dependent: DependencyIdentity) -> Self {
+        self.dependent = dependent;
+        self
+    }
+
     pub(crate) fn remove(
         &self,
         context: &mut SchemaFileContext,

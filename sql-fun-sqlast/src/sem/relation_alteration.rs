@@ -20,6 +20,38 @@ use crate::{
     },
 };
 
+/// The target and applicability of a PostgreSQL type rename.
+#[derive(Debug, Clone)]
+pub struct TypeRename {
+    source: FullName,
+    requested_destination: FullName,
+    destination: Result<FullName, &'static str>,
+}
+
+impl TypeRename {
+    /// The resolved source name, or the written name if resolution failed.
+    pub const fn source(&self) -> &FullName {
+        &self.source
+    }
+
+    /// The destination as written in the statement.
+    pub const fn requested_destination(&self) -> &FullName {
+        &self.requested_destination
+    }
+
+    /// The reason this rename cannot be applied.
+    pub fn rejection(&self) -> Option<&str> {
+        self.destination.as_ref().err().copied()
+    }
+
+    pub(super) fn apply(&self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
+        if let Ok(destination) = &self.destination {
+            context.rename_type(&self.source, destination)?;
+        }
+        Ok(())
+    }
+}
+
 /// Coordinates ALTER semantics and catalog application across relation kinds.
 pub(crate) struct RelationAlteration;
 
@@ -200,6 +232,28 @@ impl RelationAlteration {
             }
             _ => return Ok(None),
         }
+        if matches!(
+            ast.kind(),
+            AstAlterRelationKind::CompositeType | AstAlterRelationKind::Domain
+        ) {
+            let requested = FullName::from_ast_name(ast.name())?;
+            let target = FullName::from_ast_name(destination)?;
+            let source = context.resolve_declared_type_name(&requested, true);
+            let destination = source.as_ref().map_or(Err("type does not exist"), |name| {
+                Self::resolve_type_rename(name, &target, &ast.kind(), context)
+            });
+            if let Err(reason) = destination {
+                context.report_analysis_problem(AnalysisProblem::query_analysis(
+                    ::sql_fun_core::analysis_problem::QueryAnalysisStage::Analysis,
+                    reason,
+                ))?;
+            }
+            return Ok(Some(SemAst::RenameType(TypeRename {
+                source: source.unwrap_or(requested),
+                requested_destination: target,
+                destination,
+            })));
+        }
         if matches!(ast.kind(), AstAlterRelationKind::Table) {
             Self::from_ast_table_rename(ast, context, source).map(Some)
         } else {
@@ -207,6 +261,34 @@ impl RelationAlteration {
                 "unsupported PostgreSQL object rename",
             ))
         }
+    }
+    fn resolve_type_rename(
+        old: &FullName,
+        target: &FullName,
+        kind: &AstAlterRelationKind,
+        context: &impl ParseContext,
+    ) -> Result<FullName, &'static str> {
+        let definition = context.get_type_impl(old).expect("resolved type");
+        if matches!(kind, AstAlterRelationKind::Domain) && !definition.is_domain() {
+            return Err("target is not a domain");
+        }
+        if definition.is_shell() {
+            return Err("target type is only a shell");
+        }
+        if definition.is_relation_type() || context.get_view_impl(old).is_some() {
+            return Err("use ALTER TABLE or ALTER VIEW to rename a relation row type");
+        }
+        let new = old.schema().map_or_else(
+            || target.clone(),
+            |schema| FullName::with_schema(schema.as_str(), target.name().as_str()),
+        );
+        if context.get_type_impl(&new).is_some()
+            || (definition.is_composite_type() && context.object_kind(&new).is_some())
+            || context.array_type_by_catalog_name(&new).is_some()
+        {
+            return Err("type rename destination already exists");
+        }
+        Ok(new)
     }
 }
 
@@ -254,10 +336,14 @@ mod test_analyze_type_introducing_rename {
                         .is_ok()
                 );
             }
-            (true, _) => assert!(matches!(
+            (true, AlterRelationKind::View) => assert!(matches!(
                 outcome,
                 Err(AnalysisError::UnexpectedInput(reason))
                     if reason == "unsupported PostgreSQL object rename"
+            )),
+            (true, _) => assert!(matches!(
+                outcome?,
+                Some(crate::sem::SemAst::RenameType(rename)) if rename.rejection().is_some()
             )),
         }
         Ok(())

@@ -112,6 +112,72 @@ impl SchemaCatalog {
         }
     }
 
+    pub(super) fn rename_declared_type_dependencies(
+        &mut self,
+        old: &FullName,
+        new: &FullName,
+        definition: &TypeDefinition,
+    ) {
+        let mut identities = Vec::new();
+        for array in [false, true] {
+            identities.push((
+                DependencyIdentity::Type(TypeReference::concrete_type_ref(old, array)),
+                DependencyIdentity::Type(TypeReference::concrete_type_ref(new, array)),
+            ));
+        }
+        if definition.is_composite_type() {
+            identities.push((
+                DependencyIdentity::Relation(old.clone()),
+                DependencyIdentity::Relation(new.clone()),
+            ));
+            for column in definition.get_composite_type_columns().names() {
+                identities.push((
+                    DependencyIdentity::Column(old.clone(), column.clone()),
+                    DependencyIdentity::Column(new.clone(), column),
+                ));
+            }
+        }
+        let mut edges = Vec::new();
+        for (original, _) in &identities {
+            for edge in self.registered_dependents(original) {
+                edges.push((original.clone(), edge.clone()));
+            }
+            for target in self.dependency_targets(original) {
+                if !identities.iter().any(|(identity, _)| identity == target) {
+                    edges.extend(
+                        self.registered_dependents(target)
+                            .iter()
+                            .filter(|edge| edge.dependent() == original)
+                            .map(|edge| (target.clone(), edge.clone())),
+                    );
+                }
+            }
+        }
+        for (target, edge) in &edges {
+            self.unregister_dependency(target, edge.dependent());
+        }
+        let moved = |identity: &DependencyIdentity| {
+            identities
+                .iter()
+                .find(|(old, _)| old == identity)
+                .map_or_else(|| identity.clone(), |(_, new)| new.clone())
+        };
+        for (target, edge) in edges {
+            let target = moved(&target);
+            let dependent = moved(edge.dependent());
+            // Type edges for attributes capture their owning relation in the action.
+            if edge.kind() == DependencyKind::Normal
+                && matches!(target, DependencyIdentity::Type(_))
+                && matches!(dependent, DependencyIdentity::Column(_, _))
+                && &dependent != edge.dependent()
+            {
+                self.register_normal_type_edge(target, &dependent);
+            } else {
+                self.register_dependency(target, edge.with_dependent(dependent));
+            }
+        }
+    }
+
     pub(super) fn rename_table_type_dependencies(
         &mut self,
         old: &FullName,
@@ -454,6 +520,42 @@ mod type_dependency_tests {
                 .clone();
             edge.remove(&mut context, source)?;
         }
+        Ok(())
+    }
+
+    #[test]
+    fn composite_rename_updates_type_dependency_removal_owner() -> testresult::TestResult {
+        let context = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE TYPE prior AS (value mood);
+             CREATE TABLE removals (id integer);",
+        )?
+        .freeze();
+        let context = schema_creation::child(context);
+        let context = checks::apply(context, "ALTER TYPE prior RENAME TO renamed")?.into_context();
+        let alteration = checks::apply(context, "ALTER TABLE removals REPLICA IDENTITY FULL")?;
+        let (statement, mut context) = alteration.into_parts();
+        let name = FullName::with_schema("public", "renamed");
+        let relation = DependencyIdentity::Relation(name.clone());
+        let scheduled = [DependencyRegistration::new(
+            relation,
+            DependencyKind::Internal,
+            std::sync::Arc::new(GeneratedRelationType(name.clone())),
+        )];
+        let source = DependencyRemovalSource::from_alter_table(
+            statement.alter_table_statement().expect("ALTER TABLE"),
+        )
+        .with_dependents(&scheduled);
+        let column = DependencyIdentity::Column(name, "value".into());
+        let target = named_type("mood", false);
+        assert_edge(&context, &column, &target, DependencyKind::Normal);
+        let edge = context
+            .registered_dependents(&target)
+            .iter()
+            .find(|edge| edge.dependent() == &column)
+            .expect("renamed composite attribute")
+            .clone();
+        edge.remove(&mut context, source)?;
         Ok(())
     }
 

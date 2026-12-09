@@ -57,6 +57,17 @@ where
     /// Replace the existing type definition after a validated settings change.
     fn replace_type_settings(&mut self, name: &FullName, definition: &TypeDefinition);
 
+    /// Move a validated type definition and its catalog references.
+    fn rename_type(
+        &mut self,
+        _old: &FullName,
+        _new: &FullName,
+    ) -> Result<(), crate::error::AnalysisError> {
+        Err(crate::error::AnalysisError::unexpected_input_error(
+            "type rename requires a writable schema catalog",
+        ))
+    }
+
     /// register enum type
     fn insert_create_enum(&mut self, name: &FullName, create_enum_type: &CreateEnum);
 }

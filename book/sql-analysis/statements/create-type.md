@@ -111,9 +111,15 @@ analysis metadata without updating the type in the catalog. A type loaded
 from an extracted catalog can accumulate ALTER locations even when its
 CREATE location is unavailable.
 
-`ALTER TYPE ... RENAME TO` does not rename the catalog entry, and
-enum `ADD VALUE` and `RENAME VALUE` do not update catalog labels
-([#1467](https://github.com/kazuk/sql-fun/issues/1467)).
+`ALTER TYPE ... RENAME TO` changes the name in the schema catalog. Existing
+references, including array references, follow the renamed type. This form
+also accepts domains.
+
+For enums, `ALTER TYPE ... ADD VALUE` appends a label or inserts it next to
+the label specified by `BEFORE` or `AFTER`. `RENAME VALUE` replaces a label
+in its existing position. Later statements use the updated labels. A
+rejected alteration or an addition skipped by `IF NOT EXISTS` preserves the
+type and its history.
 
 PostgreSQL ALTER TYPE operations that alter composite types remain unimplemented
 and can terminate analysis

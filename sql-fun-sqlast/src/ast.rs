@@ -48,7 +48,9 @@ pub(crate) mod validation;
 
 pub(crate) use self::{
     create_operator::{AlterOperator, CreateOperator, DropOperator},
-    create_type::{AlterTypeSettings, BaseTypeOption, CreateType},
+    create_type::{
+        AlterEnum, AlterTypeSettings, BaseTypeOption, CreateType, EnumChange, EnumPosition,
+    },
     ddl::{CompositeType, Domain, Function, Index, Schema, TableAs},
     deparse::render_full_name,
     document::{
@@ -351,6 +353,7 @@ pub(crate) enum StatementNode {
     AlterOperatorFamily(Box<operator_family::AlterOperatorFamily>),
     CreateType(CreateType),
     AlterTypeSettings(AlterTypeSettings),
+    AlterEnum(AlterEnum),
     Sequence(Sequence),
     DropTable(DropTable),
     DropView(DropView),

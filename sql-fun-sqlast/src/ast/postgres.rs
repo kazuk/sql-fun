@@ -875,6 +875,11 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
             let class = CreateOperatorClass::try_from_with_tokens(&class, tokens)?;
             return Ok(Self::CreateOperatorClass(Box::new(class)));
         }
+        if let Some(alter) = value.as_alter_enum_stmt().as_inner() {
+            return Ok(Self::AlterEnum(super::AlterEnum::try_from_with_tokens(
+                &alter, tokens,
+            )?));
+        }
         if let Some(alter) = value.as_alter_type_stmt().as_inner() {
             return Ok(Self::alter_type_settings(
                 AlterTypeSettings::try_from_with_tokens(&alter, tokens)?,

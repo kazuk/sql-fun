@@ -195,6 +195,102 @@ CREATE TYPE "App"."Amount" (
 }
 
 #[derive(Clone, Debug)]
+pub(crate) enum EnumPosition {
+    Before(String),
+    After(String),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum EnumChange {
+    Add {
+        label: String,
+        position: Option<EnumPosition>,
+        if_not_exists: bool,
+    },
+    Rename {
+        old: String,
+        new: String,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct AlterEnum {
+    pub(crate) name: Name,
+    pub(crate) change: EnumChange,
+}
+
+impl TryFromWithTokens<&syn::AlterEnumStmt> for AlterEnum {
+    type Error = AnalysisError;
+
+    fn try_from_with_tokens(
+        statement: &syn::AlterEnumStmt,
+        tokens: &IVec<ScanToken>,
+    ) -> Result<Self, Self::Error> {
+        let name = Name::try_from(statement.get_type_name())?;
+        // Match the action with its following VALUE keyword, and the optional
+        // positioning keyword after the first string literal.
+        let kinds: Vec<_> = tokens
+            .iter()
+            .filter_map(|token| token.get_token().as_inner())
+            .filter(|token| !matches!(token, Token::CComment | Token::SqlComment))
+            .collect();
+        let action = kinds.windows(2).find_map(|pair| match pair {
+            [action @ (Token::AddP | Token::Rename), Token::ValueP] => Some(action),
+            _ => None,
+        });
+        let change = match action {
+            Some(Token::Rename) => EnumChange::Rename {
+                old: statement.get_old_val(),
+                new: statement.get_new_val(),
+            },
+            Some(Token::AddP) => {
+                let position = match kinds
+                    .iter()
+                    .skip_while(|kind| !matches!(kind, Token::Sconst | Token::Usconst))
+                    .find(|kind| matches!(kind, Token::Before | Token::After))
+                {
+                    Some(Token::Before) => {
+                        Some(EnumPosition::Before(statement.get_new_val_neighbor()))
+                    }
+                    Some(Token::After) => {
+                        Some(EnumPosition::After(statement.get_new_val_neighbor()))
+                    }
+                    _ => None,
+                };
+                EnumChange::Add {
+                    label: statement.get_new_val(),
+                    position,
+                    if_not_exists: statement.get_skip_if_new_val_exists(),
+                }
+            }
+            _ => return AnalysisError::raise_unexpected_input("enum label alteration"),
+        };
+        Ok(Self { name, change })
+    }
+}
+
+#[cfg(test)]
+mod test_enum_alter_conversion {
+    use crate::{ast::Dialect, parse_statements};
+
+    #[rstest::rstest]
+    #[case("ALTER TYPE mood ADD VALUE ''")]
+    #[case("ALTER TYPE mood ADD VALUE IF NOT EXISTS 'new' BEFORE ''")]
+    #[case("ALTER TYPE mood ADD VALUE 'new' AFTER ''")]
+    #[case("ALTER TYPE mood RENAME VALUE '' TO 'new'")]
+    #[case("ALTER TYPE mood RENAME VALUE 'old' TO ''")]
+    fn round_trips_empty_labels(#[case] sql: &str) -> testresult::TestResult {
+        let dialect = Dialect::postgres();
+        let statement = parse_statements(sql, dialect).next().expect("statement")?;
+        assert_eq!(
+            statement.deparse_sql(dialect)?,
+            sql.replace("TYPE mood", "TYPE \"mood\"")
+        );
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct AlterTypeSettings {
     name: Name,
     options: Vec<BaseTypeOption>,

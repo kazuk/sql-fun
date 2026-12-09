@@ -98,10 +98,7 @@ impl RenameUpdates {
         old: &TableName,
         new: &TableName,
     ) -> Result<Self, AnalysisError> {
-        let mut updates = Self::default();
-        updates.collect_relations(context, &RenameChange::relation(old, new))?;
-        updates.collect_types(context, old, new);
-        updates.collect_routines(context, old, new);
+        let mut updates = Self::prepare_type(context, old, new)?;
         updates.indexes = context
             .indexes_for_table(old)
             .into_iter()
@@ -111,6 +108,18 @@ impl RenameUpdates {
             index.rename_relation(old, new)?;
         }
         updates.sequences = context.sequences_owned_by(old);
+        Ok(updates)
+    }
+
+    pub(super) fn prepare_type(
+        context: &SchemaFileContext,
+        old: &TableName,
+        new: &TableName,
+    ) -> Result<Self, AnalysisError> {
+        let mut updates = Self::default();
+        updates.collect_relations(context, &RenameChange::relation(old, new))?;
+        updates.collect_types(context, old, new);
+        updates.collect_routines(context, old, new);
         Ok(updates)
     }
 

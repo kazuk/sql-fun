@@ -393,23 +393,29 @@ mod type_dependency_tests {
         )?
         .freeze();
         let target = named_type("mood", false);
-        let [original] = base.registered_dependents(&target) else {
-            panic!("expected one inherited registration");
-        };
+        let column =
+            DependencyIdentity::Column(FullName::with_schema("public", "t"), "value".into());
+        let original = base
+            .registered_dependents(&target)
+            .iter()
+            .find(|edge| edge.dependent() == &column)
+            .expect("inherited column registration");
         let after = schema_creation::apply(
             schema_creation::child(base.clone()),
             "ALTER TABLE t REPLICA IDENTITY FULL;",
         )?;
-        let [retained] = after.registered_dependents(&target) else {
-            panic!("expected one effective registration");
-        };
+        let retained = after
+            .registered_dependents(&target)
+            .iter()
+            .find(|edge| edge.dependent() == &column)
+            .expect("effective column registration");
         assert!(std::ptr::eq(original, retained));
         let after = schema_creation::apply(
             after,
             "ALTER TABLE t ADD COLUMN keep integer; ALTER TABLE t DROP COLUMN value;",
         )?;
-        assert!(after.registered_dependents(&target).is_empty());
-        assert_eq!(base.registered_dependents(&target).len(), 1);
+        assert!(after.direct_dependencies(&column).is_empty());
+        assert_edge(&base, &column, &target, DependencyKind::Normal);
         Ok(())
     }
 
@@ -433,15 +439,20 @@ mod type_dependency_tests {
             statement.alter_table_statement().expect("ALTER TABLE"),
         )
         .with_dependents(&scheduled);
-        for target in [
-            named_type("mood", false),
-            relation,
-            named_type("renamed", false),
+        let column =
+            DependencyIdentity::Column(FullName::with_schema("public", "renamed"), "value".into());
+        for (target, dependent) in [
+            (named_type("mood", false), column),
+            (relation, named_type("renamed", false)),
+            (named_type("renamed", false), named_type("renamed", true)),
         ] {
-            let [edge] = context.registered_dependents(&target) else {
-                panic!("expected one dependent");
-            };
-            edge.clone().remove(&mut context, source)?;
+            let edge = context
+                .registered_dependents(&target)
+                .iter()
+                .find(|edge| edge.dependent() == &dependent)
+                .expect("renamed dependent")
+                .clone();
+            edge.remove(&mut context, source)?;
         }
         Ok(())
     }

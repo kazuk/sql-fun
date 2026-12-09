@@ -588,15 +588,15 @@ impl CreateTable {
         Ok(true)
     }
 
-    pub(crate) fn has_serial_sequence(&self, name: &FullName) -> bool {
+    pub(crate) fn has_serial_sequence(&self, definition: &CreateSequence) -> bool {
         self.serial_sequences
             .iter()
-            .any(|sequence| sequence.name() == name)
+            .any(|sequence| sequence.same_catalog_identity(definition))
     }
 
-    pub(crate) fn rekey_serial_sequence(&mut self, old: &FullName, new: &FullName) {
+    pub(crate) fn rekey_serial_sequence(&mut self, old: &CreateSequence, new: &FullName) {
         for sequence in &mut self.serial_sequences {
-            if sequence.name() == old {
+            if sequence.same_catalog_identity(old) {
                 *sequence = sequence.with_catalog_name(new);
             }
         }

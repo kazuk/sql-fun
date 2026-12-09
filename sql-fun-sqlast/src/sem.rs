@@ -68,7 +68,7 @@ mod delete_statement;
 mod deprecated_lint;
 pub(crate) mod drop_function;
 mod drop_sequence;
-pub use self::drop_sequence::DropSequence;
+pub use self::drop_sequence::{DropSequence, DropSequenceLookup, DropSequenceTarget};
 mod drop_view;
 pub use self::drop_view::{DropView, DropViewLookup, DropViewTarget};
 mod extension_membership;

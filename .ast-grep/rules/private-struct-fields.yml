@@ -1,0 +1,19 @@
+id: private-struct-fields
+language: Rust
+severity: error
+message: Make this struct field private and use methods for external access.
+rule:
+  kind: visibility_modifier
+  inside:
+    any:
+      - kind: field_declaration
+        inside:
+          kind: field_declaration_list
+          inside:
+            kind: struct_item
+      - kind: ordered_field_declaration_list
+        inside:
+          kind: struct_item
+# Keep the vendored upstream implementation free of visibility patches.
+ignores:
+  - sql-fun-sqlast/src/sqlite_parser/upstream/**

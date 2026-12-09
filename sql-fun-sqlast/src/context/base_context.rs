@@ -673,7 +673,7 @@ impl BaseParseContext for BaseContext {
             );
         }
         for key in self.operator_families.keys() {
-            visit(NamedCatalogKind::OperatorFamily(&key.method), &key.name);
+            visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
         }
         for (_, definition) in self.types.iter() {
             if let Some(name) = definition.full_name() {

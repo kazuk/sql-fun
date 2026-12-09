@@ -5,9 +5,9 @@ pub(super) struct TrieNode<TValue> {
     /// key for this node
     key: BoxedKeyFragment,
     /// value of full match of `key_bytes`
-    pub(super) value: Option<TValue>,
+    value: Option<TValue>,
     /// values for continuing the key
-    pub(super) children: TrieLeaves<TValue>,
+    children: TrieLeaves<TValue>,
 }
 
 impl<TValue> TrieNode<TValue> {
@@ -109,7 +109,31 @@ impl<TValue> TrieNode<TValue> {
     }
 
     /// Split a fragment by this node's key, returning the remaining fragment if full match
-    pub(super) fn split_key<'a>(&self, key: &KeyFragment<'a>) -> Option<KeyFragment<'a>> {
+    pub(super) fn get(&self, key: &KeyFragment<'_>) -> Option<&TValue> {
+        let mut node = self;
+        let mut remaining = node.split_key(key)?;
+        loop {
+            if remaining.is_empty() {
+                return node.value.as_ref();
+            }
+            node = node.children.find_by_fragment(&remaining)?;
+            remaining = node.split_key(&remaining)?;
+        }
+    }
+
+    pub(super) fn get_mut(&mut self, key: &KeyFragment<'_>) -> Option<&mut TValue> {
+        let mut node = self;
+        let mut remaining = node.split_key(key)?;
+        loop {
+            if remaining.is_empty() {
+                return node.value.as_mut();
+            }
+            node = node.children.find_by_fragment_mut(&remaining)?;
+            remaining = node.split_key(&remaining)?;
+        }
+    }
+
+    fn split_key<'a>(&self, key: &KeyFragment<'a>) -> Option<KeyFragment<'a>> {
         let common = key.common_prefix_len(&self.key.as_ref());
         if common != self.key.as_ref().len() {
             return None;

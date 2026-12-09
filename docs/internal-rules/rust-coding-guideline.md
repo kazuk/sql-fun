@@ -509,14 +509,15 @@ Generated and vendored source files are excluded from the maintained-source scan
 
 ## Struct definitions
 
-- Public fields in `struct` are prohibited.  
+- Struct fields must omit all visibility modifiers, including named fields and
+  tuple fields in newtypes and other tuple structs.
   All access must go through constructors, getters, or methods to maintain
   encapsulation and allow future changes without breaking the public API.
   This prohibition includes restricted field visibility such as `pub(crate)`,
-  `pub(super)`, and `pub(in ...)`. Do not widen field visibility to make code
-  relocation or cross-module access compile. Use the owner's existing
-  operations, or add the smallest necessary constructor, read accessor, or
-  domain operation. Do not replace direct field access with unrestricted
+  `pub(super)`, `pub(self)`, and `pub(in ...)`. Do not widen field visibility
+  to make code relocation or cross-module access compile. Use the owner's
+  existing operations, or add the smallest necessary constructor, read accessor,
+  or domain operation. Do not replace direct field access with unrestricted
   mutable access that exposes the same representation.
 - Constructors
   - For single-parameter cases, it is recommended to implement `From` or

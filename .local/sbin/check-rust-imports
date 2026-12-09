@@ -24,3 +24,7 @@ if (( ${#existing_sources[@]} )); then
   echo "== Rust syntax lints (${#existing_sources[@]} source files)"
   ast-grep scan --config sgconfig.yml "${existing_sources[@]}"
 fi
+
+# Check generated fields separately to preserve the existing rules' scope.
+ast-grep scan --config sgconfig.yml --filter '^private-struct-fields$' \
+  sql-fun-sqlast/src/syn/generated.rs

@@ -296,9 +296,9 @@ mod tests {
         assert!(matches!(dropped.ast(), SemAst::DropOperator(drop) if drop.applicable()));
         let child = dropped.into_context().freeze();
         assert!(child.operator_class_definition(&class, "btree").is_none());
-        assert!(child.operator_family(&family).unwrap().members.is_empty());
+        assert!(child.operator_family(&family).unwrap().member_count() == 0);
         assert!(parent.operator_class_definition(&class, "btree").is_some());
-        assert_eq!(parent.operator_family(&family).unwrap().members.len(), 1);
+        assert_eq!(parent.operator_family(&family).unwrap().member_count(), 1);
 
         let loose =
             OperatorFamilyKey::new(FullName::with_schema("public", "loose_drop_ops"), "btree");
@@ -312,10 +312,10 @@ mod tests {
                 .context()
                 .operator_family(&loose)
                 .unwrap()
-                .members
-                .is_empty()
+                .member_count()
+                == 0
         );
-        assert_eq!(parent.operator_family(&loose).unwrap().members.len(), 1);
+        assert_eq!(parent.operator_family(&loose).unwrap().member_count(), 1);
         Ok(())
     }
 

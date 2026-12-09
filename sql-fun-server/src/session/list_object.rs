@@ -21,7 +21,7 @@ impl Session<'_, '_> {
         args: &ListObjectArgs,
     ) -> Result<::serde_json::Value, SqlFunServerApiError> {
         let schema = self
-            .context(&args.context_handle)
+            .context(args.context_handle())
             .ok_or(SqlFunServerApiError::InvalidContextHandle)?;
         let catalog = schema.base_context();
         let dialect = match catalog.get_args().sql_dialect(catalog.metadata()) {
@@ -53,9 +53,9 @@ fn summaries(
     summaries.sort_by(|(left, left_summary), (right, right_summary)| {
         name_order(left)
             .cmp(&name_order(right))
-            .then_with(|| left_summary.resource_id.cmp(&right_summary.resource_id))
+            .then_with(|| left_summary.resource_id().cmp(right_summary.resource_id()))
     });
-    summaries.dedup_by(|(_, left), (_, right)| left.resource_id == right.resource_id);
+    summaries.dedup_by(|(_, left), (_, right)| left.resource_id() == right.resource_id());
     summaries.into_iter().map(|(_, summary)| summary).collect()
 }
 
@@ -72,11 +72,7 @@ fn named_summaries(
             let resource_id = named_resource_id(kind_identity, kind.resource_token(), name);
             summaries.push((
                 name.clone(),
-                ObjectSummary {
-                    qualified_name,
-                    display_hint: String::new(),
-                    resource_id,
-                },
+                ObjectSummary::new(qualified_name, String::new(), resource_id),
             ));
         }
     });
@@ -117,11 +113,11 @@ fn routine_summaries(
                 .join(", ");
             summaries.push((
                 name.clone(),
-                ObjectSummary {
-                    qualified_name: qualified_name.clone(),
-                    display_hint: format!("({display_hint})"),
-                    resource_id: fields.join(":"),
-                },
+                ObjectSummary::new(
+                    qualified_name.clone(),
+                    format!("({display_hint})"),
+                    fields.join(":"),
+                ),
             ));
         }
     });
@@ -148,15 +144,15 @@ fn operator_summaries(
             let right = resource_type(right);
             summaries.push((
                 name.clone(),
-                ObjectSummary {
+                ObjectSummary::new(
                     qualified_name,
-                    display_hint: format!("({left}, {right})"),
-                    resource_id: format!(
+                    format!("({left}, {right})"),
+                    format!(
                         "{}:{}:{left}:{right}",
                         ListObjectKind::Operator.resource_token(),
                         resource_name(name)
                     ),
-                },
+                ),
             ));
         }
     });
@@ -179,14 +175,14 @@ fn cast_summaries(
             let target_key = resource_type(Some(&target));
             summaries.push((
                 name.clone(),
-                ObjectSummary {
-                    qualified_name: format!("({source} AS {target})"),
-                    display_hint: String::new(),
-                    resource_id: format!(
+                ObjectSummary::new(
+                    format!("({source} AS {target})"),
+                    String::new(),
+                    format!(
                         "{}:{source_key}:{target_key}",
                         ListObjectKind::Cast.resource_token()
                     ),
-                },
+                ),
             ));
         }
     }
@@ -244,18 +240,15 @@ fn selected(args: &ListObjectArgs, kind: ListObjectKind, name: &FullName) -> boo
     } else {
         name.schema().map(SchemaName::as_str)
     };
-    (args.object_kinds.is_empty() || args.object_kinds.contains(&kind))
+    (args.object_kinds().is_empty() || args.object_kinds().contains(&kind))
         && args
-            .name_prefix
-            .as_ref()
+            .name_prefix()
             .is_none_or(|prefix| local.starts_with(prefix))
         && args
-            .name_contains
-            .as_ref()
+            .name_contains()
             .is_none_or(|needle| local.contains(needle))
         && args
-            .schema
-            .as_deref()
+            .schema()
             .is_none_or(|selected| schema == Some(selected))
 }
 

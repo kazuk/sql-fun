@@ -548,7 +548,7 @@ impl SchemaFileContext {
         family: &OperatorFamily,
         classes: &[FullName],
     ) {
-        let method = &family.key.method;
+        let method = family.key().method();
         for name in classes {
             self.inner
                 .catalog
@@ -557,7 +557,7 @@ impl SchemaFileContext {
             self.inner
                 .catalog
                 .removed_operator_classes
-                .insert((name.clone(), method.clone()));
+                .insert((name.clone(), method.to_owned()));
         }
         self.inner.catalog.store_operator_family(family);
     }
@@ -939,7 +939,7 @@ impl SchemaCatalog {
             );
         }
         self.operator_families
-            .insert(family.key.clone(), family.clone());
+            .insert(family.key().clone(), family.clone());
     }
 }
 
@@ -1175,7 +1175,7 @@ impl BaseParseContext for SchemaCatalog {
             );
         }
         for key in self.operator_families.keys() {
-            visit(NamedCatalogKind::OperatorFamily(&key.method), &key.name);
+            visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
         }
         self.types.visit_names(|name| {
             if !self.renamed_types.contains(name) {

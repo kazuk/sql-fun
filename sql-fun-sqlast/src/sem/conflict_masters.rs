@@ -278,16 +278,16 @@ impl OperatorClassDefinition {
                 .as_str()
                 .to_owned(),
             name: name.name().as_str().to_owned(),
-            access_method: family.method.clone(),
+            access_method: family.method().to_owned(),
             family: OperatorFamilyIdentity {
                 schema: family
-                    .name
+                    .name()
                     .schema()
                     .expect("family is qualified")
                     .as_str()
                     .to_owned(),
-                name: family.name.name().as_str().to_owned(),
-                access_method: family.method.clone(),
+                name: family.name().name().as_str().to_owned(),
+                access_method: family.method().to_owned(),
             },
             input_type: CatalogTypeIdentity::from_reference(input),
             default,
@@ -297,7 +297,7 @@ impl OperatorClassDefinition {
     }
 
     pub(crate) fn belongs_to(&self, key: &OperatorFamilyKey) -> bool {
-        self.family.access_method() == key.method && self.family.qualified_name() == key.name
+        self.family.access_method() == key.method() && self.family.qualified_name() == *key.name()
     }
 
     pub(crate) fn has_input(&self, typ: &TypeReference) -> bool {

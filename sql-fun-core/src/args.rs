@@ -268,12 +268,12 @@ mod test_transferred_configuration {
         assert!(!environments.contains_key("SQL_FUN_DATASOURCE"));
         let restored = SqlFunArgs::from_environments(&environments).unwrap();
         assert_eq!(restored.datasource(), None);
-        assert_eq!(restored.metadata_file().unwrap(), fixture.metadata_file);
+        assert_eq!(restored.metadata_file().unwrap(), fixture.metadata_file());
         let metadata = restored.selected_metadata("default").unwrap();
         assert_eq!(restored.cte_catalog_dir(&metadata).unwrap(), Some(catalog));
         assert_eq!(
-            restored.schema_file(&fixture.metadata_file).unwrap(),
-            fixture.schema_file
+            restored.schema_file(fixture.metadata_file()).unwrap(),
+            fixture.schema_file()
         );
         assert_eq!(
             restored.postgres_search_path(&metadata).unwrap(),
@@ -300,7 +300,7 @@ mod test_transferred_configuration {
         let args = SqlFunArgs::builder(
             &TestMetadataEnvs::new()
                 .with_sql_fun_home(project.path())
-                .with_metadata_file(&fixture.metadata_file)
+                .with_metadata_file(fixture.metadata_file())
                 .into_map(),
         )
         .unwrap()
@@ -574,7 +574,7 @@ mod test_environments {
         let args = SqlFunArgs::builder(
             &TestMetadataEnvs::new()
                 .with_sql_fun_home(project.path())
-                .with_metadata_file(&fixture.metadata_file)
+                .with_metadata_file(fixture.metadata_file())
                 .into_map(),
         )
         .unwrap()
@@ -631,10 +631,10 @@ mod test_environments {
         let configured = restored.selected_metadata("configured").unwrap();
         assert_eq!(restored.datasource(), Some("default"));
         assert_eq!(restored.schema(), "qa");
-        assert_eq!(restored.metadata_file().unwrap(), fixture.metadata_file);
+        assert_eq!(restored.metadata_file().unwrap(), fixture.metadata_file());
         assert_eq!(
-            restored.schema_file(&fixture.metadata_file).unwrap(),
-            fixture.schema_file
+            restored.schema_file(fixture.metadata_file()).unwrap(),
+            fixture.schema_file()
         );
         assert_eq!(
             restored.cte_catalog_dir(&configured).unwrap(),
@@ -670,7 +670,7 @@ mod test_environments {
         let args = SqlFunArgs::builder(
             &TestMetadataEnvs::new()
                 .with_sql_fun_home(project.path())
-                .with_metadata_file(&fixture.metadata_file)
+                .with_metadata_file(fixture.metadata_file())
                 .with_schema("qa")
                 .into_map(),
         )
@@ -686,7 +686,7 @@ mod test_environments {
         assert_eq!(environments["SQL_FUN_PG_SEARCH_PATH"], "public");
         assert_eq!(
             environments["SQL_FUN_SCHEMA_FILE"],
-            fixture.schema_file.to_string_lossy()
+            fixture.schema_file().to_string_lossy()
         );
     }
 
@@ -701,7 +701,7 @@ mod test_environments {
         let mut builder = SqlFunArgs::builder(
             &TestMetadataEnvs::new()
                 .with_sql_fun_home(project.path())
-                .with_metadata_file(&fixture.metadata_file)
+                .with_metadata_file(fixture.metadata_file())
                 .with_schema("qa")
                 .into_map(),
         )?;
@@ -730,7 +730,7 @@ mod test_environments {
         let args = SqlFunArgs::builder(
             &TestMetadataEnvs::new()
                 .with_sql_fun_home(project.path())
-                .with_metadata_file(&fixture.metadata_file)
+                .with_metadata_file(fixture.metadata_file())
                 .into_map(),
         )
         .unwrap()
@@ -738,10 +738,10 @@ mod test_environments {
         .build()
         .unwrap();
 
-        std::fs::write(&fixture.metadata_file, "not valid = [").unwrap();
+        std::fs::write(fixture.metadata_file(), "not valid = [").unwrap();
         assert!(args.environments().is_err());
         std::fs::write(
-            &fixture.metadata_file,
+            fixture.metadata_file(),
             "[package.metadata.database.default]\nengine = 12\n",
         )
         .unwrap();
@@ -883,11 +883,11 @@ mod test_analysis_transfer {
     ) -> ::testresult::TestResult {
         let project = TestProjectDir::new()?;
         let fixture = write_postgres_metadata_project(&project);
-        std::fs::remove_file(&fixture.schema_file)?;
+        std::fs::remove_file(fixture.schema_file())?;
         let args = SqlFunArgs::builder(&std::collections::HashMap::new())?
-            .metadata_file(fixture.metadata_file.to_str().unwrap())
+            .metadata_file(fixture.metadata_file().to_str().unwrap())
             .sql_fun_home(project.path())
-            .schema_file(&fixture.schema_file)
+            .schema_file(fixture.schema_file())
             .datasource(Some("default".to_owned()))
             .postgres_extensions_dir(project.path().join("missing-extensions"))
             .build()?;

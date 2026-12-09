@@ -27,7 +27,7 @@ impl Preconditions {
             .map(|id| {
                 let resource = decode_resource_id(id)
                     .with_context(|| format!("expected a complete resource ID, got {id:?}"))?;
-                Ok((resource.kind, id.clone()))
+                Ok((resource.kind(), id.clone()))
             })
             .collect::<Result<BTreeSet<_>, ::anyhow::Error>>()?;
         self.kinds.extend(resources.iter().map(|(kind, _)| *kind));
@@ -42,13 +42,7 @@ impl Preconditions {
     ) -> BTreeMap<String, Case> {
         let mut listings = BTreeMap::new();
         for kind in &self.kinds {
-            let request = ListObjectArgs {
-                context_handle: handle.clone(),
-                object_kinds: vec![*kind],
-                name_prefix: None,
-                name_contains: None,
-                schema: None,
-            };
+            let request = ListObjectArgs::new(handle.clone(), vec![*kind], None, None, None);
             let response: Result<Collection<ObjectSummary>, _> =
                 request_typed(client, "list_object", &request).await;
             listings.insert(
@@ -57,7 +51,7 @@ impl Preconditions {
                     collection
                         .items()
                         .iter()
-                        .map(|item| item.resource_id.clone())
+                        .map(|item| item.resource_id().to_owned())
                         .collect::<BTreeSet<_>>()
                 }),
             );

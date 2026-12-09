@@ -101,10 +101,7 @@ impl Initialization {
         api: &Api,
         warnings: &mut Vec<::sql_fun_server_api::payloads::AnalysisProbrem>,
     ) -> Result<InitializedSchema, SqlFunServerApiError> {
-        let lint = ProjectDumpLints {
-            configuration: &self.lint_configuration,
-            warnings,
-        };
+        let lint = ProjectDumpLints::new(&self.lint_configuration, warnings);
         let service = api
             .schema_cache_service(&self.home)
             .map_err(SqlFunServerApiError::new_schema_context_initialize_failed)?;

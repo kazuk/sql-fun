@@ -229,22 +229,22 @@ mod test_apply_envs {
         MetadataArgs::apply_envs(&mut builder, &envs)?;
         let args = builder.build()?;
 
-        let metadata = parse_postgres_metadata(&fixture.metadata_file)?;
+        let metadata = parse_postgres_metadata(fixture.metadata_file())?;
 
         assert_eq!(args.sql_fun_home()?, home_dir.path().canonicalize()?);
         assert_eq!(args.metadata_format(), "TOML");
         assert_eq!(
             args.metadata_file_raw()?,
-            fixture.metadata_file.to_string_lossy().as_ref()
+            fixture.metadata_file().to_string_lossy().as_ref()
         );
         assert_eq!(
-            args.schema_file(&fixture.metadata_file)?,
-            fixture.schema_file
+            args.schema_file(fixture.metadata_file())?,
+            fixture.schema_file()
         );
         assert_eq!(args.sql_dialect(&metadata)?, SqlDialect::PostgreSQL);
         assert_eq!(
             args.cte_catalog_dir(&metadata)?,
-            Some(fixture.cte_catalog_dir.clone())
+            Some(fixture.cte_catalog_dir().to_path_buf())
         );
 
         Ok(())
@@ -491,8 +491,7 @@ mod test_schema_file {
     use crate::{
         args::metadata_args::MetadataArgsBuilder,
         test_helpers::{
-            TestMetadataProject, TestProjectDir, write_metadata_project, write_sql_fixture,
-            write_test_manifest,
+            TestProjectDir, write_metadata_project, write_sql_fixture, write_test_manifest,
         },
     };
 
@@ -515,17 +514,16 @@ mod test_schema_file {
     #[test]
     fn derives_schema_file_from_metadata_file_parent() -> TestResult {
         let project_dir = TestProjectDir::new()?;
-        let TestMetadataProject {
-            metadata_file,
-            schema_file,
-        } = write_metadata_project(&project_dir, "fixture", "qa")?;
+        let fixture = write_metadata_project(&project_dir, "fixture", "qa")?;
+        let metadata_file = fixture.metadata_file();
+        let schema_file = fixture.schema_file();
 
         let args = MetadataArgsBuilder::default()
             .metadata_file(metadata_file.to_string_lossy().into_owned())
             .schema("qa")
             .build()?;
 
-        assert_eq!(args.schema_file(&metadata_file)?, schema_file);
+        assert_eq!(args.schema_file(metadata_file)?, schema_file);
 
         Ok(())
     }
@@ -743,12 +741,12 @@ mod test_get_envs {
         let fixture = write_metadata_project_with_cte(&project_dir, "fixture", "qa", "cte")?;
 
         let metadata = parse_postgres_metadata_with_cte_catalog(
-            &fixture.metadata_file,
-            &fixture.cte_catalog_dir,
+            fixture.metadata_file(),
+            fixture.cte_catalog_dir(),
         )?;
         let args = MetadataArgsBuilder::default()
             .sql_fun_home(home_dir.path())
-            .metadata_file(fixture.metadata_file.to_string_lossy().into_owned())
+            .metadata_file(fixture.metadata_file().to_string_lossy().into_owned())
             .schema("qa")
             .build()?;
         let mut envs = HashMap::new();

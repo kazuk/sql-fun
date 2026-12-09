@@ -11,7 +11,7 @@ use crate::{
 
 #[derive(Clone, Debug)]
 pub(crate) struct DoStatement {
-    pub(crate) keyword_span: Option<StringSpan>,
+    keyword_span: Option<StringSpan>,
     #[cfg_attr(not(test), allow(dead_code, reason = "retained opaque DO body"))]
     body: Operand,
     #[cfg_attr(not(test), allow(dead_code, reason = "retained DO language clause"))]
@@ -23,6 +23,12 @@ pub(crate) struct DoStatement {
 struct Operand {
     text: String,
     span: Option<StringSpan>,
+}
+
+impl DoStatement {
+    pub(crate) const fn keyword_span(&self) -> Option<StringSpan> {
+        self.keyword_span
+    }
 }
 
 impl TryFromWithTokens<&syn::DoStmt> for DoStatement {

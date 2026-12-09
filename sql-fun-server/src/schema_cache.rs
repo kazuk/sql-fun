@@ -133,8 +133,20 @@ struct LoadedLayer {
 }
 
 pub(crate) struct ProjectDumpLints<'a> {
-    pub(crate) configuration: &'a ::sql_fun_core::LintConfigurations,
-    pub(crate) warnings: &'a mut Vec<::sql_fun_server_api::payloads::AnalysisProbrem>,
+    configuration: &'a ::sql_fun_core::LintConfigurations,
+    warnings: &'a mut Vec<::sql_fun_server_api::payloads::AnalysisProbrem>,
+}
+
+impl<'a> ProjectDumpLints<'a> {
+    pub(crate) const fn new(
+        configuration: &'a ::sql_fun_core::LintConfigurations,
+        warnings: &'a mut Vec<::sql_fun_server_api::payloads::AnalysisProbrem>,
+    ) -> Self {
+        Self {
+            configuration,
+            warnings,
+        }
+    }
 }
 
 enum FileLayer<'a> {

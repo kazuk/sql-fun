@@ -7,16 +7,66 @@ use crate::payloads::{CollectionTraversal, ContextHandle};
 #[derive(::serde::Deserialize, ::serde::Serialize)]
 pub struct ListObjectArgs {
     /// Session handle of the schema layer to enumerate.
-    pub context_handle: ContextHandle,
+    context_handle: ContextHandle,
     /// Match any of these concrete kinds. Omission and an empty list match all kinds.
     #[serde(default)]
-    pub object_kinds: Vec<ListObjectKind>,
+    object_kinds: Vec<ListObjectKind>,
     /// Literal case-sensitive prefix of the stored local name.
-    pub name_prefix: Option<String>,
+    name_prefix: Option<String>,
     /// Literal case-sensitive substring of the stored local name.
-    pub name_contains: Option<String>,
+    name_contains: Option<String>,
     /// Exact stored schema name.
-    pub schema: Option<String>,
+    schema: Option<String>,
+}
+
+impl ListObjectArgs {
+    /// Construct an instance with the supplied filters.
+    #[must_use]
+    pub const fn new(
+        context_handle: ContextHandle,
+        object_kinds: Vec<ListObjectKind>,
+        name_prefix: Option<String>,
+        name_contains: Option<String>,
+        schema: Option<String>,
+    ) -> Self {
+        Self {
+            context_handle,
+            object_kinds,
+            name_prefix,
+            name_contains,
+            schema,
+        }
+    }
+
+    /// Return the context handle.
+    #[must_use]
+    pub const fn context_handle(&self) -> &ContextHandle {
+        &self.context_handle
+    }
+
+    /// Return the object kinds.
+    #[must_use]
+    pub const fn object_kinds(&self) -> &[ListObjectKind] {
+        self.object_kinds.as_slice()
+    }
+
+    /// Return the name prefix.
+    #[must_use]
+    pub fn name_prefix(&self) -> Option<&str> {
+        self.name_prefix.as_deref()
+    }
+
+    /// Return the name contains.
+    #[must_use]
+    pub fn name_contains(&self) -> Option<&str> {
+        self.name_contains.as_deref()
+    }
+
+    /// Return the schema.
+    #[must_use]
+    pub fn schema(&self) -> Option<&str> {
+        self.schema.as_deref()
+    }
 }
 
 /// Concrete kinds accepted by schema enumeration.
@@ -123,9 +173,23 @@ resource_kind_tokens! {
 #[derive(Debug, Eq, PartialEq)]
 pub struct ResourceId<'a> {
     /// The concrete kind encoded by the resource token.
-    pub kind: ListObjectKind,
+    kind: ListObjectKind,
     /// The exact part of the ID following the kind token and delimiter.
-    pub identity: &'a str,
+    identity: &'a str,
+}
+
+impl<'a> ResourceId<'a> {
+    /// Return the kind.
+    #[must_use]
+    pub const fn kind(&self) -> ListObjectKind {
+        self.kind
+    }
+
+    /// Return the identity.
+    #[must_use]
+    pub const fn identity(&self) -> &'a str {
+        self.identity
+    }
 }
 
 /// Decode the resource ID envelope. Consumers interpreting kind-specific
@@ -147,11 +211,41 @@ pub fn decode_resource_id(value: &str) -> Option<ResourceId<'_>> {
 #[derive(Clone, Debug, ::serde::Deserialize, ::serde::Serialize)]
 pub struct ObjectSummary {
     /// SQL-qualified display name.
-    pub qualified_name: String,
+    qualified_name: String,
     /// Presentation-only disambiguation hint, possibly empty.
-    pub display_hint: String,
+    display_hint: String,
     /// Exact identity within the selected schema context.
-    pub resource_id: String,
+    resource_id: String,
+}
+
+impl ObjectSummary {
+    /// Construct an instance with the supplied display values and resource ID.
+    #[must_use]
+    pub const fn new(qualified_name: String, display_hint: String, resource_id: String) -> Self {
+        Self {
+            qualified_name,
+            display_hint,
+            resource_id,
+        }
+    }
+
+    /// Return the qualified name.
+    #[must_use]
+    pub fn qualified_name(&self) -> &str {
+        &self.qualified_name
+    }
+
+    /// Return the display hint.
+    #[must_use]
+    pub fn display_hint(&self) -> &str {
+        &self.display_hint
+    }
+
+    /// Return the resource id.
+    #[must_use]
+    pub fn resource_id(&self) -> &str {
+        &self.resource_id
+    }
 }
 
 impl CollectionTraversal for ObjectSummary {}
@@ -160,11 +254,31 @@ impl CollectionTraversal for ObjectSummary {}
 #[derive(Debug, Eq, PartialEq)]
 pub struct ResourceName {
     /// Catalog component, when explicitly retained.
-    pub catalog: Option<String>,
+    catalog: Option<String>,
     /// Schema component, when retained.
-    pub schema: Option<String>,
+    schema: Option<String>,
     /// Local identifier or operator symbol.
-    pub local: String,
+    local: String,
+}
+
+impl ResourceName {
+    /// Return the catalog.
+    #[must_use]
+    pub fn catalog(&self) -> Option<&str> {
+        self.catalog.as_deref()
+    }
+
+    /// Return the schema.
+    #[must_use]
+    pub fn schema(&self) -> Option<&str> {
+        self.schema.as_deref()
+    }
+
+    /// Return the local.
+    #[must_use]
+    pub fn local(&self) -> &str {
+        &self.local
+    }
 }
 
 /// Encode qualified resource-name components in their retained order.

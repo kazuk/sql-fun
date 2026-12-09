@@ -163,20 +163,8 @@ impl<TValue> TrieMap<TValue> {
         if key.is_empty() {
             return self.empty_node.as_ref();
         }
-        let mut frag = KeyFragment::from(key.as_bytes());
-        let mut node = self.nodes.find_by_fragment(&frag)?;
-        frag = node.split_key(&frag)?;
-        if frag.is_empty() {
-            return node.value.as_ref();
-        }
-
-        loop {
-            node = node.children.find_by_fragment(&frag)?;
-            frag = node.split_key(&frag)?;
-            if frag.is_empty() {
-                return node.value.as_ref();
-            }
-        }
+        let frag = KeyFragment::from(key.as_bytes());
+        self.nodes.find_by_fragment(&frag)?.get(&frag)
     }
 
     /// return true when key exists
@@ -189,20 +177,8 @@ impl<TValue> TrieMap<TValue> {
         if key.is_empty() {
             return self.empty_node.as_mut();
         }
-        let mut frag = KeyFragment::from(key.as_bytes());
-        let mut node = self.nodes.find_by_fragment_mut(&frag)?;
-        frag = node.split_key(&frag)?;
-        if frag.is_empty() {
-            return node.value.as_mut();
-        }
-
-        loop {
-            node = node.children.find_by_fragment_mut(&frag)?;
-            frag = node.split_key(&frag)?;
-            if frag.is_empty() {
-                return node.value.as_mut();
-            }
-        }
+        let frag = KeyFragment::from(key.as_bytes());
+        self.nodes.find_by_fragment_mut(&frag)?.get_mut(&frag)
     }
 
     /// Returns the number of entries in the map.

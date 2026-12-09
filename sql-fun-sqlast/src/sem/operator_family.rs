@@ -22,11 +22,21 @@ use crate::{
 /// Schema-qualified family name scoped to one index method.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct OperatorFamilyKey {
-    pub(crate) name: FullName,
-    pub(crate) method: String,
+    name: FullName,
+    method: String,
 }
 
 impl OperatorFamilyKey {
+    /// The schema-qualified name of the operator family.
+    pub(crate) const fn name(&self) -> &FullName {
+        &self.name
+    }
+
+    /// The index access method of the operator family.
+    pub(crate) fn method(&self) -> &str {
+        &self.method
+    }
+
     /// Create an exact key from a schema-qualified name and method.
     pub fn new(name: FullName, method: &str) -> Self {
         Self {
@@ -61,8 +71,8 @@ impl OperatorFamilyKey {
 /// Complete family state published by a schema layer.
 #[derive(Clone, Debug)]
 pub struct OperatorFamily {
-    pub(crate) key: OperatorFamilyKey,
-    pub(crate) members: HashMap<FamilySlot, FamilyMember>,
+    key: OperatorFamilyKey,
+    members: HashMap<FamilySlot, FamilyMember>,
 }
 
 impl OperatorFamily {
@@ -76,6 +86,36 @@ impl OperatorFamily {
             key,
             members: HashMap::new(),
         }
+    }
+
+    pub(crate) fn search_strategies(&self, declaration: &OperatorIdentity) -> Vec<i32> {
+        let mut strategies = self
+            .members
+            .iter()
+            .filter_map(|(slot, member)| {
+                let MemberObject::Operator(name) = &member.object else {
+                    return None;
+                };
+                if member.order_family.is_none()
+                    && declaration.matches_binary(name, &slot.left, &slot.right)
+                {
+                    Some(slot.number)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        strategies.sort_unstable();
+        strategies
+    }
+
+    pub(crate) fn publish_validated_member(&mut self, slot: FamilySlot, member: FamilyMember) {
+        self.members.insert(slot, member);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn member_count(&self) -> usize {
+        self.members.len()
     }
 
     pub(crate) fn operator_at(
@@ -143,17 +183,17 @@ pub(crate) enum MemberKind {
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct FamilySlot {
-    pub(crate) kind: MemberKind,
-    pub(crate) number: i32,
-    pub(crate) left: Arc<TypeReference>,
-    pub(crate) right: Arc<TypeReference>,
+    kind: MemberKind,
+    number: i32,
+    left: Arc<TypeReference>,
+    right: Arc<TypeReference>,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct FamilyMember {
-    pub(crate) object: MemberObject,
-    pub(crate) order_family: Option<Box<OperatorFamilyKey>>,
-    pub(crate) owner: MemberOwner,
+    object: MemberObject,
+    order_family: Option<Box<OperatorFamilyKey>>,
+    owner: MemberOwner,
 }
 
 #[derive(Clone, Debug)]

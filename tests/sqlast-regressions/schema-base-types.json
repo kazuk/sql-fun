@@ -312,5 +312,61 @@
         }
       ]
     }
+  },
+  {
+    "name": "inherited_fixed_rejects_extended_storage",
+    "sql": "ALTER TYPE public.inherited_fixed SET (STORAGE = extended)",
+    "expected": {
+      "diagnostics": [
+        "base_type_invalid_definition"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "inherited_non_plain_rejects_plain_storage",
+    "sql": "ALTER TYPE public.inherited_varlena SET (STORAGE = plain)",
+    "expected": {
+      "diagnostics": [
+        "base_type_invalid_definition"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "overridden_layout_permits_extended_storage",
+    "sql": "ALTER TYPE public.overridden_layout SET (STORAGE = extended)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "overridden_storage_permits_plain_storage",
+    "sql": "ALTER TYPE public.overridden_layout SET (STORAGE = plain)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "matching_inherited_binary_cast_remains_unverified",
+    "sql": "CREATE CAST (public.inherited_fixed AS pg_catalog.int4) WITHOUT FUNCTION",
+    "expected": {
+      "diagnostics": [
+        "unverified_binary_cast_compatibility"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "overridden_binary_cast_remains_unverified",
+    "sql": "CREATE CAST (public.overridden_layout AS pg_catalog.int4) WITHOUT FUNCTION",
+    "expected": {
+      "diagnostics": [
+        "unverified_binary_cast_compatibility"
+      ],
+      "columns": []
+    }
   }
 ]

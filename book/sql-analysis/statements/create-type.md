@@ -38,10 +38,17 @@ resolution. The opaque support-function names do not produce dependencies
 on individual routine overloads in the catalog. See
 [#1473](https://github.com/kazuk/sql-fun/issues/1473).
 
-A shell cannot serve as a table column type. Base definitions retain the
-written physical-layout options in order.
-A `LIKE` clause resolves its source type using PostgreSQL type names and
-the active search path. PostgreSQL validates the physical layout at execution.
+A shell cannot serve as a table column type. The schema catalog retains the
+completed type's support-function names, category, preferred status, delimiter,
+default, element type, collation capability, physical layout, and storage when
+available. The analyzed declaration retains the written option order.
+
+A `LIKE` clause resolves its source type using PostgreSQL type names and the
+active search path. The resulting type inherits the source's internal length,
+alignment, pass-by-value setting, and storage. Explicit settings override the
+corresponding inherited values regardless of their order. Inherited values stay
+unavailable when the source catalog lacks them. PostgreSQL validates the
+physical layout at execution.
 
 Array catalog names such as `_name` resolve to the same type as `name[]`
 when the name is available in the builtin catalog or can be determined from
@@ -77,7 +84,8 @@ directly, and an unqualified name resolves through the active search path.
 
 `RECEIVE`, `SEND`, `TYPMOD_IN`, `TYPMOD_OUT`, `ANALYZE`, and
 `SUBSCRIPT` accept an opaque support-function name, or `NONE` to remove the
-function in PostgreSQL. Analysis uses the same name handling as for a base
+function. Subsequent analysis sees the replacement name or the cleared setting
+in the effective catalog. Analysis uses the same name handling as for a base
 type declaration. For example, `ALTER TYPE pg_catalog.varchar SET (RECEIVE =
 pg_catalog.varcharrecv)` can be analyzed with the bundled catalog.
 `STORAGE` accepts `plain`,
@@ -87,6 +95,10 @@ non-plain setting cannot return to `plain`. If a statement repeats
 `STORAGE`, each assignment is checked against the setting before the
 statement and the last value takes effect. A rejected statement preserves
 the type and its previous settings.
+
+Builtin catalog entries can have unavailable settings. For example, the original
+support-function name may be unavailable until a schema statement sets it or
+explicitly clears it with `NONE`.
 
 A catalog extracted before base type eligibility and storage metadata were
 available may need a fresh extraction to analyze these alterations. PostgreSQL

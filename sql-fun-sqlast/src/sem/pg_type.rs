@@ -16,7 +16,7 @@ use crate::{
         ObjectPrivilegeDeclaration, OwnerSpecification, SourcePathWithSpan,
     },
 };
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 /// type definitions
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -66,11 +66,17 @@ impl std::hash::Hash for ShellTypeDefinition {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub(crate) struct PhysicalTypeLayout {
-    length: i16,
-    alignment: char,
-    by_value: bool,
+/// PostgreSQL physical layout facts, which can be known independently.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub struct PhysicalTypeLayout {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    length: Option<i16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    alignment: Option<char>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    by_value: Option<bool>,
 }
 
 /// PostgreSQL storage strategy for values of a type.
@@ -103,16 +109,104 @@ impl TypeStorage {
 }
 
 impl PhysicalTypeLayout {
-    pub(crate) const fn is_varlena(self) -> bool {
-        self.length == -1
+    /// PostgreSQL internal length, including negative codes for variable-length types.
+    #[must_use]
+    pub const fn length(self) -> Option<i16> {
+        self.length
+    }
+
+    /// PostgreSQL alignment code.
+    #[must_use]
+    pub const fn alignment(self) -> Option<char> {
+        self.alignment
+    }
+
+    /// Whether values are passed by value.
+    #[must_use]
+    pub const fn by_value(self) -> Option<bool> {
+        self.by_value
+    }
+
+    pub(crate) fn is_varlena(self) -> Option<bool> {
+        self.length.map(|length| length == -1)
     }
 
     pub(crate) const fn new(length: i16, alignment: char, by_value: bool) -> Self {
+        Self::from_parts(Some(length), Some(alignment), Some(by_value))
+    }
+
+    pub(crate) const fn from_parts(
+        length: Option<i16>,
+        alignment: Option<char>,
+        by_value: Option<bool>,
+    ) -> Self {
         Self {
             length,
             alignment,
             by_value,
         }
+    }
+}
+
+/// Additional effective PostgreSQL base type options.
+#[derive(Debug, Clone, Default, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BaseTypeOptions {
+    pub(super) declaration: Option<BaseTypeDeclarationOptions>,
+    pub(super) routines: BTreeMap<String, Option<FullName>>,
+}
+
+#[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) struct BaseTypeDeclarationOptions {
+    pub(super) preferred: bool,
+    pub(super) delimiter: char,
+    pub(super) default_text: Option<String>,
+    pub(super) element: Option<TypeReference>,
+}
+
+impl Default for BaseTypeDeclarationOptions {
+    fn default() -> Self {
+        Self {
+            preferred: false,
+            delimiter: ',',
+            default_text: None,
+            element: None,
+        }
+    }
+}
+
+impl BaseTypeOptions {
+    /// Whether the type is preferred in its category, when known.
+    #[must_use]
+    pub fn preferred(&self) -> Option<bool> {
+        self.declaration.as_ref().map(|options| options.preferred)
+    }
+
+    /// The element delimiter, when known.
+    #[must_use]
+    pub fn delimiter(&self) -> Option<char> {
+        self.declaration.as_ref().map(|options| options.delimiter)
+    }
+
+    /// The default text. The outer option indicates whether the setting is known.
+    #[must_use]
+    pub fn default_text(&self) -> Option<Option<&str>> {
+        self.declaration
+            .as_ref()
+            .map(|options| options.default_text.as_deref())
+    }
+
+    /// The element type. The outer option indicates whether the setting is known.
+    #[must_use]
+    pub fn element(&self) -> Option<Option<&TypeReference>> {
+        self.declaration
+            .as_ref()
+            .map(|options| options.element.as_ref())
+    }
+
+    /// The opaque name for a normalized role. The outer option indicates whether it is known.
+    #[must_use]
+    pub fn support_function(&self, role: &str) -> Option<Option<&FullName>> {
+        self.routines.get(role).map(Option::as_ref)
     }
 }
 
@@ -138,6 +232,8 @@ pub struct BuiltinTypeDefinition {
     alterable_base: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     storage: Option<TypeStorage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    base_type_options: Option<Box<BaseTypeOptions>>,
 }
 
 impl PartialEq for BuiltinTypeDefinition {
@@ -148,6 +244,7 @@ impl PartialEq for BuiltinTypeDefinition {
             && self.physical_layout == other.physical_layout
             && self.alterable_base == other.alterable_base
             && self.storage == other.storage
+            && self.base_type_options == other.base_type_options
     }
 }
 impl Eq for BuiltinTypeDefinition {}
@@ -159,6 +256,7 @@ impl std::hash::Hash for BuiltinTypeDefinition {
         self.physical_layout.hash(state);
         self.alterable_base.hash(state);
         self.storage.hash(state);
+        self.base_type_options.hash(state);
     }
 }
 
@@ -540,10 +638,13 @@ impl TypeDefinition {
             physical_layout: None,
             alterable_base: None,
             storage: None,
+            base_type_options: None,
         })
     }
 
-    pub(crate) const fn physical_layout(&self) -> Option<PhysicalTypeLayout> {
+    /// Known PostgreSQL physical layout facts.
+    #[must_use]
+    pub const fn physical_layout(&self) -> Option<PhysicalTypeLayout> {
         match self {
             Self::Builtin(definition) | Self::Base(definition) => definition.physical_layout,
             _ => None,
@@ -555,6 +656,26 @@ impl TypeDefinition {
             definition.physical_layout = Some(layout);
         }
         self
+    }
+
+    /// Additional retained PostgreSQL base type options, when available.
+    #[must_use]
+    pub fn base_type_options(&self) -> Option<&BaseTypeOptions> {
+        match self {
+            Self::Builtin(definition) | Self::Base(definition) => {
+                definition.base_type_options.as_deref()
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn base_type_options_mut(&mut self) -> &mut BaseTypeOptions {
+        match self {
+            Self::Builtin(definition) | Self::Base(definition) => definition
+                .base_type_options
+                .get_or_insert_with(Box::default),
+            _ => unreachable!("base type settings require a base definition"),
+        }
     }
 
     pub(crate) const fn with_builtin_alterability(mut self, alterable_base: Option<bool>) -> Self {
@@ -572,7 +693,9 @@ impl TypeDefinition {
         }
     }
 
-    pub(crate) const fn storage(&self) -> Option<TypeStorage> {
+    /// Known PostgreSQL storage strategy.
+    #[must_use]
+    pub const fn storage(&self) -> Option<TypeStorage> {
         match self {
             Self::Builtin(definition) | Self::Base(definition) => definition.storage,
             _ => None,
@@ -627,6 +750,7 @@ impl TypeDefinition {
             physical_layout: None,
             alterable_base: None,
             storage: None,
+            base_type_options: None,
         })
     }
 

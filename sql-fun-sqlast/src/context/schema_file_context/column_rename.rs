@@ -22,7 +22,9 @@ impl SchemaFileContext {
         table.stage_alter(alteration)?;
         table.rename_column_dependencies(rename, true)?;
         let updates = RenameUpdates::prepare_column(self, rename)?;
-        if let Some(source) = rename.source().and_then(|column| column.name().as_ref()) {
+        if let Some(column) = rename.source()
+            && let Some(source) = column.name()
+        {
             let name = target.full_name();
             self.inner.catalog.move_type_dependency_endpoint(
                 &DependencyIdentity::Column(name.clone(), source.clone()),

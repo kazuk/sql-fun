@@ -63,7 +63,7 @@ impl AlterSequence {
 
 /// An explicit sequence dependency, distinguishing OWNED BY NONE from an omitted edit.
 #[derive(Clone, Debug)]
-pub struct SequenceDependency(pub(crate) Option<SequenceOwnership>);
+pub struct SequenceDependency(Option<SequenceOwnership>);
 
 impl From<Option<&TableName>> for SequenceDependency {
     fn from(relation: Option<&TableName>) -> Self {
@@ -72,6 +72,10 @@ impl From<Option<&TableName>> for SequenceDependency {
 }
 
 impl SequenceDependency {
+    pub(crate) const fn ownership(&self) -> Option<&SequenceOwnership> {
+        self.0.as_ref()
+    }
+
     /// Bound owning column for an explicit OWNED BY target.
     pub const fn column(&self) -> Option<&ColumnName> {
         if let Some(owning) = &self.0 {

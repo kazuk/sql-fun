@@ -16,21 +16,39 @@ pub(crate) enum SequenceOwnership {
 
 #[derive(Clone, Debug)]
 pub(crate) struct SequenceOwningColumn {
-    pub(crate) table: TableName,
-    pub(crate) column: ColumnName,
+    table: TableName,
+    column: ColumnName,
+}
+
+impl SequenceOwningColumn {
+    const fn new(table: TableName, column: ColumnName) -> Self {
+        Self { table, column }
+    }
+
+    const fn table(&self) -> &TableName {
+        &self.table
+    }
+
+    const fn column(&self) -> &ColumnName {
+        &self.column
+    }
+
+    fn rename_table(&mut self, name: &TableName) {
+        self.table.clone_from(name);
+    }
 }
 
 impl SequenceOwnership {
     pub(crate) const fn table(&self) -> &TableName {
         match self {
             Self::Relation(table) => table,
-            Self::Column(owning) => &owning.table,
+            Self::Column(owning) => owning.table(),
         }
     }
 
     pub(crate) const fn column(&self) -> Option<&ColumnName> {
         if let Self::Column(owning) = self {
-            Some(&owning.column)
+            Some(owning.column())
         } else {
             None
         }
@@ -39,7 +57,7 @@ impl SequenceOwnership {
     pub(crate) fn rename_table(&mut self, name: &TableName) {
         match self {
             Self::Relation(table) => table.clone_from(name),
-            Self::Column(owning) => owning.table.clone_from(name),
+            Self::Column(owning) => owning.rename_table(name),
         }
     }
 }
@@ -126,10 +144,10 @@ impl CreateSequence {
     }
 
     pub(crate) fn bind_owner(&mut self, table: &TableName, column: &ColumnName) {
-        self.owned_by = Some(SequenceOwnership::Column(SequenceOwningColumn {
-            table: table.clone(),
-            column: column.clone(),
-        }));
+        self.owned_by = Some(SequenceOwnership::Column(SequenceOwningColumn::new(
+            table.clone(),
+            column.clone(),
+        )));
     }
 
     pub(crate) const fn can_apply(&self) -> bool {
@@ -198,7 +216,7 @@ impl CreateSequence {
     fn apply_alter_in(&mut self, alter_seq: &AlterSequence) -> Result<(), AnalysisError> {
         self.alter_statements.push(alter_seq.clone());
         if let Some(dependency) = alter_seq.owned_by() {
-            self.owned_by.clone_from(&dependency.0);
+            self.owned_by = dependency.ownership().cloned();
         }
 
         for cmd in alter_seq.commands() {

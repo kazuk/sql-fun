@@ -525,7 +525,10 @@ where
         if !self.permits_relation_creation(&name, Kind::composite_type(), false, false)? {
             return Ok(self);
         }
-        self.insert_create_composite_type(&name, create_comp_type);
+        let definition = create_comp_type
+            .clone()
+            .with_creation_location(self.get_source_path_with_span());
+        self.insert_create_composite_type(&name, &definition);
         Ok(self)
     }
 
@@ -538,7 +541,10 @@ where
         if !self.permits_type_creation(&name)? {
             return Ok(self);
         }
-        self.insert_create_domain(&name, create_domain);
+        let definition = create_domain
+            .clone()
+            .with_creation_location(self.get_source_path_with_span());
+        self.insert_create_domain(&name, &definition);
         Ok(self)
     }
 
@@ -593,7 +599,10 @@ where
         if !self.permits_type_creation(&name)? {
             return Ok(self);
         }
-        self.insert_create_enum(&name, create_enum_type);
+        let definition = create_enum_type
+            .clone()
+            .with_creation_location(self.get_source_path_with_span());
+        self.insert_create_enum(&name, &definition);
         Ok(self)
     }
 

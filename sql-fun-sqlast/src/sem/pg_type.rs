@@ -9,7 +9,7 @@ pub use self::{array::ArrayTypeDefinition, category::TypeCategory, type_ref::Typ
 use crate::ast::Dialect;
 
 use crate::{
-    context::{BaseParseContext, ParseContext},
+    context::{BaseParseContext, GetSourcePathWithSpan, ParseContext},
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         ColumnCollection, CreateCompositeType, CreateDomain, CreateEnum,
@@ -48,6 +48,8 @@ pub struct ShellTypeDefinition {
     reference: TypeReference,
     #[serde(skip)]
     applied_alter_locations: Vec<SourcePathWithSpan>,
+    #[serde(skip)]
+    creation_location: Option<SourcePathWithSpan>,
 }
 
 impl PartialEq for ShellTypeDefinition {
@@ -128,6 +130,8 @@ pub struct BuiltinTypeDefinition {
     privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
     #[serde(skip)]
     applied_alter_locations: Vec<SourcePathWithSpan>,
+    #[serde(skip)]
+    creation_location: Option<SourcePathWithSpan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     physical_layout: Option<PhysicalTypeLayout>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -242,6 +246,34 @@ where
 }
 
 impl TypeDefinition {
+    pub(crate) fn creation_location<'a>(
+        &'a self,
+        context: &'a (impl BaseParseContext + ?Sized),
+    ) -> Option<&'a SourcePathWithSpan> {
+        match self {
+            Self::Enum(definition) => definition.creation_location(),
+            Self::CompositeType(definition) => definition.creation_location(),
+            Self::Domain(definition) => definition.creation_location(),
+            Self::Shell(definition) => definition.creation_location.as_ref(),
+            Self::Base(definition) => definition.creation_location.as_ref(),
+            Self::TableRef(name, _) => context
+                .get_table_impl(name.full_name())
+                .map(GetSourcePathWithSpan::get_source_path_with_span),
+            Self::Array(_) | Self::Builtin(_) | Self::ImplicitComposite(_) => None,
+        }
+    }
+
+    pub(crate) fn set_shell_or_base_creation_location(
+        &mut self,
+        source: Option<&SourcePathWithSpan>,
+    ) {
+        match self {
+            Self::Shell(definition) => definition.creation_location = source.cloned(),
+            Self::Base(definition) => definition.creation_location = source.cloned(),
+            _ => unreachable!("expected a shell or base type"),
+        }
+    }
+
     /// Source locations of applied ALTER statements, in catalog application order.
     #[must_use]
     pub fn applied_alter_locations(&self) -> &[SourcePathWithSpan] {
@@ -282,6 +314,7 @@ impl TypeDefinition {
         Self::Shell(ShellTypeDefinition {
             reference,
             applied_alter_locations: Vec::new(),
+            creation_location: None,
         })
     }
 
@@ -503,6 +536,7 @@ impl TypeDefinition {
             collatable,
             privilege_declarations: Vec::new(),
             applied_alter_locations: Vec::new(),
+            creation_location: None,
             physical_layout: None,
             alterable_base: None,
             storage: None,
@@ -589,6 +623,7 @@ impl TypeDefinition {
             collatable: Some(collatable),
             privilege_declarations: Vec::new(),
             applied_alter_locations: Vec::new(),
+            creation_location: None,
             physical_layout: None,
             alterable_base: None,
             storage: None,

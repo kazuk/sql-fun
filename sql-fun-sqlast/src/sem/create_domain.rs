@@ -25,9 +25,20 @@ pub struct CreateDomain {
     privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
     #[serde(skip)]
     applied_alter_locations: Vec<SourcePathWithSpan>,
+    #[serde(skip)]
+    creation_location: Option<SourcePathWithSpan>,
 }
 
 impl CreateDomain {
+    pub(super) const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
+        self.creation_location.as_ref()
+    }
+
+    pub(crate) fn with_creation_location(mut self, source: Option<&SourcePathWithSpan>) -> Self {
+        self.creation_location = source.cloned();
+        self
+    }
+
     pub(super) fn applied_alter_locations(&self) -> &[SourcePathWithSpan] {
         &self.applied_alter_locations
     }
@@ -97,6 +108,7 @@ impl CreateDomain {
             owner: None,
             privilege_declarations: Vec::new(),
             applied_alter_locations: Vec::new(),
+            creation_location: None,
             category: None,
             type_ref: type_ref.clone(),
             base_type: base_type.clone(),

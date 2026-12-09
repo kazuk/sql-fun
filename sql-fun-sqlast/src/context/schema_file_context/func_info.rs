@@ -345,7 +345,10 @@ impl FunctionInfoWrite for SchemaFileContext {
             candidates.push(candidate);
         }
         if let Some(shell) = create_function.implicit_shell() {
-            self.insert_shell_or_base_type(shell.full_name().expect("named shell"), shell);
+            let name = shell.full_name().expect("named shell");
+            let mut shell = shell.clone();
+            shell.set_shell_or_base_creation_location(create_function.source());
+            self.insert_shell_or_base_type(name, &shell);
         }
         for candidate in candidates {
             let identity = candidate.ownership_identity(name);

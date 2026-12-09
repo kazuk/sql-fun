@@ -397,6 +397,7 @@ mod read_builtin_types_tests {
         for (schema, expected) in [("one", true), ("two", false)] {
             let name = FullName::with_schema(schema, "custom");
             let loaded = types.definitions.get(&name.to_string()).unwrap();
+            assert!(loaded.creation_location(&context).is_none());
             assert_eq!(
                 TypeReference::dynamic(loaded).collation_capability(&context),
                 Some(expected)

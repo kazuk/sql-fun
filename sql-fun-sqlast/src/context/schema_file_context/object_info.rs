@@ -97,10 +97,13 @@ impl SchemaCatalog {
             ViewDependencies::default()
         };
         let row_type = if Dialect::from(self.metadata()) == Dialect::postgres() {
-            Some(CreateCompositeType::new(
-                &name,
-                &definition.result_columns().composite_field_collection()?,
-            ))
+            Some(
+                CreateCompositeType::new(
+                    &name,
+                    &definition.result_columns().composite_field_collection()?,
+                )
+                .with_creation_location(definition.creation_location()),
+            )
         } else {
             None
         };

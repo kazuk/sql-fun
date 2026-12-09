@@ -289,11 +289,18 @@ impl FunctionInfoWrite for SchemaFileContext {
                 ViewTombstone::for_function_drop(definition, &cause),
             ));
         }
-        for (name, tombstone) in views {
-            self.inner.catalog.mask_view(name, tombstone)?;
-        }
         for (identity, _) in &removals {
             self.clear_dependencies(&DependencyIdentity::Routine(identity.clone().into()));
+        }
+        // A cascade can remove both a view and other views using its row type.
+        // Clear every removed view's column edges before masking any row type.
+        for (name, tombstone) in &views {
+            self.inner
+                .catalog
+                .clear_view_column_types(name, tombstone.definition())?;
+        }
+        for (name, tombstone) in views {
+            self.inner.catalog.mask_view(name, tombstone)?;
         }
         self.inner.catalog.function_tombstones.extend(removals);
         Ok(self)

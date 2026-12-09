@@ -349,6 +349,16 @@ impl SchemaCatalog {
         }
     }
 
+    pub(super) fn clear_view_column_types(
+        &mut self,
+        name: &FullName,
+        view: &ViewLike,
+    ) -> Result<(), AnalysisError> {
+        let columns = view.result_columns().composite_field_collection()?;
+        self.clear_column_types(name, &columns.get_column_collection());
+        Ok(())
+    }
+
     pub(super) fn mask_view(
         &mut self,
         name: FullName,
@@ -360,11 +370,7 @@ impl SchemaCatalog {
         for identity in ViewDependencies::collect(tombstone.definition())?.operators {
             self.update_operator_dependent(&identity, &target, None);
         }
-        let columns = tombstone
-            .definition()
-            .result_columns()
-            .composite_field_collection()?;
-        self.clear_column_types(&name, &columns.get_column_collection());
+        self.clear_view_column_types(&name, tombstone.definition())?;
         self.clear_relation_types(&name);
         self.view_tombstones.insert(name, tombstone);
         Ok(())

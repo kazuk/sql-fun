@@ -87,7 +87,11 @@ Semantic support for custom ordered-set and hypothetical-set aggregates, includi
 Routine declaration analysis is incomplete
 ([#640](https://github.com/kazuk/sql-fun/issues/640)). It retains overload
 metadata but does not validate SQL body references/statements or all retained
-language and routine options. Constructing that metadata does not establish
+language and routine options. For example, a type referenced only in a
+SQL-standard `RETURN` or `BEGIN ATOMIC` body does not appear in the catalog's
+routine dependencies. Body binding is tracked in
+[#567](https://github.com/kazuk/sql-fun/issues/567).
+Constructing that metadata does not establish
 complete agreement between explicit return declarations and output-parameter
 result shapes. Lack of sql-fun body validation does not determine when
 PostgreSQL validates a language-specific body.

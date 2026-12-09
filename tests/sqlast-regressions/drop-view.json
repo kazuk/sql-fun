@@ -150,5 +150,16 @@
       ],
       "columns": []
     }
+   },
+  {
+    "name": "restrict_reports_array_type_signature",
+    "sql": "DROP VIEW public.drop_view_signature_type",
+    "expected": {
+      "diagnostics": [
+        "query_deparse",
+        "drop_view_dependency"
+      ],
+      "columns": []
+    }
   }
 ]

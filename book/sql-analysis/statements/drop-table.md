@@ -12,7 +12,9 @@ DROP TABLE public.items;
 
 Supply the intended schema definitions rather than treating schema files as a
 complete migration execution history. No database table or dependency is
-removed, and CASCADE does not execute dependency removal.
+removed, and CASCADE does not execute dependency removal. Catalog application,
+including removal of table row and array types, is tracked in
+[#1468](https://github.com/kazuk/sql-fun/issues/1468).
 
 ## Dialect and engine-specific behavior
 

@@ -71,6 +71,11 @@ For view removal, see [SQLite and Turso DROP VIEW](../statements.md#sqlite-and-t
 SQLite/Turso CREATE MATERIALIZED VIEW analysis remains unimplemented. See the
 [statement support inventory](../statements.md#unimplemented-sqlite-and-turso-statement-analysis).
 
+A type used only in a view query expression, such as a cast inside an
+`IS NULL` projection, does not appear as a direct type dependency of the
+view's rewrite rule. See
+[#1474](https://github.com/kazuk/sql-fun/issues/1474).
+
 ## Diagnostics
 
 - [conflicting_creation](../../diagnostics/conflicting_creation.md): creation or

@@ -75,12 +75,11 @@ recreate them.
 An extension script can drop its own member views. A direct drop outside
 that script is rejected while the extension still owns the view.
 
-A column default on a surviving view can also block `RESTRICT`. Analysis
-stops if `CASCADE` would need to remove such a default or an extension.
-Dependency registration covers view queries, view column defaults, and
-indexes attached to materialized views. Other objects,
-including dependencies inside SQL-standard routine bodies, need separate
-catalog support.
+A column default on a surviving view or a declaration that uses the view's
+row or array type can also block `RESTRICT`. Analysis stops if `CASCADE`
+would need to remove a surviving view's default, an extension, or a surviving
+declaration registered through the row or array type. Dependencies inside
+SQL-standard routine bodies still need separate catalog support.
 Further dependency coverage is tracked in
 [#1197](https://github.com/kazuk/sql-fun/issues/1197). Commands requiring
 standalone SQL rendering still report `query_deparse` for `DROP VIEW`.

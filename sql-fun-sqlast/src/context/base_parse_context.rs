@@ -14,7 +14,7 @@ use crate::{
         OperatorFamilyInfoRead, OperatorInfoRead, RuleInfoRead, SearchPathRead, SequenceInfoRead,
         TableInfoRead, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
         TransformationInfoRead, TriggerInfoRead, TypeInfoRead, ViewInfoRead,
-        dependency::{DependencyIdentity, DependencyRegistration},
+        dependency::{DependencyEdge, DependencyIdentity, DependencyRegistration},
     },
     names::{FullName, OperatorName, TableName, ViewName},
     sem::{
@@ -117,6 +117,27 @@ pub trait BaseParseContext:
     /// Targets on which the given dependent is directly registered.
     fn dependency_targets(&self, _dependent: &DependencyIdentity) -> &[DependencyIdentity] {
         &[]
+    }
+
+    /// Direct relationships whose target is the given object.
+    fn direct_dependents(&self, target: &DependencyIdentity) -> Vec<DependencyEdge> {
+        self.registered_dependents(target)
+            .iter()
+            .map(|registration| DependencyEdge::new(target, registration))
+            .collect()
+    }
+
+    /// Direct relationships whose dependent is the given object.
+    fn direct_dependencies(&self, dependent: &DependencyIdentity) -> Vec<DependencyEdge> {
+        self.dependency_targets(dependent)
+            .iter()
+            .flat_map(|target| {
+                self.registered_dependents(target)
+                    .iter()
+                    .filter(|registration| registration.dependent() == dependent)
+                    .map(|registration| DependencyEdge::new(target, registration))
+            })
+            .collect()
     }
 
     /// Resolve an exact SQLite relation key using ASCII case-insensitive identifiers.

@@ -47,6 +47,11 @@ impl SchemaFileContext {
             }
             self.inner.catalog.renamed_types.insert(key.clone());
             self.inner.catalog.types.insert_table_ref(destination);
+            self.inner.catalog.rename_table_type_dependencies(
+                &key,
+                destination.full_name(),
+                definition.declared_columns(),
+            );
         }
         self.inner
             .catalog
@@ -81,6 +86,7 @@ pub(super) struct RenameUpdates {
     rules: Vec<(RuleIdentity, CreateRule)>,
     types: Vec<(FullName, TypeDefinition)>,
     routines: Vec<(FullName, Vec<CreateFunction>)>,
+    routine_dependency_moves: Vec<(DependencyIdentity, DependencyIdentity)>,
     routine_properties: Vec<((FullName, OverloadVariant), bool)>,
     indexes: Vec<CreateIndex>,
     sequences: Vec<CreateSequence>,
@@ -204,7 +210,15 @@ impl RenameUpdates {
                         .overloads()
                         .renamed_row_properties(context, &name, old, new),
                 );
+                let before = definition.ownership_identity(&name);
                 changed |= definition.rename_relation(old, new);
+                let after = definition.ownership_identity(&name);
+                if before != after {
+                    self.routine_dependency_moves.push((
+                        DependencyIdentity::Routine(before.into()),
+                        DependencyIdentity::Routine(after.into()),
+                    ));
+                }
             }
             if changed {
                 self.routine_properties.extend(properties);
@@ -223,6 +237,9 @@ impl RenameUpdates {
         for (identity, rule) in self.rules {
             catalog.rules.insert(identity, None);
             catalog.rules.insert(rule.identity().clone(), Some(rule));
+        }
+        for (old, new) in self.routine_dependency_moves {
+            catalog.move_type_dependency_endpoint(&old, &new);
         }
         for (name, definitions) in self.routines {
             catalog

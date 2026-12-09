@@ -4,6 +4,7 @@ use crate::{
     ast::Dialect,
     context::{
         BaseParseContext, IndexInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
+        TypeInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -11,8 +12,367 @@ use crate::{
         schema_file_context::SchemaCatalog,
     },
     names::FullName,
-    sem::{AnalysisError, CreateIndex, CreateTable, ForeignKeyColumnConstraint, Kind},
+    sem::{
+        AnalysisError, ColumnCollection, CreateIndex, CreateTable, ForeignKeyColumnConstraint,
+        Kind, TypeReference,
+    },
 };
+
+#[derive(Debug)]
+struct UnimplementedTypeRemoval(Option<FullName>);
+
+impl CatalogDependent for UnimplementedTypeRemoval {
+    fn remove(
+        &self,
+        _context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        if self
+            .0
+            .as_ref()
+            .is_some_and(|owner| source.removes_relation(owner))
+        {
+            return Ok(());
+        }
+        todo!("remove dependent catalog object through its type dependency")
+    }
+}
+
+// Row and array definitions disappear with the relation that provides them.
+#[derive(Debug)]
+struct GeneratedRelationType(FullName);
+
+impl CatalogDependent for GeneratedRelationType {
+    fn remove(
+        &self,
+        _context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        if source.removes_relation(&self.0) {
+            return Ok(());
+        }
+        todo!("remove generated type independently of its owning relation")
+    }
+}
+
+impl SchemaCatalog {
+    pub(super) fn register_type_reference(
+        &mut self,
+        dependent: &DependencyIdentity,
+        reference: &TypeReference,
+    ) {
+        let is_array = reference.is_array() == Some(true);
+        let element = is_array.then(|| reference.element_type());
+        if let Some(name) = element.as_ref().unwrap_or(reference).full_name()
+            && !self
+                .get_type_impl(name)
+                .is_some_and(crate::sem::TypeDefinition::is_builtin)
+        {
+            let canonical = TypeReference::concrete_type_ref(name, is_array);
+            let owner = match dependent {
+                DependencyIdentity::Column(name, _) => Some(name.clone()),
+                _ => None,
+            };
+            self.register_dependency(
+                DependencyIdentity::Type(canonical),
+                DependencyRegistration::new(
+                    dependent.clone(),
+                    DependencyKind::Normal,
+                    Arc::new(UnimplementedTypeRemoval(owner)),
+                ),
+            );
+        }
+    }
+
+    pub(super) fn move_type_dependency_endpoint(
+        &mut self,
+        old: &DependencyIdentity,
+        new: &DependencyIdentity,
+    ) {
+        for target in self.dependency_targets(old).to_vec() {
+            for registration in self.registered_dependents(&target).to_vec() {
+                if registration.dependent() == old {
+                    self.unregister_dependency(&target, old);
+                    self.register_dependency(target.clone(), registration.with_dependent(new));
+                }
+            }
+        }
+        for registration in self.registered_dependents(old).to_vec() {
+            self.unregister_dependency(old, registration.dependent());
+            self.register_dependency(new.clone(), registration);
+        }
+    }
+
+    pub(super) fn rename_table_type_dependencies(
+        &mut self,
+        old: &FullName,
+        new: &FullName,
+        columns: &ColumnCollection,
+    ) {
+        for array in [false, true] {
+            self.move_type_dependency_endpoint(
+                &DependencyIdentity::Type(TypeReference::concrete_type_ref(old, array)),
+                &DependencyIdentity::Type(TypeReference::concrete_type_ref(new, array)),
+            );
+        }
+        self.unregister_dependency(
+            &DependencyIdentity::Relation(old.clone()),
+            &DependencyIdentity::Type(TypeReference::concrete_type_ref(new, false)),
+        );
+        self.register_row_type_dependency(new);
+        for column in columns.names() {
+            self.move_type_dependency_endpoint(
+                &DependencyIdentity::Column(old.clone(), column.clone()),
+                &DependencyIdentity::Column(new.clone(), column),
+            );
+        }
+    }
+
+    pub(super) fn clear_relation_types(&mut self, name: &FullName) {
+        let row = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false));
+        let array = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, true));
+        if !self.registered_dependents(&array).is_empty()
+            || self
+                .registered_dependents(&row)
+                .iter()
+                .any(|edge| edge.dependent() != &array)
+        {
+            todo!("apply relation removal with dependent row or array consumers")
+        }
+        self.clear_dependencies(&array);
+        self.clear_dependencies(&row);
+        self.renamed_types.insert(name.clone());
+    }
+
+    pub(super) fn register_column_types(&mut self, name: &FullName, columns: &ColumnCollection) {
+        for index in 0.. {
+            let Some(column) = columns.column_at(index) else {
+                break;
+            };
+            if let (Some(attribute), Some(reference)) = (column.name(), column.get_type()) {
+                let dependent =
+                    DependencyIdentity::Column(name.clone(), attribute.clone());
+                self.register_type_reference(&dependent, reference);
+            }
+        }
+    }
+
+    pub(super) fn clear_column_types(&mut self, name: &FullName, columns: &ColumnCollection) {
+        for attribute in columns.names() {
+            self.clear_dependency_sources(&DependencyIdentity::Column(
+                name.clone(),
+                attribute.clone(),
+            ));
+        }
+    }
+
+    pub(super) fn register_array_dependency(&mut self, name: &FullName, relation_owned: bool) {
+        let action: Arc<dyn CatalogDependent> = if relation_owned {
+            Arc::new(GeneratedRelationType(name.clone()))
+        } else {
+            Arc::new(UnimplementedTypeRemoval(None))
+        };
+        self.register_dependency(
+            DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false)),
+            DependencyRegistration::new(
+                DependencyIdentity::Type(TypeReference::concrete_type_ref(name, true)),
+                DependencyKind::Internal,
+                action,
+            ),
+        );
+    }
+
+    pub(super) fn register_row_type_dependency(&mut self, name: &FullName) {
+        self.register_dependency(
+            DependencyIdentity::Relation(name.clone()),
+            DependencyRegistration::new(
+                DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false)),
+                DependencyKind::Internal,
+                Arc::new(GeneratedRelationType(name.clone())),
+            ),
+        );
+        self.register_array_dependency(name, true);
+    }
+
+    pub(super) fn register_composite_owner(&mut self, name: &FullName) {
+        self.register_dependency(
+            DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false)),
+            DependencyRegistration::new(
+                DependencyIdentity::Relation(name.clone()),
+                DependencyKind::Internal,
+                Arc::new(UnimplementedTypeRemoval(None)),
+            ),
+        );
+    }
+}
+
+#[cfg(test)]
+mod type_dependency_tests {
+    use super::*;
+    use crate::test_helpers::schema_creation;
+
+    fn named_type(name: &str, array: bool) -> DependencyIdentity {
+        DependencyIdentity::Type(TypeReference::concrete_type_ref(
+            &FullName::with_schema("public", name),
+            array,
+        ))
+    }
+
+    fn assert_edge(
+        context: &impl BaseParseContext,
+        dependent: &DependencyIdentity,
+        target: &DependencyIdentity,
+        kind: DependencyKind,
+    ) {
+        let outgoing = context.direct_dependencies(dependent);
+        let edge = outgoing
+            .iter()
+            .find(|edge| edge.target() == target)
+            .expect("outgoing edge");
+        assert_eq!(edge.kind(), kind);
+        assert!(context.direct_dependents(target).contains(edge));
+        assert_eq!(
+            outgoing
+                .iter()
+                .filter(|edge| edge.target() == target)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn retained_type_bindings_are_visible_in_both_directions() -> testresult::TestResult {
+        let context = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE DOMAIN d AS mood;
+             CREATE TYPE c AS (\"X\" d);
+             CREATE TABLE t (items c[]);
+             CREATE FUNCTION f(d) RETURNS d LANGUAGE SQL AS 'SELECT $1';
+             CREATE FUNCTION f(c) RETURNS c LANGUAGE SQL AS 'SELECT $1';",
+        )?;
+        let d = named_type("d", false);
+        let c = named_type("c", false);
+        let c_array = named_type("c", true);
+        let t = FullName::with_schema("public", "t");
+        assert_edge(
+            &context,
+            &d,
+            &named_type("mood", false),
+            DependencyKind::Normal,
+        );
+        assert_edge(
+            &context,
+            &DependencyIdentity::Column(FullName::with_schema("public", "c"), "X".into()),
+            &d,
+            DependencyKind::Normal,
+        );
+        assert_edge(
+            &context,
+            &DependencyIdentity::Column(t.clone(), "items".into()),
+            &c_array,
+            DependencyKind::Normal,
+        );
+        assert_edge(&context, &c_array, &c, DependencyKind::Internal);
+        assert_edge(
+            &context,
+            &named_type("t", false),
+            &DependencyIdentity::Relation(t),
+            DependencyKind::Internal,
+        );
+        for ty in [d, c] {
+            let routine = context
+                .direct_dependents(&ty)
+                .into_iter()
+                .find(|edge| matches!(edge.dependent(), DependencyIdentity::Routine(_)))
+                .expect("routine overload");
+            assert_edge(&context, routine.dependent(), &ty, DependencyKind::Normal);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn routine_replacement_updates_only_its_exact_outgoing_edges() -> testresult::TestResult {
+        let parent = schema_creation::postgres(
+            "CREATE VIEW v AS SELECT 1 AS x;
+             CREATE FUNCTION f(v) RETURNS v LANGUAGE SQL AS 'SELECT $1';
+             CREATE FUNCTION f(v[]) RETURNS v[] LANGUAGE SQL AS 'SELECT $1';",
+        )?
+        .freeze();
+        let row = named_type("v", false);
+        let array = named_type("v", true);
+        let routine = parent
+            .direct_dependents(&row)
+            .into_iter()
+            .find(|edge| matches!(edge.dependent(), DependencyIdentity::Routine(_)))
+            .expect("routine overload");
+
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "CREATE OR REPLACE FUNCTION f(v) RETURNS v LANGUAGE SQL AS 'SELECT $1';
+             DROP FUNCTION f(v);
+             DROP VIEW v;",
+        )?;
+        assert_edge(&parent, routine.dependent(), &row, DependencyKind::Normal);
+        assert!(child.direct_dependencies(routine.dependent()).is_empty());
+        // The surviving f(v[]) blocks RESTRICT even after f(v) is removed.
+        assert_edge(
+            &child,
+            &row,
+            &DependencyIdentity::Relation(FullName::with_schema("public", "v")),
+            DependencyKind::Internal,
+        );
+        assert!(
+            child
+                .direct_dependents(&array)
+                .iter()
+                .any(|edge| { matches!(edge.dependent(), DependencyIdentity::Routine(_)) })
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[should_panic(expected = "remove dependent catalog object through its type dependency")]
+    fn cascade_reaches_the_unimplemented_routine_removal() {
+        schema_creation::postgres(
+            "CREATE VIEW v AS SELECT 1 AS x;
+             CREATE FUNCTION f(v[]) RETURNS integer LANGUAGE SQL AS 'SELECT 1';
+             DROP VIEW v CASCADE;",
+        )
+        .expect("applicable fixture");
+    }
+
+    #[test]
+    fn child_rename_and_view_removal_mask_inherited_edges() -> testresult::TestResult {
+        let base = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE TABLE t (value mood);
+             CREATE VIEW v AS SELECT value FROM t;",
+        )?
+        .freeze();
+        let mood = named_type("mood", false);
+        let old =
+            DependencyIdentity::Column(FullName::with_schema("public", "t"), "value".into());
+        let new = DependencyIdentity::Column(
+            FullName::with_schema("public", "renamed"),
+            "next".into(),
+        );
+        let view =
+            DependencyIdentity::Column(FullName::with_schema("public", "v"), "value".into());
+        let child = schema_creation::apply(
+            schema_creation::child(base.clone()),
+            "ALTER TABLE t RENAME COLUMN value TO next;
+             ALTER TABLE t RENAME TO renamed;
+             DROP VIEW v;",
+        )?;
+        assert_edge(&base, &old, &mood, DependencyKind::Normal);
+        assert_edge(&base, &view, &mood, DependencyKind::Normal);
+        assert_edge(&child, &new, &mood, DependencyKind::Normal);
+        assert!(child.direct_dependencies(&old).is_empty());
+        assert!(child.direct_dependencies(&view).is_empty());
+        assert!(child.direct_dependents(&named_type("v", false)).is_empty());
+        Ok(())
+    }
+}
 
 #[derive(Debug)]
 struct OwnedIndex(FullName);

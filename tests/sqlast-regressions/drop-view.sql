@@ -25,3 +25,7 @@ CREATE VIEW public.drop_view_replaced_source AS SELECT 1 AS n;
 CREATE VIEW public.drop_view_replaced AS SELECT n FROM public.drop_view_replaced_source;
 CREATE OR REPLACE VIEW public.drop_view_replaced AS SELECT 2 AS n;
 DROP VIEW public.drop_view_replaced_source;
+
+CREATE VIEW public.drop_view_signature_type AS SELECT 1 AS value;
+CREATE FUNCTION public.drop_view_signature_consumer(public.drop_view_signature_type[])
+RETURNS integer LANGUAGE sql AS 'SELECT 1';

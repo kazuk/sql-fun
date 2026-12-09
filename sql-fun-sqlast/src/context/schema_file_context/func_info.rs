@@ -4,6 +4,7 @@ use crate::{
     context::{
         FunctionInfoRead, FunctionInfoWrite, OwnershipInfoRead, ParseContext, TypeInfoWrite,
         ViewInfoRead,
+        dependency::DependencyIdentity,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::FullName,
@@ -291,6 +292,9 @@ impl FunctionInfoWrite for SchemaFileContext {
         for (name, tombstone) in views {
             self.inner.catalog.mask_view(name, tombstone)?;
         }
+        for (identity, _) in &removals {
+            self.clear_dependencies(&DependencyIdentity::Routine(identity.clone().into()));
+        }
         self.inner.catalog.function_tombstones.extend(removals);
         Ok(self)
     }
@@ -337,16 +341,34 @@ impl FunctionInfoWrite for SchemaFileContext {
             self.insert_shell_or_base_type(shell.full_name().expect("named shell"), shell);
         }
         for candidate in candidates {
+            let identity = candidate.ownership_identity(name);
+            self.inner.catalog.function_tombstones.remove(&identity);
             self.inner
                 .catalog
-                .function_tombstones
-                .remove(&candidate.ownership_identity(name));
+                .register_routine_types(identity, &candidate);
             self.inner.catalog.functions.insert(name, &candidate);
         }
         for member in new_members {
             self.record_extension_member(&member);
         }
         self.apply_function_view_rows(create_function, preserves_rows)
+    }
+}
+
+impl SchemaCatalog {
+    fn register_routine_types(&mut self, identity: OwnershipIdentity, routine: &CreateFunction) {
+        let dependent = DependencyIdentity::Routine(identity.into());
+        self.clear_dependency_sources(&dependent);
+        for overload in routine.overloads() {
+            for reference in overload.ret_type().iter().chain(
+                overload
+                    .params()
+                    .iter()
+                    .filter_map(|param| param.get_type()),
+            ) {
+                self.register_type_reference(&dependent, reference);
+            }
+        }
     }
 }
 

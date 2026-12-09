@@ -29,6 +29,8 @@ The schema catalog retains source locations for applied
 This is PostgreSQL domain metadata analysis. General domain-constraint analysis
 remains incomplete ([#548](https://github.com/kazuk/sql-fun/issues/548));
 retaining constraint syntax does not validate CHECK/default/runtime enforcement.
+A type used only inside a domain CHECK expression is not listed as a catalog
+dependency of the constraint.
 PostgreSQL 18 constraint features are version-gated and can reach explicit
 unimplemented boundaries. SQLite type-name syntax does not supply this
 PostgreSQL domain model.

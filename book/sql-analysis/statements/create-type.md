@@ -34,7 +34,9 @@ Analysis retains the names supplied in `INPUT`, `OUTPUT`, `RECEIVE`, `SEND`,
 identifier values. Analysis skips routine lookup, existence checks, signature
 checks, and internal ABI validation for these settings. PostgreSQL validates
 the callbacks at execution. Ordinary SQL function calls use normal function
-resolution.
+resolution. The opaque support-function names do not produce dependencies
+on individual routine overloads in the catalog. See
+[#1473](https://github.com/kazuk/sql-fun/issues/1473).
 
 A shell cannot serve as a table column type. Base definitions retain the
 written physical-layout options in order.

@@ -360,8 +360,12 @@ impl SchemaCatalog {
         for identity in ViewDependencies::collect(tombstone.definition())?.operators {
             self.update_operator_dependent(&identity, &target, None);
         }
-        // The relation and its composite row type disappear together.
-        self.renamed_types.insert(name.clone());
+        let columns = tombstone
+            .definition()
+            .result_columns()
+            .composite_field_collection()?;
+        self.clear_column_types(&name, &columns.get_column_collection());
+        self.clear_relation_types(&name);
         self.view_tombstones.insert(name, tombstone);
         Ok(())
     }
@@ -900,7 +904,12 @@ mod registered_view_drop_tests {
         let view_id = DependencyIdentity::Relation(view.clone());
         let foreign_key_edge = context.registered_dependents(&index)[0].clone();
         let foreign_key_id = foreign_key_edge.dependent().clone();
-        let view_edge = context.registered_dependents(&view_id)[0].clone();
+        let view_edge = context
+            .registered_dependents(&view_id)
+            .iter()
+            .find(|edge| edge.dependent().is_relation(&dependent_view))
+            .expect("registered dependent view")
+            .clone();
         let parent_key =
             DependencyIdentity::Constraint(column_rename::name("parent"), "parent_pk".to_owned());
 

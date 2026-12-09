@@ -3,6 +3,7 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         BaseParseContext, TypeInfoRead, TypeInfoWrite,
+        dependency::DependencyIdentity,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
@@ -94,6 +95,9 @@ impl TypeInfoWrite for SchemaFileContext {
     fn insert_table_ref_type(&mut self, name: &TableName) {
         self.inner.catalog.renamed_types.remove(name.full_name());
         self.inner.catalog.types.insert_table_ref(name);
+        self.inner
+            .catalog
+            .register_row_type_dependency(name.full_name());
     }
 
     fn insert_create_composite_type(
@@ -111,6 +115,11 @@ impl TypeInfoWrite for SchemaFileContext {
             .catalog
             .objects
             .insert(&name.to_string(), Kind::composite_type());
+        self.inner.catalog.register_composite_owner(name);
+        self.inner
+            .catalog
+            .register_column_types(name, &create_comp_type.get_column_collection());
+        self.inner.catalog.register_array_dependency(name, false);
         self.record_named_extension_member(ObjectKind::TYPE, name);
     }
 
@@ -120,6 +129,12 @@ impl TypeInfoWrite for SchemaFileContext {
             .catalog
             .types
             .insert_create_domain(name, create_domain);
+        let dependent = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false));
+        self.inner.catalog.clear_dependency_sources(&dependent);
+        if let Some(base) = create_domain.base_type() {
+            self.inner.catalog.register_type_reference(&dependent, base);
+        }
+        self.inner.catalog.register_array_dependency(name, false);
         self.record_named_extension_member(ObjectKind::DOMAIN, name);
     }
 
@@ -131,6 +146,8 @@ impl TypeInfoWrite for SchemaFileContext {
             .replace_definition(name, definition);
         if definition.is_shell() {
             self.record_named_extension_member(ObjectKind::TYPE, name);
+        } else if definition.has_postgres_array_type() {
+            self.inner.catalog.register_array_dependency(name, false);
         }
     }
 
@@ -147,6 +164,7 @@ impl TypeInfoWrite for SchemaFileContext {
             .catalog
             .types
             .insert_create_enum(name, create_enum);
+        self.inner.catalog.register_array_dependency(name, false);
         self.record_named_extension_member(ObjectKind::TYPE, name);
     }
 }

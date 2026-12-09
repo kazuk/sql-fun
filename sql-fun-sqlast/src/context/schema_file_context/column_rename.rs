@@ -2,7 +2,7 @@
 
 use crate::{
     context::{
-        SchemaFileContext, SequenceInfoRead, TableInfoRead,
+        SchemaFileContext, SequenceInfoRead, TableInfoRead, dependency::DependencyIdentity,
         schema_file_context::table_rename::RenameUpdates,
     },
     sem::{AlterTable, AnalysisError, ColumnRename},
@@ -22,6 +22,16 @@ impl SchemaFileContext {
         table.stage_alter(alteration)?;
         table.rename_column_dependencies(rename, true)?;
         let updates = RenameUpdates::prepare_column(self, rename)?;
+        if let Some(source) = rename.source().and_then(|column| column.name().as_ref()) {
+            let name = target.full_name();
+            self.inner.catalog.move_type_dependency_endpoint(
+                &DependencyIdentity::Column(name.clone(), source.clone()),
+                &DependencyIdentity::Column(
+                    name.clone(),
+                    rename.destination().clone(),
+                ),
+            );
+        }
         self.inner.catalog.store_table(target.full_name(), &table);
         updates.commit(&mut self.inner.catalog, target);
         if let Some(source) = rename.source()

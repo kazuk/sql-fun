@@ -10,7 +10,7 @@ use crate::{
     names::{ColumnName, FullName},
     sem::{
         AlterConstraint, AlterTable, AnalysisError, CreateTable, DropView, OperatorIdentity,
-        SourcePathWithSpan, ViewDropCause,
+        OwnershipIdentity, SourcePathWithSpan, TypeReference, ViewDropCause,
     },
 };
 
@@ -21,10 +21,14 @@ pub enum DependencyIdentity {
     Relation(FullName),
     /// A sequence identified by its canonical catalog name.
     Sequence(FullName),
-    /// A table column qualified by its canonical table identity.
+    /// A column qualified by its relation, including a composite backing relation.
     Column(FullName, ColumnName),
     /// The current default of a bound table column.
     ColumnDefault(FullName, ColumnName),
+    /// A named type, or its generated array when the reference denotes an array.
+    Type(TypeReference),
+    /// An exact routine overload.
+    Routine(Arc<OwnershipIdentity>),
     /// A view default that references a relation or its row type.
     ViewDefault(FullName),
     /// A constraint identified by its canonical table and local constraint name.
@@ -55,6 +59,14 @@ impl DependencyIdentity {
         }
     }
 
+    pub(crate) fn diagnostic_name(&self) -> Option<&FullName> {
+        match self {
+            Self::Type(reference) => reference.full_name(),
+            Self::Routine(identity) => Some(identity.name()),
+            _ => self.relation_name(),
+        }
+    }
+
     pub(crate) const fn relation_name(&self) -> Option<&FullName> {
         match self {
             Self::Relation(name)
@@ -65,18 +77,54 @@ impl DependencyIdentity {
             | Self::Index(name)
             | Self::Constraint(name, _)
             | Self::InlineForeignKey(name, _) => Some(name),
-            Self::Operator(_) => None,
+            Self::Operator(_) | Self::Type(_) | Self::Routine(_) => None,
         }
     }
 }
 
-/// Whether deletion of the target requires explicit permission to propagate.
+/// Catalog relationship semantics, including how target removal propagates.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DependencyKind {
     /// Dropping the target automatically removes the dependent object.
     Owned,
+    /// The dependent is an internal implementation object that belongs to the target.
+    /// PostgreSQL does not allow removing it independently of its target.
+    Internal,
     /// The dependent object blocks RESTRICT and is removed by CASCADE.
     Normal,
+}
+
+/// A direct catalog relationship, independent of how removal is implemented.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DependencyEdge {
+    target: DependencyIdentity,
+    dependent: DependencyIdentity,
+    kind: DependencyKind,
+}
+
+impl DependencyEdge {
+    pub(crate) fn new(target: &DependencyIdentity, registration: &DependencyRegistration) -> Self {
+        Self {
+            target: target.clone(),
+            dependent: registration.dependent().clone(),
+            kind: registration.kind(),
+        }
+    }
+
+    /// The object required by the dependent.
+    pub const fn target(&self) -> &DependencyIdentity {
+        &self.target
+    }
+
+    /// The object that requires the target.
+    pub const fn dependent(&self) -> &DependencyIdentity {
+        &self.dependent
+    }
+
+    /// The semantics of this relationship.
+    pub const fn kind(&self) -> DependencyKind {
+        self.kind
+    }
 }
 
 /// Provenance and planned effects of a registered removal.
@@ -203,6 +251,11 @@ impl DependencyRegistration {
         }
     }
 
+    pub(crate) fn with_dependent(mut self, dependent: &DependencyIdentity) -> Self {
+        self.dependent = dependent.clone();
+        self
+    }
+
     pub(crate) fn remove(
         &self,
         context: &mut SchemaFileContext,
@@ -322,7 +375,11 @@ impl DependencyDropAnalysis {
         ordered: &mut Vec<DependencyRegistration>,
     ) {
         for edge in context.registered_dependents(target) {
-            if (cascade || edge.kind() == DependencyKind::Owned)
+            if (cascade
+                || matches!(
+                    edge.kind(),
+                    DependencyKind::Owned | DependencyKind::Internal
+                ))
                 && !self.removed.contains(edge.dependent())
                 && visited.insert(edge.dependent().clone())
             {

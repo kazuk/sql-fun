@@ -1,6 +1,6 @@
 use crate::{
     TrieMap,
-    ast::ObjectKind,
+    ast::{Dialect, ObjectKind},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ParseContext,
         TableInfoRead, TableInfoWrite,
@@ -232,6 +232,14 @@ impl SchemaFileContext {
         let indexes = self.alter_indexes(alter_table, &key, implicit_changes)?;
         table.record_added_sequences(alter_table.addition_sequences());
         self.apply_activation_effects(alter_table)?;
+        if self.dialect() == Dialect::postgres() {
+            self.inner
+                .catalog
+                .clear_column_types(&key, previous_table.declared_columns());
+            self.inner
+                .catalog
+                .register_column_types(&key, table.declared_columns());
+        }
         self.inner.catalog.store_table(&key, &table);
         if let Some(owner) = alter_table.applied_owner() {
             self.change_dependent_sequence_owners(&TableName::from(key.clone()), owner);
@@ -320,6 +328,11 @@ impl TableInfoWrite for SchemaFileContext {
         self.inner
             .catalog
             .register_table_sequence_defaults(name, table);
+        if self.dialect() == Dialect::postgres() {
+            self.inner
+                .catalog
+                .register_column_types(name, table.declared_columns());
+        }
         Ok(())
     }
 

@@ -14,7 +14,7 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, ColumnCollection, CreateIndex, CreateTable, ForeignKeyColumnConstraint,
-        Kind, TypeReference,
+        Kind, TypeDefinition, TypeReference,
     },
 };
 
@@ -70,7 +70,7 @@ impl SchemaCatalog {
         if let Some(name) = element.as_ref().unwrap_or(reference).full_name()
             && !self
                 .get_type_impl(name)
-                .is_some_and(crate::sem::TypeDefinition::is_builtin)
+                .is_some_and(TypeDefinition::is_builtin)
         {
             let canonical = TypeReference::concrete_type_ref(name, is_array);
             let owner = match dependent {
@@ -213,8 +213,15 @@ impl SchemaCatalog {
 
 #[cfg(test)]
 mod type_dependency_tests {
-    use super::*;
-    use crate::test_helpers::schema_creation;
+    use crate::{
+        context::{
+            BaseParseContext, ParseContext,
+            dependency::{DependencyIdentity, DependencyKind},
+        },
+        names::FullName,
+        sem::TypeReference,
+        test_helpers::schema_creation,
+    };
 
     fn named_type(name: &str, array: bool) -> DependencyIdentity {
         DependencyIdentity::Type(TypeReference::concrete_type_ref(

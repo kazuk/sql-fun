@@ -1,0 +1,53 @@
+name: Rust complexity audit
+
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      create_issue:
+        description: Create an audit issue from this report
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency: rust-complexity-audit
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build analyzer and render report
+        shell: bash
+        run: |
+          set -euo pipefail
+          audit_dir="$RUNNER_TEMP/rust-complexity-audit"
+          mkdir "$audit_dir"
+          git clone --depth 1 https://github.com/mozilla/rust-code-analysis.git "$audit_dir/analyzer"
+          analyzer_commit=$(git -C "$audit_dir/analyzer" rev-parse HEAD)
+          cp -r .local/sbin/rust-complexity-metrics "$audit_dir/metrics"
+          cargo +stable build --release --manifest-path "$audit_dir/metrics/Cargo.toml"
+          .local/sbin/rust-complexity-audit \
+            --analyzer "$audit_dir/metrics/target/release/rust-complexity-metrics" \
+            --analyzer-commit "$analyzer_commit" \
+            --repository-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --issue-body "$audit_dir/issue.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Create audit issue
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.create_issue)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/rust-complexity-audit/issue.md"
+          if [[ -s "$body" ]]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "Rust function complexity audit ($(git rev-parse --short HEAD))" \
+              --body-file "$body" >> "$GITHUB_STEP_SUMMARY"
+          fi

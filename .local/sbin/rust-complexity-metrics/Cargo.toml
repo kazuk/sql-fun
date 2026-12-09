@@ -1,0 +1,8 @@
+[package]
+name = "rust-complexity-metrics"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+rust-code-analysis = { path = "../analyzer" }
+serde_json = "1"

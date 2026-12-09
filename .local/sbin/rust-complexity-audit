@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Render an audit from the tracked Rust sources in a clean checkout."""
+
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+from urllib.parse import quote
+
+
+ALLOWLIST = Path(".github/rust-complexity-allowlist.txt")
+EXCLUDED = {
+    "sql-fun-sqlast/src/syn/generated.rs",
+    "sql-fun-sqlast/src/sqlite_parser/upstream/lexer.rs",
+    "sql-fun-sqlast/src/sqlite_parser/upstream/parser.rs",
+}
+LIMIT = 30
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args])
+
+
+def tracked_rust(commit):
+    inventory = git("ls-tree", "-rz", "--name-only", commit).decode().split("\0")
+    return sorted(path for path in inventory if path.endswith(".rs") and path not in EXCLUDED)
+
+
+def identity(row):
+    return f"{row['path']}::{row['scope']}"
+
+
+def select_candidates(rows, allowlist):
+    seen = set()
+    candidates = []
+    for row in rows:
+        key = identity(row)
+        if key in seen:
+            raise ValueError(f"Ambiguous function identity: {key}")
+        seen.add(key)
+        if key not in allowlist:
+            candidates.append(row)
+    candidates.sort(
+        key=lambda row: (-row["cognitive"], -row["cyclomatic"], row["path"], row["scope"])
+    )
+    return candidates[:LIMIT]
+
+
+def render(candidates, repository, commit, analyzer, count):
+    lines = [
+        f"- Analyzed commit: `{commit}`",
+        f"- rust-code-analysis commit: `{analyzer}`",
+        f"- Rust files analyzed: {count}",
+        "",
+    ]
+    if not candidates:
+        return "\n".join([*lines, "No eligible functions.\n"])
+
+    lines += [
+        "Review each candidate for simplification or add its function identity to the allowlist "
+        "if the complexity is justified. Preserve required SQL syntax and semantic validation.",
+        "",
+        "The scores are taken directly from rust-code-analysis. Enclosing functions can include "
+        "contributions from nested functions and closures. Closures have no separate rows.",
+        "",
+        "| Function identity | Cognitive | Cyclomatic | LLOC | Source |",
+        "| --- | ---: | ---: | ---: | --- |",
+    ]
+    for row in candidates:
+        path = quote(row["path"], safe="/")
+        source = f"{repository}/blob/{commit}/{path}#L{row['start']}-L{row['end']}"
+        key = identity(row).replace("|", "\\|")
+        lines.append(
+            f"| `{key}` | {row['cognitive']:g} | {row['cyclomatic']:g} | "
+            f"{row['lloc']:g} | [source]({source}) |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--analyzer", required=True, type=Path)
+    parser.add_argument("--analyzer-commit", required=True)
+    parser.add_argument("--repository-url", required=True)
+    parser.add_argument("--issue-body", required=True, type=Path)
+    args = parser.parse_args()
+
+    commit = git("rev-parse", "HEAD").decode().strip()
+    if git("status", "--porcelain", "--untracked-files=no"):
+        raise ValueError("Tracked files must match the analyzed commit")
+
+    files = tracked_rust(commit)
+    allowlist = set(ALLOWLIST.read_text(encoding="utf-8").splitlines())
+    if files:
+        output = subprocess.check_output([args.analyzer, *files], text=True)
+        rows = [json.loads(line) for line in output.splitlines()]
+    else:
+        rows = []
+    candidates = select_candidates(rows, allowlist)
+    report = render(candidates, args.repository_url, commit, args.analyzer_commit, len(files))
+    print(report, end="")
+    if candidates:
+        args.issue_body.write_text(report, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        if isinstance(error, subprocess.CalledProcessError):
+            sys.exit(f"Audit command failed: {error.cmd[0]} (exit {error.returncode})")
+        sys.exit(f"Audit failed: {error}")

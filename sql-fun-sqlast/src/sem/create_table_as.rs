@@ -21,6 +21,7 @@ pub struct CreateTableAs {
     name: FullName,
     query: Box<SemAst>,
     obj_type: Kind,
+    creation_location: Option<SourcePathWithSpan>,
     owner: Option<OwnerSpecification>,
     replica_identity: ReplicaIdentity,
     alter_statements: Vec<AlterView>,
@@ -28,6 +29,10 @@ pub struct CreateTableAs {
 }
 
 impl CreateTableAs {
+    pub(super) const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
+        self.creation_location.as_ref()
+    }
+
     /// Object privilege declarations in statement order.
     #[must_use]
     pub fn privilege_declarations(&self) -> &[ObjectPrivilegeDeclaration] {
@@ -105,6 +110,7 @@ impl CreateTableAs {
             } else {
                 Kind::Table
             },
+            creation_location: None,
             owner: None,
             replica_identity: ReplicaIdentity::default(),
             privilege_declarations: Vec::new(),
@@ -217,8 +223,9 @@ impl CreateTableAs {
             ast.into().relation().persistence() == "t",
             source,
         );
-        let table_as = Self::new(&name, &SemAst::select(&query), ast.materialized())
+        let mut table_as = Self::new(&name, &SemAst::select(&query), ast.materialized())
             .with_if_not_exists(ast.if_not_exists());
+        table_as.creation_location = Some(source.clone());
         let context = if ast.materialized() {
             context.apply_create_table_as(&table_as)?
         } else {

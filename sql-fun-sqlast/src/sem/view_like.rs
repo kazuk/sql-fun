@@ -4,7 +4,7 @@ use crate::{
     sem::{
         AlterView, AnalysisError, ColumnDefinition, ColumnRename, CreateTableAs, CreateView,
         OwnerSpecification, ReplicaIdentity, ResultColumnCollection, RuleIdentity, RuleReferences,
-        SelectStatement, TriggerReferences, traversal::SemanticVisitorMut,
+        SelectStatement, SourcePathWithSpan, TriggerReferences, traversal::SemanticVisitorMut,
     },
 };
 
@@ -18,6 +18,13 @@ pub enum ViewLike {
 }
 
 impl ViewLike {
+    pub(crate) fn creation_location(&self) -> Option<&SourcePathWithSpan> {
+        match self {
+            Self::View(view) => view.creation_location(),
+            Self::MaterializedView(view) => view.creation_location(),
+        }
+    }
+
     pub(crate) fn query(&self) -> &SelectStatement {
         match self {
             Self::View(view) => view.query(),

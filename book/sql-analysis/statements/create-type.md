@@ -55,6 +55,10 @@ An input routine can also introduce the shell through
 [CREATE FUNCTION](create-function.md). The completed type keeps the identity
 used by the support functions. Range type declarations remain unsupported.
 
+PostgreSQL `DROP TYPE` and `DROP DOMAIN` are not supported by schema
+analysis. A migration using either statement cannot remove the type from
+the analyzed catalog ([#1476](https://github.com/kazuk/sql-fun/issues/1476)).
+
 SQLite/Turso CREATE/DROP TYPE
 operations are separately listed in the [statement support
 inventory](../statements.md#unimplemented-sqlite-and-turso-statement-analysis).

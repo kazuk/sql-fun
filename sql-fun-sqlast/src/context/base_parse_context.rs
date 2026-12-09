@@ -19,8 +19,8 @@ use crate::{
     names::{FullName, OperatorName, TableName, ViewName},
     sem::{
         CreateFunction, CreateIndex, CreateSequence, CreateTable, ExactFunction,
-        FunctionOverloadCollection, Kind, OperatorDefinition, TypeDefinition, TypeReference,
-        ViewLike,
+        FunctionOverloadCollection, Kind, OperatorDefinition, SourcePathWithSpan, TypeDefinition,
+        TypeReference, ViewLike,
         search_path::{
             expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
             expand_type_search_path,
@@ -312,6 +312,19 @@ pub trait BaseParseContext:
             self.get_function_impl(key).map(|_| key.clone())
         })
         .unwrap_or_else(|| fun_name.clone())
+    }
+
+    /// Return the originating SQL statement for an exact catalog type name.
+    ///
+    /// Generated array aliases use the effective element type's origin.
+    /// Definitions without originating SQL return no location.
+    fn type_creation_location(&self, name: &FullName) -> Option<&SourcePathWithSpan> {
+        if let Some(array) = self.array_type_by_catalog_name(name) {
+            return self
+                .get_type_impl(array.full_name()?)?
+                .creation_location(self);
+        }
+        self.get_type_impl(name)?.creation_location(self)
     }
 
     /// Canonicalize a concrete reference through the search path; preserve owned definitions.

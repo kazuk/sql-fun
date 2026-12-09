@@ -467,9 +467,13 @@ mod implicit_shell_tests {
             Some(&reference),
         );
         assert!(context.get_type(&name).is_none());
+        let shell_origin = context.type_creation_location(&name).unwrap();
         let function = FullName::with_schema("routines", "f");
         let definitions = context.routine_definitions(&function);
         assert_eq!(definitions.len(), 1);
+        let function_origin = definitions[0].source().unwrap();
+        assert_eq!(shell_origin.source_path(), function_origin.source_path());
+        assert_eq!(shell_origin.span(), function_origin.span());
         assert_eq!(definitions[0].catalog_returns_set(), returns_set);
         assert_eq!(
             definitions[0].overloads().get_at(0).unwrap().ret_type(),

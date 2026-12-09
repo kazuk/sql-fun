@@ -91,6 +91,138 @@ impl TypeInfoRead for SchemaFileContext {
     }
 }
 
+#[cfg(test)]
+mod creation_location_tests {
+    // Exercise DDL analysis, layered catalog lookup, and relation-backed types together.
+    use crate::{
+        context::{BaseParseContext, ParseContext, TypeInfoRead},
+        names::FullName,
+        test_helpers::{
+            ownership::{apply_located_ownership_sql, apply_ownership_sql, ownership_context},
+            schema_layer,
+        },
+    };
+    use std::path::Path;
+
+    #[rstest::rstest]
+    #[case::enumeration("CREATE TYPE public.\"Sample\" AS ENUM ('open')")]
+    #[case::composite("CREATE TYPE public.\"Sample\" AS (id integer)")]
+    #[case::domain("CREATE DOMAIN public.\"Sample\" AS integer")]
+    #[case::table("CREATE TABLE public.\"Sample\" (id integer)")]
+    #[case::view("CREATE VIEW public.\"Sample\" AS SELECT 1 AS id")]
+    #[case::materialized_view("CREATE MATERIALIZED VIEW public.\"Sample\" AS SELECT 1 AS id")]
+    fn retained_type_location_covers_the_whole_statement(
+        #[case] create: &str,
+    ) -> testresult::TestResult {
+        let inventory = ownership_context().freeze();
+        let context = schema_layer(Path::new("types.sql"), &inventory);
+        let prefix = "-- définition\n";
+        let source = format!("{prefix}{create};");
+        let context = apply_located_ownership_sql(context, &source, create)?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let context = context.freeze();
+        assert!(
+            context
+                .get_type_impl(&FullName::with_schema("public", "Sample"))
+                .is_some()
+        );
+        for name in ["Sample", "_Sample"] {
+            let location = context
+                .type_creation_location(&FullName::with_schema("public", name))
+                .unwrap();
+            assert_eq!(location.source_path(), Path::new("types.sql"));
+            assert_eq!(location.span().offset(), prefix.len());
+            assert_eq!(location.span().len(), create.len());
+        }
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::enum_owner(
+        "CREATE TYPE public.t AS ENUM ('open')",
+        "ALTER TYPE public.t OWNER TO alice",
+        "t"
+    )]
+    #[case::table_rename(
+        "CREATE TABLE public.t (id integer)",
+        "ALTER TABLE public.t RENAME TO renamed",
+        "renamed"
+    )]
+    fn layer_changes_preserve_origin(
+        #[case] create: &str,
+        #[case] alter: &str,
+        #[case] destination: &str,
+    ) -> testresult::TestResult {
+        let inventory = ownership_context().freeze();
+        let base = schema_layer(Path::new("base.sql"), &inventory);
+        let base = apply_located_ownership_sql(base, create, create)?.freeze();
+        let layer = schema_layer(Path::new("layer.sql"), &base);
+        let layer = apply_located_ownership_sql(layer, alter, alter)?;
+        assert!(layer.problems().is_empty(), "{:?}", layer.problems());
+        let alias = format!("_{destination}");
+        for (context, names) in [
+            (&base, ["t", "_t"]),
+            (&layer.freeze(), [destination, alias.as_str()]),
+        ] {
+            for name in names {
+                let location = context
+                    .type_creation_location(&FullName::with_schema("public", name))
+                    .unwrap();
+                assert_eq!(location.source_path(), Path::new("base.sql"));
+                assert_eq!(location.span().offset(), 0);
+                assert_eq!(location.span().len(), create.len());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn recreating_a_view_establishes_a_new_row_type_origin() -> testresult::TestResult {
+        let inventory = ownership_context().freeze();
+        let context = schema_layer(Path::new("base.sql"), &inventory);
+        let create = "CREATE VIEW public.v AS SELECT 1 AS id";
+        let context = apply_located_ownership_sql(context, create, create)?.freeze();
+        let layer = schema_layer(Path::new("layer.sql"), &context);
+        let drop = "DROP VIEW public.v";
+        let recreate = "CREATE VIEW public.v AS SELECT 2 AS new_id";
+        let source = format!("{drop};\n{recreate};");
+        let layer = apply_located_ownership_sql(layer, &source, drop)?;
+        let names = ["v", "_v"].map(|name| FullName::with_schema("public", name));
+        for name in &names {
+            assert!(layer.type_creation_location(name).is_none());
+        }
+        let layer = apply_located_ownership_sql(layer, &source, recreate)?;
+        assert!(layer.problems().is_empty(), "{:?}", layer.problems());
+        for name in &names {
+            let location = layer.type_creation_location(name).unwrap();
+            assert_eq!(location.source_path(), Path::new("layer.sql"));
+            assert_eq!(location.span().offset(), drop.len() + 2);
+            assert_eq!(location.span().len(), recreate.len());
+            assert_eq!(
+                context.type_creation_location(name).unwrap().source_path(),
+                Path::new("base.sql")
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn types_without_origin_have_no_location() -> testresult::TestResult {
+        let inventory = ownership_context().freeze();
+        let context = schema_layer(Path::new("source.sql"), &inventory);
+        let context =
+            apply_ownership_sql(context, "CREATE TYPE public.e AS ENUM ('open')")?.into_context();
+        for (schema, name) in [("pg_catalog", "int4"), ("public", "e"), ("public", "_e")] {
+            assert!(
+                context
+                    .type_creation_location(&FullName::with_schema(schema, name))
+                    .is_none()
+            );
+        }
+        Ok(())
+    }
+}
+
 impl TypeInfoWrite for SchemaFileContext {
     fn insert_table_ref_type(&mut self, name: &TableName) {
         self.inner.catalog.renamed_types.remove(name.full_name());

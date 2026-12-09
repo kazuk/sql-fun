@@ -18,9 +18,20 @@ pub struct CreateEnum {
     privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
     #[serde(skip)]
     applied_alter_locations: Vec<SourcePathWithSpan>,
+    #[serde(skip)]
+    creation_location: Option<SourcePathWithSpan>,
 }
 
 impl CreateEnum {
+    pub(super) const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
+        self.creation_location.as_ref()
+    }
+
+    pub(crate) fn with_creation_location(mut self, source: Option<&SourcePathWithSpan>) -> Self {
+        self.creation_location = source.cloned();
+        self
+    }
+
     pub(super) fn applied_alter_locations(&self) -> &[SourcePathWithSpan] {
         &self.applied_alter_locations
     }
@@ -59,6 +70,7 @@ impl CreateEnum {
             owner: None,
             privilege_declarations: Vec::new(),
             applied_alter_locations: Vec::new(),
+            creation_location: None,
             type_ref: TypeReference::from_full_name(name.clone()),
             values: values
                 .iter()

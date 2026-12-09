@@ -118,19 +118,18 @@ impl CreateType {
     ) -> Result<AstAndContextPair<T>, AnalysisError> {
         let statement = self.analyze(&mut context)?;
         if let SemAst::CreateBaseType(declaration) = &statement {
-            let definition = declaration.definition();
-            let name = definition.full_name().expect("named definition");
-            let mut completed;
-            let definition = if !definition.is_shell()
+            let name = declaration
+                .definition()
+                .full_name()
+                .expect("named definition");
+            let mut definition = declaration.definition().clone();
+            definition.set_shell_or_base_creation_location(context.get_source_path_with_span());
+            if !definition.is_shell()
                 && let Some(shell) = context.get_type_impl(name).filter(|ty| ty.is_shell())
             {
-                completed = definition.clone();
-                completed.extend_applied_alter_locations(shell.applied_alter_locations());
-                &completed
-            } else {
-                definition
-            };
-            context.insert_shell_or_base_type(name, definition);
+                definition.extend_applied_alter_locations(shell.applied_alter_locations());
+            }
+            context.insert_shell_or_base_type(name, &definition);
         }
         Ok(AstAndContextPair::new(statement, context))
     }
@@ -139,39 +138,81 @@ impl CreateType {
 #[cfg(test)]
 mod application_tests {
     use crate::{
-        context::{BaseParseContext, TypeInfoRead},
+        context::{BaseParseContext, ParseContext, TypeInfoRead},
         names::FullName,
-        sem::{AnalysisProblem, SemAst, TypeReference, pg_type::TypeStorage},
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        sem::{AnalysisProblem, SemAst, TypeDefinition, TypeReference, pg_type::TypeStorage},
+        test_helpers::{
+            ownership::{apply_located_ownership_sql, apply_ownership_sql, ownership_context},
+            schema_layer,
+        },
     };
+    use std::path::Path;
 
     #[test]
-    fn completing_shell_preserves_applied_alter_locations() -> testresult::TestResult {
-        let context =
-            apply_ownership_sql(ownership_context(), "CREATE TYPE public.demo")?.into_context();
-        let context =
-            apply_ownership_sql(context, "ALTER TYPE public.demo OWNER TO alice")?.into_context();
+    fn shell_completion_updates_origin_and_preserves_applied_history() -> testresult::TestResult {
+        let inventory = ownership_context().freeze();
+        let context = schema_layer(Path::new("shell.sql"), &inventory);
+        let create = "CREATE TYPE public.demo";
+        let alter = "ALTER TYPE public.demo OWNER TO alice";
+        let source = format!("{create};\n{alter}");
+        let context = apply_located_ownership_sql(context, &source, create)?;
+        let context = apply_located_ownership_sql(context, &source, alter)?.freeze();
         let name = FullName::with_schema("public", "demo");
+        let array = FullName::with_schema("public", "_demo");
         let shell = context.get_type_impl(&name).unwrap();
-        assert_eq!(shell.applied_alter_locations().len(), 1);
+        let [history] = shell.applied_alter_locations() else {
+            panic!("expected the applied owner change");
+        };
+        assert_eq!(history.source_path(), Path::new("shell.sql"));
+        assert_eq!(history.span().offset(), create.len() + 2);
+        assert_eq!(history.span().len(), alter.len());
+        let origin = context.type_creation_location(&name).unwrap();
+        assert_eq!(origin.source_path(), Path::new("shell.sql"));
+        assert_eq!(origin.span().offset(), 0);
+        assert_eq!(origin.span().len(), create.len());
+        assert!(context.type_creation_location(&array).is_none());
         let reference = serde_json::to_value(shell.type_reference().unwrap())?;
         assert_eq!(
             serde_json::to_value(shell)?,
             serde_json::json!({ "Shell": reference })
         );
-        let context = apply_ownership_sql(
-            context,
-            "CREATE TYPE public.demo (INPUT = demo_in, OUTPUT = demo_out)",
-        )?
-        .into_context();
-        assert_eq!(
-            context
-                .get_type_impl(&name)
-                .unwrap()
-                .applied_alter_locations()
-                .len(),
-            1
-        );
+
+        let layer = schema_layer(Path::new("completion.sql"), &context);
+        let rejected = "CREATE TYPE public.demo (INPUT = demo_in)";
+        let complete = "CREATE TYPE public.demo (INPUT = demo_in, OUTPUT = demo_out)";
+        let source = format!("{rejected};\n{complete}");
+        let layer = apply_located_ownership_sql(layer, &source, rejected)?;
+        assert_eq!(layer.problems().len(), 1);
+        let retained = layer.type_creation_location(&name).unwrap();
+        assert_eq!(retained.source_path(), origin.source_path());
+        assert_eq!(retained.span(), origin.span());
+        assert!(layer.type_creation_location(&array).is_none());
+        let [retained_history] = layer
+            .get_type_impl(&name)
+            .unwrap()
+            .applied_alter_locations()
+        else {
+            panic!("expected the applied owner change after rejection");
+        };
+        assert_eq!(retained_history.source_path(), history.source_path());
+        assert_eq!(retained_history.span(), history.span());
+
+        let layer = apply_located_ownership_sql(layer, &source, complete)?;
+        assert_eq!(layer.problems().len(), 1);
+        let completed = layer.get_type_impl(&name).unwrap();
+        assert!(matches!(completed, TypeDefinition::Base(_)));
+        for key in [&name, &array] {
+            let location = layer.type_creation_location(key).unwrap();
+            assert_eq!(location.source_path(), Path::new("completion.sql"));
+            assert_eq!(location.span().offset(), rejected.len() + 2);
+            assert_eq!(location.span().len(), complete.len());
+        }
+        let [completed_history] = completed.applied_alter_locations() else {
+            panic!("expected the inherited owner change");
+        };
+        assert_eq!(completed_history.source_path(), history.source_path());
+        assert_eq!(completed_history.span().offset(), history.span().offset());
+        assert_eq!(completed_history.span().len(), history.span().len());
         Ok(())
     }
 

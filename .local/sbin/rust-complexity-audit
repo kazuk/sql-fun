@@ -48,7 +48,40 @@ def select_candidates(rows, allowlist):
 
 
 def render(candidates, repository, commit, analyzer, count, excluded):
-    lines = [
+    lines = []
+    if candidates:
+        lines += [
+            "## Goal and Current Problem",
+            "",
+            "Review the Rust functions identified by this audit for maintenance. "
+            "Their scores highlight candidates for inspection.",
+            "",
+            "## Scope",
+            "",
+            "Review the functions in the ranking below. Specific refactoring changes are "
+            "undetermined until the candidates have been inspected.",
+            "",
+            "## Behavior to Preserve and Non-Goals",
+            "",
+            "Preserve existing behavior, including supported SQL syntax and required semantic "
+            "validation. Improving the structure of a function can be worthwhile even when "
+            "its algorithmic complexity stays the same.",
+            "",
+            "## Acceptance Criteria",
+            "",
+            "- [ ] Review each listed candidate and either simplify its implementation or "
+            "add its identity to the allowlist when the existing complexity is justified.",
+            "",
+            "## Validation Plan",
+            "",
+            "Review changes for behavior preservation and run the relevant tests. "
+            "The exact test targets depend on the changes selected during review.",
+            "",
+            "## Additional Context",
+            "",
+        ]
+
+    lines += [
         f"- Analyzed commit: `{commit}`",
         f"- rust-code-analysis commit: `{analyzer}`",
         f"- Rust files analyzed: {count - len(excluded)} of {count}",
@@ -65,9 +98,6 @@ def render(candidates, repository, commit, analyzer, count, excluded):
         return "\n".join([*lines, "No eligible functions.\n"])
 
     lines += [
-        "Review each candidate for simplification or add its function identity to the allowlist "
-        "if the complexity is justified. Preserve required SQL syntax and semantic validation.",
-        "",
         "The scores are taken directly from rust-code-analysis. Enclosing functions can include "
         "contributions from nested functions and closures. Closures have no separate rows.",
         "",

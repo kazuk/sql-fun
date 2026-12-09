@@ -154,8 +154,7 @@ impl SchemaCatalog {
                 break;
             };
             if let (Some(attribute), Some(reference)) = (column.name(), column.get_type()) {
-                let dependent =
-                    DependencyIdentity::Column(name.clone(), attribute.clone());
+                let dependent = DependencyIdentity::Column(name.clone(), attribute.clone());
                 self.register_type_reference(&dependent, reference);
             }
         }
@@ -163,10 +162,12 @@ impl SchemaCatalog {
 
     pub(super) fn clear_column_types(&mut self, name: &FullName, columns: &ColumnCollection) {
         for attribute in columns.names() {
-            self.clear_dependency_sources(&DependencyIdentity::Column(
-                name.clone(),
-                attribute.clone(),
-            ));
+            let dependent = DependencyIdentity::Column(name.clone(), attribute);
+            for target in self.dependency_targets(&dependent).to_vec() {
+                if matches!(target, DependencyIdentity::Type(_)) {
+                    self.unregister_dependency(&target, &dependent);
+                }
+            }
         }
     }
 
@@ -354,14 +355,10 @@ mod type_dependency_tests {
         )?
         .freeze();
         let mood = named_type("mood", false);
-        let old =
-            DependencyIdentity::Column(FullName::with_schema("public", "t"), "value".into());
-        let new = DependencyIdentity::Column(
-            FullName::with_schema("public", "renamed"),
-            "next".into(),
-        );
-        let view =
-            DependencyIdentity::Column(FullName::with_schema("public", "v"), "value".into());
+        let old = DependencyIdentity::Column(FullName::with_schema("public", "t"), "value".into());
+        let new =
+            DependencyIdentity::Column(FullName::with_schema("public", "renamed"), "next".into());
+        let view = DependencyIdentity::Column(FullName::with_schema("public", "v"), "value".into());
         let child = schema_creation::apply(
             schema_creation::child(base.clone()),
             "ALTER TABLE t RENAME COLUMN value TO next;

@@ -22,18 +22,6 @@ impl SchemaFileContext {
         table.stage_alter(alteration)?;
         table.rename_column_dependencies(rename, true)?;
         let updates = RenameUpdates::prepare_column(self, rename)?;
-        if let Some(column) = rename.source()
-            && let Some(source) = column.name()
-        {
-            let name = target.full_name();
-            self.inner.catalog.move_type_dependency_endpoint(
-                &DependencyIdentity::Column(name.clone(), source.clone()),
-                &DependencyIdentity::Column(
-                    name.clone(),
-                    rename.destination().clone(),
-                ),
-            );
-        }
         self.inner.catalog.store_table(target.full_name(), &table);
         updates.commit(&mut self.inner.catalog, target);
         if let Some(source) = rename.source()
@@ -41,6 +29,11 @@ impl SchemaFileContext {
         {
             let mut destination = column.clone();
             rename.rename_name(&mut destination);
+            let name = target.full_name();
+            self.inner.catalog.move_type_dependency_endpoint(
+                &DependencyIdentity::Column(name.clone(), column.clone()),
+                &DependencyIdentity::Column(name.clone(), destination.clone()),
+            );
             self.inner.catalog.move_column_default(
                 target.full_name(),
                 &table,

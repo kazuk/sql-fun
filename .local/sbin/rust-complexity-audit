@@ -47,13 +47,20 @@ def select_candidates(rows, allowlist):
     return candidates[:LIMIT]
 
 
-def render(candidates, repository, commit, analyzer, count):
+def render(candidates, repository, commit, analyzer, count, excluded):
     lines = [
         f"- Analyzed commit: `{commit}`",
         f"- rust-code-analysis commit: `{analyzer}`",
-        f"- Rust files analyzed: {count}",
+        f"- Rust files analyzed: {count - len(excluded)} of {count}",
         "",
     ]
+    if excluded:
+        lines += ["### Files excluded due to Rust parser diagnostics", ""]
+        for row in excluded:
+            lines.append(f"- `{row['path']}`")
+            lines.extend(f"  - `{diagnostic}`" for diagnostic in row["parse_diagnostics"])
+        lines.append("")
+
     if not candidates:
         return "\n".join([*lines, "No eligible functions.\n"])
 
@@ -97,8 +104,13 @@ def main():
         rows = [json.loads(line) for line in output.splitlines()]
     else:
         rows = []
-    candidates = select_candidates(rows, allowlist)
-    report = render(candidates, args.repository_url, commit, args.analyzer_commit, len(files))
+    excluded = [row for row in rows if "parse_diagnostics" in row]
+    candidates = select_candidates(
+        (row for row in rows if "parse_diagnostics" not in row), allowlist
+    )
+    report = render(
+        candidates, args.repository_url, commit, args.analyzer_commit, len(files), excluded
+    )
     print(report, end="")
     if candidates:
         args.issue_body.write_text(report, encoding="utf-8")

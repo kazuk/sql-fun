@@ -50,6 +50,7 @@ pub(crate) use self::{
     create_operator::{AlterOperator, CreateOperator, DropOperator},
     create_type::{
         AlterEnum, AlterTypeSettings, BaseTypeOption, CreateType, EnumChange, EnumPosition,
+        EnumValueAddition, EnumValueRename,
     },
     ddl::{CompositeType, Domain, Function, Index, Schema, TableAs},
     deparse::render_full_name,

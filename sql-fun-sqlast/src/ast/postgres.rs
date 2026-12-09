@@ -1,18 +1,19 @@
 use crate::{
     StringSpan,
     ast::{
-        Access, AlterFunction, AlterOwner, AlterRelation, AlterSequence, AlterTypeSettings,
-        BooleanExpr, BooleanOperator, Call, CallKind, Case, CaseArm, Cast, CastTarget, Collate,
-        Comment, CompositeType, CreateOperator, CreateRule, CreateTrigger, CreateType, CurrentOf,
-        DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior, DropFunction,
-        DropMaterializedView, DropRule, DropSequence, DropTable, DropTrigger, DropView, EnumType,
-        Expr, Extension, ExtensionMembership, ForeignDataWrapper, ForeignServer, ForeignTable,
-        Indirection, Insert, Literal, Merge, Name, NamedArgument, Notify, NullTest, ObjectArgument,
-        ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter,
-        Query, Role, RoleMembership, Sequence, Slice, SqlValue, StatementNode, Subquery,
-        SubqueryKind, SyntaxOption, Table, TableConstraint, TransformTarget, TruthTest,
-        TryCollectFromWithTokens, TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update,
-        VariableSet, VariableSetKind as AstVariableSetKind, View, ViewCheckOption, Window,
+        Access, AlterEnum, AlterFunction, AlterOwner, AlterRelation, AlterSequence,
+        AlterTypeSettings, BooleanExpr, BooleanOperator, Call, CallKind, Case, CaseArm, Cast,
+        CastTarget, Collate, Comment, CompositeType, CreateOperator, CreateRule, CreateTrigger,
+        CreateType, CurrentOf, DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior,
+        DropFunction, DropMaterializedView, DropRule, DropSequence, DropTable, DropTrigger,
+        DropView, EnumType, Expr, Extension, ExtensionMembership, ForeignDataWrapper,
+        ForeignServer, ForeignTable, Indirection, Insert, Literal, Merge, Name, NamedArgument,
+        Notify, NullTest, ObjectArgument, ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr,
+        OperatorKind, Order, Parameter, Query, Role, RoleMembership, Sequence, Slice, SqlValue,
+        StatementNode, Subquery, SubqueryKind, SyntaxOption, Table, TableConstraint,
+        TransformTarget, TruthTest, TryCollectFromWithTokens, TryFromWithTokens,
+        TryFromWithTokensOpt, TypeName, Update, VariableSet, VariableSetKind as AstVariableSetKind,
+        View, ViewCheckOption, Window,
         create_access_method::CreateAccessMethod,
         create_aggregate::CreateAggregate,
         create_cast::CreateCast,
@@ -876,7 +877,7 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
             return Ok(Self::CreateOperatorClass(Box::new(class)));
         }
         if let Some(alter) = value.as_alter_enum_stmt().as_inner() {
-            return Ok(Self::AlterEnum(super::AlterEnum::try_from_with_tokens(
+            return Ok(Self::AlterEnum(AlterEnum::try_from_with_tokens(
                 &alter, tokens,
             )?));
         }

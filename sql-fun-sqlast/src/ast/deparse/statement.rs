@@ -1,8 +1,9 @@
 use crate::{
     ast::{
-        AlterTypeSettings, BaseTypeOption, CreateTableMode, DropBehavior, Expr, Literal, Name,
-        PartitionBound, PartitionDatum, PartitionSpec, StatementNode, SyntaxOption, SyntaxValue,
-        Table, TableExtras, Vacuum,
+        AlterEnum, AlterTypeSettings, BaseTypeOption, CreateTableMode, DropBehavior, EnumChange,
+        EnumPosition, EnumValueAddition, EnumValueRename, Expr, Literal, Name, PartitionBound,
+        PartitionDatum, PartitionSpec, StatementNode, SyntaxOption, SyntaxValue, Table,
+        TableExtras, Vacuum,
         create_operator::{
             AlterOperator, CreateOperator, DropOperator, OperatorOption, OperatorOptionValue,
             OperatorSignature, valid_operator_token,
@@ -83,18 +84,17 @@ impl SqlEmit for StatementNode {
     }
 }
 
-impl SqlEmit for crate::ast::AlterEnum {
+impl SqlEmit for AlterEnum {
     fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
-        use crate::ast::{EnumChange, EnumPosition};
         writer.postgres_only("enum label alteration")?;
         writer.sql("ALTER TYPE ");
         self.name.emit(writer)?;
         match &self.change {
-            EnumChange::Add {
+            EnumChange::Add(EnumValueAddition {
                 label,
                 position,
                 if_not_exists,
-            } => {
+            }) => {
                 writer.sql(" ADD VALUE ");
                 if *if_not_exists {
                     writer.sql("IF NOT EXISTS ");
@@ -109,7 +109,7 @@ impl SqlEmit for crate::ast::AlterEnum {
                     writer.string(anchor)?;
                 }
             }
-            EnumChange::Rename { old, new } => {
+            EnumChange::Rename(EnumValueRename { old, new }) => {
                 writer.sql(" RENAME VALUE ");
                 writer.string(old)?;
                 writer.sql(" TO ");

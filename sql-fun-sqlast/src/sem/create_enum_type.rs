@@ -1,9 +1,13 @@
 use crate::{
-    ast::EnumType as AstEnumType,
-    names::FullName,
+    ast::{
+        AlterEnum, EnumChange, EnumPosition, EnumType as AstEnumType, EnumValueAddition,
+        EnumValueRename,
+    },
+    names::{FullName, TableName},
     sem::{
-        AnalysisError, AstAndContextPair, ObjectPrivilegeDeclaration, OwnerSpecification,
-        ParseContext, SemAst, SourcePathWithSpan, TypeReference,
+        AnalysisError, AnalysisProblem, AstAndContextPair, ObjectPrivilegeDeclaration,
+        OwnerSpecification, ParseContext, SemAst, SourcePathWithSpan, TypeDefinition,
+        TypeReference,
     },
 };
 
@@ -47,15 +51,12 @@ impl EnumLabelAlteration {
 
     pub(super) fn apply(&self, context: &mut impl ParseContext) {
         if let Ok(Some(definition)) = &self.replacement {
-            context.replace_type_settings(
-                &self.name,
-                &super::TypeDefinition::from(definition.as_ref()),
-            );
+            context.replace_type_settings(&self.name, &TypeDefinition::from(definition.as_ref()));
         }
     }
 }
 
-impl crate::ast::AlterEnum {
+impl AlterEnum {
     pub(super) fn analyze(
         &self,
         context: &mut impl ParseContext,
@@ -67,7 +68,7 @@ impl crate::ast::AlterEnum {
             None => Err("enum type does not exist"),
         };
         if let Err(reason) = replacement {
-            context.report_analysis_problem(super::AnalysisProblem::query_analysis(
+            context.report_analysis_problem(AnalysisProblem::query_analysis(
                 ::sql_fun_core::analysis_problem::QueryAnalysisStage::Analysis,
                 reason,
             ))?;
@@ -83,7 +84,7 @@ impl crate::ast::AlterEnum {
         name: &FullName,
         context: &impl ParseContext,
     ) -> Result<Option<Box<CreateEnum>>, &'static str> {
-        let Some(super::TypeDefinition::Enum(definition)) = context.get_type_impl(name) else {
+        let Some(TypeDefinition::Enum(definition)) = context.get_type_impl(name) else {
             return Err("target is not an enum type");
         };
         let mut definition = definition.clone();
@@ -100,18 +101,14 @@ impl crate::ast::AlterEnum {
 }
 
 impl CreateEnum {
-    fn apply_label_change(
-        &mut self,
-        change: &crate::ast::EnumChange,
-    ) -> Result<bool, &'static str> {
-        use crate::ast::{EnumChange, EnumPosition};
+    fn apply_label_change(&mut self, change: &EnumChange) -> Result<bool, &'static str> {
         let position = |label: &str| self.values.iter().position(|value| value.name == label);
         let (index, label, replace) = match change {
-            EnumChange::Add {
+            EnumChange::Add(EnumValueAddition {
                 label,
                 position: anchor,
                 if_not_exists,
-            } => {
+            }) => {
                 validate_label_length(label)?;
                 if position(label).is_some() {
                     return if *if_not_exists {
@@ -131,7 +128,7 @@ impl CreateEnum {
                 };
                 (index, label, false)
             }
-            EnumChange::Rename { old, new } => {
+            EnumChange::Rename(EnumValueRename { old, new }) => {
                 validate_label_length(new)?;
                 let index = position(old).ok_or("enum source label does not exist")?;
                 if position(new).is_some() {
@@ -159,7 +156,7 @@ mod label_change_tests {
     use crate::{
         context::TypeInfoRead,
         names::FullName,
-        sem::TypeDefinition,
+        sem::{SemAst, TypeDefinition},
         test_helpers::ownership::{apply_ownership_sql, ownership_context},
     };
 
@@ -189,7 +186,7 @@ mod label_change_tests {
             ),
         ] {
             let result = apply_ownership_sql(context, sql)?;
-            let crate::sem::SemAst::AlterEnum(change) = result.ast() else {
+            let SemAst::AlterEnum(change) = result.ast() else {
                 panic!("expected analyzed enum alteration");
             };
             assert_eq!(change.rejection(), rejection);
@@ -215,11 +212,7 @@ mod label_change_tests {
 }
 
 impl CreateEnum {
-    pub(super) fn rename_type_reference(
-        &mut self,
-        old: &crate::names::TableName,
-        new: &crate::names::TableName,
-    ) {
+    pub(super) fn rename_type_reference(&mut self, old: &TableName, new: &TableName) {
         self.type_ref.rename_relation(old, new);
     }
 

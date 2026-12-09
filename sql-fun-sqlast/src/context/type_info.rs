@@ -1,4 +1,5 @@
 use crate::{
+    error::AnalysisError,
     names::{FullName, TableName},
     sem::{CreateCompositeType, CreateDomain, CreateEnum, TypeDefinition, TypeReference},
 };
@@ -58,12 +59,8 @@ where
     fn replace_type_settings(&mut self, name: &FullName, definition: &TypeDefinition);
 
     /// Move a validated type definition and its catalog references.
-    fn rename_type(
-        &mut self,
-        _old: &FullName,
-        _new: &FullName,
-    ) -> Result<(), crate::error::AnalysisError> {
-        Err(crate::error::AnalysisError::unexpected_input_error(
+    fn rename_type(&mut self, _old: &FullName, _new: &FullName) -> Result<(), AnalysisError> {
+        Err(AnalysisError::unexpected_input_error(
             "type rename requires a writable schema catalog",
         ))
     }

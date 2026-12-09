@@ -118,6 +118,16 @@ impl SchemaCatalog {
         new: &FullName,
         definition: &TypeDefinition,
     ) {
+        let identities = Self::declared_type_identity_moves(old, new, definition);
+        let edges = self.collect_type_rename_edges(&identities);
+        self.move_type_rename_edges(&identities, edges);
+    }
+
+    fn declared_type_identity_moves(
+        old: &FullName,
+        new: &FullName,
+        definition: &TypeDefinition,
+    ) -> Vec<(DependencyIdentity, DependencyIdentity)> {
         let mut identities = Vec::new();
         for array in [false, true] {
             identities.push((
@@ -137,8 +147,15 @@ impl SchemaCatalog {
                 ));
             }
         }
+        identities
+    }
+
+    fn collect_type_rename_edges(
+        &self,
+        identities: &[(DependencyIdentity, DependencyIdentity)],
+    ) -> Vec<(DependencyIdentity, DependencyRegistration)> {
         let mut edges = Vec::new();
-        for (original, _) in &identities {
+        for (original, _) in identities {
             for edge in self.registered_dependents(original) {
                 edges.push((original.clone(), edge.clone()));
             }
@@ -153,6 +170,14 @@ impl SchemaCatalog {
                 }
             }
         }
+        edges
+    }
+
+    fn move_type_rename_edges(
+        &mut self,
+        identities: &[(DependencyIdentity, DependencyIdentity)],
+        edges: Vec<(DependencyIdentity, DependencyRegistration)>,
+    ) {
         for (target, edge) in &edges {
             self.unregister_dependency(target, edge.dependent());
         }

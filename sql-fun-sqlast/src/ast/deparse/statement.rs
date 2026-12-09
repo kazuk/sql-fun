@@ -88,35 +88,45 @@ impl SqlEmit for AlterEnum {
     fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         writer.postgres_only("enum label alteration")?;
         writer.sql("ALTER TYPE ");
-        self.name.emit(writer)?;
-        match &self.change {
-            EnumChange::Add(EnumValueAddition {
-                label,
-                position,
-                if_not_exists,
-            }) => {
-                writer.sql(" ADD VALUE ");
-                if *if_not_exists {
-                    writer.sql("IF NOT EXISTS ");
-                }
-                writer.string(label)?;
-                if let Some(position) = position {
-                    let (keyword, anchor) = match position {
-                        EnumPosition::Before(anchor) => (" BEFORE ", anchor),
-                        EnumPosition::After(anchor) => (" AFTER ", anchor),
-                    };
-                    writer.sql(keyword);
-                    writer.string(anchor)?;
-                }
-            }
-            EnumChange::Rename(EnumValueRename { old, new }) => {
-                writer.sql(" RENAME VALUE ");
-                writer.string(old)?;
-                writer.sql(" TO ");
-                writer.string(new)?;
-            }
+        self.name().emit(writer)?;
+        match self.change() {
+            EnumChange::Add(addition) => addition.emit(writer),
+            EnumChange::Rename(rename) => rename.emit(writer),
+        }
+    }
+}
+
+impl SqlEmit for EnumValueAddition {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.sql(" ADD VALUE ");
+        if self.if_not_exists() {
+            writer.sql("IF NOT EXISTS ");
+        }
+        writer.string(self.label())?;
+        if let Some(position) = self.position() {
+            position.emit(writer)?;
         }
         Ok(())
+    }
+}
+
+impl SqlEmit for EnumPosition {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        let (keyword, anchor) = match self {
+            Self::Before(anchor) => (" BEFORE ", anchor),
+            Self::After(anchor) => (" AFTER ", anchor),
+        };
+        writer.sql(keyword);
+        writer.string(anchor)
+    }
+}
+
+impl SqlEmit for EnumValueRename {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.sql(" RENAME VALUE ");
+        writer.string(self.old())?;
+        writer.sql(" TO ");
+        writer.string(self.new_label())
     }
 }
 

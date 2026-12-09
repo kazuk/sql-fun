@@ -194,35 +194,105 @@ CREATE TYPE "App"."Amount" (
     }
 }
 
+/// Placement relative to an existing enum label.
 #[derive(Clone, Debug)]
-pub(crate) enum EnumPosition {
+pub enum EnumPosition {
+    /// Insert immediately before this label.
     Before(String),
+    /// Insert immediately after this label.
     After(String),
 }
 
+/// The requested enum label operation.
 #[derive(Clone, Debug)]
-pub(crate) enum EnumChange {
+pub enum EnumChange {
+    /// Add an enum label.
     Add(EnumValueAddition),
+    /// Replace an existing label in place.
     Rename(EnumValueRename),
 }
 
+/// The inputs to an enum ADD VALUE operation.
 #[derive(Clone, Debug)]
-pub(crate) struct EnumValueAddition {
-    pub(crate) label: String,
-    pub(crate) position: Option<EnumPosition>,
-    pub(crate) if_not_exists: bool,
+pub struct EnumValueAddition {
+    label: String,
+    position: Option<EnumPosition>,
+    if_not_exists: bool,
 }
 
+impl EnumValueAddition {
+    /// The label to add.
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// The explicitly supplied position, if any.
+    pub const fn position(&self) -> Option<&EnumPosition> {
+        self.position.as_ref()
+    }
+
+    /// Whether an existing label should be ignored.
+    pub const fn if_not_exists(&self) -> bool {
+        self.if_not_exists
+    }
+
+    fn from_postgres(statement: &syn::AlterEnumStmt, tokens: &[Token]) -> Self {
+        let position = tokens
+            .iter()
+            .skip_while(|kind| !matches!(kind, Token::Sconst | Token::Usconst))
+            .find_map(|kind| match kind {
+                Token::Before => Some(EnumPosition::Before(statement.get_new_val_neighbor())),
+                Token::After => Some(EnumPosition::After(statement.get_new_val_neighbor())),
+                _ => None,
+            });
+        Self {
+            label: statement.get_new_val(),
+            position,
+            if_not_exists: statement.get_skip_if_new_val_exists(),
+        }
+    }
+}
+
+/// The inputs to an enum RENAME VALUE operation.
 #[derive(Clone, Debug)]
-pub(crate) struct EnumValueRename {
-    pub(crate) old: String,
-    pub(crate) new: String,
+pub struct EnumValueRename {
+    old: String,
+    new: String,
+}
+
+impl EnumValueRename {
+    /// The existing label.
+    pub fn old(&self) -> &str {
+        &self.old
+    }
+
+    /// The replacement label.
+    pub fn new_label(&self) -> &str {
+        &self.new
+    }
+
+    fn from_postgres(statement: &syn::AlterEnumStmt) -> Self {
+        Self {
+            old: statement.get_old_val(),
+            new: statement.get_new_val(),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct AlterEnum {
-    pub(crate) name: Name,
-    pub(crate) change: EnumChange,
+    name: Name,
+    change: EnumChange,
+}
+
+impl AlterEnum {
+    pub(crate) const fn name(&self) -> &Name {
+        &self.name
+    }
+
+    pub(crate) const fn change(&self) -> &EnumChange {
+        &self.change
+    }
 }
 
 impl TryFromWithTokens<&syn::AlterEnumStmt> for AlterEnum {
@@ -233,8 +303,7 @@ impl TryFromWithTokens<&syn::AlterEnumStmt> for AlterEnum {
         tokens: &IVec<ScanToken>,
     ) -> Result<Self, Self::Error> {
         let name = Name::try_from(statement.get_type_name())?;
-        // Match the action with its following VALUE keyword, and the optional
-        // positioning keyword after the first string literal.
+        // PostgreSQL's string fields cannot distinguish empty labels from absent fields.
         let kinds: Vec<_> = tokens
             .iter()
             .filter_map(|token| token.get_token().as_inner())
@@ -245,29 +314,9 @@ impl TryFromWithTokens<&syn::AlterEnumStmt> for AlterEnum {
             _ => None,
         });
         let change = match action {
-            Some(Token::Rename) => EnumChange::Rename(EnumValueRename {
-                old: statement.get_old_val(),
-                new: statement.get_new_val(),
-            }),
+            Some(Token::Rename) => EnumChange::Rename(EnumValueRename::from_postgres(statement)),
             Some(Token::AddP) => {
-                let position = match kinds
-                    .iter()
-                    .skip_while(|kind| !matches!(kind, Token::Sconst | Token::Usconst))
-                    .find(|kind| matches!(kind, Token::Before | Token::After))
-                {
-                    Some(Token::Before) => {
-                        Some(EnumPosition::Before(statement.get_new_val_neighbor()))
-                    }
-                    Some(Token::After) => {
-                        Some(EnumPosition::After(statement.get_new_val_neighbor()))
-                    }
-                    _ => None,
-                };
-                EnumChange::Add(EnumValueAddition {
-                    label: statement.get_new_val(),
-                    position,
-                    if_not_exists: statement.get_skip_if_new_val_exists(),
-                })
+                EnumChange::Add(EnumValueAddition::from_postgres(statement, &kinds))
             }
             _ => return AnalysisError::raise_unexpected_input("enum label alteration"),
         };

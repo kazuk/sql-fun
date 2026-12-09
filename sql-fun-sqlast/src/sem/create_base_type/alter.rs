@@ -8,6 +8,7 @@ use crate::{
         AnalysisError, AnalysisProblem, AstAndContextPair, SemAst, TypeDefinition, TypeReference,
         TypeStorage,
         create_base_type::{InvalidDefinition, invalid},
+        pg_type::BaseTypeOptions,
     },
 };
 
@@ -64,24 +65,7 @@ impl BaseTypeSettingsChange {
             .expect("resolved target in the same catalog")
             .clone();
         for setting in &self.settings {
-            match &setting.value {
-                BaseTypeSettingValue::Storage(value) => {
-                    definition = definition.with_storage(Some(*value));
-                }
-                BaseTypeSettingValue::SupportFunctionName(name) => {
-                    definition
-                        .base_type_options_mut()
-                        .routines
-                        .insert(setting.name.clone(), Some(name.clone()));
-                }
-                BaseTypeSettingValue::RemoveRoutine => {
-                    definition
-                        .base_type_options_mut()
-                        .routines
-                        .insert(setting.name.clone(), None);
-                }
-                BaseTypeSettingValue::Invalid(_) => unreachable!("validated settings"),
-            }
+            setting.apply_to(&mut definition);
         }
         definition.extend_applied_alter_locations(
             context
@@ -377,10 +361,7 @@ mod catalog_transition_tests {
         assert!(matches!(accepted.ast(), SemAst::AlterTypeSettings(change) if change.applicable()));
         let context = accepted.into_context();
         let mut expected = original.with_storage(Some(TypeStorage::Main));
-        expected
-            .base_type_options_mut()
-            .routines
-            .insert("send".to_owned(), None);
+        expected.remove_base_type_support_function("send");
         assert_eq!(context.get_type_impl(&name), Some(&expected));
 
         let rejected = apply_ownership_sql(context, "ALTER TYPE demo SET (STORAGE = plain)")?;
@@ -430,6 +411,20 @@ impl BaseTypeSetting {
             span: option
                 .location()
                 .map(|span| StringSpan::new(span.offset(), span.len())),
+        }
+    }
+
+    fn apply_to(&self, definition: &mut TypeDefinition) {
+        let role = BaseTypeOption::normalize_role(&self.name);
+        match &self.value {
+            BaseTypeSettingValue::Storage(value) => definition.set_storage(Some(*value)),
+            BaseTypeSettingValue::SupportFunctionName(name) => {
+                definition.assign_base_type_support_function(role, name);
+            }
+            BaseTypeSettingValue::RemoveRoutine => {
+                definition.remove_base_type_support_function(role)
+            }
+            BaseTypeSettingValue::Invalid(_) => unreachable!("validated settings"),
         }
     }
 
@@ -522,35 +517,48 @@ fn validate_option(
     definition: &TypeDefinition,
     option: &BaseTypeOption,
 ) -> Result<BaseTypeSettingValue, InvalidDefinition> {
-    // ALTER uses the literal option name. CREATE TYPE also accepts ANALYSE.
-    let role = option.syntax().name().as_str();
+    let role = option.role();
+    // PostgreSQL accepts the ANALYSE alias only in CREATE TYPE.
+    if role != option.syntax().name() {
+        return Err(invalid(&format!(
+            "unrecognized {} option",
+            option.syntax().name()
+        )));
+    }
     match role {
-        "storage" => {
-            if matches!(option.value(), Some(SyntaxValue::Type(ty)) if !ty.array_bounds().is_empty())
-            {
-                return Err(invalid("unrecognized storage"));
-            }
-            validate_storage(definition, option.storage()?).map(BaseTypeSettingValue::Storage)
-        }
-        "receive" | "send" | "typmod_in" | "typmod_out" | "analyze" | "subscript" => {
-            // PostgreSQL's parser uses the same absent argument for NONE and a bare option.
-            let Some(value) = option.value() else {
-                return Ok(BaseTypeSettingValue::RemoveRoutine);
-            };
-            let routine =
-                if let SyntaxValue::Expression(Expr::Literal(Literal::String(name))) = value {
-                    FullName::from_local_name(name)
-                } else {
-                    option.qualified_name()?
-                };
-            Ok(BaseTypeSettingValue::SupportFunctionName(routine))
-        }
+        "storage" => validate_storage_option(definition, option),
+        role if BaseTypeOptions::is_alterable_routine_role(role) => resolve_support_setting(option),
         "input" | "output" | "internallength" | "passedbyvalue" | "alignment" | "like"
         | "category" | "preferred" | "default" | "element" | "delimiter" | "collatable" => {
             Err(invalid(&format!("type attribute {role} cannot be changed")))
         }
         _ => Err(invalid(&format!("unrecognized {role} option"))),
     }
+}
+
+fn validate_storage_option(
+    definition: &TypeDefinition,
+    option: &BaseTypeOption,
+) -> Result<BaseTypeSettingValue, InvalidDefinition> {
+    if matches!(option.value(), Some(SyntaxValue::Type(ty)) if !ty.array_bounds().is_empty()) {
+        return Err(invalid("unrecognized storage"));
+    }
+    validate_storage(definition, option.storage()?).map(BaseTypeSettingValue::Storage)
+}
+
+fn resolve_support_setting(
+    option: &BaseTypeOption,
+) -> Result<BaseTypeSettingValue, InvalidDefinition> {
+    // PostgreSQL's parser uses the same absent argument for NONE and a bare option.
+    let Some(value) = option.value() else {
+        return Ok(BaseTypeSettingValue::RemoveRoutine);
+    };
+    let routine = if let SyntaxValue::Expression(Expr::Literal(Literal::String(name))) = value {
+        FullName::from_local_name(name)
+    } else {
+        option.qualified_name()?
+    };
+    Ok(BaseTypeSettingValue::SupportFunctionName(routine))
 }
 
 #[cfg(test)]
@@ -596,6 +604,10 @@ mod support_function_tests {
             Some(Some(&FullName::with_schema("Support.Schema", "DemoRecv")))
         );
         assert_eq!(options.support_function("analyze"), None);
+        let result = apply_ownership_sql(context, "ALTER TYPE demo SET (ANALYSE = NONE)")?;
+        assert!(matches!(result.ast(), SemAst::AlterTypeSettings(change)
+            if !change.applicable() && change.settings()[0].name() == "analyse"));
+
         Ok(())
     }
 }

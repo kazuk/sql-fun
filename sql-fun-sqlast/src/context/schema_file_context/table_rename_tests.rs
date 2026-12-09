@@ -5,9 +5,46 @@ use crate::{context::ViewInfoRead, names::FullName as NamesFullName};
 use crate::{
     context::{GetSourcePathWithSpan, ObjectInfoRead, ParseContext, TableInfoRead, TypeInfoRead},
     names::SchemaName,
-    sem::{ColumnConstraint, QueryMetadata, SemAst},
+    sem::{ColumnConstraint, QueryMetadata, SemAst, TypeReference},
     test_helpers::{ownership::apply_ownership_sql, table_rename as test_helpers},
 };
+
+#[rstest::rstest]
+#[case::scalar("public.before_name", false)]
+#[case::array("public.before_name[]", true)]
+fn renamed_table_updates_retained_base_type_element(
+    #[case] element: &str,
+    #[case] array: bool,
+) -> testresult::TestResult {
+    let context = test_helpers::table_layer(true)?;
+    let context = apply_ownership_sql(context, "CREATE TYPE public.custom")?.into_context();
+    let create = format!(
+        "CREATE TYPE public.custom (INPUT = custom_in, OUTPUT = custom_out, SUBSCRIPT = pg_catalog.jsonb_subscript_handler, ELEMENT = {element})"
+    );
+    let context = apply_ownership_sql(context, &create)?.into_context();
+    let custom = test_helpers::name("custom");
+    let definition = context.get_type_impl(&custom).unwrap();
+    let original_identity = definition.type_reference().cloned();
+    let old_element = TypeReference::concrete_type_ref(&test_helpers::name("before_name"), array);
+    assert_eq!(
+        definition.base_type_options().unwrap().element(),
+        Some(Some(&old_element))
+    );
+
+    let context = apply_ownership_sql(
+        context,
+        "ALTER TABLE public.before_name RENAME TO after_name",
+    )?
+    .into_context();
+    let definition = context.get_type_impl(&custom).unwrap();
+    let new_element = TypeReference::concrete_type_ref(&test_helpers::name("after_name"), array);
+    assert_eq!(definition.type_reference(), original_identity.as_ref());
+    assert_eq!(
+        definition.base_type_options().unwrap().element(),
+        Some(Some(&new_element))
+    );
+    Ok(())
+}
 
 #[rstest::rstest]
 #[case::unqualified("ALTER TABLE before_name RENAME TO after_name")]

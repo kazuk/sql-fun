@@ -66,10 +66,10 @@ impl CreateSequence {
         let Some((column, table)) = ast.parts().split_last() else {
             return AnalysisError::raise_unexpected_input("sequence OWNED BY column");
         };
-        Ok(Some(SequenceOwningColumn {
-            table: TableName::from(FullName::from_ast_name(&AstName::from_parts(table))?),
-            column: ColumnName::from(column.as_str()),
-        }))
+        Ok(Some(SequenceOwningColumn::new(
+            TableName::from(FullName::from_ast_name(&AstName::from_parts(table))?),
+            ColumnName::from(column.as_str()),
+        )))
     }
 
     pub(crate) fn owned_column_from_ast_literal(
@@ -113,10 +113,7 @@ impl SequenceOwningColumn {
             ))?;
             return Ok(None);
         }
-        Ok(Some(Self {
-            table,
-            column: self.column,
-        }))
+        Ok(Some(Self::new(table, self.column)))
     }
 
     pub(crate) fn permits_sequence(

@@ -151,16 +151,16 @@ impl PhysicalTypeLayout {
 /// Additional effective PostgreSQL base type options.
 #[derive(Debug, Clone, Default, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BaseTypeOptions {
-    pub(super) declaration: Option<BaseTypeDeclarationOptions>,
-    pub(super) routines: BTreeMap<String, Option<FullName>>,
+    declaration: Option<BaseTypeDeclarationOptions>,
+    routines: BTreeMap<String, Option<FullName>>,
 }
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(super) struct BaseTypeDeclarationOptions {
-    pub(super) preferred: bool,
-    pub(super) delimiter: char,
-    pub(super) default_text: Option<String>,
-    pub(super) element: Option<TypeReference>,
+struct BaseTypeDeclarationOptions {
+    preferred: bool,
+    delimiter: char,
+    default_text: Option<String>,
+    element: Option<TypeReference>,
 }
 
 impl Default for BaseTypeDeclarationOptions {
@@ -175,6 +175,73 @@ impl Default for BaseTypeDeclarationOptions {
 }
 
 impl BaseTypeOptions {
+    pub(super) const REQUIRED_ROLES: [&str; 2] = ["input", "output"];
+    const ALTERABLE_ROLES: [&str; 6] = [
+        "receive",
+        "send",
+        "typmod_in",
+        "typmod_out",
+        "analyze",
+        "subscript",
+    ];
+
+    pub(super) fn is_routine_role(role: &str) -> bool {
+        Self::REQUIRED_ROLES.contains(&role) || Self::is_alterable_routine_role(role)
+    }
+
+    pub(super) fn is_alterable_routine_role(role: &str) -> bool {
+        Self::ALTERABLE_ROLES.contains(&role)
+    }
+
+    pub(super) fn declared() -> Self {
+        Self {
+            declaration: Some(BaseTypeDeclarationOptions::default()),
+            routines: Self::REQUIRED_ROLES
+                .into_iter()
+                .chain(Self::ALTERABLE_ROLES)
+                .map(|role| (role.to_owned(), None))
+                .collect(),
+        }
+    }
+
+    const fn declaration_mut(&mut self) -> &mut BaseTypeDeclarationOptions {
+        self.declaration
+            .as_mut()
+            .expect("options for a declared base type")
+    }
+
+    pub(super) const fn set_preferred(&mut self, preferred: bool) {
+        self.declaration_mut().preferred = preferred;
+    }
+
+    pub(super) fn set_delimiter(&mut self, delimiter: &str) {
+        self.declaration_mut().delimiter = char::from(delimiter.bytes().next().unwrap_or(0));
+    }
+
+    pub(super) fn set_default_text(&mut self, text: String) {
+        self.declaration_mut().default_text = Some(text);
+    }
+
+    pub(super) fn set_element(&mut self, element: TypeReference) {
+        self.declaration_mut().element = Some(element);
+    }
+
+    pub(super) fn assign_support_function(&mut self, role: &str, name: &FullName) {
+        self.routines.insert(role.to_owned(), Some(name.clone()));
+    }
+
+    fn remove_support_function(&mut self, role: &str) {
+        self.routines.insert(role.to_owned(), None);
+    }
+
+    fn rename_element_relation(&mut self, old: &TableName, new: &TableName) {
+        if let Some(options) = &mut self.declaration
+            && let Some(element) = &mut options.element
+        {
+            element.rename_relation(old, new);
+        }
+    }
+
     /// Whether the type is preferred in its category, when known.
     #[must_use]
     pub fn preferred(&self) -> Option<bool> {
@@ -234,6 +301,14 @@ pub struct BuiltinTypeDefinition {
     storage: Option<TypeStorage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     base_type_options: Option<Box<BaseTypeOptions>>,
+}
+
+impl BuiltinTypeDefinition {
+    fn rename_element_relation(&mut self, old: &TableName, new: &TableName) {
+        if let Some(options) = &mut self.base_type_options {
+            options.rename_element_relation(old, new);
+        }
+    }
 }
 
 impl PartialEq for BuiltinTypeDefinition {
@@ -565,7 +640,10 @@ impl TypeDefinition {
                 ty.rename_relation(old, new);
             }
             Self::ImplicitComposite(columns) => columns.rename_relation(old, new),
-            Self::Enum(_) | Self::Builtin(_) | Self::Shell(_) | Self::Base(_) => {}
+            Self::Base(definition) | Self::Builtin(definition) => {
+                definition.rename_element_relation(old, new);
+            }
+            Self::Enum(_) | Self::Shell(_) => {}
         }
     }
 
@@ -669,7 +747,21 @@ impl TypeDefinition {
         }
     }
 
-    pub(super) fn base_type_options_mut(&mut self) -> &mut BaseTypeOptions {
+    pub(super) fn with_base_type_options(mut self, options: BaseTypeOptions) -> Self {
+        *self.base_type_options_mut() = options;
+        self
+    }
+
+    pub(super) fn assign_base_type_support_function(&mut self, role: &str, name: &FullName) {
+        self.base_type_options_mut()
+            .assign_support_function(role, name);
+    }
+
+    pub(super) fn remove_base_type_support_function(&mut self, role: &str) {
+        self.base_type_options_mut().remove_support_function(role);
+    }
+
+    fn base_type_options_mut(&mut self) -> &mut BaseTypeOptions {
         match self {
             Self::Builtin(definition) | Self::Base(definition) => definition
                 .base_type_options
@@ -703,10 +795,14 @@ impl TypeDefinition {
     }
 
     pub(crate) const fn with_storage(mut self, storage: Option<TypeStorage>) -> Self {
-        if let Self::Builtin(definition) | Self::Base(definition) = &mut self {
+        self.set_storage(storage);
+        self
+    }
+
+    pub(super) const fn set_storage(&mut self, storage: Option<TypeStorage>) {
+        if let Self::Builtin(definition) | Self::Base(definition) = self {
             definition.storage = storage;
         }
-        self
     }
 
     pub(crate) const fn is_shell(&self) -> bool {

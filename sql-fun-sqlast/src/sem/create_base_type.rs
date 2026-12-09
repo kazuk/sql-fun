@@ -2,7 +2,7 @@ mod alter;
 
 pub use self::alter::{BaseTypeSetting, BaseTypeSettingValue, BaseTypeSettingsChange};
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use crate::{
     ast::{BaseTypeOption, CreateType, Expr, Literal, SyntaxValue},
@@ -10,23 +10,9 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, SemAst, TypeDefinition, TypeReference,
-        pg_type::{
-            BaseTypeDeclarationOptions, BaseTypeOptions, PhysicalTypeLayout, TypeCategory,
-            TypeStorage,
-        },
+        pg_type::{BaseTypeOptions, PhysicalTypeLayout, TypeCategory, TypeStorage},
     },
 };
-
-const SUPPORT_ROLES: [&str; 8] = [
-    "input",
-    "output",
-    "receive",
-    "send",
-    "typmod_in",
-    "typmod_out",
-    "analyze",
-    "subscript",
-];
 
 impl CreateType {
     pub(super) fn analyze(&self, context: &mut impl ParseContext) -> Result<SemAst, AnalysisError> {
@@ -79,47 +65,38 @@ impl CreateType {
         if context.get_type_impl(name).is_none() {
             return Err(invalid("a shell declaration is required"));
         }
-        let mut routines: BTreeMap<_, _> = SUPPORT_ROLES
-            .into_iter()
-            .map(|role| (role.to_owned(), None))
-            .collect();
         let mut seen = BTreeSet::new();
         let mut category = TypeCategory::try_from('U').expect("valid default category");
         let mut collatable = false;
         let mut like_type = None;
-        let mut metadata = BaseTypeDeclarationOptions::default();
+        let mut metadata = BaseTypeOptions::declared();
         for option in options {
             let role = option.role();
             if !seen.insert(role) {
                 return Err(invalid(&format!("duplicate {role} option")));
             }
             match role {
-                role if SUPPORT_ROLES.contains(&role) => {
-                    routines.insert(role.to_owned(), Some(option.qualified_name()?));
+                role if BaseTypeOptions::is_routine_role(role) => {
+                    metadata.assign_support_function(role, &option.qualified_name()?);
                 }
                 "like" => like_type = Some(option.resolve_like_type(context)?),
-                "element" => metadata.element = Some(option.resolve_element(context)?),
+                "element" => metadata.set_element(option.resolve_element(context)?),
                 "category" => category = option.category()?,
                 "collatable" => collatable = option.boolean()?,
-                "preferred" => metadata.preferred = option.boolean()?,
-                "delimiter" => {
-                    metadata.delimiter = char::from(option.text()?.bytes().next().unwrap_or(0));
-                }
-                "default" => metadata.default_text = Some(option.text()?),
+                "preferred" => metadata.set_preferred(option.boolean()?),
+                "delimiter" => metadata.set_delimiter(&option.text()?),
+                "default" => metadata.set_default_text(option.text()?),
                 "internallength" | "alignment" | "storage" | "passedbyvalue" => {}
                 unknown => return Err(invalid(&format!("unrecognized {unknown} option"))),
             }
         }
-        for required in ["input", "output"] {
-            if routines.get(required).is_none_or(Option::is_none) {
+        for required in BaseTypeOptions::REQUIRED_ROLES {
+            if metadata.support_function(required).flatten().is_none() {
                 return Err(invalid(&format!("{required} function is required")));
             }
         }
-        let mut definition = TypeDefinition::base(name, category, collatable);
-        *definition.base_type_options_mut() = BaseTypeOptions {
-            declaration: Some(metadata),
-            routines,
-        };
+        let definition =
+            TypeDefinition::base(name, category, collatable).with_base_type_options(metadata);
         // A structural array reference names its element, whose layout is unrelated.
         let source = if let Some(reference) = &like_type
             && reference.is_array() != Some(true)
@@ -458,6 +435,14 @@ enum TypeLength {
 }
 
 impl TypeLength {
+    const fn catalog_length(self) -> i16 {
+        match self {
+            Self::Fixed(bytes) => bytes,
+            Self::Variable => -1,
+            Self::NullTerminated => -2,
+        }
+    }
+
     fn from_option(option: &BaseTypeOption) -> Result<Self, InvalidDefinition> {
         match option.value() {
             Some(SyntaxValue::Expression(Expr::Literal(Literal::Integer(length)))) => {
@@ -507,16 +492,29 @@ mod length_tests {
     }
 }
 
-struct TypeLayout;
+struct TypeLayout {
+    length: Option<i16>,
+    alignment: Option<char>,
+    by_value: Option<bool>,
+    storage: Option<TypeStorage>,
+}
 
 impl TypeLayout {
     fn retain_catalog_facts(
-        mut definition: TypeDefinition,
+        definition: TypeDefinition,
         options: &[BaseTypeOption],
         has_like: bool,
         source: Option<&TypeDefinition>,
     ) -> TypeDefinition {
-        let (layout, mut storage) = match (has_like, source) {
+        let mut layout = Self::from_source(has_like, source);
+        for option in options {
+            layout.apply_override(option);
+        }
+        layout.publish(definition, has_like)
+    }
+
+    fn from_source(has_like: bool, source: Option<&TypeDefinition>) -> Self {
+        let (layout, storage) = match (has_like, source) {
             (false, _) => (
                 PhysicalTypeLayout::new(-1, 'i', false),
                 Some(TypeStorage::Plain),
@@ -527,36 +525,42 @@ impl TypeLayout {
             ),
             (true, None) => (PhysicalTypeLayout::default(), None),
         };
-        let mut length = layout.length();
-        let mut alignment = layout.alignment();
-        let mut by_value = layout.by_value();
-        for option in options {
-            match option.role() {
-                "internallength" => {
-                    length = TypeLength::from_option(option)
-                        .ok()
-                        .map(|length| match length {
-                            TypeLength::Fixed(bytes) => bytes,
-                            TypeLength::Variable => -1,
-                            TypeLength::NullTerminated => -2,
-                        });
-                }
-                "alignment" => alignment = Self::parse_alignment(option).ok(),
-                "passedbyvalue" => by_value = option.boolean().ok(),
-                "storage" => storage = option.storage().ok(),
-                _ => {}
-            }
+        Self {
+            length: layout.length(),
+            alignment: layout.alignment(),
+            by_value: layout.by_value(),
+            storage,
         }
+    }
+
+    fn apply_override(&mut self, option: &BaseTypeOption) {
+        match option.role() {
+            "internallength" => {
+                self.length = TypeLength::from_option(option)
+                    .ok()
+                    .map(TypeLength::catalog_length)
+            }
+            "alignment" => self.alignment = Self::parse_alignment(option).ok(),
+            "passedbyvalue" => self.by_value = option.boolean().ok(),
+            "storage" => self.storage = option.storage().ok(),
+            _ => {}
+        }
+    }
+
+    const fn publish(self, mut definition: TypeDefinition, has_like: bool) -> TypeDefinition {
         let has_layout = if has_like {
-            length.is_some() || alignment.is_some() || by_value.is_some()
+            self.length.is_some() || self.alignment.is_some() || self.by_value.is_some()
         } else {
-            length.is_some() && alignment.is_some() && by_value.is_some()
+            self.length.is_some() && self.alignment.is_some() && self.by_value.is_some()
         };
         if has_layout {
-            definition = definition
-                .with_physical_layout(PhysicalTypeLayout::from_parts(length, alignment, by_value));
+            definition = definition.with_physical_layout(PhysicalTypeLayout::from_parts(
+                self.length,
+                self.alignment,
+                self.by_value,
+            ));
         }
-        definition.with_storage(storage)
+        definition.with_storage(self.storage)
     }
 
     fn parse_alignment(option: &BaseTypeOption) -> Result<char, InvalidDefinition> {
@@ -578,7 +582,11 @@ fn invalid(message: &str) -> InvalidDefinition {
 
 impl BaseTypeOption {
     fn role(&self) -> &str {
-        match self.syntax().name().as_str() {
+        Self::normalize_role(self.syntax().name())
+    }
+
+    fn normalize_role(name: &str) -> &str {
+        match name {
             "analyse" => "analyze",
             name => name,
         }

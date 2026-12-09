@@ -202,15 +202,21 @@ pub(crate) enum EnumPosition {
 
 #[derive(Clone, Debug)]
 pub(crate) enum EnumChange {
-    Add {
-        label: String,
-        position: Option<EnumPosition>,
-        if_not_exists: bool,
-    },
-    Rename {
-        old: String,
-        new: String,
-    },
+    Add(EnumValueAddition),
+    Rename(EnumValueRename),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct EnumValueAddition {
+    pub(crate) label: String,
+    pub(crate) position: Option<EnumPosition>,
+    pub(crate) if_not_exists: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct EnumValueRename {
+    pub(crate) old: String,
+    pub(crate) new: String,
 }
 
 #[derive(Clone, Debug)]
@@ -239,10 +245,10 @@ impl TryFromWithTokens<&syn::AlterEnumStmt> for AlterEnum {
             _ => None,
         });
         let change = match action {
-            Some(Token::Rename) => EnumChange::Rename {
+            Some(Token::Rename) => EnumChange::Rename(EnumValueRename {
                 old: statement.get_old_val(),
                 new: statement.get_new_val(),
-            },
+            }),
             Some(Token::AddP) => {
                 let position = match kinds
                     .iter()
@@ -257,11 +263,11 @@ impl TryFromWithTokens<&syn::AlterEnumStmt> for AlterEnum {
                     }
                     _ => None,
                 };
-                EnumChange::Add {
+                EnumChange::Add(EnumValueAddition {
                     label: statement.get_new_val(),
                     position,
                     if_not_exists: statement.get_skip_if_new_val_exists(),
-                }
+                })
             }
             _ => return AnalysisError::raise_unexpected_input("enum label alteration"),
         };

@@ -4,8 +4,9 @@ use crate::{
     context::{
         BaseParseContext, GetSourcePathWithSpanOpt, TypeInfoRead, TypeInfoWrite,
         dependency::DependencyIdentity,
-        schema_file_context::{SchemaCatalog, SchemaFileContext},
+        schema_file_context::{SchemaCatalog, SchemaFileContext, table_rename::RenameUpdates},
     },
+    error::AnalysisError,
     names::{FullName, TableName},
     sem::{CreateCompositeType, CreateDomain, CreateEnum, Kind, TypeDefinition, TypeReference},
 };
@@ -291,14 +292,9 @@ impl TypeInfoWrite for SchemaFileContext {
         }
     }
 
-    fn rename_type(
-        &mut self,
-        old: &FullName,
-        new: &FullName,
-    ) -> Result<(), crate::error::AnalysisError> {
-        use crate::context::schema_file_context::table_rename::RenameUpdates;
+    fn rename_type(&mut self, old: &FullName, new: &FullName) -> Result<(), AnalysisError> {
         let Some(mut definition) = self.get_type_impl(old).cloned() else {
-            return crate::error::AnalysisError::raise_unexpected_none("validated type rename");
+            return AnalysisError::raise_unexpected_none("validated type rename");
         };
         let is_composite = definition.is_composite_type();
         let kind = if matches!(definition, TypeDefinition::Domain(_)) {
@@ -354,7 +350,7 @@ mod type_rename_tests {
     use crate::{
         context::{BaseParseContext, ParseContext, TypeInfoRead, dependency::DependencyIdentity},
         names::FullName,
-        sem::TypeReference,
+        sem::{SemAst, TypeDefinition, TypeReference},
         test_helpers::{ownership::apply_ownership_sql, schema_creation, table_rename},
     };
 
@@ -376,17 +372,15 @@ mod type_rename_tests {
         let original = original.freeze();
         let child = schema_creation::child(original.clone());
         let result = apply_ownership_sql(child, "ALTER TYPE public.state RENAME TO target")?;
-        assert!(
-            matches!(result.ast(), crate::sem::SemAst::RenameType(rename)
-            if rename.rejection() == Some("type rename destination already exists"))
-        );
+        assert!(matches!(result.ast(), SemAst::RenameType(rename)
+            if rename.rejection() == Some("type rename destination already exists")));
         let child = result.into_context();
         assert_eq!(child.problems().len(), 1);
         for key in [&name, &destination] {
             let unchanged = original.get_type_impl(key).unwrap();
             let current = child.get_type_impl(key).unwrap();
             assert_eq!(current, unchanged);
-            let locations = |definition: &crate::sem::TypeDefinition| {
+            let locations = |definition: &TypeDefinition| {
                 definition
                     .applied_alter_locations()
                     .iter()

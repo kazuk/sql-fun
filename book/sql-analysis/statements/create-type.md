@@ -115,6 +115,10 @@ CREATE location is unavailable.
 references, including array references, follow the renamed type. This form
 also accepts domains.
 
+Schema-declared casts continue to use the old type name after a rename.
+Reusing that name can associate the cast with the new type
+([#1483](https://github.com/kazuk/sql-fun/issues/1483)).
+
 For enums, `ALTER TYPE ... ADD VALUE` appends a label or inserts it next to
 the label specified by `BEFORE` or `AFTER`. `RENAME VALUE` replaces a label
 in its existing position. Later statements use the updated labels. A

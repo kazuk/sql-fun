@@ -29,14 +29,31 @@ pub struct CreateEnum {
 /// The target and catalog effect of a PostgreSQL enum label alteration.
 #[derive(Debug, Clone)]
 pub struct EnumLabelAlteration {
-    name: FullName,
+    requested: FullName,
+    resolved: Option<FullName>,
+    operation: EnumChange,
     replacement: Result<Option<Box<CreateEnum>>, &'static str>,
 }
 
 impl EnumLabelAlteration {
-    /// The resolved catalog name, or the written name when lookup failed.
-    pub const fn name(&self) -> &FullName {
-        &self.name
+    /// The type name supplied in the statement.
+    pub const fn requested(&self) -> &FullName {
+        &self.requested
+    }
+
+    /// The catalog name selected by lookup, if any.
+    pub const fn resolved(&self) -> Option<&FullName> {
+        self.resolved.as_ref()
+    }
+
+    /// The requested label change, including any ignored or rejected inputs.
+    pub const fn operation(&self) -> &EnumChange {
+        &self.operation
+    }
+
+    /// Whether an existing label caused this addition to be skipped.
+    pub const fn ignored(&self) -> bool {
+        matches!(self.replacement, Ok(None))
     }
 
     /// The PostgreSQL semantic reason the operation was rejected.
@@ -50,8 +67,8 @@ impl EnumLabelAlteration {
     }
 
     pub(super) fn apply(&self, context: &mut impl ParseContext) {
-        if let Ok(Some(definition)) = &self.replacement {
-            context.replace_type_settings(&self.name, &TypeDefinition::from(definition.as_ref()));
+        if let (Some(name), Ok(Some(definition))) = (&self.resolved, &self.replacement) {
+            context.replace_type_settings(name, &TypeDefinition::from(definition.as_ref()));
         }
     }
 }
@@ -61,7 +78,7 @@ impl AlterEnum {
         &self,
         context: &mut impl ParseContext,
     ) -> Result<EnumLabelAlteration, AnalysisError> {
-        let requested = FullName::from_ast_name(&self.name)?;
+        let requested = FullName::from_ast_name(self.name())?;
         let resolved = context.resolve_type_name(&requested);
         let replacement = match resolved.as_ref() {
             Some(name) => self.prepare_replacement(name, context),
@@ -74,9 +91,20 @@ impl AlterEnum {
             ))?;
         }
         Ok(EnumLabelAlteration {
-            name: resolved.unwrap_or(requested),
+            requested,
+            resolved,
+            operation: self.change().clone(),
             replacement,
         })
+    }
+
+    pub(super) fn analyze_and_apply<T: ParseContext>(
+        &self,
+        mut context: T,
+    ) -> Result<AstAndContextPair<T>, AnalysisError> {
+        let change = self.analyze(&mut context)?;
+        change.apply(&mut context);
+        Ok(AstAndContextPair::new(SemAst::AlterEnum(change), context))
     }
 
     fn prepare_replacement(
@@ -88,7 +116,7 @@ impl AlterEnum {
             return Err("target is not an enum type");
         };
         let mut definition = definition.clone();
-        if !definition.apply_label_change(&self.change)? {
+        if !definition.apply_label_change(self.change())? {
             return Ok(None);
         }
         definition.extend_applied_alter_locations(
@@ -102,63 +130,129 @@ impl AlterEnum {
 
 impl CreateEnum {
     fn apply_label_change(&mut self, change: &EnumChange) -> Result<bool, &'static str> {
-        let position = |label: &str| self.values.iter().position(|value| value.name == label);
-        let (index, label, replace) = match change {
-            EnumChange::Add(EnumValueAddition {
-                label,
-                position: anchor,
-                if_not_exists,
-            }) => {
-                validate_label_length(label)?;
-                if position(label).is_some() {
-                    return if *if_not_exists {
-                        Ok(false)
-                    } else {
-                        Err("enum label already exists")
-                    };
-                }
-                let index = if let Some(anchor) = anchor {
-                    let (anchor, offset) = match anchor {
-                        EnumPosition::Before(anchor) => (anchor, 0),
-                        EnumPosition::After(anchor) => (anchor, 1),
-                    };
-                    position(anchor).ok_or("enum anchor label does not exist")? + offset
-                } else {
-                    self.values.len()
-                };
-                (index, label, false)
-            }
-            EnumChange::Rename(EnumValueRename { old, new }) => {
-                validate_label_length(new)?;
-                let index = position(old).ok_or("enum source label does not exist")?;
-                if position(new).is_some() {
-                    return Err("enum label already exists");
-                }
-                (index, new, true)
-            }
-        };
-        if replace {
-            self.values[index].name.clone_from(label);
-        } else {
-            self.values.insert(
-                index,
-                EnumValueDefinition {
-                    name: label.clone(),
-                },
-            );
+        match change {
+            EnumChange::Add(addition) => self.add_label(addition),
+            EnumChange::Rename(rename) => self.rename_label(rename).map(|()| true),
         }
+    }
+
+    fn add_label(&mut self, addition: &EnumValueAddition) -> Result<bool, &'static str> {
+        let label = addition.label();
+        validate_label_length(label)?;
+        if self.label_index(label).is_some() {
+            return if addition.if_not_exists() {
+                Ok(false)
+            } else {
+                Err("enum label already exists")
+            };
+        }
+        let index = self.insertion_index(addition.position())?;
+        self.values.insert(
+            index,
+            EnumValueDefinition {
+                name: label.to_owned(),
+            },
+        );
         Ok(true)
+    }
+
+    fn insertion_index(&self, position: Option<&EnumPosition>) -> Result<usize, &'static str> {
+        let (anchor, offset) = match position {
+            Some(EnumPosition::Before(anchor)) => (anchor, 0),
+            Some(EnumPosition::After(anchor)) => (anchor, 1),
+            None => return Ok(self.values.len()),
+        };
+        self.label_index(anchor)
+            .map(|index| index + offset)
+            .ok_or("enum anchor label does not exist")
+    }
+
+    fn rename_label(&mut self, rename: &EnumValueRename) -> Result<(), &'static str> {
+        let label = rename.new_label();
+        validate_label_length(label)?;
+        let index = self
+            .label_index(rename.old())
+            .ok_or("enum source label does not exist")?;
+        if self.label_index(label).is_some() {
+            return Err("enum label already exists");
+        }
+        self.values[index].name = label.to_owned();
+        Ok(())
+    }
+
+    fn label_index(&self, label: &str) -> Option<usize> {
+        self.values.iter().position(|value| value.name == label)
     }
 }
 
 #[cfg(test)]
 mod label_change_tests {
     use crate::{
-        context::TypeInfoRead,
+        ast::{EnumChange, EnumPosition},
+        context::{ParseContext, TypeInfoRead},
         names::FullName,
         sem::{SemAst, TypeDefinition},
-        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+        test_helpers::{
+            create_cache_context,
+            ownership::{apply_ownership_sql, ownership_context, ownership_statement},
+        },
     };
+
+    #[test]
+    fn retains_ignored_addition_and_rejected_rename_after_discarding_diagnostics()
+    -> testresult::TestResult {
+        let mut context = apply_ownership_sql(
+            ownership_context(),
+            "CREATE TYPE public.mood AS ENUM ('', 'existing')",
+        )?
+        .into_context();
+        let mut cache = create_cache_context();
+        let add =
+            ownership_statement("ALTER TYPE mood ADD VALUE IF NOT EXISTS '' AFTER 'missing'")?;
+        context.begin_parameter_type_analysis();
+        let added = SemAst::from_ast_node(&add, &mut context, &mut cache)?;
+        assert!(context.analysis_state_mut().take_problems().is_empty());
+        context.finish_analysis(Ok(()))?;
+        let SemAst::AlterEnum(added) = added else {
+            panic!("expected enum addition");
+        };
+        assert_eq!(added.requested(), &FullName::from_local_name("mood"));
+        assert_eq!(
+            added.resolved(),
+            Some(&FullName::with_schema("public", "mood"))
+        );
+        let EnumChange::Add(addition) = added.operation() else {
+            panic!("expected requested addition");
+        };
+        assert_eq!(addition.label(), "");
+        assert!(
+            matches!(addition.position(), Some(EnumPosition::After(anchor)) if anchor == "missing")
+        );
+        assert!(addition.if_not_exists());
+        assert!(added.ignored());
+        assert!(!added.changes_catalog());
+
+        let rename = ownership_statement("ALTER TYPE missing RENAME VALUE '' TO 'replacement'")?;
+        context.begin_parameter_type_analysis();
+        let renamed = SemAst::from_ast_node(&rename, &mut context, &mut cache)?;
+        assert_eq!(context.analysis_state_mut().take_problems().len(), 1);
+        context.finish_analysis(Ok(()))?;
+        let SemAst::AlterEnum(renamed) = renamed else {
+            panic!("expected enum rename");
+        };
+        assert_eq!(renamed.requested(), &FullName::from_local_name("missing"));
+        assert!(renamed.resolved().is_none());
+        let EnumChange::Rename(rename) = renamed.operation() else {
+            panic!("expected requested rename");
+        };
+        assert_eq!(rename.old(), "");
+        assert_eq!(rename.new_label(), "replacement");
+        assert_eq!(renamed.rejection(), Some("enum type does not exist"));
+        assert!(!renamed.ignored());
+        assert!(!renamed.changes_catalog());
+        assert!(context.problems().is_empty());
+        Ok(())
+    }
 
     #[test]
     fn only_effective_alterations_update_label_order_and_history() -> testresult::TestResult {

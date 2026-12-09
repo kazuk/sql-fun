@@ -235,11 +235,7 @@ impl SemAst {
         match ast {
             AstStatementNode::CreateType(ast) => ast.analyze_and_apply(context),
             AstStatementNode::AlterTypeSettings(ast) => ast.analyze_and_apply(context),
-            AstStatementNode::AlterEnum(ast) => {
-                let change = ast.analyze(&mut context)?;
-                change.apply(&mut context);
-                Ok(AstAndContextPair::new(Self::AlterEnum(change), context))
-            }
+            AstStatementNode::AlterEnum(ast) => ast.analyze_and_apply(context),
             AstStatementNode::ExtensionMembership(_) => {
                 let statement = Self::from_ast_node(ast, &mut context, cache)?;
                 if let Self::ExtensionMembership(change) = &statement

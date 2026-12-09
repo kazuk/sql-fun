@@ -46,12 +46,11 @@ mod traversal;
 mod trigger;
 pub(crate) mod validation;
 
+pub use self::create_type::{EnumChange, EnumPosition, EnumValueAddition, EnumValueRename};
+
 pub(crate) use self::{
     create_operator::{AlterOperator, CreateOperator, DropOperator},
-    create_type::{
-        AlterEnum, AlterTypeSettings, BaseTypeOption, CreateType, EnumChange, EnumPosition,
-        EnumValueAddition, EnumValueRename,
-    },
+    create_type::{AlterEnum, AlterTypeSettings, BaseTypeOption, CreateType},
     ddl::{CompositeType, Domain, Function, Index, Schema, TableAs},
     deparse::render_full_name,
     document::{

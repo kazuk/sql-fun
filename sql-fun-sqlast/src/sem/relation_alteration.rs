@@ -23,15 +23,26 @@ use crate::{
 /// The target and applicability of a PostgreSQL type rename.
 #[derive(Debug, Clone)]
 pub struct TypeRename {
-    source: FullName,
+    requested_source: FullName,
+    resolved_source: Option<FullName>,
     requested_destination: FullName,
     destination: Result<FullName, &'static str>,
 }
 
 impl TypeRename {
-    /// The resolved source name, or the written name if resolution failed.
-    pub const fn source(&self) -> &FullName {
-        &self.source
+    /// The source name supplied in the statement.
+    pub const fn requested_source(&self) -> &FullName {
+        &self.requested_source
+    }
+
+    /// The source catalog name selected by lookup, if any.
+    pub const fn resolved_source(&self) -> Option<&FullName> {
+        self.resolved_source.as_ref()
+    }
+
+    /// The catalog destination when the rename can be applied.
+    pub fn destination(&self) -> Option<&FullName> {
+        self.destination.as_ref().ok()
     }
 
     /// The destination as written in the statement.
@@ -45,8 +56,8 @@ impl TypeRename {
     }
 
     pub(super) fn apply(&self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
-        if let Ok(destination) = &self.destination {
-            context.rename_type(&self.source, destination)?;
+        if let (Some(source), Some(destination)) = (self.resolved_source(), self.destination()) {
+            context.rename_type(source, destination)?;
         }
         Ok(())
     }
@@ -249,7 +260,8 @@ impl RelationAlteration {
                 ))?;
             }
             return Ok(Some(SemAst::RenameType(TypeRename {
-                source: source.unwrap_or(requested),
+                requested_source: requested,
+                resolved_source: source,
                 requested_destination: target,
                 destination,
             })));
@@ -296,9 +308,49 @@ impl RelationAlteration {
 mod test_analyze_type_introducing_rename {
     use crate::{
         ast::{AlterRelationKind, StatementNode},
-        sem::{AnalysisError, RelationAlteration},
+        context::ParseContext,
+        names::FullName,
+        sem::{AnalysisError, RelationAlteration, SemAst},
         test_helpers::{ownership::ownership_statement, schema_creation, source_span},
     };
+
+    #[test]
+    fn rejected_type_rename_retains_written_and_resolved_names() -> testresult::TestResult {
+        let mut context = schema_creation::postgres(
+            "CREATE TYPE public.mood AS ENUM ('ready'); CREATE TYPE public.taken AS ENUM ('other');",
+        )?;
+        let StatementNode::AlterRelation(statement) =
+            ownership_statement("ALTER TYPE mood RENAME TO taken")?
+        else {
+            panic!("expected a type rename");
+        };
+        context.begin_parameter_type_analysis();
+        let analyzed = RelationAlteration::from_ast_inner(&statement, &mut context, None)?;
+        assert_eq!(context.analysis_state_mut().take_problems().len(), 1);
+        context.finish_analysis(Ok(()))?;
+        let SemAst::RenameType(rename) = analyzed else {
+            panic!("expected a type rename");
+        };
+        assert_eq!(
+            rename.requested_source(),
+            &FullName::from_local_name("mood")
+        );
+        assert_eq!(
+            rename.resolved_source(),
+            Some(&FullName::with_schema("public", "mood"))
+        );
+        assert_eq!(
+            rename.requested_destination(),
+            &FullName::from_local_name("taken")
+        );
+        assert_eq!(
+            rename.rejection(),
+            Some("type rename destination already exists")
+        );
+        assert!(rename.destination().is_none());
+        assert!(context.problems().is_empty());
+        Ok(())
+    }
 
     #[rstest::rstest]
     #[case::table("ALTER TABLE public.demo RENAME TO _demo")]
@@ -343,7 +395,7 @@ mod test_analyze_type_introducing_rename {
             )),
             (true, _) => assert!(matches!(
                 outcome?,
-                Some(crate::sem::SemAst::RenameType(rename)) if rename.rejection().is_some()
+                Some(SemAst::RenameType(rename)) if rename.rejection().is_some()
             )),
         }
         Ok(())

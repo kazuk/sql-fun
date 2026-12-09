@@ -53,6 +53,10 @@ A removed sequence is absent from subsequent analysis and object listings for
 the resulting schema layer. An earlier schema layer still contains its
 original definition. The name can be reused in the resulting layer.
 
+A view that binds a sequence reference does not currently prevent a
+restrictive drop or get removed by a cascading drop. Sequence dependencies
+from views are tracked in [#1480](https://github.com/kazuk/sql-fun/issues/1480).
+
 ## Dialect and engine-specific behavior
 
 The current metadata application is narrower than PostgreSQL's full sequence

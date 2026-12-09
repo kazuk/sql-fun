@@ -341,6 +341,46 @@ mod drop_sequence_tests {
         assert!(recreated.get_sequence_impl(&unused).is_none());
         Ok(())
     }
+    #[test]
+    fn detached_serial_reference_survives_only_for_its_original_definition()
+    -> testresult::TestResult {
+        let parent = apply(
+            serial::context(),
+            "CREATE TABLE items (id serial);
+             ALTER SEQUENCE items_id_seq OWNED BY NONE;
+             ALTER TABLE items ALTER COLUMN id SET DEFAULT 42;",
+        )?
+        .freeze();
+        let table = FullName::with_schema("public", "items");
+        let sequence =
+            DependencyIdentity::Sequence(FullName::with_schema("public", "items_id_seq"));
+        assert!(parent.registered_dependents(&sequence).is_empty());
+        assert!(parent.dependency_targets(&sequence).is_empty());
+        assert_eq!(
+            parent
+                .serial_sequences_for_table(parent.get_table_impl(&table).unwrap())
+                .len(),
+            1
+        );
+
+        let child = apply(
+            child(parent.clone()),
+            "DROP SEQUENCE items_id_seq; CREATE SEQUENCE items_id_seq;",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(
+            child
+                .serial_sequences_for_table(child.get_table_impl(&table).unwrap())
+                .is_empty()
+        );
+        assert_eq!(
+            parent
+                .serial_sequences_for_table(parent.get_table_impl(&table).unwrap())
+                .len(),
+            1
+        );
+        Ok(())
+    }
 }
 
 impl SchemaCatalog {
@@ -509,7 +549,7 @@ impl SchemaFileContext {
         let renamed = sequence.with_catalog_name(new);
         let from = DependencyIdentity::Sequence(old.clone());
         let to = DependencyIdentity::Sequence(new.clone());
-        let tables = self.prepare_sequence_table_rekey(&from, old, new)?;
+        let tables = self.prepare_sequence_table_rekey(&from, sequence, new)?;
         let catalog = &mut self.inner.catalog;
         for (name, table) in tables {
             catalog.store_table(&name, &table);
@@ -524,7 +564,7 @@ impl SchemaFileContext {
     fn prepare_sequence_table_rekey(
         &self,
         from: &DependencyIdentity,
-        old: &FullName,
+        old: &CreateSequence,
         new: &FullName,
     ) -> Result<HashMap<FullName, CreateTable>, AnalysisError> {
         let mut tables = HashMap::new();
@@ -541,7 +581,7 @@ impl SchemaFileContext {
             tables
                 .get_mut(table)
                 .expect("staged sequence default table")
-                .rekey_default_sequence(column, old, new)?;
+                .rekey_default_sequence(column, old.name(), new)?;
         }
         for name in self.relation_names() {
             if let Some(table) = self.get_table_impl(&name)

@@ -8,79 +8,147 @@ use crate::{
     },
     names::{CatalogName, FullName},
     sem::{
-        AnalysisError, AnalysisProblem, DropDependencyBehavior, Kind, OwnershipIdentity,
-        SourcePathWithSpan,
+        AnalysisError, AnalysisProblem, AstAndContextPair, DropDependencyBehavior, Kind,
+        OwnershipIdentity, SemAst, SourcePathWithSpan,
         search_path::{expand_relation_search_path, postgres_database},
     },
 };
+
+/// The catalog outcome for one written DROP SEQUENCE target.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DropSequenceLookup {
+    /// The exact sequence selected for removal.
+    Resolved(FullName),
+    /// No visible relation has the requested name.
+    Missing,
+    /// The visible relation has a different kind.
+    WrongKind(FullName, Kind),
+    /// The qualifier does not identify the selected database.
+    CrossDatabase,
+    /// An extension requires this sequence.
+    ExtensionMember(FullName),
+}
+
+/// A written sequence target and its completed catalog lookup.
+#[derive(Clone, Debug, derive_getters::Getters)]
+pub struct DropSequenceTarget {
+    /// Name and qualification supplied by the statement.
+    requested: FullName,
+    /// Result of resolving and validating the target.
+    lookup: DropSequenceLookup,
+}
+
+impl DropSequenceTarget {
+    fn resolve(requested: FullName, context: &impl ParseContext) -> Self {
+        let lookup = Self::lookup_target(&requested, context);
+        Self { requested, lookup }
+    }
+
+    fn lookup_target(target: &FullName, context: &impl ParseContext) -> DropSequenceLookup {
+        if postgres_database(target.catalog().map(CatalogName::as_str), context).is_err() {
+            return DropSequenceLookup::CrossDatabase;
+        }
+        let name = FullName::new(&None, &target.schema().cloned(), target.name());
+        let resolved = expand_relation_search_path(context, &name, |key| {
+            context.object_kind(key).map(|kind| (key.clone(), kind))
+        });
+        match resolved {
+            Some((name, Kind::Sequence)) => Self::validate_sequence(name, context),
+            Some((name, kind)) => DropSequenceLookup::WrongKind(name, kind),
+            None => DropSequenceLookup::Missing,
+        }
+    }
+
+    fn validate_sequence(name: FullName, context: &impl ParseContext) -> DropSequenceLookup {
+        let member = OwnershipIdentity::named(ObjectKind::SEQUENCE, &name);
+        if let Some(extension) = context.extension_membership(&member)
+            && context.active_extension() != Some(extension)
+        {
+            return DropSequenceLookup::ExtensionMember(name);
+        }
+        DropSequenceLookup::Resolved(name)
+    }
+
+    fn problem(&self, if_exists: bool) -> Option<AnalysisProblem> {
+        if self.lookup == DropSequenceLookup::Missing && !if_exists {
+            return Some(AnalysisProblem::sequence_not_found(&self.requested));
+        }
+        let problem = match &self.lookup {
+            DropSequenceLookup::Resolved(_) | DropSequenceLookup::Missing => return None,
+            DropSequenceLookup::WrongKind(name, _) => DropSequenceProblem::WrongKind(name.into()),
+            DropSequenceLookup::CrossDatabase => {
+                DropSequenceProblem::CrossDatabase((&self.requested).into())
+            }
+            DropSequenceLookup::ExtensionMember(name) => {
+                DropSequenceProblem::ExtensionMember(name.into())
+            }
+        };
+        Some(AnalysisProblem::DropSequence(problem))
+    }
+}
 
 /// A PostgreSQL DROP SEQUENCE statement and its validated catalog effects.
 #[derive(Clone, Debug)]
 pub struct DropSequence {
     source: Option<SourcePathWithSpan>,
+    targets: Vec<DropSequenceTarget>,
+    if_exists: bool,
+    behavior: DropDependencyBehavior,
+    dependency_blocker: Option<DependencyIdentity>,
     removals: Vec<FullName>,
     applicable: bool,
     dependency_removals: Vec<DependencyRegistration>,
 }
 
 impl DropSequence {
+    pub(crate) fn analyze_and_apply<C: ParseContext>(
+        ast: &ast::DropSequence,
+        mut context: C,
+    ) -> Result<AstAndContextPair<C>, AnalysisError> {
+        let statement = Self::analyze(ast, &mut context)?;
+        let context = context.apply_drop_sequence(&statement)?;
+        Ok(AstAndContextPair::new(
+            SemAst::DropSequence(statement),
+            context,
+        ))
+    }
+
     pub(crate) fn analyze(
         ast: &ast::DropSequence,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let mut drop = Self {
             source: context.get_source_path_with_span().cloned(),
+            targets: Vec::new(),
+            if_exists: ast.if_exists(),
+            behavior: DropDependencyBehavior::from_ast(&ast.behavior()),
+            dependency_blocker: None,
             removals: Vec::new(),
             applicable: true,
             dependency_removals: Vec::new(),
         };
         for target in ast.targets() {
-            drop.resolve_target(&FullName::from_ast_name(target)?, ast.if_exists(), context)?;
+            drop.resolve_target(FullName::from_ast_name(target)?, context)?;
         }
         if drop.applicable {
-            drop.plan_dependencies(ast.behavior(), context)?;
+            drop.plan_dependencies(context)?;
         }
         Ok(drop)
     }
 
     fn resolve_target(
         &mut self,
-        target: &FullName,
-        if_exists: bool,
+        name: FullName,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
-        if postgres_database(target.catalog().map(CatalogName::as_str), context).is_err() {
-            self.applicable = false;
-            return context.report_analysis_problem(AnalysisProblem::DropSequence(
-                DropSequenceProblem::CrossDatabase(target.into()),
-            ));
+        let target = DropSequenceTarget::resolve(name, context);
+        let problem = target.problem(self.if_exists);
+        if let DropSequenceLookup::Resolved(name) = target.lookup()
+            && !self.removals.contains(name)
+        {
+            self.removals.push(name.clone());
         }
-        let name = FullName::new(&None, &target.schema().cloned(), target.name());
-        let resolved = expand_relation_search_path(context, &name, |key| {
-            context.object_kind(key).map(|kind| (key.clone(), kind))
-        });
-        let problem = match resolved {
-            Some((name, Kind::Sequence)) => {
-                let member = OwnershipIdentity::named(ObjectKind::SEQUENCE, &name);
-                if let Some(extension) = context.extension_membership(&member)
-                    && context.active_extension() != Some(extension)
-                {
-                    Some(AnalysisProblem::DropSequence(
-                        DropSequenceProblem::ExtensionMember((&name).into()),
-                    ))
-                } else {
-                    if !self.removals.contains(&name) {
-                        self.removals.push(name);
-                    }
-                    None
-                }
-            }
-            Some((name, _)) => Some(AnalysisProblem::DropSequence(
-                DropSequenceProblem::WrongKind((&name).into()),
-            )),
-            None if if_exists => None,
-            None => Some(AnalysisProblem::sequence_not_found(target)),
-        };
+        self.targets.push(target);
         if let Some(problem) = problem {
             self.applicable = false;
             context.report_analysis_problem(problem)?;
@@ -88,11 +156,7 @@ impl DropSequence {
         Ok(())
     }
 
-    fn plan_dependencies(
-        &mut self,
-        behavior: ast::DropBehavior,
-        context: &mut impl ParseContext,
-    ) -> Result<(), AnalysisError> {
+    fn plan_dependencies(&mut self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
         let targets = self
             .removals
             .iter()
@@ -102,22 +166,48 @@ impl DropSequence {
         match DependencyDropAnalysis::default().resolve_all(
             context,
             &targets,
-            DropDependencyBehavior::from_ast(&behavior).is_cascade(),
+            self.behavior.is_cascade(),
         ) {
             Ok(removals) => self.dependency_removals = removals,
-            Err(dependent) => {
-                self.applicable = false;
-                let Some(name) = dependent.diagnostic_name() else {
-                    return AnalysisError::raise_unexpected_input(
-                        "sequence removal blocked by a dependency without a diagnostic name",
-                    );
-                };
-                context.report_analysis_problem(AnalysisProblem::DropSequence(
-                    DropSequenceProblem::Dependency(name.into()),
-                ))?;
-            }
+            Err(dependent) => self.reject_dependency(dependent, context)?,
         }
         Ok(())
+    }
+
+    fn reject_dependency(
+        &mut self,
+        dependent: DependencyIdentity,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        self.applicable = false;
+        let Some(name) = dependent.diagnostic_name() else {
+            return AnalysisError::raise_unexpected_input(
+                "sequence removal blocked by a dependency without a diagnostic name",
+            );
+        };
+        let problem = DropSequenceProblem::Dependency(name.into());
+        self.dependency_blocker = Some(dependent);
+        context.report_analysis_problem(AnalysisProblem::DropSequence(problem))
+    }
+
+    /// Written targets in statement order, including skipped and rejected targets.
+    pub fn targets(&self) -> &[DropSequenceTarget] {
+        &self.targets
+    }
+
+    /// Whether missing targets can be skipped.
+    pub const fn if_exists(&self) -> bool {
+        self.if_exists
+    }
+
+    /// Requested dependency behavior.
+    pub const fn behavior(&self) -> DropDependencyBehavior {
+        self.behavior
+    }
+
+    /// The registered dependency that prevented restrictive removal, if any.
+    pub const fn dependency_blocker(&self) -> Option<&DependencyIdentity> {
+        self.dependency_blocker.as_ref()
     }
 
     /// Whether the statement can be applied.
@@ -136,5 +226,68 @@ impl DropSequence {
 
     pub(crate) fn dependency_removals(&self) -> &[DependencyRegistration] {
         &self.dependency_removals
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        context::{ParseContext, SequenceInfoRead, SequenceInfoWrite},
+        names::FullName,
+        sem::{DropSequenceLookup, Kind, SemAst},
+        test_helpers::{
+            create_cache_context,
+            ownership::ownership_statement,
+            schema_creation::{apply, child, postgres},
+        },
+    };
+
+    #[test]
+    fn retains_targets_when_diagnostics_are_discarded() -> testresult::TestResult {
+        let mut parent = postgres("CREATE SEQUENCE public.s; CREATE TABLE public.t (id integer);")?;
+        parent.enter_extension_script("test_extension", Some("public"));
+        let parent = apply(parent, "CREATE SEQUENCE public.member;")?.freeze();
+        let mut context = child(parent);
+        let statement = ownership_statement(
+            "DROP SEQUENCE IF EXISTS public.s, public.missing, public.t, other.public.s, public.member",
+        )?;
+        context.begin_parameter_type_analysis();
+        let ast = SemAst::from_ast_node(&statement, &mut context, &mut create_cache_context())?;
+        let SemAst::DropSequence(drop) = ast else {
+            panic!("expected a sequence drop");
+        };
+        let diagnostics = context.analysis_state_mut().take_problems();
+        context.finish_analysis(Ok(()))?;
+        assert_eq!(diagnostics.len(), 3);
+        assert!(!drop.applicable());
+        assert!(drop.if_exists());
+
+        let sequence = FullName::with_schema("public", "s");
+        let targets = drop.targets();
+        assert_eq!(targets.len(), 5);
+        assert_eq!(targets[0].requested(), &sequence);
+        assert_eq!(
+            targets[0].lookup(),
+            &DropSequenceLookup::Resolved(sequence.clone())
+        );
+        assert_eq!(
+            targets[1].requested(),
+            &FullName::with_schema("public", "missing")
+        );
+        assert_eq!(targets[1].lookup(), &DropSequenceLookup::Missing);
+        assert_eq!(
+            targets[2].lookup(),
+            &DropSequenceLookup::WrongKind(FullName::with_schema("public", "t"), Kind::Table)
+        );
+        assert_eq!(targets[3].requested().to_string(), "other.public.s");
+        assert_eq!(targets[3].lookup(), &DropSequenceLookup::CrossDatabase);
+        assert_eq!(
+            targets[4].lookup(),
+            &DropSequenceLookup::ExtensionMember(FullName::with_schema("public", "member")),
+        );
+        let context = context.apply_drop_sequence(&drop)?;
+        assert!(context.get_sequence_impl(&sequence).is_some());
+        assert!(context.problems().is_empty());
+        Ok(())
     }
 }

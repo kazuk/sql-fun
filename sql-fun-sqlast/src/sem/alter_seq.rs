@@ -124,9 +124,7 @@ impl SequenceRename {
     }
 
     pub(crate) fn catalog_keys(&self) -> Option<(&FullName, &FullName)> {
-        let SequenceLookup::Resolved(source) = &self.lookup else {
-            return None;
-        };
+        let source = self.resolved_source()?;
         self.destination
             .as_ref()
             .filter(|_| self.applicable)
@@ -142,51 +140,170 @@ impl AlterSequence {
         if_exists: bool,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<Self, AnalysisError> {
-        let destination_name = FullName::from_ast_name(destination)?.name().clone();
-        destination_name.lint_identifier_length(context)?;
-        let lookup = SequenceLookup::resolve(requested, context);
-        let mut statement = Self::new(requested, &[]).with_source_location(source);
-        let mut rename = SequenceRename {
-            requested: requested.clone(),
-            lookup,
-            destination_name,
-            destination: None,
-            if_exists,
-            applicable: false,
-        };
-        match &rename.lookup {
-            SequenceLookup::Resolved(name) => {
-                statement.seq_name.clone_from(name);
-                let destination = FullName::new(
-                    &name.catalog().cloned(),
-                    &name.schema().cloned(),
-                    &rename.destination_name,
-                );
-                rename.applicable = context.permits_relation_creation(
-                    &destination,
-                    Kind::sequence(),
-                    false,
-                    false,
-                )?;
-                rename.destination = Some(destination);
-            }
-            SequenceLookup::Missing if if_exists => {}
-            SequenceLookup::Missing => {
-                context.report_analysis_problem(AnalysisProblem::sequence_not_found(requested))?;
-            }
-            SequenceLookup::WrongKind(name, _) => {
-                context.report_analysis_problem(AnalysisProblem::AlterSequenceWrongKind(
-                    name.into(),
-                ))?;
-            }
-            SequenceLookup::CrossDatabase => {
-                context.report_analysis_problem(AnalysisProblem::CrossDatabaseAlterSequence(
-                    requested.into(),
-                ))?;
-            }
-        }
+        let destination = FullName::from_ast_name(destination)?;
+        let rename = SequenceRename::analyze(context, requested, destination.name(), if_exists)?;
+        let mut statement = Self::new(rename.resolved_source().unwrap_or(requested), &[])
+            .with_source_location(source);
         statement.rename = Some(rename);
         Ok(statement)
+    }
+}
+
+impl SequenceRename {
+    fn analyze(
+        context: &mut impl ParseContext,
+        requested: &FullName,
+        destination_name: &LocalName,
+        if_exists: bool,
+    ) -> Result<Self, AnalysisError> {
+        destination_name.lint_identifier_length(context)?;
+        let lookup = SequenceLookup::resolve(requested, context);
+        let destination = match &lookup {
+            SequenceLookup::Resolved(source) => {
+                Some(Self::destination_in_source_schema(source, destination_name))
+            }
+            _ => None,
+        };
+        if let Some(problem) = Self::lookup_problem(requested, &lookup, if_exists) {
+            context.report_analysis_problem(problem)?;
+        }
+        let applicable = Self::validate_destination(context, destination.as_ref())?;
+        Ok(Self {
+            requested: requested.clone(),
+            lookup,
+            destination_name: destination_name.clone(),
+            destination,
+            if_exists,
+            applicable,
+        })
+    }
+
+    fn lookup_problem(
+        requested: &FullName,
+        lookup: &SequenceLookup,
+        if_exists: bool,
+    ) -> Option<AnalysisProblem> {
+        match lookup {
+            SequenceLookup::Resolved(_) => None,
+            SequenceLookup::Missing if if_exists => None,
+            SequenceLookup::Missing => Some(AnalysisProblem::sequence_not_found(requested)),
+            SequenceLookup::WrongKind(name, _) => {
+                Some(AnalysisProblem::AlterSequenceWrongKind(name.into()))
+            }
+            SequenceLookup::CrossDatabase => Some(AnalysisProblem::CrossDatabaseAlterSequence(
+                requested.into(),
+            )),
+        }
+    }
+
+    const fn resolved_source(&self) -> Option<&FullName> {
+        match &self.lookup {
+            SequenceLookup::Resolved(source) => Some(source),
+            _ => None,
+        }
+    }
+
+    fn destination_in_source_schema(source: &FullName, destination_name: &LocalName) -> FullName {
+        FullName::new(
+            &source.catalog().cloned(),
+            &source.schema().cloned(),
+            destination_name,
+        )
+    }
+
+    fn validate_destination(
+        context: &mut impl ParseContext,
+        destination: Option<&FullName>,
+    ) -> Result<bool, AnalysisError> {
+        let Some(destination) = destination else {
+            return Ok(false);
+        };
+        context.permits_relation_creation(destination, Kind::sequence(), false, false)
+    }
+}
+
+#[cfg(test)]
+mod rename_analysis_tests {
+    use std::path::Path;
+
+    use crate::{
+        ast::StatementNode,
+        context::{ParseContext, SequenceInfoRead, SequenceInfoWrite},
+        names::FullName,
+        sem::{RelationAlteration, SemAst, SequenceLookup},
+        test_helpers::{
+            ownership::{apply_ownership_sql, ownership_statement},
+            schema_layer, serial, source_span,
+        },
+    };
+
+    #[rstest::rstest]
+    #[case::accepted("s", "New.Sequence", false, Some(true), 0)]
+    #[case::collision("s", "occupied", true, Some(false), 1)]
+    #[case::missing("missing", "New.Sequence", false, None, 1)]
+    #[case::skipped("missing", "New.Sequence", true, None, 0)]
+    fn retains_outcome_when_diagnostics_are_discarded(
+        #[case] source: &str,
+        #[case] destination: &str,
+        #[case] if_exists: bool,
+        #[case] resolved_applicability: Option<bool>,
+        #[case] diagnostic_count: usize,
+    ) -> testresult::TestResult {
+        let mut context = serial::context();
+        for setup in ["CREATE SEQUENCE s", "CREATE SEQUENCE occupied"] {
+            context = apply_ownership_sql(context, setup)?.into_context();
+        }
+        let modifier = if if_exists { "IF EXISTS " } else { "" };
+        let sql = format!(r#"ALTER SEQUENCE {modifier}{source} RENAME TO "{destination}""#);
+        let StatementNode::AlterRelation(syntax) = ownership_statement(&sql)? else {
+            panic!("expected ALTER relation syntax");
+        };
+        context.begin_parameter_type_analysis();
+        let statement =
+            RelationAlteration::from_ast_inner(&syntax, &mut context, Some(&source_span()))?;
+        let SemAst::AlterSequence(alter) = statement else {
+            panic!("expected analyzed ALTER SEQUENCE");
+        };
+        let diagnostics = context.analysis_state_mut().take_problems();
+        context.finish_analysis(Ok(()))?;
+        assert_eq!(
+            diagnostics.len() + context.problems().len(),
+            diagnostic_count
+        );
+        // Namespace validation reports directly to the schema layer. Freezing
+        // discards those findings while preserving the catalog used for analysis.
+        let context = schema_layer(Path::new("rename-application.sql"), &context.freeze());
+
+        let rename = alter.rename().as_ref().unwrap();
+        let canonical_destination = FullName::with_schema("public", destination);
+        assert_eq!(rename.requested(), &FullName::from_local_name(source));
+        assert_eq!(rename.destination_name().as_str(), destination);
+        assert_eq!(*rename.if_exists(), if_exists);
+        assert_eq!(rename.applicable(), resolved_applicability == Some(true));
+        assert_eq!(
+            rename.skipped(),
+            resolved_applicability.is_none() && if_exists
+        );
+        let original = FullName::with_schema("public", "s");
+        if resolved_applicability.is_some() {
+            assert_eq!(rename.lookup(), &SequenceLookup::Resolved(original.clone()));
+            assert_eq!(rename.destination().as_ref(), Some(&canonical_destination));
+        } else {
+            assert_eq!(rename.lookup(), &SequenceLookup::Missing);
+            assert!(rename.destination().is_none());
+        }
+
+        let context = context.apply_alter_sequence(&alter)?;
+        assert!(context.problems().is_empty());
+        assert_eq!(
+            context.get_sequence_impl(&original).is_none(),
+            rename.applicable()
+        );
+        assert_eq!(
+            context.get_sequence_impl(&canonical_destination).is_some(),
+            rename.applicable() || destination == "occupied"
+        );
+        Ok(())
     }
 }
 
@@ -197,7 +314,7 @@ mod rename_tests {
     use crate::{
         context::{
             BaseParseContext, MutSourcePathWithSpan, ObjectInfoRead, ParseContext,
-            SequenceInfoRead, dependency::DependencyIdentity,
+            SequenceInfoRead, TableInfoRead, dependency::DependencyIdentity,
         },
         names::{ColumnName, FullName, TableName},
         sem::{Kind, SemAst, SequenceLookup},
@@ -246,6 +363,7 @@ mod rename_tests {
         assert_eq!(after_location.source_path(), before_location.source_path());
         assert_eq!(after_location.span(), before_location.span());
         assert_eq!(after.owner(), before.owner());
+        assert!(after.same_catalog_identity(before));
         assert_eq!(after.alter_statements().len(), 1);
         let recorded = after.alter_statements()[0].source_location().unwrap();
         let expected = statement.source_location().unwrap();
@@ -304,6 +422,17 @@ mod rename_tests {
                 .len(),
             2
         );
+        assert!(
+            next.get_sequence_impl(&final_name)
+                .unwrap()
+                .same_catalog_identity(before)
+        );
+        assert!(
+            !next
+                .get_sequence_impl(&old)
+                .unwrap()
+                .same_catalog_identity(before)
+        );
         assert!(next.dependency_targets(&original).is_empty());
         assert_eq!(
             next.registered_dependents(&DependencyIdentity::Sequence(final_name))
@@ -313,6 +442,55 @@ mod rename_tests {
         let sibling = schema_layer(Path::new("sibling.sql"), &parent);
         assert_eq!(sibling.sequence_names(), vec![old]);
         assert_eq!(renamed.sequence_names(), vec![new]);
+        Ok(())
+    }
+
+    #[test]
+    fn detached_serial_reference_follows_original_across_rename_and_name_reuse()
+    -> testresult::TestResult {
+        let mut parent = serial::context();
+        for sql in [
+            "CREATE TABLE items (id serial)",
+            "ALTER SEQUENCE items_id_seq OWNED BY NONE",
+            "ALTER TABLE items ALTER COLUMN id SET DEFAULT 42",
+        ] {
+            parent = apply_ownership_sql(parent, sql)?.into_context();
+        }
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let table = FullName::with_schema("public", "items");
+        let old_name = FullName::with_schema("public", "items_id_seq");
+        let new_name = FullName::with_schema("public", "detached_seq");
+        let old_key = DependencyIdentity::Sequence(old_name.clone());
+        let new_key = DependencyIdentity::Sequence(new_name.clone());
+        let original = parent.get_sequence_impl(&old_name).unwrap();
+        assert!(parent.dependency_targets(&old_key).is_empty());
+        assert!(parent.registered_dependents(&old_key).is_empty());
+
+        let mut child = schema_layer(Path::new("detach-rename.sql"), &parent);
+        child.set_source_path_with_span(&source_span());
+        for sql in [
+            "ALTER SEQUENCE items_id_seq RENAME TO detached_seq",
+            "CREATE SEQUENCE items_id_seq",
+        ] {
+            child = apply_ownership_sql(child, sql)?.into_context();
+        }
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        let renamed = child.get_sequence_impl(&new_name).unwrap();
+        let replacement = child.get_sequence_impl(&old_name).unwrap();
+        assert!(renamed.same_catalog_identity(original));
+        assert!(!replacement.same_catalog_identity(original));
+        assert!(child.dependency_targets(&new_key).is_empty());
+        assert!(child.registered_dependents(&new_key).is_empty());
+        let child_serial = child.serial_sequences_for_table(child.get_table_impl(&table).unwrap());
+        assert_eq!(child_serial.len(), 1);
+        assert!(std::ptr::eq(child_serial[0], renamed));
+
+        let parent_serial =
+            parent.serial_sequences_for_table(parent.get_table_impl(&table).unwrap());
+        assert_eq!(parent_serial.len(), 1);
+        assert!(std::ptr::eq(parent_serial[0], original));
+        assert!(parent.get_sequence_impl(&new_name).is_none());
         Ok(())
     }
 

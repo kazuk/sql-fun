@@ -1010,7 +1010,7 @@ impl TriggerDependencies {
     }
 }
 impl crate::sem::traversal::SemanticVisitorMut for TriggerDependencies {
-    fn view_binding(&mut self, id: crate::sem::ViewId, _alias: &crate::sem::AliasSpec) {
+    fn view_identity(&mut self, id: crate::sem::ViewId) {
         if !self.views.contains(&id) {
             self.views.push(id);
         }

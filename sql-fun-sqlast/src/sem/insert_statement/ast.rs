@@ -287,11 +287,11 @@ impl InsertStatement {
                 )
             });
         let mut from = FromClause::default();
-        from.push(DataSource::resolve_relation(
+        from.push(DataSource::resolve_dml_source(
             context,
-            name.full_name(),
+            &name,
+            table.view_id(),
             &alias,
-            &WithClause::default(),
         )?);
         if let Some(outer) = outer {
             outer.validate_rule_sources(context, &from)?;
@@ -337,11 +337,11 @@ impl InsertStatement {
             alias.clone()
         };
         let mut returning_from = FromClause::default();
-        returning_from.push(DataSource::resolve_relation(
+        returning_from.push(DataSource::resolve_dml_source(
             context,
-            name.full_name(),
+            &name,
+            table.view_id(),
             &returning_alias,
-            &WithClause::default(),
         )?);
         let rule_returning = if let Some(scope) = outer {
             scope.insert_returning_outer(context)
@@ -378,6 +378,7 @@ impl InsertStatement {
         } else {
             None
         };
+        insert.target.retain_view(table.view_id());
         insert.set_view_support(table.view_support());
         insert.set_modifiers(conflicts, overriding, ast.or_conflict().clone());
         if !insert.source_has_pending_stars() {
@@ -434,7 +435,10 @@ mod test_retains_insert_target_binding {
             context.reported_problems()
         );
         let insert = statement.as_insert().expect("analyzed INSERT");
-        assert_eq!(insert.target().to_string(), "public.items");
+        assert_eq!(
+            insert.target().name(&context).unwrap().to_string(),
+            "public.items"
+        );
     }
 
     #[test]
@@ -535,7 +539,10 @@ mod test_resolves_writable_view {
         );
         let insert = statement.unwrap();
         let insert = insert.as_insert().unwrap();
-        assert_eq!(insert.target().to_string(), "public.writable_items");
+        assert_eq!(
+            insert.target().name(&context).unwrap().to_string(),
+            "public.writable_items"
+        );
         assert!(
             insert
                 .view_support()

@@ -62,6 +62,8 @@ pub(crate) trait SemanticVisitor {
     fn access_purpose(&mut self, _kind: AccessKind) {}
     fn access_join(&mut self, _join: &JoinExprDataSource) {}
     fn leave_access_join(&mut self) {}
+    fn access_view_action(&mut self, _id: crate::sem::ViewId, _kind: AccessKind) {}
+
     fn access_action(&mut self, _name: &FullName, _kind: AccessKind) {}
     fn operator_overload(
         &mut self,
@@ -171,7 +173,11 @@ pub(crate) trait SemanticVisitor {
     }
     fn bound_definition(&mut self, _column: &ColumnDefinition, _destination: &SemScalarExpr) {}
     fn derived_binding(&mut self, _alias: &AliasSpec, _columns: &[ColumnName]) {}
-    fn view_binding(&mut self, _id: crate::sem::ViewId, _alias: &AliasSpec) {}
+    fn view_identity(&mut self, _id: crate::sem::ViewId) {}
+
+    fn view_binding(&mut self, id: crate::sem::ViewId, _alias: &AliasSpec) {
+        self.view_identity(id);
+    }
 
     fn source_binding(&mut self, _relation: &FullName, _alias: &AliasSpec) {}
 
@@ -310,7 +316,11 @@ pub(crate) trait SemanticVisitorMut {
     }
     fn bound_definition(&mut self, _column: &mut ColumnDefinition, _destination: &SemScalarExpr) {}
     fn derived_binding(&mut self, _alias: &AliasSpec, _columns: &[ColumnName]) {}
-    fn view_binding(&mut self, _id: crate::sem::ViewId, _alias: &AliasSpec) {}
+    fn view_identity(&mut self, _id: crate::sem::ViewId) {}
+
+    fn view_binding(&mut self, id: crate::sem::ViewId, _alias: &AliasSpec) {
+        self.view_identity(id);
+    }
 
     fn source_binding(&mut self, _relation: &FullName, _alias: &AliasSpec) {}
 

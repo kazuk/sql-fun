@@ -274,7 +274,7 @@ struct ViewDependencyProbe<'a, C> {
 }
 
 impl<C: ParseContext> SemanticVisitor for ViewDependencyProbe<'_, C> {
-    fn view_binding(&mut self, id: crate::sem::ViewId, _alias: &crate::sem::AliasSpec) {
+    fn view_identity(&mut self, id: crate::sem::ViewId) {
         if let Some((name, _)) = self.context.get_view_by_id(id) {
             self.found |= self.removed.contains(name);
         }

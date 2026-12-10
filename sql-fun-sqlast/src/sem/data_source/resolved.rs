@@ -38,6 +38,19 @@ impl DataSource {
             alias,
         ))
     }
+    pub(crate) fn resolve_dml_source(
+        context: &mut impl ParseContext,
+        table: &TableName,
+        view: Option<crate::sem::ViewId>,
+        alias: &AliasSpec,
+    ) -> Result<Self, AnalysisError> {
+        if let Some(id) = view {
+            Ok(Self::bound_view(id, alias))
+        } else {
+            Self::resolve_relation(context, table.full_name(), alias, &WithClause::default())
+        }
+    }
+
     pub(crate) fn resolve_relation<C: ParseContext>(
         context: &mut C,
         name: &FullName,

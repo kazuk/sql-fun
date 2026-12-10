@@ -31,10 +31,6 @@ impl ViewDependents {
     pub const fn defaults(&self) -> &[FullName] {
         self.defaults.as_slice()
     }
-
-    pub(crate) fn into_parts(self) -> (Vec<FullName>, Vec<FullName>) {
-        (self.queries, self.defaults)
-    }
 }
 
 /// get view definition

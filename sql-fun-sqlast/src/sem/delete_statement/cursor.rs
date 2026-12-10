@@ -202,7 +202,7 @@ mod test_resolves_portal_in_current_context {
                     .kind(),
                 &crate::sem::problem::DeleteProblemKind::cursor_target_mismatch(
                     "portal",
-                    delete.target(),
+                    delete.target().table_name().unwrap(),
                     target.as_ref().unwrap()
                 )
             );

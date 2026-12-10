@@ -641,7 +641,15 @@ mod type_dependency_tests {
         let old = DependencyIdentity::Column(FullName::with_schema("public", "t"), "value".into());
         let new =
             DependencyIdentity::Column(FullName::with_schema("public", "renamed"), "next".into());
-        let view = DependencyIdentity::Column(FullName::with_schema("public", "v"), "value".into());
+        let view = DependencyIdentity::ViewColumn(
+            crate::context::ViewInfoRead::get_view_impl(
+                &base,
+                &FullName::with_schema("public", "v"),
+            )
+            .unwrap()
+            .id(),
+            "value".into(),
+        );
         let child = schema_creation::apply(
             schema_creation::child(base.clone()),
             "ALTER TABLE t RENAME COLUMN value TO next;

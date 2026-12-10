@@ -1075,6 +1075,17 @@ impl<C: ParseContext> SemanticVisitor for AccessCollector<'_, C> {
             self.purpose = kind;
         }
     }
+    fn access_view_action(&mut self, id: crate::sem::ViewId, kind: AccessKind) {
+        if let Some((name, view)) = self.context.get_view_by_id(id) {
+            self.scope().target = Some(name.clone());
+            let object = if view.is_materialized() {
+                AccessObjectKind::materialized_view()
+            } else {
+                AccessObjectKind::view()
+            };
+            self.records.record(kind, object, name, None);
+        }
+    }
     fn access_action(&mut self, name: &FullName, kind: AccessKind) {
         self.scope().target = Some(name.clone());
         if let Some(object) = self.object_kind(name) {

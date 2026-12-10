@@ -10,7 +10,7 @@ use crate::{
         AlterOwner, AlterSequence, AnalysisError, CreateFunction, CreateSchema,
         ObjectPrivilegeChange, ObjectPrivilegeDeclaration, OwnedObjectDefinition,
         OwnerSpecification, OwnershipIdentity, Role, RoleMembershipDeclaration, TypeDefinition,
-        ViewLike, ownership::model_definitions,
+        ownership::model_definitions,
     },
 };
 
@@ -613,10 +613,7 @@ impl SchemaFileContext {
 
     fn append_view_privilege(&mut self, name: &FullName, declaration: &ObjectPrivilegeDeclaration) {
         if let Some(mut definition) = self.get_view_impl(name).cloned() {
-            match &mut definition {
-                ViewLike::View(view) => view.append_privilege(declaration),
-                ViewLike::MaterializedView(view) => view.append_privilege(declaration),
-            }
+            definition.append_privilege(declaration);
             self.inner.catalog.views.insert(name, &definition);
         }
     }

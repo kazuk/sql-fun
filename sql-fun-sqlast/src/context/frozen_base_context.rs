@@ -449,6 +449,13 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().view_tombstone(name)
             }
 
+            fn get_view_by_id(
+                &self,
+                id: $crate::sem::ViewId,
+            ) -> Option<(&$crate::names::FullName, &$crate::sem::ViewLike)> {
+                self.$catalog().get_view_by_id(id)
+            }
+
             fn get_view_impl(
                 &self,
                 name: &crate::names::FullName,

@@ -391,7 +391,7 @@ impl BaseTypeSetting {
         &self.name
     }
 
-    /// The validation and resolution outcome.
+    /// The interpreted setting or its validation error.
     #[must_use]
     pub const fn value(&self) -> &BaseTypeSettingValue {
         &self.value
@@ -527,7 +527,7 @@ fn validate_option(
     }
     match role {
         "storage" => validate_storage_option(definition, option),
-        role if BaseTypeOptions::is_alterable_routine_role(role) => resolve_support_setting(option),
+        role if BaseTypeOptions::is_alterable_routine_role(role) => parse_support_setting(option),
         "input" | "output" | "internallength" | "passedbyvalue" | "alignment" | "like"
         | "category" | "preferred" | "default" | "element" | "delimiter" | "collatable" => {
             Err(invalid(&format!("type attribute {role} cannot be changed")))
@@ -546,7 +546,7 @@ fn validate_storage_option(
     validate_storage(definition, option.storage()?).map(BaseTypeSettingValue::Storage)
 }
 
-fn resolve_support_setting(
+fn parse_support_setting(
     option: &BaseTypeOption,
 ) -> Result<BaseTypeSettingValue, InvalidDefinition> {
     // PostgreSQL's parser uses the same absent argument for NONE and a bare option.

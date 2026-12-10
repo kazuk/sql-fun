@@ -18,7 +18,8 @@ The core representations are in
 
 | Representation | Responsibility |
 | --- | --- |
-| `TypeReference::Concrete` | Named type identity and an array qualifier; definition lookup uses the analysis context. |
+| `TypeReference::Concrete` | SQL spelling and array qualification for lookup and name-based output. |
+| `ResolvedTypeReference` | Bound catalog declaration ID and array qualifier for retained nominal references and index keys. |
 | `TypeReference::Dynamic` | An owned, boxed clone of a `TypeDefinition`, including definitions without a registered schema name. |
 | `TypeDefinition` | Array, enum, composite, domain, builtin, table-row reference, or implicit composite definition. |
 | `TypeDefinition::Array` | An `ArrayTypeDefinition` retaining its element reference, including anonymous structural definitions. |
@@ -46,6 +47,30 @@ Before adding a snapshot or a second owned representation, check whether
 Keep processing-specific relationships in the processing module. Preserve the
 source model and serialization contract; a redesign requires its own agreed
 scope.
+
+### Catalog identity lifetime
+
+A catalog assigns an opaque type ID to each nominal declaration. A frozen
+layer and its descendants share those IDs. A rename moves the name binding
+and preserves the ID. A replacement definition for that declaration, including
+shell completion, also preserves the ID. A new declaration under an old name
+receives a fresh ID. The effective layer owns the definition consulted by a
+bound reference.
+
+Ordinary generated arrays share their element's ID with an array qualifier.
+The catalog separately tracks the actual generated name, including names
+changed to make room for explicit declarations. Vectors keep their own
+nominal identities and use the existing element lookup.
+
+Keep IDs within the catalog and the analysis it serves. Equality and hashing
+on a bound reference use the declaration ID and array qualification. Resolve
+a written name through the usual search path before binding. Project a bound
+reference through the effective catalog when emitting the name and semantic
+facts consumed by another layer. An ID that the effective catalog cannot
+resolve supplies no type. Existing name-based catalog formats bind fresh IDs
+on load, and persistent fingerprints keep their existing name-based inputs.
+Anonymous and structural results can retain owned data for their inference
+consumers.
 
 ### Operation boundaries
 

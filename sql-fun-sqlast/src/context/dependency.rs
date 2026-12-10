@@ -401,7 +401,7 @@ impl DependencyRegistration {
         key
     }
 
-    pub(crate) fn catalog_key(&self) -> Option<&DependencyKey> {
+    pub(crate) const fn catalog_key(&self) -> Option<&DependencyKey> {
         self.catalog_key.as_ref()
     }
 

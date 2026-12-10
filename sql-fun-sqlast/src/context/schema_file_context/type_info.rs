@@ -851,12 +851,8 @@ impl SchemaCatalog {
     fn generated_array_id(&self, key: &FullName) -> Option<TypeId> {
         if let Some(binding) = self.types.array_names.get(key) {
             let id = (*binding)?;
-            let name = self.type_name_by_id(id)?;
-            return if self.type_id(name) == Some(id) {
-                Some(id)
-            } else {
-                None
-            };
+            self.type_name_by_id(id)?;
+            return Some(id);
         }
         let reference = self.base.array_type_by_catalog_name(key)?;
         let name = reference.full_name()?;

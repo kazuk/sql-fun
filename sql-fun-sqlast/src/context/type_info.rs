@@ -48,23 +48,14 @@ impl ResolvedTypeReference {
         })
     }
 
-    pub(crate) fn definition(
-        self,
-        context: &(impl TypeInfoRead + ?Sized),
-    ) -> Option<&TypeDefinition> {
-        context.type_definition_by_id(self.id)
-    }
-
     pub(crate) fn named_reference(
         self,
         context: &(impl TypeInfoRead + ?Sized),
     ) -> Option<TypeReference> {
-        self.definition(context)?;
-        let name = context.type_name_by_id(self.id)?;
-        if context.type_id(name) != Some(self.id) {
-            return None;
-        }
-        Some(TypeReference::concrete_type_ref(name, self.array))
+        Some(TypeReference::concrete_type_ref(
+            context.type_name_by_id(self.id)?,
+            self.array,
+        ))
     }
 }
 
@@ -108,7 +99,7 @@ pub trait TypeInfoRead {
         None
     }
 
-    /// Read the effective qualified catalog name for the declaration.
+    /// Read the effective qualified catalog name of a visible declaration.
     fn type_name_by_id(&self, id: TypeId) -> Option<&FullName> {
         self.type_definition_by_id(id)?.full_name()
     }

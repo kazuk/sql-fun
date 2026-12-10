@@ -99,8 +99,7 @@ impl DropType {
                     AnalysisError::unexpected_input_error("unnamed dependency on dropped type")
                 })?;
                 self.applicable = false;
-                context
-                    .report_analysis_problem(AnalysisProblem::DropTypeDependency(name.into()))?;
+                context.report_analysis_problem(AnalysisProblem::drop_type_dependency(name))?;
             }
         }
         Ok(())

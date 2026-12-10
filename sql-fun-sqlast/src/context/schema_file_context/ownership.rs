@@ -90,9 +90,6 @@ impl OwnershipInfoRead for SchemaCatalog {
                 .function_tombstones
                 .contains_key(&definition.ownership_identity(name))
         });
-        if self.replaced_routines.contains(name) {
-            return definitions;
-        }
         for mut base in self.base.routine_definitions(name) {
             base.project_catalog_types(self);
             let identity = base.ownership_identity(name);

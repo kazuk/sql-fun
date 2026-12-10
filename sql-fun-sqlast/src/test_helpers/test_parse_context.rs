@@ -814,14 +814,6 @@ impl SequenceInfoWrite for TestParseContext {
 }
 
 impl FunctionInfoWrite for TestParseContext {
-    fn apply_function_view_rows(
-        self,
-        _function: &CreateFunction,
-        _preserves_rows: bool,
-    ) -> Result<Self, AnalysisError> {
-        todo!()
-    }
-
     fn apply_create_function_impl(
         self,
         _name: &FullName,

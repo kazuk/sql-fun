@@ -840,10 +840,12 @@ impl crate::context::OwnershipInfoRead for BaseContext {
         let mut definitions = function.split_definitions();
         for definition in &mut definitions {
             if let Some(overload) = definition.overloads().get_at(0) {
+                let preserves = self.functions.preserves_view_rows(name, overload);
                 definition.set_builtin_properties(
                     self.functions.is_aggregate(name, overload),
                     self.functions.returns_set(name, overload),
                 );
+                definition.set_preserves_view_rows(preserves);
             }
             definition.bind_catalog_types(self);
         }

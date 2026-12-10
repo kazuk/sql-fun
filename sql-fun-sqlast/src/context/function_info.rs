@@ -13,12 +13,6 @@ pub trait FunctionInfoRead {
         None
     }
 
-    /// Declared routine identities that can depend on schema-defined row types.
-    /// Immutable builtin-only catalogs have no such declarations.
-    fn declared_routine_names(&self) -> Vec<FullName> {
-        Vec::new()
-    }
-
     /// Whether an exactly qualified routine is an aggregate. Ordinary routines
     /// are the default; catalogs retaining aggregates must override this method.
     /// Callers must first resolve the routine through the selected catalog.
@@ -60,13 +54,6 @@ where
         }
         Ok(self)
     }
-
-    /// Record source function properties separately from its readable signature.
-    fn apply_function_view_rows(
-        self,
-        function: &CreateFunction,
-        preserves_rows: bool,
-    ) -> Result<Self, AnalysisError>;
 
     /// apply `create function` statement (implementation)
     fn apply_create_function_impl(

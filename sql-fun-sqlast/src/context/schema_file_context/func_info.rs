@@ -28,13 +28,6 @@ impl FunctionDefinitionCollection {
         }
     }
 
-    pub(super) fn append_names(&self, names: &mut Vec<FullName>) {
-        for name in &self.1 {
-            if !names.contains(name) {
-                names.push(name.clone());
-            }
-        }
-    }
     pub(super) fn replace(&mut self, name: &FullName, definitions: &[CreateFunction]) {
         self.0.insert(&name.to_string(), definitions.to_vec());
         if !self.1.contains(name) {
@@ -73,12 +66,6 @@ impl FunctionInfoRead for SchemaCatalog {
         self.base.function_tombstone(identity)
     }
 
-    fn declared_routine_names(&self) -> Vec<FullName> {
-        let mut names = self.base.declared_routine_names();
-        self.functions.append_names(&mut names);
-        names
-    }
-
     fn is_aggregate_impl(&self, name: &FullName) -> bool {
         if self.functions.definitions(name).is_empty()
             && !self
@@ -97,8 +84,7 @@ impl FunctionInfoRead for SchemaCatalog {
         if self.masks_overload(name, overload) {
             return false;
         }
-        for mut definition in self.functions.definitions(name) {
-            definition.project_catalog_types(self);
+        for definition in self.routine_definitions(name) {
             if definition
                 .overloads()
                 .contains_instantiation(overload, self)
@@ -113,23 +99,13 @@ impl FunctionInfoRead for SchemaCatalog {
         if self.masks_overload(name, overload) {
             return false;
         }
-        if let Some(preserves) = self
-            .function_view_rows
-            .get(&(name.clone(), overload.clone()))
-        {
-            return *preserves;
-        }
-        // A resolved overload may be a polymorphic instantiation of its
-        // declaration. Its row-preservation property belongs to that declaration.
-        for ((function, signature), preserves) in &self.function_view_rows {
-            if function == name {
-                let mut signature = signature.clone();
-                signature.project_catalog_types(self);
-                if FunctionOverloadCollection::new(std::slice::from_ref(&signature))
+        for definition in self.routine_definitions(name) {
+            if let Some(preserves) = definition.catalog_preserves_view_rows()
+                && definition
+                    .overloads()
                     .contains_instantiation(overload, self)
-                {
-                    return *preserves;
-                }
+            {
+                return preserves;
             }
         }
         self.base.function_preserves_view_rows(name, overload)
@@ -316,22 +292,6 @@ impl FunctionInfoWrite for SchemaFileContext {
         Ok(self)
     }
 
-    fn apply_function_view_rows(
-        mut self,
-        function: &CreateFunction,
-        preserves_rows: bool,
-    ) -> Result<Self, AnalysisError> {
-        let name = self.apply_default_schema(function.name())?;
-        let mut function = function.clone();
-        function.bind_catalog_types(self.inner.catalog.as_ref());
-        self.inner.catalog.function_view_rows.extend(
-            function
-                .overloads()
-                .view_row_properties(&name, preserves_rows),
-        );
-        Ok(self)
-    }
-
     #[tracing::instrument(skip(self))]
     fn apply_create_function_impl(
         mut self,
@@ -364,6 +324,7 @@ impl FunctionInfoWrite for SchemaFileContext {
         }
         for mut candidate in candidates {
             candidate.bind_catalog_types(self.inner.catalog.as_ref());
+            candidate.set_preserves_view_rows(preserves_rows);
             let identity = candidate.ownership_identity(name);
             self.inner.catalog.function_tombstones.remove(&identity);
             self.inner
@@ -374,7 +335,7 @@ impl FunctionInfoWrite for SchemaFileContext {
         for member in new_members {
             self.record_extension_member(&member);
         }
-        self.apply_function_view_rows(create_function, preserves_rows)
+        Ok(self)
     }
 }
 

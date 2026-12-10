@@ -4,7 +4,7 @@ mod ddl;
 use crate::{
     ast::ObjectKind,
     context::TypeInfoRead,
-    names::{FullName, TableName},
+    names::FullName,
     sem::{
         AlterFunction, ColumnCollection, FunctionOverloadCollection, FunctionVolatility,
         ObjectPrivilegeDeclaration, OverloadVariant, OwnerSpecification, OwnershipIdentity,
@@ -29,6 +29,7 @@ pub struct CreateFunction {
     overloads: FunctionOverloadCollection,
     returning_columdef: Option<ColumnCollection>,
     builtin_properties: Option<(bool, bool)>,
+    preserves_view_rows: Option<bool>,
     aggregate_support: Option<Box<aggregate::AggregateSupport>>,
     privilege_declarations: Vec<ObjectPrivilegeDeclaration>,
 }
@@ -101,16 +102,6 @@ impl CreateFunction {
         Ok(())
     }
 
-    pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) -> bool {
-        let previous = self.clone();
-        self.overloads.rename_relation(old, new);
-        if let Some(columns) = &mut self.returning_columdef {
-            columns.rename_relation(old, new);
-        }
-        !self.overloads.same_signatures(&previous.overloads)
-            || self.returning_columdef != previous.returning_columdef
-    }
-
     /// Parallel safety recorded for this definition, if available.
     pub const fn parallel_safety(&self) -> Option<ParallelSafety> {
         self.parallel_safety
@@ -173,6 +164,7 @@ impl CreateFunction {
             parallel_changes: Vec::new(),
             source: None,
             builtin_properties: None,
+            preserves_view_rows: None,
             aggregate_support: None,
             owner: None,
             privilege_declarations: Vec::new(),
@@ -302,6 +294,14 @@ impl CreateFunction {
 
     pub(crate) const fn set_builtin_properties(&mut self, aggregate: bool, returns_set: bool) {
         self.builtin_properties = Some((aggregate, returns_set));
+    }
+
+    pub(crate) const fn set_preserves_view_rows(&mut self, preserves: bool) {
+        self.preserves_view_rows = Some(preserves);
+    }
+
+    pub(crate) const fn catalog_preserves_view_rows(&self) -> Option<bool> {
+        self.preserves_view_rows
     }
 
     pub(crate) const fn catalog_aggregate(&self) -> bool {

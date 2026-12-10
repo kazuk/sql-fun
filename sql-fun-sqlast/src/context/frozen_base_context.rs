@@ -259,10 +259,6 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().function_tombstone(identity)
             }
 
-            fn declared_routine_names(&self) -> Vec<crate::names::FullName> {
-                self.$catalog().declared_routine_names()
-            }
-
             fn is_aggregate_impl(&self, name: &crate::names::FullName) -> bool {
                 crate::context::FunctionInfoRead::is_aggregate_impl(self.$catalog(), name)
             }

@@ -1,6 +1,7 @@
 mod ddl;
 use crate::{
     ast::Dialect,
+    context::{ResolvedTypeReference, TypeInfoRead},
     names::{ColumnName, FullName as NamesFullName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, CollateColumnConstraint, ColumnConstraint, ColumnDrop,
@@ -52,6 +53,8 @@ impl<'a> ColumnCollation<'a> {
 pub struct ColumnDefinition {
     name: Option<ColumnName>,
     type_ref: Option<TypeReference>,
+    #[serde(skip)]
+    bound_type: Option<ResolvedTypeReference>,
     #[deprecated = "query from constraints"]
     is_not_null: Option<bool>,
     #[deprecated = "query from constraints"]
@@ -478,6 +481,7 @@ impl Clone for ColumnDefinition {
         Self {
             name: self.name.clone(),
             type_ref: self.type_ref.clone(),
+            bound_type: self.bound_type,
             #[expect(deprecated)]
             is_not_null: self.is_not_null,
             #[expect(deprecated)]
@@ -514,6 +518,7 @@ impl ColumnDefinition {
         Self {
             name: name.clone(),
             type_ref: type_ref.cloned(),
+            bound_type: None,
             #[expect(deprecated)]
             is_not_null,
             #[expect(deprecated)]
@@ -563,6 +568,27 @@ impl ColumnDefinition {
     #[must_use]
     pub const fn get_type(&self) -> Option<&TypeReference> {
         self.type_ref.as_ref()
+    }
+
+    pub(crate) fn bind_catalog_type(&mut self, catalog: &impl TypeInfoRead) {
+        if self.bound_type.is_none()
+            && let Some(reference) = &self.type_ref
+        {
+            self.bound_type = ResolvedTypeReference::bind(catalog, reference);
+        }
+    }
+
+    pub(crate) fn effective_type(&self, catalog: &impl TypeInfoRead) -> Option<TypeReference> {
+        match self.bound_type {
+            Some(bound) => bound.named_reference(catalog),
+            None => self.get_type_cloned(),
+        }
+    }
+
+    pub(crate) fn with_effective_type(&self, catalog: &impl TypeInfoRead) -> Self {
+        let mut projected = self.clone();
+        projected.type_ref = self.effective_type(catalog);
+        projected
     }
 
     /// column nullability

@@ -1,7 +1,7 @@
 mod ddl;
 
 use crate::{
-    context::ParseContext,
+    context::{ParseContext, ResolvedTypeReference, TypeInfoRead},
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, ColumnCollection, ColumnDefinition, DeclarationCollation,
@@ -37,11 +37,18 @@ impl CompositeFieldCollection {
 
     /// get a table column collection
     pub fn get_column_collection(&self) -> ColumnCollection {
+        self.columns_with_type(CompositeFieldDefinition::get_type)
+    }
+
+    fn columns_with_type(
+        &self,
+        mut project: impl FnMut(&CompositeFieldDefinition) -> Option<TypeReference>,
+    ) -> ColumnCollection {
         let mut columns = Vec::new();
         for field in &self.0 {
             let col_def = ColumnDefinition::new(
                 &Some(ColumnName::from(field.name.clone())),
-                field.field_type.as_ref(),
+                project(field).as_ref(),
                 field.is_not_null,
                 &[],
             );
@@ -167,6 +174,24 @@ impl CreateCompositeType {
         self.fields.get_column_collection()
     }
 
+    pub(crate) fn bind_field_types(&mut self, catalog: &impl TypeInfoRead) {
+        for field in &mut self.fields.0 {
+            if field.bound_type.is_none()
+                && let Some(reference) = &field.field_type
+            {
+                field.bound_type = ResolvedTypeReference::bind(catalog, reference);
+            }
+        }
+    }
+
+    pub(crate) fn effective_columns(&self, catalog: &impl TypeInfoRead) -> ColumnCollection {
+        self.fields
+            .columns_with_type(|field| match field.bound_type {
+                Some(bound) => bound.named_reference(catalog),
+                None => field.get_type(),
+            })
+    }
+
     /// find member field by name
     #[must_use]
     pub fn get_member(&self, member: &str) -> Option<&CompositeFieldDefinition> {
@@ -191,6 +216,8 @@ impl CreateCompositeType {
 pub struct CompositeFieldDefinition {
     name: String,
     field_type: Option<TypeReference>,
+    #[serde(skip)]
+    bound_type: Option<ResolvedTypeReference>,
     #[serde(default)]
     declaration_collation: DeclarationCollation,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -236,9 +263,17 @@ impl CompositeFieldDefinition {
         Self {
             name: name.to_string(),
             field_type: field_type.clone(),
+            bound_type: None,
             declaration_collation: DeclarationCollation::default(),
             requested_type: None,
             is_not_null: *is_not_null,
+        }
+    }
+
+    pub(crate) fn effective_type(&self, catalog: &impl TypeInfoRead) -> Option<TypeReference> {
+        match self.bound_type {
+            Some(bound) => bound.named_reference(catalog),
+            None => self.get_type(),
         }
     }
 

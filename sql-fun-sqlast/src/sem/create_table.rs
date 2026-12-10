@@ -5,7 +5,7 @@ pub use self::column_def::{ColumnCollation, ColumnDefinition};
 pub(crate) use self::serial::SerialSequences;
 use crate::{
     ast::{CreateTableMode, Dialect},
-    context::{GetSourcePathWithSpan, ParseContext},
+    context::{GetSourcePathWithSpan, ParseContext, TypeInfoRead},
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterConstraint, AlterTable, AnalysisError, AnalysisProblem, CheckConstraint,
@@ -260,14 +260,14 @@ impl ColumnCollection {
         )])
     }
 
-    pub(crate) fn row_type_columns(&self) -> Self {
+    pub(crate) fn row_type_columns(&self, catalog: &impl TypeInfoRead) -> Self {
         Self(
             self.0
                 .iter()
                 .map(|column| {
                     ColumnDefinition::new(
                         column.name(),
-                        column.get_type_cloned().as_ref(),
+                        column.effective_type(catalog).as_ref(),
                         None,
                         &[],
                     )
@@ -522,6 +522,12 @@ impl CreateTable {
             .0
             .retain(|definition| definition.name().as_ref() != Some(column));
     }
+    pub(crate) fn bind_column_types(&mut self, catalog: &impl TypeInfoRead) {
+        for column in &mut self.columns.0 {
+            column.bind_catalog_type(catalog);
+        }
+    }
+
     pub(crate) const fn declared_columns(&self) -> &ColumnCollection {
         &self.columns
     }
@@ -777,9 +783,9 @@ impl CreateTable {
             .get_column_def_with_skip_count(column_name, skip_count)
     }
 
-    pub(crate) fn function_row_columns(&self) -> ColumnCollection {
+    pub(crate) fn function_row_columns(&self, catalog: &impl TypeInfoRead) -> ColumnCollection {
         // A function returns the row type, without the table's storage constraints.
-        self.columns.row_type_columns()
+        self.columns.row_type_columns(catalog)
     }
 
     /// get column definition by index

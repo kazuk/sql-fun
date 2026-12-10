@@ -1280,10 +1280,7 @@ impl crate::context::TriggerInfoWrite for SchemaFileContext {
     ) -> Result<Self, AnalysisError> {
         if let Some(mut table) = self.get_table_impl(target).cloned() {
             table.associate_trigger(name);
-            self.inner
-                .catalog
-                .tables
-                .insert_create_table(target, &table);
+            self.inner.catalog.tables.insert_create_table(target, table);
         } else if let Some(mut view) = self.get_view_impl(target).cloned() {
             view.associate_trigger(name);
             self.inner.catalog.views.insert(target, &view);
@@ -1305,10 +1302,7 @@ impl crate::context::TriggerInfoWrite for SchemaFileContext {
     ) -> Result<Self, AnalysisError> {
         if let Some(mut table) = self.get_table_impl(target).cloned() {
             table.dissociate_trigger(name);
-            self.inner
-                .catalog
-                .tables
-                .insert_create_table(target, &table);
+            self.inner.catalog.tables.insert_create_table(target, table);
         } else if let Some(mut view) = self.get_view_impl(target).cloned() {
             view.dissociate_trigger(name);
             self.inner.catalog.views.insert(target, &view);

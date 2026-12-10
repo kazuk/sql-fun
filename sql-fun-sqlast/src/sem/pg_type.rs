@@ -994,8 +994,9 @@ impl TypeDefinition {
 
     pub(crate) fn row_columns(&self, context: &impl BaseParseContext) -> Option<ColumnCollection> {
         match self {
-            Self::TableRef(name, _) => Some(context.get_table(name)?.function_row_columns()),
+            Self::TableRef(name, _) => Some(context.get_table(name)?.function_row_columns(context)),
             Self::Domain(domain) => domain.effective_base(context)?.row_columns(context),
+            Self::CompositeType(composite) => Some(composite.effective_columns(context)),
             _ => self.owned_row_columns(),
         }
     }

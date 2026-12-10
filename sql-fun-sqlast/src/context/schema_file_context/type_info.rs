@@ -276,10 +276,12 @@ impl TypeInfoWrite for SchemaFileContext {
     ) {
         self.inner.catalog.renamed_relations.remove(name);
         self.inner.catalog.renamed_types.remove(name);
-        self.inner
-            .catalog
+        let catalog = self.inner.catalog.as_mut();
+        let mut definition = create_comp_type.clone();
+        definition.bind_field_types(catalog);
+        catalog
             .types
-            .insert_create_composite_type(name, create_comp_type);
+            .insert_create_composite_type(name, &definition);
         self.inner.catalog.view_tombstones.remove(name);
         self.inner
             .catalog
@@ -379,11 +381,52 @@ impl TypeInfoWrite for SchemaFileContext {
 #[cfg(test)]
 mod type_rename_tests {
     use crate::{
-        context::{BaseParseContext, ParseContext, TypeInfoRead, dependency::DependencyIdentity},
+        context::{
+            BaseParseContext, ParseContext, TableInfoRead, TypeInfoRead,
+            dependency::DependencyIdentity,
+        },
         names::FullName,
         sem::{SemAst, TypeDefinition, TypeReference},
         test_helpers::{ownership::apply_ownership_sql, schema_creation, table_rename},
     };
+
+    #[test]
+    fn retained_row_fields_follow_type_identity_in_the_effective_layer() -> testresult::TestResult {
+        let parent = schema_creation::postgres(
+            "CREATE TYPE public.mood AS ENUM ('ok');
+             CREATE TYPE public.composite AS (value public.mood);
+             CREATE TABLE public.items (value public.mood);
+             CREATE VIEW public.projected AS SELECT value FROM public.items;",
+        )?
+        .freeze();
+        let child = schema_creation::child(parent.clone());
+        let child =
+            apply_ownership_sql(child, "ALTER TYPE public.mood RENAME TO state")?.into_context();
+        let child =
+            apply_ownership_sql(child, "CREATE TYPE public.mood AS ENUM ('new')")?.into_context();
+
+        let table = parent
+            .get_table_impl(&FullName::with_schema("public", "items"))
+            .expect("declared table");
+        let column = table.get_column_at(0).expect("declared column");
+        let renamed = TypeReference::from_full_name(FullName::with_schema("public", "state"));
+        let original = TypeReference::from_full_name(FullName::with_schema("public", "mood"));
+        assert_eq!(column.effective_type(&child), Some(renamed.clone()));
+        assert_eq!(column.effective_type(&parent), Some(original.clone()));
+        for relation in ["composite", "projected"] {
+            let definition = parent
+                .get_type_impl(&FullName::with_schema("public", relation))
+                .expect("declared row type");
+            for (columns, expected) in [
+                (definition.row_columns(&child), &renamed),
+                (definition.row_columns(&parent), &original),
+            ] {
+                let columns = columns.expect("row columns");
+                assert_eq!(columns.get_at(0).unwrap().get_type(), Some(expected));
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn retained_domain_base_resolves_through_effective_catalog() -> testresult::TestResult {

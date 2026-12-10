@@ -126,10 +126,15 @@ impl TableDataSource {
             ))?;
             None
         };
-        Ok(
-            ColumnReferenceExpr::table_column(alias, column, &self.name, column_def, nullability)
-                .with_derived_column_name(self.alias.derived_column_index(column).is_some()),
+        let column_def = column_def.map(|definition| definition.with_effective_type(context));
+        Ok(ColumnReferenceExpr::table_column(
+            alias,
+            column,
+            &self.name,
+            column_def.as_ref(),
+            nullability,
         )
+        .with_derived_column_name(self.alias.derived_column_index(column).is_some()))
     }
 }
 
@@ -192,9 +197,16 @@ impl TableDataSource {
         } else {
             None
         };
+        let definition = definition.map(|definition| definition.with_effective_type(context));
         SemScalarExpr::column_reference(
-            ColumnReferenceExpr::table_column(alias, column, &self.name, definition, nullable)
-                .with_derived_column_name(index < self.alias.len_derived_column()),
+            ColumnReferenceExpr::table_column(
+                alias,
+                column,
+                &self.name,
+                definition.as_ref(),
+                nullable,
+            )
+            .with_derived_column_name(index < self.alias.len_derived_column()),
         )
     }
 }

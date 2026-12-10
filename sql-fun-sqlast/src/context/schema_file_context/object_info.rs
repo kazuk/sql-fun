@@ -82,6 +82,8 @@ impl SchemaCatalog {
         self.renamed_tables.remove(&name);
         self.renamed_types.remove(&name);
         self.view_tombstones.remove(&name);
+        let mut definition = definition.clone();
+        definition.bind_column_types(self);
         self.tables.insert_create_table(&name, definition);
         self.objects.insert(&name.to_string(), Kind::table());
     }
@@ -120,7 +122,8 @@ impl SchemaCatalog {
         self.renamed_types.remove(&name);
         self.view_tombstones.remove(&name);
         self.register_view(&name, definition, dependencies)?;
-        if let Some(row_type) = row_type {
+        if let Some(mut row_type) = row_type {
+            row_type.bind_field_types(self);
             self.types.insert_create_composite_type(&name, &row_type);
             self.register_row_type_dependency(&name);
             self.register_column_types(&name, &row_type.get_column_collection());

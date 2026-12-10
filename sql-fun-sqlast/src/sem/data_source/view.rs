@@ -3,7 +3,8 @@ use crate::{
     names::{AliasName, ColumnName, FullName, ViewName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnReferenceExpr,
-        DataSource, Nullable, ResultColumn, SemScalarExpr, ViewLike, WildcardTypedRecord,
+        DataSource, Nullable, ResultColumn, SemScalarExpr, TypeDefinition, ViewLike,
+        WildcardTypedRecord,
         data_source::{QualifiedSource, qualified::relation_matches},
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
@@ -43,10 +44,26 @@ impl ViewDataSource {
             columns.get_column_with_skip_count(column, self.alias.len_derived_column())
         }
     }
-    fn column_definition(&self, view: &ViewLike, column: &ColumnName) -> Option<ColumnDefinition> {
-        self.result_column(view, column)
-            .map(ResultColumn::create_column_definition)
+    fn column_definition(
+        &self,
+        context: &impl ParseContext,
+        result: &ResultColumn,
+    ) -> ColumnDefinition {
+        if let Some(TypeDefinition::CompositeType(row)) =
+            context.get_type_impl(self.view.full_name())
+            && let Some(name) = result.column_name()
+            && let Some(field) = row.get_member(name.as_str())
+        {
+            return ColumnDefinition::new(
+                result.column_name(),
+                field.effective_type(context).as_ref(),
+                *result.is_not_null(),
+                &[],
+            );
+        }
+        result.create_column_definition()
     }
+
     pub(super) fn create_column_ref(
         &self,
         context: &mut impl ParseContext,
@@ -55,7 +72,9 @@ impl ViewDataSource {
         nullability: Nullable,
     ) -> Result<ColumnReferenceExpr, AnalysisError> {
         let definition = match context.get_view(&self.view) {
-            Some(view) => self.column_definition(view, column),
+            Some(view) => self
+                .result_column(view, column)
+                .map(|result| self.column_definition(context, result)),
             None => None,
         };
         if definition.is_none() {
@@ -167,7 +186,7 @@ impl ViewDataSource {
         let definition = if let Some(view) = context.get_view(&self.view) {
             view.result_columns()
                 .get_column_at(index)
-                .map(ResultColumn::create_column_definition)
+                .map(|result| self.column_definition(context, result))
         } else {
             None
         };

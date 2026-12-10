@@ -34,8 +34,8 @@ impl TableDefinitionCollection {
             .cloned()
     }
 
-    pub(super) fn insert_create_table(&mut self, name: &FullName, create_table: &CreateTable) {
-        self.0.insert(&name.to_string(), create_table.clone());
+    pub(super) fn insert_create_table(&mut self, name: &FullName, create_table: CreateTable) {
+        self.0.insert(&name.to_string(), create_table);
         if !self.1.contains(name) {
             self.1.push(name.clone());
         }

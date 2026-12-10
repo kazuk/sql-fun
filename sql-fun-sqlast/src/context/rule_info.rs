@@ -24,11 +24,18 @@ pub trait RuleInfoRead {
     }
     /// Look up an exact identity, stopping at a cancellation in any layer.
     fn rule(&self, identity: &RuleIdentity) -> Option<&CreateRule> {
-        if let Some(entry) = self.local_rule(identity) {
-            entry
-        } else {
-            self.rule_parent()?.rule(identity)
-        }
+        rule_entry(self, identity)?
+    }
+}
+
+pub(crate) fn rule_entry<'a, C: RuleInfoRead + ?Sized>(
+    catalog: &'a C,
+    identity: &RuleIdentity,
+) -> Option<Option<&'a CreateRule>> {
+    if let Some(entry) = catalog.local_rule(identity) {
+        Some(entry)
+    } else {
+        rule_entry(catalog.rule_parent()?, identity)
     }
 }
 

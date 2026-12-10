@@ -577,8 +577,11 @@ mod sequence_owner_applicability {
         assert_eq!(retained.owner().unwrap().name(), Some("bob"));
         assert_eq!(retained.alter_statements().len(), history);
         assert_eq!(
-            retained.owned_by().unwrap().full_name(),
-            &FullName::with_schema("public", "v")
+            retained
+                .owning_view_id()
+                .and_then(|id| context.get_view_by_id(id))
+                .map(|(name, _)| name),
+            Some(&FullName::with_schema("public", "v"))
         );
         Ok(())
     }

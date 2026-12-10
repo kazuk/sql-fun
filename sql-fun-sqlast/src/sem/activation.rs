@@ -157,7 +157,7 @@ impl ActivationChange {
     ) -> Result<ActivationOutcome, AnalysisError> {
         let identities = match &self.selector {
             ActivationSelector::Rule(name) => {
-                let identity = RuleIdentity::new(relation, name);
+                let identity = RuleIdentity::new(relation, name).bind(context);
                 if context.rule(&identity).is_none() {
                     context.report_analysis_problem(AnalysisProblem::rule(
                         &RuleProblem::missing(&identity),

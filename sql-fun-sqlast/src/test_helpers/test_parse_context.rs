@@ -675,7 +675,9 @@ impl crate::context::ForeignDataWrapperInfoWrite for TestParseContext {
 
 impl<Constraints: std::fmt::Debug> crate::context::RuleInfoRead for TestContext<Constraints> {
     fn local_rule(&self, identity: &RuleIdentity) -> Option<Option<&CreateRule>> {
-        self.rules.get(identity).map(Option::as_ref)
+        self.rules
+            .get(&identity.clone().bind(self))
+            .map(Option::as_ref)
     }
     fn rule_parent(&self) -> Option<&dyn RuleInfoRead> {
         None
@@ -683,7 +685,8 @@ impl<Constraints: std::fmt::Debug> crate::context::RuleInfoRead for TestContext<
 }
 impl crate::context::RuleInfoWrite for TestParseContext {
     fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&CreateRule>) {
-        self.rules.insert(identity.clone(), definition.cloned());
+        let identity = identity.clone().bind(self);
+        self.rules.insert(identity, definition.cloned());
     }
     fn store_rule_view(&mut self, target: &FullName, view: &ViewLike) {
         self.view_definitions

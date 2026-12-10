@@ -1,5 +1,6 @@
 //! Shared-reference and mutable semantic-tree traversal without name resolution.
 
+use crate::sem::ViewId;
 use crate::{
     names::{ColumnName, FullName, OperatorName, TableName},
     sem::{
@@ -29,13 +30,13 @@ pub(crate) trait SemanticVisitor {
 
     fn schema_view_column(
         &mut self,
-        _id: crate::sem::ViewId,
+        _id: ViewId,
         _column: &ColumnName,
     ) -> Result<(), AnalysisError> {
         Ok(())
     }
 
-    fn schema_view(&mut self, _id: crate::sem::ViewId) -> Result<(), AnalysisError> {
+    fn schema_view(&mut self, _id: ViewId) -> Result<(), AnalysisError> {
         Ok(())
     }
 
@@ -62,7 +63,7 @@ pub(crate) trait SemanticVisitor {
     fn access_purpose(&mut self, _kind: AccessKind) {}
     fn access_join(&mut self, _join: &JoinExprDataSource) {}
     fn leave_access_join(&mut self) {}
-    fn access_view_action(&mut self, _id: crate::sem::ViewId, _kind: AccessKind) {}
+    fn access_view_action(&mut self, _id: ViewId, _kind: AccessKind) {}
 
     fn access_action(&mut self, _name: &FullName, _kind: AccessKind) {}
     fn operator_overload(
@@ -173,9 +174,9 @@ pub(crate) trait SemanticVisitor {
     }
     fn bound_definition(&mut self, _column: &ColumnDefinition, _destination: &SemScalarExpr) {}
     fn derived_binding(&mut self, _alias: &AliasSpec, _columns: &[ColumnName]) {}
-    fn view_identity(&mut self, _id: crate::sem::ViewId) {}
+    fn view_identity(&mut self, _id: ViewId) {}
 
-    fn view_binding(&mut self, id: crate::sem::ViewId, _alias: &AliasSpec) {
+    fn view_binding(&mut self, id: ViewId, _alias: &AliasSpec) {
         self.view_identity(id);
     }
 
@@ -316,9 +317,9 @@ pub(crate) trait SemanticVisitorMut {
     }
     fn bound_definition(&mut self, _column: &mut ColumnDefinition, _destination: &SemScalarExpr) {}
     fn derived_binding(&mut self, _alias: &AliasSpec, _columns: &[ColumnName]) {}
-    fn view_identity(&mut self, _id: crate::sem::ViewId) {}
+    fn view_identity(&mut self, _id: ViewId) {}
 
-    fn view_binding(&mut self, id: crate::sem::ViewId, _alias: &AliasSpec) {
+    fn view_binding(&mut self, id: ViewId, _alias: &AliasSpec) {
         self.view_identity(id);
     }
 

@@ -1,4 +1,5 @@
 use crate::context::{TriggerInventoryMember, TriggerInventoryScope};
+use crate::sem::ViewId;
 mod cast_info;
 mod conflict_info;
 
@@ -311,7 +312,7 @@ impl TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> ViewInfoRead for TestContext<Constraints> {
-    fn get_view_by_id(&self, id: crate::sem::ViewId) -> Option<(&FullName, &ViewLike)> {
+    fn get_view_by_id(&self, id: ViewId) -> Option<(&FullName, &ViewLike)> {
         self.view_definitions.iter().find_map(|(name, view)| {
             let view = view.as_ref()?;
             if view.id() == id {

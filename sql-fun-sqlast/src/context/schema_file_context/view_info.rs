@@ -1,3 +1,4 @@
+use crate::sem::ViewId;
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{
@@ -24,12 +25,12 @@ use crate::{
 #[derive(Clone, Debug, Default)]
 pub struct ViewInformationCollection {
     definitions: TrieMap<ViewLike>,
-    names_by_id: HashMap<crate::sem::ViewId, FullName>,
+    names_by_id: HashMap<ViewId, FullName>,
     names: Vec<FullName>,
 }
 
 #[derive(Clone, Debug)]
-struct DependentView(crate::sem::ViewId);
+struct DependentView(ViewId);
 
 impl CascadeRemoval for DependentView {
     fn target(&self) -> CascadeTarget {
@@ -80,7 +81,7 @@ impl CatalogDependent for DependentView {
 }
 
 #[derive(Debug)]
-struct DependentViewDefault(crate::sem::ViewId);
+struct DependentViewDefault(ViewId);
 
 impl CatalogDependent for DependentViewDefault {
     fn remove(
@@ -127,7 +128,7 @@ struct RelationReferences {
 }
 
 impl SemanticVisitor for RelationReferences {
-    fn view_identity(&mut self, id: crate::sem::ViewId) {
+    fn view_identity(&mut self, id: ViewId) {
         let target = DependencyIdentity::View(id);
         if !self.relations.contains(&target) {
             self.relations.push(target);
@@ -192,7 +193,7 @@ impl ViewInformationCollection {
         }
     }
 
-    fn remove_id_at(&mut self, id: crate::sem::ViewId, name: &FullName) {
+    fn remove_id_at(&mut self, id: ViewId, name: &FullName) {
         if self.names_by_id.get(&id) == Some(name) {
             self.names_by_id.remove(&id);
         }
@@ -283,11 +284,7 @@ impl SchemaCatalog {
         Ok(())
     }
 
-    fn register_view_dependencies(
-        &mut self,
-        id: crate::sem::ViewId,
-        dependencies: &ViewDependencies,
-    ) {
+    fn register_view_dependencies(&mut self, id: ViewId, dependencies: &ViewDependencies) {
         let relation = DependencyIdentity::View(id);
         let default = DependencyIdentity::ViewDefault(id);
         self.clear_dependency_sources(&relation);
@@ -523,7 +520,7 @@ impl ViewInfoRead for SchemaCatalog {
         ViewDependents::new(queries, defaults)
     }
 
-    fn get_view_by_id(&self, id: crate::sem::ViewId) -> Option<(&FullName, &ViewLike)> {
+    fn get_view_by_id(&self, id: ViewId) -> Option<(&FullName, &ViewLike)> {
         let name = match self.views.names_by_id.get(&id) {
             Some(name) => name,
             None => self.base.get_view_by_id(id)?.0,
@@ -697,6 +694,7 @@ impl ViewInfoWrite for SchemaFileContext {
 
 #[cfg(test)]
 mod test_view_provenance {
+    use crate::sem::QueryAccess;
     use std::path::Path;
 
     use crate::{
@@ -909,7 +907,7 @@ mod test_view_provenance {
         );
 
         for (catalog, name) in [(&child, &moved), (&sibling, &old)] {
-            let access = crate::sem::QueryAccess::from_statement(catalog, query.ast())?;
+            let access = QueryAccess::from_statement(catalog, query.ast())?;
             assert!(!access.records().is_empty());
             assert!(
                 access

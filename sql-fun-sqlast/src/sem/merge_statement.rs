@@ -4,6 +4,7 @@ mod view_support;
 
 pub(crate) use self::destination::MergeDestination;
 pub use self::view_support::{ViewMergeSupport, ViewMergeTriggers};
+use crate::sem::DmlTarget;
 use crate::{
     ast::Dialect,
     names::{ColumnName, TableName},
@@ -247,7 +248,7 @@ impl MergeWhenCollection {
 /// An analyzed PostgreSQL MERGE statement.
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MergeStatement {
-    target: crate::sem::DmlTarget,
+    target: DmlTarget,
     with: Vec<QueryCte>,
     from: FromClause,
     on: SemScalarExpr,
@@ -352,7 +353,7 @@ impl MergeStatement {
         inherit: bool,
     ) -> Self {
         Self {
-            target: crate::sem::DmlTarget::Named(target.clone()),
+            target: DmlTarget::Named(target.clone()),
             with: with.to_vec(),
             from: from.clone(),
             on: on.clone(),
@@ -370,7 +371,7 @@ impl MergeStatement {
         self.view_support.as_ref()
     }
     /// Resolved catalog target.
-    pub const fn target(&self) -> &crate::sem::DmlTarget {
+    pub const fn target(&self) -> &DmlTarget {
         &self.target
     }
     /// Local CTE definitions.

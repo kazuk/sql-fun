@@ -1,3 +1,4 @@
+use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     names::{AliasName, ColumnName, FullName},
@@ -25,7 +26,7 @@ struct SourceBinding<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum NamespaceRelation {
     Table(FullName),
-    View(crate::sem::ViewId),
+    View(ViewId),
 }
 
 impl<'a> SourceBinding<'a> {

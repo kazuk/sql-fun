@@ -1,5 +1,8 @@
 mod ast;
 
+use crate::context::ViewInfoRead;
+use crate::sem::ViewId;
+use crate::sem::ViewLike;
 use crate::{
     ast::Dialect,
     context::BaseParseContext,
@@ -19,7 +22,7 @@ use crate::{
 pub struct TriggerIdentity {
     name: FullName,
     relation: Option<FullName>,
-    view: Option<crate::sem::ViewId>,
+    view: Option<ViewId>,
 }
 impl TriggerIdentity {
     /// A relation-scoped PostgreSQL trigger.
@@ -40,22 +43,22 @@ impl TriggerIdentity {
             view: None,
         }
     }
-    pub(crate) fn bind(mut self, catalog: &impl crate::context::ViewInfoRead) -> Self {
+    pub(crate) fn bind(mut self, catalog: &impl ViewInfoRead) -> Self {
         if self.view.is_none()
             && let Some(name) = &self.relation
         {
-            self.view = catalog.get_view_impl(name).map(crate::sem::ViewLike::id);
+            self.view = catalog.get_view_impl(name).map(ViewLike::id);
         }
         self
     }
 
-    pub(crate) const fn view_id(&self) -> Option<crate::sem::ViewId> {
+    pub(crate) const fn view_id(&self) -> Option<ViewId> {
         self.view
     }
 
     pub(crate) fn current_relation<'a>(
         &'a self,
-        catalog: &'a impl crate::context::ViewInfoRead,
+        catalog: &'a impl ViewInfoRead,
     ) -> Option<&'a FullName> {
         match self.view {
             Some(id) => Some(catalog.get_view_by_id(id)?.0),
@@ -437,7 +440,7 @@ pub struct CreateTrigger {
     activation: ActivationMode,
     identity: TriggerIdentity,
     target: FullName,
-    view_target: Option<crate::sem::ViewId>,
+    view_target: Option<ViewId>,
     timing: TriggerTiming,
     granularity: TriggerGranularity,
     events: Vec<TriggerEvent>,
@@ -660,9 +663,7 @@ impl CreateTrigger {
         context: &impl ParseContext,
     ) -> Result<(), AnalysisError> {
         let mut dependencies = TriggerDependencies::default();
-        self.view_target = context
-            .get_view_impl(&self.target)
-            .map(crate::sem::ViewLike::id);
+        self.view_target = context.get_view_impl(&self.target).map(ViewLike::id);
         self.identity = self.identity.clone().bind(context);
         if let Some(id) = self.view_target {
             dependencies.view_identity(id);
@@ -746,7 +747,7 @@ impl CreateTrigger {
         &self.identity
     }
     /// Bound view that owns the trigger, when applicable.
-    pub const fn view_target(&self) -> Option<crate::sem::ViewId> {
+    pub const fn view_target(&self) -> Option<ViewId> {
         self.view_target
     }
     /// Name in the trigger declaration.
@@ -1062,7 +1063,7 @@ mod test_named_lookup_and_target_links_agree_across_layers {
 #[derive(Debug, Clone, Default)]
 pub struct TriggerDependencies {
     relations: Vec<FullName>,
-    views: Vec<crate::sem::ViewId>,
+    views: Vec<ViewId>,
     functions: Vec<FullName>,
     types: Vec<FullName>,
 }
@@ -1072,7 +1073,7 @@ impl TriggerDependencies {
         &self.relations
     }
     /// Bound views referenced by the definition.
-    pub fn views(&self) -> &[crate::sem::ViewId] {
+    pub fn views(&self) -> &[ViewId] {
         &self.views
     }
     /// Resolved function dependencies, including the trigger function.
@@ -1090,7 +1091,7 @@ impl TriggerDependencies {
     }
 }
 impl crate::sem::traversal::SemanticVisitorMut for TriggerDependencies {
-    fn view_identity(&mut self, id: crate::sem::ViewId) {
+    fn view_identity(&mut self, id: ViewId) {
         if !self.views.contains(&id) {
             self.views.push(id);
         }

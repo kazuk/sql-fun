@@ -1,3 +1,4 @@
+use crate::sem::ViewId;
 use crate::{
     AstAndContextPair,
     ast::{DropBehavior, create_operator as ast},
@@ -38,7 +39,7 @@ pub struct DropOperator {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum CascadeTarget {
     /// A view in the relation namespace.
-    View(crate::sem::ViewId),
+    View(ViewId),
     /// The members contributed by one overload to an operator family.
     OperatorFamily(OperatorFamilyKey, Box<OperatorIdentity>),
 }

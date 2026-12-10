@@ -1,5 +1,6 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use crate::sem::ViewLike;
 use ::sql_fun_core::analysis_problem::SequenceProblem;
 
 use crate::{
@@ -115,7 +116,7 @@ impl SequenceOwningColumn {
         } else {
             None
         };
-        let view_id = view.map(crate::sem::ViewLike::id);
+        let view_id = view.map(ViewLike::id);
         let has_column = match kind {
             Kind::Table => context
                 .get_table_impl(&relation)
@@ -238,6 +239,7 @@ impl CreateSequence {
 
 #[cfg(test)]
 mod owning_column_tests {
+    use crate::context::ViewInfoRead;
     use crate::{
         context::{BaseParseContext, SequenceInfoRead, dependency::DependencyIdentity},
         names::{ColumnName, FullName},
@@ -266,9 +268,7 @@ mod owning_column_tests {
         assert!(context.problems().is_empty());
         let sequence = DependencyIdentity::Sequence(FullName::with_schema("public", "counter"));
         let owner = FullName::with_schema("public", "owner_view");
-        let id = crate::context::ViewInfoRead::get_view_impl(&context, &owner)
-            .unwrap()
-            .id();
+        let id = ViewInfoRead::get_view_impl(&context, &owner).unwrap().id();
         let view_column = DependencyIdentity::ViewColumn(id, ColumnName::from("output"));
         assert_eq!(
             context.dependency_targets(&sequence),

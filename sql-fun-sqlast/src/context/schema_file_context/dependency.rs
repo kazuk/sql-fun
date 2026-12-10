@@ -1,3 +1,5 @@
+use crate::context::ViewInfoRead;
+use crate::sem::ViewId;
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{
@@ -56,7 +58,7 @@ impl CatalogDependent for GeneratedRelationType {
 }
 
 #[derive(Debug)]
-struct GeneratedViewType(crate::sem::ViewId);
+struct GeneratedViewType(ViewId);
 
 impl CatalogDependent for GeneratedViewType {
     fn remove(
@@ -64,9 +66,7 @@ impl CatalogDependent for GeneratedViewType {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        if crate::context::ViewInfoRead::get_view_by_id(context, self.0).is_none()
-            || source.removes_view(self.0)
-        {
+        if ViewInfoRead::get_view_by_id(context, self.0).is_none() || source.removes_view(self.0) {
             return Ok(());
         }
         todo!("remove generated type independently of its owning view")
@@ -322,7 +322,7 @@ impl SchemaCatalog {
     pub(super) fn register_view_types(
         &mut self,
         name: &FullName,
-        id: crate::sem::ViewId,
+        id: ViewId,
         columns: &ColumnCollection,
     ) {
         let row = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false));
@@ -370,6 +370,7 @@ impl SchemaCatalog {
 
 #[cfg(test)]
 mod type_dependency_tests {
+    use crate::context::ViewInfoRead;
     use crate::{
         context::{
             BaseParseContext, ParseContext,
@@ -491,12 +492,9 @@ mod type_dependency_tests {
             &child,
             &row,
             &DependencyIdentity::View(
-                crate::context::ViewInfoRead::get_view_impl(
-                    &child,
-                    &FullName::with_schema("public", "v"),
-                )
-                .unwrap()
-                .id(),
+                ViewInfoRead::get_view_impl(&child, &FullName::with_schema("public", "v"))
+                    .unwrap()
+                    .id(),
             ),
             DependencyKind::Internal,
         );
@@ -641,12 +639,9 @@ mod type_dependency_tests {
         let new =
             DependencyIdentity::Column(FullName::with_schema("public", "renamed"), "next".into());
         let view = DependencyIdentity::ViewColumn(
-            crate::context::ViewInfoRead::get_view_impl(
-                &base,
-                &FullName::with_schema("public", "v"),
-            )
-            .unwrap()
-            .id(),
+            ViewInfoRead::get_view_impl(&base, &FullName::with_schema("public", "v"))
+                .unwrap()
+                .id(),
             "value".into(),
         );
         let child = schema_creation::apply(

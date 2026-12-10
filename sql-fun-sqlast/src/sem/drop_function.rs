@@ -1,3 +1,4 @@
+use crate::sem::ViewId;
 use std::sync::Arc;
 
 use crate::{
@@ -20,7 +21,7 @@ pub struct DropFunction {
     targets: Vec<OwnershipIdentity>,
     source: Option<SourcePathWithSpan>,
     cascade: bool,
-    dependent_views: Vec<crate::sem::ViewId>,
+    dependent_views: Vec<ViewId>,
     dependency_removals: Vec<DependencyRegistration>,
     applicable: bool,
 }
@@ -126,7 +127,7 @@ impl DropFunction {
     }
 
     /// Views that block RESTRICT or will be removed by CASCADE.
-    pub fn dependent_views(&self) -> &[crate::sem::ViewId] {
+    pub fn dependent_views(&self) -> &[ViewId] {
         &self.dependent_views
     }
 
@@ -236,7 +237,7 @@ impl ViewTombstone {
 fn dependent_views(
     context: &impl ParseContext,
     targets: &[OwnershipIdentity],
-) -> Result<Vec<crate::sem::ViewId>, AnalysisError> {
+) -> Result<Vec<ViewId>, AnalysisError> {
     // TODO(#1185): Extend dependency traversal and removal to non-view objects.
     let names = context.relation_names();
     let mut removed = std::collections::HashSet::new();
@@ -272,12 +273,12 @@ fn dependent_views(
 struct ViewDependencyProbe<'a, C> {
     context: &'a C,
     targets: &'a [OwnershipIdentity],
-    removed: &'a std::collections::HashSet<crate::sem::ViewId>,
+    removed: &'a std::collections::HashSet<ViewId>,
     found: bool,
 }
 
 impl<C: ParseContext> SemanticVisitor for ViewDependencyProbe<'_, C> {
-    fn view_identity(&mut self, id: crate::sem::ViewId) {
+    fn view_identity(&mut self, id: ViewId) {
         self.found |= self.removed.contains(&id);
     }
 

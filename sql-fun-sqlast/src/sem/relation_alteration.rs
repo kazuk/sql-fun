@@ -1,6 +1,7 @@
 //! Analysis owned by the semantic definitions in this module.
 
 use crate::names::LocalName;
+use crate::sem::ViewLike;
 use crate::{
     AstAndContextPair,
     ast::{
@@ -481,7 +482,7 @@ impl RelationAlteration {
     ) -> Result<SemAst, AnalysisError> {
         let view = expand_relation_search_path(context, name, |key| context.get_view_impl(key))
             .filter(|definition| definition.is_materialized() == materialized);
-        let Some(view) = view.map(crate::sem::ViewLike::id) else {
+        let Some(view) = view.map(ViewLike::id) else {
             context.report_analysis_problem(AnalysisProblem::view(
                 &ViewProblem::invalid_target(name),
             ))?;
@@ -526,6 +527,7 @@ impl RelationAlteration {
 
 #[cfg(test)]
 mod sequence_owner_applicability {
+    use crate::context::ViewInfoRead;
     use crate::{
         ast::StatementNode,
         context::{ParseContext, SequenceInfoRead, SequenceInfoWrite},
@@ -577,8 +579,7 @@ mod sequence_owner_applicability {
         assert_eq!(retained.owner().unwrap().name(), Some("bob"));
         assert_eq!(retained.alter_statements().len(), history);
         let id = retained.owning_view_id().expect("owning view");
-        let (owner, _) = crate::context::ViewInfoRead::get_view_by_id(&context, id)
-            .expect("visible owning view");
+        let (owner, _) = ViewInfoRead::get_view_by_id(&context, id).expect("visible owning view");
         assert_eq!(owner, &FullName::with_schema("public", "v"));
         Ok(())
     }

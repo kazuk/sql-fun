@@ -1,3 +1,5 @@
+use crate::context::rule_info::rule_entry;
+use crate::sem::ViewId;
 use crate::sem::cast::CreateCast;
 mod cast_info;
 
@@ -378,7 +380,7 @@ impl IndexInfoRead for SchemaCatalog {
         })
     }
 
-    fn indexes_for_view(&self, id: crate::sem::ViewId) -> Vec<&CreateIndex> {
+    fn indexes_for_view(&self, id: ViewId) -> Vec<&CreateIndex> {
         if self.get_view_by_id(id).is_none() {
             return Vec::new();
         }
@@ -838,7 +840,7 @@ impl crate::context::RuleInfoRead for SchemaCatalog {
     fn rule(&self, identity: &RuleIdentity) -> Option<&CreateRule> {
         let binding = identity.clone().bind(self);
         binding.current_target(self)?;
-        crate::context::rule_info::rule_entry(self, &binding)?
+        rule_entry(self, &binding)?
     }
     fn rule_parent(&self) -> Option<&dyn RuleInfoRead> {
         Some(&self.base)

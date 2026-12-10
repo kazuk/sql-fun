@@ -1,5 +1,6 @@
 mod ast;
 
+use crate::sem::ViewId;
 use crate::{
     names::FullName,
     sem::{AnalysisError, DropDependencyBehavior, ParseContext, SemAst, TriggerIdentity},
@@ -12,7 +13,7 @@ pub struct DropTrigger {
     requested: FullName,
     requested_target: Option<FullName>,
     target: Option<FullName>,
-    view_target: Option<crate::sem::ViewId>,
+    view_target: Option<ViewId>,
     identity: Option<TriggerIdentity>,
     found: bool,
     if_exists: bool,
@@ -49,7 +50,7 @@ impl DropTrigger {
         requested: &FullName,
         identity: Option<&TriggerIdentity>,
         target: Option<&FullName>,
-        view_target: Option<crate::sem::ViewId>,
+        view_target: Option<ViewId>,
         if_exists: bool,
     ) -> Self {
         Self {
@@ -68,7 +69,7 @@ impl DropTrigger {
         self.target.as_ref()
     }
     /// Bound owning view, when the trigger belongs to a view.
-    pub const fn view_target(&self) -> Option<crate::sem::ViewId> {
+    pub const fn view_target(&self) -> Option<ViewId> {
         self.view_target
     }
     /// Trigger name supplied by the statement.

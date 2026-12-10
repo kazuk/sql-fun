@@ -1,5 +1,6 @@
 //! Direct, target-side catalog dependency registrations.
 
+use crate::sem::ViewId;
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -21,13 +22,13 @@ pub enum DependencyIdentity {
     /// A relation identified by its canonical name.
     Relation(FullName),
     /// A bound ordinary or materialized view.
-    View(crate::sem::ViewId),
+    View(ViewId),
     /// A sequence identified by its canonical catalog name.
     Sequence(FullName),
     /// A column qualified by its relation, including a composite backing relation.
     Column(FullName, ColumnName),
     /// A named column belonging to a bound view.
-    ViewColumn(crate::sem::ViewId, ColumnName),
+    ViewColumn(ViewId, ColumnName),
     /// The current default of a bound table column.
     ColumnDefault(FullName, ColumnName),
     /// A named type, or its generated array when the reference denotes an array.
@@ -35,7 +36,7 @@ pub enum DependencyIdentity {
     /// An exact routine overload.
     Routine(Arc<OwnershipIdentity>),
     /// A view default that references a relation or its row type.
-    ViewDefault(crate::sem::ViewId),
+    ViewDefault(ViewId),
     /// A constraint identified by its canonical table and local constraint name.
     Constraint(FullName, String),
     /// An index identified by its canonical catalog name.
@@ -218,7 +219,7 @@ impl<'a> DependencyRemovalSource<'a> {
             .any(|edge| edge.dependent().is_relation(name))
     }
 
-    pub(crate) fn removes_view(self, id: crate::sem::ViewId) -> bool {
+    pub(crate) fn removes_view(self, id: ViewId) -> bool {
         let planned = match self.statement {
             RemovalStatement::DropView(drop) => drop.removals().contains(&id),
             RemovalStatement::DropFunction(drop) => drop.dependent_views().contains(&id),
@@ -458,7 +459,7 @@ impl DependencyDropAnalysis {
 
     pub(crate) fn resolve_view_column_cascade(
         context: &impl ParseContext,
-        views: &[crate::sem::ViewId],
+        views: &[ViewId],
     ) -> Result<Vec<DependencyRegistration>, AnalysisError> {
         let targets: Vec<_> = views
             .iter()

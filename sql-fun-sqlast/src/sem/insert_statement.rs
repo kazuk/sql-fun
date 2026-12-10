@@ -8,6 +8,7 @@ pub use self::{
     view_support::ViewInsertSupport,
 };
 pub(crate) use self::{ast::InsertTargetBinding, destination::InsertDestination};
+use crate::sem::DmlTarget;
 use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{ConflictClause, Dialect},
@@ -28,7 +29,7 @@ mod view_support;
 /// An analyzed INSERT with destination bindings, source and RETURNING metadata.
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct InsertStatement {
-    target: crate::sem::DmlTarget,
+    target: DmlTarget,
     view_support: Option<ViewInsertSupport>,
     columns: InsertTargetCollection,
     source: InsertSource,
@@ -47,7 +48,7 @@ impl InsertStatement {
         returning: &ResultColumnCollection,
     ) -> Self {
         Self {
-            target: crate::sem::DmlTarget::Named(target.clone()),
+            target: DmlTarget::Named(target.clone()),
             view_support: None,
             columns: columns.clone(),
             source: source.clone(),
@@ -76,7 +77,7 @@ impl InsertStatement {
         self.view_support.as_ref()
     }
     /// Catalog identity of the destination relation (table or view).
-    pub const fn target(&self) -> &crate::sem::DmlTarget {
+    pub const fn target(&self) -> &DmlTarget {
         &self.target
     }
     /// Ordered destination bindings for source values.

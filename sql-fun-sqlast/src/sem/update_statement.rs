@@ -5,6 +5,7 @@ mod view_support;
 
 pub use self::{cursor::UpdateCursor, view_support::ViewUpdateSupport};
 pub(crate) use self::{cursor::UpdatePredicate, destination::UpdateDestination};
+use crate::sem::DmlTarget;
 use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{ConflictClause, Dialect},
@@ -57,7 +58,7 @@ impl UpdateAssignmentCollection {
 /// An analyzed UPDATE, including its destination, sources and RETURNING outputs.
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct UpdateStatement {
-    target: crate::sem::DmlTarget,
+    target: DmlTarget,
     assignments: UpdateAssignmentCollection,
     with: Vec<QueryCte>,
     from: FromClause,
@@ -79,7 +80,7 @@ impl UpdateStatement {
         returning: &ResultColumnCollection,
     ) -> Self {
         Self {
-            target: crate::sem::DmlTarget::Named(target.clone()),
+            target: DmlTarget::Named(target.clone()),
             assignments: assignments.clone(),
             with: with.to_vec(),
             from: from.clone(),
@@ -107,7 +108,7 @@ impl UpdateStatement {
         self.inherit = inherit;
     }
     /// Qualified catalog destination identity.
-    pub const fn target(&self) -> &crate::sem::DmlTarget {
+    pub const fn target(&self) -> &DmlTarget {
         &self.target
     }
     /// Assignments in SQL order; RHS bindings refer to the pre-update row.

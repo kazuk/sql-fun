@@ -1,3 +1,4 @@
+use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
@@ -8,7 +9,7 @@ use crate::{
 /// DELETE-owned projection of the bound catalog destination.
 pub(crate) struct DeleteDestination {
     name: TableName,
-    view: Option<crate::sem::ViewId>,
+    view: Option<ViewId>,
     found: bool,
     view_support: Option<ViewDeleteSupport>,
 }
@@ -76,7 +77,7 @@ impl DeleteDestination {
     pub(crate) const fn found(&self) -> bool {
         self.found
     }
-    pub(crate) const fn view_id(&self) -> Option<crate::sem::ViewId> {
+    pub(crate) const fn view_id(&self) -> Option<ViewId> {
         self.view
     }
     pub(crate) const fn name(&self) -> &TableName {

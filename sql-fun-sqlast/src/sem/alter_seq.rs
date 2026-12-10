@@ -1,3 +1,4 @@
+use crate::sem::ViewId;
 use ::sql_fun_core::analysis_problem::SequenceProblem;
 
 use crate::{
@@ -603,7 +604,7 @@ impl SequenceDependency {
     }
 
     /// Bound owning view, if the OWNED BY target is a view column.
-    pub const fn view_id(&self) -> Option<crate::sem::ViewId> {
+    pub const fn view_id(&self) -> Option<ViewId> {
         match &self.0 {
             Some(owning) => owning.view_id(),
             None => None,

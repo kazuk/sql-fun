@@ -1,5 +1,7 @@
 //! PostgreSQL replica identity analysis and catalog state.
 
+use crate::sem::ViewId;
+use crate::sem::ViewLike;
 use crate::{
     ast::{
         AlterCommand, AlterRelation, AlterRelationKind, ddl::ReplicaIdentity as AstReplicaIdentity,
@@ -229,7 +231,7 @@ impl ReplicaIdentityChange {
             .iter()
             .map(AlterObjSubCommand::replica_identity)
             .collect::<Vec<_>>();
-        let view = context.get_view_impl(&name).map(crate::sem::ViewLike::id);
+        let view = context.get_view_impl(&name).map(ViewLike::id);
         let statement = behavior.statement(ast.kind(), &name, view, &commands, source);
         Self::report_problems(context, &name, outcome, &changes)?;
         Ok(statement)
@@ -450,7 +452,7 @@ trait ReplicaIdentityTarget {
         &self,
         spelling: AlterRelationKind,
         name: &FullName,
-        view: Option<crate::sem::ViewId>,
+        view: Option<ViewId>,
         commands: &[AlterObjSubCommand],
         source: &SourcePathWithSpan,
     ) -> SemAst;
@@ -467,7 +469,7 @@ impl ReplicaIdentityTarget for IneligibleReplicaIdentityTarget {
         &self,
         spelling: AlterRelationKind,
         name: &FullName,
-        view: Option<crate::sem::ViewId>,
+        view: Option<ViewId>,
         commands: &[AlterObjSubCommand],
         source: &SourcePathWithSpan,
     ) -> SemAst {
@@ -494,7 +496,7 @@ impl ReplicaIdentityTarget for CreateTable {
         &self,
         spelling: AlterRelationKind,
         name: &FullName,
-        view: Option<crate::sem::ViewId>,
+        view: Option<ViewId>,
         commands: &[AlterObjSubCommand],
         source: &SourcePathWithSpan,
     ) -> SemAst {
@@ -527,7 +529,7 @@ impl ReplicaIdentityTarget for CreateTableAs {
         &self,
         _spelling: AlterRelationKind,
         name: &FullName,
-        view: Option<crate::sem::ViewId>,
+        view: Option<ViewId>,
         commands: &[AlterObjSubCommand],
         source: &SourcePathWithSpan,
     ) -> SemAst {
@@ -561,7 +563,7 @@ fn relation_behavior<'a>(
 
 fn view_statement(
     name: &FullName,
-    view: Option<crate::sem::ViewId>,
+    view: Option<ViewId>,
     commands: &[AlterObjSubCommand],
     source: &SourcePathWithSpan,
 ) -> SemAst {

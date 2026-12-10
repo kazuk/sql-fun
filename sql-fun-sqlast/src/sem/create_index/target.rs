@@ -1,5 +1,7 @@
 //! Target binding and relation-dependent operations for indexes.
 
+use crate::sem::ViewId;
+use crate::sem::ViewLike;
 use crate::{
     context::{IndexRenameTargetUpdate, ParseContext},
     names::{ColumnName, FullName, TableName},
@@ -15,7 +17,7 @@ use crate::{
 pub struct IndexTargetBinding {
     name: FullName,
     kind: Option<Kind>,
-    view: Option<crate::sem::ViewId>,
+    view: Option<ViewId>,
     partitioned: bool,
     resolved: bool,
 }
@@ -44,7 +46,7 @@ impl IndexTargetBinding {
             return (Self::rejected(&name, Some(kind)), None);
         };
         let alias = AliasSpec::from_local_name(&name.local_name());
-        let view = context.get_view_impl(&name).map(crate::sem::ViewLike::id);
+        let view = context.get_view_impl(&name).map(ViewLike::id);
         let target = Self {
             name,
             kind: Some(kind),
@@ -148,7 +150,7 @@ impl IndexTargetBinding {
         matches!(self.kind, Some(Kind::Table)) && self.resolved
     }
 
-    pub(crate) const fn view_id(&self) -> Option<crate::sem::ViewId> {
+    pub(crate) const fn view_id(&self) -> Option<ViewId> {
         self.view
     }
 

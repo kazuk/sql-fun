@@ -1,3 +1,4 @@
+use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     names::{ColumnName, FullName, TableName, ViewName},
@@ -10,7 +11,7 @@ use crate::{
 /// UPDATE-owned projection of existing relation definitions.
 pub(crate) struct UpdateDestination {
     name: TableName,
-    view: Option<crate::sem::ViewId>,
+    view: Option<ViewId>,
     columns: Vec<ColumnDefinition>,
     view_support: Option<ViewUpdateSupport>,
     merge_view_support: Option<ViewMergeSupport>,
@@ -161,7 +162,7 @@ impl UpdateDestination {
             column
         }
     }
-    pub(crate) const fn view_id(&self) -> Option<crate::sem::ViewId> {
+    pub(crate) const fn view_id(&self) -> Option<ViewId> {
         self.view
     }
 

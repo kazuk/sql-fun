@@ -726,6 +726,7 @@ pub(super) struct TypeDefinitionCollection {
     definitions: HashMap<TypeId, TypeDefinition>,
     names_by_id: HashMap<TypeId, FullName>,
     array_names: HashMap<FullName, Option<TypeId>>,
+    array_names_by_id: HashMap<TypeId, FullName>,
 }
 
 impl SchemaCatalog {
@@ -733,18 +734,20 @@ impl SchemaCatalog {
         if let Some(binding) = self.types.array_names.get(key) {
             let id = (*binding)?;
             let name = self.type_name_by_id(id)?;
-            return (self.type_id(name) == Some(id)).then_some(id);
+            return if self.type_id(name) == Some(id) {
+                Some(id)
+            } else {
+                None
+            };
         }
         let reference = self.base.array_type_by_catalog_name(key)?;
         let name = reference.full_name()?;
         let id = self.base.type_id(name)?;
-        (self.type_id(name) == Some(id)
-            && !self
-                .types
-                .array_names
-                .values()
-                .any(|binding| *binding == Some(id)))
-        .then_some(id)
+        if self.type_id(name) == Some(id) && !self.types.array_names_by_id.contains_key(&id) {
+            Some(id)
+        } else {
+            None
+        }
     }
 
     fn next_array_name(&self, element: &FullName) -> FullName {
@@ -793,7 +796,7 @@ impl SchemaCatalog {
         };
         let replacement = self.next_array_name(element);
         self.types.array_names.insert(key.clone(), None);
-        self.types.array_names.insert(replacement, Some(id));
+        self.types.set_array_name(id, replacement);
     }
 
     pub(super) fn register_generated_array_name(&mut self, element: &FullName) {
@@ -804,25 +807,17 @@ impl SchemaCatalog {
         let Some(id) = self.type_id(element) else {
             return;
         };
-        if self
-            .types
-            .array_names
-            .values()
-            .any(|binding| *binding == Some(id))
-        {
-            return;
+        if !self.types.array_names_by_id.contains_key(&id) {
+            let name = self.next_array_name(element);
+            self.types.set_array_name(id, name);
         }
-        let name = self.next_array_name(element);
-        self.types.array_names.insert(name, Some(id));
     }
 
     fn retire_local_array_name(&mut self, id: Option<TypeId>) {
-        if let Some(id) = id {
-            for binding in self.types.array_names.values_mut() {
-                if *binding == Some(id) {
-                    *binding = None;
-                }
-            }
+        if let Some(id) = id
+            && let Some(name) = self.types.array_names_by_id.remove(&id)
+        {
+            self.types.array_names.insert(name, None);
         }
     }
 
@@ -843,6 +838,11 @@ impl SchemaCatalog {
 }
 
 impl TypeDefinitionCollection {
+    fn set_array_name(&mut self, id: TypeId, name: FullName) {
+        self.array_names.insert(name.clone(), Some(id));
+        self.array_names_by_id.insert(id, name);
+    }
+
     fn id(&self, key: &FullName) -> Option<TypeId> {
         self.names.get(&key.to_string()).copied().flatten()
     }

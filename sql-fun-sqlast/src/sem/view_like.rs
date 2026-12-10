@@ -18,10 +18,16 @@ pub struct ViewId(u64);
 impl ViewId {
     fn allocate() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        Self(
-            NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-                .expect("view identity counter exhausted"),
-        )
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("view identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => return Self(current),
+                Err(observed) => current = observed,
+            }
+        }
     }
 }
 

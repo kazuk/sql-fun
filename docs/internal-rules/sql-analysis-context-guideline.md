@@ -93,8 +93,10 @@ identity selected at analysis time, or an explicit unresolved result. Original
 SQL spelling belongs to the syntax AST/source information. Later dependency
 updates consume the retained binding without resolving it against a changed
 search path. A missing referenced column does not erase a successfully resolved
-relation binding. Current serialization preserves these completed outcomes;
-there is no legacy-payload reconstruction of a binding.
+relation binding. Analyzed foreign keys stay in the semantic model. If an
+external output needs the completed outcome, project it from the semantic
+constraint through the effective analysis context. Deserializing an external
+outcome must never create a catalog binding.
 
 ## Semantic errors and DDL application
 

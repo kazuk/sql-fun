@@ -10,7 +10,7 @@ use crate::{
     },
 };
 
-#[derive(Debug, Clone, Default, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, Eq, Hash, PartialEq)]
 pub(crate) enum SupportingIndex {
     #[default]
     Unresolved,
@@ -42,10 +42,6 @@ impl SupportingIndex {
 
     pub(crate) const fn can_apply(&self) -> bool {
         !matches!(self, Self::Rejected | Self::Unresolved)
-    }
-
-    pub(crate) const fn is_unresolved(&self) -> bool {
-        matches!(self, Self::Unresolved)
     }
 }
 
@@ -96,14 +92,12 @@ impl<'a> ForeignKeyIndexScope<'a> {
     }
 }
 
-/// The result of relation lookup, with a catalog binding available during analysis.
-#[derive(Debug, Clone, Default, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+/// Completed relation lookup for a foreign-key declaration.
+#[derive(Debug, Clone, Default, Eq, Hash, PartialEq)]
 pub(crate) enum ForeignKeyTarget {
     #[default]
     Unresolved,
-    #[serde(skip)]
     Bound(TableId),
-    Resolved,
 }
 
 impl ForeignKeyTarget {
@@ -114,30 +108,14 @@ impl ForeignKeyTarget {
     pub(crate) const fn id(&self) -> Option<TableId> {
         match self {
             Self::Bound(id) => Some(*id),
-            Self::Unresolved | Self::Resolved => None,
+            Self::Unresolved => None,
         }
-    }
-
-    pub(crate) const fn was_resolved(&self) -> bool {
-        matches!(self, Self::Bound(_) | Self::Resolved)
     }
 
     pub(crate) fn relation(&self, context: &impl ParseContext) -> Option<TableName> {
         Some(TableName::from(
             context.get_table_by_id(self.id()?)?.0.clone(),
         ))
-    }
-
-    pub(crate) fn serialize_outcome<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        let outcome = if self.was_resolved() {
-            Self::Resolved
-        } else {
-            Self::Unresolved
-        };
-        serde::Serialize::serialize(&outcome, serializer)
     }
 
     fn resolve(context: &impl ParseContext, requested: &TableName) -> Self {

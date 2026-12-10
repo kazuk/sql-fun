@@ -301,8 +301,13 @@ mod application_tests {
             options.support_function("input").flatten(),
             declaration.support_function_name("input")
         );
-        let round_trip: TypeDefinition = serde_json::from_value(serde_json::to_value(effective)?)?;
-        assert_eq!(&round_trip, effective);
+        let named = serde_json::to_value(effective)?;
+        let round_trip: TypeDefinition = serde_json::from_value(named.clone())?;
+        assert_eq!(serde_json::to_value(&round_trip)?, named);
+        assert_eq!(
+            round_trip.base_type_options().unwrap().element(),
+            options.element()
+        );
         Ok(())
     }
 

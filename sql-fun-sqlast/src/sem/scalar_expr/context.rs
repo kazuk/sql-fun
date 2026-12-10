@@ -1,3 +1,4 @@
+use crate::sem::TableId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
@@ -48,6 +49,7 @@ pub struct ScalarAnalysisContext<'a> {
 /// Row declarations can precede catalog publication, but bindings use their canonical identity.
 #[derive(Debug, Clone)]
 struct DeclaredTableRow<'a> {
+    id: Option<TableId>,
     definition: Cow<'a, ColumnCollection>,
     identity: TableName,
 }
@@ -64,15 +66,18 @@ impl<'a> ScalarAnalysisContext<'a> {
         Self::declared_columns(
             Cow::Owned(table.declared_columns().check_scope_columns()),
             identity,
+            Some(table.id()),
         )
     }
 
-    pub(crate) fn declared_columns(
+    fn declared_columns(
         columns: Cow<'a, ColumnCollection>,
         identity: &TableName,
+        id: Option<TableId>,
     ) -> Self {
         Self {
             declared_table: Some(DeclaredTableRow {
+                id,
                 definition: columns,
                 identity: identity.clone(),
             }),
@@ -85,12 +90,16 @@ impl<'a> ScalarAnalysisContext<'a> {
         identity: &TableName,
         column: &ColumnDefinition,
     ) -> Self {
-        let columns = context
-            .get_table(identity)
+        let table = context.get_table(identity);
+        let columns = table
             .map(|table| table.declared_columns().check_scope_columns())
             .unwrap_or_default()
             .with_declared_column(column);
-        Self::declared_columns(Cow::Owned(columns), identity)
+        Self::declared_columns(Cow::Owned(columns), identity, table.map(CreateTable::id))
+    }
+
+    pub(crate) fn declared_table_id(&self) -> Option<TableId> {
+        self.declared_table.as_ref()?.id
     }
 
     fn resolve_declared_column(
@@ -146,13 +155,15 @@ impl<'a> ScalarAnalysisContext<'a> {
                 column,
             ))?;
         }
-        Ok(SemScalarExpr::ColumnRef(ColumnReferenceExpr::table_column(
-            &AliasName::from(table.identity.full_name().name().as_str()),
-            canonical,
-            &table.identity,
-            definition,
-            false,
-        )))
+        Ok(SemScalarExpr::ColumnRef(
+            ColumnReferenceExpr::table_column_in_scope(
+                &AliasName::from(table.identity.full_name().name().as_str()),
+                canonical,
+                table.id,
+                definition,
+                false,
+            ),
+        ))
     }
 }
 
@@ -172,7 +183,7 @@ impl ScalarAnalysisContext<'_> {
         Ok(SemScalarExpr::whole_row(&WholeRowExpr::resolved(
             requested,
             &alias,
-            Some(table.identity.full_name()),
+            table.id,
             None,
             levels_up,
             Some(true),
@@ -558,12 +569,19 @@ mod test_sqlite_body_uses_trigger_database {
         test_helpers::add_tables(&mut context, "aux");
         let statement = test_helpers::resolve(sql, &mut context)?;
         let trigger = statement.trigger().unwrap();
-        assert_eq!(trigger.target(), &FullName::with_schema("aux", "items"));
+        assert_eq!(
+            trigger.target(&context),
+            Some(&FullName::with_schema("aux", "items"))
+        );
         assert!(
-            trigger
-                .dependencies()
-                .relations()
-                .contains(&FullName::with_schema("aux", "other"))
+            trigger.dependencies().tables().contains(
+                &crate::context::TableInfoRead::get_table_impl(
+                    &context,
+                    &FullName::with_schema("aux", "other")
+                )
+                .unwrap()
+                .id()
+            )
         );
         assert!(
             !trigger
@@ -1155,8 +1173,8 @@ mod test_returning_distinguishes_rule_rows_from_action_destination {
                 .table_column_reference()
                 .unwrap();
             assert_eq!(
-                reference.relation(),
-                &FullName::with_schema("public", "items")
+                reference.relation(&context),
+                Some(&FullName::with_schema("public", "items"))
             );
         }
         Ok(())
@@ -1184,7 +1202,7 @@ mod test_missing_local_column_does_not_bind_outer_source {
                 .any(|problem| problem.code() == "column_not_found_in_table")
         );
         let mut query = analyzed.ast().clone().into_select_statemtnt().unwrap();
-        let mut bindings = test_helpers::TableBindings::default();
+        let mut bindings = test_helpers::TableBindings::new(analyzed.context());
         query.walk(&mut bindings).unwrap();
         bindings.assert_only_relation(&FullName::with_schema("a", "t"));
         assert!(
@@ -1608,29 +1626,50 @@ mod test_retains_distinct_missing_and_ambiguous_lookup_outcomes {
 
 #[cfg(test)]
 mod test_column_lookup_scope {
+    use crate::context::ParseContext;
+    use crate::sem::traversal::SemanticVisitorMut;
     use crate::{
         ast::Dialect,
         sem::{AnalysisError, ColumnReferenceExpr, PgBuiltInType, SemScalarExpr},
         test_helpers::query::column_scope_query,
     };
 
-    #[derive(Default, Debug)]
-    struct Bindings {
+    #[derive(Debug)]
+    struct Bindings<'a, C> {
+        context: &'a C,
         tables: Vec<String>,
         unresolved: usize,
         ambiguous: usize,
         outputs: usize,
     }
 
-    impl crate::sem::traversal::SemanticVisitorMut for Bindings {
+    impl<'a, C> Bindings<'a, C> {
+        fn new(context: &'a C) -> Self {
+            Self {
+                context,
+                tables: Vec::new(),
+                unresolved: 0,
+                ambiguous: 0,
+                outputs: 0,
+            }
+        }
+    }
+
+    impl<C: ParseContext> SemanticVisitorMut for Bindings<'_, C> {
         fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
             if expression.output_index().is_some() {
                 self.outputs += 1;
             }
             if let SemScalarExpr::ColumnRef(reference) = expression {
                 if let Some(table) = reference.table_column_reference() {
-                    self.tables
-                        .push(table.relation().local_name().as_str().to_owned());
+                    self.tables.push(
+                        table
+                            .relation(self.context)
+                            .unwrap()
+                            .local_name()
+                            .as_str()
+                            .to_owned(),
+                    );
                     assert_eq!(expression.get_type(), Some(PgBuiltInType::int4()));
                 } else if matches!(reference, ColumnReferenceExpr::AmbiguousColumnRef(_)) {
                     self.ambiguous += 1;
@@ -1671,7 +1710,7 @@ mod test_column_lookup_scope {
     #[case::qualified_missing("SELECT (SELECT items.id FROM missing.items) FROM outer_items")]
     fn unresolved_local_relation_blocks_outer_binding(#[case] sql: &str) {
         let (mut query, context) = column_scope_query(sql, Dialect::postgres());
-        let mut bindings = Bindings::default();
+        let mut bindings = Bindings::new(&context);
         query.walk(&mut bindings).unwrap();
         assert!(bindings.tables.is_empty(), "{bindings:?}");
         assert_eq!(bindings.unresolved, 1, "{bindings:?}");
@@ -1691,7 +1730,7 @@ mod test_column_lookup_scope {
     #[case::nested("SELECT (SELECT (SELECT id) FROM missing()) FROM outer_items")]
     fn unresolved_table_function_blocks_outer_binding(#[case] sql: &str) {
         let (mut query, context) = column_scope_query(sql, Dialect::postgres());
-        let mut bindings = Bindings::default();
+        let mut bindings = Bindings::new(&context);
         query.walk(&mut bindings).unwrap();
         assert!(bindings.tables.is_empty(), "{bindings:?}");
         assert_eq!(bindings.unresolved, 1, "{bindings:?}");
@@ -1717,7 +1756,7 @@ mod test_column_lookup_scope {
     )]
     fn conclusive_lookup_preserves_binding(#[case] sql: &str, #[case] relation: &str) {
         let (mut query, context) = column_scope_query(sql, Dialect::postgres());
-        let mut bindings = Bindings::default();
+        let mut bindings = Bindings::new(&context);
         query.walk(&mut bindings).unwrap();
         assert_eq!(bindings.tables, [relation]);
         assert_eq!(bindings.unresolved, 0);
@@ -1730,7 +1769,7 @@ mod test_column_lookup_scope {
             "SELECT (SELECT outer_items.id FROM missing.items) FROM outer_items",
             Dialect::postgres(),
         );
-        let mut bindings = Bindings::default();
+        let mut bindings = Bindings::new(&context);
         query.walk(&mut bindings).unwrap();
         assert_eq!(bindings.tables, ["outer_items"]);
         assert_eq!(bindings.unresolved, 0);
@@ -1750,7 +1789,7 @@ mod test_column_lookup_scope {
     fn established_ambiguity_survives_unknown_sources(#[case] from: &str) {
         let sql = format!("SELECT (SELECT id FROM {from}) FROM outer_items");
         let (mut query, context) = column_scope_query(&sql, Dialect::postgres());
-        let mut bindings = Bindings::default();
+        let mut bindings = Bindings::new(&context);
         query.walk(&mut bindings).unwrap();
         assert!(bindings.tables.is_empty());
         assert_eq!(bindings.ambiguous, 1);
@@ -1766,7 +1805,7 @@ mod test_column_lookup_scope {
     fn conclusive_missing_column_remains_unresolved() {
         let (mut query, context) =
             column_scope_query("SELECT absent FROM local_items", Dialect::postgres());
-        let mut bindings = Bindings::default();
+        let mut bindings = Bindings::new(&context);
         query.walk(&mut bindings).unwrap();
         assert!(bindings.tables.is_empty());
         assert_eq!(bindings.unresolved, 1);
@@ -1775,11 +1814,11 @@ mod test_column_lookup_scope {
 
     #[test]
     fn unknown_input_does_not_bind_grouping_output_alias() {
-        let (mut query, _) = column_scope_query(
+        let (mut query, context) = column_scope_query(
             "SELECT 1 AS id FROM missing.items GROUP BY id",
             Dialect::postgres(),
         );
-        let mut bindings = Bindings::default();
+        let mut bindings = Bindings::new(&context);
         query.walk(&mut bindings).unwrap();
         assert_eq!(bindings.unresolved, 1);
         assert_eq!(bindings.outputs, 0);
@@ -1796,7 +1835,7 @@ mod test_column_lookup_scope {
     )]
     fn sqlite_group_preserves_inconclusive_lookup(#[case] sql: &str) {
         let (mut query, context) = column_scope_query(sql, Dialect::sqlite());
-        let mut bindings = Bindings::default();
+        let mut bindings = Bindings::new(&context);
         query.walk(&mut bindings).unwrap();
         assert!(bindings.tables.is_empty());
         assert_eq!(bindings.unresolved, 1);

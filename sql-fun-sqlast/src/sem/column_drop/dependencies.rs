@@ -254,7 +254,7 @@ impl<C: ParseContext> SemanticVisitorMut for ColumnDependencyProbe<'_, C> {
             value.clone().walk(self)?;
         }
         if let Some(reference) = expression.table_column_reference() {
-            let matches = reference.relation() == &self.relation
+            let matches = reference.relation(self.context) == Some(&self.relation)
                 && reference.bound_column() == self.column.as_ref();
             if std::mem::take(&mut self.expanded) {
                 self.expanded_found |= matches;

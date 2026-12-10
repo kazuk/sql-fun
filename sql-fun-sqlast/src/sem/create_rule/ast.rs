@@ -2,7 +2,7 @@ use crate::{
     AstAndContextPair,
     ast::{CreateRule, Dialect, RuleEvent},
     context::ParseContext,
-    names::{FullName, TableName, ViewName},
+    names::{FullName, ViewName},
     sem::{
         AliasSpec, AnalysisError, CreateRule as SemCreateRule, DataSource, FromClause,
         PgBuiltInType, ResolutionFailure, ResultColumn, ResultColumnCollection,
@@ -234,7 +234,11 @@ mod test_resolves_complete_statement_without_applying {
         if let Some(id) = rule.view_target() {
             assert!(rule.dependencies().views().contains(&id));
         } else {
-            assert!(rule.dependencies().relations().contains(rule.target()));
+            assert!(
+                rule.dependencies()
+                    .tables()
+                    .contains(&rule.identity().table_id().unwrap())
+            );
         }
         assert!(rule.source().is_some());
         assert_eq!(context.reported_problem_count(), 0);
@@ -260,17 +264,22 @@ impl SemCreateRule {
         identity: &RuleIdentity,
     ) -> Result<(), ResolutionFailure> {
         if !ast.replace() && context.rule(identity).is_some() {
-            return Err(ResolutionFailure::rule(&RuleProblem::duplicate(identity)));
+            return Err(ResolutionFailure::rule(&RuleProblem::duplicate(
+                identity.diagnostic_identity(context),
+            )));
         }
         if ast.event() == RuleEvent::Select {
-            if context
-                .get_view(&ViewName::from_full_name(identity.target()))
+            if identity
+                .view_id()
+                .and_then(|id| context.get_view_by_id(id))
                 .is_none()
             {
                 return Self::ast_invalid(identity, "ON SELECT requires an ordinary view");
             }
             if !ast.replace() {
-                return Err(ResolutionFailure::rule(&RuleProblem::duplicate(identity)));
+                return Err(ResolutionFailure::rule(&RuleProblem::duplicate(
+                    identity.diagnostic_identity(context),
+                )));
             }
             if identity.name().name().as_str() != "_RETURN"
                 || !ast.instead()
@@ -367,12 +376,16 @@ impl SemCreateRule {
     ) -> Result<(), ResolutionFailure> {
         let mut index = 0;
         loop {
-            let expected = if let Some(table) =
-                context.get_table(&TableName::from(identity.target().clone()))
+            let expected = if let Some(table) = identity
+                .table_id()
+                .and_then(|id| context.get_table_by_id(id))
+                .map(|(_, table)| table)
             {
                 table.get_column_at(index).cloned()
-            } else if let Some(view) =
-                context.get_view(&ViewName::from_full_name(identity.target()))
+            } else if let Some(view) = identity
+                .view_id()
+                .and_then(|id| context.get_view_by_id(id))
+                .map(|(_, view)| view)
             {
                 view.result_columns()
                     .get_column_at(index)

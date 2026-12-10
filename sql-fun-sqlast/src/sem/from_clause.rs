@@ -376,7 +376,7 @@ impl FromClause {
 
     pub(crate) fn single_relation_name(&self, context: &impl ParseContext) -> Option<FullName> {
         match self.0.as_slice() {
-            [DataSource::Table(table)] => Some(table.name().full_name().clone()),
+            [DataSource::Table(table)] => table.name(context).cloned(),
             [DataSource::View(view)] => view.name(context).cloned(),
             _ => None,
         }

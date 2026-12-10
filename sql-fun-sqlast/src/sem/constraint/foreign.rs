@@ -1,3 +1,5 @@
+use crate::context::BaseParseContext;
+use crate::sem::TableId;
 use crate::{
     ast::{Deferrability, ForeignKeyAction, ForeignKeyMatchType, Validity},
     context::ParseContext,
@@ -11,7 +13,6 @@ use crate::{
 #[derive(Debug, Clone)]
 pub struct ForeignKeyConstraint {
     name: String,
-    source_table: Option<TableName>,
     target_table: ForeignKeyTarget,
     source_columns: Vec<ColumnName>,
     target_columns: Option<Vec<ColumnName>>,
@@ -40,11 +41,11 @@ impl ForeignKeyConstraint {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        if let Some(table) = self.target_table.relation() {
-            visitor.schema_relation(table.full_name(), false)?;
+        if let Some(id) = self.target_table.id() {
+            visitor.schema_table(id)?;
             if let Some(columns) = &self.target_columns {
                 for column in columns {
-                    visitor.schema_column(table.full_name(), false, column)?;
+                    visitor.schema_table_column(id, column)?;
                 }
             }
         }
@@ -91,16 +92,16 @@ impl ForeignKeyConstraint {
         context: &mut impl ParseContext,
         pending: &CreateTable,
     ) -> Result<(), AnalysisError> {
-        let Some(target) = self.target_table.relation() else {
+        let Some(target) = self.target_table.id() else {
             return Ok(());
         };
         let Some(columns) = &self.target_columns else {
             return Ok(());
         };
-        let referenced = if target == pending.name() {
+        let referenced = if target == pending.id() {
             Some(pending)
         } else {
-            context.get_table_impl(target.full_name())
+            context.get_table_by_id(target).map(|(_, table)| table)
         };
         let mut mismatches = Vec::new();
         for (source_name, target_name) in self.source_columns.iter().zip(columns) {
@@ -129,7 +130,7 @@ impl ForeignKeyConstraint {
                     pending.name(),
                     source_name,
                     source,
-                    target,
+                    referenced.map_or(pending.name(), CreateTable::name),
                     target_name,
                     target_type,
                 ));
@@ -260,31 +261,22 @@ impl ForeignKeyConstraint {
         }
         if self
             .target_table
-            .relation()
-            .is_some_and(|table| rename.matches_table(table))
+            .id()
+            .is_some_and(|id| rename.matches_table_id(id))
             && let Some(columns) = &mut self.target_columns
         {
             rename.rename_names(columns);
         }
     }
 
-    pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        if let Some(table) = &mut self.source_table {
-            table.rename_reference(old, new);
-        }
-        self.target_table.rename_relation(old, new);
-    }
-
     pub(crate) fn new(
         name: &str,
-        source_table: Option<&TableName>,
-        target_table: Option<&TableName>,
+        target_table: Option<TableId>,
         source_columns: &[ColumnName],
         target_columns: &Option<Vec<ColumnName>>,
     ) -> Self {
         Self {
             name: name.to_owned(),
-            source_table: source_table.cloned(),
             target_table: ForeignKeyTarget::new(target_table),
             source_columns: source_columns.to_vec(),
             target_columns: target_columns.clone(),
@@ -313,8 +305,13 @@ impl ForeignKeyConstraint {
     /// Canonical referenced relation, or `None` after failed target lookup.
     ///
     /// This binding is retained independently of later search-path changes.
-    pub const fn target_table(&self) -> Option<&TableName> {
-        self.target_table.relation()
+    pub const fn target_table_id(&self) -> Option<TableId> {
+        self.target_table.id()
+    }
+
+    /// Current catalog name of the referenced table.
+    pub fn target_table(&self, context: &impl BaseParseContext) -> Option<TableName> {
+        self.target_table.relation(context)
     }
 
     pub fn name(&self) -> &str {

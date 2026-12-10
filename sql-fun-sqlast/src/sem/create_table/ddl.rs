@@ -221,7 +221,7 @@ impl CreateTable {
         let mut table = Self::new(&name, columns, ast.mode(), ast.temporary(), source);
         table.partitioned = ast.is_partitioned();
         table.partition = ast.is_partition();
-        table.retain_serial_sequences(serials.into_sequences_at(source));
+        table.retain_serial_sequences(serials.into_sequences_at(source, table.id()));
         for definition in ast.constraints() {
             if let Some(name) = definition.name() {
                 LocalName::from(name.as_str()).lint_identifier_length(context)?;
@@ -366,13 +366,13 @@ impl CreateTable {
                     }
                     _ => None,
                 };
-                let target_type = if let Some(target) = target.relation()
+                let target_type = if let Some(target) = target.id()
                     && let Some(referenced_column) = referenced_column
                 {
-                    let definition = if target.full_name() == scope.table() {
+                    let definition = if target == self.id() {
                         Some(&*self)
                     } else {
-                        context.get_table_impl(target.full_name())
+                        context.get_table_by_id(target).map(|(_, table)| table)
                     };
                     if let Some(definition) = definition
                         && let Some(column) = definition.get_column_def(referenced_column)
@@ -387,7 +387,7 @@ impl CreateTable {
                 let mut key = ForeignKeyColumnConstraint::new(
                     self.name(),
                     &name,
-                    target.relation(),
+                    target.id(),
                     referenced_column,
                     target_type.as_ref(),
                     reference.match_type().as_ref(),
@@ -404,7 +404,7 @@ impl CreateTable {
                 if let Some(declaration) = self.get_column_def(&name)
                     && let Some(source) = declaration.get_type()
                     && let Some(target_type) = &target_type
-                    && let Some(target) = target.relation()
+                    && let Some(target) = target.relation(context)
                     && let Some(referenced_column) = referenced_column
                     && source != target_type
                 {
@@ -413,7 +413,7 @@ impl CreateTable {
                             self.name(),
                             &name,
                             source,
-                            target,
+                            &target,
                             referenced_column,
                             target_type,
                         ),
@@ -495,13 +495,8 @@ impl CreateTable {
             if definition.is_check() {
                 let scope =
                     ScalarAnalysisContext::declared_table(table, &TableName::from(target.clone()));
-                let mut check = CheckConstraint::from_ast_expression(
-                    definition,
-                    context,
-                    &TableName::from(target.clone()),
-                    &scope,
-                    false,
-                )?;
+                let mut check =
+                    CheckConstraint::from_ast_expression(definition, context, &scope, false)?;
                 if !names.reserve(check.name()) {
                     check.reject_duplicate_name(context)?;
                 }

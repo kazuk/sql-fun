@@ -13,7 +13,7 @@ impl SchemaFileContext {
         alteration: &AlterTable,
         rename: &ColumnRename,
     ) -> Result<(), AnalysisError> {
-        let Some(target) = alteration.resolved_target() else {
+        let Some(target) = alteration.resolved_target(self) else {
             return AnalysisError::raise_unexpected_none("applicable column rename target");
         };
         let Some(mut table) = self.get_table_impl(target.full_name()).cloned() else {
@@ -23,29 +23,25 @@ impl SchemaFileContext {
         table.rename_column_dependencies(rename, true)?;
         let updates = RenameUpdates::prepare_column(self, rename)?;
         self.inner.catalog.store_table(target.full_name(), &table);
-        updates.commit(&mut self.inner.catalog, target);
+        updates.commit(&mut self.inner.catalog);
         if let Some(source) = rename.source()
             && let Some(column) = source.name()
         {
             let mut destination = column.clone();
             rename.rename_name(&mut destination);
-            let name = target.full_name();
             self.inner.catalog.move_outgoing_type_dependencies(
-                &DependencyIdentity::Column(name.clone(), column.clone()),
-                &DependencyIdentity::Column(name.clone(), destination.clone()),
+                &DependencyIdentity::TableColumn(table.id(), column.clone()),
+                &DependencyIdentity::TableColumn(table.id(), destination.clone()),
             );
-            self.inner.catalog.move_column_default(
-                target.full_name(),
-                &table,
-                column,
-                &destination,
-            );
+            self.inner
+                .catalog
+                .move_column_default(&table, column, &destination);
         }
-        for mut sequence in self.sequences_owned_by(target) {
+        for mut sequence in self.sequences_owned_by(&target) {
             if let Some(mut column) = sequence.owning_column().cloned() {
                 rename.rename_name(&mut column);
                 if sequence.owning_column() != Some(&column) {
-                    sequence.bind_owner(target, &column);
+                    sequence.bind_owner(table.id(), &column);
                     self.inner
                         .catalog
                         .store_sequence(sequence.name(), &sequence);

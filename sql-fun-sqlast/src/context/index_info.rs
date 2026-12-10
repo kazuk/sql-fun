@@ -1,3 +1,4 @@
+use crate::sem::TableId;
 use crate::{
     names::{FullName, TableName},
     sem::{CreateIndex, ViewId},
@@ -9,12 +10,17 @@ pub trait IndexInfoRead {
     fn indexes_for_table(&self, table: &TableName) -> Vec<&CreateIndex> {
         self.indexes_for_relation(table.full_name())
             .into_iter()
-            .filter(|index| index.belongs_to(table))
+            .filter(|index| index.target().view_id().is_none())
             .collect()
     }
 
     /// Enumerate indexes bound to a qualified relation.
     fn indexes_for_relation(&self, relation: &FullName) -> Vec<&CreateIndex>;
+
+    /// Indexes bound to the exact table in this catalog lineage.
+    fn indexes_for_table_id(&self, _table: TableId) -> Vec<&CreateIndex> {
+        Vec::new()
+    }
 
     /// Indexes bound to the exact view in this catalog lineage.
     fn indexes_for_view(&self, _view: ViewId) -> Vec<&CreateIndex> {
@@ -25,7 +31,7 @@ pub trait IndexInfoRead {
     fn index_for_constraint(&self, table: &FullName, constraint: &str) -> Option<&CreateIndex> {
         self.indexes_for_relation(table)
             .into_iter()
-            .find(|index| index.owning_constraint() == Some((table, constraint)))
+            .find(|index| index.owning_constraint() == Some(constraint))
     }
 
     /// Read an index by its exact qualified identity, without search-path expansion.

@@ -1,5 +1,6 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use crate::sem::TableId;
 use crate::{
     AstAndContextPair,
     ast::{
@@ -10,7 +11,6 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CreateSequence, Kind, OwnerSpecification, SemAst, ViewId,
-        ViewLike,
         create_seq::{SequenceOwnership, SequenceOwningColumn},
         search_path::expand_relation_search_path,
     },
@@ -110,17 +110,15 @@ impl SequenceOwningColumn {
             context.report_analysis_problem(AnalysisProblem::table_not_found(&self.table))?;
             return Ok(None);
         };
-        let view = if kind == Kind::View {
-            context.get_view_impl(&relation)
-        } else {
-            None
-        };
-        let view_id = view.map(ViewLike::id);
-        let has_column = match kind {
+        let owner = match kind {
             Kind::Table => context
                 .get_table_impl(&relation)
-                .is_some_and(|table| table.has_column(&self.column)),
-            Kind::View => view.is_some_and(|view| view.has_column(&self.column)),
+                .filter(|table| table.has_column(&self.column))
+                .map(|table| SequenceOwnership::TableColumn(table.id(), self.column.clone())),
+            Kind::View => context
+                .get_view_impl(&relation)
+                .filter(|view| view.has_column(&self.column))
+                .map(|view| SequenceOwnership::ViewColumn(view.id(), self.column.clone())),
             _ => {
                 context.report_analysis_problem(AnalysisProblem::Sequence(
                     SequenceProblem::OwningWrongKind(relation.to_string().into()),
@@ -129,17 +127,14 @@ impl SequenceOwningColumn {
             }
         };
         let relation = TableName::from(relation);
-        if !has_column {
+        if owner.is_none() {
             context.report_analysis_problem(AnalysisProblem::column_not_found_in_table(
                 &relation,
                 &self.column,
             ))?;
             return Ok(None);
         }
-        Ok(Some(match view_id {
-            Some(id) => SequenceOwnership::ViewColumn(id, self.column),
-            None => SequenceOwnership::Column(Self::new(relation, self.column)),
-        }))
+        Ok(owner)
     }
 }
 
@@ -152,8 +147,9 @@ impl SequenceOwnership {
     ) -> Result<bool, AnalysisError> {
         let (relation, relation_owner) = match self {
             Self::ViewColumn(id, _) => Self::view_owner(context, *id)?,
-            Self::Relation(table) | Self::Column(SequenceOwningColumn { table, .. }) => {
-                Self::table_owner(context, table)
+            Self::Relation(id) | Self::TableColumn(id, _) => Self::table_owner(context, *id)?,
+            Self::PendingSerialColumn(_) => {
+                return AnalysisError::raise_unexpected_none("bound serial sequence owner");
             }
         };
         let same_schema =
@@ -178,16 +174,14 @@ impl SequenceOwnership {
         Ok((name, view.owner()))
     }
 
-    fn table_owner<'a>(
-        context: &'a impl ParseContext,
-        table: &'a TableName,
-    ) -> (&'a FullName, Option<&'a OwnerSpecification>) {
-        let name = table.full_name();
-        let owner = match context.get_table_impl(name) {
-            Some(table) => table.owner(),
-            None => None,
+    fn table_owner(
+        context: &impl ParseContext,
+        id: TableId,
+    ) -> Result<(&FullName, Option<&OwnerSpecification>), AnalysisError> {
+        let Some((name, table)) = context.get_table_by_id(id) else {
+            return AnalysisError::raise_unexpected_none("bound sequence owning table");
         };
-        (name, owner)
+        Ok((name, table.owner()))
     }
 }
 

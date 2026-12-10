@@ -1,25 +1,21 @@
 use crate::{
     ast::Dialect,
-    names::{AliasName, ColumnName, FullName, TableName},
-    sem::{ColumnDefinition, ParseContext, TypeReference},
+    names::{AliasName, ColumnName, FullName},
+    sem::{ColumnDefinition, ParseContext, TableId, TypeReference},
 };
 
 /// A PostgreSQL system attribute bound to a table occurrence, not a declared column.
-#[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, Hash, PartialEq)]
 pub struct SystemColumnRef {
     alias: AliasName,
     column: ColumnName,
     attribute: ColumnName,
-    table: TableName,
+    table: TableId,
     column_type: TypeReference,
     source_nullable: bool,
 }
 
 impl SystemColumnRef {
-    pub(super) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        self.table.rename_reference(old, new);
-    }
-
     pub(in crate::sem) fn lookup_type(
         context: &impl ParseContext,
         column: &ColumnName,
@@ -40,7 +36,7 @@ impl SystemColumnRef {
     pub(super) fn new(
         alias: &AliasName,
         column: &ColumnName,
-        table: &TableName,
+        table: TableId,
         column_type: &TypeReference,
         source_nullable: bool,
     ) -> Self {
@@ -48,15 +44,19 @@ impl SystemColumnRef {
             alias: alias.clone(),
             column: column.clone(),
             attribute: column.clone(),
-            table: table.clone(),
+            table,
             column_type: column_type.clone(),
             source_nullable,
         }
     }
 
     /// Exact identity of the table providing this attribute.
-    pub const fn relation(&self) -> &FullName {
-        self.table.full_name()
+    pub fn relation<'a>(&self, context: &'a impl ParseContext) -> Option<&'a FullName> {
+        Some(context.get_table_by_id(self.table)?.0)
+    }
+
+    pub(crate) const fn table_id(&self) -> TableId {
+        self.table
     }
 
     /// Alias identifying the selected table occurrence.

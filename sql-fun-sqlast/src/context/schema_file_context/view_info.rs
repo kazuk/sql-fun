@@ -1,9 +1,10 @@
+use crate::sem::TableId;
 use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ExtensionInfoRead, ParseContext, RuleInfoWrite, TriggerInfoWrite,
-        TypeInfoRead, ViewDependents, ViewInfoRead, ViewInfoWrite,
+        BaseParseContext, ExtensionInfoRead, ParseContext, RuleInfoWrite, TableInfoRead,
+        TriggerInfoWrite, TypeInfoRead, ViewDependents, ViewInfoRead, ViewInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -130,6 +131,13 @@ struct RelationReferences {
 }
 
 impl SemanticVisitor for RelationReferences {
+    fn table_identity(&mut self, id: TableId) {
+        let target = DependencyIdentity::Table(id);
+        if !self.relations.contains(&target) {
+            self.relations.push(target);
+        }
+    }
+
     fn view_identity(&mut self, id: ViewId) {
         let target = DependencyIdentity::View(id);
         if !self.relations.contains(&target) {
@@ -525,7 +533,10 @@ impl ViewInfoRead for SchemaCatalog {
     fn view_dependents(&self, name: &FullName) -> ViewDependents {
         let target = match self.get_view_impl(name) {
             Some(view) => DependencyIdentity::View(view.id()),
-            None => DependencyIdentity::Relation(name.clone()),
+            None => match self.get_table_impl(name) {
+                Some(table) => DependencyIdentity::Table(table.id()),
+                None => DependencyIdentity::Relation(name.clone()),
+            },
         };
         let mut queries = Vec::new();
         let mut defaults = Vec::new();
@@ -1039,7 +1050,6 @@ mod registered_view_drop_tests {
             base.get_view_impl(&owner).unwrap().id(),
             ColumnName::from("output"),
         );
-        let default_id = DependencyIdentity::ColumnDefault(consumer.clone(), column.clone());
 
         let direct = apply_ownership_sql(
             column_rename::child(&base),
@@ -1054,6 +1064,10 @@ mod registered_view_drop_tests {
         )?
         .into_context()
         .freeze();
+        let default_id = DependencyIdentity::ColumnDefault(
+            parent.get_table_impl(&consumer).unwrap().id(),
+            column.clone(),
+        );
         let rejected = apply_ownership_sql(
             column_rename::child(&parent),
             "DROP VIEW public.owner_view RESTRICT",
@@ -1203,8 +1217,13 @@ mod registered_view_drop_tests {
             })
             .expect("registered dependent view")
             .clone();
-        let parent_key =
-            DependencyIdentity::Constraint(column_rename::name("parent"), "parent_pk".to_owned());
+        let parent_key = DependencyIdentity::Constraint(
+            context
+                .get_table_impl(&column_rename::name("parent"))
+                .unwrap()
+                .id(),
+            "parent_pk".to_owned(),
+        );
 
         // Use the real registered removal actions with the other initiating statement.
         let frozen = context.freeze();

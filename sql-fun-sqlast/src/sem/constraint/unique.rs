@@ -9,7 +9,6 @@ use crate::{
 #[derive(Debug, Clone)]
 pub struct UniqueConstraint {
     name: String,
-    table: Option<TableName>,
     keys: IVec<ColumnName>,
     without_overlaps: bool,
     applicable: bool,
@@ -30,12 +29,6 @@ impl UniqueConstraint {
         }
     }
 
-    pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        if let Some(table) = &mut self.table {
-            table.rename_reference(old, new);
-        }
-    }
-
     pub(crate) fn key_columns(&self) -> Vec<ColumnName> {
         self.keys.iter().cloned().collect()
     }
@@ -44,10 +37,9 @@ impl UniqueConstraint {
         self.keys.len() == columns.len() && self.keys.iter().all(|name| columns.contains(name))
     }
 
-    pub(crate) fn new(name: &str, table: &TableName, keys: &[ColumnName]) -> Self {
+    pub(crate) fn new(name: &str, keys: &[ColumnName]) -> Self {
         Self {
             name: name.to_owned(),
-            table: Some(table.clone()),
             keys: keys.to_vec().into(),
             without_overlaps: false,
             applicable: true,
@@ -93,10 +85,10 @@ impl UniqueConstraint {
         }
     }
 
-    pub fn implicit_changes(&self) -> Result<Vec<ImplicitChange>, AnalysisError> {
-        let Some(table) = &self.table else {
-            AnalysisError::raise_unexpected_none("constraint.table")?
-        };
+    pub fn implicit_changes(
+        &self,
+        table: &TableName,
+    ) -> Result<Vec<ImplicitChange>, AnalysisError> {
         let key_columns = IndexElementCollection::from_column_names(&self.keys);
 
         let mut index = CreateIndex::new(

@@ -1,10 +1,11 @@
+use crate::context::BaseParseContext;
 mod ast;
 
 use crate::{
     names::{FullName, LocalName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnRename, ParseContext,
-        SelectStatement, SemAst, SemScalarExpr, SourcePathWithSpan, TypeReference,
+        SelectStatement, SemAst, SemScalarExpr, SourcePathWithSpan, TableId, TypeReference,
         ViewColumnLineage, ViewId,
         problem::RuleProblem,
         traversal::{ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut},
@@ -15,22 +16,21 @@ use crate::{
 /// PostgreSQL rule identity: a rule name in one resolved relation's namespace.
 #[derive(Debug, Clone)]
 pub struct RuleIdentity {
-    target: FullName,
+    target: RuleTarget,
     name: FullName,
-    view: Option<ViewId>,
 }
-impl RuleIdentity {
-    pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        if self.view.is_none() && &self.target == old.full_name() {
-            self.target = new.full_name().clone();
-        }
-    }
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+enum RuleTarget {
+    Named(FullName),
+    Table(TableId),
+    View(ViewId),
+}
 
+impl RuleIdentity {
     /// Construct from a resolved target and the logical local rule name.
     pub fn new(target: &FullName, name: &str) -> Self {
         Self {
-            target: target.clone(),
-            view: None,
+            target: RuleTarget::Named(target.clone()),
             name: FullName::new(
                 &target.catalog().cloned(),
                 &target.schema().cloned(),
@@ -42,19 +42,56 @@ impl RuleIdentity {
         self.bind_in_catalog(context)
     }
 
-    pub(crate) const fn with_bound_view(mut self, id: ViewId) -> Self {
-        self.view = Some(id);
+    pub(crate) fn with_bound_view(mut self, id: ViewId) -> Self {
+        self.target = RuleTarget::View(id);
+        self
+    }
+
+    pub(crate) fn with_bound_table(mut self, id: TableId) -> Self {
+        self.target = RuleTarget::Table(id);
         self
     }
 
     pub(crate) const fn view_id(&self) -> Option<ViewId> {
-        self.view
+        if let RuleTarget::View(id) = self.target {
+            Some(id)
+        } else {
+            None
+        }
     }
 
-    /// Relation name recorded when the rule identity was constructed.
-    pub const fn target(&self) -> &FullName {
-        &self.target
+    /// Owning table identity, when the rule is declared on a table.
+    pub const fn table_id(&self) -> Option<TableId> {
+        if let RuleTarget::Table(id) = self.target {
+            Some(id)
+        } else {
+            None
+        }
     }
+
+    /// Requested target before catalog binding.
+    pub const fn target(&self) -> Option<&FullName> {
+        if let RuleTarget::Named(name) = &self.target {
+            Some(name)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn diagnostic_identity(
+        &self,
+        context: &impl BaseParseContext,
+    ) -> sql_fun_core::analysis_problem::RuleIdentity {
+        if let Some(target) = self.current_target(context) {
+            sql_fun_core::analysis_problem::RuleIdentity::new(&format!(
+                "{} on {target}",
+                self.name()
+            ))
+        } else {
+            self.into()
+        }
+    }
+
     /// Qualified definition name; the target also participates in identity.
     pub const fn name(&self) -> &FullName {
         &self.name
@@ -63,11 +100,7 @@ impl RuleIdentity {
 
 impl PartialEq for RuleIdentity {
     fn eq(&self, other: &Self) -> bool {
-        match (self.view, other.view) {
-            (Some(left), Some(right)) => left == right && self.name.name() == other.name.name(),
-            (None, None) => self.target == other.target && self.name == other.name,
-            _ => false,
-        }
+        self.target == other.target && self.name.name() == other.name.name()
     }
 }
 
@@ -75,19 +108,18 @@ impl Eq for RuleIdentity {}
 
 impl std::hash::Hash for RuleIdentity {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.view.hash(state);
-        if self.view.is_some() {
-            self.name.name().hash(state);
-        } else {
-            self.target.hash(state);
-            self.name.hash(state);
-        }
+        self.target.hash(state);
+        self.name.name().hash(state);
     }
 }
 
 impl std::fmt::Display for RuleIdentity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} on {}", self.name, self.target)
+        write!(f, "{}", self.name)?;
+        if let Some(target) = self.target() {
+            write!(f, " on {target}")?;
+        }
+        Ok(())
     }
 }
 
@@ -110,12 +142,6 @@ mod identity_display_tests {
 #[derive(Debug, Clone, Default)]
 pub struct RuleReferences(Vec<RuleIdentity>);
 impl RuleReferences {
-    pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        for identity in &mut self.0 {
-            identity.rename_relation(old, new);
-        }
-    }
-
     /// Exact linked definition identities, including any masked historical link.
     pub fn identities(&self) -> &[RuleIdentity] {
         &self.0
@@ -207,7 +233,11 @@ impl CreateRule {
         if let Some(id) = self.identity.view_id() {
             visitor.schema_view(id)?;
         } else {
-            visitor.schema_relation_identity(self.target())?;
+            if let Some(id) = self.identity.table_id() {
+                visitor.schema_table(id)?;
+            } else if let Some(target) = self.identity.target() {
+                visitor.schema_relation_identity(target)?;
+            }
         }
         if let Some(predicate) = &self.predicate {
             predicate.visit(visitor)?;
@@ -234,7 +264,6 @@ impl CreateRule {
         old: &TableName,
         new: &TableName,
     ) -> Result<(), AnalysisError> {
-        self.identity.rename_relation(old, new);
         self.walk(&mut RelationRenamer::new(old, new))?;
         self.retain_dependencies()
     }
@@ -296,8 +325,8 @@ impl CreateRule {
     }
 
     /// Name in the rule's registration namespace.
-    pub const fn target(&self) -> &FullName {
-        self.identity.target()
+    pub fn target<'a>(&'a self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
+        self.identity.current_target(context)
     }
     /// Rule event.
     pub const fn event(&self) -> RuleEvent {
@@ -375,14 +404,19 @@ mod test_retains_bound_actions_and_dependencies {
             .table_column_reference()
             .unwrap();
         assert_eq!(
-            reference.relation(),
-            &FullName::with_schema("public", "items")
+            reference.relation(&context),
+            Some(&FullName::with_schema("public", "items"))
         );
         assert_eq!(reference.alias().as_str(), "old");
         assert!(
-            rule.dependencies()
-                .relations()
-                .contains(&FullName::with_schema("public", "sink"))
+            rule.dependencies().tables().contains(
+                &crate::context::TableInfoRead::get_table_impl(
+                    &context,
+                    &FullName::with_schema("public", "sink")
+                )
+                .unwrap()
+                .id()
+            )
         );
         Ok(())
     }
@@ -395,12 +429,14 @@ mod test_retains_bound_actions_and_dependencies {
             &mut context,
         )?;
         assert!(
-            statement
-                .rule()
+            statement.rule().unwrap().dependencies().tables().contains(
+                &crate::context::TableInfoRead::get_table_impl(
+                    &context,
+                    &FullName::with_schema("public", "sink")
+                )
                 .unwrap()
-                .dependencies()
-                .relations()
-                .contains(&FullName::with_schema("public", "sink"))
+                .id()
+            )
         );
         Ok(())
     }
@@ -413,8 +449,10 @@ impl CreateRule {
     ) -> Result<(), AnalysisError> {
         if let Some(id) = self.identity.view_id() {
             visitor.view_identity(id);
-        } else {
-            visitor.relation_identity(self.identity.target());
+        } else if let Some(id) = self.identity.table_id() {
+            visitor.table_identity(id);
+        } else if let Some(target) = self.identity.target() {
+            visitor.relation_identity(target);
         }
         if let Some(predicate) = &mut self.predicate {
             predicate.walk(visitor)?;
@@ -428,26 +466,12 @@ impl CreateRule {
     pub(crate) fn apply<C: ParseContext>(&self, mut context: C) -> Result<C, AnalysisError> {
         if !self.replace && context.rule(&self.identity).is_some() {
             context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::duplicate(
-                &self.identity,
+                self.identity.diagnostic_identity(&context),
             )))?;
             return Ok(context);
         }
-        let target = if let Some(id) = self.identity.view_id() {
-            let Some((target, _)) = context.get_view_by_id(id) else {
-                context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::target(
-                    self.target(),
-                )))?;
-                return Ok(context);
-            };
-            target.clone()
-        } else {
-            if context.get_table_impl(self.target()).is_none() {
-                context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::target(
-                    self.target(),
-                )))?;
-                return Ok(context);
-            }
-            self.target().clone()
+        let Some(target) = self.target(&context).cloned() else {
+            return AnalysisError::raise_unexpected_none("bound rule target");
         };
         let mut context = context.associate_rule(&target, &self.identity)?;
         let context = if self.event == RuleEvent::select() {
@@ -524,7 +548,9 @@ mod test_replacement_updates_links_without_duplicates_and_rejected_analysis_pres
             test_helpers::layer(&parent),
         )?;
         let view = child
-            .get_view(&NamesViewName::from_full_name(identity.target()))
+            .get_view(&NamesViewName::from_full_name(
+                identity.current_target(&child).unwrap(),
+            ))
             .unwrap();
         let active = view.rules().unwrap().resolve(&child);
         assert_eq!(active.len(), 1);
@@ -544,7 +570,9 @@ mod test_replacement_updates_links_without_duplicates_and_rejected_analysis_pres
         let identity = RuleIdentity::new(&FullName::with_schema("public", "item_view"), "_RETURN");
         assert_eq!(
             context
-                .get_view(&crate::names::ViewName::from_full_name(identity.target()))
+                .get_view(&crate::names::ViewName::from_full_name(
+                    identity.current_target(&context).unwrap()
+                ))
                 .unwrap()
                 .rules()
                 .unwrap()
@@ -557,8 +585,15 @@ mod test_replacement_updates_links_without_duplicates_and_rejected_analysis_pres
                 .rule(&identity)
                 .unwrap()
                 .dependencies()
-                .relations()
-                .contains(&FullName::with_schema("public", "sink")),
+                .tables()
+                .contains(
+                    &crate::context::TableInfoRead::get_table_impl(
+                        &context,
+                        &FullName::with_schema("public", "sink")
+                    )
+                    .unwrap()
+                    .id()
+                ),
             "{:?}",
             context.rule(&identity).unwrap()
         );
@@ -569,6 +604,7 @@ mod test_replacement_updates_links_without_duplicates_and_rejected_analysis_pres
 /// Catalog dependencies retained by an analyzed rule.
 #[derive(Debug, Clone, Default)]
 pub struct RuleDependencies {
+    tables: Vec<TableId>,
     relations: Vec<FullName>,
     views: Vec<ViewId>,
     functions: Vec<FullName>,
@@ -583,6 +619,11 @@ impl RuleDependencies {
     pub fn views(&self) -> &[ViewId] {
         &self.views
     }
+    /// Bound tables referenced by the rule.
+    pub fn tables(&self) -> &[TableId] {
+        &self.tables
+    }
+
     /// Bound function identities.
     pub fn functions(&self) -> &[FullName] {
         &self.functions
@@ -593,6 +634,12 @@ impl RuleDependencies {
     }
 }
 impl SemanticVisitorMut for RuleDependencies {
+    fn table_identity(&mut self, id: TableId) {
+        if !self.tables.contains(&id) {
+            self.tables.push(id);
+        }
+    }
+
     fn view_identity(&mut self, id: ViewId) {
         if !self.views.contains(&id) {
             self.views.push(id);

@@ -215,8 +215,8 @@ mod test_full_join_using_keeps_merged_key_and_order {
             coalesce.arguments()[1]
                 .table_column_reference()
                 .unwrap()
-                .relation(),
-            &FullName::with_schema("b", "t")
+                .relation(analyzed.context()),
+            Some(&FullName::with_schema("b", "t"))
         );
     }
 
@@ -965,8 +965,8 @@ mod test_star_preserves_occurrences_and_output_order {
                     .unwrap()
                     .table_column_reference()
                     .unwrap()
-                    .relation(),
-                &FullName::with_schema(schema, "t")
+                    .relation(analyzed.context()),
+                Some(&FullName::with_schema(schema, "t"))
             );
             assert_eq!(
                 column.col_type(),
@@ -1006,8 +1006,8 @@ mod test_star_preserves_occurrences_and_output_order {
                     .unwrap()
                     .table_column_reference()
                     .unwrap()
-                    .relation(),
-                &FullName::with_schema(schema, "t")
+                    .relation(analyzed.context()),
+                Some(&FullName::with_schema(schema, "t"))
             );
         }
     }
@@ -1218,7 +1218,7 @@ mod test_wildcard_projection_metadata {
         let analyzed = source_namespace_statement("SELECT a.t.*, b.t.* FROM a.t CROSS JOIN b.t");
         let groups = analyzed.context().analysis_state().wildcard_expansions();
         assert_eq!(groups.len(), 2);
-        groups.assert_relation_schemas(&["a", "b"]);
+        groups.assert_relation_schemas(&["a", "b"], analyzed.context());
     }
 
     #[test]

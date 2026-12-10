@@ -268,12 +268,9 @@ impl AlterObjSubCommand {
         let command = Self::cluster_on(name);
         let problem = match context.get_index_impl(&index_name) {
             None => AnalysisProblem::index_not_found(name),
-            Some(index) if index.target().name() != resolved_table.full_name() => {
-                AnalysisProblem::index(&IndexProblem::target(
-                    &index_name,
-                    IndexProblemKind::ClusterOnWrongTable,
-                ))
-            }
+            Some(index) if !index.belongs_to(context, &resolved_table) => AnalysisProblem::index(
+                &IndexProblem::target(&index_name, IndexProblemKind::ClusterOnWrongTable),
+            ),
             Some(_) => return Ok(command),
         };
         context.report_analysis_problem(problem)?;

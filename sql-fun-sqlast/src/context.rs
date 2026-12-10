@@ -668,7 +668,7 @@ where
         self.insert_create_table(&name, create_table);
         // when create table, define composite type as table
         if self.dialect() == Dialect::postgres() {
-            self.insert_table_ref_type(&TableName::from(name.clone()));
+            self.insert_table_ref_type(&TableName::from(name.clone()), create_table.id());
         }
         for index in indexes {
             self = self.apply_create_index(&index)?;

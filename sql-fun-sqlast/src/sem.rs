@@ -57,7 +57,7 @@ mod create_schema;
 mod create_seq;
 mod create_table;
 mod create_table_as;
-mod create_trigger;
+pub(crate) mod create_trigger;
 mod create_view;
 mod cte;
 mod cursor_info;
@@ -276,7 +276,7 @@ pub use {
         create_schema::CreateSchema,
         create_seq::CreateSequence,
         create_table::{
-            ColumnCollation, ColumnCollection, ColumnDefinition, CreateTable, DropTable,
+            ColumnCollation, ColumnCollection, ColumnDefinition, CreateTable, DropTable, TableId,
         },
         create_table_as::CreateTableAs,
         create_view::CreateView,
@@ -584,8 +584,8 @@ impl SemAst {
             Self::CreateSequence(sequence) => {
                 if let Some(id) = sequence.owning_view_id() {
                     visitor.schema_view(id)?;
-                } else if let Some(table) = sequence.owned_by() {
-                    visitor.schema_relation(table.full_name(), false)?;
+                } else if let Some(id) = sequence.owning_table_id() {
+                    visitor.schema_table(id)?;
                 }
                 Ok(())
             }
@@ -593,8 +593,8 @@ impl SemAst {
                 if let Some(dependency) = sequence.owned_by() {
                     if let Some(id) = dependency.view_id() {
                         visitor.schema_view(id)?;
-                    } else if let Some(table) = dependency.relation() {
-                        visitor.schema_relation(table.full_name(), false)?;
+                    } else if let Some(id) = dependency.table_id() {
+                        visitor.schema_table(id)?;
                     }
                 }
                 Ok(())
@@ -603,17 +603,17 @@ impl SemAst {
                 if let Some(identity) = rule.identity() {
                     if let Some(id) = identity.view_id() {
                         visitor.schema_view(id)?;
-                    } else {
-                        visitor.schema_relation_identity(identity.target())?;
+                    } else if let Some(id) = identity.table_id() {
+                        visitor.schema_table(id)?;
+                    } else if let Some(target) = identity.target() {
+                        visitor.schema_relation_identity(target)?;
                     }
                 }
                 Ok(())
             }
             Self::DropTrigger(trigger) => {
-                if let Some(id) = trigger.view_target() {
-                    visitor.schema_view(id)?;
-                } else if let Some(target) = trigger.target() {
-                    visitor.schema_relation_identity(target)?;
+                if let Some(target) = trigger.target_binding() {
+                    target.visit(visitor)?;
                 }
                 Ok(())
             }

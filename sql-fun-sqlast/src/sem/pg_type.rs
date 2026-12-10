@@ -17,7 +17,7 @@ use crate::{
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         ColumnCollection, CreateCompositeType, CreateDomain, CreateEnum,
-        ObjectPrivilegeDeclaration, OwnerSpecification, SourcePathWithSpan,
+        ObjectPrivilegeDeclaration, OwnerSpecification, SourcePathWithSpan, TableId,
     },
 };
 use std::collections::{BTreeMap, HashSet};
@@ -39,8 +39,9 @@ pub enum TypeDefinition {
     Shell(ShellTypeDefinition),
     /// A PostgreSQL base type defined by schema DDL.
     Base(BuiltinTypeDefinition),
-    /// table
-    TableRef(TableName, TypeReference),
+    /// In-memory table row definition.
+    #[serde(skip)]
+    TableRef(TableId, TypeReference),
     /// implicit composite type
     ImplicitComposite(ColumnCollection),
 }
@@ -433,8 +434,9 @@ impl TypeDefinition {
             Self::Domain(definition) => definition.creation_location(),
             Self::Shell(definition) => definition.creation_location.as_ref(),
             Self::Base(definition) => definition.creation_location.as_ref(),
-            Self::TableRef(name, _) => context
-                .get_table_impl(name.full_name())
+            Self::TableRef(id, _) => context
+                .get_table_by_id(*id)
+                .map(|(_, table)| table)
                 .map(GetSourcePathWithSpan::get_source_path_with_span),
             Self::Array(_) | Self::Builtin(_) | Self::ImplicitComposite(_) => None,
         }
@@ -604,6 +606,7 @@ impl TypeDefinition {
 
 #[cfg(test)]
 mod definition_collation_tests {
+    use crate::sem::TableId;
     use crate::{
         names::{FullName, TableName},
         sem::{
@@ -628,7 +631,7 @@ mod definition_collation_tests {
         let enumeration = TypeReference::dynamic(&TypeDefinition::from(&enumeration));
         assert_eq!(enumeration.collation_capability(&context), Some(false));
         let table = TableName::from(FullName::with_schema("public", "table"));
-        let row = TypeReference::dynamic(&TypeDefinition::table_ref(&table));
+        let row = TypeReference::dynamic(&TypeDefinition::table_ref(&table, TableId::allocate()));
         assert_eq!(row.collation_capability(&context), Some(false));
     }
 }
@@ -639,10 +642,7 @@ impl TypeDefinition {
             Self::Array(value) => value.rename_relation(old, new),
             Self::CompositeType(value) => value.rename_relation(old, new),
             Self::Domain(value) => value.rename_relation(old, new),
-            Self::TableRef(table, ty) => {
-                table.rename_reference(old, new);
-                ty.rename_relation(old, new);
-            }
+            Self::TableRef(_, ty) => ty.rename_relation(old, new),
             Self::ImplicitComposite(columns) => columns.rename_relation(old, new),
             Self::Base(definition) | Self::Builtin(definition) => {
                 definition.reference.rename_relation(old, new);
@@ -919,9 +919,9 @@ impl TypeDefinition {
 
     /// table definition reference
     #[must_use]
-    pub fn table_ref(table_name: &TableName) -> Self {
+    pub fn table_ref(table_name: &TableName, id: TableId) -> Self {
         let tr = TypeReference::from_full_name(table_name.full_name().clone());
-        Self::TableRef(table_name.clone(), tr)
+        Self::TableRef(id, tr)
     }
 
     /// Borrowed declaration reference; anonymous rows and structural arrays have none.
@@ -948,7 +948,7 @@ impl TypeDefinition {
             Self::CompositeType(create_composite_type) => create_composite_type.name(),
             Self::Domain(create_domain) => Some(create_domain.name()),
             Self::Builtin(definition) | Self::Base(definition) => definition.reference.full_name(),
-            Self::TableRef(t, _) => Some(t.full_name()),
+            Self::TableRef(_, reference) => reference.full_name(),
             Self::Shell(shell) => shell.reference.full_name(),
             Self::ImplicitComposite(_) => None,
         }
@@ -979,7 +979,7 @@ impl TypeDefinition {
 
     pub(crate) fn row_table_name(&self, context: &impl ParseContext) -> Option<TableName> {
         match self {
-            Self::TableRef(name, _) => Some(name.clone()),
+            Self::TableRef(id, _) => Some(TableName::from(context.get_table_by_id(*id)?.0.clone())),
             Self::Domain(domain) => domain.row_table_name(context),
             _ => None,
         }
@@ -987,7 +987,7 @@ impl TypeDefinition {
 
     pub(crate) fn row_columns(&self, context: &impl ParseContext) -> Option<ColumnCollection> {
         match self {
-            Self::TableRef(name, _) => Some(context.get_table(name)?.function_row_columns()),
+            Self::TableRef(id, _) => Some(context.get_table_by_id(*id)?.1.function_row_columns()),
             Self::Domain(domain) => domain.base_type()?.row_columns(context),
             _ => self.owned_row_columns(),
         }

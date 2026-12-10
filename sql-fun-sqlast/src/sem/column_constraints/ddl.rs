@@ -66,7 +66,7 @@ mod test_analyze_constraint {
         } else {
             None
         };
-        assert_eq!(constraint.primary_key_table(), expected.as_ref());
+        assert_eq!(constraint.primary_key_table(&context), expected);
         if resolved {
             assert_eq!(
                 constraint.primary_key_column_type(),
@@ -77,7 +77,7 @@ mod test_analyze_constraint {
             assert_eq!(context.problems()[0].code(), "table_not_found");
         }
         fk::reversed_path(&mut context);
-        assert_eq!(constraint.primary_key_table(), expected.as_ref());
+        assert_eq!(constraint.primary_key_table(&context), expected);
         Ok(())
     }
 }
@@ -104,7 +104,7 @@ mod test_analyze_constraint_sqlite {
             result
                 .as_foreign_key()
                 .unwrap()
-                .primary_key_table()
+                .primary_key_table(&context)
                 .unwrap()
                 .full_name(),
             &FullName::with_schema("main", "parent")
@@ -191,7 +191,7 @@ impl ColumnConstraint {
         Ok(Self::foreign_key(ForeignKeyColumnConstraint::new(
             table,
             column,
-            binding.relation(),
+            binding.id(),
             Some(&target_column),
             target_type.as_ref(),
             ast.match_type().as_ref(),
@@ -220,8 +220,7 @@ impl ColumnConstraint {
             ScalarAnalysisContext::default()
         };
         let syntax = AstTableConstraint::unnamed_check(ast);
-        let check =
-            CheckConstraint::from_ast_expression(&syntax, context, &canonical, &scope, false)?;
+        let check = CheckConstraint::from_ast_expression(&syntax, context, &scope, false)?;
         Ok(Self::check(CheckColumnConstraint::from_analyzed(
             &canonical, column, &check,
         )))

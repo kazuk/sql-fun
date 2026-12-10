@@ -1,6 +1,7 @@
+use crate::sem::TableId;
 use crate::{
     ast::Dialect,
-    names::{AliasName, ColumnName, FullName},
+    names::{AliasName, ColumnName},
     sem::{
         AnalysisError, AnalysisProblem, DataSource, ParseContext, ViewId, WithClause,
         data_source::{AliasSpec, MergeRecordRole, QualifiedSource},
@@ -24,7 +25,7 @@ struct SourceBinding<'a> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum NamespaceRelation {
-    Table(FullName),
+    Table(TableId),
     View(ViewId),
 }
 
@@ -143,8 +144,8 @@ mod test_distinct_relations_bind_without_problems {
                     .unwrap()
                     .table_column_reference()
                     .unwrap()
-                    .relation(),
-                &FullName::with_schema(schema, "t")
+                    .relation(analyzed.context()),
+                Some(&FullName::with_schema(schema, "t"))
             );
             assert_eq!(column.col_type(), &Some(ty));
         }
@@ -405,7 +406,7 @@ mod test_unique_column_retains_its_occurrence {
             analyzed.context().reported_problems()
         );
         let mut query = analyzed.ast().clone().into_select_statemtnt().unwrap();
-        let mut bindings = test_helpers::TableBindings::default();
+        let mut bindings = test_helpers::TableBindings::new(analyzed.context());
         query.walk(&mut bindings).unwrap();
         bindings.assert_only_relation(&FullName::with_schema(schema, table));
         assert_eq!(
@@ -445,7 +446,7 @@ impl DataSource {
             return None;
         }
         match self {
-            Self::Table(table) => Some(NamespaceRelation::Table(table.name().full_name().clone())),
+            Self::Table(table) => Some(NamespaceRelation::Table(table.table_id()?)),
             Self::View(view) => Some(NamespaceRelation::View(view.view_id())),
             Self::RangeTableSample(sample) => sample.source().unaliased_relation(alias),
             _ => None,

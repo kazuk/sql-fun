@@ -1,6 +1,9 @@
 use crate::{
+    context::ParseContext,
     names::{AliasName, ColumnName, FullName, TableName},
-    sem::{ColumnDefinition, ColumnRename, Nullable, TypeReference, source_flag::SourceFlag},
+    sem::{
+        ColumnDefinition, ColumnRename, Nullable, TableId, TypeReference, source_flag::SourceFlag,
+    },
 };
 
 /// table column reference
@@ -12,7 +15,8 @@ pub struct TableColumnRef {
     #[serde(skip)]
     unqualified: SourceFlag,
     column: ColumnName,
-    table_name: TableName,
+    #[serde(skip)]
+    table_id: Option<TableId>,
     column_def: Option<ColumnDefinition>,
     datasource_nullable: Nullable,
 }
@@ -59,7 +63,8 @@ impl TableColumnRef {
         if let Some(column) = &self.column_def
             && let Some(source) = rename.source()
         {
-            rename.matches_table(&self.table_name) && column.name() == source.name()
+            self.table_id.is_some_and(|id| rename.matches_table_id(id))
+                && column.name() == source.name()
         } else {
             false
         }
@@ -73,7 +78,7 @@ impl TableColumnRef {
         self.unqualified = SourceFlag::new(true);
     }
     pub(super) fn renamed_output(&self, rename: &ColumnRename) -> Option<&ColumnName> {
-        if rename.matches_table(&self.table_name)
+        if self.table_id.is_some_and(|id| rename.matches_table_id(id))
             && !self.derived_name.get()
             && &self.column == rename.destination()
         {
@@ -84,7 +89,7 @@ impl TableColumnRef {
     }
 
     pub(super) fn rename_column(&mut self, rename: &ColumnRename) {
-        if rename.matches_table(&self.table_name) {
+        if self.table_id.is_some_and(|id| rename.matches_table_id(id)) {
             if !self.derived_name.get() && self.matches_column(rename) {
                 self.column = rename.destination().clone();
             }
@@ -99,7 +104,6 @@ impl TableColumnRef {
     }
 
     pub(super) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        self.table_name.rename_reference(old, new);
         if let Some(column) = &mut self.column_def {
             column.rename_relation(old, new);
         }
@@ -119,19 +123,20 @@ impl TableColumnRef {
         self.column_def.as_ref()?.name().as_ref()
     }
     /// Exact relation identity for this resolved column.
-    pub const fn relation(&self) -> &FullName {
-        self.table_name.full_name()
+    pub fn relation<'a>(&self, context: &'a impl ParseContext) -> Option<&'a FullName> {
+        Some(context.get_table_by_id(self.table_id?)?.0)
+    }
+
+    /// Identity of the table that owns this column.
+    pub const fn table_id(&self) -> Option<TableId> {
+        self.table_id
     }
     /// Local source alias, including trigger OLD/NEW aliases.
     pub const fn alias(&self) -> &AliasName {
         &self.alias
     }
-    pub(super) fn belongs_to(&self, relation: &FullName) -> bool {
-        self.table_name.full_name() == relation
-    }
-
     pub(in crate::sem) fn canonicalize_alias(&mut self) {
-        self.alias = AliasName::from(self.table_name.full_name().local_name().as_str());
+        self.alias = AliasName::from("");
     }
 
     /// create instance
@@ -139,7 +144,7 @@ impl TableColumnRef {
     pub fn new(
         alias: &AliasName,
         column: &ColumnName,
-        table_name: &TableName,
+        table_id: Option<TableId>,
         column_def: Option<&ColumnDefinition>,
         datasource_nullable: Nullable,
     ) -> Self {
@@ -148,7 +153,7 @@ impl TableColumnRef {
             derived_name: SourceFlag::new(false),
             unqualified: SourceFlag::new(false),
             column: column.clone(),
-            table_name: table_name.clone(),
+            table_id,
             column_def: column_def.cloned(),
             datasource_nullable,
         }

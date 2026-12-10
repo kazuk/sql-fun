@@ -688,7 +688,9 @@ impl AdditionAnalysis {
         context: &mut impl ParseContext,
         source: &SourcePathWithSpan,
     ) -> Result<SemAst, AnalysisError> {
-        let sequences = self.serials.into_sequences();
+        let sequences = self
+            .serials
+            .into_sequences(self.staged.as_ref().map(CreateTable::id));
         let table = self.target.as_ref().unwrap_or(&self.requested);
         for addition in &self.additions {
             for constraint in &addition.constraints {
@@ -958,8 +960,8 @@ mod schema_chain_tests {
             first.constraints()[0]
                 .as_foreign_key()
                 .unwrap()
-                .target_table(),
-            Some(&fk::name("a", "parent"))
+                .target_table(pair.context()),
+            Some(fk::name("a", "parent"))
         );
         assert!(
             pair.context()
@@ -977,8 +979,8 @@ mod schema_chain_tests {
                 .unwrap()
                 .as_foreign_key()
                 .unwrap()
-                .target_table(),
-            Some(&fk::name("a", "parent"))
+                .target_table(&context),
+            Some(fk::name("a", "parent"))
         );
         let pair = checks::apply(
             context,
@@ -1060,7 +1062,7 @@ mod schema_chain_tests {
         );
         let table = pair
             .context()
-            .get_table(statement.resolved_target().unwrap())
+            .get_table(&statement.resolved_target(pair.context()).unwrap())
             .unwrap();
         assert_eq!(table.has_column(&ColumnName::from("b")), applicable);
         if sql.contains("NOT NULL") {

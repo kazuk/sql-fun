@@ -1,3 +1,4 @@
+use crate::sem::TableId;
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::ObjectKind,
@@ -372,8 +373,18 @@ impl IndexInfoRead for SchemaCatalog {
         if let Some(view) = self.get_view_impl(relation) {
             return self.indexes_for_view(view.id());
         }
-        self.merge_indexes(self.base.indexes_for_relation(relation), |index| {
-            index.target().view_id().is_none() && index.target().name() == relation
+        if let Some(table) = self.get_table_impl(relation) {
+            return self.indexes_for_table_id(table.id());
+        }
+        Vec::new()
+    }
+
+    fn indexes_for_table_id(&self, id: TableId) -> Vec<&CreateIndex> {
+        if self.get_table_by_id(id).is_none() {
+            return Vec::new();
+        }
+        self.merge_indexes(self.base.indexes_for_table_id(id), |index| {
+            index.target().table_id() == Some(id)
         })
     }
 
@@ -404,7 +415,7 @@ mod test_index_lookup {
         context::{BaseParseContext, IndexInfoRead, ParseContext},
         names::{FullName, SchemaName as NamesSchemaName},
         test_helpers::{
-            index_layers::{index, layer},
+            index_layers::{apply_index, index, layer},
             schema_layer,
         },
     };
@@ -471,7 +482,7 @@ mod test_index_lookup {
         let parent = layer(&["b", "a"], &[index("a", "parent", "idx")])?.freeze();
         let mut child = schema_layer(Path::new("child.sql"), &parent);
         child.set_search_path(&[NamesSchemaName::from("a"), NamesSchemaName::from("b")]);
-        child = child.apply_create_index(&index("b", "child", "idx"))?;
+        child = apply_index(child, &index("b", "child", "idx"))?;
         assert_eq!(
             child
                 .get_index(&FullName::from_local_name("idx"))
@@ -524,7 +535,7 @@ mod test_index_lookup {
         let right = index("a", "other_table", "b.c");
         let parent = layer(&["a.b", "a"], std::slice::from_ref(&left))?.freeze();
         let child = schema_layer(std::path::Path::new("child.sql"), &parent);
-        let child = child.apply_create_index(&right)?;
+        let child = apply_index(child, &right)?;
         assert_eq!(
             child
                 .get_index(&FullName::from_local_name("c"))
@@ -1864,7 +1875,11 @@ impl ParseContext for SchemaFileContext {
         )? {
             return Ok(self);
         }
-        self.store_created_index(create_index);
+        let mut index = create_index.clone();
+        if !index.bind_pending_table(&self) {
+            return AnalysisError::raise_unexpected_none("index target table");
+        }
+        self.store_created_index(&index);
         Ok(self)
     }
 }

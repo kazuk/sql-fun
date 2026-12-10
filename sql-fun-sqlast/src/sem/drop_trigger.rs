@@ -1,7 +1,9 @@
+use crate::context::BaseParseContext;
 mod ast;
 
 use crate::{
     names::FullName,
+    sem::create_trigger::TriggerRelation,
     sem::{AnalysisError, DropDependencyBehavior, ParseContext, SemAst, TriggerIdentity, ViewId},
 };
 
@@ -11,8 +13,7 @@ use crate::{
 pub struct DropTrigger {
     requested: FullName,
     requested_target: Option<FullName>,
-    target: Option<FullName>,
-    view_target: Option<ViewId>,
+    sqlite_target: Option<TriggerRelation>,
     identity: Option<TriggerIdentity>,
     found: bool,
     if_exists: bool,
@@ -30,16 +31,8 @@ impl DropTrigger {
         Self {
             requested: requested.clone(),
             requested_target: Some(requested_target.clone()),
-            target: if let Some(identity) = identity {
-                identity.relation().cloned()
-            } else {
-                None
-            },
+            sqlite_target: None,
             identity: identity.cloned(),
-            view_target: match identity {
-                Some(identity) => identity.view_id(),
-                None => None,
-            },
             found,
             if_exists,
             behavior: Some(behavior),
@@ -48,28 +41,37 @@ impl DropTrigger {
     pub(crate) fn sqlite(
         requested: &FullName,
         identity: Option<&TriggerIdentity>,
-        target: Option<&FullName>,
-        view_target: Option<ViewId>,
+        target: Option<&TriggerRelation>,
         if_exists: bool,
     ) -> Self {
         Self {
             requested: requested.clone(),
             requested_target: None,
-            target: target.cloned(),
-            view_target,
+            sqlite_target: target.cloned(),
             identity: identity.cloned(),
             found: target.is_some(),
             if_exists,
             behavior: None,
         }
     }
-    /// Resolved owning relation, including SQLite's target discovered from its named definition.
-    pub const fn target(&self) -> Option<&FullName> {
-        self.target.as_ref()
+    pub(crate) fn target_binding(&self) -> Option<&TriggerRelation> {
+        self.sqlite_target
+            .as_ref()
+            .or_else(|| self.identity.as_ref()?.bound_relation())
     }
+
+    /// Current owning relation name in the effective catalog.
+    pub fn target<'a>(&'a self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
+        self.target_binding()?.name(context)
+    }
+
     /// Bound owning view, when the trigger belongs to a view.
-    pub const fn view_target(&self) -> Option<ViewId> {
-        self.view_target
+    pub fn view_target(&self) -> Option<ViewId> {
+        if let Some(TriggerRelation::View(id)) = self.target_binding() {
+            Some(*id)
+        } else {
+            None
+        }
     }
     /// Trigger name supplied by the statement.
     pub const fn requested_name(&self) -> &FullName {
@@ -103,12 +105,7 @@ impl DropTrigger {
             .identity
             .as_ref()
             .expect("found trigger has resolved identity");
-        let target = if let Some(id) = self.view_target {
-            context.get_view_by_id(id).map(|(name, _)| name.clone())
-        } else {
-            self.target.clone()
-        };
-        let Some(target) = target else {
+        let Some(target) = self.target(&context).cloned() else {
             return Ok(context);
         };
         context
@@ -176,7 +173,7 @@ mod test_drop_masks_inherited_trigger_and_recreation_preserves_other_links {
         let drop = pair.ast().trigger_drop().unwrap();
         assert_eq!(drop.identity(), Some(&test_helpers::identity()));
         assert_eq!(
-            drop.target(),
+            drop.target(pair.context()),
             Some(&FullName::with_schema("main", "item_view"))
         );
         assert!(drop.requested_target().is_none());

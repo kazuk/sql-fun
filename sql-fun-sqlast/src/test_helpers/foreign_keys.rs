@@ -164,10 +164,9 @@ pub(crate) fn target(
             .expect("table constraint")
             .as_foreign_key()
             .expect("table FK")
-            .target_table()
-            .cloned()
+            .target_table(context)
     } else {
-        inline(context, &child).primary_key_table().cloned()
+        inline(context, &child).primary_key_table(context)
     }
 }
 

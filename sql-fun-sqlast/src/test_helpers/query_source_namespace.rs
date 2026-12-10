@@ -1,3 +1,4 @@
+use crate::context::ParseContext;
 use crate::sem::SemAst;
 
 use crate::names::FullName;
@@ -18,19 +19,27 @@ pub(crate) fn result_columns(ast: &SemAst) -> ResultColumnCollection {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct TableBindings {
+pub(crate) struct TableBindings<'a, C> {
+    context: &'a C,
     relations: Vec<FullName>,
 }
-impl TableBindings {
+impl<'a, C> TableBindings<'a, C> {
+    pub(crate) fn new(context: &'a C) -> Self {
+        Self {
+            context,
+            relations: Vec::new(),
+        }
+    }
     pub(crate) fn assert_only_relation(&self, relation: &FullName) {
         assert_eq!(self.relations.as_slice(), std::slice::from_ref(relation));
     }
 }
-impl SemanticVisitorMut for TableBindings {
+impl<C: ParseContext> SemanticVisitorMut for TableBindings<'_, C> {
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
-        if let Some(binding) = expression.table_column_reference() {
-            self.relations.push(binding.relation().clone());
+        if let Some(binding) = expression.table_column_reference()
+            && let Some(name) = binding.relation(self.context)
+        {
+            self.relations.push(name.clone());
         }
         Ok(())
     }

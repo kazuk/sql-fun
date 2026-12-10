@@ -1,3 +1,5 @@
+use crate::context::BaseParseContext;
+use crate::sem::TableId;
 use crate::{
     ast::{
         ColumnConstraint as AstColumnConstraint, Deferrability, ForeignKeyAction,
@@ -17,6 +19,7 @@ use crate::{
 pub struct ForeignKeyColumnConstraint {
     table_name: TableName,
     column_name: ColumnName,
+    #[serde(skip)]
     primary_key_table: ForeignKeyTarget,
     primary_key_column: Option<ColumnName>,
     primary_key_column_type: Option<TypeReference>,
@@ -48,12 +51,12 @@ impl ForeignKeyColumnConstraint {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        if let Some(table) = self.primary_key_table.relation() {
-            visitor.schema_relation(table.full_name(), false)?;
+        if let Some(id) = self.primary_key_table.id() {
+            visitor.schema_table(id)?;
             if self.primary_key_column_type.is_some()
                 && let Some(column) = &self.primary_key_column
             {
-                visitor.schema_column(table.full_name(), false, column)?;
+                visitor.schema_table_column(id, column)?;
             }
         }
         Ok(())
@@ -65,8 +68,8 @@ impl ForeignKeyColumnConstraint {
         }
         if self
             .primary_key_table
-            .relation()
-            .is_some_and(|table| rename.matches_table(table))
+            .id()
+            .is_some_and(|id| rename.matches_table_id(id))
             && let Some(column) = &mut self.primary_key_column
         {
             rename.rename_name(column);
@@ -75,7 +78,6 @@ impl ForeignKeyColumnConstraint {
 
     pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
         self.table_name.rename_reference(old, new);
-        self.primary_key_table.rename_relation(old, new);
     }
 
     /// Create a constraint with a canonical target, or `None` for unresolved lookup.
@@ -85,7 +87,7 @@ impl ForeignKeyColumnConstraint {
     pub fn new(
         table_name: &TableName,
         column_name: &ColumnName,
-        primary_key_table: Option<&TableName>,
+        primary_key_table: Option<TableId>,
         primary_key_column: Option<&ColumnName>,
         primary_key_column_type: Option<&TypeReference>,
         match_type: Option<&ForeignKeyMatchType>,
@@ -143,7 +145,16 @@ mod test_foreign_key_serialization {
         assert_eq!(json["delete_action"], "Cascade");
         assert_eq!(json["deferrablity"]["deferrable"], false);
         let restored: ForeignKeyColumnConstraint = ::serde_json::from_value(json)?;
-        assert_eq!(restored, constraint);
+        assert!(constraint.primary_key_table_id().is_some());
+        assert!(restored.primary_key_table_id().is_none());
+        assert_eq!(
+            restored.primary_key_column(),
+            constraint.primary_key_column()
+        );
+        assert_eq!(
+            restored.primary_key_column_type(),
+            constraint.primary_key_column_type()
+        );
         let result = apply_ownership_sql(
             context,
             "CREATE TABLE a.unresolved(id integer REFERENCES missing(id))",
@@ -155,7 +166,7 @@ mod test_foreign_key_serialization {
             .catalog_inline_foreign_keys()
             .next()
             .unwrap();
-        assert!(unresolved.primary_key_table().is_none());
+        assert!(unresolved.primary_key_table_id().is_none());
         let json = ::serde_json::to_value(unresolved)?;
         assert!(json["primary_key_table"].is_null());
         let restored: ForeignKeyColumnConstraint = ::serde_json::from_value(json)?;
@@ -250,8 +261,13 @@ impl ForeignKeyColumnConstraint {
     /// Canonical referenced relation, or `None` after failed target lookup.
     ///
     /// Later search-path changes do not alter this retained binding.
-    pub const fn primary_key_table(&self) -> Option<&TableName> {
-        self.primary_key_table.relation()
+    pub const fn primary_key_table_id(&self) -> Option<TableId> {
+        self.primary_key_table.id()
+    }
+
+    /// Current catalog name of the referenced table.
+    pub fn primary_key_table(&self, context: &impl BaseParseContext) -> Option<TableName> {
+        self.primary_key_table.relation(context)
     }
 
     /// Referenced column, if the declaration identifies a single target column.

@@ -708,7 +708,7 @@ impl ColumnDefinition {
             }
             if let Some(key) = constraint.as_foreign_key()
                 && !sqlite
-                && key.primary_key_table() == Some(change.table())
+                && key.primary_key_table(context).as_ref() == Some(change.table())
                 && key
                     .primary_key_column()
                     .is_some_and(|column| change.matches_name(context, column))

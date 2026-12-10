@@ -1190,13 +1190,9 @@ mod test_retains_invalid_structure_as_diagnostics {
             .next()
             .unwrap()
             .unwrap();
-        let result = SemAst::from_ast(
-            &statement,
-            catalog(Dialect::postgres()),
-            &mut create_cache_context(),
-        )
-        .unwrap();
         let mut context = catalog(Dialect::postgres());
+        let result =
+            SemAst::from_ast(&statement, context.clone(), &mut create_cache_context()).unwrap();
         let adapted =
             SemAst::from_ast_node(statement.node(), &mut context, &mut create_cache_context())
                 .unwrap();
@@ -1249,7 +1245,7 @@ mod test_retains_invalid_structure_as_diagnostics {
 mod test_sql_driven_delete_cte_preserves_bindings_types_and_schema {
     use crate::{
         ast::Dialect,
-        context::{BaseParseContext, ParseContext},
+        context::{BaseParseContext, ParseContext, TableInfoRead},
         names::{AliasName, ColumnName, FullName, TableName},
         parse_statements,
         sem::{CteStatement, DataSource, PgBuiltInType, SelectStatement, SemAst},
@@ -1297,7 +1293,11 @@ mod test_sql_driven_delete_cte_preserves_bindings_types_and_schema {
             panic!("DELETE CTE")
         };
         assert_eq!(
-            delete.target().table_name().unwrap().to_string(),
+            delete
+                .target()
+                .name(analyzed.context())
+                .unwrap()
+                .to_string(),
             "public.items"
         );
         for (alias, relation) in [("i", "items"), ("s", "sources")] {
@@ -1311,7 +1311,12 @@ mod test_sql_driven_delete_cte_preserves_bindings_types_and_schema {
             };
             let expected = TableName::from(FullName::with_schema("public", relation));
             assert_eq!(
-                analyzed.context().get_table(table.name()).unwrap().name(),
+                analyzed
+                    .context()
+                    .get_table_by_id(table.table_id().unwrap())
+                    .unwrap()
+                    .1
+                    .name(),
                 analyzed.context().get_table(&expected).unwrap().name()
             );
         }
@@ -2190,7 +2195,9 @@ mod test_rule_lifecycle {
         assert!(has_rule_problem);
         assert!(
             context
-                .get_table(&crate::names::TableName::from((identity.target()).clone()))
+                .get_table(&crate::names::TableName::from(
+                    identity.target().unwrap().clone()
+                ))
                 .unwrap()
                 .rules()
                 .identities()
@@ -2215,7 +2222,9 @@ mod test_rule_lifecycle {
         assert!(context.rule(&view_identity).is_some());
         assert_eq!(
             context
-                .get_table(&crate::names::TableName::from((identity.target()).clone()))
+                .get_table(&crate::names::TableName::from(
+                    identity.target().unwrap().clone()
+                ))
                 .unwrap()
                 .rules()
                 .resolve(&context)
@@ -2225,7 +2234,7 @@ mod test_rule_lifecycle {
         assert_eq!(
             context
                 .get_view(&crate::names::ViewName::from_full_name(
-                    view_identity.target()
+                    view_identity.target().unwrap()
                 ))
                 .unwrap()
                 .rules()
@@ -2238,11 +2247,13 @@ mod test_rule_lifecycle {
         let sibling = test_helpers::layer(&parent);
         let child = test_helpers::layer(&parent)
             .cancel_rule(&identity)?
-            .dissociate_rule(identity.target(), &identity)?;
+            .dissociate_rule(identity.target().unwrap(), &identity)?;
         assert!(child.rule(&identity).is_none());
         assert_eq!(
             child
-                .get_table(&crate::names::TableName::from((identity.target()).clone()))
+                .get_table(&crate::names::TableName::from(
+                    identity.target().unwrap().clone()
+                ))
                 .unwrap()
                 .rules()
                 .resolve(&child)
@@ -2252,7 +2263,9 @@ mod test_rule_lifecycle {
         assert!(parent.rule(&identity).is_some());
         assert_eq!(
             parent
-                .get_table(&crate::names::TableName::from((identity.target()).clone()))
+                .get_table(&crate::names::TableName::from(
+                    identity.target().unwrap().clone()
+                ))
                 .unwrap()
                 .rules()
                 .resolve(&parent)
@@ -2270,7 +2283,9 @@ mod test_rule_lifecycle {
         assert!(recreated.rule(&identity).unwrap().instead());
         assert_eq!(
             recreated
-                .get_table(&crate::names::TableName::from((identity.target()).clone()))
+                .get_table(&crate::names::TableName::from(
+                    identity.target().unwrap().clone()
+                ))
                 .unwrap()
                 .rules()
                 .resolve(&recreated)
@@ -2307,7 +2322,7 @@ mod test_rule_lifecycle {
         ] {
             let identity = RuleIdentity::new(&target, name);
             let registered = context.rule(&identity).unwrap();
-            assert_eq!(registered.target(), &target);
+            assert_eq!(registered.target(&context), Some(&target));
             let linked = context
                 .get_table(&NamesTableName::from(target.clone()))
                 .unwrap()
@@ -2650,13 +2665,12 @@ mod test_rejected_create_retains_analysis_without_publishing_table {
         let constraint = table.constraint("fk").unwrap().as_foreign_key().unwrap();
         assert!(!constraint.can_publish_to_postgres_catalog());
         assert_eq!(
-            constraint.target_table(),
+            constraint.target_table(pair.context()),
             if bound {
                 Some(fk::name("a", "parent"))
             } else {
                 None
             }
-            .as_ref()
         );
         let context = pair.into_context();
         assert!(
@@ -2689,13 +2703,12 @@ mod test_rejected_create_retains_analysis_without_publishing_table {
             .unwrap();
         let constraint = child.constraint("fk").unwrap().as_foreign_key().unwrap();
         assert_eq!(
-            constraint.target_table(),
+            constraint.target_table(&context),
             if resolved {
                 Some(fk::name("main", "parent"))
             } else {
                 None
             }
-            .as_ref()
         );
         assert_eq!(
             ::serde_json::to_value(constraint.delete_action())?,

@@ -107,11 +107,18 @@ pub(crate) fn generation_dependency_context(
     let g = ColumnName::from("g");
     let original =
         ColumnDefinition::new(&Some(a.clone()), Some(&SemPgBuiltInType::int4()), None, &[]);
+    let mut table = CreateTable::new(
+        &name,
+        vec![original.clone()],
+        CreateTableMode::from_if_not_exists(false),
+        false,
+        &source_span(),
+    );
     let expression = if known {
         SemScalarExpr::column_reference(ColumnReferenceExpr::table_column(
             &AliasName::from("t"),
             &a,
-            &name,
+            table.id(),
             Some(&original),
             false,
         ))
@@ -124,27 +131,18 @@ pub(crate) fn generation_dependency_context(
         expression,
         Some(GeneratedColumnMode::stored()),
     ));
-    let table = CreateTable::new(
-        &name,
-        vec![
-            original,
-            ColumnDefinition::new(
-                &Some(g),
-                Some(&SemPgBuiltInType::int4()),
-                None,
-                &[generated],
-            ),
-            ColumnDefinition::new(
-                &Some(ColumnName::from("b")),
-                Some(&SemPgBuiltInType::int4()),
-                None,
-                &[],
-            ),
-        ],
-        CreateTableMode::from_if_not_exists(false),
-        false,
-        &source_span(),
-    );
+    table.append_declared_column(&ColumnDefinition::new(
+        &Some(g),
+        Some(&SemPgBuiltInType::int4()),
+        None,
+        &[generated],
+    ));
+    table.append_declared_column(&ColumnDefinition::new(
+        &Some(ColumnName::from("b")),
+        Some(&SemPgBuiltInType::int4()),
+        None,
+        &[],
+    ));
     context.insert_create_table(name.full_name(), &table);
     Ok(context)
 }

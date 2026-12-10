@@ -160,8 +160,7 @@ impl CheckColumnConstraint {
             ScalarAnalysisContext::default()
         };
         let valid = EngineFeatureValidation::table_constraint(ast, &mut context, true)?;
-        let result =
-            CheckConstraint::from_ast_expression(ast, &mut context, &canonical, &scope, false);
+        let result = CheckConstraint::from_ast_expression(ast, &mut context, &scope, false);
         let mut check = context.finish_analysis(result)?;
         if !valid {
             check.disallow();

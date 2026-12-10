@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use crate::sem::ColumnConstraintTrait;
 mod ddl;
 mod serial;
@@ -367,9 +369,30 @@ impl ColumnCollection {
     }
 }
 
+/// Identity of a logical table within an in-memory catalog lineage.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct TableId(u64);
+
+impl TableId {
+    pub(crate) fn allocate() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("table identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => return Self(current),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+}
+
 /// `create table` SQL statement
 #[derive(Debug, Clone)]
 pub struct CreateTable {
+    id: TableId,
     serial_sequences: Vec<CreateSequence>,
     name: TableName,
     columns: ColumnCollection,
@@ -638,7 +661,6 @@ impl CreateTable {
 
     pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
         self.columns.rename_relation(old, new);
-        self.rules.rename_relation(old, new);
         for constraint in self.constraints.values_mut() {
             constraint.rename_relation(old, new);
         }
@@ -681,6 +703,12 @@ impl CreateTable {
         self.triggers.dissociate(name);
     }
 
+    /// In-memory identity of this logical table.
+    #[must_use]
+    pub const fn id(&self) -> TableId {
+        self.id
+    }
+
     /// new instance with column definitions
     #[must_use]
     pub fn new(
@@ -692,6 +720,7 @@ impl CreateTable {
     ) -> Self {
         Self {
             name: name.clone(),
+            id: TableId::allocate(),
             serial_sequences: Vec::new(),
             triggers: TriggerReferences::default(),
             rules: RuleReferences::default(),
@@ -721,8 +750,13 @@ impl CreateTable {
         let mut indexes = Vec::new();
         for constraint in self.constraints.values() {
             if !constraint.name().is_empty() {
-                for change in constraint.implicit_changes()? {
-                    indexes.push(change.into_index().with_table_identity(name));
+                for change in constraint.implicit_changes(&TableName::from(name.clone()))? {
+                    indexes.push(
+                        change
+                            .into_index()
+                            .with_table_identity(name)
+                            .with_bound_table(self.id()),
+                    );
                 }
             }
         }
@@ -1305,7 +1339,7 @@ impl CreateTable {
             self.constraints
                 .insert(constraint.name().to_owned(), constraint.clone());
         }
-        constraint.implicit_changes()
+        constraint.implicit_changes(self.name())
     }
 
     pub(crate) fn record_declared_constraint(

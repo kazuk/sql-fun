@@ -45,17 +45,6 @@ impl DefaultColumnConstraint {
         self.sequence_references = vec![sequence];
     }
 
-    pub(crate) fn visit_alter_references(
-        &self,
-        visitor: &mut impl SemanticVisitor,
-        relation: Option<(&FullName, bool)>,
-    ) -> Result<(), AnalysisError> {
-        if let Some((name, view)) = relation {
-            visitor.schema_column(name, view, &self.column_name)?;
-        }
-        self.expr.visit(visitor)
-    }
-
     pub(crate) fn rekey_sequence_reference(
         &mut self,
         old: &FullName,

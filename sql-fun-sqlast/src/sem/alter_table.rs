@@ -1,3 +1,5 @@
+use crate::context::BaseParseContext;
+use crate::sem::TableId;
 mod ddl;
 
 use crate::{
@@ -28,11 +30,17 @@ pub struct AlterTable {
     #[getter(skip)]
     skipped_missing_target: bool,
     #[getter(skip)]
-    resolved_target: Option<TableName>,
+    resolved_target: Option<AlterTableTarget>,
     #[getter(skip)]
     addition_indexes: Option<Vec<CreateIndex>>,
     #[getter(skip)]
     addition_sequences: Vec<CreateSequence>,
+}
+
+#[derive(Debug, Clone)]
+enum AlterTableTarget {
+    Pending(TableName),
+    Bound(TableId),
 }
 
 impl GetSourcePathWithSpan for AlterTable {
@@ -46,16 +54,11 @@ impl AlterTable {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        if let Some(target) = &self.resolved_target {
-            visitor.schema_relation_identity(target.full_name())?;
+        if let Some(id) = self.table_id() {
+            visitor.schema_table(id)?;
         }
         for command in &self.commands {
-            command.visit_references(
-                visitor,
-                self.resolved_target
-                    .as_ref()
-                    .map(|target| (target.full_name(), false)),
-            )?;
+            command.visit_references(visitor, None, self.table_id())?;
         }
         Ok(())
     }
@@ -71,7 +74,7 @@ impl AlterTable {
         sequences: &[CreateSequence],
     ) -> Self {
         let mut statement = Self::new(requested, commands, source);
-        statement.resolved_target = target.cloned();
+        statement.resolved_target = target.cloned().map(AlterTableTarget::Pending);
         statement.analysis_rejected |= target.is_none() || !applicable;
         statement.addition_indexes = Some(indexes.to_vec());
         statement.addition_sequences = sequences.to_vec();
@@ -161,7 +164,7 @@ impl AlterTable {
         source: &SourcePathWithSpan,
     ) -> Self {
         let mut statement = Self::new(table, commands, source);
-        statement.resolved_target = target.cloned();
+        statement.resolved_target = target.cloned().map(AlterTableTarget::Pending);
         statement.analysis_rejected |= target.is_none();
         statement
     }
@@ -173,7 +176,7 @@ impl AlterTable {
         source: &SourcePathWithSpan,
     ) -> Self {
         let mut result = Self::new(table, commands, source);
-        result.resolved_target = target.cloned();
+        result.resolved_target = target.cloned().map(AlterTableTarget::Pending);
         result
     }
     pub(crate) fn analyzed_column_types(
@@ -183,7 +186,7 @@ impl AlterTable {
         source: &SourcePathWithSpan,
     ) -> Self {
         let mut result = Self::new(table, commands, source);
-        result.resolved_target = target.cloned();
+        result.resolved_target = target.cloned().map(AlterTableTarget::Pending);
         result.analysis_rejected |= target.is_none();
         result
     }
@@ -198,7 +201,7 @@ impl AlterTable {
             &[AlterObjSubCommand::analyzed_column_rename(rename)],
             source,
         );
-        statement.resolved_target = target.cloned();
+        statement.resolved_target = target.cloned().map(AlterTableTarget::Pending);
         statement.analysis_rejected = target.is_none() || !rename.can_apply();
         statement
     }
@@ -242,10 +245,34 @@ impl AlterTable {
             .any(|command| matches!(command, AlterObjSubCommand::ChangeConstraint(_)))
     }
 
-    /// Canonical target binding retained by semantic analysis.
-    pub const fn resolved_target(&self) -> Option<&TableName> {
-        self.resolved_target.as_ref()
+    /// Bound table identity retained by semantic analysis.
+    pub const fn table_id(&self) -> Option<TableId> {
+        if let Some(AlterTableTarget::Bound(id)) = self.resolved_target {
+            Some(id)
+        } else {
+            None
+        }
     }
+
+    /// Current name of the ALTER TABLE target.
+    pub fn resolved_target(&self, context: &impl BaseParseContext) -> Option<TableName> {
+        match &self.resolved_target {
+            Some(AlterTableTarget::Bound(id)) => {
+                Some(TableName::from(context.get_table_by_id(*id)?.0.clone()))
+            }
+            Some(AlterTableTarget::Pending(name)) => Some(name.clone()),
+            None => None,
+        }
+    }
+
+    pub(crate) fn bind_target(&mut self, context: &impl ParseContext) {
+        if let Some(AlterTableTarget::Pending(name)) = &self.resolved_target {
+            self.resolved_target = context
+                .get_table_impl(name.full_name())
+                .map(|table| AlterTableTarget::Bound(table.id()));
+        }
+    }
+
     pub(crate) fn table_rename(
         table: &TableName,
         target: Option<&TableName>,
@@ -254,7 +281,7 @@ impl AlterTable {
         source: &SourcePathWithSpan,
     ) -> Self {
         let mut statement = Self::new(table, &[AlterObjSubCommand::rename_to(destination)], source);
-        statement.resolved_target = target.cloned();
+        statement.resolved_target = target.cloned().map(AlterTableTarget::Pending);
         statement.analysis_rejected = target.is_none() || !permitted;
         statement
     }
@@ -274,7 +301,7 @@ impl AlterTable {
         source: &SourcePathWithSpan,
     ) -> Self {
         let mut statement = Self::new(table, commands, source);
-        statement.resolved_target = target.cloned();
+        statement.resolved_target = target.cloned().map(AlterTableTarget::Pending);
         statement.analysis_rejected |= target.is_none();
         statement
     }
@@ -357,7 +384,7 @@ impl AlterTable {
         source: &SourcePathWithSpan,
     ) -> Self {
         let mut statement = Self::new(requested, commands, source);
-        statement.resolved_target = target.cloned();
+        statement.resolved_target = target.cloned().map(AlterTableTarget::Pending);
         statement.analysis_rejected |= target.is_none();
         statement
     }
@@ -427,7 +454,7 @@ impl AlterView {
                     _ => (),
                 }
             }
-            command.visit_references(visitor, binding)?;
+            command.visit_references(visitor, binding, None)?;
         }
         Ok(())
     }
@@ -531,31 +558,28 @@ impl AlterObjSubCommand {
         &self,
         visitor: &mut V,
         relation: Option<(&FullName, bool)>,
+        table: Option<TableId>,
     ) -> Result<(), AnalysisError> {
         match self {
-            Self::Rejected(command) => command.visit_references(visitor, relation),
+            Self::Rejected(command) => command.visit_references(visitor, relation, table),
             Self::ColumnAttributes(change) => {
                 if let Some(definition) = change.binding().definition()
                     && let Some(column) = definition.name()
-                    && let Some((name, view)) = relation
                 {
-                    visitor.schema_column(name, view, column)?;
+                    Self::visit_column(visitor, relation, table, column)?;
                 }
                 Ok(())
             }
             Self::SetColumnDefault(column, expression) => {
-                if let Some((name, view)) = relation {
-                    visitor.schema_column(name, view, column)?;
-                }
+                Self::visit_column(visitor, relation, table, column)?;
                 expression.visit(visitor)
             }
             Self::SetTableColumnDefault(default) => {
-                default.visit_alter_references(visitor, relation)
+                Self::visit_column(visitor, relation, table, default.column_name())?;
+                default.expr().visit(visitor)
             }
             Self::DropColumnDefault(column) => {
-                if let Some((name, view)) = relation {
-                    visitor.schema_column(name, view, column)?;
-                }
+                Self::visit_column(visitor, relation, table, column)?;
                 Ok(())
             }
             Self::AddConstraint(constraint) => constraint.visit_references(visitor),
@@ -572,7 +596,7 @@ impl AlterObjSubCommand {
             Self::AlterColumn(_, definition) => definition.visit_references(visitor),
             Self::ColumnType(change) => {
                 if change.original().is_some() {
-                    visitor.schema_column(change.table().full_name(), false, change.column())?;
+                    Self::visit_column(visitor, relation, table, change.column())?;
                 }
                 if let Some(target) = change.value().target() {
                     visitor.schema_type(target)?;
@@ -593,17 +617,31 @@ impl AlterObjSubCommand {
                 if let Some(source) = change.source()
                     && let Some(column) = source.name()
                 {
-                    visitor.schema_column(change.table().full_name(), false, column)?;
+                    Self::visit_column(visitor, relation, table, column)?;
                 }
                 Ok(())
             }
             Self::DropColumn(change) => {
                 if change.original().is_some() {
-                    visitor.schema_column(change.table().full_name(), false, change.requested())?;
+                    Self::visit_column(visitor, relation, table, change.requested())?;
                 }
                 Ok(())
             }
             _ => Ok(()),
+        }
+    }
+    fn visit_column(
+        visitor: &mut impl SemanticVisitor,
+        relation: Option<(&FullName, bool)>,
+        table: Option<TableId>,
+        column: &ColumnName,
+    ) -> Result<(), AnalysisError> {
+        if let Some(id) = table {
+            visitor.schema_table_column(id, column)
+        } else if let Some((name, view)) = relation {
+            visitor.schema_column(name, view, column)
+        } else {
+            Ok(())
         }
     }
 }

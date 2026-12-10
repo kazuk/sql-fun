@@ -46,8 +46,7 @@ pub(crate) fn table_with_key_candidates() -> CreateTable {
 }
 
 pub(crate) fn add_primary_key(table: &CreateTable, name: &str) -> AlterTable {
-    let primary_key =
-        PrimaryKeyConstraint::new("items_pk", table.name(), &[ColumnName::from(name)]);
+    let primary_key = PrimaryKeyConstraint::new("items_pk", &[ColumnName::from(name)]);
     let constraint = Constraint::primary_key(&primary_key);
     AlterTable::new(
         table.name(),

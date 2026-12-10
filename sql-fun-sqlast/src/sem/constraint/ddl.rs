@@ -305,13 +305,13 @@ mod test_analyze {
         ));
         let result = Constraint::from_ast_table(&syntax, &mut context, &fk::name("a", "child"))?;
         let result = result.as_foreign_key().unwrap();
-        assert_eq!(result.target_table(), Some(&fk::name("a", "parent")));
+        assert_eq!(result.target_table(&context), Some(fk::name("a", "parent")));
         assert_eq!(
             result.target_columns(),
             Some(&[crate::names::ColumnName::from("id")][..])
         );
         fk::reversed_path(&mut context);
-        assert_eq!(result.target_table(), Some(&fk::name("a", "parent")));
+        assert_eq!(result.target_table(&context), Some(fk::name("a", "parent")));
         assert!(context.problems().is_empty());
         Ok(())
     }
@@ -327,7 +327,10 @@ mod test_analyze {
             constraint.target_columns(),
             Some(&[crate::names::ColumnName::from("id")][..])
         );
-        assert_eq!(constraint.target_table(), Some(&fk::name("a", "parent")));
+        assert_eq!(
+            constraint.target_table(&context),
+            Some(fk::name("a", "parent"))
+        );
         assert!(context.problems().is_empty());
     }
 }
@@ -341,10 +344,8 @@ impl Constraint {
         keys: &[ColumnName],
     ) -> Result<Self, AnalysisError> {
         match ast {
-            AstColumnConstraint::PrimaryKey(_, _) => {
-                Ok(Self::ast_table_primary_key(table, name, keys))
-            }
-            AstColumnConstraint::Unique(_) => Ok(Self::ast_table_unique(table, name, keys)),
+            AstColumnConstraint::PrimaryKey(_, _) => Ok(Self::ast_table_primary_key(name, keys)),
+            AstColumnConstraint::Unique(_) => Ok(Self::ast_table_unique(name, keys)),
             AstColumnConstraint::ForeignKey(reference) => {
                 Self::from_ast_foreign_reference(reference, context, table, name, keys)
             }
@@ -352,16 +353,12 @@ impl Constraint {
         }
     }
 
-    pub(crate) fn ast_table_primary_key(
-        table: &TableName,
-        name: &str,
-        keys: &[ColumnName],
-    ) -> Self {
-        Self::primary_key(&PrimaryKeyConstraint::new(name, table, keys))
+    pub(crate) fn ast_table_primary_key(name: &str, keys: &[ColumnName]) -> Self {
+        Self::primary_key(&PrimaryKeyConstraint::new(name, keys))
     }
 
-    pub(crate) fn ast_table_unique(table: &TableName, name: &str, keys: &[ColumnName]) -> Self {
-        Self::unique(&UniqueConstraint::new(name, table, keys))
+    pub(crate) fn ast_table_unique(name: &str, keys: &[ColumnName]) -> Self {
+        Self::unique(&UniqueConstraint::new(name, keys))
     }
 
     pub(crate) fn from_ast_foreign_reference(
@@ -407,15 +404,14 @@ impl Constraint {
         } else {
             true
         };
-        let mut constraint =
-            ForeignKeyConstraint::new(name, Some(table), binding.relation(), keys, &target_columns)
-                .with_attributes(
-                    ast.match_type().as_ref(),
-                    ast.delete_action().as_ref(),
-                    ast.update_action().as_ref(),
-                    ast.deferrability().as_ref(),
-                    ast.validity().as_ref(),
-                );
+        let mut constraint = ForeignKeyConstraint::new(name, binding.id(), keys, &target_columns)
+            .with_attributes(
+                ast.match_type().as_ref(),
+                ast.delete_action().as_ref(),
+                ast.update_action().as_ref(),
+                ast.deferrability().as_ref(),
+                ast.validity().as_ref(),
+            );
         constraint.retain_omitted_target_columns(explicit.is_none());
         constraint.restrict_reference_application(source_valid && target_valid);
         Ok(Self::foreign(&constraint))
@@ -477,22 +473,17 @@ impl Constraint {
             return Ok(());
         }
         let identity =
-            if let (Some(target), Some(columns)) = (key.target_table(), key.target_columns()) {
-                let target_definition = if let Some(pending) = pending
-                    && context.creation_name(pending.name().full_name(), pending.temporary())?
-                        == *target.full_name()
+            if let (Some(id), Some(columns)) = (key.target_table_id(), key.target_columns()) {
+                let target = if let Some(pending) = pending
+                    && pending.id() == id
                 {
                     Some(pending)
                 } else {
-                    context.get_table_impl(target.full_name())
+                    context.get_table_by_id(id).map(|(_, table)| table)
                 };
-                if let Some(table) = target_definition {
-                    table
-                        .matching_temporal_key(columns, primary_only)
-                        .map(str::to_owned)
-                } else {
-                    None
-                }
+                target
+                    .and_then(|table| table.matching_temporal_key(columns, primary_only))
+                    .map(str::to_owned)
             } else {
                 None
             };
@@ -506,10 +497,17 @@ impl Constraint {
         }
         if identity.is_none()
             && key.reference_validation_passed()
-            && let Some(target) = key.target_table()
+            && let Some(target) = key.target_table(context).or_else(|| {
+                let pending = pending?;
+                if key.target_table_id() == Some(pending.id()) {
+                    Some(pending.name().clone())
+                } else {
+                    None
+                }
+            })
         {
             context.report_analysis_problem(AnalysisProblem::ForeignKeyTemporalKeyMissing(
-                target.into(),
+                (&target).into(),
             ))?;
         }
         key.bind_temporal_key(identity);
@@ -626,7 +624,7 @@ mod temporal_foreign_key_tests {
         let key = parent.constraint("span_key").unwrap();
         assert_eq!(key.period_column(), Some(&ColumnName::from("b")));
         assert_eq!(
-            key.implicit_changes().unwrap()[0]
+            key.implicit_changes(parent.name()).unwrap()[0]
                 .clone()
                 .into_index()
                 .access_method(),
@@ -641,8 +639,8 @@ mod temporal_foreign_key_tests {
             .as_foreign_key()
             .unwrap();
         assert_eq!(
-            reference.target_table(),
-            Some(&foreign_keys::name("a", "parent"))
+            reference.target_table(&context),
+            Some(foreign_keys::name("a", "parent"))
         );
         assert_eq!(reference.temporal_key(), Some(Some("span_key")));
     }

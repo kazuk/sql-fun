@@ -1,10 +1,15 @@
 use crate::{
     names::FullName,
-    sem::{AlterTable, AnalysisError, CreateTable, DropTable},
+    sem::{AlterTable, AnalysisError, CreateTable, DropTable, TableId},
 };
 
 /// get table definition
 pub trait TableInfoRead {
+    /// Resolve a visible table identity in the effective catalog.
+    fn get_table_by_id(&self, _id: TableId) -> Option<(&FullName, &CreateTable)> {
+        None
+    }
+
     /// get `CREATE TABLE` statement by `full_name`
     fn get_table_impl(&self, key: &FullName) -> Option<&CreateTable>;
 }

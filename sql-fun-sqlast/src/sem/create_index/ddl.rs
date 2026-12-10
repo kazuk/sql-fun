@@ -66,7 +66,8 @@ mod test_analyze_index_elem_collects_column_order_and_alias {
     #[test]
     fn analyze_index_elem_collects_column_order_and_alias() {
         let keys = index_layers::aliased_index_keys().expect("index syntax");
-        let collection = index_layers::analyze_index_elements(&keys).expect("analyze index elem");
+        let (collection, context) =
+            index_layers::analyze_index_elements(&keys).expect("analyze index elem");
 
         assert_eq!(collection.0.len(), 2);
 
@@ -78,7 +79,10 @@ mod test_analyze_index_elem_collects_column_order_and_alias {
                 let column = binding
                     .table_column_reference()
                     .expect("bound table column");
-                assert_eq!(column.relation(), &FullName::with_schema("public", "items"));
+                assert_eq!(
+                    column.relation(&context),
+                    Some(&FullName::with_schema("public", "items"))
+                );
                 assert_eq!(column.bound_column(), Some(&ColumnName::from("id")));
             }
             _ => panic!("expected column name"),
@@ -92,7 +96,10 @@ mod test_analyze_index_elem_collects_column_order_and_alias {
                 let column = binding
                     .table_column_reference()
                     .expect("bound table column");
-                assert_eq!(column.relation(), &FullName::with_schema("public", "items"));
+                assert_eq!(
+                    column.relation(&context),
+                    Some(&FullName::with_schema("public", "items"))
+                );
                 assert_eq!(column.bound_column(), Some(&ColumnName::from("name")));
             }
             _ => panic!("expected column name"),
@@ -102,7 +109,8 @@ mod test_analyze_index_elem_collects_column_order_and_alias {
     #[test]
     fn analyze_index_elem_collects_expression() {
         let keys = index_layers::expression_index_key().expect("index syntax");
-        let collection = index_layers::analyze_index_elements(&keys).expect("analyze index elem");
+        let (collection, _) =
+            index_layers::analyze_index_elements(&keys).expect("analyze index elem");
 
         assert_eq!(collection.0.len(), 1);
         let item = &collection.0[0];
@@ -135,9 +143,10 @@ impl CreateIndex {
     ) -> Result<Self, AnalysisError> {
         let requested = FullName::from_ast_name(ast.relation().name())?;
         let (target, source) = IndexTargetBinding::resolve(context, &requested);
+        let relation = target.current_name(context).unwrap_or(&requested);
         let name = FullName::new(
-            &target.name().catalog().cloned(),
-            &target.name().schema().cloned(),
+            &relation.catalog().cloned(),
+            &relation.schema().cloned(),
             &LocalName::from(ast.name().as_str()),
         );
         let Some(source) = source else {
@@ -222,7 +231,7 @@ mod test_analyze_index_stmt {
             FullName::with_schema("public", "idx_items")
         );
         assert!(matches!(
-            create_index.target().name().schema(),
+            create_index.target().current_name(&context).unwrap().schema(),
             Some(schema) if schema.as_str() == "public"
         ));
         assert!(!create_index.unique);
@@ -250,7 +259,10 @@ mod test_analyze_index_stmt {
             panic!("expected a retained index");
         };
         assert_eq!(index.target().kind(), Some(Kind::materialized_view()));
-        assert_eq!(index.target().name(), &column_rename::name("projection"));
+        assert_eq!(
+            index.target().current_name(&context),
+            Some(&column_rename::name("projection"))
+        );
         assert!(index.is_applicable());
         assert!(matches!(
             &index.key_columns.0[0].element,
@@ -268,8 +280,11 @@ mod test_analyze_index_stmt {
         let original = column_rename::name("projection_id");
         assert!(context.get_index_impl(&original).is_none());
         let index = context.get_index_impl(&renamed).expect("renamed index");
-        assert_eq!(index.target().name(), &column_rename::name("projection"));
-        let indexes = context.indexes_for_relation(index.target().name());
+        assert_eq!(
+            index.target().current_name(&context),
+            Some(&column_rename::name("projection"))
+        );
+        let indexes = context.indexes_for_relation(index.target().current_name(&context).unwrap());
         assert_eq!(indexes.len(), 1);
         assert_eq!(indexes[0].name(), &renamed);
         assert!(index.is_unique());
@@ -306,7 +321,10 @@ mod test_analyze_index_stmt {
         .into_context();
         let indexes = context.indexes_for_relation(&independent);
         assert_eq!(indexes.len(), 1);
-        assert_eq!(indexes[0].target().name(), &independent);
+        assert_eq!(
+            indexes[0].target().current_name(&context),
+            Some(&independent)
+        );
         assert!(!indexes[0].target().is_partitioned());
         Ok(())
     }
@@ -327,8 +345,8 @@ mod test_analyze_index_stmt {
         };
         assert_eq!(index.target().kind(), Some(Kind::view()));
         assert_eq!(
-            index.target().name(),
-            &FullName::with_schema("earlier", "items")
+            index.target().current_name(&context),
+            Some(&FullName::with_schema("earlier", "items"))
         );
         assert!(!index.is_applicable());
         assert!(context.get_index_impl(index.name()).is_none());

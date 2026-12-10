@@ -1,3 +1,4 @@
+use crate::context::TableInfoRead;
 use crate::{
     AstAndContextPair,
     ast::{Dialect, StatementNode},
@@ -212,7 +213,12 @@ CREATE TABLE "b.b"."t.x"(id bigint NOT NULL);
     let mixed = FullName::with_schema("a", "mixed");
     context.set_get_type_impl_result(
         &mixed,
-        &TypeDefinition::table_ref(&TableName::from(mixed.clone())),
+        &TypeDefinition::table_ref(
+            &TableName::from(mixed.clone()),
+            TableInfoRead::get_table_impl(&context, &mixed)
+                .unwrap()
+                .id(),
+        ),
     );
     context.setup_function(
         "mixed_fun",
@@ -352,7 +358,12 @@ pub(crate) fn table_function_query(sql: &str, infer: bool) -> (SelectStatement, 
     let row_name = FullName::with_schema("public", "row_item");
     context.set_get_type_impl_result(
         &row_name,
-        &TypeDefinition::table_ref(&TableName::from(row_name.clone())),
+        &TypeDefinition::table_ref(
+            &TableName::from(row_name.clone()),
+            TableInfoRead::get_table_impl(&context, &row_name)
+                .unwrap()
+                .id(),
+        ),
     );
     context.setup_function(
         "row_fun",

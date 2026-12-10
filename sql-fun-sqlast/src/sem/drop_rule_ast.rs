@@ -139,7 +139,9 @@ impl SemDropRule {
             )));
         }
         if !found && !ast.if_exists() {
-            return Err(ResolutionFailure::rule(&RuleProblem::missing(&identity)));
+            return Err(ResolutionFailure::rule(&RuleProblem::missing(
+                identity.diagnostic_identity(context),
+            )));
         }
         Ok(Self::new(
             requested,
@@ -202,8 +204,8 @@ mod test_relation_namespace_and_quoted_rule_names_remain_distinct {
         let drop = pair.ast().rule_drop().unwrap();
         assert!(!drop.found());
         assert_eq!(
-            drop.identity().unwrap().target(),
-            &FullName::with_schema("earlier", "item_view")
+            drop.identity().unwrap().current_target(pair.context()),
+            Some(&FullName::with_schema("earlier", "item_view"))
         );
         assert!(
             pair.into_context()

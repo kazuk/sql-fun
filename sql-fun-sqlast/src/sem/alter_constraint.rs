@@ -238,7 +238,7 @@ impl ConstraintTarget {
                 constraint.as_ref(),
                 Constraint::PrimaryKey(_) | Constraint::Unique(_)
             )
-            && let Some(change) = constraint.implicit_changes()?.into_iter().next()
+            && let Some(change) = constraint.implicit_changes(table)?.into_iter().next()
         {
             let index = change.into_index().with_table_identity(table.full_name());
             return Ok(context
@@ -408,10 +408,9 @@ impl AlterConstraint {
         let mut change = Self::resolve(command, context, table, definition.as_ref(), skipped)?;
         if let ConstraintAction::Drop(options) = change.action()
             && change.outcome == ConstraintChangeOutcome::Valid
-            && let Some(table) = table
+            && let Some(id) = definition.as_ref().map(CreateTable::id)
         {
-            let identity =
-                DependencyIdentity::Constraint(table.full_name().clone(), change.name.clone());
+            let identity = DependencyIdentity::Constraint(id, change.name.clone());
             let Some(removals) = drops.resolve(context, identity, options.cascade()) else {
                 context.report_analysis_problem(AnalysisProblem::AlterConstraintInvalid(
                     change.name.clone(),
@@ -423,7 +422,7 @@ impl AlterConstraint {
             if let Some(definition) = definition {
                 for edge in &removals {
                     if let DependencyIdentity::Constraint(owner, name) = edge.dependent()
-                        && owner == table.full_name()
+                        && *owner == id
                     {
                         let target = ConstraintTarget::lookup(definition, name, context);
                         definition.remove_constraint(name, &target);

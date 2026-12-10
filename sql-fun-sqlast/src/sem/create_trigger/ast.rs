@@ -1,3 +1,4 @@
+use crate::sem::create_trigger::TriggerRelation;
 use crate::{
     AstAndContextPair,
     ast::{
@@ -94,6 +95,7 @@ impl SemCreateTrigger {
         let definition = Self::new(
             &identity,
             &target,
+            context,
             SemTriggerTiming::ast_semantic(&timing),
             SemTriggerGranularity::ast_semantic(&granularity),
             &body,
@@ -162,11 +164,14 @@ mod test_resolves_postgres_statement_without_applying {
         let mut context = test_helpers::catalog(Dialect::postgres());
         let statement = test_helpers::resolve(sql, &mut context)?;
         let trigger = statement.trigger().unwrap();
-        assert_eq!(trigger.target(), &FullName::with_schema("public", "items"));
+        assert_eq!(
+            trigger.target(&context),
+            Some(&FullName::with_schema("public", "items"))
+        );
         assert!(context.trigger(trigger.identity()).is_none());
         assert!(
             context
-                .get_table_impl(trigger.target())
+                .get_table_impl(trigger.target(&context).unwrap())
                 .unwrap()
                 .triggers()
                 .names()
@@ -227,7 +232,10 @@ mod test_resolves_postgres_statement_without_applying {
         );
         let trigger = statement.trigger().unwrap();
         assert_eq!(trigger.body().statements().len(), 1);
-        assert_eq!(trigger.target(), &FullName::with_schema("main", "items"));
+        assert_eq!(
+            trigger.target(&context),
+            Some(&FullName::with_schema("main", "items"))
+        );
         if sql.contains("missing") {
             assert!(!trigger.events()[0].columns()[0].found());
         }
@@ -350,7 +358,7 @@ impl SemCreateTrigger {
 impl SemCreateTrigger {
     pub(crate) fn from_ast_transitions(
         ast: &CreateTrigger,
-        _context: &impl ParseContext,
+        context: &impl ParseContext,
         target: &FullName,
     ) -> Vec<TriggerTransition> {
         let mut transitions = Vec::new();
@@ -358,7 +366,7 @@ impl SemCreateTrigger {
             transitions.push(TriggerTransition::new(
                 transition.name(),
                 transition.is_new(),
-                target,
+                TriggerRelation::bind(target, context),
             ));
         }
         transitions
@@ -525,7 +533,10 @@ mod test_postgres_preserves_quoted_trigger_identity {
             let relation = FullName::with_schema("public", target);
             let key =
                 TriggerIdentity::postgres(&relation, &FullName::with_schema("public", "audit"));
-            assert_eq!(context.trigger(&key).unwrap().target(), &relation);
+            assert_eq!(
+                context.trigger(&key).unwrap().target(&context),
+                Some(&relation)
+            );
         }
         Ok(())
     }
@@ -541,10 +552,16 @@ mod test_postgres_preserves_quoted_trigger_identity {
         let identity = TriggerIdentity::sqlite(&FullName::with_schema("temp", "audit"));
         let trigger = context.trigger(&identity).unwrap();
         assert!(trigger.temporary());
-        assert_eq!(trigger.target(), &FullName::with_schema("main", "items"));
-        let names = context.get_table_impl(trigger.target()).unwrap().triggers();
+        assert_eq!(
+            trigger.target(&context),
+            Some(&FullName::with_schema("main", "items"))
+        );
+        let names = context
+            .get_table_impl(trigger.target(&context).unwrap())
+            .unwrap()
+            .triggers();
         assert!(std::ptr::eq(
-            names.resolve(&context, trigger.target())[0],
+            names.resolve(&context, trigger.target(&context).unwrap())[0],
             trigger
         ));
         Ok(())
@@ -562,7 +579,7 @@ impl SemCreateTrigger {
             && (!ast.replace() || existing.constraint().is_some() || ast.constraint().is_some())
         {
             return Err(ResolutionFailure::trigger(&TriggerProblem::duplicate(
-                identity,
+                identity.diagnostic_identity(context),
             )));
         }
         Ok(())
@@ -784,7 +801,7 @@ impl SemTriggerConstraint {
             })
             .transpose()?;
         Ok(Self::new(
-            &relation,
+            relation.map(|name| TriggerRelation::bind(&name, context)),
             ast.deferrable(),
             ast.initially_deferred(),
         ))
@@ -812,11 +829,16 @@ mod test_constraint_from_retains_referenced_relation {
         )?;
         let definition = statement.trigger().unwrap();
         let expected = FullName::with_schema("public", referenced);
-        assert_eq!(definition.constraint().unwrap().relation(), Some(&expected));
-        if let Some(id) = definition.view_target() {
-            assert!(definition.dependencies().views().contains(&id));
+        assert_eq!(
+            definition.constraint().unwrap().relation(&context),
+            Some(&expected)
+        );
+        use crate::context::{TableInfoRead, ViewInfoRead};
+        if let Some(table) = context.get_table_impl(&expected) {
+            assert!(definition.dependencies().tables().contains(&table.id()));
         } else {
-            assert!(definition.dependencies().relations().contains(&expected));
+            let view = context.get_view_impl(&expected).unwrap();
+            assert!(definition.dependencies().views().contains(&view.id()));
         }
         assert_eq!(context.reported_problem_count(), 0);
         Ok(())

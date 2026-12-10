@@ -11,16 +11,21 @@ use crate::{
     sem::{
         ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
         ConstraintAction, ConstraintChangeOutcome, CreateIndex, CreateTable, DropTable,
-        ImplicitChange, Kind, problem::CreationProblem, search_path::expand_relation_search_path,
+        ImplicitChange, Kind, TableId, problem::CreationProblem,
+        search_path::expand_relation_search_path,
     },
 };
 
 #[derive(Clone, Debug, Default)]
-pub struct TableDefinitionCollection(TrieMap<CreateTable>, Vec<FullName>);
+pub struct TableDefinitionCollection {
+    definitions: TrieMap<CreateTable>,
+    names: Vec<FullName>,
+    names_by_id: std::collections::HashMap<TableId, FullName>,
+}
 
 impl TableDefinitionCollection {
     pub(super) fn append_names(&self, names: &mut Vec<FullName>) {
-        for name in &self.1 {
+        for name in &self.names {
             if !names.contains(name) {
                 names.push(name.clone());
             }
@@ -28,25 +33,46 @@ impl TableDefinitionCollection {
     }
 
     pub(super) fn sqlite_name(&self, name: &FullName) -> Option<FullName> {
-        self.1
+        self.names
             .iter()
             .find(|candidate| candidate.sqlite_eq(name))
             .cloned()
     }
 
     pub(super) fn insert_create_table(&mut self, name: &FullName, create_table: &CreateTable) {
-        self.0.insert(&name.to_string(), create_table.clone());
-        if !self.1.contains(name) {
-            self.1.push(name.clone());
+        if let Some(previous) = self.get(name) {
+            let previous_id = previous.id();
+            if self.names_by_id.get(&previous_id) == Some(name) {
+                self.names_by_id.remove(&previous_id);
+            }
+        }
+        self.names_by_id.insert(create_table.id(), name.clone());
+        self.definitions
+            .insert(&name.to_string(), create_table.clone());
+        if !self.names.contains(name) {
+            self.names.push(name.clone());
         }
     }
 
     fn get(&self, name: &FullName) -> Option<&CreateTable> {
-        self.0.get(&name.to_string())
+        self.definitions.get(&name.to_string())
     }
 }
 
 impl TableInfoRead for SchemaCatalog {
+    fn get_table_by_id(&self, id: TableId) -> Option<(&FullName, &CreateTable)> {
+        let name = match self.tables.names_by_id.get(&id) {
+            Some(name) => name,
+            None => self.base.get_table_by_id(id)?.0,
+        };
+        let definition = self.get_table_impl(name)?;
+        if definition.id() == id {
+            Some((name, definition))
+        } else {
+            None
+        }
+    }
+
     fn get_table_impl(&self, key: &FullName) -> Option<&CreateTable> {
         let identity = self.relation_identity(key);
         let key = &identity;
@@ -88,7 +114,11 @@ impl SchemaFileContext {
                 .collect()
         };
         let mut indexes = Vec::new();
-        for index in candidates {
+        for mut index in candidates {
+            if !index.bind_pending_table(self) {
+                return AnalysisError::raise_unexpected_none("index target table")
+                    .map_err(Into::into);
+            }
             if !self.permits_relation_creation(index.name(), Kind::index(), false, false)? {
                 return Err(AlterTableApplicationError::Rejected);
             }
@@ -110,7 +140,7 @@ impl SchemaFileContext {
 
     fn apply_registered_constraint_removals(
         &mut self,
-        table: &FullName,
+        table: TableId,
         statement: &AlterTable,
     ) -> Result<(), AnalysisError> {
         for command in statement.commands() {
@@ -123,7 +153,7 @@ impl SchemaFileContext {
                     DependencyRemovalSource::from_alter_table(statement),
                 )?;
                 self.clear_dependencies(&DependencyIdentity::Constraint(
-                    table.clone(),
+                    table,
                     change.name().clone(),
                 ));
             }
@@ -141,12 +171,12 @@ impl SchemaFileContext {
             };
             if change.outcome() == ConstraintChangeOutcome::Valid
                 && !matches!(change.action(), ConstraintAction::Drop(_))
-                && let Some(target) = change.table()
+                && let Some(target) = change
+                    .table()
+                    .as_ref()
+                    .and_then(|name| self.get_table_impl(name.full_name()))
             {
-                let identity = DependencyIdentity::Constraint(
-                    target.full_name().clone(),
-                    change.name().clone(),
-                );
+                let identity = DependencyIdentity::Constraint(target.id(), change.name().clone());
                 for edge in self.registered_dependents(&identity).to_vec() {
                     edge.change_constraint(self, alter_table, change)?;
                 }
@@ -187,19 +217,19 @@ impl SchemaFileContext {
                 .map_err(Into::into);
         }
         let table_name = alter_table.table();
-        let bound_table = alter_table.resolved_target().map(|target| {
-            self.get_table_impl(target.full_name())
-                .cloned()
-                .map(|table| (target.full_name().clone(), table))
-        });
-        let table = bound_table.unwrap_or_else(|| self.table_for_update(table_name));
+        let table = if let Some(id) = alter_table.table_id() {
+            self.get_table_by_id(id)
+                .map(|(name, definition)| (name.clone(), definition.clone()))
+        } else {
+            self.table_for_update(table_name)
+        };
         let Some((key, mut table)) = table else {
             self.report_analysis_problem(AnalysisProblem::table_not_found(table_name))?;
             return Err(AlterTableApplicationError::Rejected);
         };
 
         if alter_table.has_constraint_changes() {
-            self.apply_registered_constraint_removals(&key, alter_table)?;
+            self.apply_registered_constraint_removals(table.id(), alter_table)?;
             if let Some(updated) = self.get_table_impl(&key) {
                 table = updated.clone();
             }
@@ -234,7 +264,7 @@ impl SchemaFileContext {
         self.apply_activation_effects(alter_table)?;
         if self.dialect() == Dialect::postgres() {
             self.inner.catalog.update_column_types(
-                &key,
+                table.id(),
                 previous_table.declared_columns(),
                 table.declared_columns(),
             );
@@ -250,10 +280,10 @@ impl SchemaFileContext {
             self.inner.catalog.store_sequence(sequence.name(), sequence);
         }
         self.apply_registered_constraint_changes(alter_table)?;
-        self.register_new_foreign_keys(&key, &table, Some(&previous_table));
+        self.register_new_foreign_keys(&table, Some(&previous_table));
         self.inner
             .catalog
-            .sync_altered_sequence_defaults(&key, &table, alter_table);
+            .sync_altered_sequence_defaults(&table, alter_table);
         Ok(())
     }
 }
@@ -320,17 +350,13 @@ impl TableInfoWrite for SchemaFileContext {
 
     fn register_created_table_dependencies(
         &mut self,
-        name: &FullName,
+        _name: &FullName,
         table: &CreateTable,
     ) -> Result<(), AnalysisError> {
-        self.register_new_foreign_keys(name, table, None);
-        self.inner
-            .catalog
-            .register_table_sequence_defaults(name, table);
+        self.register_new_foreign_keys(table, None);
+        self.inner.catalog.register_table_sequence_defaults(table);
         if self.dialect() == Dialect::postgres() {
-            self.inner
-                .catalog
-                .register_column_types(name, table.declared_columns());
+            self.inner.catalog.register_table_column_types(table);
         }
         Ok(())
     }

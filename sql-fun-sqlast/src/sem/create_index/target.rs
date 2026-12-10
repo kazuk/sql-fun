@@ -1,11 +1,12 @@
 //! Target binding and relation-dependent operations for indexes.
 
+use crate::context::BaseParseContext;
 use crate::{
     context::{IndexRenameTargetUpdate, ParseContext},
     names::{ColumnName, FullName, TableName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, CreateTable, CreateTableAs, DataSource, Kind,
-        ViewId, ViewLike,
+        TableId, ViewId,
         problem::{IndexProblem, IndexProblemKind},
         search_path::expand_relation_search_path,
     },
@@ -14,21 +15,25 @@ use crate::{
 /// Completed relation lookup for a CREATE INDEX statement.
 #[derive(Clone, Debug)]
 pub struct IndexTargetBinding {
-    name: FullName,
+    relation: IndexRelation,
     kind: Option<Kind>,
-    view: Option<ViewId>,
     partitioned: bool,
-    resolved: bool,
+}
+
+#[derive(Clone, Debug)]
+enum IndexRelation {
+    Unbound(FullName),
+    PendingTable(FullName),
+    Table(TableId),
+    View(ViewId),
 }
 
 impl IndexTargetBinding {
     pub(crate) fn table(name: &TableName, partitioned: bool) -> Self {
         Self {
-            name: name.full_name().clone(),
+            relation: IndexRelation::PendingTable(name.full_name().clone()),
             kind: Some(Kind::table()),
-            view: None,
             partitioned,
-            resolved: true,
         }
     }
 
@@ -45,32 +50,33 @@ impl IndexTargetBinding {
             return (Self::rejected(&name, Some(kind)), None);
         };
         let alias = AliasSpec::from_local_name(&name.local_name());
-        let view = context.get_view_impl(&name).map(ViewLike::id);
-        let target = Self {
-            name,
-            kind: Some(kind),
-            view,
-            partitioned: behavior.is_partitioned_target(),
-            resolved: true,
-        };
-        let source = if let Some(id) = view {
-            Some(DataSource::bound_view(id, &alias))
+        let (relation, source) = if let Some(view) = context.get_view_impl(&name) {
+            (
+                IndexRelation::View(view.id()),
+                DataSource::bound_view(view.id(), &alias),
+            )
+        } else if let Some(table) = context.get_table_impl(&name) {
+            (
+                IndexRelation::Table(table.id()),
+                DataSource::bound_table(table.id(), &alias),
+            )
         } else {
-            Some(DataSource::bound_table(
-                &TableName::from(target.name().clone()),
-                &alias,
-            ))
+            return (Self::rejected(&name, Some(kind)), None);
         };
+        let target = Self {
+            relation,
+            kind: Some(kind),
+            partitioned: behavior.is_partitioned_target(),
+        };
+        let source = Some(source);
         (target, source)
     }
 
     fn rejected(name: &FullName, kind: Option<Kind>) -> Self {
         Self {
-            name: name.clone(),
+            relation: IndexRelation::Unbound(name.clone()),
             kind,
-            view: None,
             partitioned: false,
-            resolved: false,
         }
     }
 
@@ -95,13 +101,16 @@ impl IndexTargetBinding {
         &self,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
+        let IndexRelation::Unbound(name) = &self.relation else {
+            return Ok(());
+        };
         let problem = if self.kind.is_some() {
             AnalysisProblem::index(&IndexProblem::target(
-                self.name(),
+                name,
                 IndexProblemKind::invalid_create_target(),
             ))
         } else {
-            AnalysisProblem::relation_not_found(&TableName::from(self.name.clone()))
+            AnalysisProblem::relation_not_found(&TableName::from(name.clone()))
         };
         context.report_analysis_problem(problem)
     }
@@ -125,11 +134,6 @@ impl IndexTargetBinding {
         target.prepare_index_rename(old, new, constraint)
     }
 
-    /// Canonical name when found, or the requested name after a failed lookup.
-    pub const fn name(&self) -> &FullName {
-        &self.name
-    }
-
     /// Kind of the relation found, including an ineligible match.
     pub const fn kind(&self) -> Option<Kind> {
         self.kind
@@ -142,34 +146,52 @@ impl IndexTargetBinding {
 
     /// Whether the lookup bound an eligible index target.
     pub const fn is_resolved(&self) -> bool {
-        self.resolved
+        !matches!(self.relation, IndexRelation::Unbound(_))
     }
 
-    pub(crate) const fn is_table(&self) -> bool {
-        matches!(self.kind, Some(Kind::Table)) && self.resolved
-    }
-
-    pub(crate) const fn view_id(&self) -> Option<ViewId> {
-        self.view
-    }
-
-    pub(crate) fn current_name<'a>(
-        &'a self,
-        context: &'a impl ParseContext,
-    ) -> Option<&'a FullName> {
-        match self.view {
-            Some(id) => Some(context.get_view_by_id(id)?.0),
-            None => Some(&self.name),
+    /// Bound index target when it is a table.
+    pub const fn table_id(&self) -> Option<TableId> {
+        if let IndexRelation::Table(id) = self.relation {
+            Some(id)
+        } else {
+            None
         }
     }
 
-    pub(crate) fn set_name(&mut self, name: &FullName) {
-        self.name = name.clone();
+    pub(crate) const fn view_id(&self) -> Option<ViewId> {
+        if let IndexRelation::View(id) = self.relation {
+            Some(id)
+        } else {
+            None
+        }
     }
 
-    pub(crate) fn rename_table(&mut self, old: &TableName, new: &TableName) {
-        if self.is_table() && self.name() == old.full_name() {
-            self.set_name(new.full_name());
+    /// Current catalog name, or the requested name on an unbound target.
+    pub fn current_name<'a>(&'a self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
+        match &self.relation {
+            IndexRelation::Table(id) => Some(context.get_table_by_id(*id)?.0),
+            IndexRelation::View(id) => Some(context.get_view_by_id(*id)?.0),
+            IndexRelation::Unbound(name) | IndexRelation::PendingTable(name) => Some(name),
+        }
+    }
+
+    pub(crate) fn bind_table(&mut self, id: TableId) {
+        self.relation = IndexRelation::Table(id);
+    }
+
+    pub(crate) fn bind_pending_table(&mut self, context: &impl ParseContext) -> bool {
+        if let IndexRelation::PendingTable(name) = &self.relation {
+            let Some(table) = context.get_table_impl(name) else {
+                return false;
+            };
+            self.bind_table(table.id());
+        }
+        true
+    }
+
+    pub(crate) fn move_pending_table(&mut self, name: &FullName) {
+        if let IndexRelation::PendingTable(current) = &mut self.relation {
+            current.clone_from(name);
         }
     }
 }

@@ -5,7 +5,7 @@ use crate::{
     names::{ColumnName, FullName},
     sem::{
         AlterConstraint, AlterTable, AnalysisError, CreateTable, DropFunction, DropSequence,
-        DropView, OperatorIdentity, OwnershipIdentity, SourcePathWithSpan, TypeReference,
+        DropView, OperatorIdentity, OwnershipIdentity, SourcePathWithSpan, TableId, TypeReference,
         ViewDropCause, ViewId,
     },
 };
@@ -19,16 +19,20 @@ use std::{
 pub enum DependencyIdentity {
     /// A relation identified by its canonical name.
     Relation(FullName),
+    /// A bound table.
+    Table(TableId),
     /// A bound ordinary or materialized view.
     View(ViewId),
     /// A sequence identified by its canonical catalog name.
     Sequence(FullName),
     /// A column qualified by its relation, including a composite backing relation.
     Column(FullName, ColumnName),
+    /// A named column belonging to a bound table.
+    TableColumn(TableId, ColumnName),
     /// A named column belonging to a bound view.
     ViewColumn(ViewId, ColumnName),
     /// The current default of a bound table column.
-    ColumnDefault(FullName, ColumnName),
+    ColumnDefault(TableId, ColumnName),
     /// A named type, or its generated array when the reference denotes an array.
     Type(TypeReference),
     /// An exact routine overload.
@@ -36,13 +40,13 @@ pub enum DependencyIdentity {
     /// A view default that references a relation or its row type.
     ViewDefault(ViewId),
     /// A constraint identified by its canonical table and local constraint name.
-    Constraint(FullName, String),
+    Constraint(TableId, String),
     /// An index identified by its canonical catalog name.
     Index(FullName),
     /// An operator identified by its qualified name and exact operand types.
     Operator(Arc<OperatorIdentity>),
     /// An unnamed inline foreign key and its retained declaration slot.
-    InlineForeignKey(FullName, usize),
+    InlineForeignKey(TableId, usize),
 }
 
 impl DependencyIdentity {
@@ -68,6 +72,11 @@ impl DependencyIdentity {
         context: &'a impl ParseContext,
     ) -> Option<&'a FullName> {
         match self {
+            Self::Table(id)
+            | Self::TableColumn(id, _)
+            | Self::ColumnDefault(id, _)
+            | Self::Constraint(id, _)
+            | Self::InlineForeignKey(id, _) => Some(context.get_table_by_id(*id)?.0),
             Self::Type(reference) => reference.effective_name(context),
             Self::Routine(identity) => Some(identity.name()),
             Self::View(id) | Self::ViewDefault(id) | Self::ViewColumn(id, _) => {
@@ -82,11 +91,13 @@ impl DependencyIdentity {
             Self::Relation(name)
             | Self::Sequence(name)
             | Self::Column(name, _)
-            | Self::ColumnDefault(name, _)
-            | Self::Index(name)
-            | Self::Constraint(name, _)
-            | Self::InlineForeignKey(name, _) => Some(name),
-            Self::Operator(_)
+            | Self::Index(name) => Some(name),
+            Self::Table(_)
+            | Self::TableColumn(..)
+            | Self::ColumnDefault(..)
+            | Self::Constraint(..)
+            | Self::InlineForeignKey(..)
+            | Self::Operator(_)
             | Self::Type(_)
             | Self::Routine(_)
             | Self::ViewColumn(..)
@@ -217,6 +228,12 @@ impl<'a> DependencyRemovalSource<'a> {
             .any(|edge| edge.dependent().is_relation(name))
     }
 
+    pub(crate) fn removes_table(self, id: TableId) -> bool {
+        self.dependents
+            .iter()
+            .any(|edge| edge.dependent() == &DependencyIdentity::Table(id))
+    }
+
     pub(crate) fn removes_view(self, id: ViewId) -> bool {
         let planned = match self.statement {
             RemovalStatement::DropView(drop) => drop.removals().contains(&id),
@@ -245,11 +262,9 @@ impl<'a> DependencyRemovalSource<'a> {
         }
     }
 
-    pub(crate) fn record_table_history(self, target: &FullName, table: &mut CreateTable) {
+    pub(crate) fn record_table_history(self, table: &mut CreateTable) {
         if let RemovalStatement::AlterTable(statement) = self.statement
-            && statement
-                .resolved_target()
-                .is_none_or(|target_table| target_table.full_name() != target)
+            && statement.table_id() != Some(table.id())
         {
             table.record_cascade_source(statement);
         }
@@ -431,6 +446,8 @@ impl DependencyDropAnalysis {
         contains(dependent)
             || matches!(dependent, DependencyIdentity::Column(owner, _)
                 if contains(&DependencyIdentity::Relation(owner.clone())))
+            || matches!(dependent, DependencyIdentity::TableColumn(id, _) | DependencyIdentity::ColumnDefault(id, _) | DependencyIdentity::Constraint(id, _) | DependencyIdentity::InlineForeignKey(id, _)
+                if contains(&DependencyIdentity::Table(*id)))
             || matches!(dependent, DependencyIdentity::ViewColumn(id, _)
                 if contains(&DependencyIdentity::View(*id)))
     }

@@ -1,5 +1,6 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use crate::sem::TableId;
 use crate::{
     ast::{
         Column as AstColumn, ColumnConstraint as AstColumnConstraint, Dialect as AstDialect,
@@ -15,15 +16,22 @@ use ::sql_fun_core::analysis_problem::SerialProblem;
 pub(crate) struct SerialSequences(Vec<CreateSequence>);
 
 impl SerialSequences {
-    pub(crate) fn into_sequences(self) -> Vec<CreateSequence> {
+    pub(crate) fn into_sequences(mut self, id: Option<TableId>) -> Vec<CreateSequence> {
+        for sequence in &mut self.0 {
+            sequence.bind_serial_owner(id);
+        }
         self.0
     }
 
-    pub(super) fn into_sequences_at(mut self, source: &SourcePathWithSpan) -> Vec<CreateSequence> {
+    pub(super) fn into_sequences_at(
+        mut self,
+        source: &SourcePathWithSpan,
+        id: TableId,
+    ) -> Vec<CreateSequence> {
         for sequence in &mut self.0 {
             sequence.set_creation_location(Some(source));
         }
-        self.into_sequences()
+        self.into_sequences(Some(id))
     }
 
     pub(in crate::sem::create_table) fn stage(
@@ -35,7 +43,7 @@ impl SerialSequences {
     ) -> FullName {
         let name = self.next_name(context, table, column);
         let mut sequence = CreateSequence::new(&name).with_temporary(temporary);
-        sequence.bind_owner(table, &ColumnName::from(column));
+        sequence.stage_serial_owner(ColumnName::from(column));
         self.0.push(sequence);
         name
     }

@@ -32,8 +32,8 @@ fn statistics_changes_are_bound_and_applied(
         .expect("analyzed ALTER TABLE");
     assert_eq!(statement.validate_analysis().is_ok(), applicable);
     assert_eq!(
-        statement.resolved_target(),
-        Some(&test_helpers::table_name())
+        statement.resolved_target(result.context()),
+        Some(test_helpers::table_name())
     );
     let change = statement.commands()[0]
         .column_attribute_change()
@@ -335,7 +335,7 @@ fn if_exists_retains_a_skipped_missing_target() -> testresult::TestResult {
     )?;
     let statement = result.ast().alter_table_statement().unwrap();
     assert!(statement.is_no_op());
-    assert!(statement.resolved_target().is_none());
+    assert!(statement.resolved_target(result.context()).is_none());
     assert!(result.context().problems().is_empty());
     Ok(())
 }
@@ -347,7 +347,10 @@ fn canonical_binding_survives_freezing_and_preserves_quoted_names() -> testresul
     let result = test_helpers::apply(context, r#"ALTER TABLE "T" ALTER "A" SET STATISTICS 25"#)?;
     let target = NamesTableName::from(NamesFullName::with_schema("public", "T"));
     let statement = result.ast().alter_table_statement().unwrap();
-    assert_eq!(statement.resolved_target(), Some(&target));
+    assert_eq!(
+        statement.resolved_target(result.context()),
+        Some(target.clone())
+    );
     let context = test_helpers::child(result.into_context().freeze());
     assert_eq!(
         context

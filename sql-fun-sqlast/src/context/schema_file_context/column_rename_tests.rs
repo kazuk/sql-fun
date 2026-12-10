@@ -46,7 +46,13 @@ fn rename_preserves_attributes_order_history_and_parent(
     assert!(result.context().problems().is_empty());
     let change = result.ast().alter_table_statement().unwrap();
     assert!(change.validate_analysis().is_ok());
-    assert_eq!(change.resolved_target().unwrap().full_name(), &name("t"));
+    assert_eq!(
+        change
+            .resolved_target(result.context())
+            .unwrap()
+            .full_name(),
+        &name("t")
+    );
     assert_eq!(
         change.column_rename_change().unwrap().source(),
         Some(&before)
@@ -215,7 +221,7 @@ fn unqualified_foreign_keys_keep_creation_time_identity(
         Some([ColumnName::from("renamed")].as_slice())
     );
     assert_eq!(
-        fk.primary_key_table()
+        fk.primary_key_table(&context)
             .unwrap()
             .full_name()
             .schema()

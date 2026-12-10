@@ -229,7 +229,7 @@ impl UpdateStatement {
             &predicate,
             &returning,
         );
-        update.target.retain_view(table.view_id());
+        update.target.retain_binding(context, table.view_id());
         update.set_modifiers(
             table.view_support(),
             ast.or_conflict(),
@@ -444,7 +444,7 @@ impl UpdateStatement {
             );
             if context
                 .get_index(&name)
-                .is_none_or(|index| !index.belongs_to(table.name()))
+                .is_none_or(|index| !index.belongs_to(context, table.name()))
             {
                 context.report_analysis_problem(AnalysisProblem::update(
                     UpdateProblemKind::index_hint(),

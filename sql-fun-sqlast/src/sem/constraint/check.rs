@@ -1,4 +1,5 @@
 use crate::sem::CommonType;
+use crate::sem::TableId;
 use crate::{
     ast::{
         ColumnConstraint as AstColumnConstraint, Dialect, TableConstraint as AstTableConstraint,
@@ -16,7 +17,7 @@ use crate::{
 #[derive(Debug, Clone)]
 pub struct CheckConstraint {
     name: String,
-    table: Option<TableName>,
+    table: Option<TableId>,
     expression: Box<SemScalarExpr>,
     no_inherit: bool,
     not_valid: bool,
@@ -27,13 +28,13 @@ pub struct CheckConstraint {
 impl CheckConstraint {
     pub(crate) fn analyze(
         context: &mut impl ParseContext,
-        table: &TableName,
+        table: Option<TableId>,
         name: &str,
         expression: &SemScalarExpr,
     ) -> Result<Self, AnalysisError> {
         let mut result = Self {
             name: name.to_owned(),
-            table: Some(table.clone()),
+            table,
             expression: Box::new(expression.clone()),
             no_inherit: false,
             not_valid: false,
@@ -109,8 +110,8 @@ impl CheckConstraint {
         &self.name
     }
     /// Completed target binding; None records a missing target.
-    pub const fn table(&self) -> Option<&TableName> {
-        self.table.as_ref()
+    pub const fn table_id(&self) -> Option<TableId> {
+        self.table
     }
     pub(crate) fn missing_target(&mut self) {
         self.table = None;
@@ -138,11 +139,6 @@ impl CheckConstraint {
     }
     pub(crate) fn rename_column(&mut self, rename: &ColumnRename) -> Result<(), AnalysisError> {
         self.expression.walk(&mut ColumnRenamer::new(rename))
-    }
-    pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        if let Some(table) = &mut self.table {
-            table.rename_reference(old, new);
-        }
     }
     pub(crate) fn walk(
         &mut self,
@@ -231,7 +227,7 @@ impl CheckConstraint {
         } else {
             ScalarAnalysisContext::default()
         };
-        let mut check = Self::from_ast_expression(ast, context, target, &scope, alter)?;
+        let mut check = Self::from_ast_expression(ast, context, &scope, alter)?;
         let name = check.name().to_owned();
         if table.is_none() {
             context.report_analysis_problem(AnalysisProblem::relation_not_found(target))?;
@@ -246,7 +242,6 @@ impl CheckConstraint {
     pub(crate) fn from_ast_expression(
         ast: &AstTableConstraint,
         context: &mut impl ParseContext,
-        target: &TableName,
         scope: &ScalarAnalysisContext<'_>,
         alter: bool,
     ) -> Result<Self, AnalysisError> {
@@ -256,7 +251,7 @@ impl CheckConstraint {
         let expression = SemScalarExpr::from_ast_in(syntax, context, scope)?;
         let mut check = Self::analyze(
             context,
-            target,
+            scope.declared_table_id(),
             ast.name().as_deref().unwrap_or_default(),
             &expression,
         )?;

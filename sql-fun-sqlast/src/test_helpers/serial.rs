@@ -1,4 +1,5 @@
 //! Minimal catalog for serial declaration and schema transition tests.
+use crate::context::TableInfoRead;
 use crate::{
     context::{BaseParseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext},
     names::{ColumnName, FullName, SchemaName},
@@ -65,7 +66,10 @@ pub(crate) fn assert_view_sequence_cascade(
         ColumnName::from("n"),
     );
     let sequence_id = DependencyIdentity::Sequence(sequence.clone());
-    let default_id = DependencyIdentity::ColumnDefault(table.clone(), id.clone());
+    let default_id = DependencyIdentity::ColumnDefault(
+        TableInfoRead::get_table_impl(parent, &table).unwrap().id(),
+        id.clone(),
+    );
     assert!(parent.get_view_impl(view).is_some());
     assert!(child.get_view_impl(view).is_none());
     assert!(parent.get_sequence_impl(&sequence).is_some());

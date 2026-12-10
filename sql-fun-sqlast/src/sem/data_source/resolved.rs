@@ -1,3 +1,4 @@
+use crate::sem::TableId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
@@ -23,7 +24,7 @@ impl DataSource {
         column: &ColumnName,
     ) -> Option<ColumnName> {
         let target = match self {
-            Self::Table(table) => table.name().full_name(),
+            Self::Table(table) => table.name(context)?,
             Self::View(view) => view.name(context)?,
             _ => return None,
         };
@@ -270,7 +271,10 @@ mod test_sqlite_cte_precedes_case_insensitive_catalog_lookup {
                 .get_type_cloned()
                 .is_some()
         );
-        assert_eq!(test_helpers::bound_sources(&mut query)?, [expected_source]);
+        assert_eq!(
+            test_helpers::bound_sources(&mut query, &context)?,
+            [expected_source]
+        );
         Ok(())
     }
 
@@ -292,14 +296,17 @@ mod test_sqlite_cte_precedes_case_insensitive_catalog_lookup {
             .into_select_statemtnt()
             .unwrap();
         assert_eq!(context.reported_problem_count(), 0);
-        assert_eq!(test_helpers::bound_sources(&mut query)?, [expected_source]);
+        assert_eq!(
+            test_helpers::bound_sources(&mut query, &context)?,
+            [expected_source]
+        );
         Ok(())
     }
 }
 
 impl DataSource {
-    pub(crate) fn bound_table(name: &TableName, alias: &AliasSpec) -> Self {
-        TableDataSource::new_data_source(name, alias)
+    pub(crate) fn bound_table(id: TableId, alias: &AliasSpec) -> Self {
+        TableDataSource::new_data_source(id, alias)
     }
 
     pub(crate) fn bound_view(id: ViewId, alias: &AliasSpec) -> Self {
@@ -307,8 +314,8 @@ impl DataSource {
     }
 
     fn from_relation_name(context: &impl ParseContext, name: &FullName, alias: &AliasSpec) -> Self {
-        if context.get_table(&TableName::from(name.clone())).is_some() {
-            Self::bound_table(&TableName::from(name.clone()), alias)
+        if let Some(table) = context.get_table_impl(name) {
+            Self::bound_table(table.id(), alias)
         } else {
             match context.get_view(&ViewName::from_full_name(name)) {
                 Some(view) => Self::bound_view(view.id(), alias),

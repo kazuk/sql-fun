@@ -29,7 +29,10 @@ fn binds_system_attribute(
     assert_eq!(result.is_not_null(), &Some(true));
     let expression = result.expression().unwrap();
     let binding = expression.system_column_reference().unwrap();
-    assert_eq!(binding.relation(), &FullName::with_schema("public", "t"));
+    assert_eq!(
+        binding.relation(&context),
+        Some(&FullName::with_schema("public", "t"))
+    );
     assert_eq!(binding.alias().as_str(), "c");
     assert_eq!(binding.attribute().as_str(), attribute);
     assert!(expression.get_column_def().is_none());

@@ -148,7 +148,7 @@ mod test_from_ast {
             let drop = pair.ast().trigger_drop().unwrap();
             assert!(!drop.found());
             assert!(drop.if_exists());
-            assert!(drop.target().is_none());
+            assert!(drop.target(pair.context()).is_none());
             assert_eq!(test_helpers::active_count(&pair.into_context().freeze()), 2);
             let mut context = test_helpers::layer(&parent);
             assert!(
@@ -177,8 +177,7 @@ impl SemDropTrigger {
                 return Ok(Self::sqlite(
                     &requested,
                     Some(&identity),
-                    Some(definition.target()),
-                    definition.view_target(),
+                    definition.target_binding(),
                     ast.if_exists(),
                 ));
             }
@@ -190,8 +189,7 @@ impl SemDropTrigger {
                     return Ok(Self::sqlite(
                         &requested,
                         Some(&identity),
-                        Some(definition.target()),
-                        definition.view_target(),
+                        definition.target_binding(),
                         ast.if_exists(),
                     ));
                 }
@@ -203,13 +201,7 @@ impl SemDropTrigger {
                 &requested,
             )));
         }
-        Ok(Self::sqlite(
-            &requested,
-            identity.as_ref(),
-            None,
-            None,
-            true,
-        ))
+        Ok(Self::sqlite(&requested, identity.as_ref(), None, true))
     }
 }
 
@@ -287,7 +279,7 @@ mod test_temp_trigger_precedes_main_and_qualified_drop_selects_its_namespace {
         let drop = pair.ast().trigger_drop().unwrap();
         assert_eq!(drop.identity(), Some(&selected_identity));
         assert_eq!(
-            drop.target(),
+            drop.target(pair.context()),
             Some(&FullName::with_schema(selected, "items"))
         );
         connection.execute_batch(&sql)?;
@@ -372,7 +364,7 @@ mod test_relation_search_path_does_not_fall_through_to_a_later_trigger {
         let drop = pair.ast().trigger_drop().unwrap();
         assert!(!drop.found());
         assert_eq!(
-            drop.identity().unwrap().relation(),
+            drop.target(pair.context()),
             Some(&FullName::with_schema("earlier", "item_view"))
         );
         assert!(
@@ -402,7 +394,7 @@ impl SemDropTrigger {
         let found = context.trigger(&identity).is_some();
         if !found && !ast.if_exists() {
             return Err(ResolutionFailure::trigger(&TriggerProblem::missing(
-                &identity,
+                identity.diagnostic_identity(context),
             )));
         }
         Ok(Self::new(

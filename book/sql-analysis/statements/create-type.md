@@ -83,9 +83,15 @@ directly, and an unqualified name resolves through the active search path.
 `RECEIVE`, `SEND`, `TYPMOD_IN`, `TYPMOD_OUT`, `ANALYZE`, and
 `SUBSCRIPT` accept an opaque support-function name, or `NONE` to remove the
 function. Subsequent analysis sees the replacement name or the cleared setting
-in the effective catalog. Analysis uses the same name handling as for a base
-type declaration. For example, `ALTER TYPE pg_catalog.varchar SET (RECEIVE =
-pg_catalog.varcharrecv)` can be analyzed with the bundled catalog.
+in the effective catalog. As with a base type declaration, analysis preserves
+the identifier without checking routine existence, binding an overload,
+validating its signature or ABI, or adding a dependency on the routine. For
+example, the bundled catalog supports analysis of this statement.
+
+```sql
+ALTER TYPE pg_catalog.varchar SET (RECEIVE = pg_catalog.varcharrecv);
+```
+
 `STORAGE` accepts `plain`,
 `external`, `extended`, or `main`. Subsequent statements use the updated
 storage setting. Fixed-size types require `plain`, and a type with a
@@ -103,11 +109,10 @@ available may need a fresh extraction to analyze these alterations. PostgreSQL
 enforces ownership and superuser requirements when executing the statement.
 
 The schema catalog retains source locations in application order for
-`ALTER TYPE ... OWNER TO` and for settings statements that apply a
-`STORAGE` assignment. A support-function-only settings statement supplies
-analysis metadata without updating the type in the catalog. A type loaded
-from an extracted catalog can accumulate ALTER locations even when its
-CREATE location is unavailable.
+`ALTER TYPE ... OWNER TO` and for applied settings statements, including
+changes that only assign or clear a support-function name. A type loaded from
+an extracted catalog can accumulate ALTER locations even when its CREATE
+location is unavailable.
 
 `ALTER TYPE ... RENAME TO` changes the name in the schema catalog. Existing
 references, including array references, follow the renamed type. This form

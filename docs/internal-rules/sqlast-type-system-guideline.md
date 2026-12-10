@@ -77,7 +77,8 @@ consumers.
 ### Operation boundaries
 
 `TypeReference::full_name()` exposes optional nominal spelling. Concrete
-references return their name, and owned named definitions return their retained name.
+references return their name. Owned named definitions return their retained
+name.
 Anonymous composites and structural arrays have no standalone catalog name.
 `TypeDefinition::full_name()` and its borrowed `type_reference()` return `None`
 for implicit composites. Use the retained definition and row/structural APIs

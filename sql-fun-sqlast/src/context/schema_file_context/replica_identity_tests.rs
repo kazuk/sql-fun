@@ -1,7 +1,7 @@
 //! Replica identity contracts through the schema analysis and application path.
 
 use crate::{
-    context::{BaseParseContext, ParseContext},
+    context::{BaseParseContext, ParseContext, ViewInfoRead},
     names::FullName,
     sem::{ReplicaIdentity, ReplicaIdentityOutcome, problem::ReplicaIdentityProblem},
     test_helpers::column_attributes as catalog,
@@ -210,7 +210,13 @@ fn materialized_view_modes_follow_the_bound_catalog_layer() -> testresult::TestR
         let SemAst::AlterView(statement) = result.ast() else {
             panic!("expected materialized-view alteration");
         };
-        assert_eq!(statement.view(), &other);
+        assert_eq!(
+            *statement.view(),
+            result
+                .context()
+                .get_view_impl(other.full_name())
+                .map(crate::sem::ViewLike::id)
+        );
         let change = statement
             .commands()
             .last()

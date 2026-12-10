@@ -7,8 +7,9 @@ use crate::{
     sem::{
         AnalysisError, BinaryOperatorDefinition, CastContext, CastDefinition, CatalogNameLookup,
         CompositeFieldCollection, CompositeFieldDefinition, CreateCompositeType, CreateView,
-        FunctionParam, OperatorDefinition, OverloadVariant, PgBuiltInType, SelectStatement, SemAst,
-        SemScalarExpr, TypeCategory, TypeDefinition, TypeReference, ViewLike,
+        DocumentScalarExpr, FunctionParam, OperatorDefinition, OverloadVariant, PgBuiltInType,
+        SelectStatement, SemAst, SemScalarExpr, TypeCategory, TypeDefinition, TypeReference,
+        ViewLike,
     },
     test_helpers::{TestParseContext, create_cache_context, source_span},
 };
@@ -383,4 +384,17 @@ pub(crate) fn expression(query: &SelectStatement) -> &SemScalarExpr {
         .unwrap()
         .expression()
         .unwrap()
+}
+
+pub(crate) fn document_expression(sql: &str) -> testresult::TestResult<Box<DocumentScalarExpr>> {
+    let (query, context) = resolve(sql, Dialect::postgres(), false)?;
+    assert!(
+        context.reported_problems().is_empty(),
+        "{:?}",
+        context.reported_problems()
+    );
+    let SemScalarExpr::Document(document) = expression(&query) else {
+        panic!("expected an analyzed document expression");
+    };
+    Ok(document.clone())
 }

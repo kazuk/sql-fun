@@ -131,6 +131,13 @@ pub struct DocumentScalarExpr {
     modifiers: Option<FunctionModifiers>,
 }
 
+#[cfg(test)]
+impl DocumentScalarExpr {
+    pub(crate) fn options(&self) -> &[DocumentOption] {
+        &self.options
+    }
+}
+
 impl DocumentScalarExpr {
     pub(crate) fn new(
         name: &str,

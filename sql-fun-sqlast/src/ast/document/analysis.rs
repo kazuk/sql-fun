@@ -195,6 +195,36 @@ impl Xml {
     }
 }
 
+#[cfg(test)]
+mod test_xml_analysis {
+    use crate::{
+        ast::document::XmlExprOp, sem::DocumentOption, test_helpers::query::document_expression,
+    };
+
+    #[rstest::rstest]
+    #[case("SELECT XMLFOREST(1 AS first, NULL AS second)", XmlExprOp::Xmlforest)]
+    #[case(
+        "SELECT XMLELEMENT(NAME item, XMLATTRIBUTES(1 AS first, NULL AS second), 'body')",
+        XmlExprOp::Xmlelement
+    )]
+    fn retains_named_members_in_operand_order(
+        #[case] sql: &str,
+        #[case] operation: XmlExprOp,
+    ) -> testresult::TestResult {
+        let document = document_expression(sql)?;
+        assert!(
+            document
+                .options()
+                .contains(&DocumentOption::XmlOperation(operation))
+        );
+        assert!(document.options().ends_with(&[
+            DocumentOption::xml_named_operand(Some("first".to_owned()), 0),
+            DocumentOption::xml_named_operand(Some("second".to_owned()), 1),
+        ]));
+        Ok(())
+    }
+}
+
 impl Xml {
     fn result_nullability(&self, arguments: &[SemScalarExpr]) -> Option<bool> {
         match self.op {
@@ -247,6 +277,28 @@ impl XmlSerialize {
             target,
             not_null,
         ))
+    }
+}
+
+#[cfg(test)]
+mod test_xml_serialize {
+    use crate::{
+        ast::document::XmlOptionType, sem::DocumentOption, test_helpers::query::document_expression,
+    };
+
+    #[test]
+    fn retains_content_mode_and_indent() -> testresult::TestResult {
+        let document = document_expression(
+            "SELECT XMLSERIALIZE(CONTENT XMLELEMENT(NAME item) AS text INDENT)",
+        )?;
+        assert_eq!(
+            document.options(),
+            &[
+                DocumentOption::XmlMode(XmlOptionType::Content),
+                DocumentOption::XmlIndent(true)
+            ],
+        );
+        Ok(())
     }
 }
 
@@ -475,6 +527,46 @@ impl JsonFormat {
     }
 }
 
+#[cfg(test)]
+mod test_json_output_encoding {
+    use crate::{
+        ast::document::{JsonEncoding, JsonFormat, JsonFormatType, analysis::pg_type},
+        test_helpers::query::catalog,
+    };
+    use ::sql_fun_core::analysis_problem::{DocumentProblem, QueryProblem};
+
+    #[rstest::rstest]
+    #[case(JsonEncoding::Default, "text", None)]
+    #[case(JsonEncoding::Utf8, "bytea", None)]
+    #[case(JsonEncoding::Utf8, "text", Some(DocumentProblem::OutputEncodingType))]
+    #[case(
+        JsonEncoding::Utf16,
+        "bytea",
+        Some(DocumentProblem::UnsupportedOutputEncoding)
+    )]
+    fn checks_encoding_against_the_result_type(
+        #[case] encoding: JsonEncoding,
+        #[case] target: &str,
+        #[case] expected: Option<DocumentProblem>,
+    ) -> testresult::TestResult {
+        let format = JsonFormat {
+            format_type: JsonFormatType::Json,
+            encoding,
+            location: None,
+        };
+        let mut context = catalog();
+
+        format.validate_output(&pg_type(target), &mut context)?;
+        let expected = expected.map(QueryProblem::InvalidDocument);
+        let problems = context.reported_problems();
+        assert_eq!(problems.len(), usize::from(expected.is_some()));
+        if let Some(expected) = expected {
+            assert_eq!(problems[0].query_problem(), Some(&expected));
+        }
+        Ok(())
+    }
+}
+
 impl JsonFormat {
     fn validate_input(
         &self,
@@ -632,6 +724,23 @@ impl JsonPredicate {
     }
 }
 
+#[cfg(test)]
+mod test_json_predicate {
+    use crate::{
+        ast::document::JsonValueType, sem::DocumentOption, test_helpers::query::document_expression,
+    };
+
+    #[test]
+    fn retains_object_and_unique_key_checks() -> testresult::TestResult {
+        let document = document_expression("SELECT JSON_OBJECT() IS JSON OBJECT WITH UNIQUE KEYS")?;
+        assert!(document.options().starts_with(&[
+            DocumentOption::JsonPredicate(JsonValueType::Object),
+            DocumentOption::UniqueKeys(true),
+        ]));
+        Ok(())
+    }
+}
+
 impl JsonParse {
     fn analyze(
         &self,
@@ -782,6 +891,22 @@ impl JsonArrayQuery {
             not_null,
             context,
         )
+    }
+}
+
+#[cfg(test)]
+mod test_json_array_query {
+    use crate::{sem::DocumentOption, test_helpers::query::document_expression};
+
+    #[test]
+    fn records_the_subquery_as_the_array_operand() -> testresult::TestResult {
+        let document = document_expression("SELECT JSON_ARRAY(SELECT 1)")?;
+        assert!(
+            document
+                .options()
+                .starts_with(&[DocumentOption::ArrayQuery(0)])
+        );
+        Ok(())
     }
 }
 
@@ -1047,5 +1172,25 @@ impl JsonAggregate {
             context,
         )?
         .with_modifiers(modifiers))
+    }
+}
+
+#[cfg(test)]
+mod test_json_aggregate {
+    use crate::{sem::DocumentOption, test_helpers::query::document_expression};
+
+    #[rstest::rstest]
+    #[case("SELECT JSON_ARRAYAGG(1 ABSENT ON NULL)", &[DocumentOption::AbsentOnNull(true)])]
+    #[case(
+        "SELECT JSON_OBJECTAGG('k': 1 NULL ON NULL WITH UNIQUE KEYS)",
+        &[DocumentOption::AbsentOnNull(false), DocumentOption::UniqueKeys(true), DocumentOption::json_key(0, 1)]
+    )]
+    fn retains_aggregate_policy_and_operand_roles(
+        #[case] sql: &str,
+        #[case] expected: &[DocumentOption],
+    ) -> testresult::TestResult {
+        let document = document_expression(sql)?;
+        assert!(document.options().starts_with(expected));
+        Ok(())
     }
 }

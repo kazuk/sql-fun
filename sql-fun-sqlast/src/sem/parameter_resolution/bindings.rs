@@ -15,7 +15,7 @@ use std::{
 };
 
 fn bound_defaults(context: &impl ParseContext) -> [TypeReference; 7] {
-    default_types().map(|ty| ty.bind_in(context))
+    default_types().map(|ty| ty.bind_if_known(context))
 }
 
 #[derive(Default)]
@@ -80,10 +80,10 @@ impl LocalOperand {
                         return InputTypeConstraint::types(
                             bound_defaults(context)
                                 .into_iter()
-                                .chain([hint.bind_in(context)]),
+                                .chain([hint.bind_if_known(context)]),
                         );
                     }
-                    return InputTypeConstraint::exact(&hint.bind_in(context));
+                    return InputTypeConstraint::exact(&hint.bind_if_known(context));
                 }
                 if !own && let Some(selection) = selected.get(position) {
                     return selection.clone();
@@ -92,7 +92,7 @@ impl LocalOperand {
             }
             Self::Expression(ty) => ty
                 .as_ref()
-                .map(|ty| InputTypeConstraint::exact(&ty.bind_in(context)))
+                .map(|ty| InputTypeConstraint::exact(&ty.bind_if_known(context)))
                 .unwrap_or_else(InputTypeConstraint::any),
         }
     }
@@ -158,7 +158,7 @@ impl LocalBinding {
                 let candidates = bound_defaults(context).into_iter().chain(
                     context
                         .get_parameter_typehint(binding.position as usize)
-                        .map(|ty| ty.bind_in(context)),
+                        .map(|ty| ty.bind_if_known(context)),
                 );
                 let accepted = InputTypeConstraint::types(
                     candidates.filter(|source| projection.prepare(context, source).is_some()),
@@ -166,8 +166,8 @@ impl LocalBinding {
                 (accepted, InputTypeConstraint::types([]))
             }
             Self::Requirement(binding) => (
-                binding.accepted.bind_in(context),
-                binding.identity.bind_in(context),
+                binding.accepted.bind_if_known(context),
+                binding.identity.bind_if_known(context),
             ),
             Self::Call(binding) => {
                 let inputs: Vec<_> = binding
@@ -190,8 +190,8 @@ impl LocalBinding {
         selected: &BTreeMap<u32, InputTypeConstraint>,
     ) -> InputTypeConstraint {
         let (candidates, identity) = self.domains(context, cache, selected);
-        let mut candidates = candidates.bind_in(context);
-        let mut identity = identity.bind_in(context);
+        let mut candidates = candidates.bind_if_known(context);
+        let mut identity = identity.bind_if_known(context);
         candidates.intersect(&InputTypeConstraint::types(bound_defaults(context)));
         identity.intersect(&candidates);
         if let Some(ty) = identity.single_type() {
@@ -311,7 +311,7 @@ impl BindingSelections {
             .map(|position| {
                 let candidates =
                     if let Some(hint) = context.get_parameter_typehint(*position as usize) {
-                        InputTypeConstraint::exact(&hint.bind_in(context))
+                        InputTypeConstraint::exact(&hint.bind_if_known(context))
                     } else {
                         InputTypeConstraint::types(bound_defaults(context))
                     };
@@ -322,7 +322,7 @@ impl BindingSelections {
             if !selections.contains_key(position) {
                 let selection =
                     if let Some(hint) = context.get_parameter_typehint(*position as usize) {
-                        InputTypeConstraint::exact(&hint.bind_in(context))
+                        InputTypeConstraint::exact(&hint.bind_if_known(context))
                     } else {
                         binding.selection(context, cache, &selections)
                     };
@@ -344,7 +344,7 @@ impl BindingSelections {
                 && let Some(selected) = selection.single_type()
             {
                 let (required, _) = binding.domains(context, cache, selections);
-                if !required.bind_in(context).allows(&selected) {
+                if !required.bind_if_known(context).allows(&selected) {
                     conflicts.push((*position, selected, required));
                 }
             }

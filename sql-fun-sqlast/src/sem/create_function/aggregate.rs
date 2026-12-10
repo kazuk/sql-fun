@@ -96,7 +96,7 @@ impl CreateFunction {
             ast.options().iter().find(|option| option.key() == "stype")
             && let Some(AggregateOptionValue::Type(ty)) = option.value()
         {
-            context.canonicalize_type_ref(&TypeReference::from_ast(ty)?)
+            context.resolve_bound_type(&TypeReference::from_ast(ty)?)
         } else {
             None
         };

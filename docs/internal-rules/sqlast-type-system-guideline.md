@@ -19,6 +19,7 @@ The core representations are in
 | Representation | Responsibility |
 | --- | --- |
 | `TypeReference::Unresolved` | Name-based type input with an optional array qualifier. Bind it through the analysis context before retaining the resolved nominal reference. |
+| `TypeReference::Failed` | A written type name whose lookup failed. Its spelling is retained for diagnostics. |
 | `TypeReference::Bound` | Catalog declaration ID and an ordinary array qualifier. Equality and hashing use those values. |
 | `TypeReference::Dynamic` | An owned structural definition for values such as anonymous rows or arrays of anonymous elements. |
 | `TypeDefinition` | Array, enum, composite, domain, builtin, table-row reference, or implicit composite definition. |
@@ -32,6 +33,10 @@ shell completion keep the declaration ID, and redeclaration under a retired
 name allocates a new one. A bound ID missing from the effective layer has no
 definition there. Ordinary generated array names are catalog bindings to the
 element ID with the array qualifier.
+
+Bind written type names at the SQL analysis boundary. A failed lookup stays
+failed if a later statement declares that name. Polymorphic placeholders stay
+symbolic until overload resolution.
 
 Catalog IDs are process-local. Project the current name and required facts at
 external output boundaries and bind imported names in the receiving catalog.

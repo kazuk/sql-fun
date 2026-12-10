@@ -299,6 +299,9 @@ pub trait BaseParseContext:
     /// Compare type references against this catalog's nominal identities.
     #[doc(hidden)]
     fn same_catalog_type(&self, left: &TypeReference, right: &TypeReference) -> bool {
+        if left.binding_failed() || right.binding_failed() {
+            return false;
+        }
         if left == right {
             return true;
         }

@@ -80,24 +80,6 @@ impl SimpleInferContext {
         }
     }
 
-    fn push_range_element(&mut self, ty: &TypeReference) -> Result<(), TypeError> {
-        if ty.is_range() {
-            self.push_element(&ty.range_subtype());
-            Ok(())
-        } else {
-            Err(TypeError::RequireRangeType(ty.clone()))
-        }
-    }
-
-    fn push_multi_range_element(&mut self, ty: &TypeReference) -> Result<(), TypeError> {
-        if ty.is_multi_range() {
-            self.push_element(&ty.multi_range_base_element());
-            Ok(())
-        } else {
-            Err(TypeError::RequireMultiRangeType(ty.clone()))
-        }
-    }
-
     /// insert type constraint
     pub fn push_input_param(
         &mut self,
@@ -111,10 +93,8 @@ impl SimpleInferContext {
             self.push_array(arg_type, catalog)?;
         } else if param_type.is_any_non_array() {
             self.push_non_array_element(arg_type, catalog)?;
-        } else if param_type.is_any_range() {
-            self.push_range_element(arg_type)?;
-        } else if param_type.is_any_multi_range() {
-            self.push_multi_range_element(arg_type)?;
+        } else if param_type.is_any_range() || param_type.is_any_multi_range() {
+            return Err(TypeError::RangeInferenceUnavailable);
         }
 
         Ok(())
@@ -276,24 +256,6 @@ impl CommonInferContext {
         }
     }
 
-    fn push_compat_range_element(&mut self, ty: &TypeReference) -> Result<(), TypeError> {
-        if ty.is_range() {
-            self.push_compat_element(&ty.range_subtype());
-            Ok(())
-        } else {
-            Err(TypeError::RequireRangeType(ty.clone()))
-        }
-    }
-
-    fn push_compat_multi_range_element(&mut self, ty: &TypeReference) -> Result<(), TypeError> {
-        if ty.is_multi_range() {
-            self.push_compat_element(&ty.multi_range_base_element());
-            Ok(())
-        } else {
-            Err(TypeError::RequireMultiRangeType(ty.clone()))
-        }
-    }
-
     /// insert type constraint
     pub fn push_input_param(
         &mut self,
@@ -307,10 +269,9 @@ impl CommonInferContext {
             self.push_compat_array(arg_type, catalog)?;
         } else if param_type.is_any_compatible_non_array() {
             self.push_compat_non_array(arg_type, catalog)?;
-        } else if param_type.is_any_compatible_range() {
-            self.push_compat_range_element(arg_type)?;
-        } else if param_type.is_any_compatible_multi_range() {
-            self.push_compat_multi_range_element(arg_type)?;
+        } else if param_type.is_any_compatible_range() || param_type.is_any_compatible_multi_range()
+        {
+            return Err(TypeError::RangeInferenceUnavailable);
         }
 
         Ok(())

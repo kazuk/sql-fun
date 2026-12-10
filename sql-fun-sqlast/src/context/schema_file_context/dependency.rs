@@ -319,6 +319,7 @@ impl SchemaCatalog {
         id: ViewId,
         columns: &ColumnCollection,
     ) {
+        self.ensure_generated_array(name);
         let row = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false));
         let array = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, true));
         let action = Arc::new(GeneratedViewType(id));

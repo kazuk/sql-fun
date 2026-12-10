@@ -795,26 +795,7 @@ impl SemScalarExpr {
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<Self, AnalysisError> {
         let target = TypeReference::from_ast(ast.target())?;
-        let mut resolution = QueryNameResolution::affinity(&target.to_string());
-        let target = if context.dialect() == Dialect::postgres() {
-            if let Some(canonical) = context.canonicalize_type_ref(&target) {
-                let canonical = if canonical.is_record() {
-                    canonical
-                } else {
-                    canonical.bind_in(context)
-                };
-                resolution = QueryNameResolution::type_reference(&canonical);
-                canonical
-            } else {
-                resolution = QueryNameResolution::not_found();
-                context.report_analysis_problem(AnalysisProblem::parameter_constraint(
-                    &format!("cast target {target} not found"),
-                ))?;
-                target
-            }
-        } else {
-            target
-        };
+        let (target, resolution) = Self::bind_cast_target(target, context)?;
         let expected = CommonType::base_type(context, &target);
         let mut argument = if context.dialect() == Dialect::postgres()
             && resolution.is_resolved()
@@ -835,6 +816,26 @@ impl SemScalarExpr {
             .with_conversion(context, conversion.as_ref())
             .with_resolution(resolution);
         Ok(Self::TypeCast(cast))
+    }
+
+    fn bind_cast_target(
+        target: TypeReference,
+        context: &mut impl ParseContext,
+    ) -> Result<(TypeReference, QueryNameResolution), AnalysisError> {
+        if context.dialect() != Dialect::postgres() {
+            let affinity = QueryNameResolution::affinity(&target.to_string());
+            return Ok((target, affinity));
+        }
+        if let Some(bound) = context.resolve_bound_type(&target)
+            && !bound.binding_failed()
+        {
+            let resolution = QueryNameResolution::type_reference(&bound);
+            return Ok((bound, resolution));
+        }
+        context.report_analysis_problem(AnalysisProblem::parameter_constraint(&format!(
+            "cast target {target} not found"
+        )))?;
+        Ok((target.failed_lookup(), QueryNameResolution::not_found()))
     }
 }
 

@@ -539,6 +539,7 @@ impl FunctionParam {
             context
                 .resolve_signature_type(&name, array, true)
                 .map(|reference| reference.bind_signature(context))
+                .filter(|reference| !reference.binding_failed())
         };
         let default = ast
             .default()

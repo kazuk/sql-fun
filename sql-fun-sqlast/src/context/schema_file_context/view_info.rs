@@ -2,8 +2,8 @@ use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ExtensionInfoRead, ParseContext, TypeInfoRead, RuleInfoWrite, TriggerInfoWrite,
-        ViewDependents, ViewInfoRead, ViewInfoWrite,
+        BaseParseContext, ExtensionInfoRead, ParseContext, RuleInfoWrite, TriggerInfoWrite,
+        TypeInfoRead, ViewDependents, ViewInfoRead, ViewInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -291,12 +291,23 @@ impl SchemaCatalog {
         let default = DependencyIdentity::ViewDefault(id);
         self.clear_dependency_sources(&relation);
         self.clear_dependency_sources(&default);
-        let targets = dependencies.query.iter().cloned().chain(
-            dependencies
-                .operators
-                .iter()
-                .map(DependencyIdentity::operator),
-        ).chain(dependencies.query_types.iter().filter_map(|ty| self.catalog_type_dependency(ty))).collect::<Vec<_>>();
+        let targets = dependencies
+            .query
+            .iter()
+            .cloned()
+            .chain(
+                dependencies
+                    .operators
+                    .iter()
+                    .map(DependencyIdentity::operator),
+            )
+            .chain(
+                dependencies
+                    .query_types
+                    .iter()
+                    .filter_map(|ty| self.catalog_type_dependency(ty)),
+            )
+            .collect::<Vec<_>>();
         let removal = Arc::new(DependentView(id));
         for target in targets {
             self.register_dependency(
@@ -321,8 +332,15 @@ impl SchemaCatalog {
             let targets: Vec<_> = dependencies
                 .defaults
                 .iter()
-                .filter(|referenced| **referenced != relation).cloned()
-                .chain(dependencies.default_types.iter().filter_map(|ty| self.catalog_type_dependency(ty))).collect();
+                .filter(|referenced| **referenced != relation)
+                .cloned()
+                .chain(
+                    dependencies
+                        .default_types
+                        .iter()
+                        .filter_map(|ty| self.catalog_type_dependency(ty)),
+                )
+                .collect();
             for target in targets {
                 self.register_dependency(
                     target,

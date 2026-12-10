@@ -22,7 +22,8 @@ impl OwnershipIdentity {
         let requested = FullName::from_ast_name(ast.name())?;
         Ok(context
             .resolve_signature_type(&requested, !ast.array_bounds().is_empty(), false)
-            .map(|reference| reference.bind_signature(context)))
+            .map(|reference| reference.bind_signature(context))
+            .filter(|reference| !reference.binding_failed()))
     }
 }
 

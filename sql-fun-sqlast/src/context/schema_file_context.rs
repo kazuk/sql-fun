@@ -1583,7 +1583,11 @@ impl ParseContext for SchemaFileContext {
 
     fn apply_create_cast(mut self, statement: &CreateCast) -> Result<Self, AnalysisError> {
         let (source, target, definition) = statement.entry();
-        self.insert_cast(source, target, definition.clone());
+        let source = source.bind_in(&self);
+        let target = target.bind_in(&self);
+        if !source.binding_failed() && !target.binding_failed() {
+            self.insert_cast(source, target, definition.clone());
+        }
         Ok(self)
     }
 
@@ -2159,14 +2163,7 @@ impl crate::context::ViewMergeInfoRead for SchemaCatalog {
 }
 
 impl SchemaFileContext {
-    fn insert_cast(
-        &mut self,
-        source: &TypeReference,
-        target: &TypeReference,
-        cast: CastDefinition,
-    ) {
-        let source = source.bind_in(self);
-        let target = target.bind_in(self);
+    fn insert_cast(&mut self, source: TypeReference, target: TypeReference, cast: CastDefinition) {
         self.inner
             .catalog
             .casts
@@ -2183,7 +2180,7 @@ impl SchemaFileContext {
         target: &TypeReference,
         cast: CastDefinition,
     ) {
-        self.insert_cast(source, target, cast);
+        self.insert_cast(source.bind_if_known(self), target.bind_if_known(self), cast);
     }
 
     pub(crate) fn set_test_operator(&mut self, name: &str, operator: OperatorDefinition) {

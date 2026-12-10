@@ -47,15 +47,6 @@ impl ConcreteTypeReference {
         self.base.is_record()
     }
 
-    /// is range type?
-    pub fn is_range(&self) -> bool {
-        if self.is_array {
-            false
-        } else {
-            self.base.is_range()
-        }
-    }
-
     /// coverts type name with '_' as array
     pub fn from_master_type_name(name: &str) -> Self {
         if let Some(name) = name.strip_prefix('_') {
@@ -77,25 +68,6 @@ impl ConcreteTypeReference {
             base: full_name.clone(),
             is_array,
         }
-    }
-
-    /// get subtype from range type
-    pub fn range_subtype(&self) -> TypeReference {
-        TypeReference::concrete_type_ref(&self.base.range_subtype(), false)
-    }
-
-    /// is multi range type?
-    pub fn is_multi_range(&self) -> bool {
-        if self.is_array {
-            false
-        } else {
-            self.base.is_multi_range()
-        }
-    }
-
-    /// get base element type from multi range type
-    pub fn multi_range_base_element(&self) -> TypeReference {
-        TypeReference::concrete_type_ref(&self.base.multi_range_base_element(), false)
     }
 
     /// type is simple inference arg
@@ -164,15 +136,5 @@ impl ConcreteTypeReference {
     /// type is just `anycompatiblemultirange`
     pub fn is_any_compatible_multi_range(&self) -> bool {
         !self.is_array && self.base.is_any_compatible_multi_range()
-    }
-
-    /// convert to range type
-    pub fn get_range_type(&self) -> TypeReference {
-        todo!("range construction requires catalog semantics: #914")
-    }
-
-    /// convert to multi range type
-    pub fn get_multi_range_type(&self) -> TypeReference {
-        todo!("range construction requires catalog semantics: #914")
     }
 }

@@ -85,13 +85,13 @@ impl InputTypeConstraint {
         Self::types([ty.clone()])
     }
 
-    pub(crate) fn bind_in(&self, context: &impl ParseContext) -> Self {
+    pub(crate) fn bind_if_known(&self, context: &impl ParseContext) -> Self {
         self.admissible_types().map_or_else(Self::any, |types| {
             Self::types(types.iter().map(|ty| {
                 if **ty == CommonType::unknown() || ty.is_signature_placeholder() {
                     ty.as_ref().clone()
                 } else {
-                    ty.bind_in(context)
+                    ty.bind_if_known(context)
                 }
             }))
         })
@@ -436,16 +436,16 @@ impl SignatureAlternative {
         }
     }
 
-    fn bind_in(&self, context: &impl ParseContext) -> Self {
+    fn bind_if_known(&self, context: &impl ParseContext) -> Self {
         let domains: Vec<_> = self
             .domains
             .iter()
-            .map(|domain| domain.bind_in(context))
+            .map(|domain| domain.bind_if_known(context))
             .collect();
         let excluded: Vec<_> = self
             .excluded
             .iter()
-            .map(|types| types.iter().map(|ty| ty.bind_in(context)).collect())
+            .map(|types| types.iter().map(|ty| ty.bind_if_known(context)).collect())
             .collect();
         Self::excluding(&domains, &excluded)
     }
@@ -600,7 +600,7 @@ impl ConstraintGraph {
             let mut required = InputTypeConstraint::exact(&supplied);
             if let Some(context) = &context {
                 required = if graph.domains[node].is_any() {
-                    InputTypeConstraint::types([supplied.clone(), supplied.bind_in(context)])
+                    InputTypeConstraint::types([supplied.clone(), supplied.bind_if_known(context)])
                 } else {
                     required.align_with(&graph.domains[node], context)
                 };
@@ -780,11 +780,11 @@ impl ConstraintGraph {
         // Unbound builtin templates and resolved SQL operands enter the same
         // graph. Canonicalize before graph equality and memoization.
         for domain in &mut self.domains {
-            *domain = domain.bind_in(context);
+            *domain = domain.bind_if_known(context);
         }
         for relation in &mut self.overloads {
             for alternative in &mut relation.alternatives {
-                *alternative = alternative.bind_in(context);
+                *alternative = alternative.bind_if_known(context);
             }
         }
 

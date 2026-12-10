@@ -151,6 +151,7 @@ where
     fn resolve_bound_type(&self, written: &TypeReference) -> Option<TypeReference> {
         self.canonicalize_type_ref(written)
             .map(|reference| reference.bind_in(self))
+            .filter(|reference| !reference.binding_failed())
     }
 
     /// Cast declarations supplied by the current catalog layer.
@@ -161,7 +162,7 @@ where
 
     /// Check an exact cast after binding its endpoints in this analysis catalog.
     fn has_bound_cast(&self, source: &TypeReference, target: &TypeReference) -> bool {
-        self.has_declared_cast(&source.bind_in(self), &target.bind_in(self))
+        self.has_declared_cast(&source.bind_if_known(self), &target.bind_if_known(self))
     }
 
     /// Resolve a SQLite database name, including attached databases known to this catalog.
@@ -433,7 +434,7 @@ where
     fn parameter(&mut self, position: u32) -> SemScalarExpr {
         self.analysis_state_mut().parameter();
         let constraint = if let Some(ty) = self.get_parameter_typehint(position as usize) {
-            InputTypeConstraint::exact(&ty.bind_in(self))
+            InputTypeConstraint::exact(&ty.bind_if_known(self))
         } else {
             InputTypeConstraint::any()
         };

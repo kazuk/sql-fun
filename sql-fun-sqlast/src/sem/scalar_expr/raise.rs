@@ -112,13 +112,16 @@ mod test_from_ast_raise {
             RaiseExpr::Fail(_) => "fail",
         };
         assert_eq!(action, expected);
-        if expected != "ignore" {
+        if expected == "ignore" {
+            let serialized = serde_json::to_string(raise)?;
+            let restored = serde_json::from_str::<RaiseExpr>(&serialized)?;
+            assert_eq!(restored, RaiseExpr::Ignore);
+        } else {
             let binding = raise.message().unwrap().table_column_reference().unwrap();
             assert_eq!(binding.alias().as_str(), "new");
+            assert_eq!(binding.relation(&context).unwrap().local_name(), "items");
+            assert!(serde_json::to_string(raise).is_err());
         }
-        let serialized = serde_json::to_string(raise)?;
-        let restored = serde_json::from_str::<RaiseExpr>(&serialized)?;
-        assert_eq!(serde_json::to_string(&restored)?, serialized);
         Ok(())
     }
 

@@ -31,7 +31,7 @@ pub enum TypeReference {
 }
 
 /// Identity and array qualifier of a resolved nominal type.
-#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub struct BoundTypeReference {
     id: TypeId,
     array: bool,

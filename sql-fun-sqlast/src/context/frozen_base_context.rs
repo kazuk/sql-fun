@@ -1,4 +1,6 @@
-use crate::context::{CastDeclarationLayer, TypeId};
+#[cfg(test)]
+use crate::context::CastDeclarationLayer;
+use crate::context::TypeId;
 use crate::{
     context::{BaseContext, BaseParseContext},
     names::FullName,

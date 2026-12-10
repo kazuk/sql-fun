@@ -10,7 +10,7 @@ use crate::{
         },
     },
     context::ParseContext,
-    names::{ColumnName, FullName, LocalName, TableName, ViewName},
+    names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AlterColumnAttributes, AlterConstraint, AlterObjSubCommand, AlterTable, AlterView,
         AnalysisError, AnalysisProblem, ColumnAddition, ColumnAttributeAction,
@@ -412,11 +412,11 @@ impl AlterView {
             };
             actions.push(action);
         }
-        let change = Self::new(&ViewName::from_full_name(&name), &actions, source);
         let mut view = context
             .get_view_impl(&name)
             .expect("resolved ordinary View")
             .clone();
+        let change = Self::new(Some(view.id()), None, &actions, source);
         if !view.apply_alter(context, &change)? {
             return Err(ResolutionFailure::reported());
         }

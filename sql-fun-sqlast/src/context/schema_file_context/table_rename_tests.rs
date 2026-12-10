@@ -265,7 +265,7 @@ fn indexes_sequences_and_view_sources_follow_the_renamed_table() -> testresult::
     assert_eq!(creation.source_path(), original.source_path());
     assert_eq!(creation.span(), original.span());
     assert!(view.alter_statements().is_empty());
-    let metadata = QueryMetadata::from_statement(&SemAst::select(view.query()))?;
+    let metadata = QueryMetadata::from_statement(&context, &SemAst::select(view.query()))?;
     assert_eq!(metadata.relations(), &[test_helpers::name("after_name")]);
     test_helpers::assert_select(context, "SELECT id FROM preserved")?;
     Ok(())
@@ -316,7 +316,7 @@ fn sqlite_case_insensitive_rename_survives_layers_and_repeated_renames() -> test
         .unwrap()
         .ordinary_definition()
         .unwrap();
-    let metadata = QueryMetadata::from_statement(&SemAst::select(view.query()))?;
+    let metadata = QueryMetadata::from_statement(result.context(), &SemAst::select(view.query()))?;
     assert_eq!(
         metadata.relations(),
         &[crate::names::FullName::with_schema("main", "final_name")]

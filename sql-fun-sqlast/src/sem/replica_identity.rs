@@ -5,7 +5,7 @@ use crate::{
         AlterCommand, AlterRelation, AlterRelationKind, ddl::ReplicaIdentity as AstReplicaIdentity,
     },
     context::ParseContext,
-    names::{ColumnName, FullName, LocalName, TableName, ViewName},
+    names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AlterView, AnalysisError, AnalysisProblem, CreateIndex,
         CreateTable, CreateTableAs, IndexTargetBehavior, Kind, SemAst, SourcePathWithSpan,
@@ -229,7 +229,8 @@ impl ReplicaIdentityChange {
             .iter()
             .map(AlterObjSubCommand::replica_identity)
             .collect::<Vec<_>>();
-        let statement = behavior.statement(ast.kind(), &name, &commands, source);
+        let view = context.get_view_impl(&name).map(crate::sem::ViewLike::id);
+        let statement = behavior.statement(ast.kind(), &name, view, &commands, source);
         Self::report_problems(context, &name, outcome, &changes)?;
         Ok(statement)
     }
@@ -443,6 +444,7 @@ trait ReplicaIdentityTarget {
         &self,
         spelling: AlterRelationKind,
         name: &FullName,
+        view: Option<crate::sem::ViewId>,
         commands: &[AlterObjSubCommand],
         source: &SourcePathWithSpan,
     ) -> SemAst;
@@ -459,11 +461,12 @@ impl ReplicaIdentityTarget for IneligibleReplicaIdentityTarget {
         &self,
         spelling: AlterRelationKind,
         name: &FullName,
+        view: Option<crate::sem::ViewId>,
         commands: &[AlterObjSubCommand],
         source: &SourcePathWithSpan,
     ) -> SemAst {
         if matches!(spelling, AlterRelationKind::MaterializedView) {
-            return view_statement(name, commands, source);
+            return view_statement(name, view, commands, source);
         }
         let name = TableName::from(name.clone());
         SemAst::alter_table(&AlterTable::analyzed_table_actions(
@@ -485,11 +488,12 @@ impl ReplicaIdentityTarget for CreateTable {
         &self,
         spelling: AlterRelationKind,
         name: &FullName,
+        view: Option<crate::sem::ViewId>,
         commands: &[AlterObjSubCommand],
         source: &SourcePathWithSpan,
     ) -> SemAst {
         if matches!(spelling, AlterRelationKind::MaterializedView) {
-            return view_statement(name, commands, source);
+            return view_statement(name, view, commands, source);
         }
         let name = TableName::from(name.clone());
         SemAst::alter_table(&AlterTable::analyzed_table_actions(
@@ -517,10 +521,11 @@ impl ReplicaIdentityTarget for CreateTableAs {
         &self,
         _spelling: AlterRelationKind,
         name: &FullName,
+        view: Option<crate::sem::ViewId>,
         commands: &[AlterObjSubCommand],
         source: &SourcePathWithSpan,
     ) -> SemAst {
-        view_statement(name, commands, source)
+        view_statement(name, view, commands, source)
     }
 }
 
@@ -550,12 +555,19 @@ fn relation_behavior<'a>(
 
 fn view_statement(
     name: &FullName,
+    view: Option<crate::sem::ViewId>,
     commands: &[AlterObjSubCommand],
     source: &SourcePathWithSpan,
 ) -> SemAst {
-    SemAst::alter_view(&AlterView::new(
-        &ViewName::from_full_name(name),
-        commands,
-        Some(source),
-    ))
+    let ineligible = if view.is_none()
+        && commands.iter().any(|command| {
+            command
+                .replica_identity_change()
+                .is_some_and(|change| change.resolved_relation_kind().is_some())
+        }) {
+        Some(name)
+    } else {
+        None
+    };
+    SemAst::alter_view(&AlterView::new(view, ineligible, commands, Some(source)))
 }

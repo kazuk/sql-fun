@@ -636,7 +636,7 @@ impl SelectStatement {
             && let Some(identity) = scope.rule_identity()
         {
             context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::definition(
-                identity,
+                identity.diagnostic_identity(context),
                 "SELECT INTO is not allowed in rule actions",
             )))?;
         }
@@ -878,10 +878,11 @@ impl SelectStatement {
 impl SelectStatement {
     pub(crate) fn validate_ast_select_rule_ctes(
         ast: &Query,
+        context: &impl ParseContext,
         identity: &RuleIdentity,
     ) -> Result<(), ResolutionFailure> {
         for entry in ast.with().entries() {
-            CteStatement::validate_ast_select_rule_ctes(entry.body(), identity)?;
+            CteStatement::validate_ast_select_rule_ctes(entry.body(), context, identity)?;
         }
         Ok(())
     }

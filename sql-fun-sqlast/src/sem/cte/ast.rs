@@ -140,7 +140,7 @@ impl CteStatement {
             && matches!(entry.name().as_str(), "old" | "new")
         {
             context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::definition(
-                identity,
+                identity.diagnostic_identity(context),
                 "CTE conflicts with rule OLD/NEW namespace",
             )))?;
         }
@@ -196,13 +196,15 @@ impl CteStatement {
 impl CteStatement {
     pub(crate) fn validate_ast_select_rule_ctes(
         ast: &CteBody,
+        context: &impl ParseContext,
         identity: &RuleIdentity,
     ) -> Result<(), ResolutionFailure> {
         match ast {
             CteBody::Query(query) => {
-                SelectStatement::validate_ast_select_rule_ctes(query.as_ref(), identity)
+                SelectStatement::validate_ast_select_rule_ctes(query.as_ref(), context, identity)
             }
             _ => SemCreateRule::ast_invalid(
+                context,
                 identity,
                 "ON SELECT rule cannot contain data-modifying CTEs",
             ),

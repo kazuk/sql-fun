@@ -15,6 +15,7 @@ use crate::{
         IndexInfoRead, NamedCatalogKind, OperatorInfoRead, OperatorSignatureVisitor,
         SearchPathRead, SequenceInfoRead, TableInfoRead, TypeId, TypeInfoRead, ViewInfoRead,
         base_context::aggregate_info::builtin_aggregate, ownership::ConfiguredRoles,
+        type_info::CatalogTypeKey,
     },
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
@@ -50,7 +51,10 @@ pub struct BaseContext {
     type_names: std::collections::HashMap<TypeId, String>,
     array_names: TrieMap<TypeReference>,
     binary_ordered_types: std::collections::HashSet<FullName>,
-    casts: TrieMap<TrieMap<CastDefinition>>,
+    casts: std::collections::HashMap<
+        CatalogTypeKey,
+        std::collections::HashMap<CatalogTypeKey, CastDefinition>,
+    >,
     binary_operators: TrieMap<OperatorDefinition>,
     left_unary_operators: TrieMap<OperatorDefinition>,
     right_unary_operators: TrieMap<OperatorDefinition>,
@@ -277,7 +281,7 @@ impl BaseContext {
             type_ids.insert(&name, id);
             type_names.insert(id, name);
         }
-        Ok(Self {
+        let mut catalog = Self {
             configured_roles: metadata.into(),
             context_args: context_args.clone(),
             metadata: metadata.clone(),
@@ -290,12 +294,14 @@ impl BaseContext {
             types: builtin_type_data.definitions,
             array_names: builtin_type_data.array_names,
             binary_ordered_types,
-            casts,
+            casts: Default::default(),
             binary_operators,
             left_unary_operators,
             right_unary_operators,
             search_path,
-        })
+        };
+        catalog.bind_builtin_casts(&casts);
+        Ok(catalog)
     }
 }
 

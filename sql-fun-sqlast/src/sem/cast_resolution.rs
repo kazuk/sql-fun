@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use crate::{
     ast::Dialect,
-    context::{BaseParseContext, CastCatalogLayer, ParseContext},
+    context::{BaseParseContext, CastCatalogLayer, ParseContext, ResolvedTypeReference},
     names::FullName,
     sem::{CastContext, CastDefinition, ResolvedCast, TypeReference},
 };
@@ -182,6 +182,13 @@ impl<'a, C: ParseContext> CastResolver<'a, C> {
 struct BuiltinCasts<'a, C>(CastResolver<'a, C>);
 
 impl<C: ParseContext> BuiltinCasts<'_, C> {
+    fn effective_reference(&self, reference: TypeReference) -> Option<TypeReference> {
+        match ResolvedTypeReference::bind(self.0.catalog, &reference) {
+            Some(bound) => bound.named_reference(self.0.context),
+            None => Some(reference),
+        }
+    }
+
     fn get_assignment_cast(
         &self,
         source: &TypeReference,
@@ -206,6 +213,9 @@ impl<C: ParseContext> BuiltinCasts<'_, C> {
     fn cast_sources(&self, target: &TypeReference, explicit: bool) -> HashSet<TypeReference> {
         let mut sources = HashSet::from([target.clone()]);
         for name in self.0.catalog.local_cast_sources() {
+            let Some(name) = self.effective_reference(name) else {
+                continue;
+            };
             let source = if target.is_array() == Some(true) {
                 name.array_type()
             } else {
@@ -317,10 +327,10 @@ impl<C: ParseContext> BuiltinCasts<'_, C> {
         let Some((source_local_name, source_array)) = self.builtin_cast_type(source_type) else {
             return results;
         };
-        results.insert(TypeReference::concrete_type_ref(
+        results.extend(self.effective_reference(TypeReference::concrete_type_ref(
             &FullName::with_schema("pg_catalog", source_local_name),
             source_array,
-        ));
+        )));
         if !source_array && let Some(element) = self.0.catalog.get_array_item_type(source_type) {
             results.extend(
                 self.get_implicit_castable(&element)
@@ -336,11 +346,12 @@ impl<C: ParseContext> BuiltinCasts<'_, C> {
                 .local_declared_cast(&source, &target)
                 .is_some_and(CastDefinition::use_in_implicit)
             {
-                results.insert(if source_array {
+                let target = if source_array {
                     target.array_type()
                 } else {
                     target
-                });
+                };
+                results.extend(self.effective_reference(target));
             }
         }
         results
@@ -381,7 +392,7 @@ impl<C: ParseContext> BuiltinCasts<'_, C> {
         )
     }
 
-    fn builtin_cast_type<'a>(&self, ty: &'a TypeReference) -> Option<(&'a str, bool)> {
+    fn builtin_cast_type<'a>(&'a self, ty: &'a TypeReference) -> Option<(&'a str, bool)> {
         if ty.is_dynamic() {
             return None;
         }
@@ -393,8 +404,15 @@ impl<C: ParseContext> BuiltinCasts<'_, C> {
         {
             return None;
         }
-        let builtin_name = FullName::with_schema("pg_catalog", name.name().as_str());
-        self.0.catalog.get_type_impl(&builtin_name)?;
+        let qualified = FullName::with_schema("pg_catalog", name.name().as_str());
+        if let Some(id) = self.0.context.type_id(&qualified) {
+            let builtin_name = self.0.catalog.type_name_by_id(id)?;
+            return Some((builtin_name.name().as_str(), ty.is_array()?));
+        }
+        if self.0.catalog.type_id(&qualified).is_some() {
+            return None;
+        }
+        self.0.catalog.get_type_impl(&qualified)?;
         Some((name.name().as_str(), ty.is_array()?))
     }
 }

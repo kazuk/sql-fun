@@ -9,7 +9,7 @@ use std::{
 
 use crate::{
     TrieMap,
-    context::{CastCatalogLayer, CastInfoRead},
+    context::{CastCatalogLayer, CastInfoRead, type_info::CatalogTypeKey},
     names::FullName,
     sem::{
         AnalysisError, CastContext, CastDefinition, TypeReference,
@@ -116,31 +116,71 @@ impl CastInfoRead for BaseContextBaseContext {
     ) -> Option<&CastDefinition> {
         let source = Self::builtin_cast_key(source)?;
         let target = Self::builtin_cast_key(target)?;
-        self.casts.get(source)?.get(target)
+        let source =
+            TypeReference::concrete_type_ref(&FullName::with_schema("pg_catalog", source), false);
+        let target =
+            TypeReference::concrete_type_ref(&FullName::with_schema("pg_catalog", target), false);
+        self.casts
+            .get(&CatalogTypeKey::from_reference(self, &source))?
+            .get(&CatalogTypeKey::from_reference(self, &target))
     }
 
     fn local_cast_sources(&self) -> Vec<TypeReference> {
-        self.casts
-            .iter()
-            .map(|(source, _)| TypeReference::from_master_type_name(&source))
-            .collect()
+        let mut sources: Vec<_> = self
+            .casts
+            .keys()
+            .filter_map(|key| key.reference(self))
+            .collect();
+        sources.sort_by_cached_key(ToString::to_string);
+        sources
     }
 
     fn local_cast_targets(&self, source: &TypeReference) -> Vec<TypeReference> {
-        let Some(source) = Self::builtin_cast_key(source) else {
+        let Some(name) = Self::builtin_cast_key(source) else {
             return Vec::new();
         };
-        let Some(targets) = self.casts.get(source) else {
+        let source =
+            TypeReference::concrete_type_ref(&FullName::with_schema("pg_catalog", name), false);
+        let Some(targets) = self
+            .casts
+            .get(&CatalogTypeKey::from_reference(self, &source))
+        else {
             return Vec::new();
         };
+        let mut targets: Vec<_> = targets
+            .keys()
+            .filter_map(|key| key.reference(self))
+            .collect();
+        targets.sort_by_cached_key(ToString::to_string);
         targets
-            .iter()
-            .map(|(target, _)| TypeReference::from_master_type_name(&target))
-            .collect()
     }
 }
 
 impl BaseContextBaseContext {
+    pub(super) fn bind_builtin_casts(&mut self, casts: &TrieMap<TrieMap<CastDefinition>>) {
+        for (source, targets) in casts.iter() {
+            let source = TypeReference::concrete_type_ref(
+                &FullName::with_schema("pg_catalog", &source),
+                false,
+            );
+            let source = CatalogTypeKey::from_reference(self, &source);
+            let targets = targets
+                .iter()
+                .map(|(target, definition)| {
+                    let target = TypeReference::concrete_type_ref(
+                        &FullName::with_schema("pg_catalog", &target),
+                        false,
+                    );
+                    (
+                        CatalogTypeKey::from_reference(self, &target),
+                        definition.clone(),
+                    )
+                })
+                .collect();
+            self.casts.insert(source, targets);
+        }
+    }
+
     pub(super) fn builtin_cast_key(ty: &TypeReference) -> Option<&str> {
         let name = ty.full_name()?;
         if ty.is_dynamic()
@@ -192,7 +232,9 @@ mod test_implicit_array_cast_nullability {
                 CastFunction::Builtin("int4(jsonb)".into()),
             ),
         );
-        catalog.casts.insert("jsonb", conversions);
+        let mut casts = TrieMap::new();
+        casts.insert("jsonb", conversions);
+        catalog.bind_builtin_casts(&casts);
 
         let source_array = source_type.array_type();
         let source = if not_null {

@@ -28,6 +28,8 @@ enum RowLookup {
 struct RowSource {
     alias: AliasName,
     relation: Option<FullName>,
+    #[serde(skip)]
+    view: Option<crate::sem::ViewId>,
     type_ref: Option<TypeReference>,
     levels_up: usize,
     not_null: Option<bool>,
@@ -105,7 +107,27 @@ impl WholeRowExpr {
     pub fn alias(&self) -> Option<&AliasName> {
         self.lookup.source_ref().map(|s| &s.alias)
     }
-    /// Nominal relation identity, when the selected source is a table or view.
+    /// Bound view identity for a nominal view row.
+    pub const fn view_id(&self) -> Option<crate::sem::ViewId> {
+        if let Some(source) = self.lookup.source_ref() {
+            source.view
+        } else {
+            None
+        }
+    }
+
+    pub(crate) const fn is_nominal_relation(&self) -> bool {
+        self.relation().is_some() || self.view_id().is_some()
+    }
+
+    pub(crate) fn with_view_id(mut self, id: Option<crate::sem::ViewId>) -> Self {
+        if let RowLookup::Source(source) = &mut self.lookup {
+            source.view = id;
+        }
+        self
+    }
+
+    /// Nominal table identity, when the selected source is a table.
     pub const fn relation(&self) -> Option<&FullName> {
         if let Some(source) = self.lookup.source_ref() {
             source.relation.as_ref()
@@ -144,6 +166,9 @@ impl WholeRowExpr {
         Ok(())
     }
     pub(super) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
+        if let Some(id) = self.view_id() {
+            visitor.schema_view(id)?;
+        }
         self.fields.visit(visitor)?;
         Ok(())
     }
@@ -383,6 +408,7 @@ impl RowSource {
         Self {
             alias: alias.clone(),
             relation: relation.cloned(),
+            view: None,
             type_ref: type_ref.cloned(),
             levels_up,
             not_null,

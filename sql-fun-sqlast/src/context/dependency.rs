@@ -429,7 +429,9 @@ impl DependencyDropAnalysis {
         dependent: &DependencyIdentity,
         scheduled: &HashSet<DependencyIdentity>,
     ) -> bool {
-        let contains = |identity| scheduled.contains(identity) || self.removed.contains(identity);
+        let contains = |identity: &DependencyIdentity| {
+            scheduled.contains(identity) || self.removed.contains(identity)
+        };
         contains(dependent)
             || matches!(dependent, DependencyIdentity::Column(owner, _)
                 if contains(&DependencyIdentity::Relation(owner.clone())))

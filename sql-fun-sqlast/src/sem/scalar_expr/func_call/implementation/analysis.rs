@@ -425,7 +425,9 @@ mod test_named_arguments_retain_typed_rows {
         );
         let row = argument.value().as_whole_row().unwrap();
         assert_eq!(row.alias().unwrap().as_str(), "r");
-        assert_eq!(row.relation(), Some(&FullName::with_schema("public", "v")));
+        let (name, _) =
+            crate::context::ViewInfoRead::get_view_by_id(&context, row.view_id().unwrap()).unwrap();
+        assert_eq!(name, &FullName::with_schema("public", "v"));
         assert_eq!(row.levels_up(), Some(0));
         assert!(row.failure_code().is_none());
         test_helpers::assert_catalog_view_field(&context);

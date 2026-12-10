@@ -337,7 +337,9 @@ impl IndirectionExpr {
             return None;
         };
         let row = member.base().as_whole_row()?;
-        row.relation()?;
+        if !row.is_nominal_relation() {
+            return None;
+        }
         row.field_value(member.member())
     }
 }

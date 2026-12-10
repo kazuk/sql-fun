@@ -472,6 +472,8 @@ pub enum AnalysisProblem {
     Serial(SerialProblem),
     /// A sequence and its requested owning table have incompatible ownership.
     SequenceOwnershipMismatch,
+    /// The resolved relation cannot own a sequence.
+    SequenceOwningWrongKind(Box<str>),
     /// A PostgreSQL DROP SEQUENCE validation failure.
     DropSequence(DropSequenceProblem),
     /// ALTER SEQUENCE resolves to a different kind of relation.
@@ -1020,6 +1022,10 @@ impl AnalysisProblem {
 
     /// Stable diagnostic classification, independent of formatted debug output.
     #[must_use]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the stable diagnostic code mapping exhaustive"
+    )]
     pub fn code(&self) -> &str {
         match self {
             Self::RowSecurityRequiresTable => "row_security_requires_table",
@@ -1041,6 +1047,7 @@ impl AnalysisProblem {
             Self::AlterColumn(problem) => problem.code(),
             Self::Serial(problem) => problem.code(),
             Self::SequenceOwnershipMismatch => "sequence_ownership_mismatch",
+            Self::SequenceOwningWrongKind(_) => "sequence_owning_wrong_kind",
             Self::DropSequence(problem) => problem.code(),
             Self::AlterSequenceWrongKind(_) => "alter_sequence_wrong_kind",
             Self::CrossDatabaseAlterSequence(_) => "cross_database_alter_sequence",
@@ -1155,6 +1162,7 @@ impl AnalysisProblem {
             | Self::AlterSequenceWrongKind(_)
             | Self::CrossDatabaseAlterSequence(_)
             | Self::SequenceOwnershipMismatch
+            | Self::SequenceOwningWrongKind(_)
             | Self::ForeignKeyReferencedPrimaryKeyMissing(_)
             | Self::InlineForeignKeyTargetArity(_)
             | Self::ForeignKeyTargetNotImmediate(_)
@@ -1385,8 +1393,9 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::AlterSequenceWrongKind(name) => format!("ALTER SEQUENCE target {name} is not a sequence."),
             Self::CrossDatabaseAlterSequence(name) => format!("ALTER SEQUENCE cannot reference sequence {name} in another database."),
             Self::SequenceOwnershipMismatch => {
-                "sequence and owning table must have the same schema and role owner".to_owned()
+                "sequence and owning relation must have the same schema and role owner".to_owned()
             }
+            Self::SequenceOwningWrongKind(name) => format!("relation {name} cannot own a sequence"),
             Self::Privilege(problem) => problem.diagnostic_message(),
             Self::Trigger(problem) => problem.diagnostic_message(),
             Self::View(problem) => problem.diagnostic_message(),

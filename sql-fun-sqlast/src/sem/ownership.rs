@@ -126,6 +126,11 @@ impl OwnerSpecification {
             role: None,
         }
     }
+    pub(crate) fn conflicts_with(&self, other: Option<&Self>) -> bool {
+        matches!((self.name(), other), (Some(role), Some(other))
+            if other.name().is_some_and(|other_role| role != other_role))
+    }
+
     /// Exact explicit role name; absent for session-dependent specifications.
     pub const fn name(&self) -> Option<&str> {
         self.kind.name()

@@ -9,8 +9,9 @@ use crate::{
     context::{ParseContext, SchemaFileContext},
     names::{ColumnName, FullName},
     sem::{
-        AlterConstraint, AlterTable, AnalysisError, CreateTable, DropSequence, DropView,
-        OperatorIdentity, OwnershipIdentity, SourcePathWithSpan, TypeReference, ViewDropCause,
+        AlterConstraint, AlterTable, AnalysisError, CreateTable, DropFunction, DropSequence,
+        DropView, OperatorIdentity, OwnershipIdentity, SourcePathWithSpan, TypeReference,
+        ViewDropCause,
     },
 };
 
@@ -140,6 +141,8 @@ enum RemovalStatement<'a> {
     AlterTable(&'a AlterTable),
     DropView(&'a Arc<DropView>),
     DropSequence(&'a DropSequence),
+    DropFunction(&'a Arc<DropFunction>),
+    DropOperator(Option<&'a SourcePathWithSpan>),
 }
 
 impl<'a> DependencyRemovalSource<'a> {
@@ -169,6 +172,22 @@ impl<'a> DependencyRemovalSource<'a> {
         }
     }
 
+    pub(crate) const fn from_function_drop(statement: &'a Arc<DropFunction>) -> Self {
+        Self {
+            statement: RemovalStatement::DropFunction(statement),
+            dependents: &[],
+            removed_relations: &[],
+        }
+    }
+
+    pub(crate) const fn from_operator_drop(source: Option<&'a SourcePathWithSpan>) -> Self {
+        Self {
+            statement: RemovalStatement::DropOperator(source),
+            dependents: &[],
+            removed_relations: &[],
+        }
+    }
+
     pub(crate) const fn with_dependents(self, dependents: &'a [DependencyRegistration]) -> Self {
         Self { dependents, ..self }
     }
@@ -179,6 +198,8 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::AlterTable(statement) => Some(statement.source_span()),
             RemovalStatement::DropView(statement) => statement.source().as_ref(),
             RemovalStatement::DropSequence(statement) => statement.source(),
+            RemovalStatement::DropFunction(statement) => statement.source(),
+            RemovalStatement::DropOperator(source) => source,
         }
     }
 
@@ -196,6 +217,10 @@ impl<'a> DependencyRemovalSource<'a> {
         match self.statement {
             RemovalStatement::AlterTable(statement) => ViewDropCause::alter_table(statement),
             RemovalStatement::DropView(statement) => ViewDropCause::view(statement),
+            RemovalStatement::DropFunction(statement) => {
+                ViewDropCause::Function(Arc::clone(statement))
+            }
+            RemovalStatement::DropOperator(_) => ViewDropCause::Operator,
             RemovalStatement::DropSequence(statement) => {
                 ViewDropCause::Sequence(Arc::new(statement.clone()))
             }
@@ -366,7 +391,7 @@ impl DependencyDropAnalysis {
                 .iter()
                 .chain(ordered.iter().map(DependencyRegistration::dependent))
             {
-                for edge in context.registered_dependents(identity) {
+                for edge in Self::removal_edges(context, identity) {
                     if !self.is_scheduled_for_removal(edge.dependent(), &visited) {
                         return Err(edge.dependent().clone());
                     }
@@ -388,6 +413,32 @@ impl DependencyDropAnalysis {
                 if contains(&DependencyIdentity::Relation(owner.clone())))
     }
 
+    fn removal_edges<'a>(
+        context: &'a impl ParseContext,
+        target: &DependencyIdentity,
+    ) -> Vec<&'a DependencyRegistration> {
+        let mut edges: Vec<_> = context.registered_dependents(target).iter().collect();
+        if let DependencyIdentity::Relation(name) = target {
+            for identity in Self::view_columns(context, name) {
+                edges.extend(context.registered_dependents(&identity));
+            }
+        }
+        edges
+    }
+
+    pub(crate) fn view_columns(
+        context: &impl ParseContext,
+        name: &FullName,
+    ) -> Vec<DependencyIdentity> {
+        context.get_view_impl(name).map_or_else(Vec::new, |view| {
+            view.result_columns()
+                .names()
+                .into_iter()
+                .map(|column| DependencyIdentity::Column(name.clone(), column))
+                .collect()
+        })
+    }
+
     fn collect(
         &self,
         context: &impl ParseContext,
@@ -396,7 +447,7 @@ impl DependencyDropAnalysis {
         visited: &mut HashSet<DependencyIdentity>,
         ordered: &mut Vec<DependencyRegistration>,
     ) {
-        for edge in context.registered_dependents(target) {
+        for edge in Self::removal_edges(context, target) {
             if (cascade
                 || matches!(
                     edge.kind(),

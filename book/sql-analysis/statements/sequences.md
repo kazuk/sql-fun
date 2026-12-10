@@ -3,8 +3,8 @@
 ## Overview
 
 CREATE SEQUENCE retains a PostgreSQL sequence identity, temporary/existence
-flags and a bound OWNED BY table column when one is specified. Catalog
-creation participates in the shared relation namespace. ALTER SEQUENCE
+flags and a bound OWNED BY column of a table or ordinary view when specified.
+Catalog creation participates in the shared relation namespace. ALTER SEQUENCE
 resolves its sequence target and updates the retained OWNED BY association,
 including clearing it for OWNED BY NONE. The owning column and sequence must
 be in the same schema. Analysis also checks for conflicting role owners when
@@ -17,7 +17,9 @@ A default such as `nextval('public.item_ids'::regclass)` binds the sequence
 during analysis. A runtime lookup such as `nextval('public.item_ids'::text)`
 does not establish a static dependency. Changing OWNED BY leaves the default
 dependency intact. Replacing a default updates that default's sequence
-dependencies. The role owner is separate from these relationships.
+dependencies. Changing a view's role owner also changes the role owner of
+its owned sequences. A direct sequence owner change that conflicts with the
+view's known role owner is rejected.
 
 Sequence creation locations identify the originating SQL statement. Explicit
 sequences point to CREATE SEQUENCE, and implicit serial sequences point to the
@@ -31,7 +33,13 @@ CREATE SEQUENCE public.item_ids;
 ALTER SEQUENCE public.item_ids OWNED BY NONE;
 ```
 
-Table and column renames preserve these bindings.
+Table and table-column renames preserve these bindings. View renames are
+tracked in [#544](https://github.com/kazuk/sql-fun/issues/544).
+
+Dropping an owning view automatically removes its sequence. A bound column
+default that references the sequence blocks a restrictive drop. A cascading
+drop removes that default and preserves its table. This also applies when
+a cascading drop reaches the owning view through a dependency.
 Analysis never allocates or advances a sequence value.
 
 ## Rename sequences
@@ -89,11 +97,10 @@ COLUMN and DROP DEFAULT do not apply the respective removals to the catalog
 [#1407](https://github.com/kazuk/sql-fun/issues/1407)). DROP TABLE records
 the drop without removing the table or its sequence dependencies
 ([#1468](https://github.com/kazuk/sql-fun/issues/1468)).
-OWNED BY does not bind to a view column
-([#1469](https://github.com/kazuk/sql-fun/issues/1469)). When the
-OWNED BY table in CREATE SEQUENCE cannot be resolved, analysis reports
-`table_not_found` and can still register the sequence without the association
-([#545](https://github.com/kazuk/sql-fun/issues/545)).
+An unresolved OWNED BY relation prevents the sequence declaration from
+applying. PostgreSQL also accepts foreign-table columns. Binding to those
+columns in schema analysis depends on
+[CREATE FOREIGN TABLE support](https://github.com/kazuk/sql-fun/issues/956).
 The sequence-option form of ALTER SEQUENCE still reports a missing sequence
 with IF EXISTS.
 
@@ -106,12 +113,14 @@ These paths do not acquire PostgreSQL semantics from similarly named commands.
 
 - [conflicting_creation](../../diagnostics/conflicting_creation.md): CREATE
   SEQUENCE conflicts with an existing relation identity.
-- [table_not_found](../../diagnostics/table_not_found.md): an OWNED BY table
+- [table_not_found](../../diagnostics/table_not_found.md): an OWNED BY relation
   cannot be resolved.
 - [sequence_not_found](../../diagnostics/sequence_not_found.md): ALTER SEQUENCE
   or DROP SEQUENCE cannot resolve its sequence target.
+- [sequence_owning_wrong_kind](../../diagnostics/sequence_owning_wrong_kind.md):
+  the visible relation cannot own a sequence.
 - [sequence_ownership_mismatch](../../diagnostics/sequence_ownership_mismatch.md):
-  the sequence and owning table have different schemas or known role owners.
+  the sequence and owning relation have different schemas or known role owners.
 - [alter_sequence_wrong_kind](../../diagnostics/alter_sequence_wrong_kind.md)
   reports a rename target that resolves to a different relation kind.
 - [cross_database_alter_sequence](../../diagnostics/cross_database_alter_sequence.md)

@@ -1,11 +1,13 @@
 use crate::{
     AstAndContextPair,
     ast::{DropBehavior, create_operator as ast},
-    context::{BaseParseContext, ParseContext, SchemaFileContext},
+    context::{
+        BaseParseContext, ParseContext, SchemaFileContext, dependency::DependencyRemovalSource,
+    },
     names::{FullName, OperatorName},
     sem::{
         AnalysisError, AnalysisProblem, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
-        SemAst,
+        SemAst, SourcePathWithSpan,
     },
 };
 
@@ -23,6 +25,7 @@ pub enum DropOperatorTarget {
 /// An analyzed PostgreSQL DROP OPERATOR statement.
 #[derive(Clone, Debug)]
 pub struct DropOperator {
+    source: Option<SourcePathWithSpan>,
     targets: Vec<DropOperatorTarget>,
     behavior: DropBehavior,
     valid: bool,
@@ -128,6 +131,7 @@ impl DropOperator {
             }
         }
         Ok(Self {
+            source: context.get_source_path_with_span().cloned(),
             targets,
             behavior: ast.behavior(),
             valid,
@@ -205,6 +209,21 @@ impl DropOperator {
         if !self.applicable() {
             return Ok(());
         }
+        let views: Vec<_> = self
+            .dependent_removals
+            .iter()
+            .filter_map(|removal| {
+                if let CascadeTarget::View(name) = removal.target() {
+                    Some(name)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        context.apply_view_column_removals(
+            &views,
+            DependencyRemovalSource::from_operator_drop(self.source.as_ref()),
+        )?;
         for target in &self.dependent_removals {
             target.remove(context)?;
         }
@@ -250,7 +269,7 @@ mod tests {
     use std::path::Path;
 
     use crate::{
-        context::{OperatorInfoRead, ParseContext, ViewInfoRead},
+        context::{OperatorInfoRead, ParseContext, SequenceInfoRead, ViewInfoRead},
         names::{FullName, OperatorName, SchemaName},
         sem::{SemAst, create_operator::builtin},
         test_helpers::{TestParseContext, ownership::apply_ownership_sql, schema_layer},
@@ -335,6 +354,7 @@ mod tests {
             "CREATE OPERATOR %% (RIGHTARG=integer, FUNCTION=op)",
             "CREATE VIEW v AS SELECT 1 %% 1 AS n",
             "CREATE VIEW child_v AS SELECT n FROM v",
+            "CREATE SEQUENCE counter OWNED BY child_v.n",
             "CREATE VIEW any_v AS SELECT 1 OPERATOR(public.%%) ANY (ARRAY[2]) AS n",
             "CREATE VIEW all_v AS SELECT 1 OPERATOR(public.%%) ALL (ARRAY[2]) AS n",
             "CREATE VIEW replaced_v AS SELECT 1 %% 1 AS n",
@@ -379,6 +399,9 @@ mod tests {
         assert!(child.get_operator_op(&operator, false, true).is_some());
         assert!(child.get_view_impl(&view).is_none());
         assert!(child.get_view_impl(&dependent).is_none());
+        let counter = FullName::with_schema("public", "counter");
+        assert!(child.get_sequence_impl(&counter).is_none());
+        assert!(parent.get_sequence_impl(&counter).is_some());
         for name in ["any_v", "all_v"] {
             let view = FullName::with_schema("public", name);
             assert!(parent.get_view_impl(&view).is_some());

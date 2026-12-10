@@ -9,8 +9,9 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateSequence, OwnerSpecification, SemAst,
+        AnalysisError, AnalysisProblem, CreateSequence, Kind, OwnerSpecification, SemAst,
         create_seq::SequenceOwnership, create_seq::SequenceOwningColumn,
+        search_path::expand_relation_search_path,
     },
 };
 
@@ -99,21 +100,37 @@ impl SequenceOwningColumn {
         self,
         context: &mut impl ParseContext,
     ) -> Result<Option<Self>, AnalysisError> {
-        let Some(table) = context.resolve_table_name(&self.table) else {
+        let Some((relation, kind)) =
+            expand_relation_search_path(context, self.table.full_name(), |key| {
+                context.object_kind(key).map(|kind| (key.clone(), kind))
+            })
+        else {
             context.report_analysis_problem(AnalysisProblem::table_not_found(&self.table))?;
             return Ok(None);
         };
-        if !context
-            .get_table_impl(table.full_name())
-            .is_some_and(|definition| definition.has_column(&self.column))
-        {
+        let has_column = match kind {
+            Kind::Table => context
+                .get_table_impl(&relation)
+                .is_some_and(|table| table.has_column(&self.column)),
+            Kind::View => context
+                .get_view_impl(&relation)
+                .is_some_and(|view| view.has_column(&self.column)),
+            _ => {
+                context.report_analysis_problem(AnalysisProblem::SequenceOwningWrongKind(
+                    relation.to_string().into(),
+                ))?;
+                return Ok(None);
+            }
+        };
+        let relation = TableName::from(relation);
+        if !has_column {
             context.report_analysis_problem(AnalysisProblem::column_not_found_in_table(
-                &table,
+                &relation,
                 &self.column,
             ))?;
             return Ok(None);
         }
-        Ok(Some(Self::new(table, self.column)))
+        Ok(Some(Self::new(relation, self.column)))
     }
 
     pub(crate) fn permits_sequence(
@@ -125,16 +142,14 @@ impl SequenceOwningColumn {
         let relation = self.table.full_name();
         let same_schema =
             sequence.catalog() == relation.catalog() && sequence.schema() == relation.schema();
-        let different_owners = if let Some(sequence_owner) = owner
-            && let Some(sequence_role) = sequence_owner.name()
-            && let Some(table) = context.get_table_impl(relation)
-            && let Some(table_owner) = table.owner()
-            && let Some(table_role) = table_owner.name()
-        {
-            sequence_role != table_role
+        let relation_owner = if let Some(table) = context.get_table_impl(relation) {
+            table.owner()
+        } else if let Some(view) = context.get_view_impl(relation) {
+            view.owner()
         } else {
-            false
+            None
         };
+        let different_owners = owner.is_some_and(|owner| owner.conflicts_with(relation_owner));
         if same_schema && !different_owners {
             return Ok(true);
         }
@@ -187,11 +202,83 @@ impl CreateSequence {
 #[cfg(test)]
 mod owning_column_tests {
     use crate::{
-        context::SequenceInfoRead,
-        names::FullName,
+        context::{BaseParseContext, SequenceInfoRead, dependency::DependencyIdentity},
+        names::{ColumnName, FullName},
         sem::SemAst,
-        test_helpers::{ownership::apply_ownership_sql, serial},
+        test_helpers::{
+            ownership::{apply_ownership_sql, ownership_context},
+            serial,
+        },
     };
+
+    #[test]
+    fn alter_reassigns_and_detaches_view_ownership() -> testresult::TestResult {
+        let mut context = ownership_context();
+        for statement in [
+            "CREATE TABLE items (id integer)",
+            "CREATE VIEW owner_view AS SELECT id AS output FROM items",
+            "CREATE SEQUENCE counter",
+            "ALTER SEQUENCE counter OWNER TO alice",
+            "ALTER SEQUENCE counter OWNED BY items.id",
+            "CREATE VIEW other_view AS SELECT 1 AS output",
+            "ALTER VIEW other_view OWNER TO bob",
+            "ALTER SEQUENCE counter OWNED BY owner_view.output",
+        ] {
+            context = apply_ownership_sql(context, statement)?.into_context();
+        }
+        assert!(context.problems().is_empty());
+        let sequence = DependencyIdentity::Sequence(FullName::with_schema("public", "counter"));
+        let view_column = DependencyIdentity::Column(
+            FullName::with_schema("public", "owner_view"),
+            ColumnName::from("output"),
+        );
+        assert_eq!(
+            context.dependency_targets(&sequence),
+            std::slice::from_ref(&view_column)
+        );
+
+        let context = apply_ownership_sql(
+            context,
+            "ALTER SEQUENCE counter OWNED BY owner_view.missing",
+        )?
+        .into_context();
+        assert_eq!(context.problems()[0].code(), "column_not_found_in_table");
+        assert_eq!(
+            context.dependency_targets(&sequence),
+            std::slice::from_ref(&view_column)
+        );
+
+        let context =
+            apply_ownership_sql(context, "ALTER SEQUENCE counter OWNED BY other_view.output")?
+                .into_context();
+        assert_eq!(context.problems()[1].code(), "sequence_ownership_mismatch");
+        assert_eq!(
+            context.dependency_targets(&sequence),
+            std::slice::from_ref(&view_column)
+        );
+
+        let context =
+            apply_ownership_sql(context, "ALTER VIEW owner_view OWNER TO bob")?.into_context();
+        let context =
+            apply_ownership_sql(context, "ALTER SEQUENCE counter OWNER TO alice")?.into_context();
+        assert_eq!(context.problems()[2].code(), "sequence_ownership_mismatch");
+        let counter = FullName::with_schema("public", "counter");
+        assert_eq!(
+            context
+                .get_sequence_impl(&counter)
+                .unwrap()
+                .owner()
+                .unwrap()
+                .name(),
+            Some("bob")
+        );
+
+        let context =
+            apply_ownership_sql(context, "ALTER SEQUENCE counter OWNED BY NONE")?.into_context();
+        assert!(context.dependency_targets(&sequence).is_empty());
+        assert!(context.registered_dependents(&view_column).is_empty());
+        Ok(())
+    }
 
     #[test]
     fn create_retains_rejected_ownership_in_semantic_result() -> testresult::TestResult {

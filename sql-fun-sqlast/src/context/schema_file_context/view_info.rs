@@ -393,6 +393,101 @@ impl SchemaCatalog {
 }
 
 #[cfg(test)]
+mod test_query_type_dependencies {
+    use crate::{
+        context::{
+            BaseParseContext, ParseContext, ViewInfoRead,
+            dependency::{DependencyEdge, DependencyIdentity, DependencyKind},
+        },
+        names::FullName,
+        sem::TypeReference,
+        test_helpers::schema_creation,
+    };
+
+    fn dependent_views(
+        context: &impl BaseParseContext,
+        target: &DependencyIdentity,
+    ) -> Vec<DependencyEdge> {
+        context
+            .direct_dependents(target)
+            .into_iter()
+            .filter(|edge| matches!(edge.dependent(), DependencyIdentity::View(_)))
+            .collect()
+    }
+
+    fn assert_edge(
+        context: &impl BaseParseContext,
+        view: &DependencyIdentity,
+        target: &DependencyIdentity,
+    ) {
+        let outgoing = context.direct_dependencies(view);
+        let incoming = dependent_views(context, target);
+        assert_eq!(outgoing.len(), 1);
+        assert_eq!(incoming, outgoing);
+        assert_eq!(outgoing[0].dependent(), view);
+        assert_eq!(outgoing[0].target(), target);
+        assert_eq!(outgoing[0].kind(), DependencyKind::Normal);
+    }
+
+    #[test]
+    fn query_type_edges_follow_view_lifecycle() -> testresult::TestResult {
+        let base = schema_creation::postgres(
+            "CREATE DOMAIN public.d AS integer;
+             CREATE DOMAIN public.e AS integer;
+             CREATE VIEW public.v AS
+               SELECT (NULL::public.d IS NULL AND NULL::d IS NULL) AS b;
+             CREATE MATERIALIZED VIEW public.m AS
+               SELECT (NULL::public.d[] IS NULL) AS b WITH NO DATA;",
+        )?
+        .freeze();
+        let view = |name| {
+            DependencyIdentity::View(
+                base.get_view_impl(&FullName::with_schema("public", name))
+                    .expect("created view")
+                    .id(),
+            )
+        };
+        let ty = |name, array| {
+            base.bind_type_dependency(&DependencyIdentity::Type(TypeReference::concrete_type_ref(
+                &FullName::with_schema("public", name),
+                array,
+            )))
+        };
+        let ordinary = view("v");
+        let materialized = view("m");
+        let scalar = ty("d", false);
+        let array = ty("d", true);
+        let replacement = ty("e", false);
+
+        assert_edge(&base, &ordinary, &scalar);
+        assert_edge(&base, &materialized, &array);
+
+        let child = schema_creation::apply(
+            schema_creation::child(base.clone()),
+            "CREATE OR REPLACE VIEW public.v AS SELECT (NULL::public.e IS NULL) AS b;",
+        )?;
+        assert!(dependent_views(&child, &scalar).is_empty());
+        assert_edge(&child, &ordinary, &replacement);
+        assert_edge(&child, &materialized, &array);
+
+        let child = schema_creation::apply(
+            child,
+            "DROP VIEW public.v; DROP MATERIALIZED VIEW public.m;",
+        )?;
+        for view in [&ordinary, &materialized] {
+            assert!(child.direct_dependencies(view).is_empty());
+        }
+        for target in [&scalar, &array, &replacement] {
+            assert!(dependent_views(&child, target).is_empty());
+        }
+        assert_edge(&base, &ordinary, &scalar);
+        assert_edge(&base, &materialized, &array);
+        assert!(dependent_views(&base, &replacement).is_empty());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
 mod test_operator_dependencies {
     use std::path::Path;
 

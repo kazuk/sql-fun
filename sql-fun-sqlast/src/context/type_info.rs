@@ -2,7 +2,7 @@ use crate::sem::TableId;
 use crate::{
     error::AnalysisError,
     names::{FullName, TableName},
-    sem::{CreateCompositeType, CreateDomain, CreateEnum, TypeDefinition, TypeReference},
+    sem::{CreateCompositeType, CreateDomain, CreateEnum, DropType, TypeDefinition, TypeReference},
 };
 
 /// Identity allocated for a nominal type declaration in an in-memory catalog.
@@ -93,7 +93,10 @@ pub trait TypeInfoWrite
 where
     Self: Sized,
 {
-    /// insert table reference composite type
+    /// Apply a validated type drop to the current catalog layer.
+    fn apply_drop_type(self, drop: &DropType) -> Result<Self, AnalysisError>;
+
+    /// Register the row type of a table.
     fn insert_table_ref_type(&mut self, name: &TableName, id: TableId);
 
     /// register enum type
@@ -130,6 +133,12 @@ pub(in crate::context) struct TypeDefinitionCollection {
 }
 
 impl TypeDefinitionCollection {
+    pub(in crate::context) fn remove_definition(&mut self, name: &FullName) {
+        if let Some(id) = self.names.remove(name) {
+            self.declarations.remove(&id);
+        }
+    }
+
     pub(in crate::context) fn local_id(&self, name: &FullName) -> Option<TypeId> {
         self.names.get(name).copied()
     }
@@ -222,6 +231,12 @@ impl GeneratedArrayNames {
 
     pub(in crate::context) fn element_id(&self, name: &FullName) -> Option<TypeId> {
         self.by_name.get(name).copied()
+    }
+
+    pub(in crate::context) fn remove(&mut self, element: TypeId) {
+        if let Some(name) = self.by_element.remove(&element) {
+            self.by_name.remove(&name);
+        }
     }
 
     pub(in crate::context) fn insert(&mut self, element: TypeId, name: FullName) {

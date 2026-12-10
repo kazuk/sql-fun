@@ -471,6 +471,11 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
         CREATE SEQUENCE public."shadowed.seq";
         DROP SEQUENCE public."shadowed.seq";
         CREATE TABLE public."shadowed.seq" (id integer);
+        CREATE TYPE public."removed.type" AS ENUM ('old');
+        DROP TYPE public."removed.type";
+        CREATE TYPE public."recreated.type" AS ENUM ('old');
+        DROP TYPE public."recreated.type";
+        CREATE DOMAIN public."recreated.type" AS integer;
         CREATE FUNCTION public.removed(integer) RETURNS integer LANGUAGE SQL AS 'SELECT $1';
         DROP FUNCTION public.removed(integer);
         "#,
@@ -494,6 +499,7 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
         "materialized-view:public.order%2Ematview",
         "sequence:public.recreated%2Eseq",
         "table:public.shadowed%2Eseq",
+        "type:public.recreated%2Etype",
     ] {
         assert!(
             all_items.iter().any(|item| item["resource_id"] == id),
@@ -513,6 +519,7 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
     for id in [
         "sequence:public.removed%2Eseq",
         "sequence:public.shadowed%2Eseq",
+        "type:public.removed%2Etype",
     ] {
         assert!(
             !all_items.iter().any(|item| item["resource_id"] == id),

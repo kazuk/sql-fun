@@ -6,7 +6,7 @@ use crate::{
         CastTarget, Collate, Comment, CompositeType, CreateOperator, CreateRule, CreateTrigger,
         CreateType, CurrentOf, DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior,
         DropFunction, DropMaterializedView, DropRule, DropSequence, DropTable, DropTrigger,
-        DropView, EnumType, Expr, Extension, ExtensionMembership, ForeignDataWrapper,
+        DropType, DropView, EnumType, Expr, Extension, ExtensionMembership, ForeignDataWrapper,
         ForeignServer, ForeignTable, Indirection, Insert, Literal, Merge, Name, NamedArgument,
         Notify, NullTest, ObjectArgument, ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr,
         OperatorKind, Order, Parameter, Query, Role, RoleMembership, Sequence, Slice, SqlValue,
@@ -939,6 +939,9 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                 Some(syn::ObjectType::ObjectRule) => {
                     Ok(Self::drop_rule(DropRule::try_from(&drop)?))
                 }
+                Some(syn::ObjectType::ObjectType | syn::ObjectType::ObjectDomain) => Ok(
+                    Self::DropType(DropType::try_from_with_tokens(&drop, tokens)?),
+                ),
                 Some(syn::ObjectType::ObjectSequence) => {
                     Ok(Self::DropSequence(DropSequence::try_from(&drop)?))
                 }
@@ -1408,6 +1411,33 @@ fn drop_relation_names(value: &syn::DropStmt) -> Result<Vec<Name>, AnalysisError
         .iter()
         .map(|object| Name::try_from(object.as_list().get_items()))
         .collect()
+}
+
+impl TryFromWithTokens<&syn::DropStmt> for DropType {
+    type Error = AnalysisError;
+
+    fn try_from_with_tokens(
+        value: &syn::DropStmt,
+        tokens: &IVec<ScanToken>,
+    ) -> Result<Self, AnalysisError> {
+        let objects = required(value.get_objects().as_inner(), "drop_stmt.objects")?;
+        let targets = objects
+            .iter()
+            .map(|object| {
+                let target = required(object.as_type_name().as_inner(), "drop type target")?;
+                TypeName::try_from_with_tokens(&target, tokens)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self {
+            targets,
+            domain: matches!(
+                value.get_remove_type().as_inner(),
+                Some(syn::ObjectType::ObjectDomain)
+            ),
+            if_exists: value.get_missing_ok(),
+            behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,
+        })
+    }
 }
 
 impl TryFrom<&syn::DropStmt> for DropSequence {

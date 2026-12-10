@@ -852,6 +852,58 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A DROP TYPE or DROP DOMAIN target does not exist.",
+                  "type": "object",
+                  "properties": {
+                    "DropTypeMissing": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "DropTypeMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target cannot be removed by this type drop.",
+                  "type": "object",
+                  "properties": {
+                    "DropTypeWrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "DropTypeWrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target qualifies a database other than the active database.",
+                  "type": "object",
+                  "properties": {
+                    "DropTypeCrossDatabase": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "DropTypeCrossDatabase"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered dependent blocks a restrictive type drop.",
+                  "type": "object",
+                  "properties": {
+                    "DropTypeDependency": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "DropTypeDependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "An ALTER FUNCTION attribute was specified more than once.",
                   "type": "string",
                   "const": "AlterFunctionDuplicateAttribute"
@@ -7415,6 +7467,58 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A DROP TYPE or DROP DOMAIN target does not exist.",
+                  "type": "object",
+                  "properties": {
+                    "DropTypeMissing": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "DropTypeMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target cannot be removed by this type drop.",
+                  "type": "object",
+                  "properties": {
+                    "DropTypeWrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "DropTypeWrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target qualifies a database other than the active database.",
+                  "type": "object",
+                  "properties": {
+                    "DropTypeCrossDatabase": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "DropTypeCrossDatabase"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered dependent blocks a restrictive type drop.",
+                  "type": "object",
+                  "properties": {
+                    "DropTypeDependency": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "DropTypeDependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "An ALTER FUNCTION attribute was specified more than once.",
                   "type": "string",
                   "const": "AlterFunctionDuplicateAttribute"
@@ -13615,6 +13719,58 @@
                   },
                   "required": [
                     "DropFunctionDependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A DROP TYPE or DROP DOMAIN target does not exist.",
+                  "type": "object",
+                  "properties": {
+                    "DropTypeMissing": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "DropTypeMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target cannot be removed by this type drop.",
+                  "type": "object",
+                  "properties": {
+                    "DropTypeWrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "DropTypeWrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target qualifies a database other than the active database.",
+                  "type": "object",
+                  "properties": {
+                    "DropTypeCrossDatabase": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "DropTypeCrossDatabase"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered dependent blocks a restrictive type drop.",
+                  "type": "object",
+                  "properties": {
+                    "DropTypeDependency": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "DropTypeDependency"
                   ],
                   "additionalProperties": false
                 },

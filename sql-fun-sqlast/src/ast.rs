@@ -358,6 +358,7 @@ pub(crate) enum StatementNode {
     DropTable(DropTable),
     DropView(DropView),
     DropSequence(DropSequence),
+    DropType(DropType),
     #[allow(
         dead_code,
         reason = "DROP MATERIALIZED VIEW interpretation is deferred to #1359"
@@ -706,6 +707,17 @@ impl AlterSequence {
 #[derive(Debug, Clone, derive_getters::Getters)]
 pub(crate) struct DropSequence {
     targets: Vec<Name>,
+    #[getter(copy)]
+    if_exists: bool,
+    #[getter(copy)]
+    behavior: DropBehavior,
+}
+
+#[derive(Debug, Clone, derive_getters::Getters)]
+pub(crate) struct DropType {
+    targets: Vec<TypeName>,
+    #[getter(copy)]
+    domain: bool,
     #[getter(copy)]
     if_exists: bool,
     #[getter(copy)]

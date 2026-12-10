@@ -3,18 +3,33 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         BaseParseContext, GetSourcePathWithSpanOpt, TypeId, TypeInfoRead, TypeInfoWrite,
-        dependency::DependencyIdentity,
+        dependency::{DependencyIdentity, DependencyRemovalSource},
         schema_file_context::{SchemaCatalog, SchemaFileContext, table_rename::RenameUpdates},
         type_info::TypeDefinitionCollection,
     },
     error::AnalysisError,
     names::{FullName, LocalName, TableName},
-    sem::{CreateCompositeType, CreateDomain, CreateEnum, Kind, TypeDefinition, TypeReference},
+    sem::{
+        CreateCompositeType, CreateDomain, CreateEnum, DropType, Kind, TypeDefinition,
+        TypeReference,
+    },
 };
 
 impl SchemaCatalog {
     pub(super) fn type_name_is_masked(&self, name: &FullName) -> bool {
         self.renamed_types.contains(name) || self.view_tombstones.contains_key(name)
+    }
+
+    pub(super) fn remove_named_type(&mut self, id: TypeId) -> Result<(), AnalysisError> {
+        let Some((name, _)) = self.type_declaration_impl(id) else {
+            return AnalysisError::raise_unexpected_input("DROP TYPE definition missing");
+        };
+        let name = name.clone();
+        let identity = DependencyIdentity::Type(TypeReference::bound(id, false));
+        self.clear_dependencies(&identity);
+        self.types.remove_definition(&name);
+        self.renamed_types.insert(name);
+        Ok(())
     }
 
     pub(super) fn store_type_definition(&mut self, name: &FullName, definition: TypeDefinition) {
@@ -354,6 +369,18 @@ mod creation_location_tests {
 }
 
 impl TypeInfoWrite for SchemaFileContext {
+    fn apply_drop_type(mut self, drop: &DropType) -> Result<Self, AnalysisError> {
+        if !drop.applicable() {
+            return Ok(self);
+        }
+        let source = DependencyRemovalSource::from_type_drop(drop.source());
+        self.apply_dependency_removals(drop.dependency_removals(), source)?;
+        for id in drop.roots() {
+            self.inner.catalog.remove_named_type(*id)?;
+        }
+        Ok(self)
+    }
+
     fn insert_table_ref_type(&mut self, name: &TableName, id: TableId) {
         self.inner
             .catalog
@@ -400,7 +427,7 @@ impl TypeInfoWrite for SchemaFileContext {
         let dependent = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false));
         self.inner.catalog.clear_dependency_sources(&dependent);
         if let Some(base) = create_domain.base_type() {
-            self.inner.catalog.register_type_reference(&dependent, base);
+            self.inner.catalog.register_domain_base(name, base);
         }
         self.inner.catalog.register_array_dependency(name);
         self.record_named_extension_member(ObjectKind::DOMAIN, name);

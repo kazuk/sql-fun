@@ -1,6 +1,6 @@
 use crate::ast::{
     AlterFunction, AlterOwner, AlterSequence, CastTarget, Comment, Dialect, DropBehavior,
-    DropFunction, DropSequence, DropTable, EnumType, Expr, Extension, Literal, Name,
+    DropFunction, DropSequence, DropTable, DropType, EnumType, Expr, Extension, Literal, Name,
     ObjectArgument, ObjectKind, ObjectTarget, Role, Sequence, SyntaxOption, SyntaxValue,
     VariableSet, VariableSetKind, View, ViewCheckOption,
     create_cast::{CastContext, CastMethod, CreateCast},
@@ -582,6 +582,25 @@ impl Expr {
 
     fn emit_owned_by_none(writer: &mut SqlWriter) -> Result<(), DeparseError> {
         writer.sql("NONE");
+        Ok(())
+    }
+}
+
+impl SqlEmit for DropType {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("DROP TYPE or DROP DOMAIN")?;
+        writer.sql(if self.domain() {
+            "DROP DOMAIN "
+        } else {
+            "DROP TYPE "
+        });
+        if self.if_exists() {
+            writer.sql("IF EXISTS ");
+        }
+        writer.list(self.targets(), ", ")?;
+        if self.behavior() == DropBehavior::Cascade {
+            writer.sql(" CASCADE");
+        }
         Ok(())
     }
 }

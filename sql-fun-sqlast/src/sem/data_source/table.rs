@@ -198,19 +198,14 @@ impl TableDataSource {
         index: usize,
         nullable: bool,
     ) -> SemScalarExpr {
-        let Some(table) = self.definition(context) else {
-            return SemScalarExpr::column_reference(ColumnReferenceExpr::UndefinedColumn(
-                column.clone(),
-            ));
+        let definition = if let Some(table) = self.definition(context) {
+            table.get_column_at(index)
+        } else {
+            None
         };
-        let definition = table.get_column_at(index);
         SemScalarExpr::column_reference(
-            ColumnReferenceExpr::table_column(
-                alias,
-                column,
-                self.id.expect("resolved table definition"),
-                definition,
-                nullable,
+            ColumnReferenceExpr::table_column_in_scope(
+                alias, column, self.id, definition, nullable,
             )
             .with_derived_column_name(index < self.alias.len_derived_column()),
         )

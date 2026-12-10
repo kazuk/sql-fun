@@ -30,6 +30,18 @@ mod column_def;
 pub struct ColumnCollection(Vec<ColumnDefinition>);
 
 impl ColumnCollection {
+    pub(crate) fn bind_catalog_types(&mut self, catalog: &impl TypeInfoRead) {
+        for column in &mut self.0 {
+            column.bind_catalog_type(catalog);
+        }
+    }
+
+    pub(crate) fn project_catalog_types(&mut self, catalog: &impl TypeInfoRead) {
+        for column in &mut self.0 {
+            column.project_catalog_type(catalog);
+        }
+    }
+
     pub(crate) fn visit_references<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
@@ -523,9 +535,7 @@ impl CreateTable {
             .retain(|definition| definition.name().as_ref() != Some(column));
     }
     pub(crate) fn bind_column_types(&mut self, catalog: &impl TypeInfoRead) {
-        for column in &mut self.columns.0 {
-            column.bind_catalog_type(catalog);
-        }
+        self.columns.bind_catalog_types(catalog);
     }
 
     pub(crate) const fn declared_columns(&self) -> &ColumnCollection {

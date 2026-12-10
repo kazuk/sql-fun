@@ -1,3 +1,4 @@
+use crate::context::TypeInfoRead;
 mod array;
 mod category;
 mod concrete_type;
@@ -647,6 +648,29 @@ impl TypeDefinition {
             Self::Enum(definition) => definition.rename_type_reference(old, new),
             Self::Shell(definition) => definition.reference.rename_relation(old, new),
         }
+    }
+
+    pub(crate) fn bind_structural_members(&mut self, catalog: &impl TypeInfoRead) {
+        match self {
+            Self::Array(array) => array.bind_element(catalog),
+            Self::ImplicitComposite(columns) => columns.bind_catalog_types(catalog),
+            Self::CompositeType(composite) if composite.type_ref().is_none() => {
+                composite.bind_field_types(catalog);
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn project_structural_members(&mut self, catalog: &impl TypeInfoRead) -> bool {
+        match self {
+            Self::Array(array) => return array.project_element(catalog),
+            Self::ImplicitComposite(columns) => columns.project_catalog_types(catalog),
+            Self::CompositeType(composite) if composite.type_ref().is_none() => {
+                composite.project_field_types(catalog);
+            }
+            _ => {}
+        }
+        true
     }
 
     pub(crate) fn implicit_composite(columns: &ColumnCollection) -> Self {

@@ -112,7 +112,8 @@ impl CreateFunction {
         }
         let existing = context.routine_definitions(&name);
         let mut candidates = Vec::new();
-        for candidate in self.split_definitions() {
+        for mut candidate in self.split_definitions() {
+            candidate.bind_catalog_types(context);
             if let Some(previous) = candidate.previous_definition(&existing, &candidates)
                 && (!self.replace() || !candidate.can_replace(previous))
             {

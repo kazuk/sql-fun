@@ -97,7 +97,8 @@ impl FunctionInfoRead for SchemaCatalog {
         if self.masks_overload(name, overload) {
             return false;
         }
-        for definition in self.functions.definitions(name) {
+        for mut definition in self.functions.definitions(name) {
+            definition.project_catalog_types(self);
             if definition
                 .overloads()
                 .contains_instantiation(overload, self)
@@ -121,11 +122,14 @@ impl FunctionInfoRead for SchemaCatalog {
         // A resolved overload may be a polymorphic instantiation of its
         // declaration. Its row-preservation property belongs to that declaration.
         for ((function, signature), preserves) in &self.function_view_rows {
-            if function == name
-                && FunctionOverloadCollection::new(std::slice::from_ref(signature))
+            if function == name {
+                let mut signature = signature.clone();
+                signature.project_catalog_types(self);
+                if FunctionOverloadCollection::new(std::slice::from_ref(&signature))
                     .contains_instantiation(overload, self)
-            {
-                return *preserves;
+                {
+                    return *preserves;
+                }
             }
         }
         self.base.function_preserves_view_rows(name, overload)
@@ -318,6 +322,8 @@ impl FunctionInfoWrite for SchemaFileContext {
         preserves_rows: bool,
     ) -> Result<Self, AnalysisError> {
         let name = self.apply_default_schema(function.name())?;
+        let mut function = function.clone();
+        function.bind_catalog_types(self.inner.catalog.as_ref());
         self.inner.catalog.function_view_rows.extend(
             function
                 .overloads()

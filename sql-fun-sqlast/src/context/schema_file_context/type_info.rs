@@ -410,8 +410,8 @@ mod type_rename_tests {
 
         let parent = schema_creation::postgres(
             "CREATE TYPE public.mood AS ENUM ('ready');
-             CREATE FUNCTION public.matches_mood(public.mood, public.mood) RETURNS boolean
-               LANGUAGE sql AS 'SELECT true';
+             CREATE FUNCTION public.matches_mood(public.mood, public.mood) RETURNS integer
+               LANGUAGE sql AS 'SELECT 1';
              CREATE OPERATOR public.%% (LEFTARG = public.mood, RIGHTARG = public.mood,
                FUNCTION = public.matches_mood, COMMUTATOR = OPERATOR(public.%%));",
         )?
@@ -872,10 +872,8 @@ impl SchemaCatalog {
         let Some(id) = self.generated_array_id(key) else {
             return;
         };
-        let Some(element) = self.type_name_by_id(id) else {
-            return;
-        };
-        let replacement = self.next_array_name(element);
+        // PostgreSQL uses the occupied array name as the seed when moving it.
+        let replacement = self.next_array_name(key);
         self.types.array_names.insert(key.clone(), None);
         self.types.set_array_name(id, replacement);
     }

@@ -1,7 +1,7 @@
 use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{Dialect, Name, TypeName},
-    context::{BaseParseContext, ParseContext},
+    context::{BaseParseContext, ParseContext, TypeInfoRead},
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, CastContext as SemCastContext,
@@ -186,6 +186,22 @@ impl TypeReference {
             && value.full_name() == old.full_name()
         {
             *self = Self::concrete_type_ref(new.full_name(), value.is_array());
+        }
+    }
+
+    pub(crate) fn bind_structural_members(&mut self, catalog: &impl TypeInfoRead) {
+        if let Self::Dynamic(owned) = self {
+            owned.type_definition_mut().bind_structural_members(catalog);
+        }
+    }
+
+    pub(crate) fn project_structural_members(&mut self, catalog: &impl TypeInfoRead) -> bool {
+        if let Self::Dynamic(owned) = self {
+            owned
+                .type_definition_mut()
+                .project_structural_members(catalog)
+        } else {
+            true
         }
     }
 

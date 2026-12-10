@@ -245,10 +245,16 @@ impl CreateFunction {
 
     pub(crate) fn bind_catalog_types(&mut self, catalog: &impl TypeInfoRead) {
         self.overloads.bind_catalog_types(catalog);
+        if let Some(columns) = &mut self.returning_columdef {
+            columns.bind_catalog_types(catalog);
+        }
     }
 
     pub(crate) fn project_catalog_types(&mut self, catalog: &impl TypeInfoRead) {
         self.overloads.project_catalog_types(catalog);
+        if let Some(columns) = &mut self.returning_columdef {
+            columns.project_catalog_types(catalog);
+        }
     }
     pub(crate) fn can_replace(&self, other: &Self) -> bool {
         self.object_kind == other.object_kind

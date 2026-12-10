@@ -19,6 +19,10 @@ impl DynamicTypeReference {
         &self.type_def
     }
 
+    pub(super) fn type_definition_mut(&mut self) -> &mut TypeDefinition {
+        &mut self.type_def
+    }
+
     pub fn is_array(&self) -> Option<bool> {
         self.type_def.is_array()
     }

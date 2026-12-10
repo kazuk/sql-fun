@@ -151,7 +151,8 @@ impl OverloadVariant {
         if self.catalog_types.is_some() {
             return;
         }
-        let result = if let Some(reference) = &self.ret_type {
+        let result = if let Some(reference) = &mut self.ret_type {
+            reference.bind_structural_members(catalog);
             ResolvedTypeReference::bind(catalog, reference)
         } else {
             None
@@ -168,6 +169,10 @@ impl OverloadVariant {
         if let Some(types) = &self.catalog_types {
             if let Some(result) = types.result {
                 self.ret_type = result.named_reference(catalog);
+            } else if let Some(result) = &mut self.ret_type
+                && !result.project_structural_members(catalog)
+            {
+                self.ret_type = None;
             }
             for (parameter, binding) in self.params.iter_mut().zip(&types.parameters) {
                 if let Some(binding) = binding {

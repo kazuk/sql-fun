@@ -576,18 +576,32 @@ impl ColumnDefinition {
         {
             self.bound_type = ResolvedTypeReference::bind(catalog, reference);
         }
+        if let Some(reference) = &mut self.type_ref {
+            reference.bind_structural_members(catalog);
+        }
     }
 
     pub(crate) fn effective_type(&self, catalog: &impl TypeInfoRead) -> Option<TypeReference> {
         match self.bound_type {
             Some(bound) => bound.named_reference(catalog),
-            None => self.get_type_cloned(),
+            None => {
+                let mut reference = self.get_type_cloned()?;
+                if reference.project_structural_members(catalog) {
+                    Some(reference)
+                } else {
+                    None
+                }
+            }
         }
+    }
+
+    pub(crate) fn project_catalog_type(&mut self, catalog: &impl TypeInfoRead) {
+        self.type_ref = self.effective_type(catalog);
     }
 
     pub(crate) fn with_effective_type(&self, catalog: &impl TypeInfoRead) -> Self {
         let mut projected = self.clone();
-        projected.type_ref = self.effective_type(catalog);
+        projected.project_catalog_type(catalog);
         projected
     }
 

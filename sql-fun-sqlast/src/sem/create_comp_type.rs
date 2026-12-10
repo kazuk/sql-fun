@@ -181,6 +181,15 @@ impl CreateCompositeType {
             {
                 field.bound_type = ResolvedTypeReference::bind(catalog, reference);
             }
+            if let Some(reference) = &mut field.field_type {
+                reference.bind_structural_members(catalog);
+            }
+        }
+    }
+
+    pub(crate) fn project_field_types(&mut self, catalog: &impl TypeInfoRead) {
+        for field in &mut self.fields.0 {
+            field.field_type = field.effective_type(catalog);
         }
     }
 
@@ -273,7 +282,14 @@ impl CompositeFieldDefinition {
     pub(crate) fn effective_type(&self, catalog: &impl TypeInfoRead) -> Option<TypeReference> {
         match self.bound_type {
             Some(bound) => bound.named_reference(catalog),
-            None => self.get_type(),
+            None => {
+                let mut reference = self.get_type()?;
+                if reference.project_structural_members(catalog) {
+                    Some(reference)
+                } else {
+                    None
+                }
+            }
         }
     }
 

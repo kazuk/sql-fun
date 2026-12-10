@@ -13,11 +13,10 @@ use crate::{
 };
 
 /// foreign key constraint
-#[derive(Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize, Clone)]
+#[derive(Debug, Eq, Hash, PartialEq, Clone)]
 pub struct ForeignKeyColumnConstraint {
     table_name: TableName,
     column_name: ColumnName,
-    #[serde(default, serialize_with = "ForeignKeyTarget::serialize_outcome")]
     primary_key_table: ForeignKeyTarget,
     primary_key_column: Option<ColumnName>,
     primary_key_column_type: Option<TypeReference>,
@@ -26,13 +25,9 @@ pub struct ForeignKeyColumnConstraint {
     update_action: Option<ForeignKeyAction>,
     deferrablity: Option<Deferrability>,
     validity: Option<Validity>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     catalog_slot: Option<usize>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     target_columns_omitted: bool,
-    #[serde(default, skip_serializing_if = "SupportingIndex::is_unresolved")]
     supporting_index: SupportingIndex,
 }
 
@@ -114,16 +109,16 @@ impl ForeignKeyColumnConstraint {
 }
 
 #[cfg(test)]
-mod test_foreign_key_serialization {
+mod test_foreign_key_binding {
     use crate::{
+        ast::ForeignKeyAction,
         names::{ColumnName, FullName},
-        sem::{ForeignKeyColumnConstraint, PgBuiltInType},
-        test_helpers::{foreign_keys as fk, ownership::apply_ownership_sql},
+        sem::{ColumnConstraint, PgBuiltInType},
+        test_helpers::foreign_keys as fk,
     };
 
     #[test]
-    fn inline_type_and_current_serialization_preserve_completed_outcomes() -> testresult::TestResult
-    {
+    fn retains_the_bound_inline_reference() {
         let context = fk::bind(
             fk::parents(),
             "child",
@@ -131,46 +126,22 @@ mod test_foreign_key_serialization {
             false,
         );
         let constraint = fk::inline(&context, &FullName::with_schema("a", "child"));
+        assert!(constraint.primary_key_table_id().is_some());
         assert_eq!(
-            constraint.primary_key_column_type(),
-            Some(&PgBuiltInType::int4())
+            constraint.primary_key_table(&context),
+            Some(fk::name("a", "parent"))
         );
         assert_eq!(
             constraint.primary_key_column(),
             Some(&ColumnName::from("id"))
         );
-        let json = ::serde_json::to_value(&constraint)?;
-        assert_eq!(json["delete_action"], "Cascade");
-        assert_eq!(json["deferrablity"]["deferrable"], false);
-        let restored: ForeignKeyColumnConstraint = ::serde_json::from_value(json)?;
-        assert!(constraint.primary_key_table_id().is_some());
-        assert!(restored.primary_key_table_id().is_none());
-        assert!(restored.primary_key_table_was_resolved());
         assert_eq!(
-            restored.primary_key_column(),
-            constraint.primary_key_column()
+            constraint.primary_key_column_type(),
+            Some(&PgBuiltInType::int4())
         );
-        assert_eq!(
-            restored.primary_key_column_type(),
-            constraint.primary_key_column_type()
-        );
-        let result = apply_ownership_sql(
-            context,
-            "CREATE TABLE a.unresolved(id integer REFERENCES missing(id))",
-        )?;
-        let unresolved = result
-            .ast()
-            .as_create_table()
-            .unwrap()
-            .catalog_inline_foreign_keys()
-            .next()
-            .unwrap();
-        assert!(unresolved.primary_key_table_id().is_none());
-        let json = ::serde_json::to_value(unresolved)?;
-        assert_eq!(json["primary_key_table"], "Unresolved");
-        let restored: ForeignKeyColumnConstraint = ::serde_json::from_value(json)?;
-        assert_eq!(&restored, unresolved);
-        Ok(())
+        assert_eq!(constraint.delete_action, Some(ForeignKeyAction::Cascade));
+        assert!(!constraint.deferrablity.as_ref().unwrap().is_deferrable());
+        assert!(::serde_json::to_value(ColumnConstraint::foreign_key(constraint)).is_err());
     }
 }
 
@@ -259,11 +230,6 @@ impl ForeignKeyColumnConstraint {
 
     /// Canonical referenced relation, or `None` after failed target lookup.
     ///
-    /// Whether analysis resolved the referenced relation.
-    pub const fn primary_key_table_was_resolved(&self) -> bool {
-        self.primary_key_table.was_resolved()
-    }
-
     /// Later search-path changes do not alter this retained binding.
     pub const fn primary_key_table_id(&self) -> Option<TableId> {
         self.primary_key_table.id()

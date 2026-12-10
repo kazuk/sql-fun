@@ -65,6 +65,7 @@ pub enum ColumnConstraint {
     /// exclusion column constraint
     Exclusion(ExclusionColumnConstraint),
     /// foreign key column constraint
+    #[serde(skip)]
     ForeignKey(ForeignKeyColumnConstraint),
     /// attr deferrability
     AttrDeferrability(AttrDeferrabilityColumnConstraint),

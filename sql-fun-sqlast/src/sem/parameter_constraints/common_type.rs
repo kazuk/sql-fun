@@ -86,9 +86,9 @@ impl CommonTypeFacts {
             self.retain(context, &ty.element_type());
         }
         if let Some(definition) = ty.type_definition()
-            && let Some(base) = definition.domain_base()
+            && let Some(base) = definition.effective_domain_base(context)
         {
-            self.retain(context, base);
+            self.retain(context, &base);
         }
     }
 
@@ -105,10 +105,10 @@ impl CommonTypeFacts {
             ) else {
                 break;
             };
-            let Some(next) = definition.domain_base() else {
+            let Some(next) = definition.effective_domain_base(context) else {
                 break;
             };
-            base = next.clone();
+            base = next;
         }
         base
     }

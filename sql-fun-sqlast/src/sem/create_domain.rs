@@ -1,6 +1,6 @@
 mod ddl;
 use crate::{
-    context::ParseContext,
+    context::{ParseContext, ResolvedTypeReference, TypeInfoRead},
     names::{FullName, TableName},
     sem::{
         AnalysisError, CatalogNameLookup, DeclarationCollation, ObjectPrivilegeDeclaration,
@@ -15,6 +15,8 @@ pub struct CreateDomain {
     owner: Option<OwnerSpecification>,
     type_ref: TypeReference,
     base_type: Option<TypeReference>,
+    #[serde(skip)]
+    bound_base: Option<ResolvedTypeReference>,
     #[serde(default)]
     declaration_collation: DeclarationCollation,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -113,6 +115,7 @@ impl CreateDomain {
             category: None,
             type_ref: type_ref.clone(),
             base_type: base_type.clone(),
+            bound_base: None,
             declaration_collation: DeclarationCollation::default(),
             requested_base: None,
         }
@@ -170,6 +173,22 @@ impl CreateDomain {
         self.base_type.as_ref()
     }
 
+    pub(crate) fn bind_base(&mut self, context: &impl TypeInfoRead) {
+        if let Some(base) = self.base_type() {
+            self.bound_base = ResolvedTypeReference::bind(context, base);
+        }
+    }
+
+    pub(crate) fn effective_base(
+        &self,
+        context: &(impl TypeInfoRead + ?Sized),
+    ) -> Option<TypeReference> {
+        match self.bound_base {
+            Some(bound) => bound.named_reference(context),
+            None => self.base_type.clone(),
+        }
+    }
+
     /// Reference identifying this domain, distinct from its base type.
     #[must_use]
     pub const fn type_ref(&self) -> &TypeReference {
@@ -193,7 +212,7 @@ impl std::hash::Hash for CreateDomain {
 
 impl CreateDomain {
     pub(crate) fn row_table_name(&self, context: &impl ParseContext) -> Option<TableName> {
-        self.base_type()?
+        self.effective_base(context)?
             .definition_from_catalog(context)?
             .row_table_name(context)
     }

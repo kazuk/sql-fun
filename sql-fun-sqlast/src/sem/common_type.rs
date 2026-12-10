@@ -27,10 +27,10 @@ impl CommonType {
             ) else {
                 break;
             };
-            let Some(reference) = definition.domain_base() else {
+            let Some(reference) = definition.effective_domain_base(context) else {
                 break;
             };
-            base = reference.clone();
+            base = reference;
         }
         base
     }

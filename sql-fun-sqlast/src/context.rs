@@ -31,6 +31,7 @@ mod transformation_info;
 mod trigger_info;
 mod type_hint;
 mod type_info;
+pub(crate) use type_info::ResolvedTypeReference;
 mod view_info;
 
 pub(crate) use self::schema_file_context::IndexRenameTargetUpdate;

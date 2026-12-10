@@ -588,7 +588,7 @@ impl TypeDefinition {
             Self::Shell(_) => None,
             Self::Array(array) => array.element().collation_capability_in(context, visited),
             Self::Domain(domain) => domain
-                .base_type()?
+                .effective_base(context)?
                 .collation_capability_in(context, visited),
             Self::Enum(_)
             | Self::CompositeType(_)
@@ -889,6 +889,17 @@ impl TypeDefinition {
             None
         }
     }
+    pub(crate) fn effective_domain_base(
+        &self,
+        context: &(impl BaseParseContext + ?Sized),
+    ) -> Option<TypeReference> {
+        if let Self::Domain(domain) = self {
+            domain.effective_base(context)
+        } else {
+            None
+        }
+    }
+
     pub(crate) const fn has_structural_ordering(&self) -> bool {
         matches!(
             self,
@@ -984,7 +995,7 @@ impl TypeDefinition {
     pub(crate) fn row_columns(&self, context: &impl BaseParseContext) -> Option<ColumnCollection> {
         match self {
             Self::TableRef(name, _) => Some(context.get_table(name)?.function_row_columns()),
-            Self::Domain(domain) => domain.base_type()?.row_columns(context),
+            Self::Domain(domain) => domain.effective_base(context)?.row_columns(context),
             _ => self.owned_row_columns(),
         }
     }

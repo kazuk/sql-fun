@@ -380,8 +380,8 @@ impl TypeReference {
         self.type_definition()?.owned_row_columns()
     }
 
-    fn member_base<'a>(&'a self, context: &'a impl BaseParseContext) -> Option<&'a Self> {
-        let mut base = self;
+    fn member_base(&self, context: &impl BaseParseContext) -> Option<Self> {
+        let mut base = self.clone();
         let mut visited = std::collections::HashSet::new();
         loop {
             if base.is_array() == Some(true) {
@@ -394,7 +394,7 @@ impl TypeReference {
             if !definition.is_domain() {
                 return Some(base);
             }
-            base = definition.domain_base()?;
+            base = definition.effective_domain_base(context)?;
         }
     }
 
@@ -1220,7 +1220,7 @@ impl TypeReference {
             if !definition.is_domain() {
                 return Some(base);
             }
-            base = definition.domain_base()?.clone();
+            base = definition.effective_domain_base(context)?;
         }
     }
 }

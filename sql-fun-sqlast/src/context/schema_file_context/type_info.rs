@@ -295,10 +295,10 @@ impl TypeInfoWrite for SchemaFileContext {
 
     fn insert_create_domain(&mut self, name: &FullName, create_domain: &CreateDomain) {
         self.inner.catalog.renamed_types.remove(name);
-        self.inner
-            .catalog
-            .types
-            .insert_create_domain(name, create_domain);
+        let catalog = self.inner.catalog.as_mut();
+        let mut domain = create_domain.clone();
+        domain.bind_base(catalog);
+        catalog.types.insert_create_domain(name, &domain);
         let dependent = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false));
         self.inner.catalog.clear_dependency_sources(&dependent);
         if let Some(base) = create_domain.base_type() {
@@ -384,6 +384,39 @@ mod type_rename_tests {
         sem::{SemAst, TypeDefinition, TypeReference},
         test_helpers::{ownership::apply_ownership_sql, schema_creation, table_rename},
     };
+
+    #[test]
+    fn retained_domain_base_resolves_through_effective_catalog() -> testresult::TestResult {
+        let parent = schema_creation::postgres(
+            "CREATE TYPE public.mood AS ENUM ('ok');
+             CREATE DOMAIN public.feeling AS public.mood;",
+        )?
+        .freeze();
+        let child = schema_creation::child(parent.clone());
+        let child =
+            apply_ownership_sql(child, "ALTER TYPE public.mood RENAME TO state")?.into_context();
+        let child =
+            apply_ownership_sql(child, "CREATE TYPE public.mood AS ENUM ('other')")?.into_context();
+
+        let name = FullName::with_schema("public", "feeling");
+        let retained = parent.get_type_impl(&name).expect("declared domain");
+        let current = retained.effective_domain_base(&child).expect("bound base");
+        let old = retained
+            .effective_domain_base(&parent)
+            .expect("original base");
+        assert_eq!(
+            current.full_name(),
+            Some(&FullName::with_schema("public", "state"))
+        );
+        assert_eq!(
+            old.full_name(),
+            Some(&FullName::with_schema("public", "mood"))
+        );
+
+        let independent = schema_creation::postgres("CREATE TYPE public.mood AS ENUM ('other');")?;
+        assert!(retained.effective_domain_base(&independent).is_none());
+        Ok(())
+    }
 
     #[test]
     fn declaration_id_survives_copy_up_and_old_name_reuse() -> testresult::TestResult {

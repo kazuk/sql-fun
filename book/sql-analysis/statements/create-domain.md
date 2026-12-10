@@ -25,9 +25,8 @@ The schema catalog retains source locations for applied
 catalog. Existing references, including array references, follow the renamed
 domain. Applied renames also appear in the domain's ALTER history.
 
-Schema-declared casts continue to use the old type name after a rename.
-Reusing that name can associate the cast with the new type
-([#1483](https://github.com/kazuk/sql-fun/issues/1483)).
+Schema-declared casts follow the original domain through a rename.
+PostgreSQL's existing rules for using casts involving domains still apply.
 
 ## Dialect and engine-specific behavior
 

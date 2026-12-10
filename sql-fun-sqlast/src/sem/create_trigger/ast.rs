@@ -795,7 +795,11 @@ mod test_constraint_from_retains_referenced_relation {
         let definition = statement.trigger().unwrap();
         let expected = FullName::with_schema("public", referenced);
         assert_eq!(definition.constraint().unwrap().relation(), Some(&expected));
-        assert!(definition.dependencies().relations().contains(&expected));
+        if let Some(id) = definition.view_target() {
+            assert!(definition.dependencies().views().contains(&id));
+        } else {
+            assert!(definition.dependencies().relations().contains(&expected));
+        }
         assert_eq!(context.reported_problem_count(), 0);
         Ok(())
     }

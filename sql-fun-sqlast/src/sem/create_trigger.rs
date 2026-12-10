@@ -387,6 +387,7 @@ pub struct CreateTrigger {
     activation: ActivationMode,
     identity: TriggerIdentity,
     target: FullName,
+    view_target: Option<crate::sem::ViewId>,
     timing: TriggerTiming,
     granularity: TriggerGranularity,
     events: Vec<TriggerEvent>,
@@ -414,7 +415,11 @@ impl CreateTrigger {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        visitor.schema_relation_identity(&self.target)?;
+        if let Some(id) = self.view_target {
+            visitor.schema_view(id)?;
+        } else {
+            visitor.schema_relation_identity(&self.target)?;
+        }
         if let Some(constraint) = &self.constraint
             && let Some(relation) = &constraint.relation
         {
@@ -423,7 +428,11 @@ impl CreateTrigger {
         for event in &self.events {
             for column in event.columns() {
                 if column.found() {
-                    visitor.schema_column(&self.target, false, column.name())?;
+                    if let Some(id) = self.view_target {
+                        visitor.schema_view_column(id, column.name())?;
+                    } else {
+                        visitor.schema_column(&self.target, false, column.name())?;
+                    }
                 }
             }
         }
@@ -524,6 +533,7 @@ impl CreateTrigger {
             activation: ActivationMode::default(),
             identity: identity.clone(),
             target: target.clone(),
+            view_target: None,
             timing,
             granularity,
             events: Vec::new(),
@@ -598,7 +608,14 @@ impl CreateTrigger {
         context: &impl ParseContext,
     ) -> Result<(), AnalysisError> {
         let mut dependencies = TriggerDependencies::default();
-        dependencies.relation_identity(&self.target);
+        self.view_target = context
+            .get_view_impl(&self.target)
+            .map(crate::sem::ViewLike::id);
+        if let Some(id) = self.view_target {
+            dependencies.view_identity(id);
+        } else {
+            dependencies.relation_identity(&self.target);
+        }
         if let Some(constraint) = &self.constraint
             && let Some(relation) = constraint.relation()
         {
@@ -675,7 +692,11 @@ impl CreateTrigger {
     pub const fn identity(&self) -> &TriggerIdentity {
         &self.identity
     }
-    /// Resolved target relation.
+    /// Bound view that owns the trigger, when applicable.
+    pub const fn view_target(&self) -> Option<crate::sem::ViewId> {
+        self.view_target
+    }
+    /// Name in the trigger declaration.
     pub const fn target(&self) -> &FullName {
         &self.target
     }
@@ -731,14 +752,20 @@ impl CreateTrigger {
                 return Ok(context);
             }
         }
-        if context.resolve_relation_name(&self.target).is_none() {
+        let target = if let Some(id) = self.view_target {
+            context.get_view_by_id(id).map(|(name, _)| name.clone())
+        } else {
+            context
+                .get_table_impl(&self.target)
+                .map(|_| self.target.clone())
+        };
+        let Some(target) = target else {
             context.report_analysis_problem(AnalysisProblem::trigger(&TriggerProblem::target(
                 &self.target,
             )))?;
             return Ok(context);
-        }
-        // DDL determines the association; storage only performs the supplied update.
-        let context = context.associate_trigger(&self.target, self.identity.name())?;
+        };
+        let context = context.associate_trigger(&target, self.identity.name())?;
         context.register_trigger(self)
     }
 }

@@ -379,8 +379,8 @@ macro_rules! forward_catalog_reads {
 
             fn stored_operator_links(
                 &self,
-                key: &$crate::context::operator_info::OperatorCatalogKey,
-            ) -> Option<Option<&$crate::context::operator_info::CatalogOperatorLinks>> {
+                key: &$crate::context::OperatorCatalogKey,
+            ) -> Option<Option<&$crate::context::CatalogOperatorLinks>> {
                 self.$catalog().stored_operator_links(key)
             }
 

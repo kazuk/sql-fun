@@ -50,7 +50,7 @@ pub use self::{
     index_info::IndexInfoRead,
     object_info::{ExtensionInfoRead, ObjectInfoRead},
     operator_family_info::{OperatorFamilyInfoRead, OperatorFamilyInfoWrite},
-    operator_info::OperatorInfoRead,
+    operator_info::{CatalogOperatorLinks, OperatorCatalogKey, OperatorInfoRead},
     ownership_info::{OwnershipInfoRead, RoleInfoRead},
     rule_info::{RuleInfoRead, RuleInfoWrite},
     schema_file_context::SchemaFileContext,

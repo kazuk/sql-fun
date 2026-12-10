@@ -162,6 +162,14 @@ impl TypeReference {
         }
     }
 
+    /// Name to report for a result type, including the spelling of a failed lookup.
+    pub fn reported_name<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a FullName> {
+        if let Self::Failed(written) = self {
+            return Some(written.full_name());
+        }
+        self.effective_name(context)
+    }
+
     /// Look up the definition in the catalog that owns the binding.
     pub fn bound_definition<'a>(
         &self,

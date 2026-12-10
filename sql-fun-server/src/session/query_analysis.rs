@@ -703,7 +703,7 @@ fn named_type(ty: Option<&SqlType>, context: &impl ParseContext) -> Option<TypeR
     if ty.is_dynamic() {
         return None;
     }
-    let name = ty.effective_name(context)?;
+    let name = ty.reported_name(context)?;
     Some(TypeReference::new(
         name.schema().map_or("", |schema| schema.as_str()),
         &name.local_name(),

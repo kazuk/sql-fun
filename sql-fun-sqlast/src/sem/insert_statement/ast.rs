@@ -1,4 +1,3 @@
-use crate::sem::cast_resolution::CastResolution;
 use crate::{
     CacheContext,
     ast::{
@@ -14,8 +13,8 @@ use crate::{
         InsertInferenceModifiers, InsertSource, InsertStatement, InsertTarget,
         InsertTargetCollection, InsertValue, InsertValueCollection, PgBuiltInType,
         ResolutionFailure, ResultColumnCollection, ScalarAnalysisContext, SelectStatement, SemAst,
-        SemScalarExpr, ViewWriteEvaluation, WithClause, parameter_resolution::ParameterResolution,
-        problem::InsertProblemKind,
+        SemScalarExpr, ViewWriteEvaluation, WithClause, cast_resolution::CastResolution,
+        parameter_resolution::ParameterResolution, problem::InsertProblemKind,
     },
 };
 

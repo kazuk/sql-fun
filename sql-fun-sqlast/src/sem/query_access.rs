@@ -1,11 +1,10 @@
 //! Optional access-purpose extraction from completed semantic bindings.
 
-use crate::sem::ViewId;
 use crate::{
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
         AccessKind, AliasSpec, AnalysisError, ParseContext, SelectStatement, SemAst, SemScalarExpr,
-        data_source::JoinExprDataSource, traversal::SemanticVisitor,
+        ViewId, data_source::JoinExprDataSource, traversal::SemanticVisitor,
     },
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -226,9 +225,11 @@ impl QueryAccess {
 
 #[cfg(test)]
 mod tests {
-    use crate::{ast::Dialect, sem::query_access::AccessObjectKind};
-
-    use crate::{sem::query_access::AccessKind, test_helpers::query_access};
+    use crate::{
+        ast::Dialect,
+        sem::query_access::{AccessKind, AccessObjectKind},
+        test_helpers::query_access,
+    };
 
     #[rstest::rstest]
     #[case::select(

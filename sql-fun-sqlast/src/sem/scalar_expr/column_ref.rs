@@ -23,16 +23,16 @@ pub use self::{
     table_func_col_ref::TableFunctionColumnRef,
     view_column_ref::ViewColumnRef,
 };
-use crate::sem::ViewId;
 use crate::{
     ast::{Expr, Name},
     context::ParseContext,
     names::{AliasName, ColumnName, CteName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnDefinition, ColumnRename, DeleteRowColumn,
-        DeleteRowVersion, SemScalarExpr, TypeReference, WildcardQualifiers, WildcardRewriteError,
-        data_source::MergeRecordRole, query_access::AccessColumn as QueryAccessAccessColumn,
-        scalar_expr::SemScalarExprNode, traversal::SemanticVisitor,
+        DeleteRowVersion, SemScalarExpr, TypeReference, ViewId, WildcardQualifiers,
+        WildcardRewriteError, data_source::MergeRecordRole,
+        query_access::AccessColumn as QueryAccessAccessColumn, scalar_expr::SemScalarExprNode,
+        traversal::SemanticVisitor,
     },
 };
 
@@ -61,6 +61,7 @@ pub enum ColumnReferenceExpr {
     /// PostgreSQL system attribute, separate from declared table columns.
     SystemColumn(SystemColumnRef),
     /// View column
+    #[serde(skip)]
     ViewColumn(ViewColumnRef),
     /// table function result column
     TableFuncColumn(Box<TableFunctionColumnRef>),
@@ -311,9 +312,7 @@ impl ColumnReferenceExpr {
     pub(crate) fn bound_view_column(&self, view: &FullName, id: ViewId) -> Option<&ColumnName> {
         match self {
             Self::TableColumn(column) if column.belongs_to(view) => Some(column.get_column_name()),
-            Self::ViewColumn(column) if column.view_id() == Some(id) => {
-                Some(column.get_column_name())
-            }
+            Self::ViewColumn(column) if column.view_id() == id => Some(column.get_column_name()),
             _ => None,
         }
     }
@@ -559,7 +558,7 @@ impl ColumnReferenceExpr {
             }
             Self::ViewColumn(value) => {
                 let column = value.get_column_def().as_ref()?.name().as_ref()?;
-                let (name, view) = context.get_view_by_id(value.view_id()?)?;
+                let (name, view) = context.get_view_by_id(value.view_id())?;
                 let kind = if view.is_materialized() {
                     AccessObjectKind::materialized_view()
                 } else {
@@ -617,11 +616,10 @@ impl ColumnReferenceExpr {
                 }
             }
             Self::ViewColumn(value) => {
-                if let Some(id) = value.view_id()
-                    && let Some(definition) = value.get_column_def()
+                if let Some(definition) = value.get_column_def()
                     && let Some(column) = definition.name()
                 {
-                    visitor.schema_view_column(id, column)?;
+                    visitor.schema_view_column(value.view_id(), column)?;
                 }
             }
             Self::SystemColumn(value) => {

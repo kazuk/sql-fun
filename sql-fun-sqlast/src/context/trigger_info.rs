@@ -1,6 +1,8 @@
 use crate::{
+    ast::Dialect,
+    context::{BaseParseContext, ViewInfoRead},
     names::FullName,
-    sem::{AnalysisError, CreateTrigger, TriggerIdentity},
+    sem::{AnalysisError, CreateTrigger, TriggerIdentity, TriggerReferences},
 };
 
 /// Scope of a catalog inventory request.
@@ -115,4 +117,52 @@ pub trait TriggerInfoWrite: Sized {
     fn cancel_trigger(self, identity: &TriggerIdentity) -> Result<Self, AnalysisError>;
     /// Remove an explicitly selected trigger reference from a current-layer target clone.
     fn dissociate_trigger(self, target: &FullName, name: &FullName) -> Result<Self, AnalysisError>;
+}
+
+impl TriggerIdentity {
+    pub(crate) fn bind_in_catalog(self, catalog: &impl ViewInfoRead) -> Self {
+        if self.view_id().is_some() {
+            return self;
+        }
+        let Some(name) = self.relation() else {
+            return self;
+        };
+        let Some(view) = catalog.get_view_impl(name) else {
+            return self;
+        };
+        self.with_bound_view(view.id())
+    }
+
+    pub(crate) fn current_relation<'a>(
+        &'a self,
+        catalog: &'a impl ViewInfoRead,
+    ) -> Option<&'a FullName> {
+        match self.view_id() {
+            Some(id) => Some(catalog.get_view_by_id(id)?.0),
+            None => self.relation(),
+        }
+    }
+}
+
+impl TriggerReferences {
+    /// Resolve each reference through the effective context, using its dialect namespace.
+    pub fn resolve<'a>(
+        &self,
+        context: &'a impl BaseParseContext,
+        target: &FullName,
+    ) -> Vec<&'a CreateTrigger> {
+        let sqlite = Dialect::from(context.metadata()) == Dialect::sqlite();
+        let mut definitions = Vec::new();
+        for name in self.names() {
+            let identity = if sqlite {
+                TriggerIdentity::sqlite(name)
+            } else {
+                TriggerIdentity::postgres(target, name)
+            };
+            if let Some(definition) = context.trigger(&identity) {
+                definitions.push(definition);
+            }
+        }
+        definitions
+    }
 }

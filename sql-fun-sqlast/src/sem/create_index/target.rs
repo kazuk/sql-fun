@@ -1,12 +1,11 @@
 //! Target binding and relation-dependent operations for indexes.
 
-use crate::sem::ViewId;
-use crate::sem::ViewLike;
 use crate::{
     context::{IndexRenameTargetUpdate, ParseContext},
     names::{ColumnName, FullName, TableName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, CreateTable, CreateTableAs, DataSource, Kind,
+        ViewId, ViewLike,
         problem::{IndexProblem, IndexProblemKind},
         search_path::expand_relation_search_path,
     },

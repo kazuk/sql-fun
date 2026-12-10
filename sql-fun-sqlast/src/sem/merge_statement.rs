@@ -4,12 +4,11 @@ mod view_support;
 
 pub(crate) use self::destination::MergeDestination;
 pub use self::view_support::{ViewMergeSupport, ViewMergeTriggers};
-use crate::sem::DmlTarget;
 use crate::{
     ast::Dialect,
     names::{ColumnName, TableName},
     sem::{
-        AccessKind, AnalysisError, ColumnDefinition, FromClause, InsertClauseSemantics,
+        AccessKind, AnalysisError, ColumnDefinition, DmlTarget, FromClause, InsertClauseSemantics,
         InsertTarget, InsertValue, ParseContext, QueryCte, ResultColumnCollection, SemScalarExpr,
         UpdateAssignment, UpdateAssignmentCollection, ViewMergeSupport as SemViewMergeSupport,
         traversal::{SemanticVisitor, SemanticVisitorMut},

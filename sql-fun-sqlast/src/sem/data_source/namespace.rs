@@ -1,9 +1,8 @@
-use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     names::{AliasName, ColumnName, FullName},
     sem::{
-        AnalysisError, AnalysisProblem, DataSource, ParseContext, WithClause,
+        AnalysisError, AnalysisProblem, DataSource, ParseContext, ViewId, WithClause,
         data_source::{AliasSpec, MergeRecordRole, QualifiedSource},
     },
 };
@@ -447,7 +446,7 @@ impl DataSource {
         }
         match self {
             Self::Table(table) => Some(NamespaceRelation::Table(table.name().full_name().clone())),
-            Self::View(view) => view.view_id().map(NamespaceRelation::View),
+            Self::View(view) => Some(NamespaceRelation::View(view.view_id())),
             Self::RangeTableSample(sample) => sample.source().unaliased_relation(alias),
             _ => None,
         }

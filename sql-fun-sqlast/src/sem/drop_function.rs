@@ -1,6 +1,3 @@
-use crate::sem::ViewId;
-use std::sync::Arc;
-
 use crate::{
     ast::{self, ObjectKind},
     context::{
@@ -11,9 +8,10 @@ use crate::{
     sem::{
         AlterTable, AnalysisError, AnalysisProblem, CreateFunction, DropSequence, DropView,
         OverloadVariant, OwnershipIdentity, OwnershipLookup, SemScalarExpr, SourcePathWithSpan,
-        TypeReference, ViewLike, ownership::RequestedIdentity, traversal::SemanticVisitor,
+        TypeReference, ViewId, ViewLike, ownership::RequestedIdentity, traversal::SemanticVisitor,
     },
 };
+use std::sync::Arc;
 
 /// PostgreSQL DROP FUNCTION and its resolved catalog targets.
 #[derive(Debug, Clone)]

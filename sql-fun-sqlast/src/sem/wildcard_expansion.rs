@@ -4,12 +4,11 @@ mod rewrite;
 
 pub use self::rewrite::WildcardRewriteError;
 
-use crate::sem::ViewId;
 use crate::{
     names::{AliasName, ColumnName, FullName, TableName},
     sem::{
         OverloadVariant, ParseContext, ProjectionColumn, ResultColumn, ResultColumnCollection,
-        SemScalarExpr,
+        SemScalarExpr, ViewId,
     },
 };
 

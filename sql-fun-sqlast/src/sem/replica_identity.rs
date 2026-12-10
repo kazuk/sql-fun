@@ -1,7 +1,5 @@
 //! PostgreSQL replica identity analysis and catalog state.
 
-use crate::sem::ViewId;
-use crate::sem::ViewLike;
 use crate::{
     ast::{
         AlterCommand, AlterRelation, AlterRelationKind, ddl::ReplicaIdentity as AstReplicaIdentity,
@@ -10,8 +8,8 @@ use crate::{
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AlterView, AnalysisError, AnalysisProblem, CreateIndex,
-        CreateTable, CreateTableAs, IndexTargetBehavior, Kind, SemAst, SourcePathWithSpan,
-        problem::ReplicaIdentityProblem, search_path::expand_relation_search_path,
+        CreateTable, CreateTableAs, IndexTargetBehavior, Kind, SemAst, SourcePathWithSpan, ViewId,
+        ViewLike, problem::ReplicaIdentityProblem, search_path::expand_relation_search_path,
     },
 };
 
@@ -79,8 +77,7 @@ impl ReplicaIdentity {
 
 #[cfg(test)]
 mod test_rename_index {
-    use crate::names::FullName;
-    use crate::sem::replica_identity::ReplicaIdentity;
+    use crate::{names::FullName, sem::replica_identity::ReplicaIdentity};
 
     #[rstest::rstest]
     #[case::selected(Some("public"))]

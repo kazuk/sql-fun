@@ -1,4 +1,3 @@
-use crate::sem::cast_resolution::CastResolution;
 use crate::{
     CacheContext,
     ast::{Delete, Dialect},
@@ -8,8 +7,8 @@ use crate::{
         AliasSpec, AnalysisError, AnalysisProblem, CreateTrigger as SemCreateTrigger, CteStatement,
         DataSource, DeleteCursor, DeleteDestination, DeletePredicate, DeleteStatement, FromClause,
         PgBuiltInType, ResolutionFailure, ResultColumnCollection, ScalarAnalysisContext, SemAst,
-        SemScalarExpr, WithClause, parameter_resolution::ParameterResolution,
-        problem::DeleteProblemKind,
+        SemScalarExpr, WithClause, cast_resolution::CastResolution,
+        parameter_resolution::ParameterResolution, problem::DeleteProblemKind,
     },
 };
 

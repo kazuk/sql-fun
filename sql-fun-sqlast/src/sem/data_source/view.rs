@@ -9,10 +9,9 @@ use crate::{
     },
 };
 
-#[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, Hash, PartialEq)]
 pub struct ViewDataSource {
-    #[serde(skip)]
-    id: Option<ViewId>,
+    id: ViewId,
     alias: AliasSpec,
 }
 
@@ -78,22 +77,22 @@ impl ViewDataSource {
 
     pub(super) fn new(id: ViewId, alias: &AliasSpec) -> Self {
         Self {
-            id: Some(id),
+            id,
             alias: alias.clone(),
         }
     }
 
     /// Completed catalog binding, available while analyzing in memory.
-    pub const fn view_id(&self) -> Option<ViewId> {
+    pub const fn view_id(&self) -> ViewId {
         self.id
     }
 
     pub(crate) fn name<'a>(&self, context: &'a impl ParseContext) -> Option<&'a FullName> {
-        Some(context.get_view_by_id(self.id?)?.0)
+        Some(context.get_view_by_id(self.id)?.0)
     }
 
     pub(crate) fn definition<'a>(&self, context: &'a impl ParseContext) -> Option<&'a ViewLike> {
-        Some(context.get_view_by_id(self.id?)?.1)
+        Some(context.get_view_by_id(self.id)?.1)
     }
 
     pub(super) fn push_alias_names(&self, names: &mut Vec<AliasSpec>) {
@@ -133,17 +132,13 @@ impl ViewDataSource {
         &mut self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        if let Some(id) = self.id {
-            visitor.view_binding(id, &self.alias);
-        }
+        visitor.view_binding(self.id, &self.alias);
         visitor.relation(None, self.alias.name().as_str(), &[]);
         Ok(())
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
-        if let Some(id) = self.id {
-            visitor.schema_view(id)?;
-            visitor.view_binding(id, &self.alias);
-        }
+        visitor.schema_view(self.id)?;
+        visitor.view_binding(self.id, &self.alias);
         visitor.relation(None, self.alias.name().as_str(), &[]);
         Ok(())
     }
@@ -156,7 +151,7 @@ impl ViewDataSource {
         context: &impl ParseContext,
         index: usize,
     ) -> Option<WildcardTypedRecord> {
-        WildcardTypedRecord::from_view(alias, self.id?, context, index)
+        WildcardTypedRecord::from_view(alias, self.id, context, index)
     }
 
     pub(super) fn unaliased_projection_relation<'a>(

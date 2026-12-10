@@ -1,13 +1,12 @@
 //! Shared-reference and mutable semantic-tree traversal without name resolution.
 
-use crate::sem::ViewId;
 use crate::{
     names::{ColumnName, FullName, OperatorName, TableName},
     sem::{
         AccessKind, AliasSpec, AnalysisError, ArraySubqueryExpr, ColumnCollection,
         ColumnDefinition, ColumnRename, InsertTarget, MembershipExpr, OverloadVariant, QueryName,
         QueryOrder, QueryWindow, ResolvedOperator, ResultColumnCollection, SemScalarExpr,
-        SetOperationQuery, TableSampleSource, TypeReference, XmlOperand,
+        SetOperationQuery, TableSampleSource, TypeReference, ViewId, XmlOperand,
         data_source::JoinExprDataSource,
     },
 };

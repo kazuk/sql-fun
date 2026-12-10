@@ -1,11 +1,10 @@
-use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, CreateTrigger, DataSourceRowsFromFunc, SelectStatement,
-        SemScalarExpr, WithClause,
+        SemScalarExpr, ViewId, WithClause,
         data_source::{
             AliasSpec, CteDataSource, DataSource, DataSourceRowFunctions, JoinExprDataSource,
             JoinKind, SubQueryDataSource, TableDataSource, UndefinedTableFuncDataSource,

@@ -67,9 +67,6 @@ pub(crate) use self::{
     document::{DocumentFormat, DocumentOption},
     whole_row::WholeRowFields,
 };
-use crate::sem::OperatorIdentity;
-use crate::sem::ViewId;
-use crate::sem::cast_resolution::CastResolution;
 use crate::{
     StringSpan,
     ast::{Dialect, Expr as AstExpr, Name, TypeName, ddl::AlterDefinition as AstAlterDefinition},
@@ -82,10 +79,11 @@ use crate::{
         AnalysisError, AnalysisProblem, BinaryOperatorDefinition,
         ColumnCollection as SemColumnCollection, ColumnRename, CommonType, DeleteRowColumn,
         DeleteRowVersion, FromClause, FunctionModifiers, InputTypeConstraint, MergeRecordRole,
-        OverloadVariant, ParameterConstraints, ParseContext, PgBuiltInType, QueryNameResolution,
-        QueryProblem, ResolutionFailure, ResolvedCast, ResolvedOperator,
-        TypeDefinition as SemTypeDefinition, TypeReference, WildcardQualifiers,
+        OperatorIdentity, OverloadVariant, ParameterConstraints, ParseContext, PgBuiltInType,
+        QueryNameResolution, QueryProblem, ResolutionFailure, ResolvedCast, ResolvedOperator,
+        TypeDefinition as SemTypeDefinition, TypeReference, ViewId, WildcardQualifiers,
         WildcardRewriteError, WithClause,
+        cast_resolution::CastResolution,
         create_table::ColumnDefinition,
         parameter_resolution::ParameterResolution,
         problem::TruthTestProblem,

@@ -1,6 +1,5 @@
 //! Analyzer-owned writable-view decisions from effective semantic definitions.
 
-use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     context::RuleInfoRead,
@@ -9,7 +8,7 @@ use crate::{
         AnalysisError, ColumnDefinition, ColumnReferenceExpr, ConflictArbiterInference, CreateRule,
         CreateTrigger, CreateView, InsertConflict, ParseContext, ResolutionFailure, RuleIdentity,
         SelectStatement, SemScalarExpr, TriggerEvent as SemTriggerEvent, TriggerGranularity,
-        TriggerIdentity, TriggerTiming, ViewInsertSupport, ViewLike, ViewUpdateSupport,
+        TriggerIdentity, TriggerTiming, ViewId, ViewInsertSupport, ViewLike, ViewUpdateSupport,
         problem::ViewProblem,
     },
 };

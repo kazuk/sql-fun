@@ -1,14 +1,10 @@
 mod ast;
 
-use crate::context::ViewInfoRead;
-use crate::sem::ViewId;
-use crate::sem::ViewLike;
 use crate::{
-    context::BaseParseContext,
     names::{FullName, LocalName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnRename, ParseContext,
-        SelectStatement, SemAst, SemScalarExpr, SourcePathWithSpan, ViewColumnLineage,
+        SelectStatement, SemAst, SemScalarExpr, SourcePathWithSpan, ViewColumnLineage, ViewId,
         problem::RuleProblem,
         traversal::{ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut},
         view_write::WriteEvent,
@@ -41,25 +37,17 @@ impl RuleIdentity {
             ),
         }
     }
-    pub(crate) fn bind(mut self, catalog: &impl ViewInfoRead) -> Self {
-        if self.view.is_none() {
-            self.view = catalog.get_view_impl(&self.target).map(ViewLike::id);
-        }
+    pub(crate) fn bind(self, context: &impl ParseContext) -> Self {
+        self.bind_in_catalog(context)
+    }
+
+    pub(crate) const fn with_bound_view(mut self, id: ViewId) -> Self {
+        self.view = Some(id);
         self
     }
 
     pub(crate) const fn view_id(&self) -> Option<ViewId> {
         self.view
-    }
-
-    pub(crate) fn current_target<'a>(
-        &'a self,
-        catalog: &'a impl ViewInfoRead,
-    ) -> Option<&'a FullName> {
-        match self.view {
-            Some(id) => Some(catalog.get_view_by_id(id)?.0),
-            None => Some(&self.target),
-        }
     }
 
     /// Relation name recorded when the rule identity was constructed.
@@ -130,14 +118,6 @@ impl RuleReferences {
     /// Exact linked definition identities, including any masked historical link.
     pub fn identities(&self) -> &[RuleIdentity] {
         &self.0
-    }
-    /// Currently effective analyzed definitions, in attachment order.
-    /// Tombstones are excluded, and replacement uses the current definition.
-    pub fn resolve<'a>(&self, context: &'a impl BaseParseContext) -> Vec<&'a CreateRule> {
-        self.0
-            .iter()
-            .filter_map(|identity| context.rule(identity))
-            .collect()
     }
     pub(crate) fn associate(&mut self, identity: &RuleIdentity) {
         if !self.0.contains(identity) {

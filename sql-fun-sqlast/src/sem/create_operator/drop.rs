@@ -1,15 +1,17 @@
-use crate::sem::ViewId;
 use crate::{
     AstAndContextPair,
     ast::{DropBehavior, create_operator as ast},
     context::{
-        BaseParseContext, ParseContext, SchemaFileContext,
-        dependency::{DependencyDropAnalysis, DependencyRegistration, DependencyRemovalSource},
+        ParseContext, SchemaFileContext,
+        dependency::{
+            DependencyDropAnalysis, DependencyIdentity, DependencyRegistration,
+            DependencyRemovalSource,
+        },
     },
-    names::OperatorName,
+    names::{FullName, OperatorName},
     sem::{
         AnalysisError, AnalysisProblem, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
-        SemAst, SourcePathWithSpan,
+        SemAst, SourcePathWithSpan, ViewId,
     },
 };
 
@@ -50,13 +52,13 @@ pub trait CascadeRemoval: std::fmt::Debug + Send + Sync {
     fn target(&self) -> CascadeTarget;
 
     /// Dependency diagnostic for RESTRICT, or absence for automatic removal.
-    fn restrict_problem(&self, catalog: &dyn BaseParseContext) -> Option<String>;
+    fn restrict_problem(&self, name: Option<&FullName>) -> Option<String>;
 
     /// Clone the registered action.
     fn clone_box(&self) -> Box<dyn CascadeRemoval>;
 
     /// Removals registered through this object's dependents.
-    fn dependents(&self, _catalog: &dyn BaseParseContext) -> Vec<Box<dyn CascadeRemoval>> {
+    fn dependents(&self, _edges: &[DependencyRegistration]) -> Vec<Box<dyn CascadeRemoval>> {
         Vec::new()
     }
 
@@ -125,9 +127,13 @@ impl DropOperator {
         if valid {
             dependent_removals = registered_operator_removals(context, &targets);
             if ast.behavior() != DropBehavior::Cascade
-                && let Some(problem) = dependent_removals
-                    .iter()
-                    .find_map(|action| action.restrict_problem(context))
+                && let Some(problem) = dependent_removals.iter().find_map(|action| {
+                    let name = match action.target() {
+                        CascadeTarget::View(id) => context.get_view_by_id(id).map(|(name, _)| name),
+                        CascadeTarget::OperatorFamily(..) => None,
+                    };
+                    action.restrict_problem(name)
+                })
             {
                 Self::reject(context, problem)?;
                 valid = false;
@@ -265,7 +271,13 @@ fn registered_operator_removals(
     let mut removals = Vec::new();
     while let Some(removal) = pending.pop_front() {
         if visited.insert(removal.target()) {
-            pending.extend(removal.dependents(context));
+            let edges = match removal.target() {
+                CascadeTarget::View(id) => {
+                    context.registered_dependents(&DependencyIdentity::View(id))
+                }
+                CascadeTarget::OperatorFamily(..) => &[],
+            };
+            pending.extend(removal.dependents(edges));
             removals.push(removal);
         }
     }

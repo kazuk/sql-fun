@@ -1,6 +1,5 @@
 //! Classify known bound dependencies; publication and full closure belong to #1076.
 
-use crate::sem::WholeRowExpr;
 use crate::{
     ast::Dialect,
     context::ParseContext,
@@ -8,7 +7,7 @@ use crate::{
     sem::{
         AnalysisError, ColumnDrop, CreateTable, DropDependency, DropDependencyDecision,
         DropDependencyKind, DropKnowledgeGap, QueryAccess, RuleReferences, SemScalarExpr,
-        TriggerReferences, traversal::SemanticVisitorMut,
+        TriggerReferences, WholeRowExpr, traversal::SemanticVisitorMut,
     },
 };
 

@@ -1,9 +1,8 @@
 //! Read-only facts derived from the existing completed semantic traversal.
 
-use crate::sem::ViewId;
 use crate::{
     names::FullName,
-    sem::{AnalysisError, ParseContext as SemParseContext, SemAst},
+    sem::{AnalysisError, ParseContext as SemParseContext, SemAst, ViewId},
 };
 
 /// Relation identities already established by semantic analysis.
@@ -74,12 +73,10 @@ impl QueryMetadata {
 
 #[cfg(test)]
 mod unresolved_parameter_tests {
-    use crate::sem::AnalysisError;
-
     use crate::{
         sem::{
-            InputTypeConstraint, ParameterConstraints, ParseContext, PgBuiltInType, TypeReference,
-            parameter_constraints::ConstraintGraph, query_metadata::QueryMetadata,
+            AnalysisError, InputTypeConstraint, ParameterConstraints, ParseContext, PgBuiltInType,
+            TypeReference, parameter_constraints::ConstraintGraph, query_metadata::QueryMetadata,
         },
         test_helpers::TestParseContext,
     };

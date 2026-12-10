@@ -1043,13 +1043,12 @@ mod test_wildcard_projection_metadata {
     #[cfg(feature = "sqlite")]
     use crate::{ast::Dialect, test_helpers::query::resolve};
 
-    use crate::test_helpers::wildcard::{
-        RetainedColumnsAssertions as _, WildcardGroupsAssertions as _,
-    };
-
     use crate::{
         context::ParseContext,
-        test_helpers::query::{source_namespace_statement, table_function_query},
+        test_helpers::{
+            query::{source_namespace_statement, table_function_query},
+            wildcard::{RetainedColumnsAssertions as _, WildcardGroupsAssertions as _},
+        },
     };
 
     #[rstest::rstest]

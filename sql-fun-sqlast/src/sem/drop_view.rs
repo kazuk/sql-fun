@@ -328,13 +328,12 @@ impl DropView {
 
 #[cfg(all(test, feature = "sqlite"))]
 mod test_sqlite {
-    use crate::sem::ViewLike;
     use crate::{
         ast::Dialect,
         context::ViewInfoRead,
         names::{FullName, SchemaName},
         parse_statements,
-        sem::{Kind, SemAst},
+        sem::{Kind, SemAst, ViewLike},
         test_helpers::{TestParseContext, column_rename::sqlite_schema, create_cache_context},
     };
 

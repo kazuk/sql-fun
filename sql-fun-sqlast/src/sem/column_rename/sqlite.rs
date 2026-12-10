@@ -1,13 +1,12 @@
 //! SQLite validates the rewritten namespaces before committing a schema rename.
 
-use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
     names::{ColumnName, FullName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnRename, CreateTrigger,
-        QueryProblem, SemScalarExpr, ViewLike,
+        QueryProblem, SemScalarExpr, ViewId, ViewLike,
         traversal::{ColumnRenamer, SemanticVisitorMut},
     },
 };

@@ -1,8 +1,5 @@
 //! Analysis owned by the semantic definitions in this module.
 
-use crate::sem::ViewLike;
-use ::sql_fun_core::analysis_problem::SequenceProblem;
-
 use crate::{
     AstAndContextPair,
     ast::{
@@ -12,11 +9,13 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateSequence, Kind, OwnerSpecification, SemAst,
-        create_seq::SequenceOwnership, create_seq::SequenceOwningColumn,
+        AnalysisError, AnalysisProblem, CreateSequence, Kind, OwnerSpecification, SemAst, ViewId,
+        ViewLike,
+        create_seq::{SequenceOwnership, SequenceOwningColumn},
         search_path::expand_relation_search_path,
     },
 };
+use ::sql_fun_core::analysis_problem::SequenceProblem;
 
 impl CreateSequence {
     pub(crate) fn owned_column_from_ast_option(
@@ -152,22 +151,9 @@ impl SequenceOwnership {
         owner: Option<&OwnerSpecification>,
     ) -> Result<bool, AnalysisError> {
         let (relation, relation_owner) = match self {
-            Self::ViewColumn(id, _) => {
-                let Some((name, view)) = context.get_view_by_id(*id) else {
-                    return AnalysisError::raise_unexpected_none("bound sequence owning view");
-                };
-                (name, view.owner())
-            }
+            Self::ViewColumn(id, _) => Self::view_owner(context, *id)?,
             Self::Relation(table) | Self::Column(SequenceOwningColumn { table, .. }) => {
-                let name = table.full_name();
-                (
-                    name,
-                    if let Some(table) = context.get_table_impl(name) {
-                        table.owner()
-                    } else {
-                        None
-                    },
-                )
+                Self::table_owner(context, table)
             }
         };
         let same_schema =
@@ -180,6 +166,28 @@ impl SequenceOwnership {
             SequenceProblem::OwnershipMismatch,
         ))?;
         Ok(false)
+    }
+
+    fn view_owner(
+        context: &impl ParseContext,
+        id: ViewId,
+    ) -> Result<(&FullName, Option<&OwnerSpecification>), AnalysisError> {
+        let Some((name, view)) = context.get_view_by_id(id) else {
+            return AnalysisError::raise_unexpected_none("bound sequence owning view");
+        };
+        Ok((name, view.owner()))
+    }
+
+    fn table_owner<'a>(
+        context: &'a impl ParseContext,
+        table: &'a TableName,
+    ) -> (&'a FullName, Option<&'a OwnerSpecification>) {
+        let name = table.full_name();
+        let owner = match context.get_table_impl(name) {
+            Some(table) => table.owner(),
+            None => None,
+        };
+        (name, owner)
     }
 }
 
@@ -239,9 +247,10 @@ impl CreateSequence {
 
 #[cfg(test)]
 mod owning_column_tests {
-    use crate::context::ViewInfoRead;
     use crate::{
-        context::{BaseParseContext, SequenceInfoRead, dependency::DependencyIdentity},
+        context::{
+            BaseParseContext, SequenceInfoRead, ViewInfoRead, dependency::DependencyIdentity,
+        },
         names::{ColumnName, FullName},
         sem::SemAst,
         test_helpers::{

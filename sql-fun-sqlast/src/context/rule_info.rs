@@ -1,8 +1,9 @@
 use crate::{
-    context::{BaseParseContext, ParseContext, TableInfoWrite},
+    context::{BaseParseContext, ParseContext, TableInfoWrite, ViewInfoRead},
     names::{FullName, TableName, ViewName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateRule, RuleIdentity, ViewLike, problem::RuleProblem,
+        AnalysisError, AnalysisProblem, CreateRule, RuleIdentity, RuleReferences, ViewLike,
+        problem::RuleProblem,
     },
 };
 
@@ -113,5 +114,39 @@ pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
             self.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::target(target)))?;
         }
         Ok(self)
+    }
+}
+
+impl RuleIdentity {
+    pub(crate) fn bind_in_catalog(self, catalog: &impl ViewInfoRead) -> Self {
+        if self.view_id().is_some() {
+            return self;
+        }
+        let name = self.target();
+        let Some(view) = catalog.get_view_impl(name) else {
+            return self;
+        };
+        self.with_bound_view(view.id())
+    }
+
+    pub(crate) fn current_target<'a>(
+        &'a self,
+        catalog: &'a impl ViewInfoRead,
+    ) -> Option<&'a FullName> {
+        match self.view_id() {
+            Some(id) => Some(catalog.get_view_by_id(id)?.0),
+            None => Some(self.target()),
+        }
+    }
+}
+
+impl RuleReferences {
+    /// Currently effective analyzed definitions, in attachment order.
+    /// Tombstones are excluded, and replacement uses the current definition.
+    pub fn resolve<'a>(&self, context: &'a impl BaseParseContext) -> Vec<&'a CreateRule> {
+        self.identities()
+            .iter()
+            .filter_map(|identity| context.rule(identity))
+            .collect()
     }
 }

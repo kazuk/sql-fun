@@ -1,9 +1,8 @@
-use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
     names::{FullName, TableName, ViewName},
-    sem::{ViewDeleteSupport, ViewLike, search_path::expand_relation_search_path},
+    sem::{ViewDeleteSupport, ViewId, ViewLike, search_path::expand_relation_search_path},
 };
 
 /// DELETE-owned projection of the bound catalog destination.

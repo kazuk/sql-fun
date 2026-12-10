@@ -1,10 +1,3 @@
-use crate::context::{TriggerInventoryMember, TriggerInventoryScope};
-use crate::sem::ViewId;
-mod cast_info;
-mod conflict_info;
-
-#[cfg(feature = "sqlite")]
-use crate::sem::IndexElementCollection;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
@@ -13,8 +6,9 @@ use crate::{
         CursorBindings, DiagnosticContext, FrozenBaseContext, FunctionInfoRead, FunctionInfoWrite,
         GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan, OperatorInfoRead,
         ParameterTypeHints, ParseContext, RuleInfoRead, SearchPathRead, SequenceInfoRead,
-        SequenceInfoWrite, SourceAccessService, TableInfoRead, TableInfoWrite, TypeInfoRead,
-        TypeInfoWrite, ViewInfoRead, ViewInfoWrite, ownership::OwnershipCatalog,
+        SequenceInfoWrite, SourceAccessService, TableInfoRead, TableInfoWrite,
+        TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead,
+        ViewInfoWrite, ownership::OwnershipCatalog,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -29,7 +23,7 @@ use crate::{
         OperatorDefinition, OperatorFamily, OverloadVariant, OwnedObjectDefinition,
         OwnershipIdentity, ParameterConstraints, Role, RuleIdentity, SamplingMethodLookup,
         SourcePathWithSpan, TextSearchDictionaryDefinition, TextSearchTemplateDefinition,
-        TriggerIdentity, TypeDefinition, TypeReference, VariableSet, ViewDeleteSupport,
+        TriggerIdentity, TypeDefinition, TypeReference, VariableSet, ViewDeleteSupport, ViewId,
         ViewInsertSupport, ViewLike, ViewMergeSupport, ViewUpdateSupport, WithClause,
         ownership::model_definitions,
         problem::TriggerProblem,
@@ -37,6 +31,11 @@ use crate::{
     },
     test_helpers::{ast_query, source_span},
 };
+mod cast_info;
+mod conflict_info;
+
+#[cfg(feature = "sqlite")]
+use crate::sem::IndexElementCollection;
 use std::collections::{HashMap, HashSet};
 
 /// ParseContext implementation for tests
@@ -677,7 +676,7 @@ impl crate::context::ForeignDataWrapperInfoWrite for TestParseContext {
 impl<Constraints: std::fmt::Debug> crate::context::RuleInfoRead for TestContext<Constraints> {
     fn local_rule(&self, identity: &RuleIdentity) -> Option<Option<&CreateRule>> {
         self.rules
-            .get(&identity.clone().bind(self))
+            .get(&identity.clone().bind_in_catalog(self))
             .map(Option::as_ref)
     }
     fn rule_parent(&self) -> Option<&dyn RuleInfoRead> {
@@ -686,7 +685,7 @@ impl<Constraints: std::fmt::Debug> crate::context::RuleInfoRead for TestContext<
 }
 impl crate::context::RuleInfoWrite for TestParseContext {
     fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&CreateRule>) {
-        let identity = identity.clone().bind(self);
+        let identity = identity.clone().bind_in_catalog(self);
         self.rules.insert(identity, definition.cloned());
     }
     fn store_rule_view(&mut self, target: &FullName, view: &ViewLike) {

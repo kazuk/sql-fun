@@ -539,7 +539,7 @@ impl ViewInfoRead for SchemaCatalog {
     fn get_view_impl(&self, key: &FullName) -> Option<&ViewLike> {
         let identity = self.relation_identity(key);
         let key = &identity;
-        if self.view_tombstones.contains_key(key) {
+        if self.renamed_relations.contains(key) || self.view_tombstones.contains_key(key) {
             return None;
         }
         if let Some(kind) = self.objects.get(&key.to_string())
@@ -856,6 +856,64 @@ mod test_view_provenance {
         assert_eq!(current_name, &name);
         assert!(std::ptr::eq(current_definition, definition));
         assert!(sibling.get_view_by_id(new_id).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn inherited_bindings_and_diagnostics_follow_their_catalog_contracts() -> testresult::TestResult
+    {
+        let old = FullName::with_schema("public", "v");
+        let moved = FullName::with_schema("public", "moved");
+        let create = "CREATE VIEW public.v AS SELECT 1 AS id";
+        let base = apply(ownership_context(), create, create)?.freeze();
+        let sibling = schema_layer(Path::new("sibling.sql"), &base);
+        let invalid = apply_ownership_sql(
+            schema_layer(Path::new("diagnostic.sql"), &base),
+            "SELECT v.absent FROM public.v",
+        )?;
+        let original_problem = invalid
+            .context()
+            .problems()
+            .iter()
+            .find(|problem| problem.code() == "column_not_found_in_view")
+            .expect("bound view column diagnostic");
+        let original_payload = ::serde_json::to_string(original_problem)?;
+        assert!(original_payload.contains("public.v"));
+
+        let query = apply_ownership_sql(
+            schema_layer(Path::new("query.sql"), &base),
+            "SELECT id FROM public.v",
+        )?;
+        let mut child = schema_layer(Path::new("child.sql"), &base);
+        let definition = child.get_view_impl(&old).expect("inherited view").clone();
+        let id = definition.id();
+
+        // Exercise catalog rebinding directly. SQL rename application belongs to #544.
+        child.inner.catalog.renamed_relations.insert(old.clone());
+        child.inner.catalog.store_view(&moved, &definition)?;
+        assert!(child.get_view_impl(&old).is_none());
+        let child = apply(child, create, create)?;
+        assert_ne!(child.get_view_impl(&old).expect("reused name").id(), id);
+        assert_eq!(
+            child.get_view_by_id(id).expect("moved definition").0,
+            &moved
+        );
+        assert_eq!(
+            sibling.get_view_by_id(id).expect("inherited definition").0,
+            &old
+        );
+
+        for (catalog, name) in [(&child, &moved), (&sibling, &old)] {
+            let access = crate::sem::QueryAccess::from_statement(catalog, query.ast())?;
+            assert!(!access.records().is_empty());
+            assert!(
+                access
+                    .records()
+                    .iter()
+                    .all(|record| record.relation() == name)
+            );
+        }
+        assert_eq!(::serde_json::to_string(original_problem)?, original_payload);
         Ok(())
     }
 

@@ -542,6 +542,19 @@
                   "const": "SequenceOwnershipMismatch"
                 },
                 {
+                  "description": "The resolved relation cannot own a sequence.",
+                  "type": "object",
+                  "properties": {
+                    "SequenceOwningWrongKind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "SequenceOwningWrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A PostgreSQL DROP SEQUENCE validation failure.",
                   "type": "object",
                   "properties": {
@@ -7074,6 +7087,19 @@
                   "const": "SequenceOwnershipMismatch"
                 },
                 {
+                  "description": "The resolved relation cannot own a sequence.",
+                  "type": "object",
+                  "properties": {
+                    "SequenceOwningWrongKind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "SequenceOwningWrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A PostgreSQL DROP SEQUENCE validation failure.",
                   "type": "object",
                   "properties": {
@@ -13245,6 +13271,19 @@
                   "description": "A sequence and its requested owning table have incompatible ownership.",
                   "type": "string",
                   "const": "SequenceOwnershipMismatch"
+                },
+                {
+                  "description": "The resolved relation cannot own a sequence.",
+                  "type": "object",
+                  "properties": {
+                    "SequenceOwningWrongKind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "SequenceOwningWrongKind"
+                  ],
+                  "additionalProperties": false
                 },
                 {
                   "description": "A PostgreSQL DROP SEQUENCE validation failure.",

@@ -235,6 +235,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [rule_invalid_definition](rule_invalid_definition.md)
 - [sequence_not_found](sequence_not_found.md)
 - [sequence_ownership_mismatch](sequence_ownership_mismatch.md)
+- [sequence_owning_wrong_kind](sequence_owning_wrong_kind.md)
 - [serial_array](serial_array.md)
 - [serial_default_conflict](serial_default_conflict.md)
 - [serial_generated_conflict](serial_generated_conflict.md)

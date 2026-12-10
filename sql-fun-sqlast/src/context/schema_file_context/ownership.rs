@@ -232,10 +232,10 @@ mod test_ownership_only_override_wins_over_immutable_base_definition {
 impl SchemaFileContext {
     pub(super) fn change_dependent_sequence_owners(
         &mut self,
-        table: &TableName,
+        relation: &TableName,
         owner: &OwnerSpecification,
     ) {
-        for mut sequence in self.sequences_owned_by(table) {
+        for mut sequence in self.sequences_owned_by(relation) {
             sequence.change_owner(owner);
             self.inner
                 .catalog
@@ -369,14 +369,11 @@ impl SchemaFileContext {
         owner: &OwnerSpecification,
     ) -> Result<(), AnalysisError> {
         let name = identity.name();
-        let Some(mut definition) = self.get_sequence_impl(name).cloned() else {
+        let Some(definition) = self.get_sequence_impl(name).cloned() else {
             return Ok(());
         };
         let alteration = AlterSequence::change_owner(name, owner, self.get_source_path_with_span());
-        if definition.apply_alter_if_applicable(&alteration)? {
-            self.inner.catalog.store_sequence(name, &definition);
-        }
-        Ok(())
+        self.store_altered_sequence(name, definition, &alteration)
     }
 
     fn change_view_owner(
@@ -388,6 +385,7 @@ impl SchemaFileContext {
         if let Some(mut definition) = self.get_view_impl(name).cloned() {
             definition.change_owner(owner);
             self.inner.catalog.store_view(name, &definition)?;
+            self.change_dependent_sequence_owners(&TableName::from(name.clone()), owner);
         }
         Ok(())
     }

@@ -82,7 +82,8 @@ declaration registered through the row or array type. Dependencies inside
 SQL-standard routine bodies still need separate catalog support.
 Further dependency coverage is tracked in
 [#1197](https://github.com/kazuk/sql-fun/issues/1197). Commands requiring
-standalone SQL rendering still report `query_deparse` for `DROP VIEW`.
+standalone SQL rendering still report `query_deparse` for `DROP VIEW`
+([#1489](https://github.com/kazuk/sql-fun/issues/1489)).
 
 PostgreSQL schema analysis also supports `DROP MATERIALIZED VIEW`.
 Qualification and the search path determine which relation the name refers to.

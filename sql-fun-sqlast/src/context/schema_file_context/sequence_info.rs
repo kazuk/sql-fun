@@ -5,7 +5,7 @@ use crate::{
     ast::ObjectKind,
     context::{
         BaseParseContext, ExtensionInfoRead, ObjectInfoRead, ParseContext, SequenceInfoRead,
-        SequenceInfoWrite, TableInfoRead,
+        SequenceInfoWrite, TableInfoRead, ViewInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -105,7 +105,7 @@ impl SequenceInfoWrite for SchemaFileContext {
             return Ok(self);
         }
         let seq_name = alter_seq.seq_name();
-        let Some((key, mut seq)) = expand_relation_search_path(&self, seq_name, |key| {
+        let Some((key, seq)) = expand_relation_search_path(&self, seq_name, |key| {
             self.get_sequence_impl(key)
                 .cloned()
                 .map(|sequence| (key.clone(), sequence))
@@ -113,9 +113,7 @@ impl SequenceInfoWrite for SchemaFileContext {
             self.report_analysis_problem(AnalysisProblem::sequence_not_found(seq_name))?;
             return Ok(self);
         };
-        if seq.apply_alter_if_applicable(alter_seq)? {
-            self.inner.catalog.store_sequence(&key, &seq);
-        }
+        self.store_altered_sequence(&key, seq, alter_seq)?;
         Ok(self)
     }
 
@@ -126,13 +124,7 @@ impl SequenceInfoWrite for SchemaFileContext {
         let source = DependencyRemovalSource::from_sequence_drop(statement);
         self.apply_dependency_removals(statement.dependency_removals(), source)?;
         for name in statement.removals() {
-            let member = OwnershipIdentity::named(ObjectKind::SEQUENCE, name);
-            if let Some(extension) = self.extension_membership(&member) {
-                let change =
-                    ExtensionMembershipChange::removed(extension, &member, source.source_span());
-                self.inner.catalog.apply_extension_membership(&change);
-            }
-            self.inner.catalog.mask_sequence(name);
+            self.remove_sequence(name, source);
             self.clear_dependencies(&DependencyIdentity::Sequence(name.clone()));
         }
         Ok(self)
@@ -512,9 +504,9 @@ impl CatalogDependent for OwnedSequence {
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        _source: DependencyRemovalSource<'_>,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        context.inner.catalog.mask_sequence(&self.0);
+        context.remove_sequence(&self.0, source);
         Ok(())
     }
 }
@@ -537,6 +529,41 @@ impl CatalogDependent for SequenceDefault {
             context.inner.catalog.store_table(&self.table, &table);
         }
         Ok(())
+    }
+}
+
+impl SchemaFileContext {
+    pub(super) fn store_altered_sequence(
+        &mut self,
+        name: &FullName,
+        mut sequence: CreateSequence,
+        alteration: &AlterSequence,
+    ) -> Result<(), AnalysisError> {
+        let previous_owner = sequence.owner().cloned();
+        if !sequence.apply_alter_if_applicable(alteration)? {
+            return Ok(());
+        }
+        if let Some(owner) = sequence.owner()
+            && Some(owner) != previous_owner.as_ref()
+            && let Some(relation) = sequence.owned_by()
+            && let Some(view) = self.get_view_impl(relation.full_name())
+            && owner.conflicts_with(view.owner())
+        {
+            self.report_analysis_problem(AnalysisProblem::SequenceOwnershipMismatch)?;
+            return Ok(());
+        }
+        self.inner.catalog.store_sequence(name, &sequence);
+        Ok(())
+    }
+
+    fn remove_sequence(&mut self, name: &FullName, source: DependencyRemovalSource<'_>) {
+        let member = OwnershipIdentity::named(ObjectKind::SEQUENCE, name);
+        if let Some(extension) = self.extension_membership(&member) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &member, source.source_span());
+            self.inner.catalog.apply_extension_membership(&change);
+        }
+        self.inner.catalog.mask_sequence(name);
     }
 }
 

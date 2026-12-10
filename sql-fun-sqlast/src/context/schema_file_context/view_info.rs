@@ -12,7 +12,7 @@ use crate::{
         },
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
-    names::{FullName, OperatorName},
+    names::{FullName, OperatorName, TableName},
     sem::{
         AlterView, AnalysisError, AnalysisProblem, CascadeRemoval, CascadeTarget, CreateTableAs,
         CreateView, DropView, ExtensionMembershipChange, Kind, OperatorIdentity, OwnershipIdentity,
@@ -594,10 +594,16 @@ impl ViewInfoWrite for SchemaFileContext {
                 binding
             }
         };
+        let previous_owner = view.owner().cloned();
         if !view.apply_alter(&mut self, alter_view)? {
             return Ok(self);
         }
         self.inner.catalog.store_view(&key, &view)?;
+        if let Some(owner) = view.owner()
+            && Some(owner) != previous_owner.as_ref()
+        {
+            self.change_dependent_sequence_owners(&TableName::from(key), owner);
+        }
         Ok(self)
     }
 
@@ -846,11 +852,102 @@ mod test_view_provenance {
 mod registered_view_drop_tests {
     use crate::{
         context::{
-            BaseParseContext, IndexInfoRead, ObjectInfoRead, ParseContext, ViewInfoRead,
-            dependency::DependencyIdentity,
+            BaseParseContext, IndexInfoRead, ObjectInfoRead, ParseContext, SequenceInfoRead,
+            TableInfoRead, ViewInfoRead, dependency::DependencyIdentity,
         },
-        test_helpers::{column_rename, ownership::apply_ownership_sql},
+        names::ColumnName,
+        test_helpers::{column_rename, ownership::apply_ownership_sql, serial},
     };
+
+    #[test]
+    fn view_drop_plans_owned_sequence_and_external_default() -> testresult::TestResult {
+        let mut context = serial::context();
+        for statement in [
+            "CREATE VIEW public.root_view AS SELECT 1 AS id",
+            "CREATE VIEW public.owner_view AS SELECT id AS output FROM public.root_view",
+            "CREATE SEQUENCE public.counter OWNED BY public.owner_view.output",
+        ] {
+            context = apply_ownership_sql(context, statement)?.into_context();
+        }
+        assert!(context.problems().is_empty());
+        let base = context.freeze();
+        let owner = column_rename::name("owner_view");
+        let counter = column_rename::name("counter");
+        let consumer = column_rename::name("consumer");
+        let column = ColumnName::from("id");
+        let sequence_id = DependencyIdentity::Sequence(counter.clone());
+        let owner_id = DependencyIdentity::Column(owner.clone(), ColumnName::from("output"));
+        let default_id = DependencyIdentity::ColumnDefault(consumer.clone(), column.clone());
+
+        let direct = apply_ownership_sql(
+            column_rename::child(&base),
+            "DROP VIEW public.owner_view RESTRICT",
+        )?;
+        assert!(direct.ast().as_drop_view().unwrap().applicable());
+        assert!(direct.context().get_sequence_impl(&counter).is_none());
+
+        let parent = apply_ownership_sql(
+            column_rename::child(&base),
+            "CREATE TABLE public.consumer (id bigint DEFAULT nextval('public.counter'))",
+        )?
+        .into_context()
+        .freeze();
+        let rejected = apply_ownership_sql(
+            column_rename::child(&parent),
+            "DROP VIEW public.owner_view RESTRICT",
+        )?;
+        assert!(!rejected.ast().as_drop_view().unwrap().applicable());
+        assert_eq!(
+            rejected.context().problems()[0].code(),
+            "drop_view_dependency"
+        );
+
+        for catalog in [&parent as &dyn BaseParseContext, rejected.context()] {
+            assert!(catalog.get_view_impl(&owner).is_some());
+            assert!(catalog.get_sequence_impl(&counter).is_some());
+            assert_eq!(
+                catalog.dependency_targets(&sequence_id),
+                std::slice::from_ref(&owner_id)
+            );
+            assert_eq!(
+                catalog.registered_dependents(&owner_id)[0].dependent(),
+                &sequence_id
+            );
+            assert_eq!(
+                catalog.dependency_targets(&default_id),
+                std::slice::from_ref(&sequence_id)
+            );
+        }
+
+        for sql in [
+            "DROP VIEW public.owner_view CASCADE",
+            "DROP VIEW public.root_view CASCADE",
+        ] {
+            let dropped = apply_ownership_sql(column_rename::child(&parent), sql)?;
+            assert!(dropped.ast().as_drop_view().unwrap().applicable());
+            let catalog = dropped.into_context();
+            assert!(catalog.get_view_impl(&owner).is_none());
+            assert!(catalog.get_sequence_impl(&counter).is_none());
+            assert!(catalog.dependency_targets(&sequence_id).is_empty());
+            assert!(catalog.registered_dependents(&owner_id).is_empty());
+            assert!(catalog.dependency_targets(&default_id).is_empty());
+            let default = catalog
+                .get_table_impl(&consumer)
+                .unwrap()
+                .get_column_def(&column)
+                .unwrap();
+            assert!(default.default_expression().is_none());
+        }
+        assert!(parent.get_view_impl(&owner).is_some());
+        assert!(parent.get_sequence_impl(&counter).is_some());
+        let default = parent
+            .get_table_impl(&consumer)
+            .unwrap()
+            .get_column_def(&column)
+            .unwrap();
+        assert!(default.default_expression().is_some());
+        Ok(())
+    }
 
     #[test]
     fn ordinary_view_cascade_removes_inherited_materialized_view_and_index()

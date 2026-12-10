@@ -1,0 +1,40 @@
+[
+  {
+    "name": "create_owned_by_view_output",
+    "sql": "CREATE SEQUENCE public.second_counter OWNED BY public.sequence_owner_view.id",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "materialized_view_is_ineligible",
+    "sql": "ALTER SEQUENCE public.view_counter OWNED BY public.sequence_owner_mv.id",
+    "expected": {
+      "diagnostics": [
+        "sequence_owning_wrong_kind"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "temporary_sequence_shadows_public_view",
+    "sql": "CREATE TEMP SEQUENCE shadowed_counter OWNED BY sequence_owner_view.id",
+    "expected": {
+      "diagnostics": [
+        "sequence_owning_wrong_kind"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "owning_view_drop_removes_sequence",
+    "sql": "ALTER SEQUENCE public.cascade_counter OWNED BY NONE",
+    "expected": {
+      "diagnostics": [
+        "sequence_not_found"
+      ],
+      "columns": []
+    }
+  }
+]

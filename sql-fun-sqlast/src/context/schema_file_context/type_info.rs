@@ -26,6 +26,7 @@ impl TypeInfoRead for SchemaCatalog {
     }
 
     fn type_definition_by_id(&self, id: TypeId) -> Option<&TypeDefinition> {
+        self.type_name_by_id(id)?;
         if let Some(definition) = self.types.definitions.get(&id) {
             Some(definition)
         } else {
@@ -34,10 +35,15 @@ impl TypeInfoRead for SchemaCatalog {
     }
 
     fn type_name_by_id(&self, id: TypeId) -> Option<&FullName> {
-        if let Some(name) = self.types.names_by_id.get(&id) {
+        let name = if let Some(name) = self.types.names_by_id.get(&id) {
+            name
+        } else {
+            self.base.type_name_by_id(id)?
+        };
+        if self.type_id(name) == Some(id) {
             Some(name)
         } else {
-            self.base.type_name_by_id(id)
+            None
         }
     }
 
@@ -232,11 +238,17 @@ mod creation_location_tests {
         let source = format!("{drop};\n{recreate};");
         let layer = apply_located_ownership_sql(layer, &source, drop)?;
         let names = ["v", "_v"].map(|name| FullName::with_schema("public", name));
+        let original_id = context.type_id(&names[0]).expect("original row type ID");
         for name in &names {
             assert!(layer.type_creation_location(name).is_none());
         }
+        assert!(layer.type_definition_by_id(original_id).is_none());
         let layer = apply_located_ownership_sql(layer, &source, recreate)?;
         assert!(layer.problems().is_empty(), "{:?}", layer.problems());
+        let recreated_id = layer.type_id(&names[0]).expect("recreated row type ID");
+        assert_ne!(original_id, recreated_id);
+        assert!(layer.type_definition_by_id(original_id).is_none());
+        assert!(context.type_definition_by_id(original_id).is_some());
         for name in &names {
             let location = layer.type_creation_location(name).unwrap();
             assert_eq!(location.source_path(), Path::new("layer.sql"));
@@ -643,6 +655,21 @@ mod type_rename_tests {
             Some(&old)
         );
         assert!(parent.type_definition_by_id(replacement_id).is_none());
+        let child =
+            apply_ownership_sql(child, "ALTER TYPE public.state ADD VALUE 'child'")?.into_context();
+        assert_eq!(child.type_id(&new), Some(id));
+        assert!(
+            child
+                .type_definition_by_id(id)
+                .unwrap()
+                .has_enum_label("child")
+        );
+        assert!(
+            !parent
+                .type_definition_by_id(id)
+                .unwrap()
+                .has_enum_label("child")
+        );
         Ok(())
     }
 

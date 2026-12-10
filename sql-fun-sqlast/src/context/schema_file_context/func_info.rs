@@ -278,15 +278,15 @@ impl FunctionInfoWrite for SchemaFileContext {
             removals.push((identity.clone(), FunctionTombstone::new(definition, &cause)));
         }
         let mut views = Vec::new();
-        for name in statement.dependent_views() {
-            let Some(definition) = self.get_view_impl(name).cloned() else {
+        for id in statement.dependent_views() {
+            let Some((name, definition)) = self.get_view_by_id(*id) else {
                 return AnalysisError::raise_unexpected_input(
                     "DROP FUNCTION dependent view missing from catalog",
                 );
             };
             views.push((
                 name.clone(),
-                ViewTombstone::for_function_drop(definition, &cause),
+                ViewTombstone::for_function_drop(definition.clone(), &cause),
             ));
         }
         self.apply_dependency_removals(
@@ -604,7 +604,10 @@ mod test_drop_function {
             panic!("expected analyzed DROP FUNCTION");
         };
         assert!(!statement.applicable());
-        assert_eq!(statement.dependent_views(), std::slice::from_ref(&view));
+        assert_eq!(
+            statement.dependent_views(),
+            &[parent.get_view_impl(&view).unwrap().id()]
+        );
         assert!(restricted.context().function_tombstone(&identity).is_none());
         assert!(restricted.context().get_view_impl(&view).is_some());
 

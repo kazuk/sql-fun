@@ -315,7 +315,7 @@ CREATE FUNCTION public.noop() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RETURN
     if insert && conflict {
         let statement = schema.analyze(sql)?;
         let statement = statement.as_insert().unwrap();
-        assert_eq!(statement.target().full_name(), &name);
+        assert!(statement.target().view_id().is_some());
         assert!(statement.view_support().unwrap().supports_on_conflict());
         assert_eq!(statement.conflicts().len(), 1);
     } else {

@@ -147,7 +147,6 @@ impl DependencyEdge {
 pub struct DependencyRemovalSource<'a> {
     statement: RemovalStatement<'a>,
     dependents: &'a [DependencyRegistration],
-    removed_relations: &'a [FullName],
 }
 
 #[derive(Clone, Copy)]
@@ -165,7 +164,6 @@ impl<'a> DependencyRemovalSource<'a> {
         Self {
             statement: RemovalStatement::AlterTable(statement),
             dependents: &[],
-            removed_relations: &[],
         }
     }
 
@@ -174,7 +172,6 @@ impl<'a> DependencyRemovalSource<'a> {
         Self {
             statement: RemovalStatement::DropView(statement),
             dependents: &[],
-            removed_relations: statement.removals(),
         }
     }
 
@@ -182,7 +179,6 @@ impl<'a> DependencyRemovalSource<'a> {
         Self {
             statement: RemovalStatement::DropSequence(statement),
             dependents: &[],
-            removed_relations: &[],
         }
     }
 
@@ -190,7 +186,6 @@ impl<'a> DependencyRemovalSource<'a> {
         Self {
             statement: RemovalStatement::DropFunction(statement),
             dependents: &[],
-            removed_relations: &[],
         }
     }
 
@@ -198,7 +193,6 @@ impl<'a> DependencyRemovalSource<'a> {
         Self {
             statement: RemovalStatement::DropOperator(source),
             dependents: &[],
-            removed_relations: &[],
         }
     }
 
@@ -219,15 +213,18 @@ impl<'a> DependencyRemovalSource<'a> {
 
     /// Whether the same operation will remove this relation.
     pub fn removes_relation(self, name: &FullName) -> bool {
-        self.removed_relations.contains(name)
-            || self
-                .dependents
-                .iter()
-                .any(|edge| edge.dependent().is_relation(name))
+        self.dependents
+            .iter()
+            .any(|edge| edge.dependent().is_relation(name))
     }
 
-    pub(crate) fn removes_view(self, id: crate::sem::ViewId, name: &FullName) -> bool {
-        self.removes_relation(name)
+    pub(crate) fn removes_view(self, id: crate::sem::ViewId) -> bool {
+        let planned = match self.statement {
+            RemovalStatement::DropView(drop) => drop.removals().contains(&id),
+            RemovalStatement::DropFunction(drop) => drop.dependent_views().contains(&id),
+            _ => false,
+        };
+        planned
             || self
                 .dependents
                 .iter()
@@ -459,23 +456,14 @@ impl DependencyDropAnalysis {
             }))
     }
 
-    fn view_column_targets<'a>(
-        context: &'a impl ParseContext,
-        name: &'a FullName,
-    ) -> impl Iterator<Item = DependencyIdentity> + 'a {
-        context
-            .get_view_impl(name)
-            .into_iter()
-            .flat_map(crate::sem::ViewLike::column_dependencies)
-    }
-
-    pub(crate) fn resolve_view_column_cascade<'a>(
+    pub(crate) fn resolve_view_column_cascade(
         context: &impl ParseContext,
-        views: impl IntoIterator<Item = &'a FullName>,
+        views: &[crate::sem::ViewId],
     ) -> Result<Vec<DependencyRegistration>, AnalysisError> {
         let targets: Vec<_> = views
-            .into_iter()
-            .flat_map(|name| Self::view_column_targets(context, name))
+            .iter()
+            .filter_map(|id| context.get_view_by_id(*id))
+            .flat_map(|(_, view)| view.column_dependencies())
             .collect();
         Self::default()
             .resolve_all(context, &targets, true)

@@ -88,10 +88,7 @@ impl CatalogDependent for DependentViewDefault {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let Some((name, _)) = context.get_view_by_id(self.0) else {
-            return Ok(());
-        };
-        if source.removes_view(self.0, name) {
+        if context.get_view_by_id(self.0).is_none() || source.removes_view(self.0) {
             return Ok(());
         }
         Err(AnalysisError::unexpected_input_error(
@@ -571,16 +568,20 @@ impl ViewInfoWrite for SchemaFileContext {
                 self = self.cancel_trigger(identity)?;
             }
         }
-        for name in statement.removals() {
-            if let Some(view) = self.get_view_impl(name).cloned() {
+        for id in statement.removals() {
+            if let Some((_, view)) = self.get_view_by_id(*id) {
+                let view = view.clone();
                 self.inner
                     .catalog
                     .clear_view_column_types(view.column_dependencies());
             }
         }
         self.apply_dependency_removals(statement.dependency_removals(), source)?;
-        for name in statement.application_roots() {
-            self.remove_view_for_drop(name, source)?;
+        for id in statement.application_roots() {
+            let Some((name, _)) = self.get_view_by_id(id) else {
+                return AnalysisError::raise_unexpected_input("DROP VIEW definition missing");
+            };
+            self.remove_view_for_drop(&name.clone(), source)?;
         }
         Ok(self)
     }
@@ -836,6 +837,15 @@ mod test_view_provenance {
         assert_eq!(base.get_view_by_id(id).expect("base view").0, &name);
 
         let child = schema_layer(Path::new("child.sql"), &base);
+        let query = apply_ownership_sql(
+            schema_layer(Path::new("query.sql"), &base),
+            "SELECT id FROM public.v",
+        )?;
+        assert!(
+            !crate::sem::QueryAccess::from_statement(&child, query.ast())?
+                .records()
+                .is_empty()
+        );
         let owner = format!("ALTER {kind} public.v OWNER TO alice");
         let child = apply(child, &owner, &owner)?;
         let (current_name, current_definition) = child.get_view_by_id(id).expect("copied view");
@@ -850,6 +860,11 @@ mod test_view_provenance {
         assert_ne!(new_id, id);
         assert!(child.get_view_by_id(id).is_none());
         assert_eq!(child.get_view_by_id(new_id).expect("new view").0, &name);
+        assert!(
+            crate::sem::QueryAccess::from_statement(&child, query.ast())?
+                .records()
+                .is_empty()
+        );
 
         let sibling = schema_layer(Path::new("sibling.sql"), &base);
         let (current_name, current_definition) =
@@ -1303,7 +1318,10 @@ mod test_sqlite_drop_view {
         oracle.execute_batch(sql)?;
         let pair = sqlite(child(&parent), sql)?;
         let drop = pair.ast().as_drop_view().unwrap();
-        assert_eq!(drop.removals(), std::slice::from_ref(&temp));
+        assert_eq!(
+            drop.removals(),
+            &[parent.get_view_impl(&temp).unwrap().id()]
+        );
         let after_temp = pair.into_context().freeze();
         assert!(after_temp.get_view_impl(&temp).is_none());
         assert!(after_temp.get_view_impl(&main).is_some());
@@ -1313,7 +1331,10 @@ mod test_sqlite_drop_view {
         oracle.execute_batch(sql)?;
         let pair = sqlite(child(&after_temp), sql)?;
         let drop = pair.ast().as_drop_view().unwrap();
-        assert_eq!(drop.removals(), std::slice::from_ref(&main));
+        assert_eq!(
+            drop.removals(),
+            &[after_temp.get_view_impl(&main).unwrap().id()]
+        );
         assert_eq!(drop.trigger_removals(), std::slice::from_ref(&trigger));
         let after_main = pair.into_context().freeze();
         assert!(after_main.trigger(&trigger).is_none());

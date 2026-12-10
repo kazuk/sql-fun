@@ -64,10 +64,9 @@ impl CatalogDependent for GeneratedViewType {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let Some((name, _)) = crate::context::ViewInfoRead::get_view_by_id(context, self.0) else {
-            return Ok(());
-        };
-        if source.removes_view(self.0, name) {
+        if crate::context::ViewInfoRead::get_view_by_id(context, self.0).is_none()
+            || source.removes_view(self.0)
+        {
             return Ok(());
         }
         todo!("remove generated type independently of its owning view")

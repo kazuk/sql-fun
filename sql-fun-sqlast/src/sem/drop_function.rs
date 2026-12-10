@@ -20,7 +20,7 @@ pub struct DropFunction {
     targets: Vec<OwnershipIdentity>,
     source: Option<SourcePathWithSpan>,
     cascade: bool,
-    dependent_views: Vec<FullName>,
+    dependent_views: Vec<crate::sem::ViewId>,
     dependency_removals: Vec<DependencyRegistration>,
     applicable: bool,
 }
@@ -83,7 +83,11 @@ impl DropFunction {
         } else {
             Vec::new()
         };
-        if !cascade && let Some(name) = dependent_views.first() {
+        if !cascade
+            && let Some((name, _)) = dependent_views
+                .first()
+                .and_then(|id| context.get_view_by_id(*id))
+        {
             applicable = false;
             context
                 .report_analysis_problem(AnalysisProblem::DropFunctionDependency(name.into()))?;
@@ -123,7 +127,7 @@ impl DropFunction {
     }
 
     /// Views that block RESTRICT or will be removed by CASCADE.
-    pub fn dependent_views(&self) -> &[FullName] {
+    pub fn dependent_views(&self) -> &[crate::sem::ViewId] {
         &self.dependent_views
     }
 
@@ -233,7 +237,7 @@ impl ViewTombstone {
 fn dependent_views(
     context: &impl ParseContext,
     targets: &[OwnershipIdentity],
-) -> Result<Vec<FullName>, AnalysisError> {
+) -> Result<Vec<crate::sem::ViewId>, AnalysisError> {
     // TODO(#1185): Extend dependency traversal and removal to non-view objects.
     let names = context.relation_names();
     let mut removed = std::collections::HashSet::new();
@@ -241,12 +245,12 @@ fn dependent_views(
     loop {
         let previous_count = removed.len();
         for name in &names {
-            if removed.contains(name) {
-                continue;
-            }
             let Some(view) = context.get_view_impl(name) else {
                 continue;
             };
+            if removed.contains(&view.id()) {
+                continue;
+            }
             let mut probe = ViewDependencyProbe {
                 targets,
                 removed: &removed,
@@ -255,8 +259,8 @@ fn dependent_views(
             };
             view.query().visit(&mut probe)?;
             if probe.found {
-                removed.insert(name.clone());
-                views.push(name.clone());
+                removed.insert(view.id());
+                views.push(view.id());
             }
         }
         if previous_count == removed.len() {
@@ -269,19 +273,19 @@ fn dependent_views(
 struct ViewDependencyProbe<'a, C> {
     context: &'a C,
     targets: &'a [OwnershipIdentity],
-    removed: &'a std::collections::HashSet<FullName>,
+    removed: &'a std::collections::HashSet<crate::sem::ViewId>,
     found: bool,
 }
 
 impl<C: ParseContext> SemanticVisitor for ViewDependencyProbe<'_, C> {
     fn view_identity(&mut self, id: crate::sem::ViewId) {
-        if let Some((name, _)) = self.context.get_view_by_id(id) {
-            self.found |= self.removed.contains(name);
-        }
+        self.found |= self.removed.contains(&id);
     }
 
     fn relation_identity(&mut self, name: &FullName) {
-        self.found |= self.removed.contains(name);
+        if let Some(view) = self.context.get_view_impl(name) {
+            self.found |= self.removed.contains(&view.id());
+        }
     }
 
     fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {

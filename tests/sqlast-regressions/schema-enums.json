@@ -107,5 +107,38 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "implicit_cast_follows_renamed_declaration",
+    "sql": "SELECT public.consume_cast(NULL::public.cast_state) AS result",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "replacement_type_does_not_inherit_implicit_cast",
+    "sql": "SELECT public.consume_cast(NULL::public.cast_mood) AS result",
+    "expected": {
+      "diagnostics": [
+        "function_overload_resolution_failed"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "unknown"
+        }
+      ]
+    }
   }
 ]

@@ -1,3 +1,4 @@
+use crate::context::type_info::CatalogTypeKey;
 use crate::sem::cast::CreateCast;
 mod cast_info;
 
@@ -144,7 +145,10 @@ pub(super) struct SchemaCatalog {
     comments: TrieMap<(ObjectKind, String)>,
     views: ViewInformationCollection,
     // Concrete TypeReference spelling preserves canonical FullName + array identity.
-    casts: TrieMap<TrieMap<CastDefinition>>,
+    casts: std::collections::HashMap<
+        CatalogTypeKey,
+        std::collections::HashMap<CatalogTypeKey, CastDefinition>,
+    >,
     binary_operators: TrieMap<OperatorDefinition>,
     operator_links: std::collections::HashMap<OperatorIdentity, Option<OperatorLinks>>,
     left_unary_operators: TrieMap<OperatorDefinition>,
@@ -261,7 +265,7 @@ impl SchemaCatalog {
             sequences: SequenceInfoCollection::default(),
             comments: TrieMap::default(),
             views: ViewInformationCollection::default(),
-            casts: TrieMap::default(),
+            casts: std::collections::HashMap::new(),
             binary_operators: TrieMap::default(),
             operator_links: Default::default(),
             left_unary_operators: TrieMap::default(),
@@ -2108,16 +2112,14 @@ impl SchemaFileContext {
         target: &TypeReference,
         cast: CastDefinition,
     ) {
-        if let Some(targets) = self.inner.catalog.casts.get_mut(&source.to_string()) {
-            targets.insert(&target.to_string(), cast);
-        } else {
-            let mut targets = TrieMap::new();
-            targets.insert(&target.to_string(), cast);
-            self.inner
-                .catalog
-                .casts
-                .insert(&source.to_string(), targets);
-        }
+        let catalog = &mut self.inner.catalog;
+        let source = CatalogTypeKey::from_reference(catalog.as_ref(), source);
+        let target = CatalogTypeKey::from_reference(catalog.as_ref(), target);
+        catalog
+            .casts
+            .entry(source)
+            .or_default()
+            .insert(target, cast);
     }
 }
 #[cfg(test)]

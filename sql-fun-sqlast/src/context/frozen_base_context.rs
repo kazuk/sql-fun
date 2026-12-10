@@ -220,6 +220,35 @@ macro_rules! forward_catalog_reads {
             fn local_cast_targets(&self, source: &TypeReference) -> Vec<TypeReference> {
                 self.$catalog().local_cast_targets(source)
             }
+
+            fn has_declared_cast(&self, source: &TypeReference, target: &TypeReference) -> bool {
+                self.$catalog().has_declared_cast(source, target)
+            }
+
+            fn local_declared_cast_in(
+                &self,
+                effective: &dyn $crate::context::BaseParseContext,
+                source: &TypeReference,
+                target: &TypeReference,
+            ) -> Option<&crate::sem::CastDefinition> {
+                self.$catalog()
+                    .local_declared_cast_in(effective, source, target)
+            }
+
+            fn local_cast_sources_in(
+                &self,
+                effective: &dyn $crate::context::BaseParseContext,
+            ) -> Vec<TypeReference> {
+                self.$catalog().local_cast_sources_in(effective)
+            }
+
+            fn local_cast_targets_in(
+                &self,
+                effective: &dyn $crate::context::BaseParseContext,
+                source: &TypeReference,
+            ) -> Vec<TypeReference> {
+                self.$catalog().local_cast_targets_in(effective, source)
+            }
         }
 
         impl crate::context::FunctionInfoRead for $context {

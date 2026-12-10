@@ -526,7 +526,7 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
 
     fn declared_implicit_cast_sources(&self, target: &TypeReference) -> HashSet<TypeReference> {
         let mut sources = self.parent.declared_implicit_cast_sources(target);
-        for source in self.layer.catalog.local_cast_sources() {
+        for source in self.layer.catalog.local_cast_sources_in(self.layer.context) {
             if self.get_implicit_cast(&source, target).is_some() {
                 sources.insert(source);
             }
@@ -537,7 +537,7 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
 
     fn cast_sources(&self, target: &TypeReference, explicit: bool) -> HashSet<TypeReference> {
         let mut sources = self.parent.cast_sources(target, explicit);
-        sources.extend(self.layer.catalog.local_cast_sources());
+        sources.extend(self.layer.catalog.local_cast_sources_in(self.layer.context));
         sources.extend(
             self.layer
                 .catalog
@@ -645,7 +645,10 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
         }
 
         // The parent already derives array coercions from its own declarations.
-        let declaration = self.layer.catalog.local_declared_cast(source, target)?;
+        let declaration =
+            self.layer
+                .catalog
+                .local_declared_cast_in(self.layer.context, source, target)?;
         // Eligibility-only facts do not describe an operation to apply to an element.
         if !declaration.has_conversion_method() || !declaration.use_in_explicit() {
             return None;
@@ -706,11 +709,15 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
             self.parent.get_implicit_castable(source_type)
         };
 
-        for target in self.layer.catalog.local_cast_targets(source_type) {
+        for target in self
+            .layer
+            .catalog
+            .local_cast_targets_in(self.layer.context, source_type)
+        {
             if self
                 .layer
                 .catalog
-                .local_declared_cast(source_type, &target)
+                .local_declared_cast_in(self.layer.context, source_type, &target)
                 .is_some_and(CastDefinition::use_in_implicit)
             {
                 castable.insert(target);
@@ -738,10 +745,10 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
         source_type: &TypeReference,
         target_type: &TypeReference,
     ) -> Option<ResolvedCast> {
-        if let Some(t) = self
-            .layer
-            .catalog
-            .local_declared_cast(source_type, target_type)
+        if let Some(t) =
+            self.layer
+                .catalog
+                .local_declared_cast_in(self.layer.context, source_type, target_type)
         {
             if t.use_in_implicit() {
                 Some(ResolvedCast::direct(t))
@@ -760,10 +767,10 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
         source_type: &TypeReference,
         target_type: &TypeReference,
     ) -> Option<ResolvedCast> {
-        if let Some(t) = self
-            .layer
-            .catalog
-            .local_declared_cast(source_type, target_type)
+        if let Some(t) =
+            self.layer
+                .catalog
+                .local_declared_cast_in(self.layer.context, source_type, target_type)
         {
             if t.use_in_explicit() {
                 Some(ResolvedCast::direct(t))

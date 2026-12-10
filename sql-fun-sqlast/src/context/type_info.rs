@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{
+    context::BaseParseContext,
     error::AnalysisError,
     names::{FullName, TableName},
     sem::{CreateCompositeType, CreateDomain, CreateEnum, TypeDefinition, TypeReference},
@@ -22,6 +23,41 @@ impl TypeId {
                 Ok(_) => return Self(current),
                 Err(observed) => current = observed,
             }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum CatalogTypeKey {
+    Bound(TypeId, bool),
+    Name(TypeReference),
+}
+
+impl CatalogTypeKey {
+    pub(crate) fn from_reference(
+        context: &dyn BaseParseContext,
+        reference: &TypeReference,
+    ) -> Self {
+        if !reference.is_dynamic()
+            && let Some(name) = reference.full_name()
+            && let Some(id) = context.type_id(name)
+        {
+            return Self::Bound(id, reference.is_array() == Some(true));
+        }
+        Self::Name(reference.clone())
+    }
+
+    pub(crate) fn reference(&self, context: &dyn BaseParseContext) -> Option<TypeReference> {
+        match self {
+            Self::Bound(id, array) => {
+                let definition = context.type_definition_by_id(*id)?;
+                let name = definition.full_name()?;
+                if context.type_id(name) != Some(*id) {
+                    return None;
+                }
+                Some(TypeReference::concrete_type_ref(name, *array))
+            }
+            Self::Name(reference) => Some(reference.clone()),
         }
     }
 }

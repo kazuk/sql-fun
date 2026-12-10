@@ -15,3 +15,11 @@ ALTER TYPE public.phase ADD VALUE 'first' BEFORE '';
 ALTER TYPE public.phase RENAME VALUE '' TO 'middle';
 ALTER TYPE public.phase ADD VALUE IF NOT EXISTS 'first' AFTER 'absent';
 CREATE TYPE public.stage AS ENUM ('replacement');
+
+CREATE TYPE public.cast_mood AS ENUM ('ready');
+CREATE TYPE public.cast_target AS ENUM ('ready');
+CREATE CAST (public.cast_mood AS public.cast_target) WITH INOUT AS IMPLICIT;
+CREATE FUNCTION public.consume_cast(public.cast_target) RETURNS integer
+  LANGUAGE sql IMMUTABLE AS 'SELECT 1';
+ALTER TYPE public.cast_mood RENAME TO cast_state;
+CREATE TYPE public.cast_mood AS ENUM ('replacement');

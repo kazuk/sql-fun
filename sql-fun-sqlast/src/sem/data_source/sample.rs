@@ -722,9 +722,8 @@ impl DataSource {
     fn permits_sampling(&self, context: &impl ParseContext) -> bool {
         match self {
             Self::Table(_) => true,
-            Self::View(view) => context
-                .get_view_by_id(view.view_id()?)
-                .map(|(_, definition)| definition)
+            Self::View(view) => view
+                .definition(context)
                 .is_some_and(|view| view.is_materialized()),
             _ => false,
         }

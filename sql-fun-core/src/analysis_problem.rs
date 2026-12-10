@@ -24,6 +24,7 @@ mod ownership;
 mod parameter_constraint;
 mod query;
 mod rule;
+mod sequence;
 mod serial;
 mod table_function;
 mod table_sample;
@@ -60,6 +61,7 @@ pub use self::{
     parameter_constraint::{ParameterBindingAmbiguity, ParameterConstraintProblem},
     query::{DocumentProblem, QueryProblem},
     rule::{RuleDefinitionProblem, RuleProblem},
+    sequence::SequenceProblem,
     serial::SerialProblem,
     table_function::TableFunctionProblem,
     table_sample::TableSampleProblem,
@@ -470,16 +472,8 @@ pub enum AnalysisProblem {
     Check(CheckProblem),
     /// An invalid serial column declaration.
     Serial(SerialProblem),
-    /// A sequence and its requested owning table have incompatible ownership.
-    SequenceOwnershipMismatch,
-    /// The resolved relation cannot own a sequence.
-    SequenceOwningWrongKind(Box<str>),
-    /// A PostgreSQL DROP SEQUENCE validation failure.
-    DropSequence(DropSequenceProblem),
-    /// ALTER SEQUENCE resolves to a different kind of relation.
-    AlterSequenceWrongKind(FullName),
-    /// ALTER SEQUENCE specifies a different database.
-    CrossDatabaseAlterSequence(FullName),
+    /// A PostgreSQL sequence validation failure.
+    Sequence(SequenceProblem),
     /// Syntax is unavailable on the explicitly selected engine version.
     IncompatibleEngineVersion(EngineVersionProblem),
 
@@ -1022,10 +1016,6 @@ impl AnalysisProblem {
 
     /// Stable diagnostic classification, independent of formatted debug output.
     #[must_use]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "Keep the stable diagnostic code mapping exhaustive"
-    )]
     pub fn code(&self) -> &str {
         match self {
             Self::RowSecurityRequiresTable => "row_security_requires_table",
@@ -1046,11 +1036,7 @@ impl AnalysisProblem {
             Self::Index(problem) => problem.code(),
             Self::AlterColumn(problem) => problem.code(),
             Self::Serial(problem) => problem.code(),
-            Self::SequenceOwnershipMismatch => "sequence_ownership_mismatch",
-            Self::SequenceOwningWrongKind(_) => "sequence_owning_wrong_kind",
-            Self::DropSequence(problem) => problem.code(),
-            Self::AlterSequenceWrongKind(_) => "alter_sequence_wrong_kind",
-            Self::CrossDatabaseAlterSequence(_) => "cross_database_alter_sequence",
+            Self::Sequence(problem) => problem.code(),
             Self::Creation(_) => "conflicting_creation",
             Self::AlterFunctionDuplicateAttribute => "alter_function_duplicate_attribute",
             Self::DropFunctionDependency(_) => "drop_function_dependency",
@@ -1158,11 +1144,7 @@ impl AnalysisProblem {
             Self::RowSecurityRequiresTable
             | Self::ReplicaIdentity(..)
             | Self::IncompatibleEngineVersion(_)
-            | Self::DropSequence(_)
-            | Self::AlterSequenceWrongKind(_)
-            | Self::CrossDatabaseAlterSequence(_)
-            | Self::SequenceOwnershipMismatch
-            | Self::SequenceOwningWrongKind(_)
+            | Self::Sequence(_)
             | Self::ForeignKeyReferencedPrimaryKeyMissing(_)
             | Self::InlineForeignKeyTargetArity(_)
             | Self::ForeignKeyTargetNotImmediate(_)
@@ -1389,13 +1371,7 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::OpaqueDoBody(_) => "The DO body is opaque. sql-fun does not analyze or execute it. Subsequent analysis does not reflect its catalog effects.".to_owned(),
             Self::InvalidBaseType(problem) => problem.diagnostic_message(),
             Self::Ownership(problem) => problem.diagnostic_message(),
-            Self::DropSequence(problem) => problem.diagnostic_message(),
-            Self::AlterSequenceWrongKind(name) => format!("ALTER SEQUENCE target {name} is not a sequence."),
-            Self::CrossDatabaseAlterSequence(name) => format!("ALTER SEQUENCE cannot reference sequence {name} in another database."),
-            Self::SequenceOwnershipMismatch => {
-                "sequence and owning relation must have the same schema and role owner".to_owned()
-            }
-            Self::SequenceOwningWrongKind(name) => format!("relation {name} cannot own a sequence"),
+            Self::Sequence(problem) => problem.diagnostic_message(),
             Self::Privilege(problem) => problem.diagnostic_message(),
             Self::Trigger(problem) => problem.diagnostic_message(),
             Self::View(problem) => problem.diagnostic_message(),

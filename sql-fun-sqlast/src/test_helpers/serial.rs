@@ -1,7 +1,7 @@
 //! Minimal catalog for serial declaration and schema transition tests.
 use crate::{
-    context::{MutSourcePathWithSpan, ParseContext, SchemaFileContext},
-    names::{FullName, SchemaName},
+    context::{BaseParseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext},
+    names::{ColumnName, FullName, SchemaName},
     sem::{
         CastContext, CastDefinition, ColumnConstraint, ColumnDefinition, DefaultColumnConstraint,
         FunctionOverloadCollection, FunctionParam, OverloadVariant, PgBuiltInType, SemScalarExpr,
@@ -13,6 +13,12 @@ use crate::{
 pub(crate) fn context() -> SchemaFileContext {
     let mut base = TestParseContext::default();
     base.set_search_path(&[SchemaName::from("public")]);
+    register_nextval(&mut base);
+    let mut context = schema_layer(std::path::Path::new("serial.sql"), &base.freeze());
+    context.set_source_path_with_span(&source_span());
+    context
+}
+pub(crate) fn register_nextval(base: &mut TestParseContext) {
     for ty in [
         TypeReference::from_full_name(FullName::with_schema("pg_catalog", "int2")),
         PgBuiltInType::int4(),
@@ -44,9 +50,45 @@ pub(crate) fn context() -> SchemaFileContext {
         &FullName::with_schema("pg_catalog", "nextval"),
         &FunctionOverloadCollection::new(&[overload]),
     );
-    let mut context = schema_layer(std::path::Path::new("serial.sql"), &base.freeze());
-    context.set_source_path_with_span(&source_span());
-    context
+}
+pub(crate) fn assert_view_sequence_cascade(
+    parent: &dyn BaseParseContext,
+    child: &dyn BaseParseContext,
+    view: &FullName,
+) {
+    use crate::context::dependency::DependencyIdentity;
+    let sequence = FullName::with_schema("public", "counter");
+    let table = FullName::with_schema("public", "sequence_consumer");
+    let id = ColumnName::from("id");
+    let view_column = DependencyIdentity::Column(view.clone(), ColumnName::from("n"));
+    let sequence_id = DependencyIdentity::Sequence(sequence.clone());
+    let default_id = DependencyIdentity::ColumnDefault(table.clone(), id.clone());
+    assert!(parent.get_view_impl(view).is_some());
+    assert!(child.get_view_impl(view).is_none());
+    assert!(parent.get_sequence_impl(&sequence).is_some());
+    assert!(child.get_sequence_impl(&sequence).is_none());
+
+    for (target, dependent) in [(&view_column, &sequence_id), (&sequence_id, &default_id)] {
+        assert_eq!(
+            parent.dependency_targets(dependent),
+            std::slice::from_ref(target)
+        );
+        assert_eq!(
+            parent.registered_dependents(target)[0].dependent(),
+            dependent
+        );
+        assert!(child.dependency_targets(dependent).is_empty());
+        assert!(child.registered_dependents(target).is_empty());
+    }
+
+    for (catalog, has_default) in [(parent, true), (child, false)] {
+        let column = catalog
+            .get_table_impl(&table)
+            .unwrap()
+            .get_column_def(&id)
+            .unwrap();
+        assert_eq!(column.default_expression().is_some(), has_default);
+    }
 }
 
 impl ColumnDefinition {

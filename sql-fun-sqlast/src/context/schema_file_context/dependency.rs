@@ -6,8 +6,8 @@ use crate::{
         BaseParseContext, IndexInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
         TypeInfoRead,
         dependency::{
-            CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyKind,
-            DependencyRegistration, DependencyRemovalSource,
+            CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
+            DependencyRemovalSource,
         },
         schema_file_context::SchemaCatalog,
     },
@@ -891,24 +891,7 @@ impl SchemaFileContext {
         self.inner.catalog.clear_dependencies(identity);
     }
 
-    pub(crate) fn apply_view_column_removals<'a>(
-        &mut self,
-        views: impl IntoIterator<Item = &'a FullName>,
-        source: DependencyRemovalSource<'_>,
-    ) -> Result<(), AnalysisError> {
-        let targets: Vec<_> = views
-            .into_iter()
-            .flat_map(|view| DependencyDropAnalysis::view_columns(self, view))
-            .collect();
-        let removals = DependencyDropAnalysis::default()
-            .resolve_all(self, &targets, true)
-            .map_err(|_| {
-                AnalysisError::unexpected_input_error("cascading view column removal was blocked")
-            })?;
-        self.apply_dependency_removals(&removals, source)
-    }
-
-    pub(super) fn apply_dependency_removals(
+    pub(crate) fn apply_dependency_removals(
         &mut self,
         removals: &[DependencyRegistration],
         source: DependencyRemovalSource<'_>,

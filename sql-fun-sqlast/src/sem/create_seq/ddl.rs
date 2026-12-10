@@ -1,5 +1,7 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use ::sql_fun_core::analysis_problem::SequenceProblem;
+
 use crate::{
     AstAndContextPair,
     ast::{
@@ -116,8 +118,8 @@ impl SequenceOwningColumn {
                 .get_view_impl(&relation)
                 .is_some_and(|view| view.has_column(&self.column)),
             _ => {
-                context.report_analysis_problem(AnalysisProblem::SequenceOwningWrongKind(
-                    relation.to_string().into(),
+                context.report_analysis_problem(AnalysisProblem::Sequence(
+                    SequenceProblem::OwningWrongKind(relation.to_string().into()),
                 ))?;
                 return Ok(None);
             }
@@ -142,23 +144,41 @@ impl SequenceOwningColumn {
         let relation = self.table.full_name();
         let same_schema =
             sequence.catalog() == relation.catalog() && sequence.schema() == relation.schema();
-        let relation_owner = if let Some(table) = context.get_table_impl(relation) {
-            table.owner()
-        } else if let Some(view) = context.get_view_impl(relation) {
-            view.owner()
-        } else {
-            None
-        };
-        let different_owners = owner.is_some_and(|owner| owner.conflicts_with(relation_owner));
+        let different_owners = owner.is_some_and(|owner| {
+            let relation_owner = if let Some(table) = context.get_table_impl(relation) {
+                table.owner()
+            } else if let Some(view) = context.get_view_impl(relation) {
+                view.owner()
+            } else {
+                None
+            };
+            owner.conflicts_with(relation_owner)
+        });
         if same_schema && !different_owners {
             return Ok(true);
         }
-        context.report_analysis_problem(AnalysisProblem::SequenceOwnershipMismatch)?;
+        context.report_analysis_problem(AnalysisProblem::Sequence(
+            SequenceProblem::OwnershipMismatch,
+        ))?;
         Ok(false)
     }
 }
 
 impl CreateSequence {
+    pub(crate) fn permits_role_owner_change(
+        &self,
+        context: &mut impl ParseContext,
+        owner: &OwnerSpecification,
+    ) -> Result<bool, AnalysisError> {
+        if let Some(SequenceOwnership::Column(column)) = &self.owned_by
+            && context.get_view_impl(column.table.full_name()).is_some()
+            && Some(owner) != self.owner()
+        {
+            return column.permits_sequence(context, self.name(), Some(owner));
+        }
+        Ok(true)
+    }
+
     pub(crate) fn from_ast_and_apply<TContext>(
         ast: &AstSequence,
         mut context: TContext,

@@ -1,5 +1,5 @@
 use crate::{
-    context::ParseContext,
+    context::{ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterView, AnalysisError, ColumnDefinition, ColumnRename, CreateTableAs, CreateView,
@@ -152,6 +152,15 @@ impl ViewLike {
         if let Self::View(view) = self {
             view.dissociate_trigger(name);
         }
+    }
+
+    pub(crate) fn column_dependencies<'a>(
+        &'a self,
+        name: &'a FullName,
+    ) -> impl Iterator<Item = DependencyIdentity> + 'a {
+        self.result_columns()
+            .column_names()
+            .map(|column| DependencyIdentity::Column(name.clone(), column.clone()))
     }
 
     pub(crate) fn result_columns(&self) -> &ResultColumnCollection {

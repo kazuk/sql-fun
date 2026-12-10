@@ -2,7 +2,8 @@ use crate::{
     AstAndContextPair,
     ast::{DropBehavior, create_operator as ast},
     context::{
-        BaseParseContext, ParseContext, SchemaFileContext, dependency::DependencyRemovalSource,
+        BaseParseContext, ParseContext, SchemaFileContext,
+        dependency::{DependencyDropAnalysis, DependencyRegistration, DependencyRemovalSource},
     },
     names::{FullName, OperatorName},
     sem::{
@@ -30,6 +31,7 @@ pub struct DropOperator {
     behavior: DropBehavior,
     valid: bool,
     dependent_removals: Vec<Box<dyn CascadeRemoval>>,
+    dependency_removals: Vec<DependencyRegistration>,
 }
 
 /// Identity of a catalog removal registration.
@@ -130,12 +132,28 @@ impl DropOperator {
                 valid = false;
             }
         }
+        let dependency_removals = if valid {
+            let views: Vec<_> = dependent_removals
+                .iter()
+                .filter_map(|removal| {
+                    if let CascadeTarget::View(name) = removal.target() {
+                        Some(name)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            DependencyDropAnalysis::resolve_view_column_cascade(context, &views)?
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             source: context.get_source_path_with_span().cloned(),
             targets,
             behavior: ast.behavior(),
             valid,
             dependent_removals,
+            dependency_removals,
         })
     }
 
@@ -209,19 +227,8 @@ impl DropOperator {
         if !self.applicable() {
             return Ok(());
         }
-        let views: Vec<_> = self
-            .dependent_removals
-            .iter()
-            .filter_map(|removal| {
-                if let CascadeTarget::View(name) = removal.target() {
-                    Some(name)
-                } else {
-                    None
-                }
-            })
-            .collect();
-        context.apply_view_column_removals(
-            &views,
+        context.apply_dependency_removals(
+            &self.dependency_removals,
             DependencyRemovalSource::from_operator_drop(self.source.as_ref()),
         )?;
         for target in &self.dependent_removals {
@@ -269,10 +276,12 @@ mod tests {
     use std::path::Path;
 
     use crate::{
-        context::{OperatorInfoRead, ParseContext, SequenceInfoRead, ViewInfoRead},
+        context::{MutSourcePathWithSpan, OperatorInfoRead, ParseContext, ViewInfoRead},
         names::{FullName, OperatorName, SchemaName},
         sem::{SemAst, create_operator::builtin},
-        test_helpers::{TestParseContext, ownership::apply_ownership_sql, schema_layer},
+        test_helpers::{
+            TestParseContext, ownership::apply_ownership_sql, schema_layer, serial, source_span,
+        },
     };
 
     #[test]
@@ -345,8 +354,10 @@ mod tests {
         for name in ["int4", "bool"] {
             inventory.setup_type(builtin(name));
         }
+        serial::register_nextval(&mut inventory);
         let base = inventory.freeze();
         let mut context = schema_layer(Path::new("operators.sql"), &base);
+        context.set_source_path_with_span(&source_span());
         for sql in [
             "CREATE FUNCTION op(integer, integer) RETURNS boolean LANGUAGE sql AS 'SELECT true'",
             "CREATE FUNCTION op(integer) RETURNS boolean LANGUAGE sql AS 'SELECT true'",
@@ -355,6 +366,7 @@ mod tests {
             "CREATE VIEW v AS SELECT 1 %% 1 AS n",
             "CREATE VIEW child_v AS SELECT n FROM v",
             "CREATE SEQUENCE counter OWNED BY child_v.n",
+            "CREATE TABLE sequence_consumer (id bigint DEFAULT nextval('public.counter'))",
             "CREATE VIEW any_v AS SELECT 1 OPERATOR(public.%%) ANY (ARRAY[2]) AS n",
             "CREATE VIEW all_v AS SELECT 1 OPERATOR(public.%%) ALL (ARRAY[2]) AS n",
             "CREATE VIEW replaced_v AS SELECT 1 %% 1 AS n",
@@ -399,9 +411,7 @@ mod tests {
         assert!(child.get_operator_op(&operator, false, true).is_some());
         assert!(child.get_view_impl(&view).is_none());
         assert!(child.get_view_impl(&dependent).is_none());
-        let counter = FullName::with_schema("public", "counter");
-        assert!(child.get_sequence_impl(&counter).is_none());
-        assert!(parent.get_sequence_impl(&counter).is_some());
+        serial::assert_view_sequence_cascade(&parent, &child, &dependent);
         for name in ["any_v", "all_v"] {
             let view = FullName::with_schema("public", name);
             assert!(parent.get_view_impl(&view).is_some());

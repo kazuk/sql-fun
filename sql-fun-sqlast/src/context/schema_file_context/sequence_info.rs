@@ -5,7 +5,7 @@ use crate::{
     ast::ObjectKind,
     context::{
         BaseParseContext, ExtensionInfoRead, ObjectInfoRead, ParseContext, SequenceInfoRead,
-        SequenceInfoWrite, TableInfoRead, ViewInfoRead,
+        SequenceInfoWrite, TableInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -539,17 +539,7 @@ impl SchemaFileContext {
         mut sequence: CreateSequence,
         alteration: &AlterSequence,
     ) -> Result<(), AnalysisError> {
-        let previous_owner = sequence.owner().cloned();
         if !sequence.apply_alter_if_applicable(alteration)? {
-            return Ok(());
-        }
-        if let Some(owner) = sequence.owner()
-            && Some(owner) != previous_owner.as_ref()
-            && let Some(relation) = sequence.owned_by()
-            && let Some(view) = self.get_view_impl(relation.full_name())
-            && owner.conflicts_with(view.owner())
-        {
-            self.report_analysis_problem(AnalysisProblem::SequenceOwnershipMismatch)?;
             return Ok(());
         }
         self.inner.catalog.store_sequence(name, &sequence);

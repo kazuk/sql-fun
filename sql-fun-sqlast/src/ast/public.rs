@@ -201,6 +201,10 @@ pub enum StatementKind {
     AlterSequence,
     /// DROP SEQUENCE.
     DropSequence,
+    /// PostgreSQL DROP TYPE.
+    DropType,
+    /// PostgreSQL DROP DOMAIN.
+    DropDomain,
     /// COMMENT.
     Comment,
     /// An ownership change.
@@ -278,6 +282,8 @@ impl std::fmt::Display for StatementKind {
             Self::Sequence => "CREATE SEQUENCE",
             Self::DropTable => "DROP TABLE",
             Self::DropSequence => "DROP SEQUENCE",
+            Self::DropType => "DROP TYPE",
+            Self::DropDomain => "DROP DOMAIN",
             Self::AlterSequence => "ALTER SEQUENCE",
             Self::Comment => "COMMENT",
             Self::AlterOwner => "ALTER OWNER",
@@ -519,6 +525,8 @@ impl StatementNode {
             Self::Sequence(_) => StatementKind::sequence(),
             Self::DropTable(_) => StatementKind::drop_table(),
             Self::DropSequence(_) => StatementKind::DropSequence,
+            Self::DropType(drop) if drop.domain => StatementKind::DropDomain,
+            Self::DropType(_) => StatementKind::DropType,
             Self::AlterSequence(_) => StatementKind::alter_sequence(),
             Self::Comment(_) => StatementKind::comment(),
             Self::AlterOwner(_) => StatementKind::alter_owner(),

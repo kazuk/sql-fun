@@ -18,14 +18,15 @@ use crate::{
         CastDefinition, CatalogNameLookup, ColumnDefinition, Comment, CreateCompositeType,
         CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper, CreateFunction,
         CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
-        CreateTrigger, CreateView, CursorInfo, DataSource, DropSequence, DropTable, DropView,
-        ExtensionMembershipChange, ForeignServerDefinition, FromClause, FunctionOverloadCollection,
-        FunctionParam, InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition,
-        OperatorDefinition, OperatorFamily, OverloadVariant, OwnedObjectDefinition,
-        OwnershipIdentity, ParameterConstraints, Role, RuleIdentity, SamplingMethodLookup,
-        SourcePathWithSpan, TextSearchDictionaryDefinition, TextSearchTemplateDefinition,
-        TriggerIdentity, TypeDefinition, TypeReference, VariableSet, ViewDeleteSupport, ViewId,
-        ViewInsertSupport, ViewLike, ViewMergeSupport, ViewUpdateSupport, WithClause,
+        CreateTrigger, CreateView, CursorInfo, DataSource, DropSequence, DropTable, DropType,
+        DropView, ExtensionMembershipChange, ForeignServerDefinition, FromClause,
+        FunctionOverloadCollection, FunctionParam, InsertArbiter, InsertInferenceModifiers, Kind,
+        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OverloadVariant,
+        OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, Role, RuleIdentity,
+        SamplingMethodLookup, SourcePathWithSpan, TextSearchDictionaryDefinition,
+        TextSearchTemplateDefinition, TriggerIdentity, TypeDefinition, TypeReference, VariableSet,
+        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
+        ViewUpdateSupport, WithClause,
         ownership::model_definitions,
         problem::TriggerProblem,
         search_path::{expand_search_path_inst, search_schemas},
@@ -803,6 +804,10 @@ impl<Constraints: std::fmt::Debug> BaseParseContext for TestContext<Constraints>
 }
 
 impl TypeInfoWrite for TestParseContext {
+    fn apply_drop_type(self, _drop: &DropType) -> Result<Self, AnalysisError> {
+        todo!()
+    }
+
     fn insert_table_ref_type(&mut self, name: &TableName, _id: TableId) {
         self.table_ref_types.push(name.clone());
     }

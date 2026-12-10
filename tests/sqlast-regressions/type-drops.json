@@ -1,0 +1,41 @@
+[
+  {
+    "name": "dropped_type_is_absent",
+    "sql": "CREATE TABLE probe (sample public.removed_type)",
+    "expected": {"diagnostics": ["column_type_not_found"], "columns": []}
+  },
+  {
+    "name": "dropped_array_name_is_absent",
+    "sql": "CREATE TABLE probe (sample public._removed_type)",
+    "expected": {"diagnostics": ["column_type_not_found"], "columns": []}
+  },
+  {
+    "name": "dropped_domain_is_absent",
+    "sql": "CREATE TABLE probe (sample public.removed_domain)",
+    "expected": {"diagnostics": ["column_type_not_found"], "columns": []}
+  },
+  {
+    "name": "recreated_composite_uses_new_attributes",
+    "sql": "SELECT (NULL::public.recreated_type).replacement AS replacement",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "replacement",
+          "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false},
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "restrict_sees_array_dependents",
+    "sql": "DROP TYPE public.restricted_type",
+    "expected": {"diagnostics": ["drop_type_dependency"], "columns": []}
+  },
+  {
+    "name": "if_exists_only_skips_absent_targets",
+    "sql": "DROP DOMAIN IF EXISTS public.restricted_type",
+    "expected": {"diagnostics": ["drop_type_wrong_kind"], "columns": []}
+  }
+]

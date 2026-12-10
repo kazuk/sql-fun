@@ -524,6 +524,14 @@ pub enum AnalysisProblem {
     Creation(CreationProblem),
     /// A dependent view prevents DROP FUNCTION.
     DropFunctionDependency(FullName),
+    /// A DROP TYPE or DROP DOMAIN target does not exist.
+    DropTypeMissing(FullName),
+    /// The target cannot be removed by this type drop.
+    DropTypeWrongKind(FullName),
+    /// The target qualifies a database other than the active database.
+    DropTypeCrossDatabase(FullName),
+    /// A registered dependent blocks a restrictive type drop.
+    DropTypeDependency(FullName),
     /// An ALTER FUNCTION attribute was specified more than once.
     AlterFunctionDuplicateAttribute,
     /// Invalid rule definition.
@@ -1039,6 +1047,10 @@ impl AnalysisProblem {
             Self::Sequence(problem) => problem.code(),
             Self::Creation(_) => "conflicting_creation",
             Self::AlterFunctionDuplicateAttribute => "alter_function_duplicate_attribute",
+            Self::DropTypeMissing(_) => "drop_type_missing",
+            Self::DropTypeWrongKind(_) => "drop_type_wrong_kind",
+            Self::DropTypeCrossDatabase(_) => "drop_type_cross_database",
+            Self::DropTypeDependency(_) => "drop_type_dependency",
             Self::DropFunctionDependency(_) => "drop_function_dependency",
             Self::Ownership(problem) => problem.code(),
             Self::Privilege(_) => "invalid_privilege_declaration",
@@ -1163,6 +1175,10 @@ impl AnalysisProblem {
             | Self::CoalesceExprTypeUnknown(..)
             | Self::OperatorNameSyntax(_)
             | Self::AlterFunctionDuplicateAttribute
+            | Self::DropTypeMissing(_)
+            | Self::DropTypeWrongKind(_)
+            | Self::DropTypeCrossDatabase(_)
+            | Self::DropTypeDependency(_)
             | Self::DropFunctionDependency(_)
             | Self::ForeignDataWrapper(_)
             | Self::InvalidForeignServer(_)
@@ -1353,6 +1369,10 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::AlterFunctionDuplicateAttribute => {
                 "conflicting or redundant ALTER FUNCTION attributes".to_owned()
             }
+            Self::DropTypeMissing(name) => format!("type {name} does not exist"),
+            Self::DropTypeWrongKind(name) => format!("type {name} cannot be dropped by this statement"),
+            Self::DropTypeCrossDatabase(name) => format!("cross-database type reference {name}"),
+            Self::DropTypeDependency(name) => format!("{name} depends on the type"),
             Self::DropFunctionDependency(view) => {
                 format!("cannot drop function because view {view} depends on it")
             }
@@ -1595,6 +1615,26 @@ mod diagnostic_message_tests {
 }
 
 impl AnalysisProblem {
+    /// Report a missing type named in a drop statement.
+    pub fn drop_type_missing(name: impl Into<FullName>) -> Self {
+        Self::DropTypeMissing(name.into())
+    }
+
+    /// Report a type ineligible for the written drop command.
+    pub fn drop_type_wrong_kind(name: impl Into<FullName>) -> Self {
+        Self::DropTypeWrongKind(name.into())
+    }
+
+    /// Report a type drop that names another database.
+    pub fn drop_type_cross_database(name: impl Into<FullName>) -> Self {
+        Self::DropTypeCrossDatabase(name.into())
+    }
+
+    /// Report a registered dependent that blocks a type drop.
+    pub fn drop_type_dependency(name: impl Into<FullName>) -> Self {
+        Self::DropTypeDependency(name.into())
+    }
+
     /// extension not found
     #[must_use]
     pub fn extension_not_found(name: &str) -> Self {

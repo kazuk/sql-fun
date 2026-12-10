@@ -60,10 +60,6 @@ An input routine can also introduce the shell through
 [CREATE FUNCTION](create-function.md). The completed type keeps the identity
 used by the support functions. Range type declarations remain unsupported.
 
-PostgreSQL `DROP TYPE` and `DROP DOMAIN` are not supported by schema
-analysis. A migration using either statement cannot remove the type from
-the analyzed catalog ([#1476](https://github.com/kazuk/sql-fun/issues/1476)).
-
 SQLite/Turso CREATE/DROP TYPE
 operations are separately listed in the [statement support
 inventory](../statements.md#unimplemented-sqlite-and-turso-statement-analysis).
@@ -73,6 +69,28 @@ text: for example, `'unknown'::public.item_state` does not receive a diagnostic
 for an absent label. Individual enum-label references are not yet available
 for deprecated-label linting
 ([#1084](https://github.com/kazuk/sql-fun/issues/1084)).
+
+## Dropping types and domains
+
+PostgreSQL `DROP TYPE` removes a declared type or domain from the analyzed
+schema. `DROP DOMAIN` requires a domain. Names can be schema-qualified and
+unqualified names follow the search path. `IF EXISTS` skips missing names.
+A target of the wrong kind still prevents the statement from applying.
+Builtin types, generated array types, and relation row types cannot be
+dropped directly through these statements.
+
+Dropping a type removes its generated array type. `RESTRICT` is the default
+and rejects a drop if a registered dependent would survive it. `CASCADE`
+also removes registered dependents whose removal is supported, such as a
+domain declared over the dropped type. Removal of some registered dependents,
+including table columns and routine signatures, remains unimplemented and can
+terminate schema analysis.
+See [#1500](https://github.com/kazuk/sql-fun/issues/1500) for removal support and
+[#1499](https://github.com/kazuk/sql-fun/issues/1499) for missing registrations.
+
+A drop applies all its targets together to the active schema layer. Later
+statements in that layer can recreate a type under the same name. A parent
+layer still sees the definition it had before the drop.
 
 ## PostgreSQL base type settings changes
 

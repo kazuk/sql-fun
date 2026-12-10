@@ -2,7 +2,7 @@ use crate::sem::TableId;
 use crate::{
     ast::Dialect,
     context::{
-        BaseParseContext, IndexInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
+        BaseParseContext, IndexInfoRead, ParseContext, SchemaFileContext, TableInfoRead, TypeId,
         TypeInfoRead, ViewInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
@@ -72,6 +72,58 @@ impl CatalogDependent for GeneratedViewType {
     }
 }
 
+#[derive(Debug)]
+struct GeneratedNamedArray(TypeId);
+
+impl CatalogDependent for GeneratedNamedArray {
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        _source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        context.inner.catalog.generated_arrays.remove(self.0);
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct CompositeTypeRelation(TypeId);
+
+impl CatalogDependent for CompositeTypeRelation {
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        _source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        let catalog = &mut context.inner.catalog;
+        let Some((name, TypeDefinition::CompositeType(definition))) =
+            catalog.type_declaration_impl(self.0)
+        else {
+            return AnalysisError::raise_unexpected_input("composite type relation missing");
+        };
+        let name = name.clone();
+        let columns = definition.get_column_collection();
+        for (column, _) in columns.named_types() {
+            catalog.clear_dependencies(&DependencyIdentity::Column(name.clone(), column.clone()));
+        }
+        catalog.renamed_relations.insert(name);
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct DependentDomain(TypeId);
+
+impl CatalogDependent for DependentDomain {
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        _source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        context.inner.catalog.remove_named_type(self.0)
+    }
+}
+
 impl SchemaCatalog {
     pub(super) fn register_type_reference(
         &mut self,
@@ -99,6 +151,21 @@ impl SchemaCatalog {
             id,
             reference.is_array() == Some(true),
         )))
+    }
+
+    pub(super) fn register_domain_base(&mut self, domain: &FullName, base: &TypeReference) {
+        let Some(target) = self.catalog_type_dependency(base) else {
+            return;
+        };
+        let id = self.type_id_impl(domain).expect("registered domain");
+        self.register_dependency(
+            target,
+            DependencyRegistration::new(
+                DependencyIdentity::Type(TypeReference::bound(id, false)),
+                DependencyKind::Normal,
+                Arc::new(DependentDomain(id)),
+            ),
+        );
     }
 
     fn register_normal_type_edge(
@@ -288,12 +355,13 @@ impl SchemaCatalog {
 
     pub(super) fn register_array_dependency(&mut self, name: &FullName) {
         self.ensure_generated_array(name);
+        let id = self.type_id_impl(name).expect("registered named type");
         self.register_dependency(
-            DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false)),
+            DependencyIdentity::Type(TypeReference::bound(id, false)),
             DependencyRegistration::new(
-                DependencyIdentity::Type(TypeReference::concrete_type_ref(name, true)),
+                DependencyIdentity::Type(TypeReference::bound(id, true)),
                 DependencyKind::Internal,
-                Arc::new(UnimplementedTypeRemoval(None)),
+                Arc::new(GeneratedNamedArray(id)),
             ),
         );
     }
@@ -345,7 +413,9 @@ impl SchemaCatalog {
             DependencyRegistration::new(
                 DependencyIdentity::Relation(name.clone()),
                 DependencyKind::Internal,
-                Arc::new(UnimplementedTypeRemoval(None)),
+                Arc::new(CompositeTypeRelation(
+                    self.type_id_impl(name).expect("registered composite type"),
+                )),
             ),
         );
     }

@@ -12,10 +12,10 @@ use crate::{
         CreateOperatorFamily, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
         CreateTextSearchDictionary, CreateTextSearchTemplate, CreateTrigger, CreateView,
         DeleteStatement, DropFunction, DropOperator, DropRule, DropSequence, DropTable,
-        DropTrigger, DropView, EngineFeatureValidation, ExtensionMembershipChange, InsertStatement,
-        MergeStatement, ObjectPrivilegeChange, ParameterConstraints, RelationAlteration,
-        RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance, UpdateStatement,
-        VariableSet, cast::CreateCast,
+        DropTrigger, DropType, DropView, EngineFeatureValidation, ExtensionMembershipChange,
+        InsertStatement, MergeStatement, ObjectPrivilegeChange, ParameterConstraints,
+        RelationAlteration, RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance,
+        UpdateStatement, VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -48,6 +48,7 @@ impl SemAst {
             AstStatementNode::DropFunction(ast) => {
                 DropFunction::analyze(ast, context).map(Self::DropFunction)
             }
+            AstStatementNode::DropType(ast) => DropType::analyze(ast, context).map(Self::DropType),
             AstStatementNode::DropSequence(ast) => {
                 DropSequence::analyze(ast, context).map(Self::DropSequence)
             }
@@ -310,6 +311,11 @@ impl SemAst {
                 ))
             }
             AstStatementNode::DropSequence(ast) => DropSequence::analyze_and_apply(ast, context),
+            AstStatementNode::DropType(ast) => {
+                let statement = DropType::analyze(ast, &mut context)?;
+                let context = context.apply_drop_type(&statement)?;
+                Ok(AstAndContextPair::new(Self::DropType(statement), context))
+            }
             AstStatementNode::DropView(ast) => {
                 let statement = DropView::analyze(ast, &mut context)?;
                 let context = context.apply_drop_view(&statement)?;

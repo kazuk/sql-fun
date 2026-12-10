@@ -174,6 +174,8 @@ pub enum ViewDropCause {
     AlterTable(Arc<AlterTable>),
     /// A DROP OPERATOR cascade.
     Operator,
+    /// A registered removal propagated from DROP TYPE or DROP DOMAIN.
+    Type,
 }
 
 impl ViewDropCause {

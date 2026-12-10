@@ -35,6 +35,9 @@ PostgreSQL 18 constraint features are version-gated and can reach explicit
 unimplemented boundaries. SQLite type-name syntax does not supply this
 PostgreSQL domain model.
 
+PostgreSQL `DROP DOMAIN` applies to the analyzed schema as described in
+[Dropping types and domains](create-type.md#dropping-types-and-domains).
+
 SQLite/Turso CREATE DOMAIN and DROP DOMAIN analysis remains unimplemented; see
 the [statement support
 inventory](../statements.md#unimplemented-sqlite-and-turso-statement-analysis).

@@ -179,6 +179,7 @@ enum RemovalStatement<'a> {
     DropSequence(&'a DropSequence),
     DropFunction(&'a Arc<DropFunction>),
     DropOperator(Option<&'a SourcePathWithSpan>),
+    DropType(Option<&'a SourcePathWithSpan>),
 }
 
 impl<'a> DependencyRemovalSource<'a> {
@@ -219,6 +220,13 @@ impl<'a> DependencyRemovalSource<'a> {
         }
     }
 
+    pub(crate) const fn from_type_drop(source: Option<&'a SourcePathWithSpan>) -> Self {
+        Self {
+            statement: RemovalStatement::DropType(source),
+            dependents: &[],
+        }
+    }
+
     pub(crate) const fn with_dependents(self, dependents: &'a [DependencyRegistration]) -> Self {
         Self { dependents, ..self }
     }
@@ -230,7 +238,7 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::DropView(statement) => statement.source().as_ref(),
             RemovalStatement::DropSequence(statement) => statement.source(),
             RemovalStatement::DropFunction(statement) => statement.source(),
-            RemovalStatement::DropOperator(source) => source,
+            RemovalStatement::DropOperator(source) | RemovalStatement::DropType(source) => source,
         }
     }
 
@@ -269,6 +277,7 @@ impl<'a> DependencyRemovalSource<'a> {
                 ViewDropCause::Function(Arc::clone(statement))
             }
             RemovalStatement::DropOperator(_) => ViewDropCause::Operator,
+            RemovalStatement::DropType(_) => ViewDropCause::Type,
             RemovalStatement::DropSequence(statement) => {
                 ViewDropCause::Sequence(Arc::new(statement.clone()))
             }

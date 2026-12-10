@@ -1,9 +1,9 @@
 use crate::{
     ast::{
-        AlterEnum, AlterTypeSettings, BaseTypeOption, CreateTableMode, DropBehavior, EnumChange,
-        EnumPosition, EnumValueAddition, EnumValueRename, Expr, Literal, Name, PartitionBound,
-        PartitionDatum, PartitionSpec, StatementNode, SyntaxOption, SyntaxValue, Table,
-        TableExtras, Vacuum,
+        AlterEnum, AlterTypeSettings, BaseTypeOption, CreateTableMode, DropBehavior, DropView,
+        EnumChange, EnumPosition, EnumValueAddition, EnumValueRename, Expr, Literal, Name,
+        PartitionBound, PartitionDatum, PartitionSpec, StatementNode, SyntaxOption, SyntaxValue,
+        Table, TableExtras, Vacuum,
         create_operator::{
             AlterOperator, CreateOperator, DropOperator, OperatorOption, OperatorOptionValue,
             OperatorSignature, valid_operator_token,
@@ -62,7 +62,7 @@ impl SqlEmit for StatementNode {
             Self::Sequence(v) => v.emit(writer),
             Self::DropSequence(v) => v.emit(writer),
             Self::DropTable(v) => v.emit(writer),
-            Self::DropView(_) => writer.unsupported("DROP VIEW"),
+            Self::DropView(value) => value.emit(writer),
             Self::DropMaterializedView(_) => writer.unsupported("DROP MATERIALIZED VIEW"),
             Self::AlterSequence(v) => v.emit(writer),
             Self::Comment(v) => v.emit(writer),
@@ -278,6 +278,37 @@ impl SqlEmit for OperatorSignature {
         writer.list(self.operands(), ", ")?;
         writer.sql(")");
         Ok(())
+    }
+}
+
+impl SqlEmit for DropView {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        if !writer.is_postgres() {
+            return writer.unsupported("DROP VIEW");
+        }
+        writer.sql("DROP VIEW ");
+        if self.if_exists() {
+            writer.sql("IF EXISTS ");
+        }
+        writer.list(self.targets(), ", ")?;
+        writer.sql(match self.behavior() {
+            DropBehavior::Cascade => " CASCADE",
+            DropBehavior::Restrict => " RESTRICT",
+        });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_drop_view_emit {
+    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+
+    #[rstest::rstest]
+    #[case::default_restrict("DROP VIEW v")]
+    #[case::cascade("DROP VIEW public.v CASCADE")]
+    #[case::restrict(r#"DROP VIEW IF EXISTS "My.Schema"."First", public."Second" RESTRICT"#)]
+    fn round_trips_postgres_drop_view(#[case] sql: &str) {
+        assert_native_deparse_round_trip(sql);
     }
 }
 

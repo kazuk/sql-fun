@@ -524,8 +524,8 @@ impl DependencyDropAnalysis {
     fn removal_edges<'a>(
         context: &'a impl ParseContext,
         target: &'a DependencyIdentity,
-    ) -> impl Iterator<Item = &'a DependencyRegistration> {
-        context.registered_dependents(target).iter().chain(
+    ) -> impl Iterator<Item = DependencyRegistration> + 'a {
+        context.registered_dependents(target).into_iter().chain(
             target.as_relation().into_iter().flat_map(|name| {
                 Self::view_column_targets(context, name)
                     .flat_map(|identity| context.registered_dependents(&identity))
@@ -576,7 +576,7 @@ impl DependencyDropAnalysis {
                 && visited.insert(edge.dependent().clone())
             {
                 self.collect(context, edge.dependent(), cascade, visited, ordered);
-                ordered.push(edge.clone());
+                ordered.push(edge);
             }
         }
     }

@@ -1313,7 +1313,7 @@ mod test_sql_driven_delete_cte_preserves_bindings_types_and_schema {
             assert_eq!(
                 analyzed
                     .context()
-                    .get_table_by_id(table.table_id().unwrap())
+                    .get_table_by_id(table.table_id())
                     .unwrap()
                     .1
                     .name(),

@@ -1641,7 +1641,7 @@ mod test_binds_conflict_modifier_through_context {
     use crate::{
         ast::Dialect,
         parse_statements,
-        sem::{InsertStatement, SemAst},
+        sem::{InsertInferenceModifiers, SemAst},
         test_helpers::{
             create_cache_context as test_helpers_create_cache_context, insert as test_helpers,
         },
@@ -1716,9 +1716,9 @@ mod test_binds_conflict_modifier_through_context {
                 );
             }
         }
-        let json = ::serde_json::to_string(statement.as_insert().unwrap()).unwrap();
-        let roundtrip: InsertStatement = ::serde_json::from_str(&json).unwrap();
-        assert_eq!(roundtrip.conflicts()[0].modifiers(), conflict.modifiers());
+        let json = ::serde_json::to_value(conflict.modifiers()).unwrap();
+        let roundtrip: Vec<InsertInferenceModifiers> = ::serde_json::from_value(json).unwrap();
+        assert_eq!(roundtrip, conflict.modifiers());
     }
 
     #[cfg(feature = "sqlite")]

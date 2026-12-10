@@ -583,7 +583,7 @@ mod tests {
         let independently_bound =
             query_access::analyze_in(sql, query_access::object_context(), Dialect::postgres());
         assert_eq!(accesses.records(), independently_bound.records());
-        let table_sql = "SELECT a.id, b.value FROM a CROSS JOIN b";
+        let table_sql = "UPDATE a SET value = b.value FROM b WHERE a.id = b.id RETURNING a.id";
         let original_tables = query_access::analyze(table_sql);
         let independent_tables = query_access::analyze(table_sql);
         assert_eq!(original_tables.records(), independent_tables.records());

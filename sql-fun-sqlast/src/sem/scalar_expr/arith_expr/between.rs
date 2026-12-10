@@ -284,8 +284,8 @@ mod tests {
             &sql.replace("{symmetry}", symmetry),
             schema("CREATE TABLE vals(value int4)")?,
         )?;
-        let encoded = ::serde_json::to_string(expression(&query))?;
-        assert!(encoded.contains(outcome), "{encoded}");
+        let expression = format!("{:?}", expression(&query));
+        assert!(expression.contains(outcome), "{expression}");
         Ok(())
     }
 

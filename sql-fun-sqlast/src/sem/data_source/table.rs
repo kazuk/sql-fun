@@ -10,10 +10,9 @@ use crate::{
     },
 };
 
-#[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, Hash, PartialEq)]
 pub struct TableDataSource {
-    #[serde(skip)]
-    id: Option<TableId>,
+    id: TableId,
     alias: AliasSpec,
 }
 
@@ -35,7 +34,7 @@ impl TableDataSource {
 
     pub(super) fn new_data_source(id: TableId, alias: &AliasSpec) -> DataSource {
         DataSource::Table(Self {
-            id: Some(id),
+            id,
             alias: alias.clone(),
         })
     }
@@ -78,16 +77,17 @@ impl TableDataSource {
         }
     }
 
-    pub const fn table_id(&self) -> Option<TableId> {
+    /// Identity of the table selected by this FROM item.
+    pub const fn table_id(&self) -> TableId {
         self.id
     }
 
     pub(crate) fn name<'a>(&self, context: &'a impl ParseContext) -> Option<&'a FullName> {
-        Some(context.get_table_by_id(self.id?)?.0)
+        Some(context.get_table_by_id(self.id)?.0)
     }
 
     fn definition<'a>(&self, context: &'a impl ParseContext) -> Option<&'a CreateTable> {
-        Some(context.get_table_by_id(self.id?)?.1)
+        Some(context.get_table_by_id(self.id)?.1)
     }
 
     pub(super) fn create_column_ref<TParseContext>(
@@ -100,9 +100,7 @@ impl TableDataSource {
     where
         TParseContext: ParseContext,
     {
-        let Some(id) = self.id else {
-            return AnalysisError::raise_unexpected_none("bound table");
-        };
+        let id = self.id;
         let Some((name, table)) = context.get_table_by_id(id) else {
             return AnalysisError::raise_unexpected_none("bound table");
         };
@@ -150,17 +148,13 @@ impl TableDataSource {
         &mut self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        if let Some(id) = self.id {
-            visitor.table_source(id, &self.alias);
-        }
+        visitor.table_source(self.id, &self.alias);
         visitor.relation(None, self.alias.name().as_str(), &[]);
         Ok(())
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
-        if let Some(id) = self.id {
-            visitor.schema_table(id)?;
-            visitor.table_source(id, &self.alias);
-        }
+        visitor.schema_table(self.id)?;
+        visitor.table_source(self.id, &self.alias);
         visitor.relation(None, self.alias.name().as_str(), &[]);
         Ok(())
     }
@@ -173,7 +167,7 @@ impl TableDataSource {
         context: &impl ParseContext,
         index: usize,
     ) -> Option<WildcardTypedRecord> {
-        let (name, table) = context.get_table_by_id(self.id?)?;
+        let (name, table) = context.get_table_by_id(self.id)?;
         let column = table.get_column_at(index)?.name().as_ref()?;
         Some(WildcardTypedRecord::new(alias, name, column))
     }
@@ -204,10 +198,8 @@ impl TableDataSource {
             None
         };
         SemScalarExpr::column_reference(
-            ColumnReferenceExpr::table_column_in_scope(
-                alias, column, self.id, definition, nullable,
-            )
-            .with_derived_column_name(index < self.alias.len_derived_column()),
+            ColumnReferenceExpr::table_column(alias, column, self.id, definition, nullable)
+                .with_derived_column_name(index < self.alias.len_derived_column()),
         )
     }
 }

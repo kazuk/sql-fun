@@ -1,4 +1,3 @@
-use crate::sem::TableId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
@@ -6,8 +5,8 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, ColumnReferenceExpr,
         CreateTable, DataSource, DeleteRowVersion, FromClause, MergeMatchKind, QueryNameResolution,
-        QueryProblem, ResultColumnCollection, RuleEvent, RuleIdentity, SemScalarExpr, WholeRowExpr,
-        WholeRowFields, WithClause,
+        QueryProblem, ResultColumnCollection, RuleEvent, RuleIdentity, SemScalarExpr,
+        SubQueryColumnRef, TableId, WholeRowExpr, WholeRowFields, WithClause,
         data_source::{MergeRecordRole, QualifiedSource, WildcardProjection},
         problem::{RuleProblem, TriggerProblem},
         scalar_expr::{
@@ -155,15 +154,15 @@ impl<'a> ScalarAnalysisContext<'a> {
                 column,
             ))?;
         }
-        Ok(SemScalarExpr::ColumnRef(
-            ColumnReferenceExpr::table_column_in_scope(
-                &AliasName::from(table.identity.full_name().name().as_str()),
-                canonical,
-                table.id,
-                definition,
-                false,
-            ),
-        ))
+        let alias = AliasName::from(table.identity.full_name().name().as_str());
+        let reference = if let Some(id) = table.id {
+            ColumnReferenceExpr::table_column(&alias, canonical, id, definition, false)
+        } else {
+            ColumnReferenceExpr::PendingTableColumn(SubQueryColumnRef::new(
+                &alias, canonical, definition, false,
+            ))
+        };
+        Ok(SemScalarExpr::ColumnRef(reference))
     }
 }
 

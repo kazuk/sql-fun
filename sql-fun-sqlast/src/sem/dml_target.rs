@@ -14,30 +14,11 @@ pub enum DmlTarget {
     /// Requested name when the statement has no completed catalog binding.
     Named(TableName),
     /// Bound table destination.
-    Table(
-        #[serde(
-            serialize_with = "serialize_table",
-            deserialize_with = "deserialize_table"
-        )]
-        Option<TableId>,
-    ),
+    #[serde(skip)]
+    Table(TableId),
     /// Bound view destination. The binding lives only in the analysis catalog.
     #[serde(skip)]
     View(DmlViewTarget),
-}
-
-fn serialize_table<S: serde::Serializer>(
-    _: &Option<TableId>,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    serializer.serialize_unit()
-}
-
-fn deserialize_table<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<TableId>, D::Error> {
-    <() as serde::Deserialize>::deserialize(deserializer)?;
-    Ok(None)
 }
 
 /// A view destination whose catalog identity is available in memory.
@@ -58,7 +39,7 @@ impl DmlTarget {
     /// Bound table, if this destination is a table.
     pub const fn table_id(&self) -> Option<TableId> {
         match self {
-            Self::Table(id) => *id,
+            Self::Table(id) => Some(*id),
             Self::Named(_) | Self::View(_) => None,
         }
     }
@@ -67,7 +48,7 @@ impl DmlTarget {
     pub fn name<'a>(&'a self, catalog: &'a impl ParseContext) -> Option<&'a FullName> {
         match self {
             Self::Named(name) => Some(name.full_name()),
-            Self::Table(id) => Some(catalog.get_table_by_id((*id)?)?.0),
+            Self::Table(id) => Some(catalog.get_table_by_id(*id)?.0),
             Self::View(DmlViewTarget { id }) => Some(catalog.get_view_by_id(*id)?.0),
         }
     }
@@ -86,15 +67,14 @@ impl DmlTarget {
         } else if let Self::Named(name) = self
             && let Some(table) = context.get_table_impl(name.full_name())
         {
-            *self = Self::Table(Some(table.id()));
+            *self = Self::Table(table.id());
         }
     }
 
     pub(crate) fn walk_identity<V: SemanticVisitorMut>(&self, visitor: &mut V) {
         match self {
             Self::Named(name) => visitor.relation_identity(name.full_name()),
-            Self::Table(Some(id)) => visitor.table_identity(*id),
-            Self::Table(None) => (),
+            Self::Table(id) => visitor.table_identity(*id),
             Self::View(DmlViewTarget { id }) => visitor.view_identity(*id),
         }
     }
@@ -102,8 +82,7 @@ impl DmlTarget {
     pub(crate) fn visit_identity<V: SemanticVisitor>(&self, visitor: &mut V) {
         match self {
             Self::Named(name) => visitor.relation_identity(name.full_name()),
-            Self::Table(Some(id)) => visitor.table_identity(*id),
-            Self::Table(None) => (),
+            Self::Table(id) => visitor.table_identity(*id),
             Self::View(DmlViewTarget { id }) => visitor.view_identity(*id),
         }
     }
@@ -114,8 +93,7 @@ impl DmlTarget {
     ) -> Result<(), AnalysisError> {
         match self {
             Self::Named(name) => visitor.schema_relation(name.full_name(), false),
-            Self::Table(Some(id)) => visitor.schema_table(*id),
-            Self::Table(None) => Ok(()),
+            Self::Table(id) => visitor.schema_table(*id),
             Self::View(DmlViewTarget { id }) => visitor.schema_view(*id),
         }
     }
@@ -129,8 +107,7 @@ impl DmlTarget {
     pub(crate) fn visit_access<V: SemanticVisitor>(&self, visitor: &mut V, kind: AccessKind) {
         match self {
             Self::Named(name) => Self::visit_named_access(name, visitor, kind),
-            Self::Table(Some(id)) => visitor.access_table_action(*id, kind),
-            Self::Table(None) => (),
+            Self::Table(id) => visitor.access_table_action(*id, kind),
             Self::View(DmlViewTarget { id }) => visitor.access_view_action(*id, kind),
         }
     }
@@ -144,7 +121,7 @@ impl DmlTarget {
 #[cfg(test)]
 mod tests {
     use crate::{
-        context::ViewInfoRead,
+        context::{TableInfoRead, ViewInfoRead},
         names::FullName,
         sem::dml_target::{DmlTarget, DmlViewTarget},
         test_helpers::query_access,
@@ -159,7 +136,15 @@ mod tests {
         assert_eq!(target.name(&catalog), Some(&name));
 
         assert!(::serde_json::to_value(target).is_err());
+
+        let name = FullName::with_schema("public", "a");
+        let id = catalog.get_table_impl(&name).unwrap().id();
+        let target = DmlTarget::Table(id);
+        assert_eq!(target.name(&catalog), Some(&name));
+        assert!(::serde_json::to_value(target).is_err());
+
         assert!(::serde_json::from_value::<DmlTarget>(::serde_json::json!({})).is_err());
+        assert!(::serde_json::from_value::<DmlTarget>(::serde_json::Value::Null).is_err());
         Ok(())
     }
 }

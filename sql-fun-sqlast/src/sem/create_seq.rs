@@ -1,7 +1,7 @@
-use crate::context::BaseParseContext;
 mod ddl;
 
 use crate::{
+    context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterSequence, AnalysisError, ObjectPrivilegeDeclaration, OwnerSpecification,
@@ -143,7 +143,7 @@ impl CreateSequence {
     }
 
     /// Current name of the owning table in the effective catalog.
-    pub fn owned_by<'a>(&self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
+    pub fn owned_by<'a>(&self, context: &'a impl ParseContext) -> Option<&'a FullName> {
         Some(context.get_table_by_id(self.owning_table_id()?)?.0)
     }
 

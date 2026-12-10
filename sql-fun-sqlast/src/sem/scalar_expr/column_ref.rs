@@ -58,7 +58,10 @@ pub enum ColumnReferenceExpr {
     /// CTE column
     CteColumn(CteColumnRef),
     /// Table column
+    #[serde(skip)]
     TableColumn(TableColumnRef),
+    /// Column declaration in a row scope awaiting a table binding.
+    PendingTableColumn(SubQueryColumnRef),
     /// PostgreSQL system attribute, separate from declared table columns.
     #[serde(skip)]
     SystemColumn(SystemColumnRef),
@@ -109,7 +112,8 @@ impl ColumnReferenceExpr {
         match self {
             Self::TableColumn(value) => Some(value.namespace_reference()),
             Self::ViewColumn(value) => Some(value.namespace_reference()),
-            Self::XmlTableColumn(value)
+            Self::PendingTableColumn(value)
+            | Self::XmlTableColumn(value)
             | Self::JsonTableColumn(value)
             | Self::SubQueryColumn(value) => Some(value.namespace_reference()),
             Self::CteColumn(value) => Some(value.namespace_reference()),
@@ -121,7 +125,8 @@ impl ColumnReferenceExpr {
         match self {
             Self::TableColumn(value) => value.mark_unqualified(),
             Self::ViewColumn(value) => value.mark_unqualified(),
-            Self::XmlTableColumn(value)
+            Self::PendingTableColumn(value)
+            | Self::XmlTableColumn(value)
             | Self::JsonTableColumn(value)
             | Self::SubQueryColumn(value) => value.mark_unqualified(),
             Self::CteColumn(value) => value.mark_unqualified(),
@@ -148,7 +153,8 @@ impl ColumnReferenceExpr {
         match self {
             Self::TableColumn(value) => value.set_projection_name(name),
             Self::ViewColumn(value) => value.set_projection_name(name),
-            Self::XmlTableColumn(value)
+            Self::PendingTableColumn(value)
+            | Self::XmlTableColumn(value)
             | Self::JsonTableColumn(value)
             | Self::SubQueryColumn(value) => value.set_projection_name(name),
             Self::CteColumn(value) => value.set_projection_name(name),
@@ -175,7 +181,8 @@ impl ColumnReferenceExpr {
             Self::ViewColumn(value) => value.projection_reference(),
             Self::TableFuncColumn(value) => value.projection_reference(),
             Self::CteColumn(value) => value.projection_reference(),
-            Self::XmlTableColumn(value)
+            Self::PendingTableColumn(value)
+            | Self::XmlTableColumn(value)
             | Self::JsonTableColumn(value)
             | Self::SubQueryColumn(value) => value.projection_reference(),
             Self::DeleteRow(value) => value.source().projection_reference(),
@@ -201,6 +208,9 @@ impl ColumnReferenceExpr {
             }
             Self::SubQueryColumn(value) => {
                 Self::SubQueryColumn(value.with_reference_name(alias, column))
+            }
+            Self::PendingTableColumn(value) => {
+                Self::PendingTableColumn(value.with_reference_name(alias, column))
             }
             Self::TableFuncColumn(value) => {
                 Self::table_function(value.with_reference_name(alias, column))
@@ -236,7 +246,8 @@ impl ColumnReferenceExpr {
             Self::CteColumn(value) => value.canonicalize_grouping_key(),
             Self::TableColumn(value) => value.canonicalize_grouping_key(),
             Self::ViewColumn(value) => value.canonicalize_grouping_key(),
-            Self::XmlTableColumn(value)
+            Self::PendingTableColumn(value)
+            | Self::XmlTableColumn(value)
             | Self::JsonTableColumn(value)
             | Self::SubQueryColumn(value) => value.canonicalize_grouping_key(),
             Self::TableFuncColumn(value) => value.canonicalize_grouping_key(),
@@ -335,16 +346,6 @@ impl ColumnReferenceExpr {
         definition: Option<&ColumnDefinition>,
         nullable: bool,
     ) -> Self {
-        Self::table_column_in_scope(alias, column, Some(table), definition, nullable)
-    }
-
-    pub(crate) fn table_column_in_scope(
-        alias: &AliasName,
-        column: &ColumnName,
-        table: Option<TableId>,
-        definition: Option<&ColumnDefinition>,
-        nullable: bool,
-    ) -> Self {
         Self::TableColumn(TableColumnRef::new(
             alias, column, table, definition, nullable,
         ))
@@ -380,7 +381,8 @@ impl ColumnReferenceExpr {
             Self::CteColumn(value) => {
                 Some((value.binding_alias().as_str(), value.get_column_name()))
             }
-            Self::XmlTableColumn(value)
+            Self::PendingTableColumn(value)
+            | Self::XmlTableColumn(value)
             | Self::JsonTableColumn(value)
             | Self::SubQueryColumn(value) => {
                 Some((value.binding_alias().as_str(), value.get_column_name()))
@@ -417,9 +419,10 @@ impl ColumnReferenceExpr {
             Self::SystemColumn(r) => r.get_type(),
             Self::ViewColumn(r) => r.get_type(),
             Self::TableFuncColumn(r) => r.get_type(),
-            Self::XmlTableColumn(r) | Self::JsonTableColumn(r) | Self::SubQueryColumn(r) => {
-                r.get_type()
-            }
+            Self::PendingTableColumn(r)
+            | Self::XmlTableColumn(r)
+            | Self::JsonTableColumn(r)
+            | Self::SubQueryColumn(r) => r.get_type(),
             Self::UndefinedAlias(r) => r.get_type(),
             Self::UndefinedTableOrView(r) => r.get_type(),
             Self::UndefinedFunction(r) => r.get_type(),
@@ -440,9 +443,10 @@ impl ColumnReferenceExpr {
             Self::SystemColumn(r) => r.is_not_null(),
             Self::ViewColumn(r) => r.is_not_null(),
             Self::TableFuncColumn(r) => r.is_not_null(),
-            Self::XmlTableColumn(r) | Self::JsonTableColumn(r) | Self::SubQueryColumn(r) => {
-                r.is_not_null()
-            }
+            Self::PendingTableColumn(r)
+            | Self::XmlTableColumn(r)
+            | Self::JsonTableColumn(r)
+            | Self::SubQueryColumn(r) => r.is_not_null(),
             Self::UndefinedAlias(r) => r.is_not_null(),
             Self::UndefinedTableOrView(r) => r.is_not_null(),
             Self::UndefinedFunction(r) => r.is_not_null(),
@@ -463,9 +467,10 @@ impl ColumnReferenceExpr {
             Self::SystemColumn(r) => r.get_column_def(),
             Self::ViewColumn(r) => r.get_column_def(),
             Self::TableFuncColumn(r) => r.get_column_def(),
-            Self::XmlTableColumn(r) | Self::JsonTableColumn(r) | Self::SubQueryColumn(r) => {
-                r.get_column_def()
-            }
+            Self::PendingTableColumn(r)
+            | Self::XmlTableColumn(r)
+            | Self::JsonTableColumn(r)
+            | Self::SubQueryColumn(r) => r.get_column_def(),
             Self::UndefinedAlias(r) => r.get_column_def(),
             Self::UndefinedTableOrView(r) => r.get_column_def(),
             Self::UndefinedFunction(r) => r.get_column_def(),
@@ -486,9 +491,10 @@ impl ColumnReferenceExpr {
             Self::SystemColumn(r) => r.get_column_name(),
             Self::ViewColumn(r) => r.get_column_name(),
             Self::TableFuncColumn(r) => r.get_column_name(),
-            Self::XmlTableColumn(r) | Self::JsonTableColumn(r) | Self::SubQueryColumn(r) => {
-                r.get_column_name()
-            }
+            Self::PendingTableColumn(r)
+            | Self::XmlTableColumn(r)
+            | Self::JsonTableColumn(r)
+            | Self::SubQueryColumn(r) => r.get_column_name(),
             Self::UndefinedAlias(r) => r.get_column_name(),
             Self::UndefinedTableOrView(r) => r.get_column_name(),
             Self::UndefinedFunction(r) => r.get_column_name(),
@@ -622,10 +628,8 @@ impl ColumnReferenceExpr {
     ) -> Result<(), AnalysisError> {
         match self {
             Self::TableColumn(value) => {
-                if let Some(column) = value.bound_column()
-                    && let Some(id) = value.table_id()
-                {
-                    visitor.schema_table_column(id, column)?;
+                if let Some(column) = value.bound_column() {
+                    visitor.schema_table_column(value.table_id(), column)?;
                 }
             }
             Self::ViewColumn(value) => {

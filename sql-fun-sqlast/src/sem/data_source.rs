@@ -74,6 +74,7 @@ pub enum DataSource {
     /// from CTE defined set
     CteQuery(CteDataSource),
     /// from a table
+    #[serde(skip)]
     Table(TableDataSource),
     /// from a view
     #[serde(skip)]

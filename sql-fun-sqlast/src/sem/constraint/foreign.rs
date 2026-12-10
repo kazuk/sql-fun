@@ -1,12 +1,10 @@
-use crate::context::BaseParseContext;
-use crate::sem::TableId;
 use crate::{
     ast::{Deferrability, ForeignKeyAction, ForeignKeyMatchType, Validity},
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnRename, CreateTable, ForeignKeyIndexScope,
-        ForeignKeyTarget, ImplicitChange, SupportingIndex, traversal::SemanticVisitor,
+        ForeignKeyTarget, ImplicitChange, SupportingIndex, TableId, traversal::SemanticVisitor,
     },
 };
 
@@ -310,7 +308,7 @@ impl ForeignKeyConstraint {
     }
 
     /// Current catalog name of the referenced table.
-    pub fn target_table(&self, context: &impl BaseParseContext) -> Option<TableName> {
+    pub fn target_table(&self, context: &impl ParseContext) -> Option<TableName> {
         self.target_table.relation(context)
     }
 

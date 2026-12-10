@@ -2,8 +2,11 @@
 use crate::{
     ast::Dialect,
     context::{ParseContext, SchemaFileContext},
-    names::FullName,
-    sem::{AnalysisError, AstAndContextPair, TypeReference},
+    names::{ColumnName, FullName},
+    sem::{
+        AnalysisError, AstAndContextPair, SemScalarExpr, TableId, TypeReference,
+        traversal::SemanticVisitor,
+    },
     syn::ColumnDef,
     test_helpers::{
         scalar_catalog::{categorized_scalar_catalog, schema_from_base},
@@ -40,4 +43,24 @@ pub(crate) fn postgres_column(sql: &str) -> ColumnDef {
         .as_column_def()
         .as_inner()
         .expect("column declaration")
+}
+
+pub(crate) fn table_columns(
+    expression: &SemScalarExpr,
+) -> Result<Vec<(TableId, ColumnName)>, AnalysisError> {
+    #[derive(Default)]
+    struct Bindings(Vec<(TableId, ColumnName)>);
+    impl SemanticVisitor for Bindings {
+        fn schema_table_column(
+            &mut self,
+            table: TableId,
+            column: &ColumnName,
+        ) -> Result<(), AnalysisError> {
+            self.0.push((table, column.clone()));
+            Ok(())
+        }
+    }
+    let mut bindings = Bindings::default();
+    expression.visit(&mut bindings)?;
+    Ok(bindings.0)
 }

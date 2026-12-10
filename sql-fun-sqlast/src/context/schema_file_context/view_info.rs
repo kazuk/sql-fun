@@ -361,12 +361,7 @@ impl SchemaCatalog {
         for identity in ViewDependencies::collect(tombstone.definition())?.operators {
             self.update_operator_dependent(&identity, &target, None);
         }
-        self.clear_view_column_types(
-            &tombstone
-                .definition()
-                .column_dependencies()
-                .collect::<Vec<_>>(),
-        );
+        self.clear_view_column_types(tombstone.definition().column_dependencies());
         self.clear_relation_types(&name);
         self.views.remove_id_at(tombstone.definition().id(), &name);
         self.view_tombstones.insert(name, tombstone);

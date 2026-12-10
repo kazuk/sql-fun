@@ -320,15 +320,17 @@ impl QualifiedSource<'_> {
         } else {
             Some(true)
         };
-        Ok(SemScalarExpr::whole_row(&WholeRowExpr::resolved(
+        let row = WholeRowExpr::resolved(
             requested,
             &self.alias,
-            self.source.whole_row_relation(context),
+            self.source.whole_row_table(),
             type_ref.as_ref(),
             levels_up,
             not_null,
             &fields,
-        )))
+        )
+        .with_view_id(self.source.whole_row_view_id());
+        Ok(SemScalarExpr::whole_row(&row))
     }
 }
 
@@ -521,6 +523,22 @@ mod test_scalar_function_source_keeps_its_scalar_type {
 }
 
 impl DataSource {
+    fn whole_row_table(&self) -> Option<&FullName> {
+        match self {
+            Self::RangeTableSample(sample) => sample.source().whole_row_table(),
+            Self::Table(table) => Some(table.name().full_name()),
+            _ => None,
+        }
+    }
+
+    fn whole_row_view_id(&self) -> Option<crate::sem::ViewId> {
+        match self {
+            Self::RangeTableSample(sample) => sample.source().whole_row_view_id(),
+            Self::View(view) => view.view_id(),
+            _ => None,
+        }
+    }
+
     fn whole_row_relation<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a FullName> {
         match self {
             Self::RangeTableSample(sample) => sample.source().whole_row_relation(context),

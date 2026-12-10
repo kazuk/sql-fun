@@ -232,7 +232,7 @@ impl<C: ParseContext> SemanticVisitorMut for ColumnDependencyProbe<'_, C> {
     fn enter_expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
         if expression
             .as_whole_row()
-            .is_some_and(|row| row.relation().is_some())
+            .is_some_and(crate::sem::WholeRowExpr::is_nominal_relation)
         {
             self.nominal_rows += 1;
         }
@@ -241,7 +241,7 @@ impl<C: ParseContext> SemanticVisitorMut for ColumnDependencyProbe<'_, C> {
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
         if expression
             .as_whole_row()
-            .is_some_and(|row| row.relation().is_some())
+            .is_some_and(crate::sem::WholeRowExpr::is_nominal_relation)
         {
             self.nominal_rows -= 1;
         }

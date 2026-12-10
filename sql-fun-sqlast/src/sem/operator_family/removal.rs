@@ -1,4 +1,3 @@
-use crate::context::BaseParseContext;
 use std::collections::HashMap;
 
 use crate::{
@@ -25,7 +24,7 @@ impl CascadeRemoval for FamilyRemoval {
         CascadeTarget::OperatorFamily(self.family.clone(), Box::new(self.operator.clone()))
     }
 
-    fn restrict_problem(&self, _catalog: &dyn BaseParseContext) -> Option<String> {
+    fn restrict_problem(&self, _name: Option<&FullName>) -> Option<String> {
         self.classes
             .first()
             .map(|class| format!("operator class {class} depends on the operator"))

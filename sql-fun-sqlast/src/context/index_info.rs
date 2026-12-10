@@ -1,7 +1,6 @@
-use crate::sem::ViewId;
 use crate::{
     names::{FullName, TableName},
-    sem::CreateIndex,
+    sem::{CreateIndex, ViewId},
 };
 
 /// get index definition

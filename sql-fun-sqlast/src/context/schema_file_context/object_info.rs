@@ -1,11 +1,9 @@
-use crate::context::schema_file_context::view_info::ViewDependencies;
-
 use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
     context::{
         BaseParseContext, ExtensionInfoRead, ObjectInfoRead, ViewInfoRead,
-        schema_file_context::{SchemaCatalog, SchemaFileContext},
+        schema_file_context::{SchemaCatalog, SchemaFileContext, view_info::ViewDependencies},
     },
     names::FullName,
     sem::{

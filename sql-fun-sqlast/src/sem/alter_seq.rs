@@ -1,17 +1,15 @@
-use crate::sem::ViewId;
-use ::sql_fun_core::analysis_problem::SequenceProblem;
-
 use crate::{
     ast::{AlterSequence as AstAlterSequence, Name as AstName},
     names::{CatalogName, ColumnName, FullName, LocalName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, CreateSequence, Kind,
-        OwnerSpecification, ParseContext, SemAst, SourcePathWithSpan,
+        OwnerSpecification, ParseContext, SemAst, SourcePathWithSpan, ViewId,
         alter_table::AlterObjSubCommand,
         create_seq::SequenceOwnership,
         search_path::{expand_relation_search_path, postgres_database},
     },
 };
+use ::sql_fun_core::analysis_problem::SequenceProblem;
 
 /// Analyzed ALTER SEQUENCE statement.
 #[derive(Debug, Clone, derive_getters::Getters)]

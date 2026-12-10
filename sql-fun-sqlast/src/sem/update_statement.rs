@@ -5,14 +5,14 @@ mod view_support;
 
 pub use self::{cursor::UpdateCursor, view_support::ViewUpdateSupport};
 pub(crate) use self::{cursor::UpdatePredicate, destination::UpdateDestination};
-use crate::sem::DmlTarget;
-use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{ConflictClause, Dialect},
     names::{ColumnName, TableName},
     sem::{
-        AccessKind, AnalysisError, AnalysisProblem, ColumnDefinition, FromClause, ParseContext,
-        QueryCte, ResultColumnCollection, SelectStatement, SemScalarExpr, TypeReference,
+        AccessKind, AnalysisError, AnalysisProblem, ColumnDefinition, DmlTarget, FromClause,
+        ParseContext, QueryCte, ResultColumnCollection, SelectStatement, SemScalarExpr,
+        TypeReference,
+        cast_resolution::CastResolution,
         problem::UpdateProblemKind,
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },

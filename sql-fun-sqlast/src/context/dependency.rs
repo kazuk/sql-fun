@@ -1,19 +1,17 @@
 //! Direct, target-side catalog dependency registrations.
 
-use crate::sem::ViewId;
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
-
 use crate::{
     context::{ParseContext, SchemaFileContext},
     names::{ColumnName, FullName},
     sem::{
         AlterConstraint, AlterTable, AnalysisError, CreateTable, DropFunction, DropSequence,
         DropView, OperatorIdentity, OwnershipIdentity, SourcePathWithSpan, TypeReference,
-        ViewDropCause,
+        ViewDropCause, ViewId,
     },
+};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
 };
 
 /// Canonical identity of a catalog object participating in dependency tracking.

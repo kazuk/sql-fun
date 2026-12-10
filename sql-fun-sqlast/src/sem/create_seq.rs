@@ -1,15 +1,13 @@
 mod ddl;
 
-use crate::sem::ViewId;
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterSequence, AnalysisError, ObjectPrivilegeDeclaration, OwnerSpecification,
-        SourcePathWithSpan, alter_table::AlterObjSubCommand,
+        SourcePathWithSpan, ViewId, alter_table::AlterObjSubCommand,
     },
 };
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug)]
 pub(crate) enum SequenceOwnership {

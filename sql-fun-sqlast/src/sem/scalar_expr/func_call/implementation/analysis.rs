@@ -341,8 +341,8 @@ mod test_supplied_argument_binding {
 
 #[cfg(test)]
 mod test_named_arguments_retain_typed_rows {
-    use crate::context::ViewInfoRead;
     use crate::{
+        context::ViewInfoRead,
         names::FullName,
         sem::{PgBuiltInType, TypeReference},
         test_helpers::{

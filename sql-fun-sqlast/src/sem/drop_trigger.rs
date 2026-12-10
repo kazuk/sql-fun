@@ -1,9 +1,8 @@
 mod ast;
 
-use crate::sem::ViewId;
 use crate::{
     names::FullName,
-    sem::{AnalysisError, DropDependencyBehavior, ParseContext, SemAst, TriggerIdentity},
+    sem::{AnalysisError, DropDependencyBehavior, ParseContext, SemAst, TriggerIdentity, ViewId},
 };
 
 /// Resolved DROP TRIGGER and the completed lookup outcome.

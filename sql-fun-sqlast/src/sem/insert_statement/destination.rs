@@ -1,10 +1,9 @@
-use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
-        AnalysisError, ColumnDefinition, Constraint, CreateTable, ParseContext, ViewInsertSupport,
-        ViewLike, ViewMergeSupport, search_path::expand_relation_search_path,
+        AnalysisError, ColumnDefinition, Constraint, CreateTable, ParseContext, ViewId,
+        ViewInsertSupport, ViewLike, ViewMergeSupport, search_path::expand_relation_search_path,
     },
 };
 

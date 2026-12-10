@@ -1,8 +1,7 @@
-use crate::sem::ViewId;
 use crate::{
     names::{TableName, ViewName},
     sem::{
-        AnalysisError, InsertDestination, ParseContext, UpdateDestination, ViewLike,
+        AnalysisError, InsertDestination, ParseContext, UpdateDestination, ViewId, ViewLike,
         ViewMergeSupport, merge_statement::MergeStatement,
     },
 };

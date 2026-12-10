@@ -1,12 +1,8 @@
-use crate::context::ViewInfoRead;
-use crate::sem::ViewId;
-use std::{collections::HashMap, sync::Arc};
-
 use crate::{
     ast::Dialect,
     context::{
         BaseParseContext, IndexInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
-        TypeInfoRead,
+        TypeInfoRead, ViewInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -16,12 +12,13 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, ColumnCollection, CreateIndex, CreateTable, ForeignKeyColumnConstraint,
-        TypeDefinition, TypeReference,
+        TypeDefinition, TypeReference, ViewId,
     },
 };
+use std::{collections::HashMap, sync::Arc};
 
 #[derive(Debug)]
-struct UnimplementedTypeRemoval(Option<FullName>);
+struct UnimplementedTypeRemoval(Option<DependencyIdentity>);
 
 impl CatalogDependent for UnimplementedTypeRemoval {
     fn remove(
@@ -29,11 +26,12 @@ impl CatalogDependent for UnimplementedTypeRemoval {
         _context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        if self
-            .0
-            .as_ref()
-            .is_some_and(|owner| source.removes_relation(owner))
-        {
+        let owner_removed = match &self.0 {
+            Some(DependencyIdentity::Relation(name)) => source.removes_relation(name),
+            Some(DependencyIdentity::View(id)) => source.removes_view(*id),
+            _ => false,
+        };
+        if owner_removed {
             return Ok(());
         }
         todo!("remove dependent catalog object through its type dependency")
@@ -101,7 +99,8 @@ impl SchemaCatalog {
         dependent: &DependencyIdentity,
     ) {
         let owner = match dependent {
-            DependencyIdentity::Column(name, _) => Some(name.clone()),
+            DependencyIdentity::Column(name, _) => Some(DependencyIdentity::Relation(name.clone())),
+            DependencyIdentity::ViewColumn(id, _) => Some(DependencyIdentity::View(*id)),
             _ => None,
         };
         self.register_dependency(
@@ -370,10 +369,9 @@ impl SchemaCatalog {
 
 #[cfg(test)]
 mod type_dependency_tests {
-    use crate::context::ViewInfoRead;
     use crate::{
         context::{
-            BaseParseContext, ParseContext,
+            BaseParseContext, ParseContext, ViewInfoRead,
             dependency::{
                 DependencyIdentity, DependencyKind, DependencyRegistration, DependencyRemovalSource,
             },

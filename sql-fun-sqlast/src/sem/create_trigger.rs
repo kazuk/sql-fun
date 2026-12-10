@@ -1,15 +1,11 @@
 mod ast;
 
-use crate::context::ViewInfoRead;
-use crate::sem::ViewId;
-use crate::sem::ViewLike;
 use crate::{
     ast::Dialect,
-    context::BaseParseContext,
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnDrop, ColumnRename,
-        ParseContext, SemAst, SemScalarExpr, SourcePathWithSpan, TypeReference,
+        ParseContext, SemAst, SemScalarExpr, SourcePathWithSpan, TypeReference, ViewId, ViewLike,
         problem::TriggerProblem,
         traversal::{
             ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut, optional,
@@ -43,27 +39,17 @@ impl TriggerIdentity {
             view: None,
         }
     }
-    pub(crate) fn bind(mut self, catalog: &impl ViewInfoRead) -> Self {
-        if self.view.is_none()
-            && let Some(name) = &self.relation
-        {
-            self.view = catalog.get_view_impl(name).map(ViewLike::id);
-        }
+    pub(crate) fn bind(self, context: &impl ParseContext) -> Self {
+        self.bind_in_catalog(context)
+    }
+
+    pub(crate) const fn with_bound_view(mut self, id: ViewId) -> Self {
+        self.view = Some(id);
         self
     }
 
     pub(crate) const fn view_id(&self) -> Option<ViewId> {
         self.view
-    }
-
-    pub(crate) fn current_relation<'a>(
-        &'a self,
-        catalog: &'a impl ViewInfoRead,
-    ) -> Option<&'a FullName> {
-        match self.view {
-            Some(id) => Some(catalog.get_view_by_id(id)?.0),
-            None => self.relation(),
-        }
     }
 
     fn sqlite_schema(schema: &SchemaName) -> SchemaName {
@@ -155,26 +141,6 @@ impl TriggerReferences {
     }
     pub(crate) fn dissociate(&mut self, name: &FullName) {
         self.0.retain(|stored| stored != name);
-    }
-    /// Resolve each reference through the effective context, using its dialect namespace.
-    pub fn resolve<'a>(
-        &self,
-        context: &'a impl BaseParseContext,
-        target: &FullName,
-    ) -> Vec<&'a CreateTrigger> {
-        let sqlite = Dialect::from(context.metadata()) == Dialect::sqlite();
-        let mut definitions = Vec::new();
-        for name in &self.0 {
-            let identity = if sqlite {
-                TriggerIdentity::sqlite(name)
-            } else {
-                TriggerIdentity::postgres(target, name)
-            };
-            if let Some(definition) = context.trigger(&identity) {
-                definitions.push(definition);
-            }
-        }
-        definitions
     }
 }
 

@@ -76,6 +76,7 @@ pub enum DataSource {
     /// from a table
     Table(TableDataSource),
     /// from a view
+    #[serde(skip)]
     View(ViewDataSource),
     /// join expression
     JoinExpr(Box<JoinExprDataSource>),

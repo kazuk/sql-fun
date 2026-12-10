@@ -1,11 +1,10 @@
-use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
     names::{AliasName, ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, ColumnRename,
-        QueryProblem, SemScalarExpr, TypeDefinition, TypeReference,
+        QueryProblem, SemScalarExpr, TypeDefinition, TypeReference, ViewId,
         scalar_expr::indirect::IndirectionExpr,
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
@@ -22,6 +21,8 @@ pub struct WholeRowExpr {
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 enum RowLookup {
     Source(Box<RowSource>),
+    #[serde(skip)]
+    View(Box<ViewRowSource>),
     Failed(RowFailure),
 }
 
@@ -29,11 +30,15 @@ enum RowLookup {
 struct RowSource {
     alias: AliasName,
     relation: Option<FullName>,
-    #[serde(skip)]
-    view: Option<ViewId>,
     type_ref: Option<TypeReference>,
     levels_up: usize,
     not_null: Option<bool>,
+}
+
+#[derive(Debug, Clone, Eq, Hash, PartialEq)]
+struct ViewRowSource {
+    source: RowSource,
+    id: ViewId,
 }
 
 impl WholeRowExpr {
@@ -110,10 +115,9 @@ impl WholeRowExpr {
     }
     /// Bound view identity for a nominal view row.
     pub const fn view_id(&self) -> Option<ViewId> {
-        if let Some(source) = self.lookup.source_ref() {
-            source.view
-        } else {
-            None
+        match &self.lookup {
+            RowLookup::View(view) => Some(view.id),
+            RowLookup::Source(_) | RowLookup::Failed(_) => None,
         }
     }
 
@@ -122,8 +126,13 @@ impl WholeRowExpr {
     }
 
     pub(crate) fn with_view_id(mut self, id: Option<ViewId>) -> Self {
-        if let RowLookup::Source(source) = &mut self.lookup {
-            source.view = id;
+        if let Some(id) = id
+            && let RowLookup::Source(source) = self.lookup
+        {
+            self.lookup = RowLookup::View(Box::new(ViewRowSource {
+                source: *source,
+                id,
+            }));
         }
         self
     }
@@ -193,13 +202,14 @@ impl RowLookup {
     const fn source_ref(&self) -> Option<&RowSource> {
         match self {
             Self::Source(source) => Some(source),
+            Self::View(view) => Some(&view.source),
             Self::Failed(_) => None,
         }
     }
     const fn failure(&self) -> Option<&RowFailure> {
         match self {
             Self::Failed(problem) => Some(problem),
-            Self::Source(_) => None,
+            Self::Source(_) | Self::View(_) => None,
         }
     }
 }
@@ -409,7 +419,6 @@ impl RowSource {
         Self {
             alias: alias.clone(),
             relation: relation.cloned(),
-            view: None,
             type_ref: type_ref.cloned(),
             levels_up,
             not_null,

@@ -1,7 +1,5 @@
 //! Analysis owned by the semantic definitions in this module.
 
-use crate::names::LocalName;
-use crate::sem::ViewLike;
 use crate::{
     AstAndContextPair,
     ast::{
@@ -10,13 +8,13 @@ use crate::{
         Dialect as AstDialect,
     },
     context::ParseContext,
-    names::{FullName, TableName},
+    names::{FullName, LocalName, TableName},
     sem::{
         ActivationChange, AlterColumnDefinition, AlterColumnType, AlterConstraint, AlterIndex,
         AlterObjSubCommand, AlterSequence, AlterTable, AlterView, AnalysisError, AnalysisProblem,
         ColumnAddition, ColumnAttributeAction, ColumnDrop, ColumnRename, Constraint,
         EngineFeatureValidation, IndexAlteration, Kind, ReplicaIdentityChange, ResolutionFailure,
-        RowSecurityChange, SemAst, SourcePathWithSpan, problem::ViewProblem,
+        RowSecurityChange, SemAst, SourcePathWithSpan, ViewLike, problem::ViewProblem,
         search_path::expand_relation_search_path,
     },
 };
@@ -527,10 +525,9 @@ impl RelationAlteration {
 
 #[cfg(test)]
 mod sequence_owner_applicability {
-    use crate::context::ViewInfoRead;
     use crate::{
         ast::StatementNode,
-        context::{ParseContext, SequenceInfoRead, SequenceInfoWrite},
+        context::{ParseContext, SequenceInfoRead, SequenceInfoWrite, ViewInfoRead},
         names::FullName,
         sem::{RelationAlteration, SemAst},
         test_helpers::ownership::{apply_ownership_sql, ownership_context, ownership_statement},

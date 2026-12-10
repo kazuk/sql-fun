@@ -1,6 +1,3 @@
-use crate::sem::ViewId;
-use std::{collections::HashMap, sync::Arc};
-
 use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
@@ -17,10 +14,11 @@ use crate::{
     sem::{
         AlterView, AnalysisError, AnalysisProblem, CascadeRemoval, CascadeTarget, CreateTableAs,
         CreateView, DropView, ExtensionMembershipChange, Kind, OperatorIdentity, OwnershipIdentity,
-        TriggerIdentity, TypeReference, ViewLike, ViewTombstone, problem::CreationProblem,
+        TriggerIdentity, TypeReference, ViewId, ViewLike, ViewTombstone, problem::CreationProblem,
         traversal::SemanticVisitor,
     },
 };
+use std::{collections::HashMap, sync::Arc};
 
 #[derive(Clone, Debug, Default)]
 pub struct ViewInformationCollection {
@@ -37,8 +35,8 @@ impl CascadeRemoval for DependentView {
         CascadeTarget::View(self.0)
     }
 
-    fn restrict_problem(&self, catalog: &dyn BaseParseContext) -> Option<String> {
-        let (name, _) = catalog.get_view_by_id(self.0)?;
+    fn restrict_problem(&self, name: Option<&FullName>) -> Option<String> {
+        let name = name?;
         Some(format!("view {name} depends on the operator"))
     }
 
@@ -46,9 +44,8 @@ impl CascadeRemoval for DependentView {
         Box::new(self.clone())
     }
 
-    fn dependents(&self, catalog: &dyn BaseParseContext) -> Vec<Box<dyn CascadeRemoval>> {
-        catalog
-            .registered_dependents(&DependencyIdentity::View(self.0))
+    fn dependents(&self, edges: &[DependencyRegistration]) -> Vec<Box<dyn CascadeRemoval>> {
+        edges
             .iter()
             .filter_map(|edge| match edge.dependent() {
                 DependencyIdentity::View(id) => {
@@ -694,19 +691,17 @@ impl ViewInfoWrite for SchemaFileContext {
 
 #[cfg(test)]
 mod test_view_provenance {
-    use crate::sem::QueryAccess;
-    use std::path::Path;
-
     use crate::{
         StringSpan,
         context::{ParseContext, SchemaFileContext, ViewInfoRead},
         names::FullName,
-        sem::{AnalysisError, CreateView, SourcePathWithSpan},
+        sem::{AnalysisError, CreateView, QueryAccess, SourcePathWithSpan},
         test_helpers::{
             ownership::{apply_ownership_sql, ownership_context},
             schema_layer,
         },
     };
+    use std::path::Path;
 
     fn view(catalog: &impl ViewInfoRead) -> &CreateView {
         catalog
@@ -1071,6 +1066,24 @@ mod registered_view_drop_tests {
             .get_column_def(&column)
             .unwrap();
         assert!(default.default_expression().is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn view_drop_cascades_through_a_view_column_of_its_row_type() -> testresult::TestResult {
+        let parent = column_rename::schema(&[
+            "CREATE VIEW public.v AS SELECT 1 AS id",
+            "CREATE VIEW public.consumer AS SELECT NULL::public.v AS payload FROM public.v",
+        ])?
+        .freeze();
+        let result =
+            apply_ownership_sql(column_rename::child(&parent), "DROP VIEW public.v CASCADE")?;
+        assert!(result.ast().as_drop_view().unwrap().applicable());
+        for name in ["v", "consumer"] {
+            let name = column_rename::name(name);
+            assert!(result.context().get_view_impl(&name).is_none());
+            assert!(parent.get_view_impl(&name).is_some());
+        }
         Ok(())
     }
 

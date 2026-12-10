@@ -1,6 +1,5 @@
 mod ddl;
 
-use crate::sem::ViewId;
 use crate::{
     AstAndContextPair,
     ast::{Statement, StatementNode},
@@ -13,7 +12,7 @@ use crate::{
         Constraint, ConstraintChangeOutcome, ConstraintNames, CreateIndex, CreateSequence,
         CreateTable, CreateView, DefaultColumnConstraint, Kind, OwnerSpecification, ParseContext,
         RelationAlteration, ReplicaIdentityChange, ReplicaIdentityOutcome, RowSecurityChange,
-        RowSecurityOutcome, SemScalarExpr, SourcePathWithSpan, problem::ViewProblem,
+        RowSecurityOutcome, SemScalarExpr, SourcePathWithSpan, ViewId, problem::ViewProblem,
         traversal::SemanticVisitor,
     },
 };

@@ -1,6 +1,42 @@
-use crate::context::rule_info::rule_entry;
-use crate::sem::ViewId;
-use crate::sem::cast::CreateCast;
+use crate::{
+    AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
+    ast::ObjectKind,
+    context::{
+        BaseParseContext, CursorBindings, DiagnosticContext, ExtensionInfoRead, FrozenBaseContext,
+        GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan, NamedCatalogKind,
+        OperatorFamilyInfoRead, OperatorInfoRead, OperatorSignatureVisitor, OwnershipInfoRead,
+        ParameterTypeHints, ParseContext, RuleInfoRead, RuleInfoWrite, SearchPathRead,
+        SourceAccessService, TableInfoRead, TriggerInfoRead, TriggerInventoryMember,
+        TriggerInventoryScope, ViewInfoRead,
+        dependency::{DependencyIdentity, DependencyLayer, DependencyRegistration},
+        ownership::{ConfiguredRoles, OwnershipCatalog},
+        rule_info::rule_entry,
+    },
+    names::{FullName, OperatorName, SchemaName, TableName as NamesTableName},
+    sem::{
+        AccessMethodDefinition, ActivationIdentity, ActivationMode, AlterIndex, AlterOperator,
+        AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
+        CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
+        CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
+        CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropOperator,
+        ExtensionMembershipChange, ForeignServerDefinition, FunctionTombstone, ImplicitChange,
+        InsertConflict, Kind, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
+        OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
+        OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
+        ParameterConstraints, Role, RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr,
+        SourceFileHandle, SourcePathWithSpan, TextSearchDictionaryDefinition,
+        TextSearchTemplateDefinition, TriggerIdentity, TypeReference, VariableSet,
+        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone,
+        ViewUpdateSupport,
+        cast::CreateCast,
+        conflict_info::infer_from_catalog,
+        conflict_masters::{
+            lookup_collation as conflict_masters_lookup_collation,
+            lookup_operator_class as conflict_masters_lookup_operator_class,
+        },
+        problem::{CreationProblem, TriggerProblem},
+    },
+};
 mod cast_info;
 
 #[cfg(test)]
@@ -36,43 +72,6 @@ use self::{
     func_info::FunctionDefinitionCollection, ownership::LargeObjectDeclarations,
     sequence_info::SequenceInfoCollection, table_info::TableDefinitionCollection,
     type_info::TypeDefinitionCollection, view_info::ViewInformationCollection,
-};
-use crate::{
-    AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
-    ast::ObjectKind,
-    context::{
-        BaseParseContext, CursorBindings, DiagnosticContext, ExtensionInfoRead, FrozenBaseContext,
-        GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan, NamedCatalogKind,
-        OperatorFamilyInfoRead, OperatorInfoRead, OperatorSignatureVisitor, OwnershipInfoRead,
-        ParameterTypeHints, ParseContext, RuleInfoRead, RuleInfoWrite, SearchPathRead,
-        SourceAccessService, TableInfoRead, TriggerInfoRead, TriggerInventoryMember,
-        TriggerInventoryScope, ViewInfoRead,
-        dependency::{DependencyIdentity, DependencyLayer, DependencyRegistration},
-        ownership::{ConfiguredRoles, OwnershipCatalog},
-    },
-    names::{FullName, OperatorName, SchemaName, TableName as NamesTableName},
-    sem::{
-        AccessMethodDefinition, ActivationIdentity, ActivationMode, AlterIndex, AlterOperator,
-        AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
-        CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
-        CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
-        CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropOperator,
-        ExtensionMembershipChange, ForeignServerDefinition, FunctionTombstone, ImplicitChange,
-        InsertConflict, Kind, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
-        OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
-        OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
-        ParameterConstraints, Role, RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr,
-        SourceFileHandle, SourcePathWithSpan, TextSearchDictionaryDefinition,
-        TextSearchTemplateDefinition, TriggerIdentity, TypeReference, VariableSet,
-        ViewDeleteSupport, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone,
-        ViewUpdateSupport,
-        conflict_info::infer_from_catalog,
-        conflict_masters::{
-            lookup_collation as conflict_masters_lookup_collation,
-            lookup_operator_class as conflict_masters_lookup_operator_class,
-        },
-        problem::{CreationProblem, TriggerProblem},
-    },
 };
 use ::sql_fun_core::SqlFunArgs;
 use std::path::Path;
@@ -838,7 +837,7 @@ impl crate::context::RuleInfoRead for SchemaCatalog {
         self.rules.get(identity).map(Option::as_ref)
     }
     fn rule(&self, identity: &RuleIdentity) -> Option<&CreateRule> {
-        let binding = identity.clone().bind(self);
+        let binding = identity.clone().bind_in_catalog(self);
         binding.current_target(self)?;
         rule_entry(self, &binding)?
     }
@@ -848,7 +847,7 @@ impl crate::context::RuleInfoRead for SchemaCatalog {
 }
 impl crate::context::RuleInfoWrite for SchemaFileContext {
     fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&CreateRule>) {
-        let identity = identity.clone().bind(self);
+        let identity = identity.clone().bind_in_catalog(self);
         self.inner
             .catalog
             .rules
@@ -1095,11 +1094,11 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
         }
     }
     fn trigger_is_cancelled(&self, identity: &TriggerIdentity) -> bool {
-        let binding = identity.clone().bind(self);
+        let binding = identity.clone().bind_in_catalog(self);
         matches!(self.trigger_entry(&binding), Some(None))
     }
     fn trigger(&self, identity: &TriggerIdentity) -> Option<&CreateTrigger> {
-        let binding = identity.clone().bind(self);
+        let binding = identity.clone().bind_in_catalog(self);
         if let Some(id) = binding.view_id() {
             self.get_view_by_id(id)?;
         }
@@ -1270,7 +1269,7 @@ impl BaseParseContext for SchemaCatalog {
 
 impl SchemaCatalog {
     fn mask_trigger(&mut self, identity: &TriggerIdentity) {
-        let identity = identity.clone().bind(self);
+        let identity = identity.clone().bind_in_catalog(self);
         self.triggers.insert(identity, None);
     }
 }

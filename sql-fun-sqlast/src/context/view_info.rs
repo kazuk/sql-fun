@@ -1,8 +1,9 @@
-use crate::sem::ViewId;
-use crate::sem::{ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport};
 use crate::{
     names::FullName,
-    sem::{AlterView, AnalysisError, CreateTableAs, CreateView, DropView, ViewLike, ViewTombstone},
+    sem::{
+        AlterView, AnalysisError, CreateTableAs, CreateView, DropView, ViewDeleteSupport, ViewId,
+        ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone, ViewUpdateSupport,
+    },
 };
 
 /// Recorded view dependents of a relation.

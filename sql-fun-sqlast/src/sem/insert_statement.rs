@@ -8,15 +8,14 @@ pub use self::{
     view_support::ViewInsertSupport,
 };
 pub(crate) use self::{ast::InsertTargetBinding, destination::InsertDestination};
-use crate::sem::DmlTarget;
-use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{ConflictClause, Dialect},
     names::{ColumnName, TableName},
     sem::{
-        AccessKind, AnalysisError, AnalysisProblem, CatalogNameLookup, ColumnDefinition,
+        AccessKind, AnalysisError, AnalysisProblem, CatalogNameLookup, ColumnDefinition, DmlTarget,
         ParseContext, QueryCte, ResultColumnCollection, SelectStatement, SemScalarExpr,
         TypeReference,
+        cast_resolution::CastResolution,
         problem::InsertProblemKind,
         traversal::{SemanticVisitor, SemanticVisitorMut, optional, visit_optional},
     },

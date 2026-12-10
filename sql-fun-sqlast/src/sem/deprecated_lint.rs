@@ -1,13 +1,11 @@
 //! Applies project declarations to completed semantic references in one context.
-use crate::sem::ViewId;
-use crate::sem::search_path::expand_relation_search_path;
 use crate::{
     ast::Dialect,
     context::ParseContext,
     names::{ColumnName, FullName},
     sem::{
-        AnalysisError, AnalysisProblem, ColumnCollection, SemAst, TypeReference,
-        traversal::SemanticVisitor,
+        AnalysisError, AnalysisProblem, ColumnCollection, SemAst, TypeReference, ViewId,
+        search_path::expand_relation_search_path, traversal::SemanticVisitor,
     },
 };
 use ::sql_fun_core::{

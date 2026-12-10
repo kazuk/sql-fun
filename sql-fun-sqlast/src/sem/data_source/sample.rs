@@ -1,10 +1,9 @@
-use crate::sem::CommonType;
-use crate::sem::cast_resolution::CastResolution;
 use crate::{
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, DataSource, ParseContext, SamplingMethodLookup,
+        AnalysisError, AnalysisProblem, CommonType, DataSource, ParseContext, SamplingMethodLookup,
         SemScalarExpr, TypeReference,
+        cast_resolution::CastResolution,
         problem::TableSampleProblem,
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
@@ -54,16 +53,14 @@ impl TableSampleSource {
 #[cfg(test)]
 mod test_sampling_semantics {
     use crate::{
-        names::SchemaName,
-        sem::{SamplingMethod, data_source::sample::TableSampleSource},
-        test_helpers::sampling::with_views,
+        names::{FullName, SchemaName},
+        sem::{
+            ParseContext, PgBuiltInType, SamplingMethod, SamplingMethodLookup,
+            data_source::sample::TableSampleSource,
+        },
+        test_helpers::sampling::{context, query, sources, with_views},
     };
 
-    use crate::{
-        names::FullName,
-        sem::{ParseContext, PgBuiltInType, SamplingMethodLookup},
-        test_helpers::sampling::{context, query, sources},
-    };
     use std::collections::BTreeMap;
 
     #[rstest::rstest]

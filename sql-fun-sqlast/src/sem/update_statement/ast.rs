@@ -1,4 +1,3 @@
-use crate::sem::cast_resolution::CastResolution;
 use crate::{
     CacheContext,
     ast::{Assignment, Dialect, Expr, Update},
@@ -10,7 +9,8 @@ use crate::{
         InsertTargetCollection, PgBuiltInType, ResolutionFailure, ResultColumnCollection,
         ScalarAnalysisContext, SemAst, SemScalarExpr, UpdateAssignment, UpdateAssignmentCollection,
         UpdateCursor, UpdateDestination, UpdatePredicate, UpdateStatement, UpdateValue, WithClause,
-        parameter_resolution::ParameterResolution, problem::UpdateProblemKind,
+        cast_resolution::CastResolution, parameter_resolution::ParameterResolution,
+        problem::UpdateProblemKind,
     },
 };
 

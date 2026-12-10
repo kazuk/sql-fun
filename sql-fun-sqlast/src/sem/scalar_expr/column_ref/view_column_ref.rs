@@ -7,14 +7,12 @@ use crate::{
     },
 };
 
-#[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, Hash, PartialEq)]
 pub struct ViewColumnRef {
     alias: AliasName,
-    #[serde(skip)]
     unqualified: SourceFlag,
     column: ColumnName,
-    #[serde(skip)]
-    view_id: Option<ViewId>,
+    view_id: ViewId,
     column_def: Option<ColumnDefinition>,
     datasource_nullable: Nullable,
 }
@@ -50,7 +48,7 @@ impl ColumnReference for ViewColumnRef {
 }
 
 impl ViewColumnRef {
-    pub(super) const fn view_id(&self) -> Option<ViewId> {
+    pub(super) const fn view_id(&self) -> ViewId {
         self.view_id
     }
 
@@ -80,7 +78,7 @@ impl ViewColumnRef {
     fn new(
         alias: &AliasName,
         column: &ColumnName,
-        view_id: Option<ViewId>,
+        view_id: ViewId,
         column_def: &Option<ColumnDefinition>,
         datasource_nullable: Nullable,
     ) -> Self {
@@ -99,7 +97,7 @@ impl ColumnReferenceExpr {
     pub(crate) fn view_column(
         alias: &AliasName,
         column: &ColumnName,
-        view_id: Option<ViewId>,
+        view_id: ViewId,
         definition: Option<&ColumnDefinition>,
         nullable: Nullable,
     ) -> Self {

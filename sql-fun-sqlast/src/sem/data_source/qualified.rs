@@ -1,11 +1,10 @@
-use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
     names::{AliasName, ColumnName, FullName},
     sem::{
-        AnalysisError, DataSource, SemScalarExpr, TypeReference, WholeRowExpr, WholeRowFields,
-        WildcardQualifier, WildcardQualifiers, WildcardTypedRecord, WithClause,
+        AnalysisError, DataSource, SemScalarExpr, TypeReference, ViewId, WholeRowExpr,
+        WholeRowFields, WildcardQualifier, WildcardQualifiers, WildcardTypedRecord, WithClause,
         data_source::{
             AliasSpec, ColumnCandidates, MergeRecordRole, ProjectionColumn, WildcardProjection,
             projection::ProjectionColumns,
@@ -535,7 +534,7 @@ impl DataSource {
     fn whole_row_view_id(&self) -> Option<ViewId> {
         match self {
             Self::RangeTableSample(sample) => sample.source().whole_row_view_id(),
-            Self::View(view) => view.view_id(),
+            Self::View(view) => Some(view.view_id()),
             _ => None,
         }
     }

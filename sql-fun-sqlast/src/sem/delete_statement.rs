@@ -10,12 +10,11 @@ pub use self::{
     view_support::ViewDeleteSupport,
 };
 pub(crate) use self::{cursor::DeletePredicate, destination::DeleteDestination};
-use crate::sem::DmlTarget;
 use crate::{
     names::{ColumnName, TableName},
     sem::{
-        AccessKind, AnalysisError, ColumnDefinition, FromClause, QueryCte, ResultColumnCollection,
-        SemScalarExpr,
+        AccessKind, AnalysisError, ColumnDefinition, DmlTarget, FromClause, QueryCte,
+        ResultColumnCollection, SemScalarExpr,
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };

@@ -14,14 +14,20 @@ pub struct QueryMetadata {
 
 impl QueryMetadata {
     /// Inspect an analyzed SELECT or DML statement without changing its model.
-    pub fn from_statement(statement: &SemAst) -> Result<Self, AnalysisError> {
-        let mut metadata = Self::default();
+    pub fn from_statement(
+        context: &impl SemParseContext,
+        statement: &SemAst,
+    ) -> Result<Self, AnalysisError> {
+        let mut collector = RelationMetadata {
+            context,
+            metadata: Self::default(),
+        };
         if let Some(merge) = statement.as_merge() {
-            merge.clone().walk(&mut metadata)?;
+            merge.clone().walk(&mut collector)?;
         } else if statement.result_columns().is_some() {
-            statement.clone().walk_nested_command(&mut metadata)?;
+            statement.clone().walk_nested_command(&mut collector)?;
         }
-        Ok(metadata)
+        Ok(collector.metadata)
     }
     /// Distinct relation identities in semantic traversal order.
     #[must_use]
@@ -29,10 +35,21 @@ impl QueryMetadata {
         &self.relations
     }
 }
-impl crate::sem::traversal::SemanticVisitorMut for QueryMetadata {
+struct RelationMetadata<'a, C> {
+    context: &'a C,
+    metadata: QueryMetadata,
+}
+
+impl<C: SemParseContext> crate::sem::traversal::SemanticVisitorMut for RelationMetadata<'_, C> {
+    fn view_identity(&mut self, id: crate::sem::ViewId) {
+        if let Some((name, _)) = self.context.get_view_by_id(id) {
+            self.relation_identity(name);
+        }
+    }
+
     fn relation_identity(&mut self, name: &FullName) {
-        if !self.relations.contains(name) {
-            self.relations.push(name.clone());
+        if !self.metadata.relations.contains(name) {
+            self.metadata.relations.push(name.clone());
         }
     }
 }

@@ -17,7 +17,7 @@ use crate::{
         AlterView, AnalysisError, AnalysisProblem, CascadeRemoval, CascadeTarget, CreateTableAs,
         CreateView, DropView, ExtensionMembershipChange, Kind, OperatorIdentity, OwnershipIdentity,
         TriggerIdentity, TypeReference, ViewLike, ViewTombstone, problem::CreationProblem,
-        search_path::expand_relation_search_path, traversal::SemanticVisitor,
+        traversal::SemanticVisitor,
     },
 };
 
@@ -591,30 +591,14 @@ impl ViewInfoWrite for SchemaFileContext {
     where
         Self: Sized,
     {
-        let view_name = alter_view.view();
-        let (key, mut view) = match alter_view.replica_identity_applicability() {
-            Some(false) => return Ok(self),
-            Some(true) => {
-                let key = view_name.full_name();
-                let Some(view) = self.get_view_impl(key).cloned() else {
-                    return AnalysisError::raise_unexpected_none("bound replica identity view");
-                };
-                (key.clone(), view)
-            }
-            None => {
-                let Some(binding) =
-                    expand_relation_search_path(&self, view_name.full_name(), |key| {
-                        self.get_view_impl(key)
-                            .cloned()
-                            .map(|view| (key.clone(), view))
-                    })
-                else {
-                    self.report_analysis_problem(AnalysisProblem::view_not_found(view_name))?;
-                    return Ok(self);
-                };
-                binding
-            }
+        if alter_view.replica_identity_applicability() == Some(false) {
+            return Ok(self);
+        }
+        let Some((key, view)) = alter_view.view().and_then(|id| self.get_view_by_id(id)) else {
+            return AnalysisError::raise_unexpected_none("bound ALTER VIEW target");
         };
+        let key = key.clone();
+        let mut view = view.clone();
         let previous_owner = view.owner().cloned();
         if !view.apply_alter(&mut self, alter_view)? {
             return Ok(self);

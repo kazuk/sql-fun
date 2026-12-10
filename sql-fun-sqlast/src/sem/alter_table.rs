@@ -4,7 +4,7 @@ use crate::{
     AstAndContextPair,
     ast::{Statement, StatementNode},
     context::{AlterTableApplicationError, GetSourcePathWithSpan},
-    names::{ColumnName, FullName, TableName, ViewName},
+    names::{ColumnName, FullName, TableName},
     sem::{
         ActivationChange, ActivationOutcome, AlterColumnAttributes, AlterColumnDefinition,
         AlterColumnType, AlterConstraint, AnalysisError, AnalysisProblem, ColumnAddition,
@@ -385,7 +385,9 @@ impl AlterTable {
 /// analyzed alter view statement
 #[derive(Debug, Clone, derive_getters::Getters)]
 pub struct AlterView {
-    view: ViewName,
+    view: Option<crate::sem::ViewId>,
+    #[getter(skip)]
+    ineligible_relation: Option<FullName>,
     commands: Vec<AlterObjSubCommand>,
     #[getter(skip)]
     source_location: Option<SourcePathWithSpan>,
@@ -401,23 +403,31 @@ impl AlterView {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        let name = self.view.full_name();
-        let mut binding = Some((name, true));
-        if let Some(change) = self.replica_identity_change() {
-            binding = match change.resolved_relation_kind() {
-                Some(Kind::MaterializedView | Kind::View) => Some((name, true)),
-                Some(Kind::Table) => Some((name, false)),
-                Some(_) => {
-                    visitor.schema_relation_identity(name)?;
-                    None
-                }
-                None => None,
-            };
-        }
-        if let Some((name, view)) = binding {
-            visitor.schema_relation(name, view)?;
+        let mut binding = None;
+        if let Some(id) = self.view {
+            visitor.schema_view(id)?;
+        } else if let Some(name) = &self.ineligible_relation {
+            if self
+                .replica_identity_change()
+                .and_then(ReplicaIdentityChange::resolved_relation_kind)
+                == Some(Kind::Table)
+            {
+                visitor.schema_relation(name, false)?;
+                binding = Some((name, false));
+            } else {
+                visitor.schema_relation_identity(name)?;
+            }
         }
         for command in &self.commands {
+            if let Some(id) = self.view {
+                match command {
+                    AlterObjSubCommand::SetColumnDefault(column, _)
+                    | AlterObjSubCommand::DropColumnDefault(column) => {
+                        visitor.schema_view_column(id, column)?;
+                    }
+                    _ => (),
+                }
+            }
             command.visit_references(visitor, binding)?;
         }
         Ok(())
@@ -438,12 +448,14 @@ impl AlterView {
     }
 
     pub(crate) fn new(
-        view: &ViewName,
+        view: Option<crate::sem::ViewId>,
+        ineligible_relation: Option<&FullName>,
         commands: &[AlterObjSubCommand],
         source: Option<&SourcePathWithSpan>,
     ) -> Self {
         Self {
-            view: view.clone(),
+            view,
+            ineligible_relation: ineligible_relation.cloned(),
             commands: commands.to_vec(),
             source_location: source.cloned(),
         }

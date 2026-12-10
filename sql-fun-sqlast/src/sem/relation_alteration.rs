@@ -9,7 +9,7 @@ use crate::{
         Dialect as AstDialect,
     },
     context::ParseContext,
-    names::{FullName, TableName, ViewName},
+    names::{FullName, TableName},
     sem::{
         ActivationChange, AlterColumnDefinition, AlterColumnType, AlterConstraint, AlterIndex,
         AlterObjSubCommand, AlterSequence, AlterTable, AlterView, AnalysisError, AnalysisProblem,
@@ -479,31 +479,23 @@ impl RelationAlteration {
         materialized: bool,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<SemAst, AnalysisError> {
-        let resolved = expand_relation_search_path(context, name, |key| {
-            context.get_view_impl(key)?;
-            Some(key.clone())
-        });
-        let view = match resolved {
-            Some(name)
-                if context
-                    .get_view_impl(&name)
-                    .is_some_and(|definition| definition.is_materialized() == materialized) =>
-            {
-                ViewName::from_full_name(&name)
-            }
-            _ => {
-                context.report_analysis_problem(AnalysisProblem::view(
-                    &ViewProblem::invalid_target(name),
-                ))?;
-                return Ok(SemAst::unresolved_statement());
-            }
+        let view = expand_relation_search_path(context, name, |key| context.get_view_impl(key))
+            .filter(|definition| definition.is_materialized() == materialized);
+        let Some(view) = view.map(crate::sem::ViewLike::id) else {
+            context.report_analysis_problem(AnalysisProblem::view(
+                &ViewProblem::invalid_target(name),
+            ))?;
+            return Ok(SemAst::unresolved_statement());
         };
         let commands = syntax_commands
             .iter()
             .map(|command| AlterObjSubCommand::from_ast_owner(command, context))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(SemAst::alter_view(&AlterView::new(
-            &view, &commands, source,
+            Some(view),
+            None,
+            &commands,
+            source,
         )))
     }
 

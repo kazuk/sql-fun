@@ -45,8 +45,9 @@ Ownership is not recursive catalog capture. Fields may still contain named
 references, and `TypeDefinition::TableRef` refers to a table whose columns live
 in the catalog. Determine which definitions the consumer actually needs.
 For example, member projection retains the selected field type in a
-query-owned inference graph, keyed by the original input type. Member lookup follows nested domain
-bases while retaining the source and declared field identities. Arrays remain
+query-owned inference graph, keyed by the original input type. Member lookup
+follows nested domain bases while retaining the source and declared field
+identities. Arrays remain
 non-composite values; unresolved or cyclic bases do not establish a row shape.
 Owned domain definitions can also project entirely owned row fields without a
 live catalog.

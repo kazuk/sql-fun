@@ -27,6 +27,14 @@ impl FunctionDefinitionCollection {
         }
     }
 
+    pub(super) fn append_names(&self, names: &mut Vec<FullName>) {
+        for name in &self.1 {
+            if !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+    }
+
     pub(super) fn replace(&mut self, name: &FullName, definitions: &[CreateFunction]) {
         self.0.insert(&name.to_string(), definitions.to_vec());
         if !self.1.contains(name) {

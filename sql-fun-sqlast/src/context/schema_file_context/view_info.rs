@@ -295,7 +295,7 @@ impl SchemaCatalog {
     }
 
     fn register_view_dependencies(&mut self, id: ViewId, dependencies: &ViewDependencies) {
-        let relation = DependencyIdentity::View(id);
+        let relation = DependencyIdentity::view(id);
         let default = DependencyIdentity::ViewDefault(id);
         self.clear_dependency_sources(&relation);
         self.clear_dependency_sources(&default);
@@ -411,7 +411,7 @@ mod test_query_type_dependencies {
         context
             .direct_dependents(target)
             .into_iter()
-            .filter(|edge| matches!(edge.dependent(), DependencyIdentity::View(_)))
+            .filter(|edge| edge.dependent().is_view())
             .collect()
     }
 
@@ -441,17 +441,16 @@ mod test_query_type_dependencies {
         )?
         .freeze();
         let view = |name| {
-            DependencyIdentity::View(
+            DependencyIdentity::view(
                 base.get_view_impl(&FullName::with_schema("public", name))
                     .expect("created view")
                     .id(),
             )
         };
         let ty = |name, array| {
-            base.bind_type_dependency(&DependencyIdentity::Type(TypeReference::concrete_type_ref(
-                &FullName::with_schema("public", name),
-                array,
-            )))
+            base.bind_type_dependency(&DependencyIdentity::named_type(
+                TypeReference::concrete_type_ref(&FullName::with_schema("public", name), array),
+            ))
         };
         let ordinary = view("v");
         let materialized = view("m");

@@ -50,6 +50,19 @@ pub enum DependencyIdentity {
 }
 
 impl DependencyIdentity {
+    pub(crate) const fn view(id: ViewId) -> Self {
+        Self::View(id)
+    }
+
+    pub(crate) const fn named_type(reference: TypeReference) -> Self {
+        Self::Type(reference)
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn is_view(&self) -> bool {
+        matches!(self, Self::View(_))
+    }
+
     /// Create the dependency identity for an exact operator overload.
     pub fn operator(identity: &OperatorIdentity) -> Self {
         Self::Operator(Arc::new(identity.clone()))

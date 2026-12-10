@@ -445,7 +445,7 @@ impl<'a> ScalarAnalysisContext<'a> {
                 if from.contains_alias(&AliasName::from(name)) {
                     context.report_analysis_problem(AnalysisProblem::rule(
                         &RuleProblem::definition(
-                            identity,
+                            identity.diagnostic_identity(context),
                             "action source conflicts with rule OLD/NEW namespace",
                         ),
                     ))?;
@@ -501,7 +501,7 @@ impl<'a> ScalarAnalysisContext<'a> {
                 .forbidden
                 .unwrap_or("OLD/NEW reference is not available for this event");
             context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::definition(
-                &rule.identity,
+                rule.identity.diagnostic_identity(context),
                 detail,
             )))?;
         }

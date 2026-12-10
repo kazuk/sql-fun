@@ -32,12 +32,14 @@ impl SemCreateRule {
     ) -> Result<Self, ResolutionFailure> {
         if context.parameter_inference_needed() {
             return Self::ast_invalid(
+                context,
                 definition.identity(),
                 "rule definitions cannot contain bind parameters",
             );
         }
         if context.analysis_state().has_problems() {
             return Self::ast_invalid(
+                context,
                 definition.identity(),
                 "rule contains unresolved or invalid constructs",
             );
@@ -101,7 +103,7 @@ impl SemCreateRule {
         let scope = ScalarAnalysisContext::rule(&with, &rows, &identity, event, false);
         if ast.event() == RuleEvent::Select {
             for action in ast.actions() {
-                SemAst::validate_ast_select_rule_ctes(action, &identity)?;
+                SemAst::validate_ast_select_rule_ctes(action, context, &identity)?;
             }
         }
         let mut actions = Vec::new();
@@ -248,11 +250,13 @@ mod test_resolves_complete_statement_without_applying {
 
 impl SemCreateRule {
     pub(crate) fn ast_invalid<T>(
+        context: &impl ParseContext,
         identity: &RuleIdentity,
         detail: &str,
     ) -> Result<T, ResolutionFailure> {
         Err(ResolutionFailure::rule(&RuleProblem::definition(
-            identity, detail,
+            identity.diagnostic_identity(context),
+            detail,
         )))
     }
 }
@@ -271,10 +275,9 @@ impl SemCreateRule {
         if ast.event() == RuleEvent::Select {
             if identity
                 .view_id()
-                .and_then(|id| context.get_view_by_id(id))
-                .is_none()
+                .is_none_or(|id| context.get_view_by_id(id).is_none())
             {
-                return Self::ast_invalid(identity, "ON SELECT requires an ordinary view");
+                return Self::ast_invalid(context, identity, "ON SELECT requires an ordinary view");
             }
             if !ast.replace() {
                 return Err(ResolutionFailure::rule(&RuleProblem::duplicate(
@@ -288,12 +291,13 @@ impl SemCreateRule {
                     && SemAst::ast_rule_query(&ast.actions()[0]).is_some())
             {
                 return Self::ast_invalid(
+                    context,
                     identity,
                     "ON SELECT requires an unconditional _RETURN INSTEAD single SELECT action",
                 );
             }
         } else if identity.name().name().as_str() == "_RETURN" {
-            return Self::ast_invalid(identity, "_RETURN is reserved for ON SELECT");
+            return Self::ast_invalid(context, identity, "_RETURN is reserved for ON SELECT");
         }
         Ok(())
     }
@@ -323,12 +327,13 @@ impl SemCreateRule {
             .get_type()
             .is_none_or(|ty| !ty.same_catalog_type(&PgBuiltInType::bool(), context))
         {
-            return Self::ast_invalid(identity, "WHERE must have boolean type");
+            return Self::ast_invalid(context, identity, "WHERE must have boolean type");
         }
         let mut validator = PredicateValidator::new(context);
         predicate.walk(&mut validator)?;
         if validator.invalid {
             return Self::ast_invalid(
+                context,
                 identity,
                 "rule WHERE cannot contain aggregates, windows or set-returning functions at its own level",
             );
@@ -350,6 +355,7 @@ impl SemCreateRule {
             {
                 if returning || !ast.instead() || ast.predicate().is_some() {
                     return Self::ast_invalid(
+                        context,
                         definition.identity(),
                         "RETURNING requires an unconditional INSTEAD rule and at most one returning action",
                     );
@@ -376,16 +382,12 @@ impl SemCreateRule {
     ) -> Result<(), ResolutionFailure> {
         let mut index = 0;
         loop {
-            let expected = if let Some(table) = identity
-                .table_id()
-                .and_then(|id| context.get_table_by_id(id))
-                .map(|(_, table)| table)
+            let expected = if let Some(id) = identity.table_id()
+                && let Some((_, table)) = context.get_table_by_id(id)
             {
                 table.get_column_at(index).cloned()
-            } else if let Some(view) = identity
-                .view_id()
-                .and_then(|id| context.get_view_by_id(id))
-                .map(|(_, view)| view)
+            } else if let Some(id) = identity.view_id()
+                && let Some((_, view)) = context.get_view_by_id(id)
             {
                 view.result_columns()
                     .get_column_at(index)
@@ -407,6 +409,7 @@ impl SemCreateRule {
                 || actual_type.is_some_and(|ty| ty.rule_shape_needs_modifiers(context))
             {
                 return Self::ast_invalid(
+                    context,
                     identity,
                     "exact result compatibility for modifier-capable types is pending #619",
                 );
@@ -418,6 +421,7 @@ impl SemCreateRule {
                         && (!names || expected.name() == actual.column_name()) => {}
                 _ => {
                     return Self::ast_invalid(
+                        context,
                         identity,
                         "rule result must match target column count, order and types; ON SELECT also requires matching names",
                     );

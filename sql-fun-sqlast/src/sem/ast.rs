@@ -22,10 +22,11 @@ impl SemAst {
 impl SemAst {
     pub(crate) fn validate_ast_select_rule_ctes(
         ast: &StatementNode,
+        context: &impl ParseContext,
         identity: &RuleIdentity,
     ) -> Result<(), ResolutionFailure> {
         if let StatementNode::Query(query) = ast {
-            SelectStatement::validate_ast_select_rule_ctes(query, identity)?;
+            SelectStatement::validate_ast_select_rule_ctes(query, context, identity)?;
         }
         Ok(())
     }
@@ -68,6 +69,7 @@ impl SemAst {
                     .map_err(Into::into)
             }
             _ => SemCreateRule::ast_invalid(
+                context,
                 identity,
                 "unsupported rule action; expected a common query or INSERT/UPDATE/DELETE statement",
             ),

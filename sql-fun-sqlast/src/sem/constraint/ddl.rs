@@ -481,9 +481,13 @@ impl Constraint {
                 } else {
                     context.get_table_by_id(id).map(|(_, table)| table)
                 };
-                target
-                    .and_then(|table| table.matching_temporal_key(columns, primary_only))
-                    .map(str::to_owned)
+                if let Some(table) = target {
+                    table
+                        .matching_temporal_key(columns, primary_only)
+                        .map(str::to_owned)
+                } else {
+                    None
+                }
             } else {
                 None
             };
@@ -495,20 +499,19 @@ impl Constraint {
             }
             return Ok(());
         }
-        if identity.is_none()
-            && key.reference_validation_passed()
-            && let Some(target) = key.target_table(context).or_else(|| {
-                let pending = pending?;
-                if key.target_table_id() == Some(pending.id()) {
-                    Some(pending.name().clone())
-                } else {
-                    None
-                }
-            })
-        {
-            context.report_analysis_problem(AnalysisProblem::ForeignKeyTemporalKeyMissing(
-                (&target).into(),
-            ))?;
+        if identity.is_none() && key.reference_validation_passed() {
+            let target = if let Some(pending) = pending
+                && key.target_table_id() == Some(pending.id())
+            {
+                Some(pending.name().clone())
+            } else {
+                key.target_table(context)
+            };
+            if let Some(target) = target {
+                context.report_analysis_problem(AnalysisProblem::ForeignKeyTemporalKeyMissing(
+                    (&target).into(),
+                ))?;
+            }
         }
         key.bind_temporal_key(identity);
         if reference

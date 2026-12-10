@@ -113,7 +113,7 @@ impl CheckConstraint {
     pub const fn table_id(&self) -> Option<TableId> {
         self.table
     }
-    pub(crate) fn missing_target(&mut self) {
+    pub(crate) const fn missing_target(&mut self) {
         self.table = None;
         self.applicable = false;
     }

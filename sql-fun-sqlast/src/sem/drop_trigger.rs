@@ -54,10 +54,14 @@ impl DropTrigger {
             behavior: None,
         }
     }
-    pub(crate) fn target_binding(&self) -> Option<&TriggerRelation> {
-        self.sqlite_target
-            .as_ref()
-            .or_else(|| self.identity.as_ref()?.bound_relation())
+    pub(crate) const fn target_binding(&self) -> Option<&TriggerRelation> {
+        if let Some(target) = &self.sqlite_target {
+            Some(target)
+        } else if let Some(identity) = &self.identity {
+            identity.bound_relation()
+        } else {
+            None
+        }
     }
 
     /// Current owning relation name in the effective catalog.
@@ -66,7 +70,7 @@ impl DropTrigger {
     }
 
     /// Bound owning view, when the trigger belongs to a view.
-    pub fn view_target(&self) -> Option<ViewId> {
+    pub const fn view_target(&self) -> Option<ViewId> {
         if let Some(TriggerRelation::View(id)) = self.target_binding() {
             Some(*id)
         } else {

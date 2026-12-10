@@ -436,7 +436,7 @@ pub struct TriggerConstraint {
     initially_deferred: bool,
 }
 impl TriggerConstraint {
-    pub(crate) fn new(
+    pub(crate) const fn new(
         relation: Option<TriggerRelation>,
         deferrable: bool,
         initially_deferred: bool,
@@ -531,10 +531,10 @@ impl CreateTrigger {
         }
         for event in &self.events {
             for column in event.columns() {
-                if column.found() {
-                    if let Some(target) = self.target_binding() {
-                        target.visit_column(column.name(), visitor)?;
-                    }
+                if column.found()
+                    && let Some(target) = self.target_binding()
+                {
+                    target.visit_column(column.name(), visitor)?;
                 }
             }
         }
@@ -786,14 +786,16 @@ impl CreateTrigger {
     pub const fn identity(&self) -> &TriggerIdentity {
         &self.identity
     }
-    pub(crate) fn target_binding(&self) -> Option<&TriggerRelation> {
-        self.sqlite_target
-            .as_ref()
-            .or_else(|| self.identity.bound_relation())
+    pub(crate) const fn target_binding(&self) -> Option<&TriggerRelation> {
+        if let Some(target) = &self.sqlite_target {
+            Some(target)
+        } else {
+            self.identity.bound_relation()
+        }
     }
 
     /// Bound view that owns the trigger, when applicable.
-    pub fn view_target(&self) -> Option<ViewId> {
+    pub const fn view_target(&self) -> Option<ViewId> {
         if let Some(TriggerRelation::View(id)) = self.target_binding() {
             Some(*id)
         } else {

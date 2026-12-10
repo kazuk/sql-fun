@@ -1019,7 +1019,8 @@ impl SemScalarExpr {
             && let Some(detail) = Self::ast_pending_rule_semantics(&ast.kind())
         {
             context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::definition(
-                identity, detail,
+                identity.diagnostic_identity(context),
+                detail,
             )))?;
         }
         if Self::ast_is_membership(&ast.kind(), ast.operator()) {

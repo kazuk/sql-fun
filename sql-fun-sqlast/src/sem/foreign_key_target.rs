@@ -115,11 +115,14 @@ impl ForeignKeyTarget {
     }
 
     fn resolve(context: &impl ParseContext, requested: &TableName) -> Self {
-        let id = context
-            .resolve_table_name(requested)
-            .and_then(|name| context.get_table_impl(name.full_name()))
-            .map(CreateTable::id);
-        Self(id)
+        let Some(name) = context.resolve_table_name(requested) else {
+            return Self::default();
+        };
+        Self(
+            context
+                .get_table_impl(name.full_name())
+                .map(CreateTable::id),
+        )
     }
 
     pub(crate) fn resolve_relation(
@@ -211,11 +214,10 @@ impl ForeignKeyTarget {
         requested: &TableName,
         explicit: Option<&[ColumnName]>,
     ) -> Result<(Option<Vec<ColumnName>>, bool), AnalysisError> {
-        let definition = self
-            .id()
-            .and_then(|id| context.get_table_by_id(id))
-            .map(|(_, table)| table.clone());
-        if let Some(definition) = definition {
+        if let Some(id) = self.id()
+            && let Some((_, definition)) = context.get_table_by_id(id)
+        {
+            let definition = definition.clone();
             let (columns, valid) =
                 definition.resolve_reference_columns(context, requested, explicit)?;
             Ok((Some(columns), valid))

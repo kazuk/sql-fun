@@ -134,7 +134,7 @@ impl SemDropRule {
                 .is_some()
         {
             return Err(ResolutionFailure::rule(&RuleProblem::definition(
-                &identity,
+                identity.diagnostic_identity(context),
                 "the View requires its SELECT rule; drop the View instead",
             )));
         }

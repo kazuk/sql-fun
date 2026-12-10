@@ -164,6 +164,7 @@ impl SchemaFileContext {
     fn apply_registered_constraint_changes(
         &mut self,
         alter_table: &AlterTable,
+        table: TableId,
     ) -> Result<(), AnalysisError> {
         for command in alter_table.commands() {
             let AlterObjSubCommand::ChangeConstraint(change) = command else {
@@ -171,12 +172,8 @@ impl SchemaFileContext {
             };
             if change.outcome() == ConstraintChangeOutcome::Valid
                 && !matches!(change.action(), ConstraintAction::Drop(_))
-                && let Some(target) = change
-                    .table()
-                    .as_ref()
-                    .and_then(|name| self.get_table_impl(name.full_name()))
             {
-                let identity = DependencyIdentity::Constraint(target.id(), change.name().clone());
+                let identity = DependencyIdentity::Constraint(table, change.name().clone());
                 for edge in self.registered_dependents(&identity).to_vec() {
                     edge.change_constraint(self, alter_table, change)?;
                 }
@@ -279,7 +276,7 @@ impl SchemaFileContext {
         for sequence in alter_table.addition_sequences() {
             self.inner.catalog.store_sequence(sequence.name(), sequence);
         }
-        self.apply_registered_constraint_changes(alter_table)?;
+        self.apply_registered_constraint_changes(alter_table, table.id())?;
         self.register_new_foreign_keys(&table, Some(&previous_table));
         self.inner
             .catalog

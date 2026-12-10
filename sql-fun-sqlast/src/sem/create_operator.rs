@@ -53,15 +53,15 @@ impl OperatorIdentity {
         context: &impl ParseContext,
     ) -> Option<(Self, TypeReference)> {
         let (identity, result) = Self::resolve(name, Some(left), right, context)?;
-        Some((identity, result.clone()))
+        Some((identity, result))
     }
 
-    pub(crate) fn resolve<'a>(
+    pub(crate) fn resolve(
         name: &OperatorName,
         left: Option<&TypeReference>,
         right: &TypeReference,
-        context: &'a impl ParseContext,
-    ) -> Option<(Self, &'a TypeReference)> {
+        context: &impl ParseContext,
+    ) -> Option<(Self, TypeReference)> {
         OperatorLookupService::new(context).exact(name, left, right)
     }
 
@@ -225,23 +225,23 @@ impl OperatorIdentity {
         }
     }
 
-    pub(crate) fn result_type<'a>(
+    pub(crate) fn result_type(
         &self,
-        context: &'a (impl BaseParseContext + ?Sized),
-    ) -> Option<&'a TypeReference> {
-        match context.get_operator_op(&self.name, self.binary(), true)? {
+        context: &(impl BaseParseContext + ?Sized),
+    ) -> Option<TypeReference> {
+        match context.effective_operator_op(&self.name, self.binary(), true)? {
             OperatorDefinition::Binary(overloads) => {
                 let overload = overloads.iter().find(|overload| {
                     self.left.as_ref() == Some(overload.left_arg_type())
                         && &self.right == overload.right_arg_type()
                 })?;
-                Some(overload.get_return_type())
+                Some(overload.get_return_type().clone())
             }
             OperatorDefinition::RightUnary(overloads) => {
                 let overload = overloads
                     .iter()
                     .find(|overload| &self.right == overload.arg_type())?;
-                Some(overload.get_return_type())
+                Some(overload.get_return_type().clone())
             }
             OperatorDefinition::LeftUnary(_) => None,
         }
@@ -785,7 +785,7 @@ impl<C: ParseContext> Declaration<'_, C> {
             )?;
         }
         if let (Some(result), Some(other_result)) = (result, target.result_type(self.context))
-            && result != other_result
+            && result != &other_result
         {
             self.reject("related operators must have the same return type", location)?;
         }

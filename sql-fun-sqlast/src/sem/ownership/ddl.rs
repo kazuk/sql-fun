@@ -438,7 +438,7 @@ impl RequestedIdentity {
         };
         let operator = OperatorName::from_full_name(identity.name());
         let resolved = expand_operator_search_path(context, &operator, |key| {
-            let definition = context.get_operator_op(key, left.is_some(), right.is_some())?;
+            let definition = context.effective_operator_op(key, left.is_some(), right.is_some())?;
             if definition.has_operands(left.as_ref(), right.as_ref()) {
                 key.full_name()
             } else {

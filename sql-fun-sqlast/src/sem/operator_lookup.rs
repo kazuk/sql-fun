@@ -78,7 +78,7 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
         name: &OperatorName,
         left: Option<&TypeReference>,
         right: &TypeReference,
-    ) -> Option<(OperatorIdentity, &'a TypeReference)> {
+    ) -> Option<(OperatorIdentity, TypeReference)> {
         operator_search_keys(self.0, name)
             .into_iter()
             .find_map(|key| {
@@ -108,15 +108,18 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
             (false, false) => return None,
         };
         for (position, key) in operator_search_keys(self.0, name).into_iter().enumerate() {
-            match (&mut visible, self.0.get_operator_op(&key, left, right)) {
+            match (
+                &mut visible,
+                self.0.effective_operator_op(&key, left, right),
+            ) {
                 (OperatorDefinition::Binary(out), Some(OperatorDefinition::Binary(entries))) => {
-                    out.extend(entries.iter().filter_map(|entry| {
+                    out.extend(entries.into_iter().filter_map(|entry| {
                         let signature = (
                             Some(entry.left_arg_type().clone()),
                             Some(entry.right_arg_type().clone()),
                         );
                         if *first_schema.entry(signature).or_insert(position) == position {
-                            Some(entry.clone().with_declaration_name(&key))
+                            Some(entry.with_declaration_name(&key))
                         } else {
                             None
                         }
@@ -130,10 +133,10 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
                     OperatorDefinition::RightUnary(out),
                     Some(OperatorDefinition::RightUnary(entries)),
                 ) => {
-                    out.extend(entries.iter().filter_map(|entry| {
+                    out.extend(entries.into_iter().filter_map(|entry| {
                         let signature = (Some(entry.arg_type().clone()), None);
                         if *first_schema.entry(signature).or_insert(position) == position {
-                            Some(entry.clone().with_declaration_name(&key))
+                            Some(entry.with_declaration_name(&key))
                         } else {
                             None
                         }

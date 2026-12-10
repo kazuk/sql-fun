@@ -203,5 +203,32 @@
         }
       ]
     }
+  },
+  {
+    "name": "renamed_and_replacement_types_select_distinct_operators",
+    "sql": "SELECT NULL::public.operator_state OPERATOR(public.%%) NULL::public.operator_state AS original, NULL::public.operator_mood OPERATOR(public.%%) NULL::public.operator_mood AS replacement",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "original",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bool",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "replacement",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
   }
 ]

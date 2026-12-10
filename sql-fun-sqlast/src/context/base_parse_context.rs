@@ -185,6 +185,23 @@ pub trait BaseParseContext:
         expand_operator_search_path(self, name, |key| self.get_operator_op(key, left, right))
     }
 
+    /// Read an overload set with its declaration types rendered in this catalog.
+    fn effective_operator_op(
+        &self,
+        name: &OperatorName,
+        left: bool,
+        right: bool,
+    ) -> Option<OperatorDefinition> {
+        let definition = self
+            .get_operator_op(name, left, right)?
+            .project_catalog_types(self);
+        if definition.is_empty() {
+            None
+        } else {
+            Some(definition)
+        }
+    }
+
     /// Retain the exact catalog identity selected for an operator reference.
     fn resolve_operator_name(
         &self,

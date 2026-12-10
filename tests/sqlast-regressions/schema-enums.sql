@@ -36,3 +36,21 @@ ALTER TYPE public.signature_mood RENAME TO signature_state;
 CREATE TYPE public.signature_mood AS ENUM ('replacement');
 CREATE FUNCTION public.classify(public.signature_mood) RETURNS text
   LANGUAGE sql IMMUTABLE AS 'SELECT ''replacement''::text';
+
+CREATE TYPE public.operator_mood AS ENUM ('ready');
+CREATE FUNCTION public.compare_mood(public.operator_mood, public.operator_mood) RETURNS boolean
+  LANGUAGE sql IMMUTABLE AS 'SELECT true';
+CREATE OPERATOR public.%% (
+  LEFTARG = public.operator_mood,
+  RIGHTARG = public.operator_mood,
+  FUNCTION = public.compare_mood
+);
+ALTER TYPE public.operator_mood RENAME TO operator_state;
+CREATE TYPE public.operator_mood AS ENUM ('replacement');
+CREATE FUNCTION public.compare_mood(public.operator_mood, public.operator_mood) RETURNS text
+  LANGUAGE sql IMMUTABLE AS 'SELECT ''replacement''::text';
+CREATE OPERATOR public.%% (
+  LEFTARG = public.operator_mood,
+  RIGHTARG = public.operator_mood,
+  FUNCTION = public.compare_mood
+);

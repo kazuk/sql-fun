@@ -570,9 +570,8 @@ impl SchemaFileContext {
         &mut self,
         identity: &OperatorIdentity,
     ) -> Result<(), AnalysisError> {
-        let Some(mut definition) = self
-            .get_operator_op(identity.name(), identity.binary(), true)
-            .cloned()
+        let Some(mut definition) =
+            self.effective_operator_op(identity.name(), identity.binary(), true)
         else {
             return AnalysisError::raise_unexpected_input("resolved operator missing from catalog");
         };
@@ -625,28 +624,21 @@ impl SchemaCatalog {
         if self.operator_is_system_required(identity) {
             return;
         }
+        let Some(mut definition) =
+            self.effective_operator_op(identity.name(), identity.binary(), true)
+        else {
+            return;
+        };
+        if identity.dependents(&definition).is_none() {
+            return;
+        }
+        identity.update_dependent(&mut definition, target, removal);
         let definitions = if identity.binary() {
             &mut self.binary_operators
         } else {
             &mut self.right_unary_operators
         };
-        let key = identity.name().to_name_string();
-        // Write the effective overloads into this layer before changing one.
-        if definitions.get(&key).is_none() {
-            let Some(inherited) =
-                self.base
-                    .get_operator_op(identity.name(), identity.binary(), true)
-            else {
-                return;
-            };
-            if identity.dependents(inherited).is_none() {
-                return;
-            }
-            definitions.insert(&key, inherited.clone());
-        }
-        if let Some(definition) = definitions.get_mut(&key) {
-            identity.update_dependent(definition, target, removal);
-        }
+        definitions.insert(&identity.name().to_name_string(), definition);
     }
 }
 
@@ -1532,6 +1524,7 @@ impl ParseContext for SchemaFileContext {
         let Some((identity, mut definition)) = statement.definition() else {
             return Ok(self);
         };
+        definition.bind_catalog_types(self.inner.catalog.as_ref());
         let name = identity.name().to_name_string();
         let previous = self
             .inner

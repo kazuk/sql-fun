@@ -1,4 +1,5 @@
 use crate::{
+    context::{ResolvedTypeReference, TypeInfoRead},
     names::OperatorName,
     sem::{
         CascadeRemoval, CascadeTarget, OperatorIdentity, OperatorLinks, TypeReference,
@@ -51,6 +52,8 @@ pub struct BinaryOperatorDefinition {
     result_type: TypeReference,
     strict: bool,
     #[serde(skip)]
+    bound_types: [Option<ResolvedTypeReference>; 3],
+    #[serde(skip)]
     declaration: Option<Box<OperatorIdentity>>,
     #[serde(skip)]
     settings: Option<Box<OperatorLinks>>,
@@ -59,6 +62,28 @@ pub struct BinaryOperatorDefinition {
 }
 
 impl BinaryOperatorDefinition {
+    fn bind_catalog_types(&mut self, catalog: &impl TypeInfoRead) {
+        self.bound_types = [
+            ResolvedTypeReference::bind(catalog, &self.left_arg_type),
+            ResolvedTypeReference::bind(catalog, &self.right_arg_type),
+            ResolvedTypeReference::bind(catalog, &self.result_type),
+        ];
+    }
+
+    fn project_catalog_types(&self, catalog: &(impl TypeInfoRead + ?Sized)) -> Option<Self> {
+        let mut projected = self.clone();
+        if let Some(binding) = self.bound_types[0] {
+            projected.left_arg_type = binding.named_reference(catalog)?;
+        }
+        if let Some(binding) = self.bound_types[1] {
+            projected.right_arg_type = binding.named_reference(catalog)?;
+        }
+        if let Some(binding) = self.bound_types[2] {
+            projected.result_type = binding.named_reference(catalog)?;
+        }
+        Some(projected)
+    }
+
     pub(crate) fn with_declaration_name(mut self, name: &OperatorName) -> Self {
         self.declaration = Some(Box::new(OperatorIdentity::from_signature(
             name.clone(),
@@ -128,6 +153,7 @@ impl BinaryOperatorDefinition {
             right_arg_type: right_arg_type.clone(),
             result_type: result_type.clone(),
             strict,
+            bound_types: [None; 3],
             declaration: None,
             settings: None,
             dependents: OperatorDependents::default(),
@@ -166,6 +192,8 @@ pub struct UnaryOperatorDefinition {
     result_type: TypeReference,
     strict: bool,
     #[serde(skip)]
+    bound_types: [Option<ResolvedTypeReference>; 2],
+    #[serde(skip)]
     declaration_name: Option<Box<OperatorName>>,
     #[serde(skip)]
     settings: Option<Box<OperatorLinks>>,
@@ -174,6 +202,24 @@ pub struct UnaryOperatorDefinition {
 }
 
 impl UnaryOperatorDefinition {
+    fn bind_catalog_types(&mut self, catalog: &impl TypeInfoRead) {
+        self.bound_types = [
+            ResolvedTypeReference::bind(catalog, &self.arg_type),
+            ResolvedTypeReference::bind(catalog, &self.result_type),
+        ];
+    }
+
+    fn project_catalog_types(&self, catalog: &(impl TypeInfoRead + ?Sized)) -> Option<Self> {
+        let mut projected = self.clone();
+        if let Some(binding) = self.bound_types[0] {
+            projected.arg_type = binding.named_reference(catalog)?;
+        }
+        if let Some(binding) = self.bound_types[1] {
+            projected.result_type = binding.named_reference(catalog)?;
+        }
+        Some(projected)
+    }
+
     pub(crate) fn with_declaration_name(mut self, name: &OperatorName) -> Self {
         self.declaration_name = Some(Box::new(name.clone()));
         self
@@ -215,6 +261,7 @@ impl UnaryOperatorDefinition {
             arg_type: arg_type.clone(),
             result_type: result_type.clone(),
             strict,
+            bound_types: [None; 2],
             declaration_name: None,
             settings: None,
             dependents: OperatorDependents::default(),
@@ -252,6 +299,44 @@ pub enum OperatorDefinition {
 }
 
 impl OperatorDefinition {
+    pub(crate) fn bind_catalog_types(&mut self, catalog: &impl TypeInfoRead) {
+        match self {
+            Self::Binary(entries) => {
+                for entry in entries {
+                    entry.bind_catalog_types(catalog);
+                }
+            }
+            Self::LeftUnary(entries) | Self::RightUnary(entries) => {
+                for entry in entries {
+                    entry.bind_catalog_types(catalog);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn project_catalog_types(&self, catalog: &(impl TypeInfoRead + ?Sized)) -> Self {
+        match self {
+            Self::Binary(entries) => Self::Binary(
+                entries
+                    .iter()
+                    .filter_map(|entry| entry.project_catalog_types(catalog))
+                    .collect(),
+            ),
+            Self::LeftUnary(entries) => Self::LeftUnary(
+                entries
+                    .iter()
+                    .filter_map(|entry| entry.project_catalog_types(catalog))
+                    .collect(),
+            ),
+            Self::RightUnary(entries) => Self::RightUnary(
+                entries
+                    .iter()
+                    .filter_map(|entry| entry.project_catalog_types(catalog))
+                    .collect(),
+            ),
+        }
+    }
+
     pub(crate) fn visit_operands(
         &self,
         mut visit: impl FnMut(Option<&TypeReference>, Option<&TypeReference>),

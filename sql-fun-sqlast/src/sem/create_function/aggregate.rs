@@ -267,7 +267,7 @@ fn resolve_sort_operator(
     let operator = OperatorName::from_ast_name(&option_name(option)?).ok()?;
     expand_operator_search_path(context, &operator, |candidate| {
         context
-            .get_operator_op(candidate, true, true)
+            .effective_operator_op(candidate, true, true)
             .filter(|definition| definition.has_operands(Some(input), Some(input)))
             .map(|_| candidate.clone())
     })

@@ -121,7 +121,7 @@ impl<C: ParseContext> Declaration<'_, C> {
         } else {
             false
         };
-        let boolean = identity.result_type(self.context) == Some(&builtin("bool"));
+        let boolean = identity.result_type(self.context) == Some(builtin("bool"));
         let mut settings = self
             .context
             .operator_links(identity)
@@ -295,7 +295,7 @@ impl<C: ParseContext> Declaration<'_, C> {
                 option.location(),
             );
         }
-        let result = identity.result_type(self.context).cloned();
+        let result = identity.result_type(self.context);
         self.validate_relationship(
             identity,
             result.as_ref(),

@@ -325,7 +325,7 @@ impl TypeInfoWrite for SchemaFileContext {
             catalog.type_id(name)
         };
         let mut retained = definition.clone();
-        retained.bind_base_element(catalog);
+        retained.bind_base_element(catalog.as_ref());
         catalog.renamed_types.remove(name);
         catalog.types.insert(name, id, retained);
         if definition.is_shell() {

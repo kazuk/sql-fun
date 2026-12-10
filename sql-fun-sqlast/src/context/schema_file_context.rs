@@ -1103,11 +1103,8 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
         if let Some(id) = binding.view_id() {
             self.get_view_by_id(id)?;
         }
-        let definition = self.trigger_entry(&binding)??;
-        if let Some(id) = definition.view_target() {
-            self.get_view_by_id(id)?;
-        }
-        Some(definition)
+        // Schema-scoped triggers remain visible until explicitly removed.
+        self.trigger_entry(&binding)?
     }
 }
 

@@ -1,5 +1,6 @@
 //! Classify known bound dependencies; publication and full closure belong to #1076.
 
+use crate::sem::WholeRowExpr;
 use crate::{
     ast::Dialect,
     context::ParseContext,
@@ -232,7 +233,7 @@ impl<C: ParseContext> SemanticVisitorMut for ColumnDependencyProbe<'_, C> {
     fn enter_expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
         if expression
             .as_whole_row()
-            .is_some_and(crate::sem::WholeRowExpr::is_nominal_relation)
+            .is_some_and(WholeRowExpr::is_nominal_relation)
         {
             self.nominal_rows += 1;
         }
@@ -241,7 +242,7 @@ impl<C: ParseContext> SemanticVisitorMut for ColumnDependencyProbe<'_, C> {
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
         if expression
             .as_whole_row()
-            .is_some_and(crate::sem::WholeRowExpr::is_nominal_relation)
+            .is_some_and(WholeRowExpr::is_nominal_relation)
         {
             self.nominal_rows -= 1;
         }

@@ -1,5 +1,6 @@
 //! SQLite validates the rewritten namespaces before committing a schema rename.
 
+use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
@@ -391,7 +392,7 @@ impl<C: ParseContext> SemanticVisitorMut for RenameNamespaces<'_, C> {
             self.add_source(alias, &columns.original, &columns.current);
         }
     }
-    fn view_binding(&mut self, id: crate::sem::ViewId, alias: &AliasSpec) {
+    fn view_binding(&mut self, id: ViewId, alias: &AliasSpec) {
         if let Some((name, _)) = self.context.get_view_by_id(id) {
             self.source_binding(name, alias);
         }

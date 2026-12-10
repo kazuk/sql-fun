@@ -1,5 +1,6 @@
 mod ddl;
 
+use crate::sem::ViewId;
 use crate::{
     AstAndContextPair,
     ast::{Statement, StatementNode},
@@ -385,7 +386,7 @@ impl AlterTable {
 /// analyzed alter view statement
 #[derive(Debug, Clone, derive_getters::Getters)]
 pub struct AlterView {
-    view: Option<crate::sem::ViewId>,
+    view: Option<ViewId>,
     #[getter(skip)]
     ineligible_relation: Option<FullName>,
     commands: Vec<AlterObjSubCommand>,
@@ -447,7 +448,7 @@ impl AlterView {
     }
 
     pub(crate) fn new(
-        view: Option<crate::sem::ViewId>,
+        view: Option<ViewId>,
         ineligible_relation: Option<&FullName>,
         commands: &[AlterObjSubCommand],
         source: Option<&SourcePathWithSpan>,

@@ -1,5 +1,6 @@
 //! Analyzer-owned writable-view decisions from effective semantic definitions.
 
+use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     context::RuleInfoRead,
@@ -160,7 +161,7 @@ impl ViewWriteSupport {
 // Transient projection used only by this evaluation and conflict rewriting. It is never registered.
 struct EvaluationView<'a> {
     name: FullName,
-    id: crate::sem::ViewId,
+    id: ViewId,
     definition: &'a CreateView,
     source: Option<FullName>,
     projections: Vec<(ColumnDefinition, Option<ColumnName>)>,

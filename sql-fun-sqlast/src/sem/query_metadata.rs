@@ -1,5 +1,6 @@
 //! Read-only facts derived from the existing completed semantic traversal.
 
+use crate::sem::ViewId;
 use crate::{
     names::FullName,
     sem::{AnalysisError, ParseContext as SemParseContext, SemAst},
@@ -41,7 +42,7 @@ struct RelationMetadata<'a, C> {
 }
 
 impl<C: SemParseContext> crate::sem::traversal::SemanticVisitorMut for RelationMetadata<'_, C> {
-    fn view_identity(&mut self, id: crate::sem::ViewId) {
+    fn view_identity(&mut self, id: ViewId) {
         if let Some((name, _)) = self.context.get_view_by_id(id) {
             self.relation_identity(name);
         }

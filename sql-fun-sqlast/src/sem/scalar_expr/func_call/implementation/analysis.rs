@@ -341,6 +341,7 @@ mod test_supplied_argument_binding {
 
 #[cfg(test)]
 mod test_named_arguments_retain_typed_rows {
+    use crate::context::ViewInfoRead;
     use crate::{
         names::FullName,
         sem::{PgBuiltInType, TypeReference},
@@ -425,8 +426,7 @@ mod test_named_arguments_retain_typed_rows {
         );
         let row = argument.value().as_whole_row().unwrap();
         assert_eq!(row.alias().unwrap().as_str(), "r");
-        let (name, _) =
-            crate::context::ViewInfoRead::get_view_by_id(&context, row.view_id().unwrap()).unwrap();
+        let (name, _) = ViewInfoRead::get_view_by_id(&context, row.view_id().unwrap()).unwrap();
         assert_eq!(name, &FullName::with_schema("public", "v"));
         assert_eq!(row.levels_up(), Some(0));
         assert!(row.failure_code().is_none());

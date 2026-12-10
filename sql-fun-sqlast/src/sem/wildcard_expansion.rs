@@ -4,6 +4,7 @@ mod rewrite;
 
 pub use self::rewrite::WildcardRewriteError;
 
+use crate::sem::ViewId;
 use crate::{
     names::{AliasName, ColumnName, FullName, TableName},
     sem::{
@@ -343,7 +344,7 @@ impl WildcardTypedRecord {
 
     pub(crate) fn from_view(
         alias: &AliasName,
-        id: crate::sem::ViewId,
+        id: ViewId,
         context: &impl ParseContext,
         index: usize,
     ) -> Option<Self> {

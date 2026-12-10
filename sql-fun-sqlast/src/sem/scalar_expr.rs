@@ -68,6 +68,7 @@ pub(crate) use self::{
     whole_row::WholeRowFields,
 };
 use crate::sem::OperatorIdentity;
+use crate::sem::ViewId;
 use crate::sem::cast_resolution::CastResolution;
 use crate::{
     StringSpan,
@@ -759,7 +760,7 @@ impl SemScalarExpr {
     pub(crate) fn bound_view_column(
         &self,
         view: &NamesFullName,
-        id: crate::sem::ViewId,
+        id: ViewId,
     ) -> Option<&ColumnName> {
         if let Self::ColumnRef(column) = self {
             column.bound_view_column(view, id)

@@ -1,3 +1,4 @@
+use crate::sem::ViewId;
 use crate::{
     names::{FullName, TableName},
     sem::CreateIndex,
@@ -17,7 +18,7 @@ pub trait IndexInfoRead {
     fn indexes_for_relation(&self, relation: &FullName) -> Vec<&CreateIndex>;
 
     /// Indexes bound to the exact view in this catalog lineage.
-    fn indexes_for_view(&self, _view: crate::sem::ViewId) -> Vec<&CreateIndex> {
+    fn indexes_for_view(&self, _view: ViewId) -> Vec<&CreateIndex> {
         Vec::new()
     }
 

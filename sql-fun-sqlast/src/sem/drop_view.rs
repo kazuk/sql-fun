@@ -328,6 +328,7 @@ impl DropView {
 
 #[cfg(all(test, feature = "sqlite"))]
 mod test_sqlite {
+    use crate::sem::ViewLike;
     use crate::{
         ast::Dialect,
         context::ViewInfoRead,
@@ -358,14 +359,14 @@ mod test_sqlite {
                 context.setup_sqlite_attachment(SchemaName::from(schema));
                 context.set_get_view_impl_result(
                     &FullName::with_schema(schema, "v"),
-                    &Some(crate::sem::ViewLike::from(definition)),
+                    &Some(ViewLike::from(definition)),
                 );
             }
             context.set_get_search_path_result(&["main", "zeta", "alpha"].map(SchemaName::from));
             context.setup_maintenance_table(&FullName::with_schema("temp", "blocked"));
             context.set_get_view_impl_result(
                 &FullName::with_schema("main", "blocked"),
-                &Some(crate::sem::ViewLike::from(definition)),
+                &Some(ViewLike::from(definition)),
             );
 
             for (sql, expected) in [

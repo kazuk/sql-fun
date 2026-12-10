@@ -1,3 +1,4 @@
+use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     names::{ColumnName, FullName, TableName, ViewName},
@@ -10,7 +11,7 @@ use crate::{
 /// INSERT-owned projection of existing relation definitions.
 pub(crate) struct InsertDestination {
     name: TableName,
-    view: Option<crate::sem::ViewId>,
+    view: Option<ViewId>,
     columns: Vec<ColumnDefinition>,
     table: Option<CreateTable>,
     view_support: Option<ViewInsertSupport>,
@@ -170,7 +171,7 @@ impl InsertDestination {
             column
         }
     }
-    pub(crate) const fn view_id(&self) -> Option<crate::sem::ViewId> {
+    pub(crate) const fn view_id(&self) -> Option<ViewId> {
         self.view
     }
 

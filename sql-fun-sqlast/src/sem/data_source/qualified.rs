@@ -1,3 +1,4 @@
+use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
@@ -531,7 +532,7 @@ impl DataSource {
         }
     }
 
-    fn whole_row_view_id(&self) -> Option<crate::sem::ViewId> {
+    fn whole_row_view_id(&self) -> Option<ViewId> {
         match self {
             Self::RangeTableSample(sample) => sample.source().whole_row_view_id(),
             Self::View(view) => view.view_id(),

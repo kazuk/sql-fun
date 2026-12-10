@@ -1,3 +1,4 @@
+use crate::sem::ViewId;
 use crate::{
     names::{TableName, ViewName},
     sem::{
@@ -128,7 +129,7 @@ mod test_automatic_view_requires_postgresql_17_and_preserves_returning_support {
 }
 
 impl MergeDestination {
-    pub(crate) const fn view_id(&self) -> Option<crate::sem::ViewId> {
+    pub(crate) const fn view_id(&self) -> Option<ViewId> {
         self.insert.view_id()
     }
 

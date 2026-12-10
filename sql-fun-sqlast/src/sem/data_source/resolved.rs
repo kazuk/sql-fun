@@ -1,3 +1,4 @@
+use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
@@ -41,7 +42,7 @@ impl DataSource {
     pub(crate) fn resolve_dml_source(
         context: &mut impl ParseContext,
         table: &TableName,
-        view: Option<crate::sem::ViewId>,
+        view: Option<ViewId>,
         alias: &AliasSpec,
     ) -> Result<Self, AnalysisError> {
         if let Some(id) = view {
@@ -302,7 +303,7 @@ impl DataSource {
         TableDataSource::new_data_source(name, alias)
     }
 
-    pub(crate) fn bound_view(id: crate::sem::ViewId, alias: &AliasSpec) -> Self {
+    pub(crate) fn bound_view(id: ViewId, alias: &AliasSpec) -> Self {
         Self::View(ViewDataSource::new(id, alias))
     }
 

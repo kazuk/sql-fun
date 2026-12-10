@@ -1,4 +1,5 @@
 //! Applies project declarations to completed semantic references in one context.
+use crate::sem::ViewId;
 use crate::sem::search_path::expand_relation_search_path;
 use crate::{
     ast::Dialect,
@@ -268,11 +269,7 @@ impl<C: ParseContext> SemanticVisitor for DeprecatedHandler<'_, C> {
         self.reference(Target::new("view", name, None, None))
     }
 
-    fn schema_view_column(
-        &mut self,
-        id: crate::sem::ViewId,
-        column: &ColumnName,
-    ) -> Result<(), AnalysisError> {
+    fn schema_view_column(&mut self, id: ViewId, column: &ColumnName) -> Result<(), AnalysisError> {
         if let Some((name, _)) = self.context.get_view_by_id(id) {
             let target = Target::new("view", name, Some(column.as_str()), None);
             self.reference(target)?;
@@ -280,7 +277,7 @@ impl<C: ParseContext> SemanticVisitor for DeprecatedHandler<'_, C> {
         Ok(())
     }
 
-    fn schema_view(&mut self, id: crate::sem::ViewId) -> Result<(), AnalysisError> {
+    fn schema_view(&mut self, id: ViewId) -> Result<(), AnalysisError> {
         if let Some((name, _)) = self.context.get_view_by_id(id) {
             let target = Target::new("view", name, None, None);
             self.reference(target)?;

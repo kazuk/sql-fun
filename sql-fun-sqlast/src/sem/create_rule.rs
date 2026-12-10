@@ -1,5 +1,8 @@
 mod ast;
 
+use crate::context::ViewInfoRead;
+use crate::sem::ViewId;
+use crate::sem::ViewLike;
 use crate::{
     context::BaseParseContext,
     names::{FullName, LocalName, TableName},
@@ -17,7 +20,7 @@ use crate::{
 pub struct RuleIdentity {
     target: FullName,
     name: FullName,
-    view: Option<crate::sem::ViewId>,
+    view: Option<ViewId>,
 }
 impl RuleIdentity {
     pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
@@ -38,22 +41,20 @@ impl RuleIdentity {
             ),
         }
     }
-    pub(crate) fn bind(mut self, catalog: &impl crate::context::ViewInfoRead) -> Self {
+    pub(crate) fn bind(mut self, catalog: &impl ViewInfoRead) -> Self {
         if self.view.is_none() {
-            self.view = catalog
-                .get_view_impl(&self.target)
-                .map(crate::sem::ViewLike::id);
+            self.view = catalog.get_view_impl(&self.target).map(ViewLike::id);
         }
         self
     }
 
-    pub(crate) const fn view_id(&self) -> Option<crate::sem::ViewId> {
+    pub(crate) const fn view_id(&self) -> Option<ViewId> {
         self.view
     }
 
     pub(crate) fn current_target<'a>(
         &'a self,
-        catalog: &'a impl crate::context::ViewInfoRead,
+        catalog: &'a impl ViewInfoRead,
     ) -> Option<&'a FullName> {
         match self.view {
             Some(id) => Some(catalog.get_view_by_id(id)?.0),
@@ -309,7 +310,7 @@ impl CreateRule {
         &self.identity
     }
     /// Owning view binding, when the rule is declared on a view.
-    pub const fn view_target(&self) -> Option<crate::sem::ViewId> {
+    pub const fn view_target(&self) -> Option<ViewId> {
         self.identity.view_id()
     }
 
@@ -588,7 +589,7 @@ mod test_replacement_updates_links_without_duplicates_and_rejected_analysis_pres
 #[derive(Debug, Clone, Default)]
 pub struct RuleDependencies {
     relations: Vec<FullName>,
-    views: Vec<crate::sem::ViewId>,
+    views: Vec<ViewId>,
     functions: Vec<FullName>,
     types: Vec<FullName>,
 }
@@ -598,7 +599,7 @@ impl RuleDependencies {
         &self.relations
     }
     /// Bound views referenced by the definition.
-    pub fn views(&self) -> &[crate::sem::ViewId] {
+    pub fn views(&self) -> &[ViewId] {
         &self.views
     }
     /// Bound function identities.
@@ -611,7 +612,7 @@ impl RuleDependencies {
     }
 }
 impl SemanticVisitorMut for RuleDependencies {
-    fn view_identity(&mut self, id: crate::sem::ViewId) {
+    fn view_identity(&mut self, id: ViewId) {
         if !self.views.contains(&id) {
             self.views.push(id);
         }

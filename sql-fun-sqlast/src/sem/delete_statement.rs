@@ -10,6 +10,7 @@ pub use self::{
     view_support::ViewDeleteSupport,
 };
 pub(crate) use self::{cursor::DeletePredicate, destination::DeleteDestination};
+use crate::sem::DmlTarget;
 use crate::{
     names::{ColumnName, TableName},
     sem::{
@@ -22,7 +23,7 @@ use crate::{
 /// An analyzed DELETE, including its destination, sources and RETURNING outputs.
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DeleteStatement {
-    target: crate::sem::DmlTarget,
+    target: DmlTarget,
     target_found: bool,
     with: Vec<QueryCte>,
     from: FromClause,
@@ -43,7 +44,7 @@ impl DeleteStatement {
         returning: &ResultColumnCollection,
     ) -> Self {
         Self {
-            target: crate::sem::DmlTarget::Named(target.clone()),
+            target: DmlTarget::Named(target.clone()),
             target_found,
             with: with.to_vec(),
             from: from.clone(),
@@ -68,7 +69,7 @@ impl DeleteStatement {
         self.inherit = inherit;
     }
     /// Catalog destination identity, or the requested name when `target_found` is false.
-    pub const fn target(&self) -> &crate::sem::DmlTarget {
+    pub const fn target(&self) -> &DmlTarget {
         &self.target
     }
     /// Whether destination lookup found a catalog relation. A false value retains

@@ -1,5 +1,6 @@
 //! Optional access-purpose extraction from completed semantic bindings.
 
+use crate::sem::ViewId;
 use crate::{
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
@@ -1075,7 +1076,7 @@ impl<C: ParseContext> SemanticVisitor for AccessCollector<'_, C> {
             self.purpose = kind;
         }
     }
-    fn access_view_action(&mut self, id: crate::sem::ViewId, kind: AccessKind) {
+    fn access_view_action(&mut self, id: ViewId, kind: AccessKind) {
         if let Some((name, view)) = self.context.get_view_by_id(id) {
             self.scope().target = Some(name.clone());
             let object = if view.is_materialized() {
@@ -1092,7 +1093,7 @@ impl<C: ParseContext> SemanticVisitor for AccessCollector<'_, C> {
             self.records.record(kind, object, name, None);
         }
     }
-    fn view_binding(&mut self, id: crate::sem::ViewId, alias: &AliasSpec) {
+    fn view_binding(&mut self, id: ViewId, alias: &AliasSpec) {
         if let Some((name, view)) = self.context.get_view_by_id(id) {
             let kind = if view.is_materialized() {
                 AccessObjectKind::materialized_view()

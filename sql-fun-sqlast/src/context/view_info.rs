@@ -1,3 +1,4 @@
+use crate::sem::ViewId;
 use crate::sem::{ViewDeleteSupport, ViewInsertSupport, ViewMergeSupport, ViewUpdateSupport};
 use crate::{
     names::FullName,
@@ -46,7 +47,7 @@ pub trait ViewInfoRead {
     }
 
     /// Find the current qualified name and definition of a visible view.
-    fn get_view_by_id(&self, _id: crate::sem::ViewId) -> Option<(&FullName, &ViewLike)> {
+    fn get_view_by_id(&self, _id: ViewId) -> Option<(&FullName, &ViewLike)> {
         None
     }
 

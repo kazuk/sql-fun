@@ -1,3 +1,4 @@
+use crate::sem::ViewId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
@@ -29,7 +30,7 @@ struct RowSource {
     alias: AliasName,
     relation: Option<FullName>,
     #[serde(skip)]
-    view: Option<crate::sem::ViewId>,
+    view: Option<ViewId>,
     type_ref: Option<TypeReference>,
     levels_up: usize,
     not_null: Option<bool>,
@@ -108,7 +109,7 @@ impl WholeRowExpr {
         self.lookup.source_ref().map(|s| &s.alias)
     }
     /// Bound view identity for a nominal view row.
-    pub const fn view_id(&self) -> Option<crate::sem::ViewId> {
+    pub const fn view_id(&self) -> Option<ViewId> {
         if let Some(source) = self.lookup.source_ref() {
             source.view
         } else {
@@ -120,7 +121,7 @@ impl WholeRowExpr {
         self.relation().is_some() || self.view_id().is_some()
     }
 
-    pub(crate) fn with_view_id(mut self, id: Option<crate::sem::ViewId>) -> Self {
+    pub(crate) fn with_view_id(mut self, id: Option<ViewId>) -> Self {
         if let RowLookup::Source(source) = &mut self.lookup {
             source.view = id;
         }

@@ -68,7 +68,7 @@ mod delete_statement;
 mod deprecated_lint;
 mod dml_target;
 pub(crate) mod drop_function;
-pub use dml_target::DmlTarget;
+pub use dml_target::{DmlTarget, DmlViewTarget};
 mod drop_sequence;
 pub use self::drop_sequence::{DropSequence, DropSequenceLookup, DropSequenceTarget};
 mod drop_view;

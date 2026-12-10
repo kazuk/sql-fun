@@ -23,6 +23,7 @@ pub use self::{
     table_func_col_ref::TableFunctionColumnRef,
     view_column_ref::ViewColumnRef,
 };
+use crate::sem::ViewId;
 use crate::{
     ast::{Expr, Name},
     context::ParseContext,
@@ -307,11 +308,7 @@ impl ColumnReferenceExpr {
         }
     }
 
-    pub(crate) fn bound_view_column(
-        &self,
-        view: &FullName,
-        id: crate::sem::ViewId,
-    ) -> Option<&ColumnName> {
+    pub(crate) fn bound_view_column(&self, view: &FullName, id: ViewId) -> Option<&ColumnName> {
         match self {
             Self::TableColumn(column) if column.belongs_to(view) => Some(column.get_column_name()),
             Self::ViewColumn(column) if column.view_id() == Some(id) => {

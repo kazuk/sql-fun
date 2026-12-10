@@ -1,5 +1,6 @@
 mod ddl;
 
+use crate::sem::ViewId;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{
@@ -14,7 +15,7 @@ use crate::{
 pub(crate) enum SequenceOwnership {
     Relation(TableName),
     Column(SequenceOwningColumn),
-    ViewColumn(crate::sem::ViewId, ColumnName),
+    ViewColumn(ViewId, ColumnName),
 }
 
 #[derive(Clone, Debug)]
@@ -50,7 +51,7 @@ impl SequenceOwnership {
         }
     }
 
-    pub(crate) const fn view_id(&self) -> Option<crate::sem::ViewId> {
+    pub(crate) const fn view_id(&self) -> Option<ViewId> {
         match self {
             Self::ViewColumn(id, _) => Some(*id),
             _ => None,
@@ -170,7 +171,7 @@ impl CreateSequence {
         }
     }
     /// Bound view that owns this sequence, if any.
-    pub const fn owning_view_id(&self) -> Option<crate::sem::ViewId> {
+    pub const fn owning_view_id(&self) -> Option<ViewId> {
         match &self.owned_by {
             Some(owning) => owning.view_id(),
             None => None,

@@ -27,9 +27,50 @@ impl TypeId {
     }
 }
 
+/// A nominal reference bound within a catalog. The array qualifier
+/// distinguishes an ordinary generated array from its element declaration.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct ResolvedTypeReference {
+    id: TypeId,
+    array: bool,
+}
+
+impl ResolvedTypeReference {
+    pub(crate) fn bind(
+        context: &(impl TypeInfoRead + ?Sized),
+        reference: &TypeReference,
+    ) -> Option<Self> {
+        if reference.is_dynamic() {
+            return None;
+        }
+        Some(Self {
+            id: context.type_id(reference.full_name()?)?,
+            array: reference.is_array() == Some(true),
+        })
+    }
+
+    pub(crate) fn definition(
+        self,
+        context: &(impl TypeInfoRead + ?Sized),
+    ) -> Option<&TypeDefinition> {
+        context.type_definition_by_id(self.id)
+    }
+
+    pub(crate) fn named_reference(
+        self,
+        context: &(impl TypeInfoRead + ?Sized),
+    ) -> Option<TypeReference> {
+        let name = self.definition(context)?.full_name()?;
+        if context.type_id(name) != Some(self.id) {
+            return None;
+        }
+        Some(TypeReference::concrete_type_ref(name, self.array))
+    }
+}
+
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum CatalogTypeKey {
-    Bound(TypeId, bool),
+    Bound(ResolvedTypeReference),
     Name(TypeReference),
 }
 
@@ -38,25 +79,15 @@ impl CatalogTypeKey {
         context: &dyn BaseParseContext,
         reference: &TypeReference,
     ) -> Self {
-        if !reference.is_dynamic()
-            && let Some(name) = reference.full_name()
-            && let Some(id) = context.type_id(name)
-        {
-            return Self::Bound(id, reference.is_array() == Some(true));
+        match ResolvedTypeReference::bind(context, reference) {
+            Some(bound) => Self::Bound(bound),
+            None => Self::Name(reference.clone()),
         }
-        Self::Name(reference.clone())
     }
 
     pub(crate) fn reference(&self, context: &dyn BaseParseContext) -> Option<TypeReference> {
         match self {
-            Self::Bound(id, array) => {
-                let definition = context.type_definition_by_id(*id)?;
-                let name = definition.full_name()?;
-                if context.type_id(name) != Some(*id) {
-                    return None;
-                }
-                Some(TypeReference::concrete_type_ref(name, *array))
-            }
+            Self::Bound(bound) => bound.named_reference(context),
             Self::Name(reference) => Some(reference.clone()),
         }
     }

@@ -24,6 +24,8 @@ pub enum DependencyIdentity {
     Sequence(FullName),
     /// A column qualified by its relation, including a composite backing relation.
     Column(FullName, ColumnName),
+    /// A named column belonging to a bound view.
+    ViewColumn(crate::sem::ViewId, ColumnName),
     /// The current default of a bound table column.
     ColumnDefault(FullName, ColumnName),
     /// A named type, or its generated array when the reference denotes an array.
@@ -78,7 +80,7 @@ impl DependencyIdentity {
             | Self::Index(name)
             | Self::Constraint(name, _)
             | Self::InlineForeignKey(name, _) => Some(name),
-            Self::Operator(_) | Self::Type(_) | Self::Routine(_) => None,
+            Self::Operator(_) | Self::Type(_) | Self::Routine(_) | Self::ViewColumn(..) => None,
         }
     }
 }
@@ -432,7 +434,7 @@ impl DependencyDropAnalysis {
         context
             .get_view_impl(name)
             .into_iter()
-            .flat_map(|view| view.column_dependencies(name))
+            .flat_map(crate::sem::ViewLike::column_dependencies)
     }
 
     pub(crate) fn resolve_view_column_cascade<'a>(

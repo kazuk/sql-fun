@@ -5,7 +5,7 @@ use crate::{
     ast::ObjectKind,
     context::{
         BaseParseContext, ExtensionInfoRead, ObjectInfoRead, ParseContext, SequenceInfoRead,
-        SequenceInfoWrite, TableInfoRead,
+        SequenceInfoWrite, TableInfoRead, ViewInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -56,6 +56,19 @@ impl SequenceInfoRead for SchemaCatalog {
     }
 
     fn sequences_owned_by(&self, table: &TableName) -> Vec<CreateSequence> {
+        if let Some(view) = self.get_view_impl(table.full_name()) {
+            return view
+                .column_dependencies()
+                .flat_map(|column| self.registered_dependents(&column))
+                .filter_map(|edge| match edge.dependent() {
+                    DependencyIdentity::Sequence(name) if edge.kind() == DependencyKind::Owned => {
+                        self.get_sequence_impl(name)
+                    }
+                    _ => None,
+                })
+                .cloned()
+                .collect();
+        }
         let mut sequences = self.sequences.owned_by(table);
         for inherited in self.base.sequences_owned_by(table) {
             if self.sequences.get(inherited.name()).is_none() {
@@ -395,16 +408,21 @@ impl SchemaCatalog {
 
     pub(super) fn register_sequence_owner(&mut self, name: &FullName, definition: &CreateSequence) {
         let sequence = DependencyIdentity::Sequence(name.clone());
-        let next = definition
-            .owned_by()
-            .zip(definition.owning_column())
-            .map(|(table, column)| {
-                DependencyIdentity::Column(table.full_name().clone(), column.clone())
-            });
-        let current = self
-            .dependency_targets(&sequence)
-            .iter()
-            .find(|target| matches!(target, DependencyIdentity::Column(_, _)));
+        let next = definition.owning_column().and_then(|column| {
+            if let Some(view) = definition.owning_view_id() {
+                Some(DependencyIdentity::ViewColumn(view, column.clone()))
+            } else {
+                definition.owned_by().map(|table| {
+                    DependencyIdentity::Column(table.full_name().clone(), column.clone())
+                })
+            }
+        });
+        let current = self.dependency_targets(&sequence).iter().find(|target| {
+            matches!(
+                target,
+                DependencyIdentity::Column(..) | DependencyIdentity::ViewColumn(..)
+            )
+        });
         if current == next.as_ref() {
             return;
         }

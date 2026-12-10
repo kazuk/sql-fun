@@ -539,7 +539,11 @@ impl ViewInfoRead for SchemaCatalog {
             None => self.base.get_view_by_id(id)?.0,
         };
         let definition = self.get_view_impl(name)?;
-        (definition.id() == id).then_some((name, definition))
+        if definition.id() == id {
+            Some((name, definition))
+        } else {
+            None
+        }
     }
 
     fn get_view_impl(&self, key: &FullName) -> Option<&ViewLike> {
@@ -939,7 +943,10 @@ mod registered_view_drop_tests {
         let consumer = column_rename::name("consumer");
         let column = ColumnName::from("id");
         let sequence_id = DependencyIdentity::Sequence(counter.clone());
-        let owner_id = DependencyIdentity::Column(owner.clone(), ColumnName::from("output"));
+        let owner_id = DependencyIdentity::ViewColumn(
+            base.get_view_impl(&owner).unwrap().id(),
+            ColumnName::from("output"),
+        );
         let default_id = DependencyIdentity::ColumnDefault(consumer.clone(), column.clone());
 
         let direct = apply_ownership_sql(

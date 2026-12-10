@@ -268,6 +268,14 @@ impl<C: ParseContext> SemanticVisitor for DeprecatedHandler<'_, C> {
         self.reference(Target::new("view", name, None, None))
     }
 
+    fn schema_view(&mut self, id: crate::sem::ViewId) -> Result<(), AnalysisError> {
+        if let Some((name, _)) = self.context.get_view_by_id(id) {
+            let target = Target::new("view", name, None, None);
+            self.reference(target)?;
+        }
+        Ok(())
+    }
+
     fn schema_relation(&mut self, name: &FullName, view: bool) -> Result<(), AnalysisError> {
         self.reference(Target::new(
             if view { "view" } else { "table" },

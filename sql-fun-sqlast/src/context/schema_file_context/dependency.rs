@@ -292,6 +292,7 @@ impl SchemaCatalog {
     }
 
     pub(super) fn register_array_dependency(&mut self, name: &FullName, relation_owned: bool) {
+        self.register_generated_array_name(name);
         let action: Arc<dyn CatalogDependent> = if relation_owned {
             Arc::new(GeneratedRelationType(name.clone()))
         } else {

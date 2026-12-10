@@ -140,5 +140,41 @@
         }
       ]
     }
+  },
+  {
+    "name": "generated_array_alias_avoids_explicit_type_name",
+    "sql": "SELECT NULL::public._array_state_1 AS original, NULL::public._array_state AS explicit, NULL::public._array_mood AS replacement",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "original",
+          "type": {
+            "schema_name": "public",
+            "local_name": "array_state",
+            "is_array": true
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "explicit",
+          "type": {
+            "schema_name": "public",
+            "local_name": "_array_state",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "replacement",
+          "type": {
+            "schema_name": "public",
+            "local_name": "array_mood",
+            "is_array": true
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
   }
 ]

@@ -60,7 +60,8 @@ impl ResolvedTypeReference {
         self,
         context: &(impl TypeInfoRead + ?Sized),
     ) -> Option<TypeReference> {
-        let name = self.definition(context)?.full_name()?;
+        self.definition(context)?;
+        let name = context.type_name_by_id(self.id)?;
         if context.type_id(name) != Some(self.id) {
             return None;
         }
@@ -103,6 +104,11 @@ pub trait TypeInfoRead {
     /// Read the current definition for an identity in this catalog.
     fn type_definition_by_id(&self, _id: TypeId) -> Option<&TypeDefinition> {
         None
+    }
+
+    /// Read the effective qualified catalog name for the declaration.
+    fn type_name_by_id(&self, id: TypeId) -> Option<&FullName> {
+        self.type_definition_by_id(id)?.full_name()
     }
 
     /// Enumerate catalog type identities for deferred type relationships.

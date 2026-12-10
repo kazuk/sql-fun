@@ -23,3 +23,8 @@ CREATE FUNCTION public.consume_cast(public.cast_target) RETURNS integer
   LANGUAGE sql IMMUTABLE AS 'SELECT 1';
 ALTER TYPE public.cast_mood RENAME TO cast_state;
 CREATE TYPE public.cast_mood AS ENUM ('replacement');
+
+CREATE TYPE public._array_state AS ENUM ('occupied');
+CREATE TYPE public.array_mood AS ENUM ('initial');
+ALTER TYPE public.array_mood RENAME TO array_state;
+CREATE TYPE public.array_mood AS ENUM ('replacement');

@@ -3,16 +3,14 @@
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        IndexInfoRead, ObjectInfoRead, ParseContext, SequenceInfoRead, TableInfoRead, TypeInfoRead,
-        ViewInfoRead,
-        dependency::DependencyIdentity,
+        IndexInfoRead, ObjectInfoRead, ParseContext, TableInfoRead, TypeInfoRead, ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
     sem::{
-        AlterTable, AnalysisError, ColumnRename, CreateIndex, CreateRule, CreateSequence,
-        CreateTable, CreateTrigger, RuleIdentity, RuleReferences, TriggerIdentity,
-        TriggerReferences, TypeDefinition, ViewLike,
+        AlterTable, AnalysisError, ColumnRename, CreateIndex, CreateRule, CreateTable,
+        CreateTrigger, RuleIdentity, RuleReferences, TriggerIdentity, TriggerReferences,
+        TypeDefinition, ViewLike,
     },
 };
 
@@ -22,17 +20,16 @@ impl SchemaFileContext {
         alteration: &AlterTable,
         destination: &TableName,
     ) -> Result<(), AnalysisError> {
-        let Some(original) = alteration.resolved_target() else {
+        let Some(original) = alteration.resolved_target(self) else {
             return AnalysisError::raise_unexpected_none("applicable rename target");
         };
         let Some(mut definition) = self.get_table_impl(original.full_name()).cloned() else {
             return AnalysisError::raise_unexpected_none("bound rename table");
         };
-        let previous = definition.clone();
         definition.stage_alter(alteration)?;
-        definition.rename_relation(original, destination);
-        definition.rename_expressions(original, destination)?;
-        let updates = RenameUpdates::prepare(self, original, destination)?;
+        definition.rename_relation(&original, destination);
+        definition.rename_expressions(&original, destination)?;
+        let updates = RenameUpdates::prepare(self, &original, destination)?;
         // All fallible work precedes the commit. A frozen parent is never changed.
         let key = self.inner.catalog.relation_identity(original.full_name());
         self.inner.catalog.renamed_relations.insert(key.clone());
@@ -50,39 +47,17 @@ impl SchemaFileContext {
                 .vacate_generated_array_name(destination.full_name());
             self.inner.catalog.types.store_definition(
                 destination.full_name(),
-                TypeDefinition::table_ref(destination),
+                TypeDefinition::table_ref(destination, definition.id()),
                 id,
             );
             self.inner
                 .catalog
                 .rename_generated_array(destination.full_name());
-            self.inner.catalog.rename_table_type_dependencies(
-                &key,
-                destination.full_name(),
-                definition.declared_columns(),
-            );
         }
         self.inner
             .catalog
             .store_table(destination.full_name(), &definition);
-        for index in &updates.indexes {
-            if let Some((_, constraint)) = index.owning_constraint() {
-                self.unregister_dependency(
-                    &DependencyIdentity::Constraint(
-                        original.full_name().clone(),
-                        constraint.to_owned(),
-                    ),
-                    &DependencyIdentity::Index(index.name().clone()),
-                );
-                self.register_index_owner(index);
-            }
-        }
-        self.rename_foreign_key_owners(&key, destination.full_name(), &definition);
-        self.inner.catalog.clear_sequence_defaults(&key, &previous);
-        self.inner
-            .catalog
-            .register_table_sequence_defaults(destination.full_name(), &definition);
-        updates.commit(&mut self.inner.catalog, destination);
+        updates.commit(&mut self.inner.catalog);
         Ok(())
     }
 }
@@ -94,7 +69,6 @@ pub(super) struct RenameUpdates {
     triggers: Vec<(TriggerIdentity, CreateTrigger)>,
     rules: Vec<(RuleIdentity, CreateRule)>,
     indexes: Vec<CreateIndex>,
-    sequences: Vec<CreateSequence>,
 }
 
 impl RenameUpdates {
@@ -112,7 +86,6 @@ impl RenameUpdates {
         for index in &mut updates.indexes {
             index.rename_relation(old, new)?;
         }
-        updates.sequences = context.sequences_owned_by(old);
         Ok(updates)
     }
 
@@ -190,7 +163,7 @@ impl RenameUpdates {
         Ok(())
     }
 
-    pub(super) fn commit(self, catalog: &mut SchemaCatalog, new: &TableName) {
+    pub(super) fn commit(self, catalog: &mut SchemaCatalog) {
         for (identity, trigger) in self.triggers {
             catalog.triggers.insert(identity, None);
             catalog
@@ -209,10 +182,6 @@ impl RenameUpdates {
         }
         for index in self.indexes {
             catalog.store_index(&index);
-        }
-        for mut sequence in self.sequences {
-            sequence.rename_owning_table(new);
-            catalog.store_sequence(sequence.name(), &sequence);
         }
     }
 }

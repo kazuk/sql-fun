@@ -1,4 +1,5 @@
-use std::collections::{HashMap, hash_map::Entry};
+use crate::sem::TableId;
+use std::collections::HashMap;
 
 use crate::{
     TrieMap,
@@ -24,10 +25,10 @@ use crate::{
 pub struct SequenceInfoCollection(TrieMap<CreateSequence>);
 
 impl SequenceInfoCollection {
-    fn owned_by(&self, table: &TableName) -> Vec<CreateSequence> {
+    fn owned_by(&self, id: TableId) -> Vec<CreateSequence> {
         self.0
             .iter()
-            .filter(|(_, definition)| definition.owned_by() == Some(table))
+            .filter(|(_, definition)| definition.owning_table_id() == Some(id))
             .map(|(_, definition)| definition.clone())
             .collect()
     }
@@ -69,8 +70,18 @@ impl SequenceInfoRead for SchemaCatalog {
                 .cloned()
                 .collect();
         }
-        let mut sequences = self.sequences.owned_by(table);
-        for inherited in self.base.sequences_owned_by(table) {
+        let Some(table) = self.get_table_impl(table.full_name()) else {
+            return Vec::new();
+        };
+        self.sequences_owned_by_table(table.id())
+    }
+
+    fn sequences_owned_by_table(&self, id: TableId) -> Vec<CreateSequence> {
+        if self.get_table_by_id(id).is_none() {
+            return Vec::new();
+        }
+        let mut sequences = self.sequences.owned_by(id);
+        for inherited in self.base.sequences_owned_by_table(id) {
             if self.sequences.get(inherited.name()).is_none() {
                 sequences.push(inherited);
             }
@@ -332,7 +343,10 @@ mod drop_sequence_tests {
         assert!(dropped.registered_dependents(&identity).is_empty());
         assert!(dropped.dependency_targets(&identity).is_empty());
         let column = ColumnName::from("id");
-        let default = DependencyIdentity::ColumnDefault(items.clone(), column.clone());
+        let default = DependencyIdentity::ColumnDefault(
+            initial.get_table_impl(&items).unwrap().id(),
+            column.clone(),
+        );
         assert!(dropped.dependency_targets(&default).is_empty());
         let column = dropped
             .get_table_impl(&items)
@@ -350,7 +364,7 @@ mod drop_sequence_tests {
             recreated
                 .get_sequence_impl(&serial)
                 .unwrap()
-                .owned_by()
+                .owning_table_id()
                 .is_none()
         );
         let table = recreated.get_table_impl(&items).unwrap();
@@ -412,9 +426,9 @@ impl SchemaCatalog {
             if let Some(view) = definition.owning_view_id() {
                 Some(DependencyIdentity::ViewColumn(view, column.clone()))
             } else {
-                definition.owned_by().map(|table| {
-                    DependencyIdentity::Column(table.full_name().clone(), column.clone())
-                })
+                definition
+                    .owning_table_id()
+                    .map(|id| DependencyIdentity::TableColumn(id, column.clone()))
             }
         } else {
             None
@@ -422,7 +436,7 @@ impl SchemaCatalog {
         let current = self.dependency_targets(&sequence).iter().find(|target| {
             matches!(
                 target,
-                DependencyIdentity::Column(..) | DependencyIdentity::ViewColumn(..)
+                DependencyIdentity::TableColumn(..) | DependencyIdentity::ViewColumn(..)
             )
         });
         if current == next.as_ref() {
@@ -443,34 +457,29 @@ impl SchemaCatalog {
         }
     }
 
-    pub(super) fn register_table_sequence_defaults(
-        &mut self,
-        name: &FullName,
-        table: &CreateTable,
-    ) {
+    pub(super) fn register_table_sequence_defaults(&mut self, table: &CreateTable) {
         for column in table.column_names() {
-            self.sync_sequence_default(name, table, &column);
+            self.sync_sequence_default(table, &column);
         }
     }
 
     pub(super) fn sync_altered_sequence_defaults(
         &mut self,
-        name: &FullName,
         table: &CreateTable,
         alteration: &AlterTable,
     ) {
         for command in alteration.commands() {
             if let Some(column) = command.changed_default_column() {
-                self.sync_sequence_default(name, table, &column);
+                self.sync_sequence_default(table, &column);
             }
         }
     }
 
-    fn sync_sequence_default(&mut self, name: &FullName, table: &CreateTable, column: &ColumnName) {
+    fn sync_sequence_default(&mut self, table: &CreateTable, column: &ColumnName) {
         let sources = table
             .find_column(column, false)
             .map_or(&[][..], ColumnDefinition::default_sequence_references);
-        let dependent = DependencyIdentity::ColumnDefault(name.clone(), column.clone());
+        let dependent = DependencyIdentity::ColumnDefault(table.id(), column.clone());
         for target in self.dependency_targets(&dependent).to_vec() {
             if let DependencyIdentity::Sequence(sequence) = &target
                 && !sources.contains(sequence)
@@ -487,7 +496,7 @@ impl SchemaCatalog {
                         dependent.clone(),
                         DependencyKind::Normal,
                         std::sync::Arc::new(SequenceDefault {
-                            table: name.clone(),
+                            table: table.id(),
                             column: column.clone(),
                         }),
                     ),
@@ -498,22 +507,15 @@ impl SchemaCatalog {
 
     pub(super) fn move_column_default(
         &mut self,
-        table: &FullName,
         definition: &CreateTable,
         old: &ColumnName,
         new: &ColumnName,
     ) {
         self.clear_dependency_sources(&DependencyIdentity::ColumnDefault(
-            table.clone(),
+            definition.id(),
             old.clone(),
         ));
-        self.sync_sequence_default(table, definition, new);
-    }
-
-    pub(super) fn clear_sequence_defaults(&mut self, name: &FullName, table: &CreateTable) {
-        for column in table.column_names() {
-            self.clear_dependency_sources(&DependencyIdentity::ColumnDefault(name.clone(), column));
-        }
+        self.sync_sequence_default(definition, new);
     }
 }
 
@@ -533,7 +535,7 @@ impl CatalogDependent for OwnedSequence {
 
 #[derive(Debug)]
 struct SequenceDefault {
-    table: FullName,
+    table: TableId,
     column: ColumnName,
 }
 
@@ -543,10 +545,12 @@ impl CatalogDependent for SequenceDefault {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        if let Some(mut table) = context.get_table_impl(&self.table).cloned() {
+        if let Some((name, table)) = context.get_table_by_id(self.table) {
+            let name = name.clone();
+            let mut table = table.clone();
             table.clear_column_default(&self.column);
-            source.record_table_history(&self.table, &mut table);
-            context.inner.catalog.store_table(&self.table, &table);
+            source.record_table_history(&mut table);
+            context.inner.catalog.store_table(&name, &table);
         }
         Ok(())
     }
@@ -634,15 +638,12 @@ impl SchemaFileContext {
             let DependencyIdentity::ColumnDefault(table, column) = edge.dependent() else {
                 continue;
             };
-            if let Entry::Vacant(entry) = tables.entry(table.clone()) {
-                let Some(definition) = self.get_table_impl(table) else {
-                    return AnalysisError::raise_unexpected_none("sequence default table");
-                };
-                entry.insert(definition.clone());
-            }
+            let Some((name, definition)) = self.get_table_by_id(*table) else {
+                return AnalysisError::raise_unexpected_none("sequence default table");
+            };
             tables
-                .get_mut(table)
-                .expect("staged sequence default table")
+                .entry(name.clone())
+                .or_insert_with(|| definition.clone())
                 .rekey_default_sequence(column, old.name(), new)?;
         }
         for name in self.relation_names() {
@@ -692,7 +693,10 @@ mod sequence_dependency_lifecycle_tests {
         let destination = DependencyIdentity::Sequence(replacement.clone());
         let column = ColumnName::from("id");
         let table_name = FullName::with_schema("public", "items");
-        let default = DependencyIdentity::ColumnDefault(table_name.clone(), column.clone());
+        let default = DependencyIdentity::ColumnDefault(
+            context.get_table_impl(&table_name).unwrap().id(),
+            column.clone(),
+        );
 
         let base = context.freeze();
         let mut child = schema_layer(Path::new("rename.sql"), &base);
@@ -787,7 +791,7 @@ mod sequence_dependency_lifecycle_tests {
 
     #[test]
     fn ownership_and_defaults_follow_effective_catalog_changes() -> testresult::TestResult {
-        use DependencyIdentity::{Column, ColumnDefault, Sequence};
+        use DependencyIdentity::{ColumnDefault, Sequence, TableColumn};
 
         let base = serial::context().freeze();
         let mut context = schema_layer(Path::new("base.sql"), &base);
@@ -804,11 +808,13 @@ mod sequence_dependency_lifecycle_tests {
         let sequence_name = FullName::with_schema("public", "items_id_seq");
         let sequence = Sequence(sequence_name.clone());
         let id = ColumnName::from("id");
-        let source = Column(items.clone(), id.clone());
-        let own_default = ColumnDefault(items.clone(), id.clone());
-        let external = ColumnDefault(consumers.clone(), ColumnName::from("a"));
-        let implicit = ColumnDefault(consumers.clone(), ColumnName::from("b"));
-        let late = ColumnDefault(consumers.clone(), ColumnName::from("late"));
+        let items_id = context.get_table_impl(&items).unwrap().id();
+        let consumers_id = context.get_table_impl(&consumers).unwrap().id();
+        let source = TableColumn(items_id, id.clone());
+        let own_default = ColumnDefault(items_id, id.clone());
+        let external = ColumnDefault(consumers_id, ColumnName::from("a"));
+        let implicit = ColumnDefault(consumers_id, ColumnName::from("b"));
+        let late = ColumnDefault(consumers_id, ColumnName::from("late"));
         assert_eq!(
             context.dependency_targets(&sequence),
             std::slice::from_ref(&source)
@@ -857,15 +863,14 @@ mod sequence_dependency_lifecycle_tests {
         }
         assert_eq!(child.problems().len(), 1, "{:?}", child.problems());
         let renamed = FullName::with_schema("public", "renamed_items");
-        let reassigned = Column(renamed.clone(), ColumnName::from("renamed"));
+        let reassigned = TableColumn(items_id, ColumnName::from("renamed"));
         assert_eq!(
             child.dependency_targets(&sequence),
             std::slice::from_ref(&reassigned)
         );
         assert!(child.registered_dependents(&source).is_empty());
         assert!(child.dependency_targets(&external).is_empty());
-        assert!(child.dependency_targets(&own_default).is_empty());
-        let renamed_default = ColumnDefault(renamed.clone(), id);
+        let renamed_default = ColumnDefault(items_id, id);
         assert_eq!(
             child.dependency_targets(&renamed_default),
             std::slice::from_ref(&sequence)

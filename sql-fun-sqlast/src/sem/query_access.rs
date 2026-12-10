@@ -1,5 +1,6 @@
 //! Optional access-purpose extraction from completed semantic bindings.
 
+use crate::sem::TableId;
 use crate::{
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
@@ -582,6 +583,13 @@ mod tests {
         let independently_bound =
             query_access::analyze_in(sql, query_access::object_context(), Dialect::postgres());
         assert_eq!(accesses.records(), independently_bound.records());
+        let table_sql = "SELECT a.id, b.value FROM a CROSS JOIN b";
+        let original_tables = query_access::analyze(table_sql);
+        let independent_tables = query_access::analyze(table_sql);
+        assert_eq!(original_tables.records(), independent_tables.records());
+        assert!(original_tables.records().iter().any(|record| {
+            record.relation().local_name() == "a" && record.column_name().is_some()
+        }));
         assert!(
             accesses
                 .records()
@@ -1077,6 +1085,13 @@ impl<C: ParseContext> SemanticVisitor for AccessCollector<'_, C> {
             self.purpose = kind;
         }
     }
+    fn access_table_action(&mut self, id: TableId, kind: AccessKind) {
+        if let Some((name, _)) = self.context.get_table_by_id(id) {
+            self.scope().target = Some(name.clone());
+            self.records
+                .record(kind, AccessObjectKind::table(), name, None);
+        }
+    }
     fn access_view_action(&mut self, id: ViewId, kind: AccessKind) {
         if let Some((name, view)) = self.context.get_view_by_id(id) {
             self.scope().target = Some(name.clone());
@@ -1104,19 +1119,12 @@ impl<C: ParseContext> SemanticVisitor for AccessCollector<'_, C> {
             self.bind_relation(name, alias, kind, view.result_columns().names());
         }
     }
-    fn source_binding(&mut self, name: &FullName, alias: &AliasSpec) {
-        let Some(kind) = self.object_kind(name) else {
-            return;
-        };
-        let names = if let Some(table) = self.context.get_table(&TableName::from(name.clone())) {
-            table.column_names()
-        } else if let Some(view) = self.context.get_view(&ViewName::from_full_name(name)) {
-            view.result_columns().names()
-        } else {
-            Vec::new()
-        };
-        self.bind_relation(name, alias, kind, names);
+    fn table_source(&mut self, id: TableId, alias: &AliasSpec) {
+        if let Some((name, table)) = self.context.get_table_by_id(id) {
+            self.bind_relation(name, alias, AccessObjectKind::table(), table.column_names());
+        }
     }
+
     fn enter_rows_functions(&mut self) {
         let start = self.scope().source_order.len();
         self.rows_functions.push((Outputs::default(), start));

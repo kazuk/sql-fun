@@ -146,8 +146,11 @@ mod test_delete_row_images_keep_the_destination_occurrence {
             };
             let row = reference.delete_row_reference().unwrap();
             assert_eq!(
-                row.source().table_column_reference().unwrap().relation(),
-                &FullName::with_schema("a", "t")
+                row.source()
+                    .table_column_reference()
+                    .unwrap()
+                    .relation(analyzed.context()),
+                Some(&FullName::with_schema("a", "t"))
             );
         }
     }

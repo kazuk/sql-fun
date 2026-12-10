@@ -673,7 +673,7 @@ struct ViewColumnMapper<'a, C> {
 }
 impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for ViewColumnMapper<'_, C> {
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
-        let Some(column) = expression.bound_view_column(&self.view.name, self.view.id) else {
+        let Some(column) = expression.bound_view_column(self.view.id) else {
             return Ok(());
         };
         let Some(mapped) = self.view.source_column(column) else {
@@ -686,27 +686,28 @@ impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for ViewColumnMa
             }
             return Ok(());
         };
-        let definition = if let Some(table) = self
-            .context
-            .get_table(&TableName::from(self.source.clone()))
-        {
-            table.get_column_def(mapped).cloned()
-        } else if let Some(view) = self
-            .context
-            .get_view(&ViewName::from_full_name(self.source))
-        {
-            view.get_column_def(mapped)
-        } else {
-            None
-        };
         let alias = AliasName::from(self.source.name().as_str());
-        *expression = SemScalarExpr::column_reference(ColumnReferenceExpr::table_column(
-            &alias,
-            mapped,
-            &TableName::from(self.source.clone()),
-            definition.as_ref(),
-            false,
-        ));
+        let binding = if let Some(table) = self.context.get_table_impl(self.source) {
+            ColumnReferenceExpr::table_column(
+                &alias,
+                mapped,
+                table.id(),
+                table.get_column_def(mapped),
+                false,
+            )
+        } else if let Some(view) = self.context.get_view_impl(self.source) {
+            ColumnReferenceExpr::view_column(
+                &alias,
+                mapped,
+                view.id(),
+                view.get_column_def(mapped).as_ref(),
+                false,
+            )
+        } else {
+            self.complete = false;
+            return Ok(());
+        };
+        *expression = SemScalarExpr::column_reference(binding);
         Ok(())
     }
 }

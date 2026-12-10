@@ -29,9 +29,33 @@ pub(crate) fn layer(
     }
     context.set_search_path(&schemas);
     for index in indexes {
-        context = context.apply_create_index(index)?;
+        context = apply_index(context, index)?;
     }
     Ok(context)
+}
+
+pub(crate) fn apply_index(
+    mut context: SchemaFileContext,
+    index: &CreateIndex,
+) -> Result<SchemaFileContext, AnalysisError> {
+    use crate::{
+        ast::CreateTableMode,
+        context::{TableInfoRead, TableInfoWrite},
+        sem::CreateTable,
+        test_helpers::source_span,
+    };
+    let target = index.target().current_name(&context).unwrap().clone();
+    if context.get_table_impl(&target).is_none() {
+        let table = CreateTable::new(
+            &TableName::from(target.clone()),
+            Vec::new(),
+            CreateTableMode::Default,
+            false,
+            &source_span(),
+        );
+        context.insert_create_table(&target, &table);
+    }
+    context.apply_create_index(index)
 }
 
 pub(crate) fn aliased_index_keys() -> Result<Vec<IndexExpression>, AnalysisError> {
@@ -86,7 +110,7 @@ pub(crate) fn index_statement() -> Result<Index, AnalysisError> {
 
 pub(crate) fn analyze_index_elements(
     elements: &[IndexExpression],
-) -> Result<IndexElementCollection, AnalysisError> {
+) -> Result<(IndexElementCollection, TestParseContext), AnalysisError> {
     use crate::sem::{AliasSpec, DataSource, FromClause, ScalarAnalysisContext, WithClause};
     use crate::test_helpers::{merge_views::column_definition, source_span};
 
@@ -112,5 +136,5 @@ pub(crate) fn analyze_index_elements(
     let result = CreateIndex::elements_from_ast_in(elements, &mut context, &scope);
     let collection = context.finish_analysis(result)?;
     assert_eq!(context.reported_problem_count(), 0);
-    Ok(collection)
+    Ok((collection, context))
 }

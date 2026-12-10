@@ -345,6 +345,13 @@ macro_rules! forward_catalog_reads {
                 crate::context::IndexInfoRead::indexes_for_view(self.$catalog(), view)
             }
 
+            fn indexes_for_table_id(
+                &self,
+                id: crate::sem::TableId,
+            ) -> Vec<&crate::sem::CreateIndex> {
+                self.$catalog().indexes_for_table_id(id)
+            }
+
             fn indexes_for_relation(
                 &self,
                 relation: &crate::names::FullName,
@@ -398,6 +405,13 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().sequence_names()
             }
 
+            fn sequences_owned_by_table(
+                &self,
+                id: crate::sem::TableId,
+            ) -> Vec<crate::sem::CreateSequence> {
+                crate::context::SequenceInfoRead::sequences_owned_by_table(self.$catalog(), id)
+            }
+
             fn sequences_owned_by(
                 &self,
                 table: &crate::names::TableName,
@@ -414,6 +428,13 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::TableInfoRead for $context {
+            fn get_table_by_id(
+                &self,
+                id: crate::sem::TableId,
+            ) -> Option<(&crate::names::FullName, &crate::sem::CreateTable)> {
+                crate::context::TableInfoRead::get_table_by_id(self.$catalog(), id)
+            }
+
             fn get_table_impl(
                 &self,
                 name: &crate::names::FullName,

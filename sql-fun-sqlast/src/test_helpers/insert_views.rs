@@ -1,3 +1,6 @@
+use crate::ast::CreateTableMode;
+use crate::context::GetSourcePathWithSpan;
+use crate::sem::CreateTable;
 use crate::{
     ast::Dialect,
     context::{BaseParseContext as _, ParseContext as _},
@@ -77,14 +80,23 @@ pub(crate) fn analyze(
     };
     context.set_view_insert_support(&name, &support);
     // A later same-named table must not hide the earlier view.
-    let later_table = context
+    let later_name = FullName::with_schema("later", "writable_items");
+    let original = context
         .get_table(&TableName::from(FullName::with_schema("public", "items")))
-        .unwrap()
-        .clone();
-    context.set_get_table_impl_result(
-        &FullName::with_schema("later", "writable_items"),
-        &Some(later_table),
+        .unwrap();
+    let columns = original
+        .column_names()
+        .iter()
+        .filter_map(|name| original.get_column_def(name).cloned())
+        .collect();
+    let later_table = CreateTable::new(
+        &TableName::from(later_name.clone()),
+        columns,
+        CreateTableMode::Default,
+        false,
+        GetSourcePathWithSpan::get_source_path_with_span(original),
     );
+    context.set_get_table_impl_result(&later_name, &Some(later_table));
     context.set_search_path(&[SchemaName::from("public"), SchemaName::from("later")]);
     if sql.contains("ON CONFLICT(id)") && dialect == Dialect::postgres() {
         context.expect_conflict_target(&TableName::from(FullName::with_schema("public", "items")));

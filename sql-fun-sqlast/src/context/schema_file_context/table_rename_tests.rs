@@ -71,7 +71,13 @@ fn renamed_table_replaces_the_catalog_identity(
         .alter_table_statement()
         .expect("analyzed rename");
     assert!(statement.validate_analysis().is_ok());
-    assert_eq!(statement.resolved_target().unwrap().full_name(), &old);
+    assert_eq!(
+        statement
+            .resolved_target(result.context())
+            .unwrap()
+            .full_name(),
+        &new
+    );
     assert_eq!(statement.rename_destination().unwrap().full_name(), &new);
     let context = result.into_context();
     assert!(context.get_table_impl(&old).is_none());
@@ -100,7 +106,10 @@ fn renamed_table_replaces_the_catalog_identity(
     assert!(context.get_type_impl(&new).is_some());
     let history = context.get_table_impl(&new).unwrap().alter_statements();
     assert_eq!(history.len(), 1);
-    assert_eq!(history[0].resolved_target().unwrap().full_name(), &old);
+    assert_eq!(
+        history[0].resolved_target(&context).unwrap().full_name(),
+        &new
+    );
     test_helpers::assert_select(context, "SELECT id FROM after_name")?;
     Ok(())
 }
@@ -146,6 +155,9 @@ fn rejected_or_skipped_rename_preserves_the_catalog(
 fn freeze_repeated_renames_and_old_name_reuse_preserve_parent() -> testresult::TestResult {
     let context = test_helpers::table_layer(false)?;
     let parent = context.freeze();
+    let original_name = test_helpers::name("before_name");
+    let original = parent.get_table_impl(&original_name).unwrap().id();
+    let row_type = parent.get_type_impl(&original_name).unwrap();
     let context = test_helpers::child(&parent);
     let context = apply_ownership_sql(context, "ALTER TABLE before_name RENAME TO middle_name")?
         .into_context();
@@ -175,6 +187,24 @@ fn freeze_repeated_renames_and_old_name_reuse_preserve_parent() -> testresult::T
             .get_table_impl(&test_helpers::name("before_name"))
             .unwrap()
             .has_column(&crate::names::ColumnName::from("other"))
+    );
+    let (current_name, current_table) = context.get_table_by_id(original).unwrap();
+    assert_eq!(current_name, &test_helpers::name("after_name"));
+    assert_eq!(current_table.id(), original);
+    let replacement = context.get_table_impl(&original_name).unwrap().id();
+    assert_ne!(replacement, original);
+    assert_eq!(
+        context.get_table_by_id(replacement).map(|(name, _)| name),
+        Some(&original_name)
+    );
+    assert_eq!(
+        parent.get_table_by_id(original).map(|(name, _)| name),
+        Some(&original_name)
+    );
+    assert!(parent.get_table_by_id(replacement).is_none());
+    assert_eq!(
+        row_type.row_table_name(&context).unwrap().full_name(),
+        current_name
     );
     test_helpers::assert_select(context, "SELECT id FROM after_name")?;
     Ok(())
@@ -250,8 +280,8 @@ fn indexes_sequences_and_view_sources_follow_the_renamed_table() -> testresult::
         context
             .get_sequence_impl(&test_helpers::name("before_sequence"))
             .unwrap()
-            .owned_by(),
-        Some(&new)
+            .owned_by(&context),
+        Some(new.full_name())
     );
     let view = context
         .get_view_impl(&test_helpers::name("preserved"))
@@ -395,7 +425,7 @@ fn qualified_foreign_key_and_row_type_consumers_follow_the_target() -> testresul
         .find_map(ColumnConstraint::as_foreign_key)
         .unwrap();
     assert_eq!(
-        fk.primary_key_table().unwrap().full_name(),
+        fk.primary_key_table(&context).unwrap().full_name(),
         &test_helpers::name("after_name")
     );
     assert_eq!(
@@ -457,8 +487,8 @@ fn trigger_and_rule_identities_follow_the_owning_table() -> testresult::TestResu
         context
             .trigger(&TriggerIdentity::postgres(&new, &trigger_name))
             .unwrap()
-            .target(),
-        &new
+            .target(&context),
+        Some(&new)
     );
     assert!(
         context
@@ -468,8 +498,11 @@ fn trigger_and_rule_identities_follow_the_owning_table() -> testresult::TestResu
     let rule = context
         .rule(&RuleIdentity::new(&new, "audit_rule"))
         .unwrap();
-    assert_eq!(rule.target(), &new);
-    assert_eq!(rule.dependencies().relations(), &[new]);
+    assert_eq!(rule.target(&context), Some(&new));
+    assert_eq!(
+        rule.dependencies().tables(),
+        &[context.get_table_impl(&new).unwrap().id()]
+    );
     assert!(
         parent
             .trigger(&TriggerIdentity::postgres(&old, &trigger_name))

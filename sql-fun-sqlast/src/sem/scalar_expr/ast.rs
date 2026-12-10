@@ -1428,7 +1428,7 @@ mod test_grouping_prefers_the_selected_source_over_an_output_alias {
             analyzed.context().reported_problems()
         );
         let mut query = analyzed.ast().clone().into_select_statemtnt().unwrap();
-        let mut bindings = test_helpers::TableBindings::default();
+        let mut bindings = test_helpers::TableBindings::new(analyzed.context());
         query.walk(&mut bindings).unwrap();
         bindings.assert_only_relation(&FullName::with_schema("b", "t"));
     }

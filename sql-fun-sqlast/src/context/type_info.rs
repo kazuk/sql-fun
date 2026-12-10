@@ -1,3 +1,4 @@
+use crate::sem::TableId;
 use crate::{
     error::AnalysisError,
     names::{FullName, TableName},
@@ -93,7 +94,7 @@ where
     Self: Sized,
 {
     /// insert table reference composite type
-    fn insert_table_ref_type(&mut self, name: &TableName);
+    fn insert_table_ref_type(&mut self, name: &TableName, id: TableId);
 
     /// register enum type
     fn insert_create_composite_type(

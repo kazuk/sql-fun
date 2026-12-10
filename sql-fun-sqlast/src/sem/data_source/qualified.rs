@@ -1,3 +1,4 @@
+use crate::sem::TableId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
@@ -212,8 +213,8 @@ mod test_selected_occurrence_keeps_join_nullability {
                 .unwrap()
                 .table_column_reference()
                 .unwrap()
-                .relation(),
-            &FullName::with_schema("b", "t")
+                .relation(analyzed.context()),
+            Some(&FullName::with_schema("b", "t"))
         );
     }
 }
@@ -373,7 +374,7 @@ mod test_resolves_nominal_arguments {
             let row = argument.value().as_whole_row().unwrap();
             assert_eq!(row.alias().unwrap().as_str(), alias);
             assert_eq!(
-                row.relation(),
+                row.relation(&context),
                 Some(&FullName::with_schema("pg_catalog", relation))
             );
             assert_eq!(row.levels_up(), Some(0));
@@ -523,10 +524,10 @@ mod test_scalar_function_source_keeps_its_scalar_type {
 }
 
 impl DataSource {
-    fn whole_row_table(&self) -> Option<&FullName> {
+    fn whole_row_table(&self) -> Option<TableId> {
         match self {
             Self::RangeTableSample(sample) => sample.source().whole_row_table(),
-            Self::Table(table) => Some(table.name().full_name()),
+            Self::Table(table) => table.table_id(),
             _ => None,
         }
     }
@@ -542,7 +543,7 @@ impl DataSource {
     fn whole_row_relation<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a FullName> {
         match self {
             Self::RangeTableSample(sample) => sample.source().whole_row_relation(context),
-            Self::Table(table) => Some(table.name().full_name()),
+            Self::Table(table) => table.name(context),
             Self::View(view) => view.name(context),
             _ => None,
         }
@@ -580,7 +581,7 @@ impl DataSource {
 
     fn wildcard_relation<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a FullName> {
         match self {
-            Self::Table(source) => Some(source.wildcard_relation()),
+            Self::Table(source) => source.name(context),
             Self::View(source) => source.name(context),
             _ => None,
         }
@@ -592,7 +593,7 @@ impl DataSource {
         alias: &AliasName,
     ) -> Option<&'a FullName> {
         match self {
-            Self::Table(source) => source.unaliased_projection_relation(alias),
+            Self::Table(source) => source.unaliased_projection_relation(context, alias),
             Self::View(source) => source.unaliased_projection_relation(context, alias),
             _ => None,
         }

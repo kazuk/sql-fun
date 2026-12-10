@@ -30,7 +30,10 @@ fn row_security_analysis_and_application(
         context,
     )?;
     let statement = analyzed.ast().alter_table_statement().unwrap();
-    assert_eq!(statement.resolved_target(), Some(&catalog::table_name()));
+    assert_eq!(
+        statement.resolved_target(analyzed.context()),
+        Some(catalog::table_name())
+    );
     assert!(statement.validate_analysis().is_ok());
     let change = statement.commands()[0].row_security_change().unwrap();
     assert_eq!(change.action(), action);
@@ -114,7 +117,7 @@ fn row_security_target_outcomes(
     let statement = result.ast().alter_table_statement().unwrap();
     assert_eq!(statement.is_no_op(), outcome == RowSecurityOutcome::Skipped);
     assert_eq!(statement.validate_analysis().is_err(), diagnostic);
-    assert!(statement.resolved_target().is_none());
+    assert!(statement.resolved_target(result.context()).is_none());
     assert_eq!(
         statement.commands()[0]
             .row_security_change()
@@ -143,7 +146,10 @@ fn non_table_alter_cannot_change_a_table(#[case] kind: &str) -> testresult::Test
         &format!("ALTER {kind} t ENABLE ROW LEVEL SECURITY"),
     )?;
     let statement = result.ast().alter_table_statement().unwrap();
-    assert_eq!(statement.resolved_target(), Some(&catalog::table_name()));
+    assert_eq!(
+        statement.resolved_target(result.context()),
+        Some(catalog::table_name())
+    );
     assert!(statement.validate_analysis().is_err());
     assert_eq!(
         statement.commands()[0]

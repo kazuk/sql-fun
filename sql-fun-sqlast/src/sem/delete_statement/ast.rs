@@ -58,10 +58,11 @@ mod test_analyzes_unused_cte_and_resets_statement_parameter_state {
         .unwrap();
         assert!(context.parameter_constraints().parameter(1).is_none());
         // Result metadata serialization follows the existing ResultColumn contract:
-        // expressions are skipped, while target, scopes and column metadata persist.
+        // Expressions and catalog bindings are skipped. Column metadata persists.
         let serialized = ::serde_json::to_value(result.as_delete().unwrap()).unwrap();
         let restored: DeleteStatement = ::serde_json::from_value(serialized).unwrap();
-        assert_eq!(restored.target(), result.as_delete().unwrap().target());
+        assert!(result.as_delete().unwrap().target().table_id().is_some());
+        assert!(restored.target().table_id().is_none());
         assert_eq!(
             restored
                 .result_columns()
@@ -121,7 +122,7 @@ impl DeleteStatement {
             &predicate,
             &returning,
         );
-        delete.target.retain_view(table.view_id());
+        delete.target.retain_binding(context, table.view_id());
         delete.set_modifiers(
             table.view_support(),
             ast.relation().indexed(),
@@ -345,7 +346,7 @@ impl DeleteStatement {
             );
             if context
                 .get_index(&name)
-                .is_none_or(|index| !index.belongs_to(table.name()))
+                .is_none_or(|index| !index.belongs_to(context, table.name()))
             {
                 context.report_analysis_problem(AnalysisProblem::delete(
                     DeleteProblemKind::index_hint(),

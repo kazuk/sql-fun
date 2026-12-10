@@ -28,7 +28,7 @@ fn create_retains_all_checks_and_late_column_bindings() -> testresult::TestResul
         table
             .constraint("named")
             .unwrap()
-            .implicit_changes()?
+            .implicit_changes(table.name())?
             .is_empty()
     );
     assert_ne!(
@@ -207,13 +207,10 @@ fn check_bindings_follow_renames_without_changing_frozen_layers() -> testresult:
         .get_table_impl(&FullName::with_schema("public", "renamed"))
         .unwrap();
     let check = table.constraint("ordered").unwrap().as_check().unwrap();
-    assert_eq!(
-        check.table().unwrap().full_name(),
-        &FullName::with_schema("public", "renamed")
-    );
+    assert_eq!(check.table_id(), Some(table.id()));
     let encoded = ::serde_json::to_string(check.expression())?;
     assert!(encoded.contains("first"), "{encoded}");
-    assert!(encoded.contains("renamed"), "{encoded}");
+    assert!(!encoded.contains("table_id"), "{encoded}");
     let original = frozen
         .get_table_impl(&FullName::with_schema("public", "bounds"))
         .unwrap();
@@ -273,8 +270,10 @@ fn legacy_constraint_entry_point_retains_completed_bindings() -> testresult::Tes
     assert!(check.not_valid());
     assert!(!check.validated());
     assert_eq!(
-        check.table().unwrap().full_name(),
-        &FullName::with_schema("public", "bounds")
+        check.table_id(),
+        context
+            .get_table_impl(&FullName::with_schema("public", "bounds"))
+            .map(crate::sem::CreateTable::id)
     );
     assert_eq!(check.expression().get_type(), Some(PgBuiltInType::bool()));
     assert!(context.problems().is_empty(), "{:?}", context.problems());
@@ -353,7 +352,7 @@ fn missing_alter_target_is_a_completed_failed_binding() -> testresult::TestResul
         panic!("retained ADD CHECK")
     };
     let check = constraint.as_check().unwrap();
-    assert!(check.table().is_none());
+    assert!(check.table_id().is_none());
     assert!(!check.can_apply());
     assert!(
         pair.context()
@@ -462,7 +461,7 @@ fn inline_checks_preserve_ownership_order_options_and_serialization() -> testres
     assert!(encoded.get("expr").is_some());
     assert!(encoded.to_string().contains("TableColumn"));
     let decoded: CheckColumnConstraint = ::serde_json::from_value(encoded.clone())?;
-    assert_eq!(&decoded, first);
+    assert_eq!(::serde_json::to_value(&decoded)?, encoded);
     let mut old = encoded;
     old.as_object_mut().unwrap().remove("analysis");
     let old: CheckColumnConstraint = ::serde_json::from_value(old)?;
@@ -555,7 +554,7 @@ fn inline_cross_column_bindings_follow_renames_and_keep_frozen_layer() -> testre
     let encoded = ::serde_json::to_string(check)?;
     assert!(encoded.contains("upper_bound"), "{encoded}");
     assert!(encoded.contains("lower_bound"), "{encoded}");
-    assert!(encoded.contains("renamed"), "{encoded}");
+    assert!(!encoded.contains("table_id"), "{encoded}");
     assert!(check.can_apply());
     let original = frozen
         .get_table_impl(&FullName::with_schema("public", "bounds"))

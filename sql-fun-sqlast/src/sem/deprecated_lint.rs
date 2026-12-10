@@ -1,4 +1,5 @@
 //! Applies project declarations to completed semantic references in one context.
+use crate::sem::TableId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
@@ -271,6 +272,24 @@ impl<C: ParseContext> SemanticVisitor for DeprecatedHandler<'_, C> {
         if let Some((name, _)) = self.context.get_view_by_id(id) {
             let target = Target::new("view", name, Some(column.as_str()), None);
             self.reference(target)?;
+        }
+        Ok(())
+    }
+
+    fn schema_table_column(
+        &mut self,
+        id: TableId,
+        column: &ColumnName,
+    ) -> Result<(), AnalysisError> {
+        if let Some((name, _)) = self.context.get_table_by_id(id) {
+            self.reference(Target::new("table", name, Some(column.as_str()), None))?;
+        }
+        Ok(())
+    }
+
+    fn schema_table(&mut self, id: TableId) -> Result<(), AnalysisError> {
+        if let Some((name, _)) = self.context.get_table_by_id(id) {
+            self.reference(Target::new("table", name, None, None))?;
         }
         Ok(())
     }

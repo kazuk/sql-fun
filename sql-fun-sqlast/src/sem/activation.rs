@@ -160,7 +160,7 @@ impl ActivationChange {
                 let identity = RuleIdentity::new(relation, name).bind(context);
                 if context.rule(&identity).is_none() {
                     context.report_analysis_problem(AnalysisProblem::rule(
-                        &RuleProblem::missing(&identity),
+                        &RuleProblem::missing(identity.diagnostic_identity(context)),
                     ))?;
                     return Ok(ActivationOutcome::rejected());
                 }
@@ -175,7 +175,7 @@ impl ActivationChange {
                 let identity = TriggerIdentity::postgres(relation, &name).bind(context);
                 let Some(identity) = context.named_activation_trigger(&identity) else {
                     context.report_analysis_problem(AnalysisProblem::trigger(
-                        &TriggerProblem::missing(&identity),
+                        &TriggerProblem::missing(identity.diagnostic_identity(context)),
                     ))?;
                     return Ok(ActivationOutcome::rejected());
                 };
@@ -439,7 +439,7 @@ mod test_activation {
         );
         let table = child.get_table_impl(&name).unwrap();
         assert_eq!(table.alter_statements().len(), 1);
-        assert_eq!(table.rules().identities(), &[identity]);
+        assert_eq!(table.rules().identities(), &[identity.bind(&child)]);
         Ok(())
     }
 

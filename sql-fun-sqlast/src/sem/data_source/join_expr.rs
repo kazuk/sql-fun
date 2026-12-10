@@ -99,8 +99,8 @@ mod test_join_alias_hides_colliding_inner_occurrences {
                 .unwrap()
                 .table_column_reference()
                 .unwrap()
-                .relation(),
-            &FullName::with_schema("a", "t")
+                .relation(analyzed.context()),
+            Some(&FullName::with_schema("a", "t"))
         );
     }
 }

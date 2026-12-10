@@ -365,7 +365,8 @@ impl AlterIndex {
         if !context.permits_relation_creation(&destination, Kind::index(), false, false)? {
             return Ok(statement);
         }
-        if let Some((table, _)) = definition.owning_constraint()
+        if definition.owning_constraint().is_some()
+            && let Some(table) = definition.target().current_name(context)
             && context
                 .get_table_impl(table)
                 .is_some_and(|table| table.has_stored_constraint_name(local.as_str()))

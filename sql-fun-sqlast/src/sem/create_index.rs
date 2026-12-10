@@ -1,3 +1,4 @@
+use crate::sem::TableId;
 mod arbiter;
 mod ddl;
 mod settings;
@@ -52,8 +53,10 @@ impl IndexElement {
             Self::ColumnName(column) => {
                 if let Some(id) = target.view_id() {
                     visitor.schema_view_column(id, column)
+                } else if let Some(id) = target.table_id() {
+                    visitor.schema_table_column(id, column)
                 } else {
-                    visitor.schema_column(target.name(), false, column)
+                    Ok(())
                 }
             }
             Self::BoundColumn(binding) => binding.visit_reference(visitor),
@@ -239,8 +242,8 @@ impl CreateIndex {
     ) -> Result<(), AnalysisError> {
         if let Some(id) = self.target.view_id() {
             visitor.schema_view(id)?;
-        } else if self.target.is_resolved() {
-            visitor.schema_relation(self.target.name(), false)?;
+        } else if let Some(id) = self.target.table_id() {
+            visitor.schema_table(id)?;
         }
         self.key_columns.visit_references(&self.target, visitor)?;
         self.include_columns
@@ -252,7 +255,11 @@ impl CreateIndex {
     }
 
     pub(crate) fn rename_column(&mut self, rename: &ColumnRename) -> Result<(), AnalysisError> {
-        if self.belongs_to(rename.table()) {
+        if self
+            .target
+            .table_id()
+            .is_some_and(|id| rename.matches_table_id(id))
+        {
             for column in self
                 .key_columns
                 .0
@@ -271,7 +278,6 @@ impl CreateIndex {
         old: &TableName,
         new: &TableName,
     ) -> Result<(), AnalysisError> {
-        self.target.rename_table(old, new);
         let mut visitor = RelationRenamer::new(old, new);
         self.key_columns.rename_relation(old, new, &mut visitor)?;
         self.include_columns
@@ -406,13 +412,21 @@ impl CreateIndex {
             })
     }
 
-    pub(crate) fn owning_constraint(&self) -> Option<(&FullName, &str)> {
-        // Implicit key indexes are created with their owning constraint's name.
+    pub(crate) fn owning_constraint(&self) -> Option<&str> {
         if self.constraint_owned {
-            Some((self.target.name(), self.name.name().as_str()))
+            Some(self.name.name().as_str())
         } else {
             None
         }
+    }
+
+    pub(crate) fn bind_pending_table(&mut self, context: &impl ParseContext) -> bool {
+        self.target.bind_pending_table(context)
+    }
+
+    pub(crate) fn with_bound_table(mut self, id: TableId) -> Self {
+        self.target.bind_table(id);
+        self
     }
 
     pub(crate) fn contains_name(indexes: &[Self], name: &FullName) -> bool {
@@ -424,7 +438,7 @@ impl CreateIndex {
     }
 
     pub(crate) fn with_table_identity(mut self, table: &FullName) -> Self {
-        self.target.set_name(table);
+        self.target.move_pending_table(table);
         self.name = FullName::new(
             &table.catalog().cloned(),
             &table.schema().cloned(),
@@ -455,8 +469,9 @@ impl CreateIndex {
         &self.target
     }
 
-    pub(crate) fn belongs_to(&self, table: &TableName) -> bool {
-        self.target.is_table() && self.target.name() == table.full_name()
+    pub(crate) fn belongs_to(&self, context: &impl ParseContext, table: &TableName) -> bool {
+        self.target.table_id().is_some()
+            && self.target.current_name(context) == Some(table.full_name())
     }
 
     pub(crate) fn from_resolved(
@@ -523,7 +538,7 @@ mod test_new {
         );
 
         assert_eq!(index.name, FullName::with_schema("public", "idx_items_id"));
-        assert!(index.belongs_to(&table));
+        assert!(index.target().table_id().is_none());
         assert_eq!(index.key_columns.0.len(), 1);
         assert_eq!(index.include_columns.0.len(), 0);
         assert!(index.unique);
@@ -599,7 +614,7 @@ impl CreateIndex {
         context: &impl ParseContext,
         change: &mut ColumnDrop,
     ) -> Result<bool, AnalysisError> {
-        if self.target.name() != change.table().full_name() {
+        if !self.belongs_to(context, change.table()) {
             return Ok(false);
         }
         let mut affected = false;

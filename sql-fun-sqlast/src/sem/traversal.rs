@@ -6,7 +6,7 @@ use crate::{
         AccessKind, AliasSpec, AnalysisError, ArraySubqueryExpr, ColumnCollection,
         ColumnDefinition, ColumnRename, InsertTarget, MembershipExpr, OverloadVariant, QueryName,
         QueryOrder, QueryWindow, ResolvedOperator, ResultColumnCollection, SemScalarExpr,
-        SetOperationQuery, TableSampleSource, TypeReference, ViewId, XmlOperand,
+        SetOperationQuery, TableId, TableSampleSource, TypeReference, ViewId, XmlOperand,
         data_source::JoinExprDataSource,
     },
 };
@@ -32,6 +32,18 @@ pub(crate) trait SemanticVisitor {
         _id: ViewId,
         _column: &ColumnName,
     ) -> Result<(), AnalysisError> {
+        Ok(())
+    }
+
+    fn schema_table_column(
+        &mut self,
+        _id: TableId,
+        _column: &ColumnName,
+    ) -> Result<(), AnalysisError> {
+        Ok(())
+    }
+
+    fn schema_table(&mut self, _id: TableId) -> Result<(), AnalysisError> {
         Ok(())
     }
 
@@ -62,6 +74,8 @@ pub(crate) trait SemanticVisitor {
     fn access_purpose(&mut self, _kind: AccessKind) {}
     fn access_join(&mut self, _join: &JoinExprDataSource) {}
     fn leave_access_join(&mut self) {}
+    fn access_table_action(&mut self, _id: TableId, _kind: AccessKind) {}
+
     fn access_view_action(&mut self, _id: ViewId, _kind: AccessKind) {}
 
     fn access_action(&mut self, _name: &FullName, _kind: AccessKind) {}
@@ -173,13 +187,17 @@ pub(crate) trait SemanticVisitor {
     }
     fn bound_definition(&mut self, _column: &ColumnDefinition, _destination: &SemScalarExpr) {}
     fn derived_binding(&mut self, _alias: &AliasSpec, _columns: &[ColumnName]) {}
+    fn table_identity(&mut self, _id: TableId) {}
+
     fn view_identity(&mut self, _id: ViewId) {}
 
     fn view_binding(&mut self, id: ViewId, _alias: &AliasSpec) {
         self.view_identity(id);
     }
 
-    fn source_binding(&mut self, _relation: &FullName, _alias: &AliasSpec) {}
+    fn table_source(&mut self, id: TableId, _alias: &AliasSpec) {
+        self.table_identity(id);
+    }
 
     fn predicate(&mut self, _value: &SemScalarExpr) {}
     fn order_operator(
@@ -316,13 +334,17 @@ pub(crate) trait SemanticVisitorMut {
     }
     fn bound_definition(&mut self, _column: &mut ColumnDefinition, _destination: &SemScalarExpr) {}
     fn derived_binding(&mut self, _alias: &AliasSpec, _columns: &[ColumnName]) {}
+    fn table_identity(&mut self, _id: TableId) {}
+
     fn view_identity(&mut self, _id: ViewId) {}
 
     fn view_binding(&mut self, id: ViewId, _alias: &AliasSpec) {
         self.view_identity(id);
     }
 
-    fn source_binding(&mut self, _relation: &FullName, _alias: &AliasSpec) {}
+    fn table_source(&mut self, id: TableId, _alias: &AliasSpec) {
+        self.table_identity(id);
+    }
 
     fn predicate(&mut self, _value: &SemScalarExpr) {}
     /// MERGE ON is a predicate without a required Boolean type.

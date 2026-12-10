@@ -1,11 +1,12 @@
 //! Creation-time foreign-key bindings, independent of subsequent search paths.
 
+use crate::context::BaseParseContext;
 use crate::{
     ast::Dialect,
     context::{ParseContext, dependency::DependencyDropAnalysis},
     names::{ColumnName, FullName as NamesFullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateIndex, CreateTable, TypeReference,
+        AnalysisError, AnalysisProblem, CreateIndex, CreateTable, TableId, TypeReference,
         search_path::expand_relation_search_path,
     },
 };
@@ -81,10 +82,6 @@ pub(crate) struct ForeignKeyIndexScope<'a> {
 }
 
 impl<'a> ForeignKeyIndexScope<'a> {
-    pub(crate) const fn table(&self) -> &'a NamesFullName {
-        self.table
-    }
-
     pub(crate) const fn new(
         table: &'a NamesFullName,
         definition: Option<&'a CreateTable>,
@@ -101,33 +98,28 @@ impl<'a> ForeignKeyIndexScope<'a> {
 }
 
 /// A completed target lookup: `None` means the relation was unresolved.
-#[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(transparent)]
-pub(crate) struct ForeignKeyTarget(Option<TableName>);
+#[derive(Debug, Clone, Default, Eq, Hash, PartialEq)]
+pub(crate) struct ForeignKeyTarget(Option<TableId>);
 
 impl ForeignKeyTarget {
-    pub(crate) fn new(canonical: Option<&TableName>) -> Self {
-        Self(canonical.cloned())
+    pub(crate) const fn new(id: Option<TableId>) -> Self {
+        Self(id)
     }
 
-    pub(crate) const fn relation(&self) -> Option<&TableName> {
-        self.0.as_ref()
+    pub(crate) const fn id(&self) -> Option<TableId> {
+        self.0
     }
 
-    fn canonical_relation(context: &impl ParseContext, name: TableName) -> TableName {
-        if context.dialect() == Dialect::sqlite() {
-            TableName::from(name.full_name().sqlite_identity())
-        } else {
-            name
-        }
+    pub(crate) fn relation(&self, context: &impl BaseParseContext) -> Option<TableName> {
+        Some(TableName::from(context.get_table_by_id(self.0?)?.0.clone()))
     }
 
     fn resolve(context: &impl ParseContext, requested: &TableName) -> Self {
-        Self(
-            context
-                .resolve_table_name(requested)
-                .map(|name| Self::canonical_relation(context, name)),
-        )
+        let id = context
+            .resolve_table_name(requested)
+            .and_then(|name| context.get_table_impl(name.full_name()))
+            .map(CreateTable::id);
+        Self(id)
     }
 
     pub(crate) fn resolve_relation(
@@ -135,7 +127,7 @@ impl ForeignKeyTarget {
         requested: &TableName,
     ) -> Result<Self, AnalysisError> {
         let target = Self::resolve(context, requested);
-        if target.relation().is_none() {
+        if target.id().is_none() {
             context.report_analysis_problem(AnalysisProblem::relation_not_found(requested))?;
         }
         Ok(target)
@@ -158,20 +150,20 @@ impl ForeignKeyTarget {
         } else {
             requested.full_name().clone()
         };
-        let canonical = expand_relation_search_path(context, &lookup, |key| {
+        let id = expand_relation_search_path(context, &lookup, |key| {
             let matches = if context.dialect() == Dialect::sqlite() {
                 key.sqlite_eq(&identity)
             } else {
                 key == &identity
             };
             if matches {
-                Some(TableName::from(identity.clone()))
+                Some(pending.id())
             } else {
-                context.resolve_table_name(&TableName::from(key.clone()))
+                Self::resolve(context, &TableName::from(key.clone())).id()
             }
         });
-        let target = Self(canonical.map(|name| Self::canonical_relation(context, name)));
-        if target.relation().is_none() && context.dialect() == Dialect::postgres() {
+        let target = Self(id);
+        if target.id().is_none() && context.dialect() == Dialect::postgres() {
             let problem = if inline {
                 AnalysisProblem::table_not_found(requested)
             } else {
@@ -179,7 +171,7 @@ impl ForeignKeyTarget {
             };
             context.report_analysis_problem(problem)?;
         }
-        let (columns, valid) = if target.references_identity(context, &identity) {
+        let (columns, valid) = if target.id() == Some(pending.id()) {
             let (columns, valid) =
                 pending.resolve_reference_columns(context, requested, explicit)?;
             (Some(columns), valid)
@@ -189,27 +181,17 @@ impl ForeignKeyTarget {
         Ok((target, columns, valid))
     }
 
-    fn references_identity(&self, context: &impl ParseContext, identity: &NamesFullName) -> bool {
-        self.relation().is_some_and(|name| {
-            if context.dialect() == Dialect::sqlite() {
-                name.full_name().sqlite_eq(identity)
-            } else {
-                name.full_name() == identity
-            }
-        })
-    }
-
     pub(crate) fn resolve_column(
         context: &mut impl ParseContext,
         requested: &TableName,
         column: &ColumnName,
     ) -> Result<(Self, Option<TypeReference>), AnalysisError> {
         let target = Self::resolve(context, requested);
-        let Some(relation) = target.relation() else {
+        let Some(id) = target.id() else {
             context.report_analysis_problem(AnalysisProblem::table_not_found(requested))?;
             return Ok((target, None));
         };
-        let definition = context.get_table_impl(relation.full_name());
+        let definition = context.get_table_by_id(id).map(|(_, table)| table);
         let column_type = if let Some(table) = definition
             && let Some(column) = table.get_column_def(column)
         {
@@ -229,11 +211,10 @@ impl ForeignKeyTarget {
         requested: &TableName,
         explicit: Option<&[ColumnName]>,
     ) -> Result<(Option<Vec<ColumnName>>, bool), AnalysisError> {
-        let definition = if let Some(name) = self.relation() {
-            context.get_table_impl(name.full_name()).cloned()
-        } else {
-            None
-        };
+        let definition = self
+            .id()
+            .and_then(|id| context.get_table_by_id(id))
+            .map(|(_, table)| table.clone());
         if let Some(definition) = definition {
             let (columns, valid) =
                 definition.resolve_reference_columns(context, requested, explicit)?;
@@ -253,18 +234,19 @@ impl ForeignKeyTarget {
         omitted: bool,
         scope: &ForeignKeyIndexScope<'_>,
     ) -> Result<SupportingIndex, AnalysisError> {
-        let Some(table) = self.relation() else {
+        let Some(id) = self.id() else {
             return Ok(SupportingIndex::Rejected);
         };
-        let local = table.full_name() == scope.table;
-        let definition = if local {
-            scope.definition
+        let local = scope.definition.is_some_and(|table| table.id() == id);
+        let bound = if local {
+            scope.definition.map(|table| (scope.table, table))
         } else {
-            context.get_table_impl(table.full_name())
+            context.get_table_by_id(id)
         };
-        let Some(definition) = definition else {
+        let Some((name, definition)) = bound else {
             return Ok(SupportingIndex::Rejected);
         };
+        let table = TableName::from(name.clone());
         let unnamed = definition.has_unnamed_foreign_key_target(columns, omitted);
         let primary = if omitted {
             let Some(name) = definition.retained_primary_key_name() else {
@@ -272,7 +254,7 @@ impl ForeignKeyTarget {
                     return Ok(SupportingIndex::UnmodeledUnnamedKey);
                 }
                 context.report_analysis_problem(AnalysisProblem::foreign_key_target_not_unique(
-                    table,
+                    &table,
                 ))?;
                 return Ok(SupportingIndex::Rejected);
             };
@@ -280,7 +262,7 @@ impl ForeignKeyTarget {
         } else {
             None
         };
-        let existing = context.indexes_for_table(table);
+        let existing = context.indexes_for_table_id(id);
         let candidates = existing
             .into_iter()
             .filter(|index| {
@@ -293,9 +275,7 @@ impl ForeignKeyTarget {
             .filter(|index| {
                 index.can_support_foreign_key(columns)
                     && primary.is_none_or(|name| {
-                        index
-                            .owning_constraint()
-                            .is_some_and(|(_, owner)| owner == name)
+                        index.owning_constraint().is_some_and(|owner| owner == name)
                     })
             });
         let mut non_immediate = false;
@@ -316,28 +296,22 @@ impl ForeignKeyTarget {
             }
             if non_immediate {
                 context.report_analysis_problem(
-                    AnalysisProblem::foreign_key_target_not_immediate(table),
+                    AnalysisProblem::foreign_key_target_not_immediate(&table),
                 )?;
                 return Ok(SupportingIndex::Rejected);
             }
             context
-                .report_analysis_problem(AnalysisProblem::foreign_key_target_not_unique(table))?;
+                .report_analysis_problem(AnalysisProblem::foreign_key_target_not_unique(&table))?;
             return Ok(SupportingIndex::Rejected);
         };
         let name = Box::new(selected.name().clone());
         if !omitted && second.is_some() {
             context.report_analysis_problem(
-                AnalysisProblem::foreign_key_supporting_index_ambiguous(table),
+                AnalysisProblem::foreign_key_supporting_index_ambiguous(&table),
             )?;
             Ok(SupportingIndex::Ambiguous(name))
         } else {
             Ok(SupportingIndex::Bound(name))
-        }
-    }
-
-    pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        if let Some(relation) = &mut self.0 {
-            relation.rename_reference(old, new);
         }
     }
 }
@@ -548,11 +522,11 @@ mod test_foreign_key_bindings {
                     .catalog_inline_foreign_keys()
                     .next()
                     .expect("retained inline FK");
-                assert_eq!(key.primary_key_table(), canonical.as_ref());
+                assert_eq!(key.primary_key_table(result.context()), canonical);
                 assert!(!key.references_can_apply());
             } else {
                 let key = table.foreign_keys().next().expect("retained table FK");
-                assert_eq!(key.target_table(), canonical.as_ref());
+                assert_eq!(key.target_table(result.context()), canonical);
                 assert!(!key.can_publish_to_postgres_catalog());
             }
         } else {
@@ -573,7 +547,7 @@ mod test_foreign_key_bindings {
                     _ => None,
                 })
                 .expect("retained ALTER foreign key");
-            assert_eq!(key.target_table(), canonical.as_ref());
+            assert_eq!(key.target_table(result.context()), canonical);
             assert!(!key.can_publish_to_postgres_catalog());
         }
         let mut context = result.into_context();
@@ -670,20 +644,20 @@ mod test_foreign_key_bindings {
         let context = fk::apply_sqlite(context, "CREATE TABLE child(id REFERENCES PARENT(id))");
         let constraint = fk::inline(&context, &FullName::with_schema("main", "child"));
         assert_eq!(
-            constraint.primary_key_table(),
-            Some(&fk::name("main", "parent"))
+            constraint.primary_key_table(&context),
+            Some(fk::name("main", "parent"))
         );
         let parent = context.freeze();
         let context = fk::apply_sqlite(fk::child(&parent), "ALTER TABLE pArEnT RENAME TO renamed");
         let constraint = fk::inline(&context, &FullName::with_schema("main", "child"));
         assert_eq!(
-            constraint.primary_key_table(),
-            Some(&fk::name("main", "renamed"))
+            constraint.primary_key_table(&context),
+            Some(fk::name("main", "renamed"))
         );
         assert!(context.problems().is_empty());
         assert_eq!(
-            fk::inline(&parent, &FullName::with_schema("main", "child")).primary_key_table(),
-            Some(&fk::name("main", "parent"))
+            fk::inline(&parent, &FullName::with_schema("main", "child")).primary_key_table(&parent),
+            Some(fk::name("main", "parent"))
         );
         let oracle = ::rusqlite::Connection::open_in_memory()?;
         oracle.execute_batch("CREATE TABLE Parent(id PRIMARY KEY); CREATE TABLE child(id REFERENCES PARENT(id)); ALTER TABLE pArEnT RENAME TO renamed;")?;
@@ -711,7 +685,10 @@ mod test_foreign_key_bindings {
             .get_table_impl(fk::name("a", "child").full_name())
             .unwrap();
         let constraint = child.constraint("fk").unwrap().as_foreign_key().unwrap();
-        assert_eq!(constraint.target_table(), Some(&fk::name("a", "child")));
+        assert_eq!(
+            constraint.target_table(&context),
+            Some(fk::name("a", "child"))
+        );
         assert_eq!(
             constraint.target_columns(),
             Some([ColumnName::from("id")].as_slice())
@@ -738,8 +715,8 @@ mod test_foreign_key_bindings {
                 .unwrap()
                 .as_foreign_key()
                 .unwrap()
-                .target_table(),
-            Some(&fk::name("a", "child"))
+                .target_table(&context),
+            Some(fk::name("a", "child"))
         );
         assert!(context.problems().is_empty(), "{:?}", context.problems());
     }
@@ -769,8 +746,8 @@ mod test_foreign_key_bindings {
                 .unwrap()
                 .as_foreign_key()
                 .unwrap()
-                .target_table(),
-            Some(&fk::name(own, "parent"))
+                .target_table(&context),
+            Some(fk::name(own, "parent"))
         );
         let rename = format!("ALTER TABLE {other}.parent RENAME TO unrelated");
         let context = fk::apply_sqlite(context, &rename);
@@ -781,8 +758,8 @@ mod test_foreign_key_bindings {
                 .unwrap()
                 .as_foreign_key()
                 .unwrap()
-                .target_table(),
-            Some(&fk::name(own, "parent"))
+                .target_table(&context),
+            Some(fk::name(own, "parent"))
         );
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let oracle = ::rusqlite::Connection::open_in_memory()?;

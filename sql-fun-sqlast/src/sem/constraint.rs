@@ -76,9 +76,9 @@ impl Constraint {
             return Ok(Vec::new());
         }
         Ok(self
-            .implicit_changes()?
+            .implicit_changes(target)?
             .into_iter()
-            .map(|change| change.into_index().with_table_identity(target.full_name()))
+            .map(ImplicitChange::into_index)
             .collect())
     }
     /// Inspect a table CHECK, including a rejected definition's retained expression.
@@ -145,11 +145,8 @@ impl Constraint {
 
     pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
         match self {
-            Self::Check(value) => value.rename_relation(old, new),
             Self::NotNull(value, _) => value.rename_relation(old, new),
-            Self::PrimaryKey(value) => value.rename_relation(old, new),
-            Self::Unique(value) => value.rename_relation(old, new),
-            Self::Foreign(value) => value.rename_relation(old, new),
+            Self::PrimaryKey(_) | Self::Unique(_) | Self::Foreign(_) | Self::Check(_) => (),
         }
     }
 
@@ -268,9 +265,9 @@ mod test_rename_index_backed_constraint {
         let table = TableName::from(FullName::with_schema("public", "items"));
         let keys = [ColumnName::from("id")];
         let mut constraint = if primary {
-            Constraint::PrimaryKey(PrimaryKeyConstraint::new("old", &table, &keys))
+            Constraint::PrimaryKey(PrimaryKeyConstraint::new("old", &keys))
         } else {
-            Constraint::Unique(UniqueConstraint::new("old", &table, &keys))
+            Constraint::Unique(UniqueConstraint::new("old", &keys))
         };
 
         assert!(constraint.rename_index_backed_constraint("new"));
@@ -303,11 +300,14 @@ impl Constraint {
     }
 
     /// get constraint derive index definition
-    pub fn implicit_changes(&self) -> Result<Vec<ImplicitChange>, AnalysisError> {
+    pub fn implicit_changes(
+        &self,
+        table: &TableName,
+    ) -> Result<Vec<ImplicitChange>, AnalysisError> {
         match self {
             Self::Check(_) | Self::NotNull(..) => Ok(Vec::new()),
-            Self::PrimaryKey(pk) => pk.implicit_changes(),
-            Self::Unique(u) => u.implicit_changes(),
+            Self::PrimaryKey(pk) => pk.implicit_changes(table),
+            Self::Unique(u) => u.implicit_changes(table),
             Self::Foreign(f) => f.implicit_changes(),
         }
     }
@@ -439,7 +439,7 @@ impl Constraint {
                         .iter()
                         .any(|name| change.matches_name(context, name)))
                     || (!sqlite
-                        && key.target_table() == Some(change.table())
+                        && key.target_table(context).as_ref() == Some(change.table())
                         && key.target_columns().is_some_and(|columns| {
                             columns
                                 .iter()

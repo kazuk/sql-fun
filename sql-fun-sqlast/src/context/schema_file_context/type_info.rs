@@ -1,3 +1,4 @@
+use crate::sem::TableId;
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
@@ -353,15 +354,15 @@ mod creation_location_tests {
 }
 
 impl TypeInfoWrite for SchemaFileContext {
-    fn insert_table_ref_type(&mut self, name: &TableName) {
+    fn insert_table_ref_type(&mut self, name: &TableName, id: TableId) {
         self.inner
             .catalog
             .vacate_generated_array_name(name.full_name());
         self.inner.catalog.renamed_types.remove(name.full_name());
-        self.inner.catalog.types.insert_table_ref(name);
+        self.inner.catalog.types.insert_table_ref(name, id);
         self.inner
             .catalog
-            .register_row_type_dependency(name.full_name());
+            .register_row_type_dependency(name.full_name(), id);
     }
 
     fn insert_create_composite_type(
@@ -385,7 +386,7 @@ impl TypeInfoWrite for SchemaFileContext {
         self.inner
             .catalog
             .register_column_types(name, &create_comp_type.get_column_collection());
-        self.inner.catalog.register_array_dependency(name, false);
+        self.inner.catalog.register_array_dependency(name);
         self.record_named_extension_member(ObjectKind::TYPE, name);
     }
 
@@ -401,7 +402,7 @@ impl TypeInfoWrite for SchemaFileContext {
         if let Some(base) = create_domain.base_type() {
             self.inner.catalog.register_type_reference(&dependent, base);
         }
-        self.inner.catalog.register_array_dependency(name, false);
+        self.inner.catalog.register_array_dependency(name);
         self.record_named_extension_member(ObjectKind::DOMAIN, name);
     }
 
@@ -414,7 +415,7 @@ impl TypeInfoWrite for SchemaFileContext {
         if definition.is_shell() {
             self.record_named_extension_member(ObjectKind::TYPE, name);
         } else if definition.has_postgres_array_type() {
-            self.inner.catalog.register_array_dependency(name, false);
+            self.inner.catalog.register_array_dependency(name);
         }
     }
 
@@ -452,7 +453,7 @@ impl TypeInfoWrite for SchemaFileContext {
         }
         catalog.rename_extension_member(kind, old, new);
         catalog.rename_declared_type_dependencies(old, new, &definition);
-        updates.commit(catalog, &destination);
+        updates.commit(catalog);
         Ok(())
     }
 
@@ -469,13 +470,14 @@ impl TypeInfoWrite for SchemaFileContext {
             .catalog
             .types
             .insert_create_enum(name, create_enum);
-        self.inner.catalog.register_array_dependency(name, false);
+        self.inner.catalog.register_array_dependency(name);
         self.record_named_extension_member(ObjectKind::TYPE, name);
     }
 }
 
 #[cfg(test)]
 mod type_rename_tests {
+    use crate::context::TableInfoRead;
     use crate::{
         context::{BaseParseContext, ParseContext, TypeInfoRead, dependency::DependencyIdentity},
         names::FullName,
@@ -783,7 +785,12 @@ mod type_rename_tests {
         let domain = FullName::with_schema("public", "feeling");
         let table = FullName::with_schema("public", "items");
         for (column, array) in [("m", false), ("ms", true)] {
-            let dependent = DependencyIdentity::Column(table.clone(), column.into());
+            let dependent = DependencyIdentity::TableColumn(
+                TableInfoRead::get_table_impl(&context, &table)
+                    .unwrap()
+                    .id(),
+                column.into(),
+            );
             let renamed = DependencyIdentity::Type(
                 TypeReference::bind_catalog_name(&context, &new, array).unwrap(),
             );
@@ -894,8 +901,8 @@ impl TypeDefinitionCollection {
         }
     }
 
-    pub(super) fn insert_table_ref(&mut self, table_name: &TableName) {
-        let table_ref = TypeDefinition::table_ref(table_name);
+    pub(super) fn insert_table_ref(&mut self, table_name: &TableName, id: TableId) {
+        let table_ref = TypeDefinition::table_ref(table_name, id);
         self.store_definition(table_name.full_name(), table_ref, None);
     }
 

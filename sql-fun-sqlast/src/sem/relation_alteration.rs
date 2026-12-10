@@ -156,6 +156,18 @@ impl RelationAlteration {
         context: &mut impl ParseContext,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<SemAst, AnalysisError> {
+        let mut statement = Self::analyze_commands(ast, context, source)?;
+        if let SemAst::AlterTable(table) = &mut statement {
+            table.bind_target(context);
+        }
+        Ok(statement)
+    }
+
+    fn analyze_commands(
+        ast: &AstAlterRelation,
+        context: &mut impl ParseContext,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Result<SemAst, AnalysisError> {
         if ReplicaIdentityChange::is_ast_relation(ast) {
             return ReplicaIdentityChange::analyze_relation(ast, context, source);
         }

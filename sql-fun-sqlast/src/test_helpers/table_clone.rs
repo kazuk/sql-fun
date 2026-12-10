@@ -24,7 +24,7 @@ pub(crate) fn table_with_primary_key() -> Result<CreateTable, AnalysisError> {
         false,
         &source,
     );
-    let primary_key = PrimaryKeyConstraint::new("items_pk", &name, &[id]);
+    let primary_key = PrimaryKeyConstraint::new("items_pk", &[id]);
     let constraint = Constraint::primary_key(&primary_key);
     let alteration = AlterTable::new(
         &name,

@@ -1,3 +1,4 @@
+use crate::sem::TableId;
 mod cte_column_ref;
 mod invalid_column_ref;
 mod merge_record_column_ref;
@@ -26,7 +27,7 @@ pub use self::{
 use crate::{
     ast::{Expr, Name},
     context::ParseContext,
-    names::{AliasName, ColumnName, CteName, FullName, TableName},
+    names::{AliasName, ColumnName, CteName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnDefinition, ColumnRename, DeleteRowColumn,
         DeleteRowVersion, SemScalarExpr, TypeReference, ViewId, WildcardQualifiers,
@@ -59,6 +60,7 @@ pub enum ColumnReferenceExpr {
     /// Table column
     TableColumn(TableColumnRef),
     /// PostgreSQL system attribute, separate from declared table columns.
+    #[serde(skip)]
     SystemColumn(SystemColumnRef),
     /// View column
     #[serde(skip)]
@@ -162,7 +164,6 @@ impl ColumnReferenceExpr {
     pub(in crate::sem) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
         match self {
             Self::TableColumn(value) => value.rename_relation(old, new),
-            Self::SystemColumn(value) => value.rename_relation(old, new),
             _ => {}
         }
     }
@@ -264,7 +265,7 @@ impl ColumnReferenceExpr {
     pub(crate) fn system_column(
         alias: &AliasName,
         column: &ColumnName,
-        table: &TableName,
+        table: TableId,
         column_type: &TypeReference,
         nullable: bool,
     ) -> Self {
@@ -309,9 +310,8 @@ impl ColumnReferenceExpr {
         }
     }
 
-    pub(crate) fn bound_view_column(&self, view: &FullName, id: ViewId) -> Option<&ColumnName> {
+    pub(crate) fn bound_view_column(&self, id: ViewId) -> Option<&ColumnName> {
         match self {
-            Self::TableColumn(column) if column.belongs_to(view) => Some(column.get_column_name()),
             Self::ViewColumn(column) if column.view_id() == id => Some(column.get_column_name()),
             _ => None,
         }
@@ -332,7 +332,17 @@ impl ColumnReferenceExpr {
     pub(crate) fn table_column(
         alias: &AliasName,
         column: &ColumnName,
-        table: &TableName,
+        table: TableId,
+        definition: Option<&ColumnDefinition>,
+        nullable: bool,
+    ) -> Self {
+        Self::table_column_in_scope(alias, column, Some(table), definition, nullable)
+    }
+
+    pub(crate) fn table_column_in_scope(
+        alias: &AliasName,
+        column: &ColumnName,
+        table: Option<TableId>,
         definition: Option<&ColumnDefinition>,
         nullable: bool,
     ) -> Self {
@@ -552,7 +562,7 @@ impl ColumnReferenceExpr {
                 let column = value.get_column_def().as_ref()?.name().as_ref()?;
                 Some(AccessColumn::new(
                     AccessObjectKind::table(),
-                    value.relation(),
+                    value.relation(context)?,
                     column,
                 ))
             }
@@ -568,7 +578,7 @@ impl ColumnReferenceExpr {
             }
             Self::SystemColumn(value) => Some(AccessColumn::new(
                 AccessObjectKind::table(),
-                value.relation(),
+                value.relation(context)?,
                 value.attribute(),
             )),
             Self::DeleteRow(value) => value.source().access_column(context),
@@ -582,9 +592,11 @@ impl ColumnReferenceExpr {
     pub(crate) fn projection_expression(
         &self,
         bindings: &WildcardQualifiers,
+        context: &impl ParseContext,
     ) -> Result<Expr, WildcardRewriteError> {
         if let Some(table) = self.table_column_reference()
-            && let Some(qualifier) = bindings.reference_for(table.relation(), table.alias())
+            && let Some(relation) = table.relation(context)
+            && let Some(qualifier) = bindings.reference_for(relation, table.alias())
         {
             let mut parts = qualifier.to_vec();
             parts.push(self.get_column_name().to_string());
@@ -611,8 +623,10 @@ impl ColumnReferenceExpr {
     ) -> Result<(), AnalysisError> {
         match self {
             Self::TableColumn(value) => {
-                if let Some(column) = value.bound_column() {
-                    visitor.schema_column(value.relation(), false, column)?;
+                if let Some(column) = value.bound_column()
+                    && let Some(id) = value.table_id()
+                {
+                    visitor.schema_table_column(id, column)?;
                 }
             }
             Self::ViewColumn(value) => {
@@ -623,7 +637,7 @@ impl ColumnReferenceExpr {
                 }
             }
             Self::SystemColumn(value) => {
-                visitor.schema_column(value.relation(), false, value.attribute())?
+                visitor.schema_table_column(value.table_id(), value.attribute())?
             }
             Self::DeleteRow(value) => value.source().visit_reference(visitor)?,
             Self::MergeRecord(value) => value.source().visit_reference(visitor)?,

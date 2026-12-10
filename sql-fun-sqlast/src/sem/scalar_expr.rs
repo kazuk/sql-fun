@@ -755,13 +755,9 @@ impl SemScalarExpr {
             _ => unreachable!("row-image lookup must produce a column reference"),
         }
     }
-    pub(crate) fn bound_view_column(
-        &self,
-        view: &NamesFullName,
-        id: ViewId,
-    ) -> Option<&ColumnName> {
+    pub(crate) fn bound_view_column(&self, id: ViewId) -> Option<&ColumnName> {
         if let Self::ColumnRef(column) = self {
-            column.bound_view_column(view, id)
+            column.bound_view_column(id)
         } else {
             None
         }
@@ -1261,8 +1257,9 @@ impl SemScalarExpr {
 
 #[cfg(test)]
 mod test_get_column_def_and_name {
+    use crate::sem::TableId;
     use crate::{
-        names::{AliasName, ColumnName, FullName, TableName},
+        names::{AliasName, ColumnName, FullName},
         sem::{
             CastContext, CastDefinition, PgBuiltInType,
             create_table::ColumnDefinition,
@@ -1280,10 +1277,11 @@ mod test_get_column_def_and_name {
     ) -> SemScalarExpr {
         let alias = AliasName::from("t");
         let column = ColumnName::from(column_name);
-        let table_name = TableName::from(FullName::with_schema("public", "tbl"));
+        let table_id = TableId::allocate();
         let col_def =
             ColumnDefinition::new(&Some(column.clone()), Some(column_type), is_not_null, &[]);
-        let table_column = TableColumnRef::new(&alias, &column, &table_name, Some(&col_def), false);
+        let table_column =
+            TableColumnRef::new(&alias, &column, Some(table_id), Some(&col_def), false);
         SemScalarExpr::ColumnRef(ColumnReferenceExpr::TableColumn(table_column))
     }
 
@@ -2292,7 +2290,7 @@ impl SemScalarExpr {
         context: &impl ParseContext,
     ) -> Result<AstExpr, WildcardRewriteError> {
         with_stack(|| match self {
-            Self::ColumnRef(value) => value.projection_expression(bindings),
+            Self::ColumnRef(value) => value.projection_expression(bindings, context),
             Self::Coalesce(value) => value.projection_expression(bindings, context),
             Self::ImplicitCast(value) => value.projection_expression(bindings, context),
             Self::TypeCast(value) => value.projection_expression(bindings, context),

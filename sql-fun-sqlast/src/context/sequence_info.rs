@@ -1,3 +1,4 @@
+use crate::sem::TableId;
 use crate::{
     names::{FullName, TableName},
     sem::{AlterSequence, AnalysisError, CreateSequence, CreateTable, DropSequence},
@@ -10,7 +11,12 @@ pub trait SequenceInfoRead {
         Vec::new()
     }
 
-    /// Existing sequences dependent on this exact owning table.
+    /// Enumerate sequences owned by the bound table.
+    fn sequences_owned_by_table(&self, _id: TableId) -> Vec<CreateSequence> {
+        Vec::new()
+    }
+
+    /// Sequences dependent on the relation currently visible under this name.
     fn sequences_owned_by(&self, _table: &TableName) -> Vec<CreateSequence> {
         Vec::new()
     }

@@ -1,18 +1,20 @@
 //! Completed column-rename analysis and exact dependency matching.
 
+use crate::sem::CreateTable;
 mod sqlite;
 
 use crate::{
     ast::{AlterCommand as AstAlterCommand, Dialect},
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
-    sem::{AnalysisError, AnalysisProblem, ColumnDefinition},
+    sem::{AnalysisError, AnalysisProblem, ColumnDefinition, TableId},
 };
 
 /// A column rename retains its source binding and applicability independently of diagnostics.
 #[derive(Debug, Clone)]
 pub struct ColumnRename {
     table: TableName,
+    table_id: Option<TableId>,
     requested: ColumnName,
     source: Option<ColumnDefinition>,
     destination: ColumnName,
@@ -67,8 +69,13 @@ impl ColumnRename {
             context.report_analysis_problem(AnalysisProblem::column_already_exists(table, to))?;
         }
         let mut rename = Self::new(table, from, binding, to, permitted, sqlite);
+        rename.table_id = definition.as_ref().map(CreateTable::id);
         rename.validate_dependencies(context)?;
         Ok((target, rename))
+    }
+
+    pub(crate) fn matches_table_id(&self, id: TableId) -> bool {
+        self.table_id == Some(id)
     }
 
     pub(crate) fn validate_dependencies(
@@ -95,6 +102,7 @@ impl ColumnRename {
     ) -> Self {
         Self {
             table: table.clone(),
+            table_id: None,
             requested: requested.clone(),
             source: source.cloned(),
             destination: destination.clone(),
@@ -128,9 +136,6 @@ impl ColumnRename {
     }
     pub(crate) const fn rewrites_outputs(&self) -> bool {
         self.rewrites_outputs
-    }
-    pub(crate) fn matches_table(&self, table: &TableName) -> bool {
-        table == &self.table
     }
     pub(crate) fn rename_name(&self, name: &mut ColumnName) {
         if let Some(column) = &self.source

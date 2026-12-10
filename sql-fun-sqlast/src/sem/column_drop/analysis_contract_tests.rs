@@ -73,7 +73,7 @@ fn outcomes_preserve_input_catalog(
         assert!(table.alter_statements().is_empty());
     }
     if sql.contains("absent") {
-        assert!(alter.resolved_target().is_none());
+        assert!(alter.resolved_target(result.context()).is_none());
     }
     if outcome == ColumnDropOutcome::Rejected {
         assert!(!change.problems().is_empty());
@@ -199,8 +199,8 @@ fn quoted_names_retain_bindings_and_original_definition() -> testresult::TestRes
     let alter = result.ast().alter_table_statement().unwrap();
     let change = alter.commands()[0].column_drop().unwrap();
     assert_eq!(
-        alter.resolved_target(),
-        Some(&TableName::from(column_rename::name("t")))
+        alter.resolved_target(result.context()),
+        Some(TableName::from(column_rename::name("t")))
     );
     assert_eq!(change.requested().as_str(), "A");
     assert_eq!(

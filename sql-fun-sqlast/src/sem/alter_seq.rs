@@ -1,6 +1,7 @@
+use crate::sem::TableId;
 use crate::{
     ast::{AlterSequence as AstAlterSequence, Name as AstName},
-    names::{CatalogName, ColumnName, FullName, LocalName, TableName},
+    names::{CatalogName, ColumnName, FullName, LocalName},
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, CreateSequence, Kind,
         OwnerSpecification, ParseContext, SemAst, SourcePathWithSpan, ViewId,
@@ -392,7 +393,10 @@ mod rename_tests {
         assert_eq!(recorded.span(), expected.span());
         let table = FullName::with_schema("public", "items");
         let column = ColumnName::from("id");
-        let owner = DependencyIdentity::Column(table.clone(), column.clone());
+        let owner = DependencyIdentity::TableColumn(
+            TableInfoRead::get_table_impl(&child, &table).unwrap().id(),
+            column.clone(),
+        );
         assert_eq!(
             child.dependency_targets(&destination),
             std::slice::from_ref(&owner)
@@ -409,7 +413,10 @@ mod rename_tests {
         assert!(child.registered_dependents(&original).is_empty());
         assert_eq!(child.registered_dependents(&destination).len(), 2);
         for table in [table, FullName::with_schema("public", "consumer")] {
-            let default = DependencyIdentity::ColumnDefault(table, column.clone());
+            let default = DependencyIdentity::ColumnDefault(
+                TableInfoRead::get_table_impl(&child, &table).unwrap().id(),
+                column.clone(),
+            );
             assert_eq!(
                 child.dependency_targets(&default),
                 std::slice::from_ref(&destination)
@@ -581,9 +588,9 @@ mod rename_tests {
 #[derive(Clone, Debug)]
 pub struct SequenceDependency(Option<SequenceOwnership>);
 
-impl From<Option<&TableName>> for SequenceDependency {
-    fn from(relation: Option<&TableName>) -> Self {
-        Self(relation.cloned().map(SequenceOwnership::Relation))
+impl From<Option<TableId>> for SequenceDependency {
+    fn from(relation: Option<TableId>) -> Self {
+        Self(relation.map(SequenceOwnership::Relation))
     }
 }
 
@@ -610,11 +617,10 @@ impl SequenceDependency {
     }
 
     /// Bound owning table, if the OWNED BY target is a table.
-    pub const fn relation(&self) -> Option<&TableName> {
-        if let Some(owning) = &self.0 {
-            owning.table()
-        } else {
-            None
+    pub const fn table_id(&self) -> Option<TableId> {
+        match &self.0 {
+            Some(owning) => owning.table_id(),
+            None => None,
         }
     }
 }
@@ -677,6 +683,7 @@ impl AlterSequence {
 
 #[cfg(test)]
 mod owning_column_tests {
+    use crate::context::TableInfoRead;
     use crate::{
         context::{BaseParseContext, SequenceInfoRead, dependency::DependencyIdentity},
         names::{ColumnName, FullName},
@@ -706,8 +713,10 @@ mod owning_column_tests {
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let name = FullName::with_schema("public", "counter");
         let identity = DependencyIdentity::Sequence(name.clone());
-        let previous = DependencyIdentity::Column(
-            FullName::with_schema("public", "items"),
+        let previous = DependencyIdentity::TableColumn(
+            TableInfoRead::get_table_impl(&context, &FullName::with_schema("public", "items"))
+                .unwrap()
+                .id(),
             ColumnName::from("id"),
         );
         let (statement, context) = apply_ownership_sql(
@@ -724,7 +733,7 @@ mod owning_column_tests {
         let sequence = context.get_sequence_impl(&name).unwrap();
         assert_eq!(sequence.alter_statements().len(), 2);
         assert_eq!(
-            sequence.owned_by().unwrap().full_name(),
+            sequence.owned_by(&context).unwrap(),
             &FullName::with_schema("public", "items")
         );
         Ok(())

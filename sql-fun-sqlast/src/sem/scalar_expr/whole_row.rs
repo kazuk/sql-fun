@@ -4,7 +4,7 @@ use crate::{
     names::{AliasName, ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, ColumnRename,
-        QueryProblem, SemScalarExpr, TypeDefinition, TypeReference, ViewId,
+        QueryProblem, SemScalarExpr, TableId, TypeDefinition, TypeReference, ViewId,
         scalar_expr::indirect::IndirectionExpr,
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
@@ -29,7 +29,8 @@ enum RowLookup {
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 struct RowSource {
     alias: AliasName,
-    relation: Option<FullName>,
+    #[serde(skip)]
+    table: Option<TableId>,
     type_ref: Option<TypeReference>,
     levels_up: usize,
     not_null: Option<bool>,
@@ -54,8 +55,8 @@ impl WholeRowExpr {
     }
 
     pub(super) fn rename_column(&mut self, rename: &ColumnRename) {
-        if let RowLookup::Source(source) = &self.lookup
-            && source.relation.as_ref() == Some(rename.table().full_name())
+        if let Some(id) = self.table_id()
+            && rename.matches_table_id(id)
         {
             for field in &mut self.fields.0 {
                 if let Some(name) = field.value.renamed_column_output(rename) {
@@ -66,20 +67,20 @@ impl WholeRowExpr {
     }
 
     pub(super) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        if let RowLookup::Source(source) = &mut self.lookup {
-            if source.relation.as_ref() == Some(old.full_name()) {
-                source.relation = Some(new.full_name().clone());
-            }
-            if let Some(ty) = &mut source.type_ref {
-                ty.rename_relation(old, new);
-            }
+        let source = match &mut self.lookup {
+            RowLookup::Source(source) => source,
+            RowLookup::View(view) => &mut view.source,
+            RowLookup::Failed(_) => return,
+        };
+        if let Some(ty) = &mut source.type_ref {
+            ty.rename_relation(old, new);
         }
     }
 
     pub(crate) fn resolved(
         qualifier: &FullName,
         alias: &AliasName,
-        relation: Option<&FullName>,
+        table: Option<TableId>,
         type_ref: Option<&TypeReference>,
         levels_up: usize,
         not_null: Option<bool>,
@@ -87,7 +88,7 @@ impl WholeRowExpr {
     ) -> Self {
         Self {
             qualifier: qualifier.clone(),
-            lookup: RowLookup::source(alias, relation, type_ref, levels_up, not_null),
+            lookup: RowLookup::source(alias, table, type_ref, levels_up, not_null),
             fields: fields.clone(),
         }
     }
@@ -122,7 +123,7 @@ impl WholeRowExpr {
     }
 
     pub(crate) const fn is_nominal_relation(&self) -> bool {
-        self.relation().is_some() || self.view_id().is_some()
+        self.table_id().is_some() || self.view_id().is_some()
     }
 
     pub(crate) fn with_view_id(mut self, id: Option<ViewId>) -> Self {
@@ -138,12 +139,16 @@ impl WholeRowExpr {
     }
 
     /// Nominal table identity, when the selected source is a table.
-    pub const fn relation(&self) -> Option<&FullName> {
-        if let Some(source) = self.lookup.source_ref() {
-            source.relation.as_ref()
-        } else {
-            None
+    pub const fn table_id(&self) -> Option<TableId> {
+        match &self.lookup {
+            RowLookup::Source(source) => source.table,
+            RowLookup::View(_) | RowLookup::Failed(_) => None,
         }
+    }
+
+    /// Current name of the bound table in the effective catalog.
+    pub fn relation<'a>(&self, context: &'a impl ParseContext) -> Option<&'a FullName> {
+        Some(context.get_table_by_id(self.table_id()?)?.0)
     }
     /// Query levels between this reference and its selected source.
     pub fn levels_up(&self) -> Option<usize> {
@@ -176,7 +181,9 @@ impl WholeRowExpr {
         Ok(())
     }
     pub(super) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
-        if let Some(id) = self.view_id() {
+        if let Some(id) = self.table_id() {
+            visitor.schema_table(id)?;
+        } else if let Some(id) = self.view_id() {
             visitor.schema_view(id)?;
         }
         self.fields.visit(visitor)?;
@@ -187,13 +194,13 @@ impl WholeRowExpr {
 impl RowLookup {
     fn source(
         alias: &AliasName,
-        relation: Option<&FullName>,
+        table: Option<TableId>,
         type_ref: Option<&TypeReference>,
         levels_up: usize,
         not_null: Option<bool>,
     ) -> Self {
         Self::Source(Box::new(RowSource::new(
-            alias, relation, type_ref, levels_up, not_null,
+            alias, table, type_ref, levels_up, not_null,
         )))
     }
     const fn failed(failure: RowFailure) -> Self {
@@ -411,14 +418,14 @@ impl WholeRowFields {
 impl RowSource {
     fn new(
         alias: &AliasName,
-        relation: Option<&FullName>,
+        table: Option<TableId>,
         type_ref: Option<&TypeReference>,
         levels_up: usize,
         not_null: Option<bool>,
     ) -> Self {
         Self {
             alias: alias.clone(),
-            relation: relation.cloned(),
+            table,
             type_ref: type_ref.cloned(),
             levels_up,
             not_null,

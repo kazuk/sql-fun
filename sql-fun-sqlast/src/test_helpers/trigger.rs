@@ -1,3 +1,4 @@
+use crate::sem::TableId;
 use crate::{
     AstAndContextPair,
     ast::{CreateTableMode, CreateTrigger, Dialect, StatementKind, StatementNode},
@@ -12,22 +13,29 @@ use crate::{
     test_helpers::{TestParseContext, create_cache_context, source_span},
 };
 
-pub(crate) fn bound_sources(query: &mut SelectStatement) -> Result<Vec<String>, AnalysisError> {
-    #[derive(Default)]
-    struct BoundSources(Vec<String>);
-    impl crate::sem::traversal::SemanticVisitorMut for BoundSources {
+pub(crate) fn bound_sources<C: ParseContext>(
+    query: &mut SelectStatement,
+    context: &C,
+) -> Result<Vec<String>, AnalysisError> {
+    struct BoundSources<'a, C>(&'a C, Vec<String>);
+    impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for BoundSources<'_, C> {
+        fn table_identity(&mut self, id: TableId) {
+            if let Some((name, _)) = self.0.get_table_by_id(id) {
+                self.relation_identity(name);
+            }
+        }
         fn relation_identity(&mut self, name: &FullName) {
-            self.0.push(name.to_string());
+            self.1.push(name.to_string());
         }
         fn relation(&mut self, name: Option<&str>, _alias: &str, _columns: &[String]) {
             if let Some(name) = name {
-                self.0.push(name.to_owned());
+                self.1.push(name.to_owned());
             }
         }
     }
-    let mut sources = BoundSources::default();
+    let mut sources = BoundSources(context, Vec::new());
     query.walk(&mut sources)?;
-    Ok(sources.0)
+    Ok(sources.1)
 }
 pub(crate) fn catalog(dialect: Dialect) -> TestParseContext {
     let mut context = TestParseContext::default().with_dialect(dialect);

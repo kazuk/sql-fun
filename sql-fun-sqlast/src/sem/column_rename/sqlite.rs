@@ -1,5 +1,6 @@
 //! SQLite validates the rewritten namespaces before committing a schema rename.
 
+use crate::sem::TableId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
@@ -62,7 +63,7 @@ impl ColumnRename {
                 for trigger in triggers.resolve(context, &name) {
                     let mut trigger = trigger.clone();
                     let checkpoint = validator.problems.len();
-                    validator.affected = trigger.target() == self.table().full_name();
+                    validator.affected = trigger.target(context) == Some(self.table().full_name());
                     trigger.rename_column_with(self, &mut validator)?;
                     if !validator.affected {
                         validator.problems.truncate(checkpoint);
@@ -224,6 +225,30 @@ impl<'a, C: ParseContext> RenameNamespaces<'a, C> {
                 unqualified: true,
             });
         }
+    }
+    fn source_binding(&mut self, relation: &FullName, alias: &AliasSpec) {
+        self.affected |= relation == self.rename.table().full_name()
+            || self.outputs.get(relation).is_some_and(|columns| {
+                self.context
+                    .get_view_impl(relation)
+                    .is_some_and(|view| columns != &view.result_columns().names())
+            });
+        let original = if let Some(table) = self.context.get_table_impl(relation) {
+            table.column_names()
+        } else if let Some(view) = self.context.get_view_impl(relation) {
+            view.result_columns().names()
+        } else {
+            Vec::new()
+        };
+        let mut columns = self
+            .outputs
+            .get(relation)
+            .cloned()
+            .unwrap_or_else(|| original.clone());
+        if relation == self.rename.table().full_name() {
+            self.rename.rename_names(&mut columns);
+        }
+        self.add_source(alias, &original, &columns);
     }
     fn add_source(&mut self, alias: &AliasSpec, original: &[ColumnName], columns: &[ColumnName]) {
         if let Some(scope) = self.scopes.last_mut() {
@@ -396,30 +421,12 @@ impl<C: ParseContext> SemanticVisitorMut for RenameNamespaces<'_, C> {
             self.source_binding(name, alias);
         }
     }
-    fn source_binding(&mut self, relation: &FullName, alias: &AliasSpec) {
-        self.affected |= relation == self.rename.table().full_name()
-            || self.outputs.get(relation).is_some_and(|columns| {
-                self.context
-                    .get_view_impl(relation)
-                    .is_some_and(|view| columns != &view.result_columns().names())
-            });
-        let original = if let Some(table) = self.context.get_table_impl(relation) {
-            table.column_names()
-        } else if let Some(view) = self.context.get_view_impl(relation) {
-            view.result_columns().names()
-        } else {
-            Vec::new()
-        };
-        let mut columns = self
-            .outputs
-            .get(relation)
-            .cloned()
-            .unwrap_or_else(|| original.clone());
-        if relation == self.rename.table().full_name() {
-            self.rename.rename_names(&mut columns);
+    fn table_source(&mut self, id: TableId, alias: &AliasSpec) {
+        if let Some((name, _)) = self.context.get_table_by_id(id) {
+            self.source_binding(name, alias);
         }
-        self.add_source(alias, &original, &columns);
     }
+
     fn derived_binding(&mut self, alias: &AliasSpec, columns: &[ColumnName]) {
         let original = self
             .source_outputs

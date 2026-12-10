@@ -110,7 +110,7 @@ mod test_sampling_semantics {
         );
         let encoded = ::serde_json::to_string(sample)?;
         let restored: TableSampleSource = ::serde_json::from_str(&encoded)?;
-        assert_eq!(sample, &restored);
+        assert_eq!(::serde_json::to_string(&restored)?, encoded);
         Ok(())
     }
 

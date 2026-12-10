@@ -1,5 +1,5 @@
 use crate::{
-    context::{BaseParseContext, ParseContext, TableInfoWrite, ViewInfoRead},
+    context::{BaseParseContext, ParseContext, TableInfoWrite},
     names::{FullName, TableName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, CreateRule, RuleIdentity, RuleReferences, ViewLike,
@@ -96,6 +96,8 @@ pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
     where
         Self: ParseContext,
     {
+        let binding = identity.clone().bind_in_catalog(&self);
+        let identity = &binding;
         if let Some(mut table) = self.get_table(&TableName::from(target.clone())).cloned() {
             if associate {
                 table.associate_rule(identity);
@@ -118,24 +120,29 @@ pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
 }
 
 impl RuleIdentity {
-    pub(crate) fn bind_in_catalog(self, catalog: &impl ViewInfoRead) -> Self {
-        if self.view_id().is_some() {
-            return self;
-        }
-        let name = self.target();
-        let Some(view) = catalog.get_view_impl(name) else {
+    pub(crate) fn bind_in_catalog(self, catalog: &impl BaseParseContext) -> Self {
+        let Some(name) = self.target() else {
             return self;
         };
-        self.with_bound_view(view.id())
+        if let Some(table) = catalog.get_table_impl(name) {
+            self.with_bound_table(table.id())
+        } else if let Some(view) = catalog.get_view_impl(name) {
+            self.with_bound_view(view.id())
+        } else {
+            self
+        }
     }
 
     pub(crate) fn current_target<'a>(
         &'a self,
-        catalog: &'a impl ViewInfoRead,
+        catalog: &'a impl BaseParseContext,
     ) -> Option<&'a FullName> {
-        match self.view_id() {
-            Some(id) => Some(catalog.get_view_by_id(id)?.0),
-            None => Some(self.target()),
+        if let Some(id) = self.table_id() {
+            Some(catalog.get_table_by_id(id)?.0)
+        } else if let Some(id) = self.view_id() {
+            Some(catalog.get_view_by_id(id)?.0)
+        } else {
+            self.target()
         }
     }
 }

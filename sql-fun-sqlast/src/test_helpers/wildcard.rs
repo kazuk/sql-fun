@@ -1,6 +1,7 @@
+use crate::context::ParseContext;
+use crate::context::TableInfoRead;
 use crate::{
     ast::{Dialect, Statement},
-    context::ParseContext as _,
     names::{ColumnName, FullName, OperatorName, SchemaName, TableName},
     parse_statements,
     sem::{
@@ -85,7 +86,12 @@ pub(crate) fn rows_catalog() -> TestParseContext {
     let table = FullName::with_schema("public", "t");
     context.set_get_type_impl_result(
         &table,
-        &TypeDefinition::table_ref(&TableName::from(table.clone())),
+        &TypeDefinition::table_ref(
+            &TableName::from(table.clone()),
+            TableInfoRead::get_table_impl(&context, &table)
+                .unwrap()
+                .id(),
+        ),
     );
     context.setup_function(
         "rows_fun",
@@ -178,7 +184,7 @@ impl<'a, I: Iterator<Item = &'a ResultColumn>> RetainedColumnsAssertions for I {
 }
 pub(crate) trait WildcardGroupsAssertions {
     fn assert_groups(&self, locations: &[usize], dependencies: &[bool], names: &[&str]);
-    fn assert_relation_schemas(&self, schemas: &[&str]);
+    fn assert_relation_schemas(&self, schemas: &[&str], context: &impl ParseContext);
 }
 impl WildcardGroupsAssertions for WildcardExpansionCollection {
     fn assert_groups(&self, locations: &[usize], dependencies: &[bool], names: &[&str]) {
@@ -188,7 +194,7 @@ impl WildcardGroupsAssertions for WildcardExpansionCollection {
             group.columns().assert_retained_names(names[index]);
         }
     }
-    fn assert_relation_schemas(&self, schemas: &[&str]) {
+    fn assert_relation_schemas(&self, schemas: &[&str], context: &impl ParseContext) {
         for (index, group) in self.groups().iter().enumerate() {
             let reference = group
                 .columns()
@@ -199,8 +205,8 @@ impl WildcardGroupsAssertions for WildcardExpansionCollection {
                 .table_column_reference()
                 .unwrap();
             assert_eq!(
-                reference.relation(),
-                &crate::names::FullName::with_schema(schemas[index], "t")
+                reference.relation(context),
+                Some(&crate::names::FullName::with_schema(schemas[index], "t"))
             );
         }
     }

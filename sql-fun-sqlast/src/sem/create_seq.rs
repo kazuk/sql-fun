@@ -1,18 +1,20 @@
+use crate::context::BaseParseContext;
 mod ddl;
 
 use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterSequence, AnalysisError, ObjectPrivilegeDeclaration, OwnerSpecification,
-        SourcePathWithSpan, ViewId, alter_table::AlterObjSubCommand,
+        SourcePathWithSpan, TableId, ViewId, alter_table::AlterObjSubCommand,
     },
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug)]
 pub(crate) enum SequenceOwnership {
-    Relation(TableName),
-    Column(SequenceOwningColumn),
+    Relation(TableId),
+    TableColumn(TableId, ColumnName),
+    PendingSerialColumn(ColumnName),
     ViewColumn(ViewId, ColumnName),
 }
 
@@ -26,26 +28,13 @@ impl SequenceOwningColumn {
     const fn new(table: TableName, column: ColumnName) -> Self {
         Self { table, column }
     }
-
-    const fn table(&self) -> &TableName {
-        &self.table
-    }
-
-    const fn column(&self) -> &ColumnName {
-        &self.column
-    }
-
-    fn rename_table(&mut self, name: &TableName) {
-        self.table.clone_from(name);
-    }
 }
 
 impl SequenceOwnership {
-    pub(crate) const fn table(&self) -> Option<&TableName> {
+    pub(crate) const fn table_id(&self) -> Option<TableId> {
         match self {
-            Self::Relation(table) => Some(table),
-            Self::Column(owning) => Some(owning.table()),
-            Self::ViewColumn(..) => None,
+            Self::Relation(id) | Self::TableColumn(id, _) => Some(*id),
+            Self::ViewColumn(..) | Self::PendingSerialColumn(_) => None,
         }
     }
 
@@ -58,17 +47,10 @@ impl SequenceOwnership {
 
     pub(crate) const fn column(&self) -> Option<&ColumnName> {
         match self {
-            Self::Column(owning) => Some(owning.column()),
-            Self::ViewColumn(_, column) => Some(column),
+            Self::TableColumn(_, column)
+            | Self::ViewColumn(_, column)
+            | Self::PendingSerialColumn(column) => Some(column),
             Self::Relation(_) => None,
-        }
-    }
-
-    pub(crate) fn rename_table(&mut self, name: &TableName) {
-        match self {
-            Self::Relation(table) => table.clone_from(name),
-            Self::Column(owning) => owning.rename_table(name),
-            Self::ViewColumn(..) => (),
         }
     }
 }
@@ -160,14 +142,19 @@ impl CreateSequence {
         definition
     }
 
-    /// Dependency on an explicitly specified owning relation (not the role owner).
-    pub const fn owned_by(&self) -> Option<&TableName> {
-        if let Some(owning) = &self.owned_by {
-            owning.table()
-        } else {
-            None
+    /// Current name of the owning table in the effective catalog.
+    pub fn owned_by<'a>(&self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
+        Some(context.get_table_by_id(self.owning_table_id()?)?.0)
+    }
+
+    /// Bound table that owns this sequence, if any.
+    pub const fn owning_table_id(&self) -> Option<TableId> {
+        match &self.owned_by {
+            Some(owning) => owning.table_id(),
+            None => None,
         }
     }
+
     /// Bound view that owns this sequence, if any.
     pub const fn owning_view_id(&self) -> Option<ViewId> {
         match &self.owned_by {
@@ -185,26 +172,27 @@ impl CreateSequence {
         }
     }
 
-    pub(crate) fn bind_owner(&mut self, table: &TableName, column: &ColumnName) {
-        self.owned_by = Some(SequenceOwnership::Column(SequenceOwningColumn::new(
-            table.clone(),
-            column.clone(),
-        )));
+    pub(crate) fn bind_owner(&mut self, id: TableId, column: &ColumnName) {
+        self.owned_by = Some(SequenceOwnership::TableColumn(id, column.clone()));
+    }
+
+    pub(crate) fn stage_serial_owner(&mut self, column: ColumnName) {
+        self.owned_by = Some(SequenceOwnership::PendingSerialColumn(column));
+    }
+
+    pub(crate) fn bind_serial_owner(&mut self, id: Option<TableId>) {
+        if let Some(SequenceOwnership::PendingSerialColumn(column)) = &self.owned_by {
+            self.owned_by = id.map(|id| SequenceOwnership::TableColumn(id, column.clone()));
+        }
     }
 
     pub(crate) const fn can_apply(&self) -> bool {
         !self.rejected
     }
 
-    /// Retain a known OWNED BY relation dependency.
-    pub fn set_owned_by(&mut self, table: &TableName) {
-        self.owned_by = Some(SequenceOwnership::Relation(table.clone()));
-    }
-
-    pub(crate) fn rename_owning_table(&mut self, table: &TableName) {
-        if let Some(owning) = &mut self.owned_by {
-            owning.rename_table(table);
-        }
+    /// Retain a known OWNED BY table dependency.
+    pub fn set_owned_by(&mut self, id: TableId) {
+        self.owned_by = Some(SequenceOwnership::Relation(id));
     }
 
     /// Retained ownership; None means no ownership information was supplied.

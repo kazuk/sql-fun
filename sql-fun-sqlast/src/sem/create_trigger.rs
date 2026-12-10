@@ -1,3 +1,4 @@
+use crate::context::BaseParseContext;
 mod ast;
 
 use crate::{
@@ -5,7 +6,7 @@ use crate::{
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnDrop, ColumnRename,
-        ParseContext, SemAst, SemScalarExpr, SourcePathWithSpan, TypeReference, ViewId, ViewLike,
+        ParseContext, SemAst, SemScalarExpr, SourcePathWithSpan, TableId, TypeReference, ViewId,
         problem::TriggerProblem,
         traversal::{
             ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut, optional,
@@ -17,16 +18,69 @@ use crate::{
 #[derive(Debug, Clone)]
 pub struct TriggerIdentity {
     name: FullName,
-    relation: Option<FullName>,
-    view: Option<ViewId>,
+    relation: Option<TriggerRelation>,
 }
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum TriggerRelation {
+    Named(FullName),
+    Table(TableId),
+    View(ViewId),
+}
+
+impl TriggerRelation {
+    pub(crate) fn bind(name: &FullName, context: &impl BaseParseContext) -> Self {
+        if let Some(table) = context.get_table_impl(name) {
+            Self::Table(table.id())
+        } else if let Some(view) = context.get_view_impl(name) {
+            Self::View(view.id())
+        } else {
+            Self::Named(name.clone())
+        }
+    }
+
+    pub(crate) fn name<'a>(&'a self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
+        match self {
+            Self::Named(name) => Some(name),
+            Self::Table(id) => Some(context.get_table_by_id(*id)?.0),
+            Self::View(id) => Some(context.get_view_by_id(*id)?.0),
+        }
+    }
+
+    pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
+        match self {
+            Self::Named(name) => visitor.schema_relation_identity(name),
+            Self::Table(id) => visitor.schema_table(*id),
+            Self::View(id) => visitor.schema_view(*id),
+        }
+    }
+
+    fn visit_column<V: SemanticVisitor>(
+        &self,
+        column: &ColumnName,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
+        match self {
+            Self::Named(name) => visitor.schema_column(name, false, column),
+            Self::Table(id) => visitor.schema_table_column(*id, column),
+            Self::View(id) => visitor.schema_view_column(*id, column),
+        }
+    }
+
+    fn collect(&self, dependencies: &mut TriggerDependencies) {
+        match self {
+            Self::Named(name) => dependencies.relation_identity(name),
+            Self::Table(id) => dependencies.table_identity(*id),
+            Self::View(id) => dependencies.view_identity(*id),
+        }
+    }
+}
+
 impl TriggerIdentity {
     /// A relation-scoped PostgreSQL trigger.
     pub fn postgres(relation: &FullName, name: &FullName) -> Self {
         Self {
             name: name.clone(),
-            relation: Some(relation.clone()),
-            view: None,
+            relation: Some(TriggerRelation::Named(relation.clone())),
         }
     }
     /// A schema-scoped SQLite trigger (ASCII case insensitive).
@@ -36,20 +90,50 @@ impl TriggerIdentity {
         Self {
             name: FullName::new(&name.catalog().cloned(), &schema, &local),
             relation: None,
-            view: None,
         }
     }
     pub(crate) fn bind(self, context: &impl ParseContext) -> Self {
         self.bind_in_catalog(context)
     }
 
-    pub(crate) const fn with_bound_view(mut self, id: ViewId) -> Self {
-        self.view = Some(id);
+    pub(crate) fn with_bound_relation(mut self, relation: TriggerRelation) -> Self {
+        self.relation = Some(relation);
         self
     }
 
     pub(crate) const fn view_id(&self) -> Option<ViewId> {
-        self.view
+        if let Some(TriggerRelation::View(id)) = self.relation {
+            Some(id)
+        } else {
+            None
+        }
+    }
+
+    /// Bound owning table, for a table-scoped trigger.
+    pub const fn table_id(&self) -> Option<TableId> {
+        if let Some(TriggerRelation::Table(id)) = self.relation {
+            Some(id)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) const fn bound_relation(&self) -> Option<&TriggerRelation> {
+        self.relation.as_ref()
+    }
+
+    pub(crate) fn diagnostic_identity(
+        &self,
+        context: &impl BaseParseContext,
+    ) -> sql_fun_core::analysis_problem::TriggerIdentity {
+        if let Some(target) = self.current_relation(context) {
+            sql_fun_core::analysis_problem::TriggerIdentity::new(&format!(
+                "{} on {target}",
+                self.name()
+            ))
+        } else {
+            self.into()
+        }
     }
 
     fn sqlite_schema(schema: &SchemaName) -> SchemaName {
@@ -61,17 +145,22 @@ impl TriggerIdentity {
     }
     /// Relation name recorded for PostgreSQL when this identity was constructed.
     pub const fn relation(&self) -> Option<&FullName> {
-        self.relation.as_ref()
+        if let Some(TriggerRelation::Named(name)) = &self.relation {
+            Some(name)
+        } else {
+            None
+        }
     }
 }
 
 impl PartialEq for TriggerIdentity {
     fn eq(&self, other: &Self) -> bool {
-        match (self.view, other.view) {
-            (Some(left), Some(right)) => left == right && self.name.name() == other.name.name(),
-            (None, None) => self.relation == other.relation && self.name == other.name,
-            _ => false,
-        }
+        self.relation == other.relation
+            && if self.relation.is_some() {
+                self.name.name() == other.name.name()
+            } else {
+                self.name == other.name
+            }
     }
 }
 
@@ -79,11 +168,10 @@ impl Eq for TriggerIdentity {}
 
 impl std::hash::Hash for TriggerIdentity {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.view.hash(state);
-        if self.view.is_some() {
+        self.relation.hash(state);
+        if self.relation.is_some() {
             self.name.name().hash(state);
         } else {
-            self.relation.hash(state);
             self.name.hash(state);
         }
     }
@@ -92,7 +180,7 @@ impl std::hash::Hash for TriggerIdentity {
 impl std::fmt::Display for TriggerIdentity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.name)?;
-        if let Some(relation) = &self.relation {
+        if let Some(relation) = self.relation() {
             write!(f, " on {relation}")?;
         }
         Ok(())
@@ -343,25 +431,25 @@ impl TriggerBody {
 /// Constraint-trigger options and resolved referenced relation.
 #[derive(Debug, Clone)]
 pub struct TriggerConstraint {
-    relation: Option<FullName>,
+    relation: Option<TriggerRelation>,
     deferrable: bool,
     initially_deferred: bool,
 }
 impl TriggerConstraint {
     pub(crate) fn new(
-        relation: &Option<FullName>,
+        relation: Option<TriggerRelation>,
         deferrable: bool,
         initially_deferred: bool,
     ) -> Self {
         Self {
-            relation: relation.clone(),
+            relation,
             deferrable,
             initially_deferred,
         }
     }
     /// Referenced relation identity.
-    pub const fn relation(&self) -> Option<&FullName> {
-        self.relation.as_ref()
+    pub fn relation<'a>(&'a self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
+        self.relation.as_ref()?.name(context)
     }
     /// Whether firing can be deferred.
     pub const fn deferrable(&self) -> bool {
@@ -377,14 +465,14 @@ impl TriggerConstraint {
 pub struct TriggerTransition {
     name: String,
     new: bool,
-    relation: FullName,
+    relation: TriggerRelation,
 }
 impl TriggerTransition {
-    pub(crate) fn new(name: &str, new: bool, relation: &FullName) -> Self {
+    pub(crate) fn new(name: &str, new: bool, relation: TriggerRelation) -> Self {
         Self {
             name: name.to_owned(),
             new,
-            relation: relation.clone(),
+            relation,
         }
     }
     /// Local transition-table alias.
@@ -396,8 +484,8 @@ impl TriggerTransition {
         self.new
     }
     /// Relation supplying the transition row type.
-    pub const fn relation(&self) -> &FullName {
-        &self.relation
+    pub fn relation<'a>(&'a self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
+        self.relation.name(context)
     }
 }
 /// Completed CREATE TRIGGER semantics. Applying it is a separate catalog operation.
@@ -405,8 +493,7 @@ impl TriggerTransition {
 pub struct CreateTrigger {
     activation: ActivationMode,
     identity: TriggerIdentity,
-    target: FullName,
-    view_target: Option<ViewId>,
+    sqlite_target: Option<TriggerRelation>,
     timing: TriggerTiming,
     granularity: TriggerGranularity,
     events: Vec<TriggerEvent>,
@@ -434,23 +521,19 @@ impl CreateTrigger {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        if let Some(id) = self.view_target {
-            visitor.schema_view(id)?;
-        } else {
-            visitor.schema_relation_identity(&self.target)?;
+        if let Some(target) = self.target_binding() {
+            target.visit(visitor)?;
         }
         if let Some(constraint) = &self.constraint
             && let Some(relation) = &constraint.relation
         {
-            visitor.schema_relation_identity(relation)?;
+            relation.visit(visitor)?;
         }
         for event in &self.events {
             for column in event.columns() {
                 if column.found() {
-                    if let Some(id) = self.view_target {
-                        visitor.schema_view_column(id, column.name())?;
-                    } else {
-                        visitor.schema_column(&self.target, false, column.name())?;
+                    if let Some(target) = self.target_binding() {
+                        target.visit_column(column.name(), visitor)?;
                     }
                 }
             }
@@ -472,7 +555,7 @@ impl CreateTrigger {
         context: &impl ParseContext,
         change: &ColumnDrop,
     ) -> bool {
-        self.target() == change.table().full_name()
+        self.target(context) == Some(change.table().full_name())
             && self
                 .events
                 .iter()
@@ -494,7 +577,9 @@ impl CreateTrigger {
         rename: &ColumnRename,
         visitor: &mut impl SemanticVisitorMut,
     ) -> Result<(), AnalysisError> {
-        if &self.target == rename.table().full_name() {
+        if let Some(TriggerRelation::Table(id)) = self.target_binding()
+            && rename.matches_table_id(*id)
+        {
             for event in &mut self.events {
                 event.rename_column(rename);
             }
@@ -507,24 +592,6 @@ impl CreateTrigger {
         old: &TableName,
         new: &TableName,
     ) -> Result<(), AnalysisError> {
-        if self.identity.view_id().is_none()
-            && self.identity.relation.as_ref() == Some(old.full_name())
-        {
-            self.identity.relation = Some(new.full_name().clone());
-        }
-        if self.view_target.is_none() && &self.target == old.full_name() {
-            self.target = new.full_name().clone();
-        }
-        if let Some(constraint) = &mut self.constraint
-            && constraint.relation.as_ref() == Some(old.full_name())
-        {
-            constraint.relation = Some(new.full_name().clone());
-        }
-        for transition in &mut self.transitions {
-            if &transition.relation == old.full_name() {
-                transition.relation = new.full_name().clone();
-            }
-        }
         let mut visitor = RelationRenamer::new(old, new);
         if let Some(predicate) = &mut self.predicate {
             predicate.walk(&mut visitor)?;
@@ -546,15 +613,19 @@ impl CreateTrigger {
     pub(crate) fn new(
         identity: &TriggerIdentity,
         target: &FullName,
+        context: &impl ParseContext,
         timing: TriggerTiming,
         granularity: TriggerGranularity,
         body: &TriggerBody,
     ) -> Self {
         Self {
             activation: ActivationMode::default(),
-            identity: identity.clone(),
-            target: target.clone(),
-            view_target: None,
+            identity: identity.clone().bind(context),
+            sqlite_target: if context.dialect() == Dialect::sqlite() {
+                Some(TriggerRelation::bind(target, context))
+            } else {
+                None
+            },
             timing,
             granularity,
             events: Vec::new(),
@@ -629,17 +700,13 @@ impl CreateTrigger {
         context: &impl ParseContext,
     ) -> Result<(), AnalysisError> {
         let mut dependencies = TriggerDependencies::default();
-        self.view_target = context.get_view_impl(&self.target).map(ViewLike::id);
-        self.identity = self.identity.clone().bind(context);
-        if let Some(id) = self.view_target {
-            dependencies.view_identity(id);
-        } else {
-            dependencies.relation_identity(&self.target);
+        if let Some(target) = self.target_binding() {
+            target.collect(&mut dependencies);
         }
         if let Some(constraint) = &self.constraint
-            && let Some(relation) = constraint.relation()
+            && let Some(relation) = &constraint.relation
         {
-            dependencies.relation_identity(relation);
+            relation.collect(&mut dependencies);
         }
         if let Some(predicate) = &mut self.predicate {
             predicate.walk(&mut dependencies)?;
@@ -675,7 +742,10 @@ mod test_retains_resolved_old_new_bindings_and_body_dependencies {
                 .expression()
                 .unwrap();
             let binding = expression.table_column_reference().unwrap();
-            assert_eq!(binding.relation(), &FullName::with_schema("main", "items"));
+            assert_eq!(
+                binding.relation(&context),
+                Some(&FullName::with_schema("main", "items"))
+            );
             assert_eq!(binding.alias().as_str(), alias);
             assert_eq!(
                 expression.get_type(),
@@ -683,10 +753,14 @@ mod test_retains_resolved_old_new_bindings_and_body_dependencies {
             );
         }
         assert!(
-            trigger
-                .dependencies()
-                .relations()
-                .contains(&FullName::with_schema("main", "other"))
+            trigger.dependencies().tables().contains(
+                &crate::context::TableInfoRead::get_table_impl(
+                    &context,
+                    &FullName::with_schema("main", "other")
+                )
+                .unwrap()
+                .id()
+            )
         );
         assert!(
             trigger.dependencies().types().contains(
@@ -712,13 +786,24 @@ impl CreateTrigger {
     pub const fn identity(&self) -> &TriggerIdentity {
         &self.identity
     }
-    /// Bound view that owns the trigger, when applicable.
-    pub const fn view_target(&self) -> Option<ViewId> {
-        self.view_target
+    pub(crate) fn target_binding(&self) -> Option<&TriggerRelation> {
+        self.sqlite_target
+            .as_ref()
+            .or_else(|| self.identity.bound_relation())
     }
-    /// Name in the trigger declaration.
-    pub const fn target(&self) -> &FullName {
-        &self.target
+
+    /// Bound view that owns the trigger, when applicable.
+    pub fn view_target(&self) -> Option<ViewId> {
+        if let Some(TriggerRelation::View(id)) = self.target_binding() {
+            Some(*id)
+        } else {
+            None
+        }
+    }
+
+    /// Current catalog name of the owning relation.
+    pub fn target<'a>(&'a self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
+        self.target_binding()?.name(context)
     }
     /// Trigger firing time.
     pub const fn timing(&self) -> TriggerTiming {
@@ -767,23 +852,13 @@ impl CreateTrigger {
             }
             if !self.replace || existing.constraint().is_some() || self.constraint.is_some() {
                 context.report_analysis_problem(AnalysisProblem::trigger(
-                    &TriggerProblem::duplicate(self.identity()),
+                    &TriggerProblem::duplicate(self.identity().diagnostic_identity(&context)),
                 ))?;
                 return Ok(context);
             }
         }
-        let target = if let Some(id) = self.view_target {
-            context.get_view_by_id(id).map(|(name, _)| name.clone())
-        } else {
-            context
-                .get_table_impl(&self.target)
-                .map(|_| self.target.clone())
-        };
-        let Some(target) = target else {
-            context.report_analysis_problem(AnalysisProblem::trigger(&TriggerProblem::target(
-                &self.target,
-            )))?;
-            return Ok(context);
+        let Some(target) = self.target(&context).cloned() else {
+            return AnalysisError::raise_unexpected_none("bound trigger target");
         };
         let context = context.associate_trigger(&target, self.identity.name())?;
         context.register_trigger(self)
@@ -938,10 +1013,14 @@ mod test_named_lookup_and_target_links_agree_across_layers {
         let context = test_helpers::apply(valid, test_helpers::layer(&root))?.into_context();
         let trigger = context.trigger(&key).unwrap();
         assert!(
-            trigger
-                .dependencies()
-                .relations()
-                .contains(&FullName::with_schema("main", "other"))
+            trigger.dependencies().tables().contains(
+                &crate::context::TableInfoRead::get_table_impl(
+                    &context,
+                    &FullName::with_schema("main", "other")
+                )
+                .unwrap()
+                .id()
+            )
         );
         Ok(())
     }
@@ -974,8 +1053,8 @@ mod test_named_lookup_and_target_links_agree_across_layers {
         )?
         .into_context();
         assert_eq!(
-            context.trigger(&key).unwrap().target(),
-            &FullName::with_schema("main", "items")
+            context.trigger(&key).unwrap().target(&context),
+            Some(&FullName::with_schema("main", "items"))
         );
         assert!(
             context
@@ -1012,7 +1091,10 @@ mod test_named_lookup_and_target_links_agree_across_layers {
         let view = ContextViewInfoRead::get_view_impl(&context, &target).unwrap();
         let references = view.triggers().unwrap();
         assert_eq!(references.names().len(), 1);
-        assert_eq!(references.resolve(&context, &target)[0].target(), &target);
+        assert_eq!(
+            references.resolve(&context, &target)[0].target(&context),
+            Some(&target)
+        );
         assert!(
             crate::context::ViewInfoRead::get_view_impl(&root, &target)
                 .unwrap()
@@ -1028,6 +1110,7 @@ mod test_named_lookup_and_target_links_agree_across_layers {
 /// Catalog dependencies retained by a resolved trigger definition.
 #[derive(Debug, Clone, Default)]
 pub struct TriggerDependencies {
+    tables: Vec<TableId>,
     relations: Vec<FullName>,
     views: Vec<ViewId>,
     functions: Vec<FullName>,
@@ -1046,6 +1129,10 @@ impl TriggerDependencies {
     pub fn functions(&self) -> &[FullName] {
         &self.functions
     }
+    /// Bound tables referenced by the trigger.
+    pub fn tables(&self) -> &[TableId] {
+        &self.tables
+    }
     /// Resolved expression type dependencies.
     pub fn types(&self) -> &[FullName] {
         &self.types
@@ -1057,6 +1144,12 @@ impl TriggerDependencies {
     }
 }
 impl crate::sem::traversal::SemanticVisitorMut for TriggerDependencies {
+    fn table_identity(&mut self, id: TableId) {
+        if !self.tables.contains(&id) {
+            self.tables.push(id);
+        }
+    }
+
     fn view_identity(&mut self, id: ViewId) {
         if !self.views.contains(&id) {
             self.views.push(id);

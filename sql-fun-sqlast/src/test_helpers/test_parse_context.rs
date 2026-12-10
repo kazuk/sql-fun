@@ -1,3 +1,4 @@
+use crate::sem::TableId;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
@@ -398,6 +399,19 @@ impl TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> TableInfoRead for TestContext<Constraints> {
+    fn get_table_by_id(&self, id: TableId) -> Option<(&FullName, &CreateTable)> {
+        self.table_definitions
+            .iter()
+            .find_map(|(name, definition)| {
+                let definition = definition.as_ref()?;
+                if definition.id() == id {
+                    Some((name, definition))
+                } else {
+                    None
+                }
+            })
+    }
+
     fn get_table_impl(&self, key: &FullName) -> Option<&CreateTable> {
         if let Some(v) = self.table_definitions.get(key) {
             v.as_ref()
@@ -560,10 +574,16 @@ impl<Constraints: std::fmt::Debug> FunctionInfoRead for TestContext<Constraints>
 }
 
 impl<Constraints: std::fmt::Debug> IndexInfoRead for TestContext<Constraints> {
+    fn indexes_for_table_id(&self, id: TableId) -> Vec<&CreateIndex> {
+        self.create_indexes
+            .iter()
+            .filter(|index| index.target().table_id() == Some(id))
+            .collect()
+    }
     fn indexes_for_relation(&self, relation: &FullName) -> Vec<&CreateIndex> {
         self.create_indexes
             .iter()
-            .filter(|index| index.target().name() == relation)
+            .filter(|index| index.target().current_name(self) == Some(relation))
             .collect()
     }
     fn get_index_impl(&self, index_name: &FullName) -> Option<&CreateIndex> {
@@ -778,7 +798,7 @@ impl<Constraints: std::fmt::Debug> BaseParseContext for TestContext<Constraints>
 }
 
 impl TypeInfoWrite for TestParseContext {
-    fn insert_table_ref_type(&mut self, name: &TableName) {
+    fn insert_table_ref_type(&mut self, name: &TableName, _id: TableId) {
         self.table_ref_types.push(name.clone());
     }
 
@@ -1135,7 +1155,9 @@ impl ParseContext for TestParseContext {
     }
     fn apply_create_index(self, _create_index: &CreateIndex) -> Result<Self, AnalysisError> {
         let mut context = self;
-        context.create_indexes.push(_create_index.clone());
+        let mut index = _create_index.clone();
+        index.bind_pending_table(&context);
+        context.create_indexes.push(index);
         Ok(context)
     }
 }

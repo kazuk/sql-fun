@@ -117,7 +117,8 @@ mod test_from_ast_raise {
             assert_eq!(binding.alias().as_str(), "new");
         }
         let serialized = serde_json::to_string(raise)?;
-        assert_eq!(serde_json::from_str::<RaiseExpr>(&serialized)?, *raise);
+        let restored = serde_json::from_str::<RaiseExpr>(&serialized)?;
+        assert_eq!(serde_json::to_string(&restored)?, serialized);
         Ok(())
     }
 

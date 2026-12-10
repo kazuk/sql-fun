@@ -282,14 +282,14 @@ impl ColumnDefinition {
                 }
             } else if let Some(fk) = constraint.as_foreign_key()
                 && let Some(col_type) = column.get_type()
-                && let Some(pk_table) = fk.primary_key_table()
+                && let Some(pk_table) = fk.primary_key_table(context)
                 && let Some(pk_column) = fk.primary_key_column()
                 && let Some(pk_type) = fk.primary_key_column_type()
                 && col_type != pk_type
             {
                 context.report_analysis_problem(
                     AnalysisProblem::foreign_key_column_type_mismatch(
-                        table, name, col_type, pk_table, pk_column, pk_type,
+                        table, name, col_type, &pk_table, pk_column, pk_type,
                     ),
                 )?;
             }
@@ -339,7 +339,7 @@ impl ColumnDefinition {
 mod serial_catalog_tests {
     use crate::{
         context::{ParseContext, SequenceInfoRead},
-        names::{ColumnName, FullName, TableName},
+        names::{ColumnName, FullName},
         sem::{PgBuiltInType, TypeReference},
         test_helpers::{ownership::apply_ownership_sql, serial},
     };
@@ -380,8 +380,8 @@ mod serial_catalog_tests {
             .get_sequence_impl(&FullName::with_schema("public", "users_id_seq"))
             .unwrap();
         assert_eq!(
-            sequence.owned_by(),
-            Some(&TableName::from(FullName::with_schema("public", "users")))
+            sequence.owned_by(&context),
+            Some(&FullName::with_schema("public", "users"))
         );
         let identity = sequence.name().clone();
         let frozen = context.freeze();
@@ -412,9 +412,8 @@ impl ColumnDefinition {
         let mut definitions = ast.constraints().iter().peekable();
         while let Some(definition) = definitions.next() {
             if definition.is_check() {
-                let mut check = CheckConstraint::from_ast_expression(
-                    definition, context, target, &scope, false,
-                )?;
+                let mut check =
+                    CheckConstraint::from_ast_expression(definition, context, &scope, false)?;
                 if let Some(AstColumnConstraint::Enforcement(enforced)) =
                     definitions.peek().map(|next| next.constraint())
                 {

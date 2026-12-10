@@ -33,7 +33,10 @@ fn binds_canonical_table_identity(
         .unwrap()
         .table_column_reference()
         .expect("bound table column");
-    assert_eq!(binding.relation(), &FullName::with_schema(schema, table));
+    assert_eq!(
+        binding.relation(analyzed.context()),
+        Some(&FullName::with_schema(schema, table))
+    );
     Ok(())
 }
 
@@ -56,7 +59,10 @@ fn same_named_relations_keep_distinct_qualified_bindings() -> testresult::TestRe
             .unwrap()
             .table_column_reference()
             .expect("distinct qualified relation binding");
-        assert_eq!(binding.relation(), &FullName::with_schema(schema, "t"));
+        assert_eq!(
+            binding.relation(analyzed.context()),
+            Some(&FullName::with_schema(schema, "t"))
+        );
         assert!(
             analyzed
                 .context()
@@ -137,8 +143,11 @@ fn checks_exact_database_names_before_local_binding(
     if code.is_empty() {
         assert!(analyzed.context().problems().is_empty());
         assert_eq!(
-            expression.table_column_reference().unwrap().relation(),
-            &FullName::with_schema("a", "t")
+            expression
+                .table_column_reference()
+                .unwrap()
+                .relation(analyzed.context()),
+            Some(&FullName::with_schema("a", "t"))
         );
         assert!(analyzed.context().same_catalog_type(
             result.col_type().as_ref().unwrap(),
@@ -202,7 +211,10 @@ fn dml_consumes_the_same_qualified_bindings(#[case] sql: &str) -> testresult::Te
         .unwrap()
         .table_column_reference()
         .unwrap();
-    assert_eq!(reference.relation(), &FullName::with_schema("a", "u"));
+    assert_eq!(
+        reference.relation(analyzed.context()),
+        Some(&FullName::with_schema("a", "u"))
+    );
     Ok(())
 }
 
@@ -217,8 +229,8 @@ fn missing_column_retains_the_selected_relation() -> testresult::TestResult {
             .unwrap()
             .table_column_reference()
             .unwrap()
-            .relation(),
-        &FullName::with_schema("a", "t")
+            .relation(analyzed.context()),
+        Some(&FullName::with_schema("a", "t"))
     );
     Ok(())
 }
@@ -257,8 +269,11 @@ fn sqlite_matches_its_database_and_alias_namespace(
         .unwrap();
     if valid {
         assert_eq!(
-            value.table_column_reference().unwrap().relation(),
-            &FullName::with_schema("main", "t")
+            value
+                .table_column_reference()
+                .unwrap()
+                .relation(analyzed.context()),
+            Some(&FullName::with_schema("main", "t"))
         );
     } else {
         assert!(value.qualification_failure().is_some());

@@ -377,7 +377,7 @@ impl InsertStatement {
         } else {
             None
         };
-        insert.target.retain_view(table.view_id());
+        insert.target.retain_binding(context, table.view_id());
         insert.set_view_support(table.view_support());
         insert.set_modifiers(conflicts, overriding, ast.or_conflict().clone());
         if !insert.source_has_pending_stars() {

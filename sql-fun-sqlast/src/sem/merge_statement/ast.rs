@@ -168,7 +168,7 @@ impl MergeStatement {
             &returning,
             ast.relation().inherit(),
         );
-        statement.target.retain_view(table.view_id());
+        statement.target.retain_binding(context, table.view_id());
         statement.set_view_support(table.view_support());
         statement.validate_assignments(context)?;
         Ok(statement)

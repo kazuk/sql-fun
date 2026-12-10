@@ -1,6 +1,7 @@
+use crate::sem::create_trigger::TriggerRelation;
 use crate::{
     ast::Dialect,
-    context::{BaseParseContext, ViewInfoRead},
+    context::BaseParseContext,
     names::FullName,
     sem::{AnalysisError, CreateTrigger, TriggerIdentity, TriggerReferences},
 };
@@ -120,27 +121,19 @@ pub trait TriggerInfoWrite: Sized {
 }
 
 impl TriggerIdentity {
-    pub(crate) fn bind_in_catalog(self, catalog: &impl ViewInfoRead) -> Self {
-        if self.view_id().is_some() {
-            return self;
-        }
+    pub(crate) fn bind_in_catalog(self, catalog: &impl BaseParseContext) -> Self {
         let Some(name) = self.relation() else {
             return self;
         };
-        let Some(view) = catalog.get_view_impl(name) else {
-            return self;
-        };
-        self.with_bound_view(view.id())
+        let relation = TriggerRelation::bind(name, catalog);
+        self.with_bound_relation(relation)
     }
 
     pub(crate) fn current_relation<'a>(
         &'a self,
-        catalog: &'a impl ViewInfoRead,
+        catalog: &'a impl BaseParseContext,
     ) -> Option<&'a FullName> {
-        match self.view_id() {
-            Some(id) => Some(catalog.get_view_by_id(id)?.0),
-            None => self.relation(),
-        }
+        self.bound_relation()?.name(catalog)
     }
 }
 

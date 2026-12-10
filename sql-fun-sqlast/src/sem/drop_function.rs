@@ -84,9 +84,8 @@ impl DropFunction {
             Vec::new()
         };
         if !cascade
-            && let Some((name, _)) = dependent_views
-                .first()
-                .and_then(|id| context.get_view_by_id(*id))
+            && let Some(id) = dependent_views.first()
+            && let Some((name, _)) = context.get_view_by_id(*id)
         {
             applicable = false;
             context

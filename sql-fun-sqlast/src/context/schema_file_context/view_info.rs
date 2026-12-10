@@ -594,7 +594,10 @@ impl ViewInfoWrite for SchemaFileContext {
         if alter_view.replica_identity_applicability() == Some(false) {
             return Ok(self);
         }
-        let Some((key, view)) = alter_view.view().and_then(|id| self.get_view_by_id(id)) else {
+        let Some(id) = *alter_view.view() else {
+            return AnalysisError::raise_unexpected_none("bound ALTER VIEW identity");
+        };
+        let Some((key, view)) = self.get_view_by_id(id) else {
             return AnalysisError::raise_unexpected_none("bound ALTER VIEW target");
         };
         let key = key.clone();

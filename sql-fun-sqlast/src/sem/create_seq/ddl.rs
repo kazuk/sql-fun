@@ -161,7 +161,11 @@ impl SequenceOwnership {
                 let name = table.full_name();
                 (
                     name,
-                    context.get_table_impl(name).and_then(|table| table.owner()),
+                    if let Some(table) = context.get_table_impl(name) {
+                        table.owner()
+                    } else {
+                        None
+                    },
                 )
             }
         };

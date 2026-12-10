@@ -672,6 +672,10 @@ impl crate::context::TypeInfoRead for FrozenBaseContext {
         self.catalog().type_id(key)
     }
 
+    fn type_definition_by_id(&self, id: TypeId) -> Option<&TypeDefinition> {
+        self.catalog().type_definition_by_id(id)
+    }
+
     fn local_type_references(&self) -> Vec<TypeReference> {
         self.catalog().local_type_references()
     }

@@ -146,6 +146,10 @@ impl TypeInfoRead for ParsedSchemaDump {
         self.base_context().type_id(key)
     }
 
+    fn type_definition_by_id(&self, id: TypeId) -> Option<&TypeDefinition> {
+        self.base_context().type_definition_by_id(id)
+    }
+
     fn local_type_references(&self) -> Vec<TypeReference> {
         self.base_context().local_type_references()
     }

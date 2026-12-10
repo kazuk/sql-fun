@@ -47,6 +47,7 @@ pub struct BaseContext {
     metadata: SqlFunMetadata,
     types: TrieMap<TypeDefinition>,
     type_ids: TrieMap<TypeId>,
+    type_names: std::collections::HashMap<TypeId, String>,
     array_names: TrieMap<TypeReference>,
     binary_ordered_types: std::collections::HashSet<FullName>,
     casts: TrieMap<TrieMap<CastDefinition>>,
@@ -269,6 +270,13 @@ impl BaseContext {
             .map(deserialize_from_path)
             .transpose()?
             .unwrap_or_default();
+        let mut type_ids = TrieMap::default();
+        let mut type_names = std::collections::HashMap::new();
+        for (name, _) in builtin_type_data.definitions.iter() {
+            let id = TypeId::allocate();
+            type_ids.insert(&name, id);
+            type_names.insert(id, name);
+        }
         Ok(Self {
             configured_roles: metadata.into(),
             context_args: context_args.clone(),
@@ -277,13 +285,8 @@ impl BaseContext {
             masters,
             operator_families,
             operator_capabilities,
-            type_ids: {
-                let mut ids = TrieMap::default();
-                for (name, _) in builtin_type_data.definitions.iter() {
-                    ids.insert(&name, TypeId::allocate());
-                }
-                ids
-            },
+            type_ids,
+            type_names,
             types: builtin_type_data.definitions,
             array_names: builtin_type_data.array_names,
             binary_ordered_types,
@@ -434,6 +437,10 @@ mod test_metadata;
 impl TypeInfoRead for BaseContext {
     fn type_id(&self, key: &FullName) -> Option<TypeId> {
         self.type_ids.get(&key.to_string()).copied()
+    }
+
+    fn type_definition_by_id(&self, id: TypeId) -> Option<&TypeDefinition> {
+        self.types.get(self.type_names.get(&id)?)
     }
 
     fn local_type_references(&self) -> Vec<TypeReference> {

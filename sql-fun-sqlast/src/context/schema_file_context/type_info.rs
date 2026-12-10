@@ -25,6 +25,14 @@ impl TypeInfoRead for SchemaCatalog {
         }
     }
 
+    fn type_definition_by_id(&self, id: TypeId) -> Option<&TypeDefinition> {
+        if let Some(definition) = self.types.definitions.get(&id) {
+            Some(definition)
+        } else {
+            self.base.type_definition_by_id(id)
+        }
+    }
+
     fn local_type_references(&self) -> Vec<TypeReference> {
         self.types
             .defined_type_references()
@@ -89,6 +97,10 @@ impl TypeInfoRead for SchemaCatalog {
 impl TypeInfoRead for SchemaFileContext {
     fn type_id(&self, key: &FullName) -> Option<TypeId> {
         self.inner.catalog.type_id(key)
+    }
+
+    fn type_definition_by_id(&self, id: TypeId) -> Option<&TypeDefinition> {
+        self.inner.catalog.type_definition_by_id(id)
     }
 
     fn local_type_references(&self) -> Vec<TypeReference> {
@@ -393,6 +405,15 @@ mod type_rename_tests {
         assert_eq!(child.type_id(&new), Some(id));
         assert_eq!(parent.type_id(&old), Some(id));
         assert_eq!(parent.type_id(&new), None);
+        assert_eq!(
+            child.type_definition_by_id(id).unwrap().full_name(),
+            Some(&new)
+        );
+        assert_eq!(
+            parent.type_definition_by_id(id).unwrap().full_name(),
+            Some(&old)
+        );
+        assert!(parent.type_definition_by_id(replacement_id).is_none());
         Ok(())
     }
 

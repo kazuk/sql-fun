@@ -33,6 +33,11 @@ pub trait TypeInfoRead {
         None
     }
 
+    /// Read the current definition for an identity in this catalog.
+    fn type_definition_by_id(&self, _id: TypeId) -> Option<&TypeDefinition> {
+        None
+    }
+
     /// Enumerate catalog type identities for deferred type relationships.
     /// Definitions and unrelated catalog objects are not copied.
     fn type_references(&self) -> Vec<TypeReference>;

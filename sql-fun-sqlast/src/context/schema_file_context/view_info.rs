@@ -114,7 +114,7 @@ impl ViewDependencies {
             view.visit_defaults(&mut defaults)?;
         }
         Ok(Self {
-            query: query.relations,
+            query: query.relations.into_iter().chain(query.sequences).collect(),
             defaults: defaults.relations,
             query_types: query.types,
             default_types: defaults.types,
@@ -126,6 +126,7 @@ impl ViewDependencies {
 #[derive(Default)]
 struct RelationReferences {
     relations: Vec<DependencyIdentity>,
+    sequences: Vec<DependencyIdentity>,
     operators: Vec<OperatorIdentity>,
     types: Vec<TypeReference>,
 }
@@ -162,6 +163,14 @@ impl SemanticVisitor for RelationReferences {
         if !self.relations.contains(&target) {
             self.relations.push(target);
         }
+    }
+
+    fn schema_sequence(&mut self, name: &FullName) -> Result<(), AnalysisError> {
+        let target = DependencyIdentity::Sequence(name.clone());
+        if !self.sequences.contains(&target) {
+            self.sequences.push(target);
+        }
+        Ok(())
     }
 
     fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
@@ -388,6 +397,86 @@ impl SchemaCatalog {
         self.clear_relation_types(&name);
         self.views.remove_id_at(tombstone.definition().id(), &name);
         self.view_tombstones.insert(name, tombstone);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_query_sequence_dependencies {
+    use crate::{
+        context::{
+            BaseParseContext, ParseContext, SequenceInfoRead, ViewInfoRead,
+            dependency::{DependencyIdentity, DependencyKind},
+        },
+        names::FullName,
+        test_helpers::{schema_creation, serial},
+    };
+
+    #[test]
+    fn query_sequence_edges_follow_view_lifecycle_across_layers() -> testresult::TestResult {
+        let base = schema_creation::apply(
+            serial::context(),
+            "CREATE SEQUENCE public.original;
+             CREATE SEQUENCE public.replacement;
+             CREATE VIEW public.v AS
+                SELECT nextval('public.original'::regclass) AS a,
+                       nextval('public.original'::regclass) AS b;",
+        )?;
+        assert!(base.problems().is_empty(), "{:?}", base.problems());
+        let base = base.freeze();
+        let sibling = schema_creation::child(base.clone());
+        let view_name = FullName::with_schema("public", "v");
+        let view = DependencyIdentity::View(base.get_view_impl(&view_name).unwrap().id());
+        let sequence = |name| DependencyIdentity::Sequence(FullName::with_schema("public", name));
+        let original_name = FullName::with_schema("public", "original");
+        let original = DependencyIdentity::Sequence(original_name.clone());
+        let replacement = sequence("replacement");
+        let renamed = sequence("renamed");
+
+        let assert_edge = |catalog: &dyn BaseParseContext, target: &DependencyIdentity| {
+            let edges = catalog.direct_dependents(target);
+            assert_eq!(edges.len(), 1);
+            assert_eq!(edges[0].dependent(), &view);
+            assert_eq!(edges[0].kind(), DependencyKind::Normal);
+            assert!(catalog.dependency_targets(&view).contains(target));
+        };
+
+        assert_edge(&base, &original);
+
+        let restricted = schema_creation::apply(
+            schema_creation::child(base.clone()),
+            "DROP SEQUENCE public.original RESTRICT;",
+        )?;
+        assert_eq!(restricted.problems()[0].code(), "drop_sequence_dependency");
+        assert!(restricted.get_sequence_impl(&original_name).is_some());
+        assert!(restricted.get_view_impl(&view_name).is_some());
+        assert_edge(&restricted, &original);
+
+        let child = schema_creation::apply(
+            schema_creation::child(base.clone()),
+            "ALTER SEQUENCE public.original RENAME TO renamed;
+             CREATE SEQUENCE public.original;",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(child.direct_dependents(&original).is_empty());
+        assert_edge(&child, &renamed);
+
+        let child = schema_creation::apply(
+            child,
+            "CREATE OR REPLACE VIEW public.v AS
+                SELECT nextval('public.replacement'::regclass) AS a,
+                       nextval('public.replacement'::regclass) AS b;",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(child.direct_dependents(&renamed).is_empty());
+        assert_edge(&child, &replacement);
+
+        let child = schema_creation::apply(child, "DROP VIEW public.v;")?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(child.direct_dependents(&replacement).is_empty());
+        assert!(child.dependency_targets(&view).is_empty());
+        assert_edge(&base, &original);
+        assert_edge(&sibling, &original);
         Ok(())
     }
 }

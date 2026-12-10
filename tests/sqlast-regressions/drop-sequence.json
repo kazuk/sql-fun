@@ -62,5 +62,73 @@
         }
       ]
     }
+  },
+  {
+    "name": "restrict_reports_bound_view",
+    "sql": "DROP SEQUENCE public.view_restrict_seq RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "drop_sequence_dependency"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cascade_removes_bound_view",
+    "sql": "SELECT 1 AS value FROM public.view_cascade",
+    "expected": {
+      "diagnostics": [
+        "relation_not_found"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cascade_removes_sequence",
+    "sql": "DROP SEQUENCE public.view_cascade_seq",
+    "expected": {
+      "diagnostics": [
+        "sequence_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "runtime_lookup_view_survives_drop",
+    "sql": "SELECT 1 AS value FROM public.view_runtime",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "runtime_lookup_does_not_block_drop",
+    "sql": "DROP SEQUENCE public.view_runtime_seq",
+    "expected": {
+      "diagnostics": [
+        "sequence_not_found"
+      ],
+      "columns": []
+    }
   }
 ]

@@ -137,7 +137,7 @@ impl DropOperator {
                 .iter()
                 .filter_map(|removal| {
                     if let CascadeTarget::View(id) = removal.target() {
-                        context.get_view_by_id(id).map(|(name, _)| name.clone())
+                        Some(id)
                     } else {
                         None
                     }

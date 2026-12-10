@@ -7,7 +7,7 @@ use crate::{
     names::{CatalogName, FullName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, DropDependencyBehavior, Kind, OwnershipIdentity,
-        SourcePathWithSpan, TriggerIdentity,
+        SourcePathWithSpan, TriggerIdentity, ViewId,
         problem::ViewProblem,
         search_path::{
             DatabaseNameError, expand_relation_search_path, postgres_database,
@@ -20,7 +20,7 @@ use crate::{
 #[derive(Clone, Debug)]
 pub enum DropViewLookup {
     /// A view at its effective catalog identity.
-    Resolved(FullName),
+    Resolved(ViewId),
     /// No relation is visible under the requested name.
     Missing,
     /// A visible relation has a different kind.
@@ -34,9 +34,9 @@ pub enum DropViewLookup {
 impl DropViewLookup {
     /// The canonical view identity selected for removal.
     #[must_use]
-    pub const fn as_resolved(&self) -> Option<&FullName> {
-        if let Self::Resolved(name) = self {
-            Some(name)
+    pub const fn as_resolved(&self) -> Option<ViewId> {
+        if let Self::Resolved(id) = self {
+            Some(*id)
         } else {
             None
         }
@@ -93,10 +93,10 @@ pub struct DropView {
     if_exists: bool,
     #[getter(copy)]
     behavior: DropDependencyBehavior,
-    removals: Vec<FullName>,
+    removals: Vec<ViewId>,
     /// Resolved trigger identities removed by an applicable drop.
     trigger_removals: Vec<TriggerIdentity>,
-    dependent_views: Vec<FullName>,
+    dependent_views: Vec<ViewId>,
     blocking_members: Vec<FullName>,
     #[getter(copy)]
     applicable: bool,
@@ -172,10 +172,11 @@ impl DropView {
         &self.dependency_removals
     }
 
-    pub(crate) fn application_roots(&self) -> impl Iterator<Item = &FullName> {
+    pub(crate) fn application_roots(&self) -> impl Iterator<Item = ViewId> + '_ {
         self.removals
             .iter()
-            .filter(|name| !self.dependent_views.contains(name))
+            .filter(|id| !self.dependent_views.contains(id))
+            .copied()
     }
 
     fn resolve_trigger_removals(
@@ -187,8 +188,8 @@ impl DropView {
         if sqlite && Self::is_turso(context) {
             return Ok(());
         }
-        for name in &self.removals {
-            let Some(view) = context.get_view_impl(name) else {
+        for id in &self.removals {
+            let Some((name, view)) = context.get_view_by_id(*id) else {
                 return AnalysisError::raise_unexpected_input("DROP VIEW definition missing");
             };
             if let Some(triggers) = view.triggers() {
@@ -226,9 +227,9 @@ impl DropView {
             Self::lookup_postgres(&request, self.materialized, context)
         };
         let problem = match &outcome {
-            DropViewLookup::Resolved(name) => {
-                if !self.removals.contains(name) {
-                    self.removals.push(name.clone());
+            DropViewLookup::Resolved(id) => {
+                if !self.removals.contains(id) {
+                    self.removals.push(*id);
                 }
                 None
             }
@@ -265,6 +266,13 @@ impl DropView {
         Ok(())
     }
 
+    fn bind_visible_view(context: &impl ParseContext, name: &FullName) -> DropViewLookup {
+        match context.get_view_impl(name) {
+            Some(view) => DropViewLookup::Resolved(view.id()),
+            None => DropViewLookup::Missing,
+        }
+    }
+
     fn lookup_postgres(
         request: &FullName,
         materialized: bool,
@@ -279,8 +287,10 @@ impl DropView {
         match expand_relation_search_path(context, &name, |key| {
             context.object_kind(key).map(|kind| (key.clone(), kind))
         }) {
-            Some((name, Kind::View)) if !materialized => DropViewLookup::Resolved(name),
-            Some((name, Kind::MaterializedView)) if materialized => DropViewLookup::Resolved(name),
+            Some((name, Kind::View)) if !materialized => Self::bind_visible_view(context, &name),
+            Some((name, Kind::MaterializedView)) if materialized => {
+                Self::bind_visible_view(context, &name)
+            }
             Some((name, kind)) => DropViewLookup::WrongKind(name, kind),
             None => DropViewLookup::Missing,
         }
@@ -306,8 +316,10 @@ impl DropView {
                 .find_map(|schema| relation(&request.replace_schema(schema)))
         };
         match found {
-            Some((name, Kind::View)) => DropViewLookup::Resolved(name),
-            Some((name, Kind::MaterializedView)) if turso => DropViewLookup::Resolved(name),
+            Some((name, Kind::View)) => Self::bind_visible_view(context, &name),
+            Some((name, Kind::MaterializedView)) if turso => {
+                Self::bind_visible_view(context, &name)
+            }
             Some((name, kind)) => DropViewLookup::WrongKind(name, kind),
             None => DropViewLookup::Missing,
         }
@@ -331,7 +343,8 @@ mod test_sqlite {
         let definition = fixture
             .get_view_impl(&FullName::with_schema("main", "v"))
             .cloned();
-        assert!(definition.is_some());
+        let definition = definition.unwrap();
+        let definition = definition.ordinary_definition().unwrap();
 
         let oracle = rusqlite::Connection::open_in_memory()?;
         oracle.execute_batch(
@@ -343,12 +356,17 @@ mod test_sqlite {
             let mut context = TestParseContext::default().with_index_maintenance_engine(engine)?;
             for schema in ["zeta", "alpha"] {
                 context.setup_sqlite_attachment(SchemaName::from(schema));
-                context.set_get_view_impl_result(&FullName::with_schema(schema, "v"), &definition);
+                context.set_get_view_impl_result(
+                    &FullName::with_schema(schema, "v"),
+                    &Some(crate::sem::ViewLike::from(definition)),
+                );
             }
             context.set_get_search_path_result(&["main", "zeta", "alpha"].map(SchemaName::from));
             context.setup_maintenance_table(&FullName::with_schema("temp", "blocked"));
-            context
-                .set_get_view_impl_result(&FullName::with_schema("main", "blocked"), &definition);
+            context.set_get_view_impl_result(
+                &FullName::with_schema("main", "blocked"),
+                &Some(crate::sem::ViewLike::from(definition)),
+            );
 
             for (sql, expected) in [
                 ("DROP VIEW V", FullName::with_schema("zeta", "v")),
@@ -365,7 +383,10 @@ mod test_sqlite {
                 )?;
                 let drop = ast.as_drop_view().unwrap();
                 assert!(drop.applicable());
-                assert_eq!(drop.removals(), &[expected]);
+                assert_eq!(
+                    drop.removals(),
+                    &[context.get_view_impl(&expected).unwrap().id()]
+                );
             }
 
             for (sql, sqlite_applies, turso_applies) in [
@@ -426,8 +447,8 @@ impl DropView {
         let targets: Vec<_> = self
             .removals
             .iter()
-            .filter_map(|name| context.get_view_impl(name))
-            .map(|view| DependencyIdentity::View(view.id()))
+            .copied()
+            .map(DependencyIdentity::View)
             .collect();
         match DependencyDropAnalysis::default().resolve_all(
             context,
@@ -453,9 +474,7 @@ impl DropView {
                 self.dependency_removals
                     .iter()
                     .filter_map(|edge| match edge.dependent() {
-                        DependencyIdentity::View(id) => {
-                            context.get_view_by_id(*id).map(|(name, _)| name.clone())
-                        }
+                        DependencyIdentity::View(id) => Some(*id),
                         _ => None,
                     }),
             );
@@ -470,8 +489,11 @@ impl DropView {
         &mut self,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
-        for name in self.removals.iter().chain(&self.dependent_views) {
-            let kind = if context.object_kind(name) == Some(Kind::MaterializedView) {
+        for id in self.removals.iter().chain(&self.dependent_views) {
+            let Some((name, view)) = context.get_view_by_id(*id) else {
+                return AnalysisError::raise_unexpected_input("DROP VIEW definition missing");
+            };
+            let kind = if view.is_materialized() {
                 ObjectKind::MATERIALIZED_VIEW
             } else {
                 ObjectKind::VIEW
@@ -480,7 +502,7 @@ impl DropView {
             if let Some(extension) = context.extension_membership(&member)
                 && context.active_extension() != Some(extension)
             {
-                if self.dependent_views.contains(name) {
+                if self.dependent_views.contains(id) {
                     if self.applicable {
                         return Err(AnalysisError::unexpected_input_error(
                             "cascading to an extension-owned view is unsupported (#1197)",

@@ -50,7 +50,11 @@ impl IndexElement {
     ) -> Result<(), AnalysisError> {
         match self {
             Self::ColumnName(column) => {
-                visitor.schema_column(target.name(), target.is_view(), column)
+                if let Some(id) = target.view_id() {
+                    visitor.schema_view_column(id, column)
+                } else {
+                    visitor.schema_column(target.name(), false, column)
+                }
             }
             Self::BoundColumn(binding) => binding.visit_reference(visitor),
             Self::Expr(expression) => expression.visit(visitor),
@@ -233,8 +237,10 @@ impl CreateIndex {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        if self.target.is_resolved() {
-            visitor.schema_relation(self.target.name(), self.target.is_view())?;
+        if let Some(id) = self.target.view_id() {
+            visitor.schema_view(id)?;
+        } else if self.target.is_resolved() {
+            visitor.schema_relation(self.target.name(), false)?;
         }
         self.key_columns.visit_references(&self.target, visitor)?;
         self.include_columns

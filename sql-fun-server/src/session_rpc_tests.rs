@@ -461,6 +461,8 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
         r#"
         CREATE SCHEMA "empty.schema";
         CREATE TABLE public."order.items" (id integer);
+        CREATE VIEW public."order.view" AS SELECT id FROM public."order.items";
+        CREATE MATERIALIZED VIEW public."order.matview" AS SELECT id FROM public."order.view";
         CREATE SEQUENCE public."removed.seq";
         DROP SEQUENCE public."removed.seq";
         CREATE SEQUENCE public."recreated.seq";
@@ -488,6 +490,8 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
     for id in [
         "schema:empty%2Eschema",
         "table:public.order%2Eitems",
+        "view:public.order%2Eview",
+        "materialized-view:public.order%2Ematview",
         "sequence:public.recreated%2Eseq",
         "table:public.shadowed%2Eseq",
     ] {

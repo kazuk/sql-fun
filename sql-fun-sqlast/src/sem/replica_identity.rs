@@ -286,8 +286,9 @@ impl ReplicaIdentityChange {
         name: &FullName,
         kind: Option<Kind>,
         target: &dyn ReplicaIdentityTarget,
+        context: &impl ParseContext,
     ) -> Option<ReplicaIdentityProblem> {
-        if index.target().name() != name || index.target().kind() != kind {
+        if index.target().current_name(context) != Some(name) || index.target().kind() != kind {
             return Some(ReplicaIdentityProblem::wrong_index_owner());
         }
         if !index.is_unique() {
@@ -334,9 +335,13 @@ impl ReplicaIdentityChange {
                     let index = context.get_index_impl(&requested);
                     resolved_index = index.map(|index| index.name().clone());
                     let problem = match index {
-                        Some(index) => {
-                            Self::index_problem(index, name, resolved_relation_kind, target)
-                        }
+                        Some(index) => Self::index_problem(
+                            index,
+                            name,
+                            resolved_relation_kind,
+                            target,
+                            context,
+                        ),
                         None if context.object_kind(&requested).is_some() => {
                             Some(ReplicaIdentityProblem::not_an_index())
                         }
@@ -398,7 +403,8 @@ mod tests {
                     index,
                     name.full_name(),
                     Some(Kind::table()),
-                    table
+                    table,
+                    &context
                 ),
                 expected
             );

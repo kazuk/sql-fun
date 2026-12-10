@@ -115,7 +115,10 @@ impl IndexTargetBinding {
         let Some(kind) = self.kind else {
             return AnalysisError::raise_unexpected_none("renamed index target kind");
         };
-        let Some(target) = Self::behavior(context, &self.name, kind) else {
+        let Some(name) = self.current_name(context) else {
+            return AnalysisError::raise_unexpected_none("renamed index target name");
+        };
+        let Some(target) = Self::behavior(context, name, kind) else {
             return AnalysisError::raise_unexpected_none("renamed index target");
         };
         target.prepare_index_rename(old, new, constraint)
@@ -149,8 +152,14 @@ impl IndexTargetBinding {
         self.view
     }
 
-    pub(crate) const fn is_view(&self) -> bool {
-        matches!(self.kind, Some(Kind::MaterializedView)) && self.resolved
+    pub(crate) fn current_name<'a>(
+        &'a self,
+        context: &'a impl ParseContext,
+    ) -> Option<&'a FullName> {
+        match self.view {
+            Some(id) => Some(context.get_view_by_id(id)?.0),
+            None => Some(&self.name),
+        }
     }
 
     pub(crate) fn set_name(&mut self, name: &FullName) {

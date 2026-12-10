@@ -580,16 +580,20 @@ impl SemAst {
             Self::AlterOwner(owner) => owner.visit_references(visitor),
             Self::AlterFunction(statement) => statement.visit_references(visitor),
             Self::CreateSequence(sequence) => {
-                if let Some(table) = sequence.owned_by() {
+                if let Some(id) = sequence.owning_view_id() {
+                    visitor.schema_view(id)?;
+                } else if let Some(table) = sequence.owned_by() {
                     visitor.schema_relation(table.full_name(), false)?;
                 }
                 Ok(())
             }
             Self::AlterSequence(sequence) => {
-                if let Some(dependency) = sequence.owned_by()
-                    && let Some(table) = dependency.relation()
-                {
-                    visitor.schema_relation(table.full_name(), false)?;
+                if let Some(dependency) = sequence.owned_by() {
+                    if let Some(id) = dependency.view_id() {
+                        visitor.schema_view(id)?;
+                    } else if let Some(table) = dependency.relation() {
+                        visitor.schema_relation(table.full_name(), false)?;
+                    }
                 }
                 Ok(())
             }

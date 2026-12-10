@@ -14,6 +14,7 @@ use crate::{
 pub(crate) enum SequenceOwnership {
     Relation(TableName),
     Column(SequenceOwningColumn),
+    ViewColumn(crate::sem::ViewId, ColumnName),
 }
 
 #[derive(Clone, Debug)]
@@ -41,18 +42,26 @@ impl SequenceOwningColumn {
 }
 
 impl SequenceOwnership {
-    pub(crate) const fn table(&self) -> &TableName {
+    pub(crate) const fn table(&self) -> Option<&TableName> {
         match self {
-            Self::Relation(table) => table,
-            Self::Column(owning) => owning.table(),
+            Self::Relation(table) => Some(table),
+            Self::Column(owning) => Some(owning.table()),
+            Self::ViewColumn(..) => None,
+        }
+    }
+
+    pub(crate) const fn view_id(&self) -> Option<crate::sem::ViewId> {
+        match self {
+            Self::ViewColumn(id, _) => Some(*id),
+            _ => None,
         }
     }
 
     pub(crate) const fn column(&self) -> Option<&ColumnName> {
-        if let Self::Column(owning) = self {
-            Some(owning.column())
-        } else {
-            None
+        match self {
+            Self::Column(owning) => Some(owning.column()),
+            Self::ViewColumn(_, column) => Some(column),
+            Self::Relation(_) => None,
         }
     }
 
@@ -60,6 +69,7 @@ impl SequenceOwnership {
         match self {
             Self::Relation(table) => table.clone_from(name),
             Self::Column(owning) => owning.rename_table(name),
+            Self::ViewColumn(..) => (),
         }
     }
 }
@@ -154,11 +164,19 @@ impl CreateSequence {
     /// Dependency on an explicitly specified owning relation (not the role owner).
     pub const fn owned_by(&self) -> Option<&TableName> {
         if let Some(owning) = &self.owned_by {
-            Some(owning.table())
+            owning.table()
         } else {
             None
         }
     }
+    /// Bound view that owns this sequence, if any.
+    pub const fn owning_view_id(&self) -> Option<crate::sem::ViewId> {
+        match &self.owned_by {
+            Some(owning) => owning.view_id(),
+            None => None,
+        }
+    }
+
     /// The bound column participating in OWNED BY, when available.
     pub const fn owning_column(&self) -> Option<&ColumnName> {
         if let Some(owning) = &self.owned_by {

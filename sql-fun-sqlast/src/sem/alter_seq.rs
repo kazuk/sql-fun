@@ -602,10 +602,18 @@ impl SequenceDependency {
         }
     }
 
-    /// Bound owning relation. NONE clears the association.
+    /// Bound owning view, if the OWNED BY target is a view column.
+    pub const fn view_id(&self) -> Option<crate::sem::ViewId> {
+        match &self.0 {
+            Some(owning) => owning.view_id(),
+            None => None,
+        }
+    }
+
+    /// Bound owning table, if the OWNED BY target is a table.
     pub const fn relation(&self) -> Option<&TableName> {
         if let Some(owning) = &self.0 {
-            Some(owning.table())
+            owning.table()
         } else {
             None
         }
@@ -650,7 +658,7 @@ impl AlterSequence {
                     alter_sequence.rejected = true;
                     continue;
                 }
-                Some(SequenceOwnership::Column(owning))
+                Some(owning)
             } else {
                 None
             };

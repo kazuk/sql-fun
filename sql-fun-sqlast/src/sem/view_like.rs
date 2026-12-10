@@ -208,13 +208,10 @@ impl ViewLike {
         }
     }
 
-    pub(crate) fn column_dependencies<'a>(
-        &'a self,
-        name: &'a FullName,
-    ) -> impl Iterator<Item = DependencyIdentity> + 'a {
+    pub(crate) fn column_dependencies(&self) -> impl Iterator<Item = DependencyIdentity> + '_ {
         self.result_columns()
             .column_names()
-            .map(|column| DependencyIdentity::Column(name.clone(), column.clone()))
+            .map(|column| DependencyIdentity::ViewColumn(self.id, column.clone()))
     }
 
     pub(crate) fn result_columns(&self) -> &ResultColumnCollection {

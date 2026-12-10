@@ -101,7 +101,7 @@ impl SequenceOwningColumn {
     pub(crate) fn resolve(
         self,
         context: &mut impl ParseContext,
-    ) -> Result<Option<Self>, AnalysisError> {
+    ) -> Result<Option<SequenceOwnership>, AnalysisError> {
         let Some((relation, kind)) =
             expand_relation_search_path(context, self.table.full_name(), |key| {
                 context.object_kind(key).map(|kind| (key.clone(), kind))
@@ -110,13 +110,17 @@ impl SequenceOwningColumn {
             context.report_analysis_problem(AnalysisProblem::table_not_found(&self.table))?;
             return Ok(None);
         };
+        let view = if kind == Kind::View {
+            context.get_view_impl(&relation)
+        } else {
+            None
+        };
+        let view_id = view.map(crate::sem::ViewLike::id);
         let has_column = match kind {
             Kind::Table => context
                 .get_table_impl(&relation)
                 .is_some_and(|table| table.has_column(&self.column)),
-            Kind::View => context
-                .get_view_impl(&relation)
-                .is_some_and(|view| view.has_column(&self.column)),
+            Kind::View => view.is_some_and(|view| view.has_column(&self.column)),
             _ => {
                 context.report_analysis_problem(AnalysisProblem::Sequence(
                     SequenceProblem::OwningWrongKind(relation.to_string().into()),
@@ -132,28 +136,38 @@ impl SequenceOwningColumn {
             ))?;
             return Ok(None);
         }
-        Ok(Some(Self::new(relation, self.column)))
+        Ok(Some(match view_id {
+            Some(id) => SequenceOwnership::ViewColumn(id, self.column),
+            None => SequenceOwnership::Column(Self::new(relation, self.column)),
+        }))
     }
+}
 
+impl SequenceOwnership {
     pub(crate) fn permits_sequence(
         &self,
         context: &mut impl ParseContext,
         sequence: &FullName,
         owner: Option<&OwnerSpecification>,
     ) -> Result<bool, AnalysisError> {
-        let relation = self.table.full_name();
+        let (relation, relation_owner) = match self {
+            Self::ViewColumn(id, _) => {
+                let Some((name, view)) = context.get_view_by_id(*id) else {
+                    return AnalysisError::raise_unexpected_none("bound sequence owning view");
+                };
+                (name, view.owner())
+            }
+            Self::Relation(table) | Self::Column(SequenceOwningColumn { table, .. }) => {
+                let name = table.full_name();
+                (
+                    name,
+                    context.get_table_impl(name).and_then(|table| table.owner()),
+                )
+            }
+        };
         let same_schema =
             sequence.catalog() == relation.catalog() && sequence.schema() == relation.schema();
-        let different_owners = owner.is_some_and(|owner| {
-            let relation_owner = if let Some(table) = context.get_table_impl(relation) {
-                table.owner()
-            } else if let Some(view) = context.get_view_impl(relation) {
-                view.owner()
-            } else {
-                None
-            };
-            owner.conflicts_with(relation_owner)
-        });
+        let different_owners = owner.is_some_and(|owner| owner.conflicts_with(relation_owner));
         if same_schema && !different_owners {
             return Ok(true);
         }
@@ -170,11 +184,10 @@ impl CreateSequence {
         context: &mut impl ParseContext,
         owner: &OwnerSpecification,
     ) -> Result<bool, AnalysisError> {
-        if let Some(SequenceOwnership::Column(column)) = &self.owned_by
-            && context.get_view_impl(column.table.full_name()).is_some()
+        if let Some(owning @ SequenceOwnership::ViewColumn(..)) = &self.owned_by
             && Some(owner) != self.owner()
         {
-            return column.permits_sequence(context, self.name(), Some(owner));
+            return owning.permits_sequence(context, self.name(), Some(owner));
         }
         Ok(true)
     }
@@ -202,7 +215,7 @@ impl CreateSequence {
             };
             let key = context.creation_name(&name, ast.temporary())?;
             if owning.permits_sequence(&mut context, &key, sequence.owner())? {
-                sequence.owned_by = Some(SequenceOwnership::Column(owning));
+                sequence.owned_by = Some(owning);
             } else {
                 sequence.rejected = true;
             }
@@ -248,10 +261,11 @@ mod owning_column_tests {
         }
         assert!(context.problems().is_empty());
         let sequence = DependencyIdentity::Sequence(FullName::with_schema("public", "counter"));
-        let view_column = DependencyIdentity::Column(
-            FullName::with_schema("public", "owner_view"),
-            ColumnName::from("output"),
-        );
+        let owner = FullName::with_schema("public", "owner_view");
+        let id = crate::context::ViewInfoRead::get_view_impl(&context, &owner)
+            .unwrap()
+            .id();
+        let view_column = DependencyIdentity::ViewColumn(id, ColumnName::from("output"));
         assert_eq!(
             context.dependency_targets(&sequence),
             std::slice::from_ref(&view_column)

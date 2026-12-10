@@ -15,10 +15,11 @@ use crate::{
 };
 
 /// Exact trigger lookup identity, including PostgreSQL's owning relation namespace.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone)]
 pub struct TriggerIdentity {
     name: FullName,
     relation: Option<FullName>,
+    view: Option<crate::sem::ViewId>,
 }
 impl TriggerIdentity {
     /// A relation-scoped PostgreSQL trigger.
@@ -26,6 +27,7 @@ impl TriggerIdentity {
         Self {
             name: name.clone(),
             relation: Some(relation.clone()),
+            view: None,
         }
     }
     /// A schema-scoped SQLite trigger (ASCII case insensitive).
@@ -35,8 +37,34 @@ impl TriggerIdentity {
         Self {
             name: FullName::new(&name.catalog().cloned(), &schema, &local),
             relation: None,
+            view: None,
         }
     }
+    pub(crate) fn bind(mut self, catalog: &impl crate::context::ViewInfoRead) -> Self {
+        if self.view.is_none() {
+            self.view = self
+                .relation
+                .as_ref()
+                .and_then(|name| catalog.get_view_impl(name))
+                .map(crate::sem::ViewLike::id);
+        }
+        self
+    }
+
+    pub(crate) const fn view_id(&self) -> Option<crate::sem::ViewId> {
+        self.view
+    }
+
+    pub(crate) fn current_relation<'a>(
+        &'a self,
+        catalog: &'a impl crate::context::ViewInfoRead,
+    ) -> Option<&'a FullName> {
+        match self.view {
+            Some(id) => Some(catalog.get_view_by_id(id)?.0),
+            None => self.relation(),
+        }
+    }
+
     fn sqlite_schema(schema: &SchemaName) -> SchemaName {
         SchemaName::from(schema.as_str().to_ascii_lowercase().as_str())
     }
@@ -44,9 +72,33 @@ impl TriggerIdentity {
     pub const fn name(&self) -> &FullName {
         &self.name
     }
-    /// PostgreSQL owning relation; absent for SQLite's schema namespace.
+    /// Relation name recorded for PostgreSQL when this identity was constructed.
     pub const fn relation(&self) -> Option<&FullName> {
         self.relation.as_ref()
+    }
+}
+
+impl PartialEq for TriggerIdentity {
+    fn eq(&self, other: &Self) -> bool {
+        match (self.view, other.view) {
+            (Some(left), Some(right)) => left == right && self.name.name() == other.name.name(),
+            (None, None) => self.relation == other.relation && self.name == other.name,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for TriggerIdentity {}
+
+impl std::hash::Hash for TriggerIdentity {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.view.hash(state);
+        if self.view.is_some() {
+            self.name.name().hash(state);
+        } else {
+            self.relation.hash(state);
+            self.name.hash(state);
+        }
     }
 }
 
@@ -488,10 +540,12 @@ impl CreateTrigger {
         old: &TableName,
         new: &TableName,
     ) -> Result<(), AnalysisError> {
-        if self.identity.relation.as_ref() == Some(old.full_name()) {
+        if self.identity.view_id().is_none()
+            && self.identity.relation.as_ref() == Some(old.full_name())
+        {
             self.identity.relation = Some(new.full_name().clone());
         }
-        if &self.target == old.full_name() {
+        if self.view_target.is_none() && &self.target == old.full_name() {
             self.target = new.full_name().clone();
         }
         if let Some(constraint) = &mut self.constraint
@@ -611,6 +665,7 @@ impl CreateTrigger {
         self.view_target = context
             .get_view_impl(&self.target)
             .map(crate::sem::ViewLike::id);
+        self.identity = self.identity.clone().bind(context);
         if let Some(id) = self.view_target {
             dependencies.view_identity(id);
         } else {

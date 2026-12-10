@@ -1057,19 +1057,27 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
             .collect()
     }
 
-    fn trigger_is_cancelled(&self, identity: &TriggerIdentity) -> bool {
+    fn trigger_entry(&self, identity: &TriggerIdentity) -> Option<Option<&CreateTrigger>> {
         if let Some(entry) = self.triggers.get(identity) {
-            entry.is_none()
+            Some(entry.as_ref())
         } else {
-            self.base.trigger_is_cancelled(identity)
+            self.base.trigger_entry(identity)
         }
     }
+    fn trigger_is_cancelled(&self, identity: &TriggerIdentity) -> bool {
+        let binding = identity.clone().bind(self);
+        matches!(self.trigger_entry(&binding), Some(None))
+    }
     fn trigger(&self, identity: &TriggerIdentity) -> Option<&CreateTrigger> {
-        if let Some(trigger) = self.triggers.get(identity) {
-            trigger.as_ref()
-        } else {
-            self.base.trigger(identity)
+        let binding = identity.clone().bind(self);
+        if let Some(id) = binding.view_id() {
+            self.get_view_by_id(id)?;
         }
+        let definition = self.trigger_entry(&binding)??;
+        if let Some(id) = definition.view_target() {
+            self.get_view_by_id(id)?;
+        }
+        Some(definition)
     }
 }
 
@@ -1171,7 +1179,7 @@ impl BaseParseContext for SchemaCatalog {
         for (identity, definition) in &self.triggers {
             if definition.is_some() {
                 visit(
-                    NamedCatalogKind::Trigger(identity.relation()),
+                    NamedCatalogKind::Trigger(identity.current_relation(self)),
                     identity.name(),
                 );
             }
@@ -1235,7 +1243,8 @@ impl BaseParseContext for SchemaCatalog {
 
 impl SchemaCatalog {
     fn mask_trigger(&mut self, identity: &TriggerIdentity) {
-        self.triggers.insert(identity.clone(), None);
+        let identity = identity.clone().bind(self);
+        self.triggers.insert(identity, None);
     }
 }
 

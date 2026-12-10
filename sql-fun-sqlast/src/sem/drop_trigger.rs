@@ -12,6 +12,7 @@ pub struct DropTrigger {
     requested: FullName,
     requested_target: Option<FullName>,
     target: Option<FullName>,
+    view_target: Option<crate::sem::ViewId>,
     identity: Option<TriggerIdentity>,
     found: bool,
     if_exists: bool,
@@ -35,6 +36,7 @@ impl DropTrigger {
                 None
             },
             identity: identity.cloned(),
+            view_target: identity.and_then(TriggerIdentity::view_id),
             found,
             if_exists,
             behavior: Some(behavior),
@@ -44,12 +46,14 @@ impl DropTrigger {
         requested: &FullName,
         identity: Option<&TriggerIdentity>,
         target: Option<&FullName>,
+        view_target: Option<crate::sem::ViewId>,
         if_exists: bool,
     ) -> Self {
         Self {
             requested: requested.clone(),
             requested_target: None,
             target: target.cloned(),
+            view_target,
             identity: identity.cloned(),
             found: target.is_some(),
             if_exists,
@@ -59,6 +63,10 @@ impl DropTrigger {
     /// Resolved owning relation, including SQLite's target discovered from its named definition.
     pub const fn target(&self) -> Option<&FullName> {
         self.target.as_ref()
+    }
+    /// Bound owning view, when the trigger belongs to a view.
+    pub const fn view_target(&self) -> Option<crate::sem::ViewId> {
+        self.view_target
     }
     /// Trigger name supplied by the statement.
     pub const fn requested_name(&self) -> &FullName {
@@ -92,13 +100,17 @@ impl DropTrigger {
             .identity
             .as_ref()
             .expect("found trigger has resolved identity");
-        let target = self
-            .target
-            .as_ref()
-            .expect("found trigger has owning relation");
+        let target = if let Some(id) = self.view_target {
+            context.get_view_by_id(id).map(|(name, _)| name.clone())
+        } else {
+            self.target.clone()
+        };
+        let Some(target) = target else {
+            return Ok(context);
+        };
         context
             .cancel_trigger(identity)?
-            .dissociate_trigger(target, identity.name())
+            .dissociate_trigger(&target, identity.name())
     }
 }
 

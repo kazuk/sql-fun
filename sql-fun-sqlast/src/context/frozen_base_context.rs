@@ -597,6 +597,12 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().partition_trigger_clones(identity)
             }
 
+            fn trigger_entry(
+                &self,
+                identity: &$crate::sem::TriggerIdentity,
+            ) -> Option<Option<&$crate::sem::CreateTrigger>> {
+                self.$catalog().trigger_entry(identity)
+            }
             fn trigger_is_cancelled(&self, identity: &crate::sem::TriggerIdentity) -> bool {
                 self.$catalog().trigger_is_cancelled(identity)
             }

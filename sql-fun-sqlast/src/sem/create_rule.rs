@@ -61,7 +61,7 @@ impl RuleIdentity {
         }
     }
 
-    /// Owning relation identity.
+    /// Relation name recorded when the rule identity was constructed.
     pub const fn target(&self) -> &FullName {
         &self.target
     }

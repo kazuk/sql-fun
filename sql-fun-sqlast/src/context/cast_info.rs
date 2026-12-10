@@ -1,5 +1,6 @@
 use crate::{
     context::BaseParseContext,
+    names::FullName,
     sem::{CastDefinition, TypeReference},
 };
 
@@ -37,5 +38,55 @@ pub trait CastInfoRead {
                 self.cast_catalog_layer(),
                 CastCatalogLayer::Schema(parent) if parent.has_declared_cast(source, target)
             )
+    }
+}
+
+/// Read-only declarations from one cast catalog layer.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub struct CastDeclarationLayer<'a>(&'a dyn BaseParseContext);
+
+impl<'a> CastDeclarationLayer<'a> {
+    pub(crate) fn new(catalog: &'a dyn BaseParseContext) -> Self {
+        Self(catalog)
+    }
+
+    pub(crate) fn parent(self) -> Option<Self> {
+        match self.0.cast_catalog_layer() {
+            CastCatalogLayer::Builtin => None,
+            CastCatalogLayer::Schema(parent) => Some(Self(parent)),
+        }
+    }
+
+    pub(crate) fn local_declared_cast(
+        self,
+        source: &TypeReference,
+        target: &TypeReference,
+    ) -> Option<&'a CastDefinition> {
+        self.0.local_declared_cast(source, target)
+    }
+
+    pub(crate) fn local_cast_sources(self) -> Vec<TypeReference> {
+        self.0.local_cast_sources()
+    }
+
+    pub(crate) fn local_cast_targets(self, source: &TypeReference) -> Vec<TypeReference> {
+        self.0.local_cast_targets(source)
+    }
+
+    pub(crate) fn type_references(self) -> Vec<TypeReference> {
+        self.0.type_references()
+    }
+
+    pub(crate) fn local_type_references(self) -> Vec<TypeReference> {
+        self.0.local_type_references()
+    }
+
+    pub(crate) fn get_array_item_type(self, reference: &TypeReference) -> Option<TypeReference> {
+        self.0.get_array_item_type(reference)
+    }
+
+    pub(crate) fn contains_type(self, name: &FullName) -> bool {
+        self.0.get_type_impl(name).is_some()
     }
 }

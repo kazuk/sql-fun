@@ -22,6 +22,15 @@ pub struct AllBinaryCallSite {
 }
 
 impl AllBinaryCallSite {
+    pub(crate) const fn operands(&self) -> (&SemScalarExpr, &SemScalarExpr) {
+        (&self.left_arg, &self.right_arg)
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn operator_for_test(&self) -> &BinaryOperatorDefinition {
+        &self.operator_def
+    }
+
     pub fn from_operator_definition<TParseContext>(
         mut context: TParseContext,
         name: &OperatorName,
@@ -96,6 +105,10 @@ pub struct UndefinedOperatorAllCallSite {
 }
 
 impl UndefinedOperatorAllCallSite {
+    pub(crate) const fn operands(&self) -> (&SemScalarExpr, &SemScalarExpr) {
+        (&self.larg, &self.rarg)
+    }
+
     pub const fn is_not_null(&self) -> Option<bool> {
         None
     }
@@ -125,8 +138,8 @@ impl UndefinedOperatorAllCallSite {
         context.report_analysis_problem(AnalysisProblem::undefined_operator(
             ::sql_fun_core::analysis_problem::AExprKind::new("ALL comparison"),
             name,
-            Some(&lexpr),
-            Some(&rexpr),
+            Some(lexpr.diagnostic_in(context)),
+            Some(rexpr.diagnostic_in(context)),
         ))?;
         let call_site = Self {
             operator_name: name.clone(),

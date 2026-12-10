@@ -101,7 +101,7 @@ fn resolve_type(
     context: &mut impl ParseContext,
 ) -> Result<Option<TypeReference>, AnalysisError> {
     match OwnershipIdentity::argument_type_from_ast(ty, context)? {
-        Some(ty) => Ok(Some(ty)),
+        Some(ty) => Ok(Some(ty.bind_signature(context))),
         None => reject(
             context,
             format!(
@@ -200,7 +200,7 @@ fn resolve_operator(
         }
         Some(key)
     } else {
-        if returns != PgBuiltInType::bool() {
+        if !returns.same_catalog_type(&PgBuiltInType::bool(), context) {
             return reject(context, "index search operators must return boolean");
         }
         None

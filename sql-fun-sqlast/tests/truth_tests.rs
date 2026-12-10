@@ -5,7 +5,7 @@
 mod test_helpers;
 
 use self::test_helpers::heavy;
-use ::sql_fun_sqlast::context::ParseContext;
+use ::sql_fun_sqlast::context::{BaseParseContext, ParseContext};
 use ::sql_fun_sqlast::sem::PgBuiltInType;
 use std::collections::BTreeMap;
 
@@ -33,7 +33,11 @@ fn shipped_catalog_preserves_semantics_and_constraints(
         let test = column.expression().unwrap().as_truth_test().unwrap();
         assert_eq!(test.value(), value);
         assert_eq!(test.negated(), negated);
-        assert_eq!(test.argument().get_type(), Some(PgBuiltInType::bool()));
+        assert!(
+            analyzed
+                .context()
+                .same_catalog_type(&test.argument().get_type().unwrap(), &PgBuiltInType::bool(),)
+        );
     }
     Ok(())
 }

@@ -84,7 +84,10 @@ impl FuncCallExpr {
                     let qualified = context.resolve_function_name_with_search_path(name);
                     if ordinary_named_call && aggregate_overload(context, &qualified, &overload) {
                         context.report_analysis_problem(
-                            AnalysisProblem::function_overload_resolution_failed(name, &types),
+                            AnalysisProblem::function_overload_resolution_failed(
+                                name,
+                                types.diagnostic_in(context),
+                            ),
                         )?;
                         call.set_candidates(Some(Vec::new()));
                         return Ok(call);
@@ -100,7 +103,10 @@ impl FuncCallExpr {
                     call.retain_signature(&overload, &bound);
                 } else {
                     context.report_analysis_problem(
-                        AnalysisProblem::function_overload_resolution_failed(name, &types),
+                        AnalysisProblem::function_overload_resolution_failed(
+                            name,
+                            types.diagnostic_in(context),
+                        ),
                     )?;
                 }
             } else if ordinary_named_call {
@@ -110,7 +116,10 @@ impl FuncCallExpr {
                     .all(|overload| aggregate_overload(context, &qualified, overload))
                 {
                     context.report_analysis_problem(
-                        AnalysisProblem::function_overload_resolution_failed(name, &types),
+                        AnalysisProblem::function_overload_resolution_failed(
+                            name,
+                            types.diagnostic_in(context),
+                        ),
                     )?;
                     invalid = true;
                 }
@@ -712,7 +721,10 @@ impl FuncCallExpr {
                 )));
             }
             context.report_analysis_problem(
-                AnalysisProblem::function_overload_resolution_failed(name, &arg_types),
+                AnalysisProblem::function_overload_resolution_failed(
+                    name,
+                    arg_types.diagnostic_in(context),
+                ),
             )?;
         } else {
             context.report_analysis_problem(AnalysisProblem::function_not_found(name, span))?;

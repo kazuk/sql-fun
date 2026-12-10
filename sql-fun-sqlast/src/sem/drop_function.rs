@@ -250,9 +250,9 @@ fn dependent_views(
                 continue;
             }
             let mut probe = ViewDependencyProbe {
+                context,
                 targets,
                 removed: &removed,
-                context,
                 found: false,
             };
             view.query().visit(&mut probe)?;
@@ -287,7 +287,7 @@ impl<C: ParseContext> SemanticVisitor for ViewDependencyProbe<'_, C> {
     }
 
     fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
-        if let Some(name) = reference.full_name() {
+        if let Some(name) = reference.effective_name(self.context) {
             self.relation_identity(name);
         }
         Ok(())
@@ -306,7 +306,10 @@ impl<C: ParseContext> SemanticVisitor for ViewDependencyProbe<'_, C> {
     fn function_overload(&mut self, name: &FullName, overload: &OverloadVariant) {
         let arguments = overload.declaration_arguments();
         self.found |= self.targets.iter().any(|identity| {
-            identity.name() == name && identity.arguments() == Some(arguments.as_ref())
+            identity.name() == name
+                && identity.arguments().is_some_and(|declared| {
+                    self.context.same_catalog_signature(declared, &arguments)
+                })
         });
     }
 }

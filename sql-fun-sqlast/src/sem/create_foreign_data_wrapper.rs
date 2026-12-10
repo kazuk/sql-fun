@@ -426,6 +426,7 @@ impl FdwRoutineOutcome {
             kind,
             function.name(),
             function.overload().ret_type().as_ref(),
+            context,
         );
         (Self::Resolved(function.name().clone()), failure)
     }
@@ -434,15 +435,18 @@ impl FdwRoutineOutcome {
         kind: FdwRoutineKind,
         name: &FullName,
         return_type: Option<&TypeReference>,
+        context: &impl ParseContext,
     ) -> Option<ForeignDataWrapperFailure> {
         let expected = TypeReference::concrete_type_ref(
             &FullName::with_schema("pg_catalog", "fdw_handler"),
             false,
         );
-        if kind == FdwRoutineKind::Handler && return_type != Some(&expected) {
+        if kind == FdwRoutineKind::Handler
+            && return_type.is_none_or(|ty| !ty.same_catalog_type(&expected, context))
+        {
             Some(ForeignDataWrapperFailure::InvalidHandlerReturn(
                 name.into(),
-                return_type.map(Into::into),
+                return_type.map(|ty| ty.diagnostic_type(context)),
             ))
         } else {
             None

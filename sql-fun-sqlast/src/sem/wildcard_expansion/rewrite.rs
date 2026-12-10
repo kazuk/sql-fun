@@ -11,6 +11,7 @@ use crate::{
         Expr, Name, Statement, Target,
         projection::{ProjectionReplacements, ProjectionScopes},
     },
+    context::ParseContext,
     sem::{
         WildcardExpansion, WildcardExpansionCollection,
         wildcard_expansion::{WildcardProjectionColumn, WildcardQualifiers},
@@ -31,9 +32,13 @@ impl WildcardExpansionCollection {
     /// # Errors
     /// Rejects missing/ambiguous locations, non-wildcard destinations, and
     /// unresolved expressions that cannot represent an executable projection.
-    pub fn rewrite(&self, statement: &mut Statement) -> Result<usize, WildcardRewriteError> {
+    pub fn rewrite(
+        &self,
+        statement: &mut Statement,
+        context: &impl ParseContext,
+    ) -> Result<usize, WildcardRewriteError> {
         let mut staged = statement.clone();
-        let mut plan = WildcardRewritePlan::new(&self.0);
+        let mut plan = WildcardRewritePlan::new(&self.0, context);
         plan.prepare(&mut staged)?;
         let count = plan.apply(&mut staged)?;
         *statement = staged;
@@ -175,10 +180,15 @@ mod tests {
         let groups = expansions(&source);
         let mut owner = statement("(SELECT * FROM t)");
         let before = owner.deparse_sql(Dialect::postgres()).unwrap();
-        assert!(groups.rewrite(&mut owner).unwrap_err().is_not_found());
+        assert!(
+            groups
+                .rewrite(&mut owner, &catalog())
+                .unwrap_err()
+                .is_not_found()
+        );
         assert_eq!(owner.deparse_sql(Dialect::postgres()).unwrap(), before);
         let own_groups = expansions(&owner);
-        assert_eq!(own_groups.rewrite(&mut owner).unwrap(), 1);
+        assert_eq!(own_groups.rewrite(&mut owner, &catalog()).unwrap(), 1);
     }
 
     #[test]
@@ -189,7 +199,7 @@ mod tests {
         let before = owner.deparse_sql(Dialect::postgres()).unwrap();
         assert!(
             groups
-                .rewrite(&mut owner)
+                .rewrite(&mut owner, &catalog())
                 .unwrap_err()
                 .is_duplicate_location()
         );
@@ -201,7 +211,12 @@ mod tests {
         let groups = expansions(&statement("SELECT * FROM t"));
         let mut owner = statement("SELECT 1 FROM t");
         let before = owner.deparse_sql(Dialect::postgres()).unwrap();
-        assert!(groups.rewrite(&mut owner).unwrap_err().is_wrong_node_kind());
+        assert!(
+            groups
+                .rewrite(&mut owner, &catalog())
+                .unwrap_err()
+                .is_wrong_node_kind()
+        );
         assert_eq!(owner.deparse_sql(Dialect::postgres()).unwrap(), before);
     }
 
@@ -230,7 +245,12 @@ mod tests {
             .insert(0, &definition)
             .unwrap();
         let before = owner.deparse_sql(Dialect::postgres()).unwrap();
-        assert!(groups.rewrite(&mut owner).unwrap_err().is_ambiguous());
+        assert!(
+            groups
+                .rewrite(&mut owner, &catalog())
+                .unwrap_err()
+                .is_ambiguous()
+        );
         assert_eq!(owner.deparse_sql(Dialect::postgres()).unwrap(), before);
     }
 
@@ -244,7 +264,7 @@ mod tests {
         let before = owner.deparse_sql(Dialect::postgres()).unwrap();
         assert!(
             groups
-                .rewrite(&mut owner)
+                .rewrite(&mut owner, &catalog())
                 .unwrap_err()
                 .is_missing_location()
         );
@@ -256,7 +276,12 @@ mod tests {
         let mut owner = statement("DELETE FROM empty RETURNING *");
         let groups = expansions(&owner);
         let before = owner.deparse_sql(Dialect::postgres()).unwrap();
-        assert!(groups.rewrite(&mut owner).unwrap_err().is_empty_returning());
+        assert!(
+            groups
+                .rewrite(&mut owner, &catalog())
+                .unwrap_err()
+                .is_empty_returning()
+        );
         assert_eq!(owner.deparse_sql(Dialect::postgres()).unwrap(), before);
     }
 
@@ -277,7 +302,7 @@ mod tests {
             .context()
             .analysis_state()
             .wildcard_expansions()
-            .rewrite(&mut owner)
+            .rewrite(&mut owner, &catalog())
             .unwrap();
         let emitted = owner.deparse_sql(Dialect::postgres()).unwrap();
         assert!(
@@ -317,7 +342,7 @@ mod tests {
             .context()
             .analysis_state()
             .wildcard_expansions()
-            .rewrite(&mut owner)
+            .rewrite(&mut owner, &catalog())
             .unwrap();
         let emitted = owner.deparse_sql(Dialect::postgres()).unwrap();
         let rewritten = SemAst::from_ast(
@@ -365,7 +390,7 @@ mod tests {
                 .context()
                 .analysis_state()
                 .wildcard_expansions()
-                .rewrite(&mut owner)
+                .rewrite(&mut owner, &catalog())
                 .unwrap(),
             1
         );
@@ -388,10 +413,15 @@ mod tests {
         let groups = expansions(&statement("SELECT j.*, j.* FROM (t CROSS JOIN u) j"));
         let mut owner = statement("SELECT j.*, 1   FROM (t CROSS JOIN u) j");
         let before = owner.deparse_sql(Dialect::postgres()).unwrap();
-        assert!(groups.rewrite(&mut owner).unwrap_err().is_wrong_node_kind());
+        assert!(
+            groups
+                .rewrite(&mut owner, &catalog())
+                .unwrap_err()
+                .is_wrong_node_kind()
+        );
         assert_eq!(owner.deparse_sql(Dialect::postgres()).unwrap(), before);
         let own_groups = expansions(&owner);
-        assert_eq!(own_groups.rewrite(&mut owner).unwrap(), 1);
+        assert_eq!(own_groups.rewrite(&mut owner, &catalog()).unwrap(), 1);
         let emitted = owner.deparse_sql(Dialect::postgres()).unwrap();
         assert!(
             SemAst::from_ast(&statement(&emitted), catalog(), &mut cache_context)
@@ -403,16 +433,16 @@ mod tests {
     }
 }
 
-struct WildcardRewritePlan<'a> {
+struct WildcardRewritePlan<'a, C> {
     expansions: &'a [WildcardExpansion],
-    sources: SourcePlans,
+    sources: SourcePlans<'a, C>,
     targets: ProjectionReplacements,
 }
-impl<'a> WildcardRewritePlan<'a> {
-    const fn new(expansions: &'a [WildcardExpansion]) -> Self {
+impl<'a, C: ParseContext> WildcardRewritePlan<'a, C> {
+    const fn new(expansions: &'a [WildcardExpansion], context: &'a C) -> Self {
         Self {
             expansions,
-            sources: SourcePlans::new(),
+            sources: SourcePlans::new(context),
             targets: ProjectionReplacements::new(),
         }
     }
@@ -426,7 +456,7 @@ impl<'a> WildcardRewritePlan<'a> {
                 return Err(WildcardRewriteError::missing_location());
             };
             expansion.prepare_sources(&scopes, &mut self.sources)?;
-            let targets = expansion.rewrite_targets()?;
+            let targets = expansion.rewrite_targets(self.sources.context())?;
             self.targets
                 .add(location, &targets)
                 .map_err(WildcardRewriteError::from)?;
@@ -444,13 +474,19 @@ impl<'a> WildcardRewritePlan<'a> {
 }
 
 impl WildcardExpansion {
-    fn rewrite_targets(&self) -> Result<Vec<Target>, WildcardRewriteError> {
+    fn rewrite_targets(
+        &self,
+        context: &impl ParseContext,
+    ) -> Result<Vec<Target>, WildcardRewriteError> {
         let bindings = self.qualifiers();
         let mut targets = Vec::new();
         for record in &self.columns {
             let column = &record.result;
-            let expression = record
-                .projection_expression(bindings, "wildcard result has no resolved expression")?;
+            let expression = record.projection_expression(
+                bindings,
+                "wildcard result has no resolved expression",
+                context,
+            )?;
             let Some(alias) = column.column_name() else {
                 return Err(WildcardRewriteError::invalid(
                     "wildcard result has no output name",
@@ -467,6 +503,7 @@ impl WildcardProjectionColumn {
         &self,
         bindings: &WildcardQualifiers,
         missing_expression: &str,
+        context: &impl ParseContext,
     ) -> Result<Expr, WildcardRewriteError> {
         if let Some(record) = self.typed_record.as_ref() {
             Ok(typed_record_reference(record))
@@ -478,7 +515,7 @@ impl WildcardProjectionColumn {
             let Some(expression) = self.result.expression() else {
                 return Err(WildcardRewriteError::invalid(missing_expression));
             };
-            expression.projection_expression(bindings)
+            expression.projection_expression(bindings, context)
         }
     }
 }

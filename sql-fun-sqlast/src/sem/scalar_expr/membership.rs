@@ -652,7 +652,7 @@ impl MembershipExpr {
         if self.binding.is_some()
             && let Some(expression) = &comparison.expression
             && let Some(ty) = expression.get_type()
-            && ty != PgBuiltInType::bool()
+            && !ty.same_catalog_type(&PgBuiltInType::bool(), context)
         {
             self.fail(context, MembershipProblem::comparison_result(&ty))?;
         }

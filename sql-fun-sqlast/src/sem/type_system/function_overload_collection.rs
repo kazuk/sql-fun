@@ -1,6 +1,6 @@
 use crate::{
     context::{BaseParseContext, ParseContext},
-    names::{ColumnName, FullName, TableName},
+    names::{ColumnName, FullName},
     sem::{
         ColumnCollection, ExactFunction, OverloadVariant, TypeReference,
         overload_rank::OverloadRank,
@@ -93,33 +93,6 @@ impl FunctionOverloadCollection {
             Some(first)
         } else {
             None
-        }
-    }
-
-    pub(crate) fn same_signatures(&self, other: &Self) -> bool {
-        self.overloads == other.overloads
-    }
-    pub(crate) fn renamed_row_properties(
-        &self,
-        context: &impl BaseParseContext,
-        name: &FullName,
-        old: &TableName,
-        new: &TableName,
-    ) -> Vec<((FullName, OverloadVariant), bool)> {
-        self.overloads
-            .iter()
-            .map(|signature| {
-                let preserves = context.function_preserves_view_rows(name, signature);
-                let mut renamed = signature.clone();
-                renamed.rename_relation(old, new);
-                ((name.clone(), renamed), preserves)
-            })
-            .collect()
-    }
-
-    pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        for overload in &mut self.overloads {
-            overload.rename_relation(old, new);
         }
     }
 
@@ -560,10 +533,10 @@ impl FunctionOverloadCollection {
     pub(crate) fn exact_function(
         &self,
         name: &FullName,
-        arguments: &[Option<TypeReference>],
+        matches: impl Fn(&[Option<TypeReference>]) -> bool,
     ) -> Option<ExactFunction> {
         self.into_iter()
-            .find(|overload| overload.identity_arguments() == arguments)
+            .find(|overload| matches(&overload.identity_arguments()))
             .map(|overload| ExactFunction::new(name, overload))
     }
 }

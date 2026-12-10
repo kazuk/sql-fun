@@ -215,8 +215,8 @@ impl UndefinedOperatorCallSite {
         context.report_analysis_problem(AnalysisProblem::undefined_operator(
             ::sql_fun_core::analysis_problem::AExprKind::new("operator"),
             name,
-            lexpr.as_ref(),
-            rexpr.as_ref(),
+            lexpr.as_ref().map(|expr| expr.diagnostic_in(context)),
+            rexpr.as_ref().map(|expr| expr.diagnostic_in(context)),
         ))?;
         let call_site = Self {
             operator_name: name.clone(),

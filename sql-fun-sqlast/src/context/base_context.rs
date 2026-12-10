@@ -13,8 +13,10 @@ use crate::{
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
         IndexInfoRead, NamedCatalogKind, OperatorInfoRead, OperatorSignatureVisitor,
-        SearchPathRead, SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
-        base_context::aggregate_info::builtin_aggregate, ownership::ConfiguredRoles,
+        SearchPathRead, SequenceInfoRead, TableInfoRead, TypeId, TypeInfoRead, ViewInfoRead,
+        base_context::aggregate_info::builtin_aggregate,
+        ownership::ConfiguredRoles,
+        type_info::{GeneratedArrayNames, TypeDefinitionCollection},
     },
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
@@ -45,10 +47,13 @@ pub struct BaseContext {
     configured_roles: ConfiguredRoles,
     context_args: SqlFunArgs,
     metadata: SqlFunMetadata,
-    types: TrieMap<TypeDefinition>,
-    array_names: TrieMap<TypeReference>,
+    types: TypeDefinitionCollection,
+    array_names: GeneratedArrayNames,
     binary_ordered_types: std::collections::HashSet<FullName>,
-    casts: TrieMap<TrieMap<CastDefinition>>,
+    casts: std::collections::HashMap<
+        TypeReference,
+        std::collections::HashMap<TypeReference, CastDefinition>,
+    >,
     binary_operators: TrieMap<OperatorDefinition>,
     left_unary_operators: TrieMap<OperatorDefinition>,
     right_unary_operators: TrieMap<OperatorDefinition>,
@@ -90,7 +95,7 @@ struct BuiltinTypeName {
 #[derive(Debug, Default)]
 struct BuiltinTypes {
     definitions: TrieMap<TypeDefinition>,
-    array_names: TrieMap<TypeReference>,
+    array_names: Vec<(FullName, FullName)>,
 }
 
 #[cfg(test)]
@@ -243,13 +248,19 @@ impl BaseContext {
         let builtin_functions = paths.functions()?;
         let function_details = paths.function_details()?;
         let builtin_type_data = Self::load_builtin_types(&paths)?;
+        let mut types = TypeDefinitionCollection::default();
+        for (_, definition) in builtin_type_data.definitions.iter() {
+            if let Some(name) = definition.full_name() {
+                types.store_definition(name, definition.clone(), None);
+            }
+        }
         let search_path = Self::setup_search_path(context_args, metadata)?;
         let functions = PgBuiltInFunctions::load_from(builtin_functions, function_details)?;
-        let binary_operators = PgBuiltinOperators::load_binary(paths.binary_operators()?)?;
+        let binary_operators = PgBuiltinOperators::load_binary(paths.binary_operators()?, &types)?;
         let left_unary_operators =
-            PgBuiltinOperators::load_left_unary(paths.left_unary_operators()?)?;
+            PgBuiltinOperators::load_left_unary(paths.left_unary_operators()?, &types)?;
         let right_unary_operators =
-            PgBuiltinOperators::load_right_unary(paths.right_unary_operators()?)?;
+            PgBuiltinOperators::load_right_unary(paths.right_unary_operators()?, &types)?;
         let masters = if Dialect::from(metadata) == Dialect::sqlite() {
             ConflictMasters::sqlite()
         } else {
@@ -259,7 +270,9 @@ impl BaseContext {
         let operator_families = if Dialect::from(metadata) == Dialect::sqlite() {
             Default::default()
         } else {
-            operator_family_seed::load(&paths.operator_families()?)?
+            operator_family_seed::load(&paths.operator_families()?, |reference| {
+                types.bind_signature_reference(reference)
+            })?
         };
 
         let (casts, binary_ordered_types) = PgBuiltinCasts::load(paths.casts()?, &masters)?;
@@ -268,6 +281,28 @@ impl BaseContext {
             .map(deserialize_from_path)
             .transpose()?
             .unwrap_or_default();
+        let mut array_names = GeneratedArrayNames::default();
+        for (alias, scalar) in builtin_type_data.array_names {
+            if let Some(id) = types.local_id(&scalar) {
+                array_names.insert(id, alias);
+            }
+        }
+        let casts = casts
+            .iter()
+            .map(|(source, targets)| {
+                let source = types.bind(TypeReference::from_master_type_name(&source));
+                let targets = targets
+                    .iter()
+                    .map(|(target, definition)| {
+                        (
+                            types.bind(TypeReference::from_master_type_name(&target)),
+                            definition.clone(),
+                        )
+                    })
+                    .collect();
+                (source, targets)
+            })
+            .collect();
         Ok(Self {
             configured_roles: metadata.into(),
             context_args: context_args.clone(),
@@ -276,8 +311,8 @@ impl BaseContext {
             masters,
             operator_families,
             operator_capabilities,
-            types: builtin_type_data.definitions,
-            array_names: builtin_type_data.array_names,
+            types,
+            array_names,
             binary_ordered_types,
             casts,
             binary_operators,
@@ -351,10 +386,9 @@ impl BaseContext {
             }
             if let Some(array) = builtin_type.array_name {
                 let alias = FullName::with_schema(&array.schema, &array.name);
-                builtin_type_data.array_names.insert(
-                    &alias.to_string(),
-                    TypeReference::concrete_type_ref(full_name, true),
-                );
+                builtin_type_data
+                    .array_names
+                    .push((alias, full_name.clone()));
             }
             builtin_type_data
                 .definitions
@@ -424,6 +458,14 @@ impl BaseContext {
 mod test_metadata;
 
 impl TypeInfoRead for BaseContext {
+    fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
+        self.types.local_id(name)
+    }
+
+    fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &TypeDefinition)> {
+        self.types.declaration(id)
+    }
+
     fn local_type_references(&self) -> Vec<TypeReference> {
         self.type_references()
     }
@@ -443,16 +485,23 @@ impl TypeInfoRead for BaseContext {
         if Dialect::from(&self.metadata) != Dialect::postgres() {
             return None;
         }
-        self.types.get(&name.to_string())?;
+        self.types.definition_named(name)?;
         Some(self.masters.type_ordered(name) || self.binary_ordered_types.contains(name))
     }
     fn get_type_impl(&self, key: &FullName) -> Option<&TypeDefinition> {
         tracing::info!("get type {key}");
-        self.types.get(&key.to_string())
+        self.types.definition_named(key)
     }
 
     fn array_type_by_catalog_name(&self, key: &FullName) -> Option<TypeReference> {
-        self.array_names.get(&key.to_string()).cloned()
+        Some(TypeReference::bound(
+            self.array_names.element_id(key)?,
+            true,
+        ))
+    }
+
+    fn generated_array_name_impl(&self, element: TypeId) -> Option<&FullName> {
+        self.array_names.array_name(element)
     }
 
     fn get_array_item_type(&self, type_name: &TypeReference) -> Option<TypeReference> {
@@ -462,7 +511,7 @@ impl TypeInfoRead for BaseContext {
             if Dialect::from(&self.metadata) != Dialect::postgres() {
                 return None;
             }
-            let name = Self::builtin_cast_key(type_name)?;
+            let name = self.builtin_cast_key(type_name)?;
             self.get_type_impl(&FullName::with_schema("pg_catalog", name))?;
             // pg_type.json omits typelem for these PostgreSQL catalog vectors.
             let element = match name {
@@ -508,26 +557,39 @@ impl FunctionInfoRead for BaseContext {
         builtin_aggregate(name)
     }
     fn function_preserves_view_rows(&self, name: &FullName, overload: &OverloadVariant) -> bool {
-        self.functions.preserves_view_rows(name, overload)
+        self.functions
+            .preserves_view_rows(name, overload, &self.types)
     }
 
     fn function_returns_set(&self, name: &FullName, overload: &OverloadVariant) -> bool {
-        self.functions.returns_set(name, overload)
+        self.functions.returns_set(name, overload, &self.types)
     }
 
     fn get_function_impl(&self, name: &FullName) -> Option<FunctionOverloadCollection> {
-        let create_function = self.functions.find_function_by_name(name)?;
+        let create_function = self.functions.find_function_by_name(name, &self.types)?;
         Some(create_function.overloads().clone())
+    }
+}
+
+impl BaseContext {
+    fn bind_operator_identity(&self, identity: &OperatorIdentity) -> OperatorIdentity {
+        let types = identity.operands();
+        let left = types
+            .left()
+            .cloned()
+            .map(|reference| self.types.bind_signature_reference(reference));
+        let right = self.types.bind_signature_reference(types.right().clone());
+        OperatorIdentity::from_signature(identity.name().clone(), left, right)
     }
 }
 
 impl OperatorInfoRead for BaseContext {
     fn operator_is_system_required(&self, identity: &OperatorIdentity) -> bool {
-        identity.exists_in(self)
+        self.bind_operator_identity(identity).exists_in(self)
     }
 
     fn operator_links(&self, identity: &OperatorIdentity) -> Option<&OperatorLinks> {
-        identity.builtin_settings(self)
+        self.bind_operator_identity(identity).builtin_settings(self)
     }
 
     fn operator_result_is_not_null(&self, name: &OperatorName) -> Option<bool> {
@@ -614,11 +676,17 @@ impl crate::context::OperatorFamilyInfoRead for BaseContext {
         key: &OperatorFamilyKey,
         typ: &TypeReference,
     ) -> Option<&OperatorClassDefinition> {
-        self.masters.operator_class_for_family_type(key, typ)
+        self.masters
+            .operator_class_for_family_type(key, typ, |left, right| {
+                self.same_catalog_type(left, right)
+            })
     }
 
     fn has_default_operator_class(&self, method: &str, typ: &TypeReference) -> bool {
-        self.masters.has_default_operator_class(method, typ)
+        self.masters
+            .has_default_operator_class(method, typ, |left, right| {
+                self.same_catalog_type(left, right)
+            })
     }
 }
 
@@ -651,12 +719,12 @@ impl BaseParseContext for BaseContext {
 
     fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
         for name in self.functions.routine_names() {
-            if let Some(definition) = self.functions.find_function_by_name(&name) {
+            if let Some(definition) = self.functions.find_function_by_name(&name, &self.types) {
                 for mut definition in definition.split_definitions() {
                     if let Some(overload) = definition.overloads().iter().next() {
                         definition.set_builtin_properties(
-                            self.functions.is_aggregate(&name, overload),
-                            self.functions.returns_set(&name, overload),
+                            self.functions.is_aggregate(&name, overload, &self.types),
+                            self.functions.returns_set(&name, overload, &self.types),
                         );
                     }
                     visit(&name, &definition);
@@ -784,15 +852,15 @@ impl crate::context::OwnershipInfoRead for BaseContext {
         {
             return Vec::new();
         }
-        let Some(function) = self.functions.find_function_by_name(name) else {
+        let Some(function) = self.functions.find_function_by_name(name, &self.types) else {
             return Vec::new();
         };
         let mut definitions = function.split_definitions();
         for definition in &mut definitions {
             if let Some(overload) = definition.overloads().get_at(0) {
                 definition.set_builtin_properties(
-                    self.functions.is_aggregate(name, overload),
-                    self.functions.returns_set(name, overload),
+                    self.functions.is_aggregate(name, overload, &self.types),
+                    self.functions.returns_set(name, overload, &self.types),
                 );
             }
         }

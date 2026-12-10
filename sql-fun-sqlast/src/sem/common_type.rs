@@ -21,10 +21,7 @@ impl CommonType {
         let mut base = ty.clone();
         let mut seen = std::collections::HashSet::new();
         while !base.is_dynamic() && base.is_array() != Some(true) && seen.insert(base.clone()) {
-            let Some(definition) = context.get_type_impl(
-                base.full_name()
-                    .expect("owned definitions are handled before nominal lookup"),
-            ) else {
+            let Some(definition) = base.definition_from_catalog(context) else {
                 break;
             };
             let Some(reference) = definition.domain_base() else {
@@ -42,20 +39,13 @@ impl CommonType {
         if ty.is_array() == Some(true) {
             return Ok(('A', false));
         }
-        let definition = if let Some(definition) = ty.type_definition() {
-            Some(definition)
-        } else {
-            context.get_type_impl(
-                ty.full_name()
-                    .expect("owned definitions are handled before nominal lookup"),
-            )
-        };
-        let category = if let Some(definition) = definition {
+        let category = if let Some(definition) = ty.definition_from_catalog(context) {
             definition.category(context)
         } else {
             None
         };
-        let category = category.ok_or_else(|| MinMaxProblem::missing_type_facts(ty))?;
+        let category = category
+            .ok_or_else(|| MinMaxProblem::missing_type_facts(ty.diagnostic_type(context)))?;
         if ty.is_dynamic() {
             return Ok((category.code(), false));
         }
@@ -78,14 +68,16 @@ impl CommonType {
         source: &TypeReference,
         target: &TypeReference,
     ) -> bool {
-        if source == target || *source == Self::unknown() {
+        if source.same_catalog_type(target, context) || *source == Self::unknown() {
             return true;
         }
         // Coercion into a domain uses its base type too. This checks conversion
         // applicability without replacing the nominal common-type candidate.
         let source = Self::base_type(context, source);
         let target = Self::base_type(context, target);
-        if source == target || source.implicit_match_context(&target, context).is_some() {
+        if source.same_catalog_type(&target, context)
+            || source.implicit_match_context(&target, context).is_some()
+        {
             return true;
         }
         if source.is_array() == Some(true) && target.is_array() == Some(true) {
@@ -140,7 +132,9 @@ impl CommonType {
         let Some(first) = inputs.first() else {
             return Err(MinMaxProblem::empty());
         };
-        let target = if *first != Self::unknown() && inputs.iter().all(|ty| ty == first) {
+        let target = if *first != Self::unknown()
+            && inputs.iter().all(|ty| ty.same_catalog_type(first, context))
+        {
             first.clone()
         } else {
             let mut candidate = Self::unknown();
@@ -156,7 +150,10 @@ impl CommonType {
         };
         for input in inputs {
             if !Self::can_coerce(context, input, &target) {
-                return Err(MinMaxProblem::incompatible(input, &target));
+                return Err(MinMaxProblem::incompatible(
+                    input.diagnostic_type(context),
+                    target.diagnostic_type(context),
+                ));
             }
         }
         Ok(target)

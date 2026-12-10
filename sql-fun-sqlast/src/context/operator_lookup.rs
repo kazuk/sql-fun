@@ -29,7 +29,9 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
         family: &OperatorFamilyKey,
     ) -> Option<Vec<i32>> {
         let family = self.0.operator_family(family)?;
-        Some(family.search_strategies(declaration))
+        Some(family.search_strategies(declaration, |left, right| {
+            self.0.same_catalog_type(left, right)
+        }))
     }
 
     /// Known search registrations in the selected method, ordered by family and
@@ -81,11 +83,35 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
     ) -> Option<(OperatorIdentity, &'a TypeReference)> {
         operator_search_keys(self.0, name)
             .into_iter()
-            .find_map(|key| {
-                let identity = OperatorIdentity::from_signature(key, left.cloned(), right.clone());
-                let result = identity.result_type(self.0)?;
-                Some((identity, result))
-            })
+            .find_map(
+                |key| match self.0.get_operator_op(&key, left.is_some(), true)? {
+                    OperatorDefinition::Binary(entries) => {
+                        let actual_left = left?;
+                        let entry = entries.iter().find(|entry| {
+                            self.0.same_catalog_type(actual_left, entry.left_arg_type())
+                                && self.0.same_catalog_type(right, entry.right_arg_type())
+                        })?;
+                        Some((
+                            OperatorIdentity::bound(
+                                &key,
+                                Some(entry.left_arg_type()),
+                                entry.right_arg_type(),
+                            ),
+                            entry.get_return_type(),
+                        ))
+                    }
+                    OperatorDefinition::RightUnary(entries) => {
+                        let entry = entries
+                            .iter()
+                            .find(|entry| self.0.same_catalog_type(right, entry.arg_type()))?;
+                        Some((
+                            OperatorIdentity::bound(&key, None, entry.arg_type()),
+                            entry.get_return_type(),
+                        ))
+                    }
+                    OperatorDefinition::LeftUnary(_) => None,
+                },
+            )
     }
 
     /// Whether the selected index method can enforce exclusion constraints.
@@ -93,7 +119,9 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
     pub fn exclusion_capability(&self, method: &str) -> Option<bool> {
         self.0.access_method_can_exclude(method)
     }
+}
 
+impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
     pub(crate) fn visible(
         &self,
         name: &OperatorName,
@@ -112,8 +140,8 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
                 (OperatorDefinition::Binary(out), Some(OperatorDefinition::Binary(entries))) => {
                     out.extend(entries.iter().filter_map(|entry| {
                         let signature = (
-                            Some(entry.left_arg_type().clone()),
-                            Some(entry.right_arg_type().clone()),
+                            Some(entry.left_arg_type().bind_in(self.0)),
+                            Some(entry.right_arg_type().bind_in(self.0)),
                         );
                         if *first_schema.entry(signature).or_insert(position) == position {
                             Some(entry.clone().with_declaration_name(&key))
@@ -131,7 +159,7 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
                     Some(OperatorDefinition::RightUnary(entries)),
                 ) => {
                     out.extend(entries.iter().filter_map(|entry| {
-                        let signature = (Some(entry.arg_type().clone()), None);
+                        let signature = (Some(entry.arg_type().bind_in(self.0)), None);
                         if *first_schema.entry(signature).or_insert(position) == position {
                             Some(entry.clone().with_declaration_name(&key))
                         } else {

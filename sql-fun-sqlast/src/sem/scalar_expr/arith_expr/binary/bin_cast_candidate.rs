@@ -96,6 +96,7 @@ impl BinaryCastCandidate {
                 } else {
                     actual.clone()
                 };
+                let actual = context.resolve_bound_type(&actual).unwrap_or(actual);
                 inference
                     .push_input_param(declared, &actual, context)
                     .ok()?;
@@ -364,9 +365,21 @@ mod tests {
         let instantiated =
             BinaryCastCandidate::instantiate_array_overload(&context, &overload, &array, &domain)
                 .unwrap();
-        assert_eq!(instantiated.left_arg_type(), &array);
-        assert_eq!(instantiated.right_arg_type(), &domain);
-        assert_eq!(instantiated.get_return_type(), &domain);
+        assert!(
+            instantiated
+                .left_arg_type()
+                .same_catalog_type(&array, &context)
+        );
+        assert!(
+            instantiated
+                .right_arg_type()
+                .same_catalog_type(&domain, &context)
+        );
+        assert!(
+            instantiated
+                .get_return_type()
+                .same_catalog_type(&domain, &context)
+        );
     }
 
     #[test]

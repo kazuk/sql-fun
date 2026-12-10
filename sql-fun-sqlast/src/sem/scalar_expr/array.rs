@@ -63,7 +63,10 @@ impl ArrayExpr {
                 .iter()
                 .filter_map(SemScalarExpr::common_type_input)
                 .collect();
-            if !inputs.windows(2).all(|pair| pair[0] == pair[1]) {
+            if !inputs
+                .windows(2)
+                .all(|pair| pair[0].same_catalog_type(&pair[1], context))
+            {
                 inputs = inputs.iter().map(Self::selection_type).collect();
             }
             match CommonType::select_common_type(context, &inputs) {
@@ -180,7 +183,9 @@ impl ArrayExpr {
             // A pending parameter must remain visible to the constraint collector.
             let pending =
                 !finalized && value.constraint_node().is_some() && value.get_type().is_none();
-            let needs_coercion = value.get_type().as_ref() != Some(&element)
+            let needs_coercion = value
+                .get_type()
+                .is_none_or(|ty| !ty.same_catalog_type(&element, context))
                 || SemScalarExpr::common_type_input(value) == Some(CommonType::unknown());
             if !pending && needs_coercion {
                 *value = if self.explicit_target.is_some() {

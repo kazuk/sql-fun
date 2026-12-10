@@ -63,7 +63,7 @@ fn runtime_file_chain_resolves_each_dump_from_its_ordered_prefix(
         dump.base_context(),
         "SELECT answer FROM public.final_answers",
     )?;
-    assert_query_type(&resolved, "answer", &answer_type);
+    assert_query_type(&dump, &resolved, "answer", &answer_type);
     Ok(())
 }
 
@@ -152,12 +152,15 @@ fn inherited_catalog_objects_and_merged_overloads_drive_query_analysis()
         .get_type(&FullName::with_schema("a", "pair"))
         .expect("composite type");
     assert!(pair.is_composite_type());
-    assert_eq!(
-        pair.get_composite_type_columns()
-            .get_column_def(&ColumnName::from("key"))
-            .expect("composite member")
-            .get_type(),
-        Some(&PgBuiltInType::int4())
+    assert!(
+        dump.same_catalog_type(
+            pair.get_composite_type_columns()
+                .get_column_def(&ColumnName::from("key"))
+                .expect("composite member")
+                .get_type()
+                .unwrap(),
+            &PgBuiltInType::int4()
+        )
     );
     let row_type = dump
         .get_type(&FullName::with_schema("a", "items"))
@@ -182,12 +185,7 @@ fn inherited_catalog_objects_and_merged_overloads_drive_query_analysis()
         .get_view_impl(&FullName::with_schema("b", "answers"))
         .expect("inherited ordinary view");
     assert!(!view.is_materialized());
-    assert_eq!(
-        view.get_column_def(&ColumnName::from("answer"))
-            .expect("view column")
-            .get_type(),
-        Some(&PgBuiltInType::int4())
-    );
+    assert_query_type(&dump, view, "answer", &PgBuiltInType::int4());
     assert!(
         dump.get_view_impl(&FullName::with_schema("b", "cached_answers"))
             .expect("materialized view")
@@ -218,15 +216,16 @@ fn inherited_catalog_objects_and_merged_overloads_drive_query_analysis()
          abs(CAST(1 AS double precision)) AS builtin_number, 1 + 1 AS builtin_sum, \
          CAST(1 AS bigint) AS widened",
     )?;
-    assert_query_type(&resolved, "number", &PgBuiltInType::int4());
-    assert_query_type(&resolved, "label", &PgBuiltInType::text());
+    assert_query_type(&dump, &resolved, "number", &PgBuiltInType::int4());
+    assert_query_type(&dump, &resolved, "label", &PgBuiltInType::text());
     assert_query_type(
+        &dump,
         &resolved,
         "builtin_number",
         &TypeReference::from_master_type_name("float8"),
     );
-    assert_query_type(&resolved, "builtin_sum", &PgBuiltInType::int4());
-    assert_query_type(&resolved, "widened", &PgBuiltInType::int8());
+    assert_query_type(&dump, &resolved, "builtin_sum", &PgBuiltInType::int4());
+    assert_query_type(&dump, &resolved, "widened", &PgBuiltInType::int8());
     Ok(())
 }
 
@@ -253,7 +252,7 @@ fn materialized_view_metadata_survives_frozen_catalog_inheritance()
     assert!(view.has_column(&ColumnName::from("n")));
     let column = view.get_column_def(&ColumnName::from("n")).expect("n");
     assert_eq!(column.name(), &Some(ColumnName::from("n")));
-    assert_eq!(column.get_type(), Some(&PgBuiltInType::int4()));
+    assert!(parsed.same_catalog_type(column.get_type().unwrap(), &PgBuiltInType::int4()));
     assert_eq!(column.is_not_null(), Some(true));
     assert!(!view.has_column(&ColumnName::from("missing")));
     assert!(view.get_column_def(&ColumnName::from("missing")).is_none());
@@ -288,7 +287,9 @@ fn materialized_view_metadata_survives_frozen_catalog_inheritance()
                 assert!(view.has_column(&name));
                 let column = view.get_column_def(&name).expect("query output");
                 assert_eq!(column.name(), &Some(name));
-                assert_eq!(column.get_type(), Some(&PgBuiltInType::int4()));
+                assert!(
+                    catalog.same_catalog_type(column.get_type().unwrap(), &PgBuiltInType::int4())
+                );
                 assert_eq!(column.is_not_null(), not_null);
             }
             for absent in ["original", "missing"] {
@@ -376,34 +377,40 @@ fn sql_array_declarations_survive_schema_layers(
             "array_items",
         )))
         .expect("SQL-declared table");
-    assert_eq!(
-        table
-            .get_column_def(&ColumnName::from("values"))
-            .expect("array column")
-            .get_type(),
-        Some(&array)
+    assert!(
+        parsed.same_catalog_type(
+            table
+                .get_column_def(&ColumnName::from("values"))
+                .expect("array column")
+                .get_type()
+                .unwrap(),
+            &array
+        )
     );
-    assert_eq!(
-        table
-            .get_column_def(&ColumnName::from("scalar"))
-            .expect("scalar column")
-            .get_type(),
-        Some(&PgBuiltInType::int4())
+    assert!(
+        parsed.same_catalog_type(
+            table
+                .get_column_def(&ColumnName::from("scalar"))
+                .expect("scalar column")
+                .get_type()
+                .unwrap(),
+            &PgBuiltInType::int4()
+        )
     );
     let view = parsed
         .get_view_impl(&FullName::with_schema("public", "array_view"))
         .expect("SQL-declared view");
-    assert_query_type(view, "n", &PgBuiltInType::int4());
-    assert_query_type(view, "items", &array);
-    assert_query_type(view, "scalar", &PgBuiltInType::int4());
+    assert_query_type(&parsed, view, "n", &PgBuiltInType::int4());
+    assert_query_type(&parsed, view, "items", &array);
+    assert_query_type(&parsed, view, "scalar", &PgBuiltInType::int4());
 
     let descendant = query(
         parsed.base_context(),
         "SELECT values[1] AS n, values AS items, scalar FROM public.array_items",
     )?;
-    assert_query_type(&descendant, "n", &PgBuiltInType::int4());
-    assert_query_type(&descendant, "items", &array);
-    assert_query_type(&descendant, "scalar", &PgBuiltInType::int4());
+    assert_query_type(&parsed, &descendant, "n", &PgBuiltInType::int4());
+    assert_query_type(&parsed, &descendant, "items", &array);
+    assert_query_type(&parsed, &descendant, "scalar", &PgBuiltInType::int4());
     Ok(())
 }
 
@@ -436,8 +443,8 @@ fn tablefunc_crosstab_call_resolves_after_explicit_extension_loading()
         "SELECT result.row_name, result.value FROM public.crosstab('SELECT 1, 2, 3') \
          AS result(row_name text, value integer)",
     )?;
-    assert_query_type(&resolved, "row_name", &PgBuiltInType::text());
-    assert_query_type(&resolved, "value", &PgBuiltInType::int4());
+    assert_query_type(&extension, &resolved, "row_name", &PgBuiltInType::text());
+    assert_query_type(&extension, &resolved, "value", &PgBuiltInType::int4());
     let composite_call = query(
         &extension,
         "SELECT public.crosstab2('SELECT 1, 2, 3') AS row_value",
@@ -447,6 +454,7 @@ fn tablefunc_crosstab_call_resolves_after_explicit_extension_loading()
         .expect("visible tablefunc composite");
     assert!(composite.is_composite_type());
     assert_query_type(
+        &extension,
         &composite_call,
         "row_value",
         &TypeReference::concrete_type_ref(
@@ -461,7 +469,11 @@ fn tablefunc_crosstab_call_resolves_after_explicit_extension_loading()
         .expect("composite result type");
     assert!(
         extension
-            .get_type(returned_type.full_name().expect("nominal type identity"))
+            .get_type(
+                extension
+                    .type_reference_name(&returned_type)
+                    .expect("nominal type identity")
+            )
             .expect("resolved composite result type")
             .is_composite_type()
     );

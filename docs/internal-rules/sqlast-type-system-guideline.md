@@ -18,24 +18,34 @@ The core representations are in
 
 | Representation | Responsibility |
 | --- | --- |
-| `TypeReference::Concrete` | Named type identity and an array qualifier; definition lookup uses the analysis context. |
-| `TypeReference::Dynamic` | An owned, boxed clone of a `TypeDefinition`, including definitions without a registered schema name. |
+| `TypeReference::Unresolved` | Name-based type input with an optional array qualifier. Bind it through the analysis context before retaining the resolved nominal reference. |
+| `TypeReference::Bound` | Catalog declaration ID and an ordinary array qualifier. Equality and hashing use those values. |
+| `TypeReference::Dynamic` | An owned structural definition for values such as anonymous rows or arrays of anonymous elements. |
 | `TypeDefinition` | Array, enum, composite, domain, builtin, table-row reference, or implicit composite definition. |
 | `TypeDefinition::Array` | An `ArrayTypeDefinition` retaining its element reference, including anonymous structural definitions. |
 | `TypeDefinition::ImplicitComposite` | Columns defining an anonymous row shape. |
 
-`TypeReference::dynamic(&definition)` retains the definition independently of
-the borrowed context. `type_definition()` exposes that owned definition and
-returns `None` for concrete references. Dynamic is an ownership/representation
-choice, not a synonym for an unresolved parameter or an unrestricted domain.
-Use it for anonymous types as well as definitions retained from the catalog.
+Resolve a bound reference's current name and definition through the effective
+`ParseContext`. Each independently initialized catalog allocates fresh IDs.
+Derived contexts and frozen layers share their declarations' IDs. Renames and
+shell completion keep the declaration ID, and redeclaration under a retired
+name allocates a new one. A bound ID missing from the effective layer has no
+definition there. Ordinary generated array names are catalog bindings to the
+element ID with the array qualifier.
+
+Catalog IDs are process-local. Project the current name and required facts at
+external output boundaries and bind imported names in the receiving catalog.
+
+`TypeReference::dynamic(&definition)` retains structural facts independently of
+the borrowed context. `type_definition()` exposes the owned definition. For
+registered nominal types, obtain the authoritative definition from the
+effective catalog so later changes are visible in the correct layer.
 
 Ownership is not recursive catalog capture. Fields may still contain named
 references, and `TypeDefinition::TableRef` refers to a table whose columns live
 in the catalog. Determine which definitions the consumer actually needs.
-For example, member projection materializes table and domain-base row columns
-into an inference-owned `ImplicitComposite`, keyed by the original input type,
-without modifying the shared catalog model. Member lookup follows nested domain
+For example, member projection retains the selected field type in a
+query-owned inference graph, keyed by the original input type. Member lookup follows nested domain
 bases while retaining the source and declared field identities. Arrays remain
 non-composite values; unresolved or cyclic bases do not establish a row shape.
 Owned domain definitions can also project entirely owned row fields without a
@@ -119,11 +129,12 @@ an optional type reference, while `is_not_null()` returns optional nullability.
 An absent type does not by itself establish an error, SQL NULL, or a concrete
 fallback type. Check the expression and resolution phase that produced it.
 
-Use the existing catalog lookup and cast interfaces through `ParseContext` /
-`BaseParseContext`. Resolve SQL names with the active search path and dialect;
-canonical concrete type text parsing is not SQL alias resolution.
-The crate-private `TypeReference::definition_from_catalog` returns the retained
-dynamic definition or looks up a concrete reference through the shared context.
+Use the catalog lookup and cast interfaces through `ParseContext`. Bind SQL
+names with the active search path and dialect, and preserve the result of
+binding in the semantic expression. Parsing canonical type text produces a
+name-based input. The crate-private
+`TypeReference::definition_from_catalog` uses the bound identity for nominal
+definitions and returns the owned definition for structural references.
 
 If either operand is dynamic, it cannot be passed through the catalog cast
 master. Use the existing `TypeReference::implicit_match_context` path, shared by

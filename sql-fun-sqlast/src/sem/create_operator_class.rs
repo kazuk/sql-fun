@@ -130,7 +130,8 @@ impl CreateOperatorClass {
             name: creation_name(syntax.name(), context)?,
             method_kind: context.access_method(method).map(|method| method.kind()),
             input_type: context
-                .canonicalize_type_ref(&TypeReference::from_ast(syntax.input_type())?),
+                .canonicalize_type_ref(&TypeReference::from_ast(syntax.input_type())?)
+                .map(|reference| reference.bind_signature(context)),
             family: None,
             members: vec![MemberAnalysis::Blocked; syntax.members().len()],
             failures: Vec::new(),
@@ -193,6 +194,7 @@ impl CreateOperatorClass {
                 &input,
                 syntax.is_default(),
                 storage,
+                context,
             );
             statement.change = Some((class, family));
         }
@@ -285,7 +287,7 @@ impl CreateOperatorClass {
         duplicate: bool,
         context: &mut impl ParseContext,
     ) -> Result<MemberAnalysis, AnalysisError> {
-        let Some(typ) = context.canonicalize_type_ref(&TypeReference::from_ast(typ)?) else {
+        let Some(typ) = context.resolve_bound_type(&TypeReference::from_ast(typ)?) else {
             report_family_problem(context, "operator class storage type does not exist")?;
             return Ok(MemberAnalysis::BindingFailed);
         };

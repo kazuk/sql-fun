@@ -48,18 +48,12 @@ impl CommonTypeFacts {
         if self.types.contains_key(ty) {
             return;
         }
-        let canonical = if ty.is_dynamic() {
+        let canonical = if *ty == CommonType::unknown() {
             ty.clone()
         } else {
-            context
-                .resolve_type_name(
-                    ty.full_name()
-                        .expect("owned type facts are handled before catalog lookup"),
-                )
-                .map(|name| TypeReference::concrete_type_ref(&name, ty.is_array() == Some(true)))
-                .unwrap_or_else(|| ty.clone())
+            context.resolve_bound_type(ty).unwrap_or_else(|| ty.clone())
         };
-        let base = Self::catalog_base_type(context, &canonical);
+        let base = CommonType::base_type(context, &canonical);
         let category = if let Ok(category) = CommonType::category(context, ty) {
             Some(category)
         } else {
@@ -90,27 +84,6 @@ impl CommonTypeFacts {
         {
             self.retain(context, base);
         }
-    }
-
-    fn catalog_base_type(context: &impl ParseContext, ty: &TypeReference) -> TypeReference {
-        if ty.is_array() == Some(true) {
-            return ty.clone();
-        }
-        let mut base = ty.clone();
-        let mut seen = HashSet::new();
-        while !base.is_dynamic() && seen.insert(base.clone()) {
-            let Some(definition) = context.get_type(
-                base.full_name()
-                    .expect("owned type facts are handled before catalog lookup"),
-            ) else {
-                break;
-            };
-            let Some(next) = definition.domain_base() else {
-                break;
-            };
-            base = next.clone();
-        }
-        base
     }
 
     fn identity(ty: &TypeReference) -> TypeReference {
@@ -234,7 +207,7 @@ impl CommonTypeFacts {
         }
         for ty in types.clone() {
             self.retain(&context, &ty);
-            let base = Self::catalog_base_type(&context, &ty);
+            let base = CommonType::base_type(&context, &ty);
             self.retain(&context, &base);
             if ty.is_array() == Some(true) {
                 self.retain(&context, &ty.element_type());
@@ -411,7 +384,9 @@ impl CommonTypeConstraint {
             if ordering.is_none() {
                 graph
                     .common_problems
-                    .push(MinMaxProblem::missing_comparison_facts(&target));
+                    .push(MinMaxProblem::missing_comparison_facts(
+                        target.diagnostic_type(&facts.environment.context()),
+                    ));
             }
             if ordering == Some(false) {
                 unordered.get_or_insert(target.clone());
@@ -426,9 +401,9 @@ impl CommonTypeConstraint {
         if targets.is_empty()
             && let Some(target) = unordered
         {
-            graph
-                .common_problems
-                .push(MinMaxProblem::not_ordered(&target));
+            graph.common_problems.push(MinMaxProblem::not_ordered(
+                target.diagnostic_type(&facts.environment.context()),
+            ));
         }
         graph.restrict(self.result, &InputTypeConstraint::types(targets));
         graph.overload(&[candidate, self.result], &alternatives, &self.operation);

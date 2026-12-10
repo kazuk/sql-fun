@@ -1,5 +1,5 @@
 use crate::{
-    context::{FrozenBaseContext, TypeInfoRead},
+    context::{FrozenBaseContext, TypeId, TypeInfoRead},
     names::FullName,
     sem::{AnalysisError, AnalysisProblem, SemAst, TypeDefinition, TypeReference},
 };
@@ -142,6 +142,18 @@ mod test_extension_catalog {
 }
 
 impl TypeInfoRead for ParsedSchemaDump {
+    fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
+        self.base_context().type_id_impl(name)
+    }
+
+    fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &TypeDefinition)> {
+        self.base_context().type_declaration_impl(id)
+    }
+
+    fn generated_array_name_impl(&self, element: TypeId) -> Option<&FullName> {
+        self.base_context().generated_array_name_impl(element)
+    }
+
     fn local_type_references(&self) -> Vec<TypeReference> {
         self.base_context().local_type_references()
     }
@@ -162,7 +174,7 @@ impl TypeInfoRead for ParsedSchemaDump {
         self.base_context().array_type_by_catalog_name(key)
     }
 
-    fn get_array_item_type(&self, _type_name: &TypeReference) -> Option<TypeReference> {
-        todo!()
+    fn get_array_item_type(&self, type_name: &TypeReference) -> Option<TypeReference> {
+        self.base_context().get_array_item_type(type_name)
     }
 }

@@ -252,7 +252,7 @@ impl JsonColumn {
             || !matches!(self.wrapper, JsonWrapper::Unspec)
             || target.as_ref().is_some_and(|target| {
                 let base = CommonType::base_type(context, target);
-                is_json_type(&base)
+                is_json_type(&base, context)
                     || base
                         .definition_from_catalog(context)
                         .is_some_and(|definition| definition.is_composite_type())
@@ -289,7 +289,8 @@ impl JsonColumn {
             &[],
         );
         if let Some(type_name) = &self.type_name {
-            let declaration = WithTypmod::from_ast_declaration(type_name, target.as_ref())?;
+            let declaration =
+                WithTypmod::from_ast_declaration(type_name, target.as_ref(), context)?;
             if let Some(message) = declaration.validation_error() {
                 context.report_analysis_problem(AnalysisProblem::parameter_constraint(message))?;
             }
@@ -316,7 +317,7 @@ impl JsonColumn {
             {
                 format.validate_output(target, context)?;
                 let base = CommonType::base_type(context, target);
-                if !is_json_type(&base) && !is_json_text(&base, context) {
+                if !is_json_type(&base, context) && !is_json_text(&base, context) {
                     context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
                         &pg_type("jsonb"),
                         target,

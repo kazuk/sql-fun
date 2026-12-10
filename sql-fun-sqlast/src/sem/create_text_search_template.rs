@@ -402,7 +402,12 @@ fn bind_callback(
                 format!("{key} function {callback} must exist with {arity} internal arguments"),
             )
         })?;
-    let failure = if function.overload().ret_type().as_ref() == Some(&internal) {
+    let failure = if function
+        .overload()
+        .ret_type()
+        .as_ref()
+        .is_some_and(|ty| ty.same_catalog_type(&internal, context))
+    {
         Ok(())
     } else {
         Err((

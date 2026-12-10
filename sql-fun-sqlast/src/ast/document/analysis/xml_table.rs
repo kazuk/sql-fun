@@ -126,7 +126,7 @@ impl XmlColumn {
             &[],
         );
         if let Some(name) = &self.type_name {
-            let declaration = WithTypmod::from_ast_declaration(name, target.as_ref())?;
+            let declaration = WithTypmod::from_ast_declaration(name, target.as_ref(), context)?;
             if let Some(message) = declaration.validation_error() {
                 context.report_analysis_problem(AnalysisProblem::parameter_constraint(message))?;
             }

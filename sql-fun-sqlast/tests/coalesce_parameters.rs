@@ -5,8 +5,8 @@ mod test_helpers;
 
 use crate::test_helpers::heavy;
 use ::sql_fun_sqlast::{
-    context::ParseContext,
-    sem::{PgBuiltInType, TypeReference},
+    context::{BaseParseContext, ParseContext},
+    sem::{PgBuiltInType, SemScalarExpr, TypeReference},
 };
 use std::collections::BTreeMap;
 
@@ -69,18 +69,29 @@ fn finalized_operands_retain_common_type_and_coercions(
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
     let column = query.result_columns().get_column_at(0).unwrap();
     let expected = TypeReference::from_master_type_name(ty);
-    assert_eq!(column.col_type(), &Some(expected.clone()));
-    let coalesce = column.expression().unwrap().as_coalesce().unwrap();
-    assert_eq!(
-        coalesce.types().unwrap().admissible_types(),
-        Some([expected.clone()].as_slice())
+    assert!(
+        analyzed
+            .context()
+            .same_catalog_type(column.col_type().as_ref().unwrap(), &expected)
     );
+    let coalesce = column.expression().unwrap().as_coalesce().unwrap();
+    let types = coalesce.types().unwrap();
+    let [actual] = types.admissible_types().unwrap() else {
+        panic!("expected one COALESCE result type");
+    };
+    assert!(analyzed.context().same_catalog_type(actual, &expected));
     for argument in coalesce.arguments() {
-        assert_eq!(argument.get_type(), Some(expected.clone()));
+        assert!(
+            analyzed
+                .context()
+                .same_catalog_type(&argument.get_type().unwrap(), &expected)
+        );
     }
     if expression.contains("smallint") {
-        let value = ::serde_json::to_value(&coalesce.arguments()[0])?;
-        assert!(value.get("ImplicitCast").is_some(), "{value}");
+        assert!(matches!(
+            &coalesce.arguments()[0],
+            SemScalarExpr::ImplicitCast(_)
+        ));
     }
     Ok(())
 }
@@ -96,13 +107,15 @@ fn outer_cast_constrains_coalesce_output() -> testresult::TestResult {
     );
     let constraints = analyzed.context().parameter_constraints();
     assert!(constraints.allows(&BTreeMap::from([(1, PgBuiltInType::int8())])));
-    assert_eq!(
-        constraints
-            .result_column(0)
-            .unwrap()
-            .resolved()
-            .admissible_types(),
-        Some([TypeReference::from_master_type_name("int2")].as_slice())
+    let resolved = constraints.result_column(0).unwrap().resolved();
+    let admissible = resolved.admissible_types().unwrap();
+    let [actual] = admissible else {
+        panic!("expected one result type")
+    };
+    assert!(
+        analyzed
+            .context()
+            .same_catalog_type(actual, &TypeReference::from_master_type_name("int2"))
     );
     Ok(())
 }
@@ -133,9 +146,11 @@ fn catalog_types_survive_inference(
         analyzed.context().problems()
     );
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
-    assert_eq!(
-        query.result_columns().get_column_at(0).unwrap().col_type(),
-        &Some(expected.parse()?)
+    let column = query.result_columns().get_column_at(0).unwrap();
+    assert!(
+        analyzed
+            .context()
+            .same_catalog_type(column.col_type().as_ref().unwrap(), &expected.parse()?)
     );
     Ok(())
 }

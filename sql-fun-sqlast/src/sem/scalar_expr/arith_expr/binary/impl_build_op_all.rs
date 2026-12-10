@@ -370,16 +370,20 @@ mod test_build_op_all {
         let column = select.result_columns().get_column_at(0).unwrap();
         let value = column.expression().unwrap();
         assert!(value.operator_binding().unwrap().resolution().is_resolved());
-        let encoded = ::serde_json::to_value(value)?;
-        let retained_right = if failure.is_some() {
-            &encoded["Arith"]["UndefinedOperatorAll"]["rarg"]
-        } else {
-            &encoded["Arith"]["OpAllBinary"]["right_arg"]
+        let (retained_right, operator) = match value {
+            SemScalarExpr::Arith(ArithExpr::UndefinedOperatorAll(call)) => {
+                (call.operands().1, None)
+            }
+            SemScalarExpr::Arith(ArithExpr::OpAllBinary(call)) => {
+                (call.operands().1, Some(call.operator_for_test()))
+            }
+            _ => panic!("expected a quantified operator with retained operands"),
         };
-        let retained_right: SemScalarExpr = ::serde_json::from_value(retained_right.clone())?;
-        assert_eq!(
-            retained_right.get_type(),
-            Some(right_type.parse::<TypeReference>()?)
+        let expected_type = right_type.parse::<TypeReference>()?;
+        assert!(
+            retained_right
+                .get_type()
+                .is_some_and(|ty| ty.same_catalog_type(&expected_type, analyzed.context()))
         );
         if let Some(code) = failure {
             let mut codes = Vec::new();
@@ -389,28 +393,37 @@ mod test_build_op_all {
             assert!(codes.contains(&code), "{:?}", analyzed.context().problems());
             assert!(codes.contains(&"undefined_operator"));
             assert_eq!(column.col_type(), &None);
-            let call = &encoded["Arith"]["UndefinedOperatorAll"];
-            assert!(!call["larg"].is_null());
-            assert!(!call["rarg"].is_null());
+            assert!(operator.is_none());
         } else {
             assert!(
                 analyzed.context().problems().is_empty(),
                 "{:?}",
                 analyzed.context().problems()
             );
-            assert_eq!(column.col_type(), &Some(PgBuiltInType::bool()));
-            let call = &encoded["Arith"]["OpAllBinary"];
-            assert_eq!(
-                call["operator_def"],
-                ::serde_json::to_value(BinaryOperatorDefinition::new(
-                    &PgBuiltInType::int4(),
-                    &PgBuiltInType::int4(),
-                    &PgBuiltInType::bool(),
-                    true
-                ))?
+            let context = analyzed.context();
+            let operator = operator.expect("selected operator");
+            assert!(
+                operator
+                    .left_arg_type()
+                    .same_catalog_type(&PgBuiltInType::int4(), context)
             );
-            assert!(!call["left_arg"].is_null());
-            assert!(!call["right_arg"].is_null());
+            assert!(
+                operator
+                    .right_arg_type()
+                    .same_catalog_type(&PgBuiltInType::int4(), context)
+            );
+            assert!(
+                operator
+                    .get_return_type()
+                    .same_catalog_type(&PgBuiltInType::bool(), context)
+            );
+            assert!(
+                column
+                    .col_type()
+                    .as_ref()
+                    .is_some_and(|ty| ty.same_catalog_type(&PgBuiltInType::bool(), context))
+            );
+            assert!(operator.is_strict());
         }
         Ok(())
     }
@@ -576,7 +589,11 @@ impl super::ArithExpr {
             );
         }
         let candidate = &candidates[0];
-        if candidate.operator().get_return_type() != &PgBuiltInType::bool() {
+        if !candidate
+            .operator()
+            .get_return_type()
+            .same_catalog_type(&PgBuiltInType::bool(), context)
+        {
             return UndefinedOperatorAllCallSite::undefined_operator_all_resolved(
                 context, name, lexpr, rexpr,
             );

@@ -1,7 +1,6 @@
 use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{Dialect, Expr},
-    context::BaseParseContext,
     names::{FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, InputTypeConstraint, ParseContext, QueryNameResolution,
@@ -148,6 +147,11 @@ impl TypeCastExpr {
         }
     }
 
+    /// Analyzed operand of this explicit cast.
+    pub fn argument(&self) -> &SemScalarExpr {
+        &self.arg
+    }
+
     /// Completed target-name resolution (or SQLite affinity interpretation).
     pub const fn resolution(&self) -> &QueryNameResolution {
         &self.resolution
@@ -193,7 +197,8 @@ impl TypeCastExpr {
         let conversion = context.get_explicit_cast(&source, target);
         if conversion.is_none() {
             context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
-                &source, target,
+                source.diagnostic_type(context),
+                target.diagnostic_type(context),
             ))?;
         }
         Ok(conversion)
@@ -335,9 +340,7 @@ impl TypeCastExpr {
             return Ok(None);
         }
         let target = if context.dialect() == Dialect::postgres() {
-            if let Some(target) =
-                BaseParseContext::canonicalize_type_ref(context, &self.target_type)
-            {
+            if let Some(target) = context.canonicalize_type_ref(&self.target_type) {
                 parameters.require(context, &self.arg, &target, true);
                 target
             } else {
@@ -412,9 +415,10 @@ impl ImplicitCastExpr {
     pub(crate) fn projection_expression(
         &self,
         bindings: &WildcardQualifiers,
+        context: &impl ParseContext,
     ) -> Result<Expr, WildcardRewriteError> {
         let (argument, target) = self.projection_operand();
-        argument.projection_cast(target, bindings)
+        argument.projection_cast(target, bindings, context)
     }
 }
 
@@ -422,9 +426,10 @@ impl TypeCastExpr {
     pub(crate) fn projection_expression(
         &self,
         bindings: &WildcardQualifiers,
+        context: &impl ParseContext,
     ) -> Result<Expr, WildcardRewriteError> {
         let (argument, target) = self.projection_operand();
-        argument.projection_cast(target, bindings)
+        argument.projection_cast(target, bindings, context)
     }
 }
 
@@ -434,7 +439,7 @@ fn bound_sequence(
     value: &SemScalarExpr,
 ) -> Option<FullName> {
     if context.dialect() != Dialect::postgres()
-        || target != &TypeReference::from_full_name(FullName::with_schema("pg_catalog", "regclass"))
+        || !target.same_catalog_type(&TypeReference::from_master_type_name("regclass"), context)
     {
         return None;
     }

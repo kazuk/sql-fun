@@ -95,7 +95,7 @@ impl Constraint {
             return Ok(false);
         };
         if ty.is_array() == Some(false)
-            && let Some(name) = ty.full_name()
+            && let Some(name) = ty.effective_name(context)
             && name.schema().is_some_and(SchemaName::is_pg_catalog)
             && let Some(definition @ TypeDefinition::Builtin(_)) = context.get_type_impl(name)
             && definition

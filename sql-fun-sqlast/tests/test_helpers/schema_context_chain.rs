@@ -83,13 +83,19 @@ pub(crate) fn query(
         .clone())
 }
 
-pub(crate) fn assert_query_type(query: &ViewLike, column: &str, expected: &TypeReference) {
-    assert_eq!(
-        query
-            .get_column_def(&ColumnName::from(column))
-            .expect("resolved query column")
-            .get_type(),
-        Some(expected)
+pub(crate) fn assert_query_type(
+    context: &impl BaseParseContext,
+    query: &ViewLike,
+    column: &str,
+    expected: &TypeReference,
+) {
+    let definition = query
+        .get_column_def(&ColumnName::from(column))
+        .expect("resolved query column");
+    let actual = definition.get_type().expect("resolved column type");
+    assert!(
+        context.same_catalog_type(actual, expected),
+        "{column}: {actual:?}, expected {expected}"
     );
 }
 

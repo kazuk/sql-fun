@@ -205,7 +205,7 @@ impl ColumnDefinition {
                     .get_type(&type_name)
                     .map(|_| TypeReference::from_full_name(type_name.clone()))
             } else {
-                context.canonicalize_type_ref(&TypeReference::from_ast(ty)?)
+                context.resolve_bound_type(&TypeReference::from_ast(ty)?)
             };
             if resolved.is_some() {
                 resolved
@@ -231,6 +231,7 @@ impl ColumnDefinition {
                 column.retain_requested_type(&WithTypmod::<TypeReference>::from_ast_declaration(
                     type_name,
                     column.get_type(),
+                    context,
                 )?);
             }
             let lookup = FullName::from_optional_ast_name(ast.collation())?

@@ -38,7 +38,7 @@ impl OverloadRank {
             .unwrap_or_else(|| source.clone());
         let cast = base.implicit_match_context(target, catalog);
         let mut rank = cast.map(Self::from).unwrap_or_default();
-        rank.original_exact = source == target;
+        rank.original_exact = source.same_catalog_type(target, catalog);
         Some(rank)
     }
 

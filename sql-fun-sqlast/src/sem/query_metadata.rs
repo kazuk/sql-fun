@@ -63,7 +63,7 @@ impl QueryMetadata {
     ) -> Result<(), AnalysisError> {
         let unresolved = context
             .parameter_constraints()
-            .unresolved_binding_problems();
+            .unresolved_binding_problems(context);
         for problem in unresolved {
             context.report_problem(problem)?;
         }

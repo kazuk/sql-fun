@@ -485,7 +485,7 @@ impl<'a> StatementAnalysis<'a> {
         }
         if let Some(output) = output {
             let expansions = pair.context().analysis_state().wildcard_expansions();
-            match rewrite_executable_sql(output, expansions) {
+            match rewrite_executable_sql(output, expansions, pair.context()) {
                 Ok(sql) => result.sql = Some(sql),
                 Err(error) => result.clear_output(self, QueryAnalysisStage::deparse(), &error),
             }
@@ -545,9 +545,10 @@ fn prepare_output_statement(
 fn rewrite_executable_sql(
     statement: &mut Statement,
     expansions: &WildcardExpansionCollection,
+    context: &impl ParseContext,
 ) -> Result<String, String> {
     expansions
-        .rewrite(statement)
+        .rewrite(statement, context)
         .map_err(|error| error.to_string())?;
     statement
         .deparse_sql(statement.dialect())
@@ -581,7 +582,7 @@ impl QueryResult {
             [statement.span().offset()..statement.span().offset() + statement.span().len()];
         let diagnostic_source = if mapping.expanded { None } else { Some(text) };
 
-        self.describe_columns(pair.ast());
+        self.describe_columns(pair.ast(), pair.context());
         let mut context = pair.into_context();
         if let Err(error) = QueryMetadata::report_unresolved_parameters(&mut context) {
             self.problems.push(diagnostic(
@@ -597,7 +598,7 @@ impl QueryResult {
         }
         let mut typed = true;
         for parameter in context.parameter_constraints().iter() {
-            let ty = optional_named_type(parameter.binding_type().as_ref());
+            let ty = named_type(parameter.binding_type().as_ref(), &context);
             typed &= ty.is_some();
             self.parameters.push(ParameterDescribe::new(
                 &bindings.name(parameter.position()),
@@ -641,7 +642,11 @@ impl QueryResult {
         context
     }
 
-    fn describe_columns(&mut self, ast: &::sql_fun_sqlast::sem::SemAst) {
+    fn describe_columns(
+        &mut self,
+        ast: &::sql_fun_sqlast::sem::SemAst,
+        context: &impl ParseContext,
+    ) {
         if let Some(columns) = ast.result_columns() {
             for ordinal in 0..columns.len() {
                 let column = columns
@@ -654,7 +659,7 @@ impl QueryResult {
                         .as_ref()
                         .map(ToString::to_string)
                         .unwrap_or_default(),
-                    optional_named_type(column.col_type().as_ref()),
+                    named_type(column.col_type().as_ref(), context),
                     Nullability::from_not_null(*column.is_not_null()),
                 ));
             }
@@ -693,20 +698,12 @@ impl QueryResult {
     }
 }
 
-fn optional_named_type(ty: Option<&SqlType>) -> Option<TypeReference> {
-    if let Some(ty) = ty {
-        named_type(ty)
-    } else {
-        None
-    }
-}
-
-fn named_type(ty: &SqlType) -> Option<TypeReference> {
-    // Dynamic anonymous definitions have no named API type; never call full_name on one.
-    if ty.type_definition().is_some() {
+fn named_type(ty: Option<&SqlType>, context: &impl ParseContext) -> Option<TypeReference> {
+    let ty = ty?;
+    if ty.is_dynamic() {
         return None;
     }
-    let name = ty.full_name()?;
+    let name = ty.effective_name(context)?;
     Some(TypeReference::new(
         name.schema().map_or("", |schema| schema.as_str()),
         &name.local_name(),

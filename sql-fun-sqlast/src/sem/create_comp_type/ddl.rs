@@ -47,7 +47,7 @@ impl CompositeFieldDefinition {
     ) -> Result<Self, AnalysisError> {
         LocalName::from(ast.name()).lint_identifier_length(context)?;
         let requested = TypeReference::from_ast(ast.type_name())?;
-        let type_ref = context.canonicalize_type_ref(&requested);
+        let type_ref = context.resolve_bound_type(&requested);
         if type_ref.is_none() {
             context.report_analysis_problem(AnalysisProblem::column_type_not_found(
                 composite,
@@ -61,6 +61,7 @@ impl CompositeFieldDefinition {
         field.retain_requested_type(&WithTypmod::<TypeReference>::from_ast_declaration(
             ast.type_name(),
             type_ref.as_ref(),
+            context,
         )?);
         let lookup = ast
             .collation()

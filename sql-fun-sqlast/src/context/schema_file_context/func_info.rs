@@ -2,8 +2,7 @@ use crate::{
     TrieMap,
     ast::ObjectKind,
     context::{
-        FunctionInfoRead, FunctionInfoWrite, OwnershipInfoRead, ParseContext, TypeInfoWrite,
-        ViewInfoRead,
+        FunctionInfoRead, FunctionInfoWrite, OwnershipInfoRead, ParseContext, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyRemovalSource},
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
@@ -299,6 +298,9 @@ impl FunctionInfoWrite for SchemaFileContext {
         // A cascade can remove both a view and other views using its row type.
         // Clear every removed view's column edges before masking any row type.
         for (_, tombstone) in &views {
+            let id = tombstone.definition().id();
+            self.inner.catalog.clear_dependency_sources(&DependencyIdentity::View(id));
+            self.inner.catalog.clear_dependency_sources(&DependencyIdentity::ViewDefault(id));
             self.inner
                 .catalog
                 .clear_view_column_types(tombstone.definition().column_dependencies());
@@ -350,9 +352,15 @@ impl FunctionInfoWrite for SchemaFileContext {
         }
         if let Some(shell) = create_function.implicit_shell() {
             let name = shell.full_name().expect("named shell");
-            let mut shell = shell.clone();
-            shell.set_shell_or_base_creation_location(create_function.source());
-            self.insert_shell_or_base_type(name, &shell);
+            let mut definition = shell.clone();
+            definition.set_shell_or_base_creation_location(create_function.source());
+            let catalog = &mut self.inner.catalog;
+            catalog.vacate_generated_array_name(name);
+            catalog.renamed_types.remove(name);
+            catalog
+                .types
+                .store_definition(name, definition, create_function.implicit_shell_id());
+            self.record_named_extension_member(ObjectKind::TYPE, name);
         }
         for candidate in candidates {
             let identity = candidate.ownership_identity(name);

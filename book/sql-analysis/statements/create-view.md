@@ -1,7 +1,6 @@
 # CREATE VIEW
 
-A PostgreSQL view introduces a composite row type. sql-fun rejects an
-underscore-prefixed view name under the [type naming rule](create-type.md).
+A PostgreSQL view introduces a composite row type.
 
 ## Overview
 

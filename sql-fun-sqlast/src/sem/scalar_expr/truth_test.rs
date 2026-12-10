@@ -452,7 +452,11 @@ impl TruthTestExpr {
     }
 
     fn coerce(&mut self, context: &impl ParseContext) {
-        if self.argument.get_type() != Some(PgBuiltInType::bool()) {
+        if self
+            .argument
+            .get_type()
+            .is_none_or(|ty| !ty.same_catalog_type(&PgBuiltInType::bool(), context))
+        {
             *self.argument = SemScalarExpr::wrap_resolved_implicit_cast(
                 context,
                 &PgBuiltInType::bool(),

@@ -4,7 +4,11 @@ mod concrete_type;
 mod dynamic_type;
 mod type_ref;
 
-pub use self::{array::ArrayTypeDefinition, category::TypeCategory, type_ref::TypeReference};
+pub use self::{
+    array::ArrayTypeDefinition,
+    category::TypeCategory,
+    type_ref::{BoundTypeReference, TypeReference},
+};
 
 use crate::ast::Dialect;
 
@@ -667,7 +671,7 @@ impl TypeDefinition {
         }
     }
 
-    pub(crate) fn matches_structure(&self, other: &Self, context: &impl BaseParseContext) -> bool {
+    pub(crate) fn matches_structure(&self, other: &Self, context: &impl ParseContext) -> bool {
         self.matches_structure_with(other, |left, right| left.matches_structure(right, context))
     }
 
@@ -981,7 +985,7 @@ impl TypeDefinition {
         }
     }
 
-    pub(crate) fn row_columns(&self, context: &impl BaseParseContext) -> Option<ColumnCollection> {
+    pub(crate) fn row_columns(&self, context: &impl ParseContext) -> Option<ColumnCollection> {
         match self {
             Self::TableRef(name, _) => Some(context.get_table(name)?.function_row_columns()),
             Self::Domain(domain) => domain.base_type()?.row_columns(context),
@@ -1040,7 +1044,7 @@ mod domain_member_tests {
         let definition = source.definition_from_catalog(&context).unwrap();
         assert_eq!(
             definition.get_member_type(&context, member),
-            expected.map(composite_domains::reference)
+            expected.map(|name| composite_domains::reference(name).bind_in(&context))
         );
     }
 
@@ -1105,7 +1109,7 @@ mod domain_member_tests {
 }
 
 impl TypeDefinition {
-    pub(crate) fn member_type_from_catalog<TCatalog: BaseParseContext>(
+    pub(crate) fn member_type_from_catalog<TCatalog: ParseContext>(
         &self,
         context: &TCatalog,
         member: &str,

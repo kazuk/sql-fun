@@ -298,8 +298,15 @@ fn realized_query_analysis_ignores_parameter_hints(
     assert_eq!(realized.bindings().iter().count(), 1);
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
     assert_eq!(
-        query.result_columns().get_column_at(0).unwrap().col_type(),
-        &Some(::sql_fun_sqlast::sem::PgBuiltInType::int4())
+        query
+            .result_columns()
+            .get_column_at(0)
+            .unwrap()
+            .col_type()
+            .as_ref()
+            .expect("result type")
+            .effective_name(analyzed.context()),
+        ::sql_fun_sqlast::sem::PgBuiltInType::int4().full_name()
     );
 }
 
@@ -484,22 +491,25 @@ fn realized_bindings_accept_query_scoped_sql_type_hints() {
                 .result_columns()
                 .get_column_at(index)
                 .unwrap()
-                .col_type(),
-            &Some(expected)
+                .col_type()
+                .as_ref()
+                .expect("result type")
+                .effective_name(analyzed.context()),
+            expected.full_name()
         );
     }
     for (position, expected) in [(1, PgBuiltInType::int4()), (2, kind)] {
-        assert_eq!(
-            analyzed
-                .context()
-                .parameter_constraints()
-                .parameter(position)
-                .unwrap()
-                .constraint()
-                .resolved()
-                .admissible_types(),
-            Some([expected].as_slice())
-        );
+        let domain = analyzed
+            .context()
+            .parameter_constraints()
+            .parameter(position)
+            .unwrap()
+            .constraint()
+            .resolved();
+        let [ty] = domain.admissible_types().expect("finite parameter domain") else {
+            panic!("one type for parameter {position}");
+        };
+        assert_eq!(ty.effective_name(analyzed.context()), expected.full_name());
     }
     assert_eq!(
         realized

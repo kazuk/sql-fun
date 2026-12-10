@@ -1,6 +1,8 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use crate::context::TypeId;
 use crate::sem::create_function::FunctionDeclarationOutcome;
+use crate::sem::create_function::ImplicitShell;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{
@@ -155,6 +157,7 @@ impl CreateFunction {
                 context,
             )?;
         }
+        let ret_type = ret_type.map(|reference| reference.bind_signature(context));
         let overload = OverloadVariant::new(&ret_type, &params, strict, false);
         let returning = if let Some(result_type) = result_type {
             Self::returning_columns(result_type, &overload, context)
@@ -299,11 +302,13 @@ impl CreateFunction {
         }
         // PostgreSQL 15–18 bind a missing array return to the nominal shell,
         // with the SETOF flag independent of the array spelling.
-        let reference = TypeReference::concrete_type_ref(&name, false);
-        *declaration = FunctionDeclarationOutcome::Applicable(Some(Box::new(
-            TypeDefinition::shell(reference.clone()),
-        )));
-        Ok(Some(reference))
+        let id = TypeId::allocate();
+        let definition = TypeDefinition::shell(TypeReference::concrete_type_ref(&name, false));
+        *declaration = FunctionDeclarationOutcome::Applicable(Some(Box::new(ImplicitShell {
+            id,
+            definition,
+        })));
+        Ok(Some(TypeReference::bound(id, false)))
     }
 
     fn shell_creation_name(
@@ -354,12 +359,11 @@ impl CreateFunction {
         let Some(reference) = overload.ret_type().as_ref() else {
             return Some(ColumnCollection::new(Vec::new()));
         };
-        if reference == &Self::record_type() {
+        if reference.same_catalog_type(&Self::record_type(), context) {
             return Some(overload.returning_table());
         }
-        if let Some(name) = reference.full_name()
-            && reference.is_array() != Some(true)
-            && let Some(ty) = context.get_type(name)
+        if reference.is_array() != Some(true)
+            && let Some(ty) = reference.definition_from_catalog(context)
             && ty.is_composite_type()
         {
             return Some(ty.get_composite_type_columns());
@@ -477,7 +481,7 @@ mod implicit_shell_tests {
         assert_eq!(definitions[0].catalog_returns_set(), returns_set);
         assert_eq!(
             definitions[0].overloads().get_at(0).unwrap().ret_type(),
-            &Some(reference),
+            &TypeReference::bind_catalog_name(context, &name, false),
         );
         assert!(context.problems().is_empty());
         Ok(())
@@ -641,11 +645,8 @@ mod implicit_shell_tests {
             context = apply_ownership_sql(context, sql)?.into_context();
         }
         let name = FullName::with_schema("public", "shell_type");
-        let reference = context
-            .get_declared_type(&name)
-            .unwrap()
-            .type_reference()
-            .cloned();
+        let reference = TypeReference::bind_catalog_name(&context, &name, false);
+        assert!(reference.is_some());
         assert!(context.get_type(&name).is_none());
         let identity = OwnershipIdentity::named(ObjectKind::TYPE, &name);
         assert_eq!(
@@ -659,8 +660,8 @@ mod implicit_shell_tests {
         )?
         .into_context();
         assert_eq!(
-            context.get_type(&name).unwrap().type_reference(),
-            reference.as_ref()
+            TypeReference::bind_catalog_name(&context, &name, false),
+            reference
         );
         assert!(context.problems().is_empty());
         assert_eq!(

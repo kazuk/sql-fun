@@ -798,6 +798,11 @@ impl SemScalarExpr {
         let mut resolution = QueryNameResolution::affinity(&target.to_string());
         let target = if context.dialect() == Dialect::postgres() {
             if let Some(canonical) = context.canonicalize_type_ref(&target) {
+                let canonical = if canonical.is_record() {
+                    canonical
+                } else {
+                    canonical.bind_in(context)
+                };
                 resolution = QueryNameResolution::type_reference(&canonical);
                 canonical
             } else {
@@ -1248,7 +1253,7 @@ impl SemScalarExpr {
     ) -> Result<Self, AnalysisError> {
         let value = Self::from_ast_in(ast, context, scope)?;
         if let Some(ty) = value.get_type()
-            && ty != PgBuiltInType::bool()
+            && !ty.same_catalog_type(&PgBuiltInType::bool(), context)
             && !value
                 .as_const()
                 .is_some_and(|v| v.is_null() || v.as_string().is_some())

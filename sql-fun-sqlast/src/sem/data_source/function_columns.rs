@@ -76,7 +76,7 @@ impl TableFunctionOutput {
         let resolved_type = context.canonicalize_type_ref(requested_type);
         let mut declaration = WithTypmod::new(requested_type, modifiers);
         if let Some(resolved) = &resolved_type {
-            declaration.interpret_postgres(resolved);
+            declaration.interpret_postgres(resolved, context);
             if let Some(message) = declaration.validation_error() {
                 self.report(context, TableFunctionProblem::invalid_typmod(message))?;
             }

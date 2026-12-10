@@ -308,7 +308,7 @@ impl<C: ParseContext> SemanticVisitor for DeprecatedHandler<'_, C> {
         self.reference(Target::new("function", name, None, None))
     }
     fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
-        let Some(name) = reference.full_name() else {
+        let Some(name) = reference.effective_name(self.context) else {
             return Ok(());
         };
         let kind = if self

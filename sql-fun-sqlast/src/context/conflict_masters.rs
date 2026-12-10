@@ -254,17 +254,25 @@ impl ConflictMasters {
         &self,
         key: &OperatorFamilyKey,
         typ: &TypeReference,
+        same_type: impl Fn(&TypeReference, &TypeReference) -> bool,
     ) -> Option<&OperatorClassDefinition> {
         self.operator_classes
             .iter()
-            .filter(|class| class.belongs_to(key) && class.has_input(typ))
+            .filter(|class| class.belongs_to(key) && same_type(&class.input_reference(), typ))
             .min_by(|left, right| (left.name(), left.schema()).cmp(&(right.name(), right.schema())))
     }
 
-    pub(super) fn has_default_operator_class(&self, method: &str, typ: &TypeReference) -> bool {
-        self.operator_classes
-            .iter()
-            .any(|class| class.default() && class.access_method() == method && class.has_input(typ))
+    pub(super) fn has_default_operator_class(
+        &self,
+        method: &str,
+        typ: &TypeReference,
+        same_type: impl Fn(&TypeReference, &TypeReference) -> bool,
+    ) -> bool {
+        self.operator_classes.iter().any(|class| {
+            class.default()
+                && class.access_method() == method
+                && same_type(&class.input_reference(), typ)
+        })
     }
 
     /// Read an exact operator-class identity without selecting a default class.

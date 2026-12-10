@@ -1,7 +1,4 @@
-use crate::{
-    names::TableName,
-    sem::type_system::{SimpleInferResult, func_params::output_field_definition},
-};
+use crate::sem::type_system::{SimpleInferResult, func_params::output_field_definition};
 
 use crate::{
     names::ColumnName,
@@ -27,12 +24,6 @@ pub struct FunctionParamTable {
 }
 
 impl FunctionParamTable {
-    pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        if let Some(ty) = &mut self.param_type {
-            ty.rename_relation(old, new);
-        }
-    }
-
     pub(crate) fn new(name: Option<&String>, param_type: Option<&TypeReference>) -> Self {
         Self {
             name: name.cloned(),

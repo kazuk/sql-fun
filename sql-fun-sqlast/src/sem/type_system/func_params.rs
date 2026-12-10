@@ -13,7 +13,7 @@ use self::{
 use crate::{
     ast::ddl::{FunctionParameter as AstFunctionParameter, ParameterMode as AstParameterMode},
     context::BaseParseContext,
-    names::{FullName, LocalName, TableName},
+    names::{FullName, LocalName},
     sem::{
         AnalysisError, ColumnCollection, ParseContext, ScalarAnalysisContext, SemScalarExpr,
         TypeReference,
@@ -116,16 +116,6 @@ impl FunctionParam {
             expression.visit(visitor)?;
         }
         Ok(())
-    }
-
-    pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        match self {
-            Self::In(value) => value.rename_relation(old, new),
-            Self::Out(value) => value.rename_relation(old, new),
-            Self::InOut(value) => value.rename_relation(old, new),
-            Self::Variadic(value) => value.rename_relation(old, new),
-            Self::Table(value) => value.rename_relation(old, new),
-        }
     }
 
     pub(crate) fn name(&self) -> Option<&String> {
@@ -546,7 +536,9 @@ impl FunctionParam {
         } else {
             let name = FullName::from_ast_name(type_name.name())?;
             let array = !type_name.array_bounds().is_empty();
-            context.resolve_signature_type(&name, array, true)
+            context
+                .resolve_signature_type(&name, array, true)
+                .map(|reference| reference.bind_signature(context))
         };
         let default = ast
             .default()

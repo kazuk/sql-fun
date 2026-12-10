@@ -155,9 +155,10 @@ impl AlterColumnType {
         let destination = if skipped {
             None
         } else {
-            context.canonicalize_type_ref(&spelling)
+            context.resolve_bound_type(&spelling)
         };
-        let requested = WithTypmod::from_ast_declaration(ast.type_name(), destination.as_ref())?;
+        let requested =
+            WithTypmod::from_ast_declaration(ast.type_name(), destination.as_ref(), context)?;
         let lookup = ast
             .collation()
             .as_ref()

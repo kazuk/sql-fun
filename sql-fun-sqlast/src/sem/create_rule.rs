@@ -4,7 +4,7 @@ use crate::{
     names::{FullName, LocalName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnRename, ParseContext,
-        SelectStatement, SemAst, SemScalarExpr, SourcePathWithSpan, ViewColumnLineage, ViewId,
+        SelectStatement, SemAst, SemScalarExpr, SourcePathWithSpan, TypeReference, ViewColumnLineage, ViewId,
         problem::RuleProblem,
         traversal::{ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut},
         view_write::WriteEvent,
@@ -571,7 +571,7 @@ pub struct RuleDependencies {
     relations: Vec<FullName>,
     views: Vec<ViewId>,
     functions: Vec<FullName>,
-    types: Vec<FullName>,
+    types: Vec<TypeReference>,
 }
 impl RuleDependencies {
     /// Resolved relation identities.
@@ -587,7 +587,7 @@ impl RuleDependencies {
         &self.functions
     }
     /// Bound expression types.
-    pub fn types(&self) -> &[FullName] {
+    pub fn types(&self) -> &[TypeReference] {
         &self.types
     }
 }
@@ -611,16 +611,9 @@ impl SemanticVisitorMut for RuleDependencies {
         }
         if let Some(ty) = expression.get_type()
             && !ty.is_dynamic()
-            && !self.types.contains(
-                ty.full_name()
-                    .expect("owned expression types are excluded above"),
-            )
+            && !self.types.contains(&ty)
         {
-            self.types.push(
-                ty.full_name()
-                    .expect("owned expression types are excluded above")
-                    .clone(),
-            );
+            self.types.push(ty);
         }
         Ok(())
     }

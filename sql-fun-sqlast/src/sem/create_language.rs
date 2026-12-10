@@ -92,8 +92,9 @@ impl CreateLanguage {
             })
             .transpose()?;
         let valid_handler = if let Some(identity) = handler.identity() {
-            let valid =
-                Self::handler_result(context, identity) == Some(Self::pg_type("language_handler"));
+            let valid = Self::handler_result(context, identity).is_some_and(|ty| {
+                ty.same_catalog_type(&Self::pg_type("language_handler"), context)
+            });
             if !valid {
                 Self::report(context, format!("{identity} must return language_handler"))?;
             }

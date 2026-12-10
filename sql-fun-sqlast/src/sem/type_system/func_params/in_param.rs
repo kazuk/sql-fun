@@ -1,4 +1,4 @@
-use crate::{names::TableName, sem::type_system::SimpleInferResult};
+use crate::sem::type_system::SimpleInferResult;
 
 use crate::sem::{
     SemScalarExpr, TypeReference,
@@ -53,12 +53,6 @@ pub struct FunctionParamIn {
 }
 
 impl FunctionParamIn {
-    pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        if let Some(ty) = &mut self.param_type {
-            ty.rename_relation(old, new);
-        }
-    }
-
     pub fn new(
         name: Option<&String>,
         param_type: Option<&TypeReference>,

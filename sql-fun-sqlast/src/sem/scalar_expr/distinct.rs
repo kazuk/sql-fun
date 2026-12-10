@@ -542,7 +542,7 @@ impl DistinctExpr {
         }
         equality.set_operator_binding(binding);
         if let Some(ty) = equality.get_type() {
-            if ty != PgBuiltInType::bool() {
+            if !ty.same_catalog_type(&PgBuiltInType::bool(), context) {
                 context.report_analysis_problem(AnalysisProblem::distinct(
                     DistinctProblem::equality_result(&ty),
                 ))?;

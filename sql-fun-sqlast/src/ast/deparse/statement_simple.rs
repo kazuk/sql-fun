@@ -598,10 +598,34 @@ impl SqlEmit for DropType {
             writer.sql("IF EXISTS ");
         }
         writer.list(self.targets(), ", ")?;
-        if self.behavior() == DropBehavior::Cascade {
-            writer.sql(" CASCADE");
-        }
+        writer.sql(match self.behavior() {
+            DropBehavior::Cascade => " CASCADE",
+            DropBehavior::Restrict => " RESTRICT",
+        });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod drop_type_tests {
+    use crate::{
+        ast::Dialect, parse_statements,
+        test_helpers::deparse_statements::assert_native_deparse_round_trip,
+    };
+
+    #[rstest::rstest]
+    #[case("DROP TYPE public.t", r#"DROP TYPE "public"."t" RESTRICT"#)]
+    #[case("DROP TYPE public.t CASCADE", r#"DROP TYPE "public"."t" CASCADE"#)]
+    #[case(
+        "DROP DOMAIN IF EXISTS public.d RESTRICT",
+        r#"DROP DOMAIN IF EXISTS "public"."d" RESTRICT"#
+    )]
+    #[case("DROP DOMAIN public.d CASCADE", r#"DROP DOMAIN "public"."d" CASCADE"#)]
+    fn emits_canonical_postgres_drop_behavior(#[case] sql: &str, #[case] expected: &str) {
+        let dialect = Dialect::postgres();
+        let statement = parse_statements(sql, dialect).next().unwrap().unwrap();
+        assert_eq!(statement.deparse_sql(dialect).unwrap(), expected);
+        assert_native_deparse_round_trip(sql);
     }
 }
 

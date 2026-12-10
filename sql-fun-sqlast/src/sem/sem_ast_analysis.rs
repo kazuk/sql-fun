@@ -311,11 +311,7 @@ impl SemAst {
                 ))
             }
             AstStatementNode::DropSequence(ast) => DropSequence::analyze_and_apply(ast, context),
-            AstStatementNode::DropType(ast) => {
-                let statement = DropType::analyze(ast, &mut context)?;
-                let context = context.apply_drop_type(&statement)?;
-                Ok(AstAndContextPair::new(Self::DropType(statement), context))
-            }
+            AstStatementNode::DropType(ast) => DropType::analyze_and_apply(ast, context),
             AstStatementNode::DropView(ast) => {
                 let statement = DropView::analyze(ast, &mut context)?;
                 let context = context.apply_drop_view(&statement)?;

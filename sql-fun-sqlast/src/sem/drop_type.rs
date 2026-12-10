@@ -6,8 +6,8 @@ use crate::{
     },
     names::{CatalogName, FullName},
     sem::{
-        AnalysisError, AnalysisProblem, DropDependencyBehavior, SourcePathWithSpan, TypeDefinition,
-        TypeReference, search_path::postgres_database,
+        AnalysisError, AnalysisProblem, AstAndContextPair, DropDependencyBehavior, SemAst,
+        SourcePathWithSpan, TypeDefinition, TypeReference, search_path::postgres_database,
     },
 };
 
@@ -16,7 +16,7 @@ use crate::{
 pub struct DropType {
     source: Option<SourcePathWithSpan>,
     applicable: bool,
-    roots: Vec<TypeId>,
+    roots: DropTypeRoots,
     dependency_removals: Vec<DependencyRegistration>,
 }
 
@@ -30,11 +30,20 @@ impl DropType {
     }
 
     pub(crate) fn roots(&self) -> &[TypeId] {
-        &self.roots
+        self.roots.ids()
     }
 
     pub(crate) fn dependency_removals(&self) -> &[DependencyRegistration] {
         &self.dependency_removals
+    }
+
+    pub(crate) fn analyze_and_apply<C: ParseContext>(
+        ast: &ast::DropType,
+        mut context: C,
+    ) -> Result<AstAndContextPair<C>, AnalysisError> {
+        let statement = Self::analyze(ast, &mut context)?;
+        let context = context.apply_drop_type(&statement)?;
+        Ok(AstAndContextPair::new(SemAst::DropType(statement), context))
     }
 
     pub(crate) fn analyze(
@@ -44,7 +53,7 @@ impl DropType {
         let mut drop = Self {
             source: context.get_source_path_with_span().cloned(),
             applicable: true,
-            roots: Vec::new(),
+            roots: DropTypeRoots::default(),
             dependency_removals: Vec::new(),
         };
         for target in ast.targets() {
@@ -55,23 +64,18 @@ impl DropType {
                 !target.array_bounds().is_empty(),
                 ast.domain(),
             );
-            let problem = match lookup {
-                DropTypeLookup::Resolved(id) => {
-                    if !drop.roots.contains(&id) {
-                        drop.roots.push(id);
-                    }
-                    None
+            match lookup {
+                DropTypeLookup::Resolved(id) => drop.roots.insert(id),
+                DropTypeLookup::Missing if ast.if_exists() => {}
+                DropTypeLookup::Missing => {
+                    drop.reject(context, AnalysisProblem::drop_type_missing(&name))?;
                 }
-                DropTypeLookup::Missing if ast.if_exists() => None,
-                DropTypeLookup::Missing => Some(AnalysisProblem::drop_type_missing(&name)),
-                DropTypeLookup::WrongKind => Some(AnalysisProblem::drop_type_wrong_kind(&name)),
+                DropTypeLookup::WrongKind => {
+                    drop.reject(context, AnalysisProblem::drop_type_wrong_kind(&name))?;
+                }
                 DropTypeLookup::CrossDatabase => {
-                    Some(AnalysisProblem::drop_type_cross_database(&name))
+                    drop.reject(context, AnalysisProblem::drop_type_cross_database(&name))?;
                 }
-            };
-            if let Some(problem) = problem {
-                drop.applicable = false;
-                context.report_analysis_problem(problem)?;
             }
         }
         if drop.applicable {
@@ -81,16 +85,21 @@ impl DropType {
         Ok(drop)
     }
 
+    fn reject(
+        &mut self,
+        context: &mut impl ParseContext,
+        problem: AnalysisProblem,
+    ) -> Result<(), AnalysisError> {
+        self.applicable = false;
+        context.report_analysis_problem(problem)
+    }
+
     fn plan_dependencies(
         &mut self,
         context: &mut impl ParseContext,
         behavior: DropDependencyBehavior,
     ) -> Result<(), AnalysisError> {
-        let roots = self
-            .roots
-            .iter()
-            .map(|id| DependencyIdentity::Type(TypeReference::bound(*id, false)))
-            .collect::<Vec<_>>();
+        let roots = self.roots.dependency_identities();
         match DependencyDropAnalysis::default().resolve_all(context, &roots, behavior.is_cascade())
         {
             Ok(removals) => self.dependency_removals = removals,
@@ -98,11 +107,32 @@ impl DropType {
                 let name = dependent.diagnostic_name(context).ok_or_else(|| {
                     AnalysisError::unexpected_input_error("unnamed dependency on dropped type")
                 })?;
-                self.applicable = false;
-                context.report_analysis_problem(AnalysisProblem::drop_type_dependency(name))?;
+                self.reject(context, AnalysisProblem::drop_type_dependency(name))?;
             }
         }
         Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct DropTypeRoots(Vec<TypeId>);
+
+impl DropTypeRoots {
+    fn insert(&mut self, id: TypeId) {
+        if !self.0.contains(&id) {
+            self.0.push(id);
+        }
+    }
+
+    fn ids(&self) -> &[TypeId] {
+        &self.0
+    }
+
+    fn dependency_identities(&self) -> Vec<DependencyIdentity> {
+        self.0
+            .iter()
+            .map(|id| DependencyIdentity::named_type(TypeReference::bound(*id, false)))
+            .collect()
     }
 }
 
@@ -138,6 +168,11 @@ fn resolve_target(
     } else {
         return DropTypeLookup::WrongKind;
     };
+    if let Some(name) = context.catalog_type_name(id)
+        && context.get_view_impl(name).is_some()
+    {
+        return DropTypeLookup::WrongKind;
+    }
     match context.catalog_type_definition(id) {
         Some(TypeDefinition::Domain(_)) => DropTypeLookup::Resolved(id),
         Some(
@@ -240,7 +275,7 @@ mod tests {
         assert!(cascaded.type_id_impl(&domain).is_none());
         let explicit = apply(
             child(parent),
-            "DROP TYPE public.item, public.wrapped RESTRICT",
+            "DROP TYPE public.item, public.wrapped, public.item RESTRICT",
         )?;
         assert!(explicit.type_id_impl(&item).is_none());
         assert!(explicit.type_id_impl(&domain).is_none());

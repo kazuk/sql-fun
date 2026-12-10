@@ -10,3 +10,6 @@ DROP DOMAIN public.removed_domain;
 
 CREATE TYPE public.restricted_type AS ENUM ('used');
 CREATE TABLE public.type_consumer (values public.restricted_type[]);
+
+CREATE VIEW public.view_row AS SELECT 1 AS x;
+CREATE MATERIALIZED VIEW public.materialized_row AS SELECT 1 AS x;

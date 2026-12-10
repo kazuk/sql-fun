@@ -13,12 +13,16 @@ pub struct TypeId(u64);
 impl TypeId {
     pub(crate) fn allocate() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        Self(
-            NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
-                value.checked_add(1)
-            })
-            .expect("type identity counter exhausted"),
-        )
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("type identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => return Self(current),
+                Err(observed) => current = observed,
+            }
+        }
     }
 }
 

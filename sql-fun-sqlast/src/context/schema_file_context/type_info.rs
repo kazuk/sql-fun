@@ -18,7 +18,11 @@ impl TypeInfoRead for SchemaCatalog {
         if self.renamed_types.contains(key) {
             return None;
         }
-        self.types.id(key).or_else(|| self.base.type_id(key))
+        if let Some(id) = self.types.id(key) {
+            Some(id)
+        } else {
+            self.base.type_id(key)
+        }
     }
 
     fn local_type_references(&self) -> Vec<TypeReference> {
@@ -589,7 +593,7 @@ impl TypeDefinitionCollection {
     fn definitions_in_name_order(&self) -> impl Iterator<Item = &TypeDefinition> {
         self.names
             .iter()
-            .filter_map(|(_, id)| id.and_then(|id| self.definitions.get(&id)))
+            .filter_map(|(_, id)| self.definitions.get(&(*id)?))
     }
 
     pub(super) fn visit_names(&self, mut visit: impl FnMut(&FullName)) {
@@ -656,7 +660,9 @@ impl TypeDefinitionCollection {
     where
         TBaseContext: BaseParseContext + std::fmt::Debug,
     {
-        if let Some(v) = self.id(key).and_then(|id| self.definitions.get(&id)) {
+        if let Some(id) = self.id(key)
+            && let Some(v) = self.definitions.get(&id)
+        {
             Some(v)
         } else {
             base.get_type_impl(key)

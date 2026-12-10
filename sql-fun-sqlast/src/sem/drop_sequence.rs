@@ -1,4 +1,4 @@
-use ::sql_fun_core::analysis_problem::DropSequenceProblem;
+use ::sql_fun_core::analysis_problem::{DropSequenceProblem, SequenceProblem};
 
 use crate::{
     ast::{self, ObjectKind},
@@ -76,7 +76,7 @@ impl DropSequenceTarget {
                 DropSequenceProblem::ExtensionMember(name.into())
             }
         };
-        Some(AnalysisProblem::DropSequence(problem))
+        Some(AnalysisProblem::Sequence(SequenceProblem::Drop(problem)))
     }
 }
 
@@ -180,7 +180,7 @@ impl DropSequence {
         };
         let problem = DropSequenceProblem::Dependency(name.into());
         self.dependency_blocker = Some(dependent);
-        context.report_analysis_problem(AnalysisProblem::DropSequence(problem))
+        context.report_analysis_problem(AnalysisProblem::Sequence(SequenceProblem::Drop(problem)))
     }
 
     /// Written targets in statement order, including skipped and rejected targets.

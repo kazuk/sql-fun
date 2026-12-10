@@ -537,59 +537,15 @@
                   "additionalProperties": false
                 },
                 {
-                  "description": "A sequence and its requested owning table have incompatible ownership.",
-                  "type": "string",
-                  "const": "SequenceOwnershipMismatch"
-                },
-                {
-                  "description": "The resolved relation cannot own a sequence.",
+                  "description": "A PostgreSQL sequence validation failure.",
                   "type": "object",
                   "properties": {
-                    "SequenceOwningWrongKind": {
-                      "type": "string"
+                    "Sequence": {
+                      "$ref": "#/$defs/SequenceProblem"
                     }
                   },
                   "required": [
-                    "SequenceOwningWrongKind"
-                  ],
-                  "additionalProperties": false
-                },
-                {
-                  "description": "A PostgreSQL DROP SEQUENCE validation failure.",
-                  "type": "object",
-                  "properties": {
-                    "DropSequence": {
-                      "$ref": "#/$defs/DropSequenceProblem"
-                    }
-                  },
-                  "required": [
-                    "DropSequence"
-                  ],
-                  "additionalProperties": false
-                },
-                {
-                  "description": "ALTER SEQUENCE resolves to a different kind of relation.",
-                  "type": "object",
-                  "properties": {
-                    "AlterSequenceWrongKind": {
-                      "$ref": "#/$defs/FullName"
-                    }
-                  },
-                  "required": [
-                    "AlterSequenceWrongKind"
-                  ],
-                  "additionalProperties": false
-                },
-                {
-                  "description": "ALTER SEQUENCE specifies a different database.",
-                  "type": "object",
-                  "properties": {
-                    "CrossDatabaseAlterSequence": {
-                      "$ref": "#/$defs/FullName"
-                    }
-                  },
-                  "required": [
-                    "CrossDatabaseAlterSequence"
+                    "Sequence"
                   ],
                   "additionalProperties": false
                 },
@@ -2133,6 +2089,68 @@
                   "description": "A generated expression conflicts with the sequence default. Diagnostic code: `serial_generated_conflict`.",
                   "type": "string",
                   "const": "Generated"
+                }
+              ]
+            },
+            "SequenceProblem": {
+              "description": "A PostgreSQL sequence validation failure.",
+              "oneOf": [
+                {
+                  "description": "The sequence and its owning relation have incompatible ownership.",
+                  "type": "string",
+                  "const": "OwnershipMismatch"
+                },
+                {
+                  "description": "The resolved relation cannot own a sequence.",
+                  "type": "object",
+                  "properties": {
+                    "OwningWrongKind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "OwningWrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A DROP SEQUENCE validation failure.",
+                  "type": "object",
+                  "properties": {
+                    "Drop": {
+                      "$ref": "#/$defs/DropSequenceProblem"
+                    }
+                  },
+                  "required": [
+                    "Drop"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "ALTER SEQUENCE resolves to a different kind of relation.",
+                  "type": "object",
+                  "properties": {
+                    "AlterWrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "AlterWrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "ALTER SEQUENCE names a sequence in another database.",
+                  "type": "object",
+                  "properties": {
+                    "CrossDatabaseAlter": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "CrossDatabaseAlter"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             },
@@ -7082,59 +7100,15 @@
                   "additionalProperties": false
                 },
                 {
-                  "description": "A sequence and its requested owning table have incompatible ownership.",
-                  "type": "string",
-                  "const": "SequenceOwnershipMismatch"
-                },
-                {
-                  "description": "The resolved relation cannot own a sequence.",
+                  "description": "A PostgreSQL sequence validation failure.",
                   "type": "object",
                   "properties": {
-                    "SequenceOwningWrongKind": {
-                      "type": "string"
+                    "Sequence": {
+                      "$ref": "#/$defs/SequenceProblem"
                     }
                   },
                   "required": [
-                    "SequenceOwningWrongKind"
-                  ],
-                  "additionalProperties": false
-                },
-                {
-                  "description": "A PostgreSQL DROP SEQUENCE validation failure.",
-                  "type": "object",
-                  "properties": {
-                    "DropSequence": {
-                      "$ref": "#/$defs/DropSequenceProblem"
-                    }
-                  },
-                  "required": [
-                    "DropSequence"
-                  ],
-                  "additionalProperties": false
-                },
-                {
-                  "description": "ALTER SEQUENCE resolves to a different kind of relation.",
-                  "type": "object",
-                  "properties": {
-                    "AlterSequenceWrongKind": {
-                      "$ref": "#/$defs/FullName"
-                    }
-                  },
-                  "required": [
-                    "AlterSequenceWrongKind"
-                  ],
-                  "additionalProperties": false
-                },
-                {
-                  "description": "ALTER SEQUENCE specifies a different database.",
-                  "type": "object",
-                  "properties": {
-                    "CrossDatabaseAlterSequence": {
-                      "$ref": "#/$defs/FullName"
-                    }
-                  },
-                  "required": [
-                    "CrossDatabaseAlterSequence"
+                    "Sequence"
                   ],
                   "additionalProperties": false
                 },
@@ -8678,6 +8652,68 @@
                   "description": "A generated expression conflicts with the sequence default. Diagnostic code: `serial_generated_conflict`.",
                   "type": "string",
                   "const": "Generated"
+                }
+              ]
+            },
+            "SequenceProblem": {
+              "description": "A PostgreSQL sequence validation failure.",
+              "oneOf": [
+                {
+                  "description": "The sequence and its owning relation have incompatible ownership.",
+                  "type": "string",
+                  "const": "OwnershipMismatch"
+                },
+                {
+                  "description": "The resolved relation cannot own a sequence.",
+                  "type": "object",
+                  "properties": {
+                    "OwningWrongKind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "OwningWrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A DROP SEQUENCE validation failure.",
+                  "type": "object",
+                  "properties": {
+                    "Drop": {
+                      "$ref": "#/$defs/DropSequenceProblem"
+                    }
+                  },
+                  "required": [
+                    "Drop"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "ALTER SEQUENCE resolves to a different kind of relation.",
+                  "type": "object",
+                  "properties": {
+                    "AlterWrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "AlterWrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "ALTER SEQUENCE names a sequence in another database.",
+                  "type": "object",
+                  "properties": {
+                    "CrossDatabaseAlter": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "CrossDatabaseAlter"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             },
@@ -13268,59 +13304,15 @@
                   "additionalProperties": false
                 },
                 {
-                  "description": "A sequence and its requested owning table have incompatible ownership.",
-                  "type": "string",
-                  "const": "SequenceOwnershipMismatch"
-                },
-                {
-                  "description": "The resolved relation cannot own a sequence.",
+                  "description": "A PostgreSQL sequence validation failure.",
                   "type": "object",
                   "properties": {
-                    "SequenceOwningWrongKind": {
-                      "type": "string"
+                    "Sequence": {
+                      "$ref": "#/$defs/SequenceProblem"
                     }
                   },
                   "required": [
-                    "SequenceOwningWrongKind"
-                  ],
-                  "additionalProperties": false
-                },
-                {
-                  "description": "A PostgreSQL DROP SEQUENCE validation failure.",
-                  "type": "object",
-                  "properties": {
-                    "DropSequence": {
-                      "$ref": "#/$defs/DropSequenceProblem"
-                    }
-                  },
-                  "required": [
-                    "DropSequence"
-                  ],
-                  "additionalProperties": false
-                },
-                {
-                  "description": "ALTER SEQUENCE resolves to a different kind of relation.",
-                  "type": "object",
-                  "properties": {
-                    "AlterSequenceWrongKind": {
-                      "$ref": "#/$defs/FullName"
-                    }
-                  },
-                  "required": [
-                    "AlterSequenceWrongKind"
-                  ],
-                  "additionalProperties": false
-                },
-                {
-                  "description": "ALTER SEQUENCE specifies a different database.",
-                  "type": "object",
-                  "properties": {
-                    "CrossDatabaseAlterSequence": {
-                      "$ref": "#/$defs/FullName"
-                    }
-                  },
-                  "required": [
-                    "CrossDatabaseAlterSequence"
+                    "Sequence"
                   ],
                   "additionalProperties": false
                 },
@@ -14864,6 +14856,68 @@
                   "description": "A generated expression conflicts with the sequence default. Diagnostic code: `serial_generated_conflict`.",
                   "type": "string",
                   "const": "Generated"
+                }
+              ]
+            },
+            "SequenceProblem": {
+              "description": "A PostgreSQL sequence validation failure.",
+              "oneOf": [
+                {
+                  "description": "The sequence and its owning relation have incompatible ownership.",
+                  "type": "string",
+                  "const": "OwnershipMismatch"
+                },
+                {
+                  "description": "The resolved relation cannot own a sequence.",
+                  "type": "object",
+                  "properties": {
+                    "OwningWrongKind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "OwningWrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A DROP SEQUENCE validation failure.",
+                  "type": "object",
+                  "properties": {
+                    "Drop": {
+                      "$ref": "#/$defs/DropSequenceProblem"
+                    }
+                  },
+                  "required": [
+                    "Drop"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "ALTER SEQUENCE resolves to a different kind of relation.",
+                  "type": "object",
+                  "properties": {
+                    "AlterWrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "AlterWrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "ALTER SEQUENCE names a sequence in another database.",
+                  "type": "object",
+                  "properties": {
+                    "CrossDatabaseAlter": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "CrossDatabaseAlter"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             },

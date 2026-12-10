@@ -526,9 +526,69 @@ impl RelationAlteration {
             .iter()
             .map(|command| AlterObjSubCommand::from_ast_owner(command, context))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(SemAst::alter_sequence(
-            &AlterSequence::new(name, &commands).with_source_location(source),
-        ))
+        let mut statement = AlterSequence::new(name, &commands).with_source_location(source);
+        statement.validate_role_owner(context)?;
+        Ok(SemAst::alter_sequence(&statement))
+    }
+}
+
+#[cfg(test)]
+mod sequence_owner_applicability {
+    use crate::{
+        ast::StatementNode,
+        context::{ParseContext, SequenceInfoRead, SequenceInfoWrite},
+        names::FullName,
+        sem::{RelationAlteration, SemAst},
+        test_helpers::ownership::{apply_ownership_sql, ownership_context, ownership_statement},
+    };
+
+    #[test]
+    fn discarded_diagnostics_preserve_rejected_owner_change() -> testresult::TestResult {
+        let mut context = ownership_context();
+        for sql in [
+            "CREATE VIEW v AS SELECT 1 AS id",
+            "ALTER VIEW v OWNER TO bob",
+            "CREATE SEQUENCE counter OWNED BY v.id",
+            "ALTER VIEW v OWNER TO alice",
+            "ALTER VIEW v OWNER TO bob",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        assert!(context.problems().is_empty());
+        let name = FullName::with_schema("public", "counter");
+        let previous = context.get_sequence_impl(&name).unwrap();
+        let history = previous.alter_statements().len();
+        assert_eq!(previous.owner().unwrap().name(), Some("bob"));
+        let StatementNode::AlterRelation(syntax) =
+            ownership_statement("ALTER SEQUENCE counter OWNER TO alice")?
+        else {
+            panic!("ALTER SEQUENCE syntax");
+        };
+        context.begin_parameter_type_analysis();
+        let SemAst::AlterSequence(statement) = RelationAlteration::sequence_from_ast_commands(
+            &mut context,
+            &name,
+            syntax.commands(),
+            None,
+            false,
+        )?
+        else {
+            panic!("ALTER SEQUENCE statement");
+        };
+        let problems = context.analysis_state_mut().take_problems();
+        assert_eq!(problems[0].code(), "sequence_ownership_mismatch");
+        assert!(context.problems().is_empty());
+        assert!(!statement.can_apply());
+
+        let context = context.apply_alter_sequence(&statement)?;
+        let retained = context.get_sequence_impl(&name).unwrap();
+        assert_eq!(retained.owner().unwrap().name(), Some("bob"));
+        assert_eq!(retained.alter_statements().len(), history);
+        assert_eq!(
+            retained.owned_by().unwrap().full_name(),
+            &FullName::with_schema("public", "v")
+        );
+        Ok(())
     }
 }
 

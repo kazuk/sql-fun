@@ -162,6 +162,7 @@ impl OwnershipLookup {
 /// Analyzed ownership change, including completed target and owner lookup outcomes.
 #[derive(Clone, Debug)]
 pub struct AlterOwner {
+    rejected: bool,
     target: OwnershipLookup,
     owner: OwnerSpecification,
 }
@@ -194,6 +195,7 @@ impl AlterOwner {
 
     pub(crate) fn new(target: &OwnershipLookup, owner: &OwnerSpecification) -> Self {
         Self {
+            rejected: false,
             target: target.clone(),
             owner: owner.clone(),
         }
@@ -207,7 +209,7 @@ impl AlterOwner {
         &self.owner
     }
     pub(crate) const fn applied_identity(&self) -> Option<&OwnershipIdentity> {
-        if self.owner.can_apply() {
+        if !self.rejected && self.owner.can_apply() {
             self.target.identity()
         } else {
             None

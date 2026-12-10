@@ -415,28 +415,39 @@ impl DependencyDropAnalysis {
 
     fn removal_edges<'a>(
         context: &'a impl ParseContext,
-        target: &DependencyIdentity,
-    ) -> Vec<&'a DependencyRegistration> {
-        let mut edges: Vec<_> = context.registered_dependents(target).iter().collect();
-        if let DependencyIdentity::Relation(name) = target {
-            for identity in Self::view_columns(context, name) {
-                edges.extend(context.registered_dependents(&identity));
-            }
-        }
-        edges
+        target: &'a DependencyIdentity,
+    ) -> impl Iterator<Item = &'a DependencyRegistration> {
+        context.registered_dependents(target).iter().chain(
+            target.as_relation().into_iter().flat_map(|name| {
+                Self::view_column_targets(context, name)
+                    .flat_map(|identity| context.registered_dependents(&identity))
+            }),
+        )
     }
 
-    pub(crate) fn view_columns(
+    fn view_column_targets<'a>(
+        context: &'a impl ParseContext,
+        name: &'a FullName,
+    ) -> impl Iterator<Item = DependencyIdentity> + 'a {
+        context
+            .get_view_impl(name)
+            .into_iter()
+            .flat_map(|view| view.column_dependencies(name))
+    }
+
+    pub(crate) fn resolve_view_column_cascade<'a>(
         context: &impl ParseContext,
-        name: &FullName,
-    ) -> Vec<DependencyIdentity> {
-        context.get_view_impl(name).map_or_else(Vec::new, |view| {
-            view.result_columns()
-                .names()
-                .into_iter()
-                .map(|column| DependencyIdentity::Column(name.clone(), column))
-                .collect()
-        })
+        views: impl IntoIterator<Item = &'a FullName>,
+    ) -> Result<Vec<DependencyRegistration>, AnalysisError> {
+        let targets: Vec<_> = views
+            .into_iter()
+            .flat_map(|name| Self::view_column_targets(context, name))
+            .collect();
+        Self::default()
+            .resolve_all(context, &targets, true)
+            .map_err(|_| {
+                AnalysisError::unexpected_input_error("cascading view column removal was blocked")
+            })
     }
 
     fn collect(

@@ -1,3 +1,5 @@
+use ::sql_fun_core::analysis_problem::SequenceProblem;
+
 use crate::{
     ast::{AlterSequence as AstAlterSequence, Name as AstName},
     names::{CatalogName, ColumnName, FullName, LocalName, TableName},
@@ -47,6 +49,26 @@ impl AlterSequence {
 
     pub(crate) fn can_apply(&self) -> bool {
         !self.rejected && self.rename.as_ref().is_none_or(|rename| rename.applicable)
+    }
+
+    pub(crate) fn validate_role_owner(
+        &mut self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if !self.can_apply() {
+            return Ok(());
+        }
+        if let Some(sequence) = context.get_sequence(&self.seq_name).cloned() {
+            for command in &self.commands {
+                if let AlterObjSubCommand::ChangeOwner(owner) = command
+                    && !sequence.permits_role_owner_change(context, owner)?
+                {
+                    self.rejected = true;
+                    break;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// create `alter sequence` statement
@@ -187,11 +209,11 @@ impl SequenceRename {
             SequenceLookup::Resolved(_) => None,
             SequenceLookup::Missing if if_exists => None,
             SequenceLookup::Missing => Some(AnalysisProblem::sequence_not_found(requested)),
-            SequenceLookup::WrongKind(name, _) => {
-                Some(AnalysisProblem::AlterSequenceWrongKind(name.into()))
-            }
-            SequenceLookup::CrossDatabase => Some(AnalysisProblem::CrossDatabaseAlterSequence(
-                requested.into(),
+            SequenceLookup::WrongKind(name, _) => Some(AnalysisProblem::Sequence(
+                SequenceProblem::AlterWrongKind(name.into()),
+            )),
+            SequenceLookup::CrossDatabase => Some(AnalysisProblem::Sequence(
+                SequenceProblem::CrossDatabaseAlter(requested.into()),
             )),
         }
     }

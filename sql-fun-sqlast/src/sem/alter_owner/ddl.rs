@@ -1,7 +1,7 @@
 //! Analysis owned by the semantic definitions in this module.
 
 use crate::{
-    ast::AlterOwner as AstAlterOwner,
+    ast::{AlterOwner as AstAlterOwner, ObjectKind},
     context::ParseContext,
     names::FullName,
     sem::{
@@ -20,7 +20,14 @@ impl AlterOwner {
             context.report_analysis_problem(AnalysisProblem::ownership_target(&target))?;
         }
         let owner = OwnerSpecification::from_ast(ast.owner(), context)?;
-        Ok(Self::new(&target, &owner))
+        let mut statement = Self::new(&target, &owner);
+        if let Some(identity) = statement.applied_identity()
+            && identity.kind() == ObjectKind::SEQUENCE
+            && let Some(sequence) = context.get_sequence_impl(identity.name()).cloned()
+        {
+            statement.rejected = !sequence.permits_role_owner_change(context, &owner)?;
+        }
+        Ok(statement)
     }
 
     pub(crate) fn from_ast_and_apply<C: ParseContext>(

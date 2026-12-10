@@ -558,11 +558,13 @@ impl ResultColumnCollection {
     }
 
     pub(crate) fn names(&self) -> Vec<ColumnName> {
-        self.0
-            .iter()
-            .filter_map(|column| column.col_name.clone())
-            .collect()
+        self.column_names().cloned().collect()
     }
+
+    pub(crate) fn column_names(&self) -> impl Iterator<Item = &ColumnName> {
+        self.0.iter().filter_map(|column| column.col_name.as_ref())
+    }
+
     pub(crate) fn refresh_value(&mut self, index: usize, value: &SemScalarExpr) {
         if let Some(column) = self.0.get_mut(index) {
             column.col_type = value.get_type();

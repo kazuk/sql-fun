@@ -289,8 +289,8 @@ impl FunctionInfoWrite for SchemaFileContext {
                 ViewTombstone::for_function_drop(definition, &cause),
             ));
         }
-        self.apply_view_column_removals(
-            statement.dependent_views(),
+        self.apply_dependency_removals(
+            statement.dependency_removals(),
             DependencyRemovalSource::from_function_drop(&cause),
         )?;
         for (identity, _) in &removals {
@@ -555,21 +555,16 @@ mod test_drop_function {
 
     use crate::{
         ast::ObjectKind,
-        context::{
-            FunctionInfoRead, MutSourcePathWithSpan, ParseContext, SequenceInfoRead, ViewInfoRead,
-        },
+        context::{FunctionInfoRead, MutSourcePathWithSpan, ParseContext, ViewInfoRead},
         names::FullName,
         sem::{OwnershipIdentity, PgBuiltInType, SemAst, SourcePathWithSpan, ViewDropCause},
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            schema_layer, source_span,
-        },
+        test_helpers::{ownership::apply_ownership_sql, schema_layer, serial, source_span},
     };
 
     #[test]
     fn rejected_drop_is_atomic_and_cascade_retains_shared_provenance() -> testresult::TestResult {
         let context = apply_ownership_sql(
-            ownership_context(),
+            serial::context(),
             "CREATE FUNCTION public.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1'",
         )?
         .into_context();
@@ -586,7 +581,11 @@ mod test_drop_function {
             "CREATE SEQUENCE public.counter OWNED BY public.v.n",
         )?
         .into_context();
-        let counter = FullName::with_schema("public", "counter");
+        let context = apply_ownership_sql(
+            context,
+            "CREATE TABLE sequence_consumer (id bigint DEFAULT nextval('public.counter'))",
+        )?
+        .into_context();
         let parent = context.freeze();
         let function = FullName::with_schema("public", "f");
         let view = FullName::with_schema("public", "v");
@@ -628,8 +627,7 @@ mod test_drop_function {
         };
         assert!(std::ptr::eq(function_tombstone.cause(), cause.as_ref()));
         assert!(child.get_view_impl(&view).is_none());
-        assert!(child.get_sequence_impl(&counter).is_none());
-        assert!(parent.get_sequence_impl(&counter).is_some());
+        serial::assert_view_sequence_cascade(&parent, &child, &view);
         assert!(parent.get_view_impl(&view).is_some());
         assert!(parent.function_tombstone(&identity).is_none());
         assert!(

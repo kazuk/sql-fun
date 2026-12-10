@@ -2,7 +2,10 @@ use std::sync::Arc;
 
 use crate::{
     ast::{self, ObjectKind},
-    context::ParseContext,
+    context::{
+        ParseContext,
+        dependency::{DependencyDropAnalysis, DependencyRegistration},
+    },
     names::FullName,
     sem::{
         AlterTable, AnalysisError, AnalysisProblem, CreateFunction, DropSequence, DropView,
@@ -18,6 +21,7 @@ pub struct DropFunction {
     source: Option<SourcePathWithSpan>,
     cascade: bool,
     dependent_views: Vec<FullName>,
+    dependency_removals: Vec<DependencyRegistration>,
     applicable: bool,
 }
 
@@ -84,13 +88,23 @@ impl DropFunction {
             context
                 .report_analysis_problem(AnalysisProblem::DropFunctionDependency(name.into()))?;
         }
+        let dependency_removals = if applicable {
+            DependencyDropAnalysis::resolve_view_column_cascade(context, &dependent_views)?
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             targets,
             dependent_views,
+            dependency_removals,
             source: context.get_source_path_with_span().cloned(),
             cascade,
             applicable,
         })
+    }
+
+    pub(crate) fn dependency_removals(&self) -> &[DependencyRegistration] {
+        &self.dependency_removals
     }
 
     /// Exact qualified function identities selected by the statement.

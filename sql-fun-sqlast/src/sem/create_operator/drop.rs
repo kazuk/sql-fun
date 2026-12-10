@@ -5,7 +5,7 @@ use crate::{
         BaseParseContext, ParseContext, SchemaFileContext,
         dependency::{DependencyDropAnalysis, DependencyRegistration, DependencyRemovalSource},
     },
-    names::{FullName, OperatorName},
+    names::OperatorName,
     sem::{
         AnalysisError, AnalysisProblem, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
         SemAst, SourcePathWithSpan,
@@ -38,7 +38,7 @@ pub struct DropOperator {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum CascadeTarget {
     /// A view in the relation namespace.
-    View(FullName),
+    View(crate::sem::ViewId),
     /// The members contributed by one overload to an operator family.
     OperatorFamily(OperatorFamilyKey, Box<OperatorIdentity>),
 }
@@ -49,7 +49,7 @@ pub trait CascadeRemoval: std::fmt::Debug + Send + Sync {
     fn target(&self) -> CascadeTarget;
 
     /// Dependency diagnostic for RESTRICT, or absence for automatic removal.
-    fn restrict_problem(&self) -> Option<String>;
+    fn restrict_problem(&self, catalog: &dyn BaseParseContext) -> Option<String>;
 
     /// Clone the registered action.
     fn clone_box(&self) -> Box<dyn CascadeRemoval>;
@@ -126,7 +126,7 @@ impl DropOperator {
             if ast.behavior() != DropBehavior::Cascade
                 && let Some(problem) = dependent_removals
                     .iter()
-                    .find_map(|action| action.restrict_problem())
+                    .find_map(|action| action.restrict_problem(context))
             {
                 Self::reject(context, problem)?;
                 valid = false;
@@ -136,8 +136,8 @@ impl DropOperator {
             let views: Vec<_> = dependent_removals
                 .iter()
                 .filter_map(|removal| {
-                    if let CascadeTarget::View(name) = removal.target() {
-                        Some(name)
+                    if let CascadeTarget::View(id) = removal.target() {
+                        context.get_view_by_id(id).map(|(name, _)| name.clone())
                     } else {
                         None
                     }

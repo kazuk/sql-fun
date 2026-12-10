@@ -173,7 +173,7 @@ impl DropSequence {
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         self.applicable = false;
-        let Some(name) = dependent.diagnostic_name() else {
+        let Some(name) = dependent.diagnostic_name(context) else {
             return AnalysisError::raise_unexpected_input(
                 "sequence removal blocked by a dependency without a diagnostic name",
             );

@@ -1,7 +1,5 @@
 //! Stage dependent metadata before committing one catalog identity transition.
 
-use crate::context::schema_file_context::view_info::ViewDependencies;
-
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
@@ -81,7 +79,7 @@ impl SchemaFileContext {
 #[derive(Default)]
 pub(super) struct RenameUpdates {
     tables: Vec<(FullName, CreateTable)>,
-    views: Vec<(FullName, ViewLike, ViewDependencies)>,
+    views: Vec<(FullName, ViewLike)>,
     triggers: Vec<(TriggerIdentity, CreateTrigger)>,
     rules: Vec<(RuleIdentity, CreateRule)>,
     types: Vec<(FullName, TypeDefinition)>,
@@ -159,12 +157,7 @@ impl RenameUpdates {
                 }
                 let mut view = view.clone();
                 change.view(context, &mut view)?;
-                let dependencies = if context.dialect() == Dialect::postgres() {
-                    ViewDependencies::collect(&view, context)?
-                } else {
-                    ViewDependencies::default()
-                };
-                self.views.push((name, view, dependencies));
+                self.views.push((name, view));
             }
         }
         Ok(())
@@ -264,8 +257,8 @@ impl RenameUpdates {
         for (name, table) in self.tables {
             catalog.store_table(&name, &table);
         }
-        for (name, view, dependencies) in self.views {
-            catalog.views.register(&name, &view, dependencies);
+        for (name, view) in self.views {
+            catalog.views.insert(&name, &view);
         }
         for index in self.indexes {
             catalog.store_index(&index);

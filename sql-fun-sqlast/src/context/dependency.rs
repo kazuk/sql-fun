@@ -20,6 +20,8 @@ use crate::{
 pub enum DependencyIdentity {
     /// A relation identified by its canonical name.
     Relation(FullName),
+    /// A bound ordinary or materialized view.
+    View(crate::sem::ViewId),
     /// A sequence identified by its canonical catalog name.
     Sequence(FullName),
     /// A column qualified by its relation, including a composite backing relation.
@@ -33,7 +35,7 @@ pub enum DependencyIdentity {
     /// An exact routine overload.
     Routine(Arc<OwnershipIdentity>),
     /// A view default that references a relation or its row type.
-    ViewDefault(FullName),
+    ViewDefault(crate::sem::ViewId),
     /// A constraint identified by its canonical table and local constraint name.
     Constraint(FullName, String),
     /// An index identified by its canonical catalog name.
@@ -62,10 +64,16 @@ impl DependencyIdentity {
         }
     }
 
-    pub(crate) fn diagnostic_name(&self) -> Option<&FullName> {
+    pub(crate) fn diagnostic_name<'a>(
+        &'a self,
+        context: &'a impl ParseContext,
+    ) -> Option<&'a FullName> {
         match self {
             Self::Type(reference) => reference.full_name(),
             Self::Routine(identity) => Some(identity.name()),
+            Self::View(id) | Self::ViewDefault(id) | Self::ViewColumn(id, _) => {
+                Some(context.get_view_by_id(*id)?.0)
+            }
             _ => self.relation_name(),
         }
     }
@@ -76,11 +84,15 @@ impl DependencyIdentity {
             | Self::Sequence(name)
             | Self::Column(name, _)
             | Self::ColumnDefault(name, _)
-            | Self::ViewDefault(name)
             | Self::Index(name)
             | Self::Constraint(name, _)
             | Self::InlineForeignKey(name, _) => Some(name),
-            Self::Operator(_) | Self::Type(_) | Self::Routine(_) | Self::ViewColumn(..) => None,
+            Self::Operator(_)
+            | Self::Type(_)
+            | Self::Routine(_)
+            | Self::ViewColumn(..)
+            | Self::View(_)
+            | Self::ViewDefault(_) => None,
         }
     }
 }
@@ -212,6 +224,14 @@ impl<'a> DependencyRemovalSource<'a> {
                 .dependents
                 .iter()
                 .any(|edge| edge.dependent().is_relation(name))
+    }
+
+    pub(crate) fn removes_view(self, id: crate::sem::ViewId, name: &FullName) -> bool {
+        self.removes_relation(name)
+            || self
+                .dependents
+                .iter()
+                .any(|edge| edge.dependent() == &DependencyIdentity::View(id))
     }
 
     /// The provenance retained on a removed view.
@@ -413,18 +433,28 @@ impl DependencyDropAnalysis {
         contains(dependent)
             || matches!(dependent, DependencyIdentity::Column(owner, _)
                 if contains(&DependencyIdentity::Relation(owner.clone())))
+            || matches!(dependent, DependencyIdentity::ViewColumn(id, _)
+                if contains(&DependencyIdentity::View(*id)))
     }
 
     fn removal_edges<'a>(
         context: &'a impl ParseContext,
         target: &'a DependencyIdentity,
     ) -> impl Iterator<Item = &'a DependencyRegistration> {
-        context.registered_dependents(target).iter().chain(
-            target.as_relation().into_iter().flat_map(|name| {
-                Self::view_column_targets(context, name)
-                    .flat_map(|identity| context.registered_dependents(&identity))
-            }),
-        )
+        let view = match target {
+            DependencyIdentity::View(id) => context.get_view_by_id(*id),
+            _ => None,
+        };
+        context
+            .registered_dependents(target)
+            .iter()
+            .chain(view.into_iter().flat_map(|(name, view)| {
+                let relation = DependencyIdentity::Relation(name.clone());
+                context.registered_dependents(&relation).iter().chain(
+                    view.column_dependencies()
+                        .flat_map(|identity| context.registered_dependents(&identity)),
+                )
+            }))
     }
 
     fn view_column_targets<'a>(

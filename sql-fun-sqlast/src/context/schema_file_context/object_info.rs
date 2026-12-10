@@ -92,7 +92,7 @@ impl SchemaCatalog {
     ) -> Result<(), AnalysisError> {
         let name = self.relation_identity(name);
         let dependencies = if Dialect::from(self.metadata()) == Dialect::postgres() {
-            ViewDependencies::collect(definition, self)?
+            ViewDependencies::collect(definition)?
         } else {
             ViewDependencies::default()
         };
@@ -110,11 +110,8 @@ impl SchemaCatalog {
         if row_type.is_some()
             && let Some(previous) = self.get_view_impl(&name)
         {
-            let columns = previous
-                .result_columns()
-                .composite_field_collection()?
-                .get_column_collection();
-            self.clear_column_types(&name, &columns);
+            let columns = previous.column_dependencies().collect::<Vec<_>>();
+            self.clear_view_column_types(columns);
         }
         self.renamed_relations.remove(&name);
         self.renamed_types.remove(&name);
@@ -122,8 +119,7 @@ impl SchemaCatalog {
         self.register_view(&name, definition, dependencies)?;
         if let Some(row_type) = row_type {
             self.types.insert_create_composite_type(&name, &row_type);
-            self.register_row_type_dependency(&name);
-            self.register_column_types(&name, &row_type.get_column_collection());
+            self.register_view_types(&name, definition.id(), &row_type.get_column_collection());
         }
         let kind = if definition.is_materialized() {
             Kind::materialized_view()

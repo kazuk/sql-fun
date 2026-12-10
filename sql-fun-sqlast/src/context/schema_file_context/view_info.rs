@@ -4,8 +4,8 @@ use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ExtensionInfoRead, ObjectInfoRead, ParseContext, RuleInfoWrite,
-        TriggerInfoWrite, ViewDependents, ViewInfoRead, ViewInfoWrite,
+        BaseParseContext, ExtensionInfoRead, ParseContext, RuleInfoWrite, TriggerInfoWrite,
+        ViewDependents, ViewInfoRead, ViewInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -26,21 +26,19 @@ pub struct ViewInformationCollection {
     definitions: TrieMap<ViewLike>,
     names_by_id: HashMap<crate::sem::ViewId, FullName>,
     names: Vec<FullName>,
-    dependencies: HashMap<FullName, ViewDependencies>,
-    query_dependents: HashMap<FullName, Vec<FullName>>,
-    default_dependents: HashMap<FullName, Vec<FullName>>,
 }
 
 #[derive(Clone, Debug)]
-struct DependentView(FullName);
+struct DependentView(crate::sem::ViewId);
 
 impl CascadeRemoval for DependentView {
     fn target(&self) -> CascadeTarget {
-        CascadeTarget::View(self.0.clone())
+        CascadeTarget::View(self.0)
     }
 
-    fn restrict_problem(&self) -> Option<String> {
-        Some(format!("view {} depends on the operator", self.0))
+    fn restrict_problem(&self, catalog: &dyn BaseParseContext) -> Option<String> {
+        let (name, _) = catalog.get_view_by_id(self.0)?;
+        Some(format!("view {name} depends on the operator"))
     }
 
     fn clone_box(&self) -> Box<dyn CascadeRemoval> {
@@ -48,15 +46,23 @@ impl CascadeRemoval for DependentView {
     }
 
     fn dependents(&self, catalog: &dyn BaseParseContext) -> Vec<Box<dyn CascadeRemoval>> {
-        let (queries, _) = catalog.view_dependents(&self.0).into_parts();
-        queries
-            .into_iter()
-            .map(|name| Box::new(Self(name)) as Box<dyn CascadeRemoval>)
+        catalog
+            .registered_dependents(&DependencyIdentity::View(self.0))
+            .iter()
+            .filter_map(|edge| match edge.dependent() {
+                DependencyIdentity::View(id) => {
+                    Some(Box::new(Self(*id)) as Box<dyn CascadeRemoval>)
+                }
+                _ => None,
+            })
             .collect()
     }
 
     fn remove(&self, context: &mut SchemaFileContext) -> Result<(), AnalysisError> {
-        context.remove_operator_dependent_view(&self.0)
+        let Some((name, _)) = context.get_view_by_id(self.0) else {
+            return Ok(());
+        };
+        context.remove_operator_dependent_view(&name.clone())
     }
 }
 
@@ -66,20 +72,26 @@ impl CatalogDependent for DependentView {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        context.remove_view_for_drop(&self.0, source)
+        let Some((name, _)) = context.get_view_by_id(self.0) else {
+            return Ok(());
+        };
+        context.remove_view_for_drop(&name.clone(), source)
     }
 }
 
 #[derive(Debug)]
-struct DependentViewDefault(FullName);
+struct DependentViewDefault(crate::sem::ViewId);
 
 impl CatalogDependent for DependentViewDefault {
     fn remove(
         &self,
-        _context: &mut SchemaFileContext,
+        context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        if source.removes_relation(&self.0) {
+        let Some((name, _)) = context.get_view_by_id(self.0) else {
+            return Ok(());
+        };
+        if source.removes_view(self.0, name) {
             return Ok(());
         }
         Err(AnalysisError::unexpected_input_error(
@@ -90,16 +102,13 @@ impl CatalogDependent for DependentViewDefault {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ViewDependencies {
-    query: Vec<FullName>,
-    defaults: Vec<FullName>,
+    query: Vec<DependencyIdentity>,
+    defaults: Vec<DependencyIdentity>,
     operators: Vec<OperatorIdentity>,
 }
 
 impl ViewDependencies {
-    pub(super) fn collect(
-        view: &ViewLike,
-        catalog: &impl ViewInfoRead,
-    ) -> Result<Self, AnalysisError> {
+    pub(super) fn collect(view: &ViewLike) -> Result<Self, AnalysisError> {
         let mut query = RelationReferences::default();
         view.query().visit(&mut query)?;
         let mut defaults = RelationReferences::default();
@@ -107,57 +116,24 @@ impl ViewDependencies {
             view.visit_defaults(&mut defaults)?;
         }
         Ok(Self {
-            query: query.names(catalog),
-            defaults: defaults.names(catalog),
-            operators: query.1,
+            query: query.relations,
+            defaults: defaults.relations,
+            operators: query.operators,
         })
-    }
-
-    fn update_index<K: Clone + Eq + std::hash::Hash>(
-        index: &mut HashMap<K, Vec<FullName>>,
-        owner: &FullName,
-        old: &[K],
-        new: &[K],
-    ) {
-        for name in old {
-            if let Some(owners) = index.get_mut(name) {
-                owners.retain(|candidate| candidate != owner);
-                if owners.is_empty() {
-                    index.remove(name);
-                }
-            }
-        }
-        for name in new {
-            index.entry(name.clone()).or_default().push(owner.clone());
-        }
     }
 }
 
 #[derive(Default)]
-struct RelationReferences(
-    Vec<FullName>,
-    Vec<OperatorIdentity>,
-    Vec<crate::sem::ViewId>,
-);
-
-impl RelationReferences {
-    fn names(&self, catalog: &impl ViewInfoRead) -> Vec<FullName> {
-        let mut names = self.0.clone();
-        for id in &self.2 {
-            if let Some((name, _)) = catalog.get_view_by_id(*id)
-                && !names.contains(name)
-            {
-                names.push(name.clone());
-            }
-        }
-        names
-    }
+struct RelationReferences {
+    relations: Vec<DependencyIdentity>,
+    operators: Vec<OperatorIdentity>,
 }
 
 impl SemanticVisitor for RelationReferences {
     fn view_binding(&mut self, id: crate::sem::ViewId, _alias: &crate::sem::AliasSpec) {
-        if !self.2.contains(&id) {
-            self.2.push(id);
+        let target = DependencyIdentity::View(id);
+        if !self.relations.contains(&target) {
+            self.relations.push(target);
         }
     }
 
@@ -168,14 +144,15 @@ impl SemanticVisitor for RelationReferences {
         right: &TypeReference,
     ) {
         let identity = OperatorIdentity::bound(name, left, right);
-        if !self.1.contains(&identity) {
-            self.1.push(identity);
+        if !self.operators.contains(&identity) {
+            self.operators.push(identity);
         }
     }
 
     fn relation_identity(&mut self, name: &FullName) {
-        if !self.0.contains(name) {
-            self.0.push(name.clone());
+        let target = DependencyIdentity::Relation(name.clone());
+        if !self.relations.contains(&target) {
+            self.relations.push(target);
         }
     }
 
@@ -205,29 +182,6 @@ impl ViewInformationCollection {
 
     fn get(&self, key: &FullName) -> Option<&ViewLike> {
         self.definitions.get(&key.to_string())
-    }
-
-    pub(super) fn register(
-        &mut self,
-        key: &FullName,
-        value: &ViewLike,
-        dependencies: ViewDependencies,
-    ) {
-        let previous = self.dependencies.remove(key).unwrap_or_default();
-        ViewDependencies::update_index(
-            &mut self.query_dependents,
-            key,
-            &previous.query,
-            &dependencies.query,
-        );
-        ViewDependencies::update_index(
-            &mut self.default_dependents,
-            key,
-            &previous.defaults,
-            &dependencies.defaults,
-        );
-        self.dependencies.insert(key.clone(), dependencies);
-        self.insert(key, value);
     }
 
     pub(super) fn insert(&mut self, key: &FullName, value: &ViewLike) {
@@ -314,41 +268,40 @@ impl SchemaCatalog {
         view: &ViewLike,
         dependencies: ViewDependencies,
     ) -> Result<(), AnalysisError> {
-        let target = CascadeTarget::View(name.clone());
+        let target = CascadeTarget::View(view.id());
         if let Some(previous) = self.get_view_impl(name) {
-            let old = ViewDependencies::collect(previous, self)?;
+            let old = ViewDependencies::collect(previous)?;
             for identity in old.operators {
                 if !dependencies.operators.contains(&identity) {
                     self.update_operator_dependent(&identity, &target, None);
                 }
             }
         }
-        let removal = DependentView(name.clone());
+        let removal = DependentView(view.id());
         for identity in &dependencies.operators {
             self.update_operator_dependent(identity, &target, Some(&removal));
         }
-        self.register_view_dependencies(name, &dependencies);
-        self.views.register(name, view, dependencies);
+        self.register_view_dependencies(view.id(), &dependencies);
+        self.views.insert(name, view);
         Ok(())
     }
 
-    fn register_view_dependencies(&mut self, name: &FullName, dependencies: &ViewDependencies) {
-        let relation = DependencyIdentity::Relation(name.clone());
-        let default = DependencyIdentity::ViewDefault(name.clone());
+    fn register_view_dependencies(
+        &mut self,
+        id: crate::sem::ViewId,
+        dependencies: &ViewDependencies,
+    ) {
+        let relation = DependencyIdentity::View(id);
+        let default = DependencyIdentity::ViewDefault(id);
         self.clear_dependency_sources(&relation);
         self.clear_dependency_sources(&default);
-        let targets = dependencies
-            .query
-            .iter()
-            .cloned()
-            .map(DependencyIdentity::Relation)
-            .chain(
-                dependencies
-                    .operators
-                    .iter()
-                    .map(DependencyIdentity::operator),
-            );
-        let removal = Arc::new(DependentView(name.clone()));
+        let targets = dependencies.query.iter().cloned().chain(
+            dependencies
+                .operators
+                .iter()
+                .map(DependencyIdentity::operator),
+        );
+        let removal = Arc::new(DependentView(id));
         for target in targets {
             self.register_dependency(
                 target,
@@ -360,7 +313,7 @@ impl SchemaCatalog {
             );
         }
         if !dependencies.defaults.is_empty() {
-            let removal = Arc::new(DependentViewDefault(name.clone()));
+            let removal = Arc::new(DependentViewDefault(id));
             self.register_dependency(
                 relation.clone(),
                 DependencyRegistration::new(
@@ -372,10 +325,10 @@ impl SchemaCatalog {
             for referenced in dependencies
                 .defaults
                 .iter()
-                .filter(|referenced| *referenced != name)
+                .filter(|referenced| **referenced != relation)
             {
                 self.register_dependency(
-                    DependencyIdentity::Relation(referenced.clone()),
+                    referenced.clone(),
                     DependencyRegistration::new(
                         default.clone(),
                         DependencyKind::Normal,
@@ -388,12 +341,11 @@ impl SchemaCatalog {
 
     pub(super) fn clear_view_column_types(
         &mut self,
-        name: &FullName,
-        view: &ViewLike,
-    ) -> Result<(), AnalysisError> {
-        let columns = view.result_columns().composite_field_collection()?;
-        self.clear_column_types(name, &columns.get_column_collection());
-        Ok(())
+        columns: impl IntoIterator<Item = DependencyIdentity>,
+    ) {
+        for column in columns {
+            self.clear_column_type(&column);
+        }
     }
 
     pub(super) fn mask_view(
@@ -402,12 +354,19 @@ impl SchemaCatalog {
         tombstone: ViewTombstone,
     ) -> Result<(), AnalysisError> {
         self.clear_dependencies(&DependencyIdentity::Relation(name.clone()));
-        self.clear_dependencies(&DependencyIdentity::ViewDefault(name.clone()));
-        let target = CascadeTarget::View(name.clone());
-        for identity in ViewDependencies::collect(tombstone.definition(), self)?.operators {
+        let id = tombstone.definition().id();
+        self.clear_dependencies(&DependencyIdentity::View(id));
+        self.clear_dependencies(&DependencyIdentity::ViewDefault(id));
+        let target = CascadeTarget::View(id);
+        for identity in ViewDependencies::collect(tombstone.definition())?.operators {
             self.update_operator_dependent(&identity, &target, None);
         }
-        self.clear_view_column_types(&name, tombstone.definition())?;
+        self.clear_view_column_types(
+            &tombstone
+                .definition()
+                .column_dependencies()
+                .collect::<Vec<_>>(),
+        );
         self.clear_relation_types(&name);
         self.views.remove_id_at(tombstone.definition().id(), &name);
         self.view_tombstones.insert(name, tombstone);
@@ -422,7 +381,7 @@ mod test_operator_dependencies {
     use crate::{
         context::{
             BaseParseContext, MutSourcePathWithSpan, OperatorInfoRead, ParseContext,
-            SchemaFileContext, dependency::DependencyIdentity,
+            SchemaFileContext, ViewInfoRead, dependency::DependencyIdentity,
         },
         names::{FullName, OperatorName},
         sem::{AnalysisError, OperatorIdentity, PgBuiltInType},
@@ -479,9 +438,21 @@ mod test_operator_dependencies {
             DependencyIdentity::operator(&OperatorIdentity::bound(&operator, Some(&large), &large));
         let builtin = OperatorIdentity::builtin_signature("=", Some(small.clone()), small);
         let builtin_target = DependencyIdentity::operator(&builtin);
-        let view = DependencyIdentity::Relation(FullName::with_schema("public", "v"));
-        let peer = DependencyIdentity::Relation(FullName::with_schema("public", "peer"));
-        let source = DependencyIdentity::Relation(FullName::with_schema("public", "source"));
+        let view = DependencyIdentity::View(
+            base.get_view_impl(&FullName::with_schema("public", "v"))
+                .unwrap()
+                .id(),
+        );
+        let peer = DependencyIdentity::View(
+            base.get_view_impl(&FullName::with_schema("public", "peer"))
+                .unwrap()
+                .id(),
+        );
+        let source = DependencyIdentity::View(
+            base.get_view_impl(&FullName::with_schema("public", "source"))
+                .unwrap()
+                .id(),
+        );
 
         let child = schema_layer(Path::new("child.sql"), &base);
         assert_eq!(
@@ -541,21 +512,21 @@ impl ViewInfoRead for SchemaCatalog {
     }
 
     fn view_dependents(&self, name: &FullName) -> ViewDependents {
-        let (mut queries, mut defaults) = self.base.view_dependents(name).into_parts();
-        for (owners, index) in [
-            (&mut queries, &self.views.query_dependents),
-            (&mut defaults, &self.views.default_dependents),
-        ] {
-            owners.retain(|owner| !self.views.dependencies.contains_key(owner));
-            if let Some(local) = index.get(name) {
-                owners.extend(local.iter().cloned());
+        let target = match self.get_view_impl(name) {
+            Some(view) => DependencyIdentity::View(view.id()),
+            None => DependencyIdentity::Relation(name.clone()),
+        };
+        let mut queries = Vec::new();
+        let mut defaults = Vec::new();
+        for edge in self.registered_dependents(&target) {
+            let (id, names) = match edge.dependent() {
+                DependencyIdentity::View(id) => (id, &mut queries),
+                DependencyIdentity::ViewDefault(id) => (id, &mut defaults),
+                _ => continue,
+            };
+            if let Some((name, _)) = self.get_view_by_id(*id) {
+                names.push(name.clone());
             }
-            owners.retain(|owner| {
-                matches!(
-                    self.object_kind(owner),
-                    Some(Kind::View | Kind::MaterializedView)
-                )
-            });
         }
         ViewDependents::new(queries, defaults)
     }
@@ -607,7 +578,9 @@ impl ViewInfoWrite for SchemaFileContext {
         }
         for name in statement.removals() {
             if let Some(view) = self.get_view_impl(name).cloned() {
-                self.inner.catalog.clear_view_column_types(name, &view)?;
+                self.inner
+                    .catalog
+                    .clear_view_column_types(view.column_dependencies());
             }
         }
         self.apply_dependency_removals(statement.dependency_removals(), source)?;
@@ -1058,8 +1031,9 @@ mod registered_view_drop_tests {
         let view = column_rename::name("v");
         let materialized = column_rename::name("mv");
         let index = column_rename::name("mv_idx");
-        let view_id = DependencyIdentity::Relation(view.clone());
-        let materialized_id = DependencyIdentity::Relation(materialized.clone());
+        let view_id = DependencyIdentity::View(catalog.get_view_impl(&view).unwrap().id());
+        let materialized_id =
+            DependencyIdentity::View(catalog.get_view_impl(&materialized).unwrap().id());
         let index_id = DependencyIdentity::Index(index.clone());
         assert_eq!(
             catalog.dependency_targets(&materialized_id),
@@ -1105,13 +1079,18 @@ mod registered_view_drop_tests {
         let view = column_rename::name("v");
         let dependent_view = column_rename::name("dependent");
         let index = DependencyIdentity::Index(column_rename::name("parent_pk"));
-        let view_id = DependencyIdentity::Relation(view.clone());
+        let view_id = DependencyIdentity::View(context.get_view_impl(&view).unwrap().id());
         let foreign_key_edge = context.registered_dependents(&index)[0].clone();
         let foreign_key_id = foreign_key_edge.dependent().clone();
         let view_edge = context
             .registered_dependents(&view_id)
             .iter()
-            .find(|edge| edge.dependent().is_relation(&dependent_view))
+            .find(|edge| {
+                edge.dependent()
+                    == &DependencyIdentity::View(
+                        context.get_view_impl(&dependent_view).unwrap().id(),
+                    )
+            })
             .expect("registered dependent view")
             .clone();
         let parent_key =
@@ -1173,7 +1152,7 @@ mod registered_view_drop_tests {
         let idx = column_rename::name("mv_key");
         let old = column_rename::name("mv_idx");
         let dependent = column_rename::name("dependent");
-        let identity = DependencyIdentity::Relation(mv.clone());
+        let identity = DependencyIdentity::View(catalog.get_view_impl(&mv).unwrap().id());
         let edges = catalog.registered_dependents(&identity);
         assert!(
             edges

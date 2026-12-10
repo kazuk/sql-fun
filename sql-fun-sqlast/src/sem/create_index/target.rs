@@ -15,6 +15,7 @@ use crate::{
 pub struct IndexTargetBinding {
     name: FullName,
     kind: Option<Kind>,
+    view: Option<crate::sem::ViewId>,
     partitioned: bool,
     resolved: bool,
 }
@@ -24,6 +25,7 @@ impl IndexTargetBinding {
         Self {
             name: name.full_name().clone(),
             kind: Some(Kind::table()),
+            view: None,
             partitioned,
             resolved: true,
         }
@@ -42,16 +44,16 @@ impl IndexTargetBinding {
             return (Self::rejected(&name, Some(kind)), None);
         };
         let alias = AliasSpec::from_local_name(&name.local_name());
+        let view = context.get_view_impl(&name).map(crate::sem::ViewLike::id);
         let target = Self {
             name,
             kind: Some(kind),
+            view,
             partitioned: behavior.is_partitioned_target(),
             resolved: true,
         };
-        let source = if kind == Kind::MaterializedView {
-            context
-                .get_view_impl(target.name())
-                .map(|view| DataSource::bound_view(view.id(), &alias))
+        let source = if let Some(id) = view {
+            Some(DataSource::bound_view(id, &alias))
         } else {
             Some(DataSource::bound_table(
                 &TableName::from(target.name().clone()),
@@ -65,6 +67,7 @@ impl IndexTargetBinding {
         Self {
             name: name.clone(),
             kind,
+            view: None,
             partitioned: false,
             resolved: false,
         }
@@ -140,6 +143,10 @@ impl IndexTargetBinding {
 
     pub(crate) const fn is_table(&self) -> bool {
         matches!(self.kind, Some(Kind::Table)) && self.resolved
+    }
+
+    pub(crate) const fn view_id(&self) -> Option<crate::sem::ViewId> {
+        self.view
     }
 
     pub(crate) const fn is_view(&self) -> bool {

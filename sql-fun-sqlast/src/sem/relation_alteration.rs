@@ -576,13 +576,10 @@ mod sequence_owner_applicability {
         let retained = context.get_sequence_impl(&name).unwrap();
         assert_eq!(retained.owner().unwrap().name(), Some("bob"));
         assert_eq!(retained.alter_statements().len(), history);
-        assert_eq!(
-            retained
-                .owning_view_id()
-                .and_then(|id| crate::context::ViewInfoRead::get_view_by_id(&context, id))
-                .map(|(name, _)| name),
-            Some(&FullName::with_schema("public", "v"))
-        );
+        let id = retained.owning_view_id().expect("owning view");
+        let (owner, _) = crate::context::ViewInfoRead::get_view_by_id(&context, id)
+            .expect("visible owning view");
+        assert_eq!(owner, &FullName::with_schema("public", "v"));
         Ok(())
     }
 }

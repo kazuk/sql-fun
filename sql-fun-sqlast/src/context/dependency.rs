@@ -168,7 +168,7 @@ impl<'a> DependencyRemovalSource<'a> {
     }
 
     /// Record the view-drop statement initiating removal.
-    pub fn from_view_drop(statement: &'a Arc<DropView>) -> Self {
+    pub const fn from_view_drop(statement: &'a Arc<DropView>) -> Self {
         Self {
             statement: RemovalStatement::DropView(statement),
             dependents: &[],

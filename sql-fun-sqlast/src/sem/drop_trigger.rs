@@ -36,7 +36,10 @@ impl DropTrigger {
                 None
             },
             identity: identity.cloned(),
-            view_target: identity.and_then(TriggerIdentity::view_id),
+            view_target: match identity {
+                Some(identity) => identity.view_id(),
+                None => None,
+            },
             found,
             if_exists,
             behavior: Some(behavior),

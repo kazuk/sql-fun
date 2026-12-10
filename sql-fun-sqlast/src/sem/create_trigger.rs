@@ -41,12 +41,10 @@ impl TriggerIdentity {
         }
     }
     pub(crate) fn bind(mut self, catalog: &impl crate::context::ViewInfoRead) -> Self {
-        if self.view.is_none() {
-            self.view = self
-                .relation
-                .as_ref()
-                .and_then(|name| catalog.get_view_impl(name))
-                .map(crate::sem::ViewLike::id);
+        if self.view.is_none()
+            && let Some(name) = &self.relation
+        {
+            self.view = catalog.get_view_impl(name).map(crate::sem::ViewLike::id);
         }
         self
     }

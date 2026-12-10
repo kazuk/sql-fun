@@ -55,9 +55,10 @@ impl ViewDataSource {
         column: &ColumnName,
         nullability: Nullable,
     ) -> Result<ColumnReferenceExpr, AnalysisError> {
-        let definition = self
-            .definition(context)
-            .and_then(|view| self.column_definition(view, column));
+        let definition = match self.definition(context) {
+            Some(view) => self.column_definition(view, column),
+            None => None,
+        };
         if definition.is_none()
             && let Some(name) = self.name(context)
         {
@@ -178,10 +179,13 @@ impl ViewDataSource {
         index: usize,
         nullable: bool,
     ) -> SemScalarExpr {
-        let view = self.definition(context);
-        let definition = view
-            .and_then(|view| view.result_columns().get_column_at(index))
-            .map(ResultColumn::create_column_definition);
+        let definition = if let Some(view) = self.definition(context)
+            && let Some(column) = view.result_columns().get_column_at(index)
+        {
+            Some(column.create_column_definition())
+        } else {
+            None
+        };
         SemScalarExpr::column_reference(ColumnReferenceExpr::view_column(
             alias,
             column,

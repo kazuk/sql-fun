@@ -469,11 +469,10 @@ impl CreateRule {
         };
         let mut context = context.associate_rule(&target, &self.identity)?;
         let context = if self.event == RuleEvent::select() {
-            let Some((_, view)) = self
-                .identity
-                .view_id()
-                .and_then(|id| context.get_view_by_id(id))
-            else {
+            let Some(id) = self.identity.view_id() else {
+                return AnalysisError::raise_unexpected_none("SELECT rule owning view");
+            };
+            let Some((_, view)) = context.get_view_by_id(id) else {
                 context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::target(
                     &target,
                 )))?;

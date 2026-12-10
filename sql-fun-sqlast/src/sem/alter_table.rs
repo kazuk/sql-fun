@@ -409,8 +409,7 @@ impl AlterView {
         } else if let Some(name) = &self.ineligible_relation {
             if self
                 .replica_identity_change()
-                .and_then(ReplicaIdentityChange::resolved_relation_kind)
-                == Some(Kind::Table)
+                .is_some_and(|change| change.resolved_relation_kind() == Some(Kind::Table))
             {
                 visitor.schema_relation(name, false)?;
                 binding = Some((name, false));

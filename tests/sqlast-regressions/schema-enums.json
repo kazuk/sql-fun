@@ -230,5 +230,23 @@
         }
       ]
     }
+  },
+  {
+    "name": "routine_row_fields_keep_the_original_declaration",
+    "sql": "SELECT value FROM public.project_signature()",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "public",
+            "local_name": "signature_state",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
   }
 ]

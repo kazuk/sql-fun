@@ -32,6 +32,8 @@ CREATE TYPE public.array_mood AS ENUM ('replacement');
 CREATE TYPE public.signature_mood AS ENUM ('ready');
 CREATE FUNCTION public.classify(public.signature_mood) RETURNS integer
   LANGUAGE sql IMMUTABLE AS 'SELECT 1';
+CREATE FUNCTION public.project_signature() RETURNS TABLE (value public.signature_mood)
+  LANGUAGE sql IMMUTABLE AS 'SELECT NULL::public.signature_mood';
 ALTER TYPE public.signature_mood RENAME TO signature_state;
 CREATE TYPE public.signature_mood AS ENUM ('replacement');
 CREATE FUNCTION public.classify(public.signature_mood) RETURNS text

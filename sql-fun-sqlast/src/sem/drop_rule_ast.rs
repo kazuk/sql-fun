@@ -123,7 +123,7 @@ impl SemDropRule {
         target: &FullName,
         behavior: DropDependencyBehavior,
     ) -> Result<Self, ResolutionFailure> {
-        let identity = RuleIdentity::new(target, requested.name().as_str());
+        let identity = RuleIdentity::new(target, requested.name().as_str()).bind(context);
         let found = context.rule(&identity).is_some();
         if identity.name().name().as_str() == "_RETURN"
             && context

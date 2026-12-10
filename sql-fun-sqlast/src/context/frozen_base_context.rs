@@ -487,6 +487,12 @@ macro_rules! forward_catalog_reads {
             ) -> Option<Option<&crate::sem::CreateRule>> {
                 crate::context::RuleInfoRead::local_rule(self.$catalog(), identity)
             }
+            fn rule(
+                &self,
+                identity: &$crate::sem::RuleIdentity,
+            ) -> Option<&$crate::sem::CreateRule> {
+                crate::context::RuleInfoRead::rule(self.$catalog(), identity)
+            }
             fn rule_parent(&self) -> Option<&dyn crate::context::RuleInfoRead> {
                 crate::context::RuleInfoRead::rule_parent(self.$catalog())
             }

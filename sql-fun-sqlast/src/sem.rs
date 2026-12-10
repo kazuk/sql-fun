@@ -601,7 +601,11 @@ impl SemAst {
             }
             Self::DropRule(rule) => {
                 if let Some(identity) = rule.identity() {
-                    visitor.schema_relation_identity(identity.target())?;
+                    if let Some(id) = identity.view_id() {
+                        visitor.schema_view(id)?;
+                    } else {
+                        visitor.schema_relation_identity(identity.target())?;
+                    }
                 }
                 Ok(())
             }
@@ -1156,10 +1160,12 @@ impl DropRule {
             .identity
             .as_ref()
             .expect("found rule has resolved identity");
-        let target = identity.target();
+        let Some(target) = identity.current_target(&context).cloned() else {
+            return Ok(context);
+        };
         context
             .cancel_rule(identity)?
-            .dissociate_rule(target, identity)
+            .dissociate_rule(&target, identity)
     }
 }
 

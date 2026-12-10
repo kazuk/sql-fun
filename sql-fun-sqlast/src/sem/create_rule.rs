@@ -13,14 +13,15 @@ use crate::{
 };
 
 /// PostgreSQL rule identity: a rule name in one resolved relation's namespace.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone)]
 pub struct RuleIdentity {
     target: FullName,
     name: FullName,
+    view: Option<crate::sem::ViewId>,
 }
 impl RuleIdentity {
     pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        if &self.target == old.full_name() {
+        if self.view.is_none() && &self.target == old.full_name() {
             self.target = new.full_name().clone();
         }
     }
@@ -29,6 +30,7 @@ impl RuleIdentity {
     pub fn new(target: &FullName, name: &str) -> Self {
         Self {
             target: target.clone(),
+            view: None,
             name: FullName::new(
                 &target.catalog().cloned(),
                 &target.schema().cloned(),
@@ -36,6 +38,29 @@ impl RuleIdentity {
             ),
         }
     }
+    pub(crate) fn bind(mut self, catalog: &impl crate::context::ViewInfoRead) -> Self {
+        if self.view.is_none() {
+            self.view = catalog
+                .get_view_impl(&self.target)
+                .map(crate::sem::ViewLike::id);
+        }
+        self
+    }
+
+    pub(crate) const fn view_id(&self) -> Option<crate::sem::ViewId> {
+        self.view
+    }
+
+    pub(crate) fn current_target<'a>(
+        &'a self,
+        catalog: &'a impl crate::context::ViewInfoRead,
+    ) -> Option<&'a FullName> {
+        match self.view {
+            Some(id) => Some(catalog.get_view_by_id(id)?.0),
+            None => Some(&self.target),
+        }
+    }
+
     /// Owning relation identity.
     pub const fn target(&self) -> &FullName {
         &self.target
@@ -43,6 +68,30 @@ impl RuleIdentity {
     /// Qualified definition name; the target also participates in identity.
     pub const fn name(&self) -> &FullName {
         &self.name
+    }
+}
+
+impl PartialEq for RuleIdentity {
+    fn eq(&self, other: &Self) -> bool {
+        match (self.view, other.view) {
+            (Some(left), Some(right)) => left == right && self.name.name() == other.name.name(),
+            (None, None) => self.target == other.target && self.name == other.name,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for RuleIdentity {}
+
+impl std::hash::Hash for RuleIdentity {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.view.hash(state);
+        if self.view.is_some() {
+            self.name.name().hash(state);
+        } else {
+            self.target.hash(state);
+            self.name.hash(state);
+        }
     }
 }
 
@@ -150,7 +199,6 @@ impl RuleEvent {
 pub struct CreateRule {
     activation: ActivationMode,
     identity: RuleIdentity,
-    view_target: Option<crate::sem::ViewId>,
     event: RuleEvent,
     replace: bool,
     instead: bool,
@@ -174,7 +222,7 @@ impl CreateRule {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        if let Some(id) = self.view_target {
+        if let Some(id) = self.identity.view_id() {
             visitor.schema_view(id)?;
         } else {
             visitor.schema_relation_identity(self.target())?;
@@ -220,10 +268,7 @@ impl CreateRule {
     ) -> Result<Self, AnalysisError> {
         let mut definition = Self {
             activation: ActivationMode::default(),
-            identity: identity.clone(),
-            view_target: context
-                .get_view_impl(identity.target())
-                .map(crate::sem::ViewLike::id),
+            identity: identity.clone().bind(context),
             event,
             replace,
             instead,
@@ -265,7 +310,7 @@ impl CreateRule {
     }
     /// Owning view binding, when the rule is declared on a view.
     pub const fn view_target(&self) -> Option<crate::sem::ViewId> {
-        self.view_target
+        self.identity.view_id()
     }
 
     /// Name in the rule's registration namespace.
@@ -384,7 +429,7 @@ impl CreateRule {
         &mut self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        if let Some(id) = self.view_target {
+        if let Some(id) = self.identity.view_id() {
             visitor.view_identity(id);
         } else {
             visitor.relation_identity(self.identity.target());
@@ -405,7 +450,7 @@ impl CreateRule {
             )))?;
             return Ok(context);
         }
-        let target = if let Some(id) = self.view_target {
+        let target = if let Some(id) = self.identity.view_id() {
             let Some((target, _)) = context.get_view_by_id(id) else {
                 context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::target(
                     self.target(),
@@ -424,7 +469,11 @@ impl CreateRule {
         };
         let mut context = context.associate_rule(&target, &self.identity)?;
         let context = if self.event == RuleEvent::select() {
-            let Some((_, view)) = self.view_target.and_then(|id| context.get_view_by_id(id)) else {
+            let Some((_, view)) = self
+                .identity
+                .view_id()
+                .and_then(|id| context.get_view_by_id(id))
+            else {
                 context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::target(
                     &target,
                 )))?;

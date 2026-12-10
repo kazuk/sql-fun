@@ -807,16 +807,22 @@ impl crate::context::RuleInfoRead for SchemaCatalog {
     fn local_rule(&self, identity: &RuleIdentity) -> Option<Option<&CreateRule>> {
         self.rules.get(identity).map(Option::as_ref)
     }
+    fn rule(&self, identity: &RuleIdentity) -> Option<&CreateRule> {
+        let binding = identity.clone().bind(self);
+        binding.current_target(self)?;
+        crate::context::rule_info::rule_entry(self, &binding)?
+    }
     fn rule_parent(&self) -> Option<&dyn RuleInfoRead> {
         Some(&self.base)
     }
 }
 impl crate::context::RuleInfoWrite for SchemaFileContext {
     fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&CreateRule>) {
+        let identity = identity.clone().bind(self);
         self.inner
             .catalog
             .rules
-            .insert(identity.clone(), definition.cloned());
+            .insert(identity, definition.cloned());
     }
     fn store_rule_view(&mut self, target: &FullName, view: &ViewLike) {
         self.inner.catalog.views.insert(target, view);
@@ -1156,8 +1162,10 @@ impl BaseParseContext for SchemaCatalog {
             visit(NamedCatalogKind::TextSearchDictionary, name);
         }
         for (identity, definition) in &self.rules {
-            if definition.is_some() {
-                visit(NamedCatalogKind::Rule(identity.target()), identity.name());
+            if definition.is_some()
+                && let Some(name) = identity.current_target(self)
+            {
+                visit(NamedCatalogKind::Rule(name), identity.name());
             }
         }
         for (identity, definition) in &self.triggers {

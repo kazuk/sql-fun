@@ -271,14 +271,14 @@ impl TriggerEvent {
 pub struct TriggerFunction {
     name: FullName,
     arguments: Vec<String>,
-    return_type: TypeReference,
+    return_type: Box<TypeReference>,
 }
 impl TriggerFunction {
     pub(crate) fn new(name: &FullName, arguments: &[String], return_type: &TypeReference) -> Self {
         Self {
             name: name.clone(),
             arguments: arguments.to_vec(),
-            return_type: return_type.clone(),
+            return_type: Box::new(return_type.clone()),
         }
     }
     /// Exact function identity (its SQL signature has zero input parameters).

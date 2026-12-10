@@ -231,7 +231,11 @@ mod test_resolves_complete_statement_without_applying {
         assert_eq!(rule.event(), event);
         assert_eq!(rule.actions().len(), actions);
         assert!(context.rule(rule.identity()).is_none());
-        assert!(rule.dependencies().relations().contains(rule.target()));
+        if let Some(id) = rule.view_target() {
+            assert!(rule.dependencies().views().contains(&id));
+        } else {
+            assert!(rule.dependencies().relations().contains(rule.target()));
+        }
         assert!(rule.source().is_some());
         assert_eq!(context.reported_problem_count(), 0);
         Ok(())

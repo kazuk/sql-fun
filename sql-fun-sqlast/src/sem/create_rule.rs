@@ -2,7 +2,7 @@ mod ast;
 
 use crate::{
     context::BaseParseContext,
-    names::{FullName, LocalName, TableName, ViewName},
+    names::{FullName, LocalName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnRename, ParseContext,
         SelectStatement, SemAst, SemScalarExpr, SourcePathWithSpan, ViewColumnLineage,
@@ -150,6 +150,7 @@ impl RuleEvent {
 pub struct CreateRule {
     activation: ActivationMode,
     identity: RuleIdentity,
+    view_target: Option<crate::sem::ViewId>,
     event: RuleEvent,
     replace: bool,
     instead: bool,
@@ -173,7 +174,11 @@ impl CreateRule {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        visitor.schema_relation_identity(self.target())?;
+        if let Some(id) = self.view_target {
+            visitor.schema_view(id)?;
+        } else {
+            visitor.schema_relation_identity(self.target())?;
+        }
         if let Some(predicate) = &self.predicate {
             predicate.visit(visitor)?;
         }
@@ -216,6 +221,9 @@ impl CreateRule {
         let mut definition = Self {
             activation: ActivationMode::default(),
             identity: identity.clone(),
+            view_target: context
+                .get_view_impl(identity.target())
+                .map(crate::sem::ViewLike::id),
             event,
             replace,
             instead,
@@ -255,7 +263,12 @@ impl CreateRule {
     pub const fn identity(&self) -> &RuleIdentity {
         &self.identity
     }
-    /// Resolved target relation.
+    /// Owning view binding, when the rule is declared on a view.
+    pub const fn view_target(&self) -> Option<crate::sem::ViewId> {
+        self.view_target
+    }
+
+    /// Name in the rule's registration namespace.
     pub const fn target(&self) -> &FullName {
         self.identity.target()
     }
@@ -371,7 +384,11 @@ impl CreateRule {
         &mut self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        visitor.relation_identity(self.identity.target());
+        if let Some(id) = self.view_target {
+            visitor.view_identity(id);
+        } else {
+            visitor.relation_identity(self.identity.target());
+        }
         if let Some(predicate) = &mut self.predicate {
             predicate.walk(visitor)?;
         }
@@ -388,18 +405,28 @@ impl CreateRule {
             )))?;
             return Ok(context);
         }
-        if context.resolve_relation_name(self.target()).is_none() {
-            context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::target(
-                self.target(),
-            )))?;
-            return Ok(context);
-        }
-        // DDL chooses both operations; storage does not interpret rule semantics.
-        let mut context = context.associate_rule(self.identity.target(), &self.identity)?;
-        let context = if self.event == RuleEvent::select() {
-            let Some(view) = context.get_view(&ViewName::from_full_name(self.target())) else {
+        let target = if let Some(id) = self.view_target {
+            let Some((target, _)) = context.get_view_by_id(id) else {
                 context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::target(
                     self.target(),
+                )))?;
+                return Ok(context);
+            };
+            target.clone()
+        } else {
+            if context.get_table_impl(self.target()).is_none() {
+                context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::target(
+                    self.target(),
+                )))?;
+                return Ok(context);
+            }
+            self.target().clone()
+        };
+        let mut context = context.associate_rule(&target, &self.identity)?;
+        let context = if self.event == RuleEvent::select() {
+            let Some((_, view)) = self.view_target.and_then(|id| context.get_view_by_id(id)) else {
+                context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::target(
+                    &target,
                 )))?;
                 return Ok(context);
             };
@@ -415,7 +442,7 @@ impl CreateRule {
                 view
             };
             let context = context.apply_create_view(&view)?;
-            context.associate_rule(self.target(), &self.identity)?
+            context.associate_rule(&target, &self.identity)?
         } else {
             context
         };

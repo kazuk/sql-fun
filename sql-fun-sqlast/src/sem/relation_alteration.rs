@@ -295,7 +295,6 @@ impl RelationAlteration {
         );
         if context.get_type_impl(&new).is_some()
             || (definition.is_composite_type() && context.object_kind(&new).is_some())
-            || context.array_type_by_catalog_name(&new).is_some()
         {
             return Err("type rename destination already exists");
         }

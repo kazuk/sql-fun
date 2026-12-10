@@ -324,8 +324,10 @@ impl TypeInfoWrite for SchemaFileContext {
         } else {
             catalog.type_id(name)
         };
+        let mut retained = definition.clone();
+        retained.bind_base_element(catalog);
         catalog.renamed_types.remove(name);
-        catalog.types.insert(name, id, definition.clone());
+        catalog.types.insert(name, id, retained);
         if definition.is_shell() {
             catalog.move_conflicting_array_name(name);
             self.record_named_extension_member(ObjectKind::TYPE, name);
@@ -697,6 +699,8 @@ mod type_rename_tests {
         let context = apply_ownership_sql(context,
             "CREATE TYPE public.custom (INPUT = custom_in, OUTPUT = custom_out, SUBSCRIPT = pg_catalog.jsonb_subscript_handler, ELEMENT = public.label[])",
         )?.into_context();
+        let parent = context.freeze();
+        let context = schema_creation::child(parent.clone());
         let context = apply_ownership_sql(context, "ALTER TYPE public.label RENAME TO renamed")?
             .into_context();
         let context = apply_ownership_sql(context, "CREATE TYPE public.label AS ENUM ('other')")?
@@ -710,6 +714,12 @@ mod type_rename_tests {
             definition.base_type_options().unwrap().element(),
             Some(Some(&expected))
         );
+        let retained = parent
+            .get_type_impl(&FullName::with_schema("public", "custom"))
+            .unwrap()
+            .base_type_options()
+            .unwrap();
+        assert_eq!(retained.effective_element(&context), Some(Some(expected)));
         Ok(())
     }
 

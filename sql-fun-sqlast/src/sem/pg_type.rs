@@ -1,4 +1,4 @@
-use crate::context::TypeInfoRead;
+use crate::context::{ResolvedTypeReference, TypeInfoRead};
 mod array;
 mod category;
 mod concrete_type;
@@ -162,6 +162,8 @@ struct BaseTypeDeclarationOptions {
     delimiter: char,
     default_text: Option<String>,
     element: Option<TypeReference>,
+    #[serde(skip)]
+    bound_element: Option<ResolvedTypeReference>,
 }
 
 impl Default for BaseTypeDeclarationOptions {
@@ -171,6 +173,7 @@ impl Default for BaseTypeDeclarationOptions {
             delimiter: ',',
             default_text: None,
             element: None,
+            bound_element: None,
         }
     }
 }
@@ -224,7 +227,9 @@ impl BaseTypeOptions {
     }
 
     pub(super) fn set_element(&mut self, element: TypeReference) {
-        self.declaration_mut().element = Some(element);
+        let options = self.declaration_mut();
+        options.element = Some(element);
+        options.bound_element = None;
     }
 
     pub(super) fn assign_support_function(&mut self, role: &str, name: &FullName) {
@@ -269,6 +274,16 @@ impl BaseTypeOptions {
         self.declaration
             .as_ref()
             .map(|options| options.element.as_ref())
+    }
+
+    /// The element setting rendered using the effective catalog.
+    #[must_use]
+    pub fn effective_element(&self, catalog: &impl TypeInfoRead) -> Option<Option<TypeReference>> {
+        let options = self.declaration.as_ref()?;
+        Some(match options.bound_element {
+            Some(bound) => bound.named_reference(catalog),
+            None => options.element.clone(),
+        })
     }
 
     /// The opaque name for a normalized role. The outer option indicates whether it is known.
@@ -770,6 +785,17 @@ impl TypeDefinition {
                 definition.base_type_options.as_deref()
             }
             _ => None,
+        }
+    }
+
+    pub(crate) fn bind_base_element(&mut self, catalog: &impl TypeInfoRead) {
+        if let Self::Base(definition) = self
+            && let Some(options) = &mut definition.base_type_options
+            && let Some(declaration) = &mut options.declaration
+            && declaration.bound_element.is_none()
+            && let Some(element) = &declaration.element
+        {
+            declaration.bound_element = ResolvedTypeReference::bind(catalog, element);
         }
     }
 

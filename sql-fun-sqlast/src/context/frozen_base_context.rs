@@ -373,8 +373,15 @@ macro_rules! forward_catalog_reads {
             fn operator_links(
                 &self,
                 identity: &$crate::sem::OperatorIdentity,
-            ) -> Option<&$crate::sem::OperatorLinks> {
+            ) -> Option<$crate::sem::OperatorLinks> {
                 crate::context::OperatorInfoRead::operator_links(self.$catalog(), identity)
+            }
+
+            fn stored_operator_links(
+                &self,
+                key: &$crate::context::operator_info::OperatorCatalogKey,
+            ) -> Option<Option<&$crate::context::operator_info::CatalogOperatorLinks>> {
+                self.$catalog().stored_operator_links(key)
             }
 
             fn operator_result_is_not_null(

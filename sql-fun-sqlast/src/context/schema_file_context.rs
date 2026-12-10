@@ -1,3 +1,4 @@
+use crate::context::operator_info::{CatalogOperatorLinks, OperatorCatalogKey};
 use crate::context::type_info::CatalogTypeKey;
 use crate::sem::cast::CreateCast;
 mod cast_info;
@@ -149,7 +150,7 @@ pub(super) struct SchemaCatalog {
         std::collections::HashMap<CatalogTypeKey, CastDefinition>,
     >,
     binary_operators: TrieMap<OperatorDefinition>,
-    operator_links: std::collections::HashMap<OperatorIdentity, Option<OperatorLinks>>,
+    operator_links: std::collections::HashMap<OperatorCatalogKey, Option<CatalogOperatorLinks>>,
     left_unary_operators: TrieMap<OperatorDefinition>,
     right_unary_operators: TrieMap<OperatorDefinition>,
     indexes: TrieMap<CreateIndex>,
@@ -576,23 +577,19 @@ impl SchemaFileContext {
             &mut self.inner.catalog.right_unary_operators
         };
         definitions.insert(&identity.name().to_name_string(), definition);
-        if let Some(links) = self.inner.catalog.operator_links(identity).cloned() {
+        if let Some(links) = self.inner.catalog.operator_links(identity) {
             for related in [links.target(true), links.target(false)]
                 .into_iter()
                 .flatten()
             {
-                if let Some(reciprocal) = self.inner.catalog.operator_links(related).cloned() {
+                if let Some(reciprocal) = self.inner.catalog.operator_links(related) {
                     self.inner
                         .catalog
-                        .operator_links
-                        .insert(related.clone(), Some(reciprocal.without_target(identity)));
+                        .store_operator_links(related, Some(reciprocal.without_target(identity)));
                 }
             }
         }
-        self.inner
-            .catalog
-            .operator_links
-            .insert(identity.clone(), None);
+        self.inner.catalog.store_operator_links(identity, None);
         if let Some(member) = identity.extension_member()
             && let Some(extension) = self.extension_membership(&member)
         {
@@ -608,6 +605,12 @@ impl SchemaFileContext {
 }
 
 impl SchemaCatalog {
+    fn store_operator_links(&mut self, identity: &OperatorIdentity, links: Option<OperatorLinks>) {
+        let key = OperatorCatalogKey::bind(self, identity);
+        let links = links.map(|links| CatalogOperatorLinks::bind(self, links));
+        self.operator_links.insert(key, links);
+    }
+
     fn update_operator_dependent(
         &mut self,
         identity: &OperatorIdentity,
@@ -641,11 +644,22 @@ impl OperatorInfoRead for SchemaCatalog {
         self.base.operator_is_system_required(identity)
     }
 
-    fn operator_links(&self, identity: &OperatorIdentity) -> Option<&OperatorLinks> {
-        if let Some(links) = self.operator_links.get(identity) {
-            links.as_ref()
+    fn operator_links(&self, identity: &OperatorIdentity) -> Option<OperatorLinks> {
+        let key = OperatorCatalogKey::bind(self, identity);
+        match self.stored_operator_links(&key) {
+            Some(links) => Some(links?.project(self)),
+            None => identity.builtin_settings(self).cloned(),
+        }
+    }
+
+    fn stored_operator_links(
+        &self,
+        key: &OperatorCatalogKey,
+    ) -> Option<Option<&CatalogOperatorLinks>> {
+        if let Some(links) = self.operator_links.get(key) {
+            Some(links.as_ref())
         } else {
-            self.base.operator_links(identity)
+            self.base.stored_operator_links(key)
         }
     }
 
@@ -1543,8 +1557,7 @@ impl ParseContext for SchemaFileContext {
         let links = statement.links();
         self.inner
             .catalog
-            .operator_links
-            .insert(identity.clone(), Some(links.clone()));
+            .store_operator_links(identity, Some(links.clone()));
         for commutator in [true, false] {
             if let Some(related) = links.target(commutator)
                 && related != identity
@@ -1553,10 +1566,9 @@ impl ParseContext for SchemaFileContext {
                     .inner
                     .catalog
                     .operator_links(related)
-                    .cloned()
                     .unwrap_or_default();
-                self.inner.catalog.operator_links.insert(
-                    related.clone(),
+                self.inner.catalog.store_operator_links(
+                    related,
                     Some(links.with_reciprocal(commutator, identity)),
                 );
             }
@@ -1573,12 +1585,11 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn apply_alter_operator(mut self, statement: &AlterOperator) -> Result<Self, AnalysisError> {
-        self.inner.catalog.operator_links.extend(
-            statement
-                .updates()
-                .iter()
-                .map(|(identity, links)| (identity.clone(), Some(links.clone()))),
-        );
+        for (identity, links) in statement.updates() {
+            self.inner
+                .catalog
+                .store_operator_links(identity, Some(links.clone()));
+        }
         Ok(self)
     }
 

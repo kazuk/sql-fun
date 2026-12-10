@@ -405,6 +405,46 @@ mod type_rename_tests {
     };
 
     #[test]
+    fn operator_links_follow_their_bound_operand_types() -> testresult::TestResult {
+        use crate::{context::OperatorInfoRead, names::OperatorName, sem::OperatorIdentity};
+
+        let parent = schema_creation::postgres(
+            "CREATE TYPE public.mood AS ENUM ('ready');
+             CREATE FUNCTION public.matches_mood(public.mood, public.mood) RETURNS boolean
+               LANGUAGE sql AS 'SELECT true';
+             CREATE OPERATOR public.%% (LEFTARG = public.mood, RIGHTARG = public.mood,
+               FUNCTION = public.matches_mood, COMMUTATOR = OPERATOR(public.%%));",
+        )?
+        .freeze();
+        let child = schema_creation::child(parent.clone());
+        let child =
+            apply_ownership_sql(child, "ALTER TYPE public.mood RENAME TO state")?.into_context();
+        let child =
+            apply_ownership_sql(child, "CREATE TYPE public.mood AS ENUM ('new')")?.into_context();
+        let operator = |local| {
+            let name = FullName::with_schema("public", local);
+            let operand = TypeReference::from_full_name(name);
+            OperatorIdentity::bound(
+                &OperatorName::from_parts(Some("public"), "%%"),
+                Some(&operand),
+                &operand,
+            )
+        };
+        let original = operator("mood");
+        let renamed = operator("state");
+        assert_eq!(
+            parent.operator_links(&original).unwrap().target(true),
+            Some(&original)
+        );
+        assert_eq!(
+            child.operator_links(&renamed).unwrap().target(true),
+            Some(&renamed)
+        );
+        assert!(child.operator_links(&original).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn retained_routine_signature_projects_types_for_the_effective_catalog()
     -> testresult::TestResult {
         use crate::context::OwnershipInfoRead;

@@ -122,11 +122,7 @@ impl<C: ParseContext> Declaration<'_, C> {
             false
         };
         let boolean = identity.result_type(self.context) == Some(builtin("bool"));
-        let mut settings = self
-            .context
-            .operator_links(identity)
-            .cloned()
-            .unwrap_or_default();
+        let mut settings = self.context.operator_links(identity).unwrap_or_default();
         let options = syntax.options();
         for (index, option) in options.iter().enumerate() {
             let key = option.key();
@@ -309,11 +305,7 @@ impl<C: ParseContext> Declaration<'_, C> {
             {
                 settings
             } else {
-                let settings = self
-                    .context
-                    .operator_links(&related)
-                    .cloned()
-                    .unwrap_or_default();
+                let settings = self.context.operator_links(&related).unwrap_or_default();
                 updates.push((related.clone(), settings));
                 &mut updates.last_mut().expect("inserted update").1
             };

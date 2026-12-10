@@ -9,9 +9,9 @@ use crate::{
     ast::ObjectKind,
     context::{
         ParseContext, ResolvedTypeReference, SchemaFileContext, TypeInfoRead,
-        type_info::CatalogTypeKey,
+        operator_info::OperatorCatalogKey, type_info::CatalogTypeKey,
     },
-    names::{ColumnName, FullName, OperatorName},
+    names::{ColumnName, FullName},
     sem::{
         AlterConstraint, AlterTable, AnalysisError, CreateTable, DropFunction, DropSequence,
         DropView, OperatorIdentity, OwnershipIdentity, SourcePathWithSpan, TypeReference,
@@ -96,7 +96,7 @@ pub struct DependencyKey(DependencyKeyKind);
 enum DependencyKeyKind {
     Type(ResolvedTypeReference),
     Routine(ObjectKind, FullName, Vec<Option<CatalogTypeKey>>),
-    Operator(OperatorName, Option<CatalogTypeKey>, CatalogTypeKey),
+    Operator(OperatorCatalogKey),
     Named(DependencyIdentity),
 }
 
@@ -128,16 +128,9 @@ impl DependencyKey {
             ));
         }
         if let DependencyIdentity::Operator(operator) = identity {
-            let operands = operator.operands();
-            let left = operands
-                .left()
-                .map(|ty| CatalogTypeKey::from_reference(catalog, ty));
-            let right = CatalogTypeKey::from_reference(catalog, operands.right());
-            return Self(DependencyKeyKind::Operator(
-                operator.name().clone(),
-                left,
-                right,
-            ));
+            return Self(DependencyKeyKind::Operator(OperatorCatalogKey::bind(
+                catalog, operator,
+            )));
         }
         Self(DependencyKeyKind::Named(identity.clone()))
     }
@@ -159,12 +152,8 @@ impl DependencyKey {
                     OwnershipIdentity::with_arguments(*kind, name, &projected),
                 )))
             }
-            DependencyKeyKind::Operator(name, left, right) => {
-                let left = Self::project_optional_type(catalog, left.as_ref())?;
-                let right = right.reference(catalog)?;
-                Some(DependencyIdentity::operator(
-                    &OperatorIdentity::from_signature(name.clone(), left, right),
-                ))
+            DependencyKeyKind::Operator(key) => {
+                Some(DependencyIdentity::operator(&key.project(catalog)?))
             }
             DependencyKeyKind::Named(identity) => Some(identity.clone()),
         }

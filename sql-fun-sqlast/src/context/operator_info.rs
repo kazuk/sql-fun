@@ -1,7 +1,82 @@
 use crate::{
+    context::{TypeInfoRead, type_info::CatalogTypeKey},
     names::OperatorName,
     sem::{OperatorDefinition, OperatorIdentity, OperatorLinks},
 };
+
+/// Catalog key for an operator declaration or shell.
+#[doc(hidden)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct OperatorCatalogKey {
+    name: OperatorName,
+    left: Option<CatalogTypeKey>,
+    right: CatalogTypeKey,
+}
+
+impl OperatorCatalogKey {
+    pub(crate) fn bind(
+        catalog: &(impl TypeInfoRead + ?Sized),
+        identity: &OperatorIdentity,
+    ) -> Self {
+        let operands = identity.operands();
+        Self {
+            name: identity.name().clone(),
+            left: operands
+                .left()
+                .map(|ty| CatalogTypeKey::from_reference(catalog, ty)),
+            right: CatalogTypeKey::from_reference(catalog, operands.right()),
+        }
+    }
+
+    pub(crate) fn project(
+        &self,
+        catalog: &(impl TypeInfoRead + ?Sized),
+    ) -> Option<OperatorIdentity> {
+        let left = match &self.left {
+            Some(left) => Some(left.reference(catalog)?),
+            None => None,
+        };
+        let right = self.right.reference(catalog)?;
+        Some(OperatorIdentity::from_signature(
+            self.name.clone(),
+            left,
+            right,
+        ))
+    }
+}
+
+/// Stored settings with bound keys for related operators.
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub struct CatalogOperatorLinks {
+    settings: OperatorLinks,
+    commutator: Option<OperatorCatalogKey>,
+    negator: Option<OperatorCatalogKey>,
+}
+
+impl CatalogOperatorLinks {
+    pub(crate) fn bind(catalog: &impl TypeInfoRead, settings: OperatorLinks) -> Self {
+        Self {
+            commutator: settings
+                .target(true)
+                .map(|target| OperatorCatalogKey::bind(catalog, target)),
+            negator: settings
+                .target(false)
+                .map(|target| OperatorCatalogKey::bind(catalog, target)),
+            settings,
+        }
+    }
+
+    pub(crate) fn project(&self, catalog: &impl TypeInfoRead) -> OperatorLinks {
+        let project = |key: &Option<OperatorCatalogKey>| match key {
+            Some(key) => key.project(catalog),
+            None => None,
+        };
+        self.settings
+            .clone()
+            .with_projected_targets(project(&self.commutator), project(&self.negator))
+    }
+}
 
 /// get operator definition
 pub trait OperatorInfoRead {
@@ -11,7 +86,15 @@ pub trait OperatorInfoRead {
     }
 
     /// Read declaration links for an exact signature, including an operator shell.
-    fn operator_links(&self, _identity: &OperatorIdentity) -> Option<&OperatorLinks> {
+    fn operator_links(&self, _identity: &OperatorIdentity) -> Option<OperatorLinks> {
+        None
+    }
+
+    #[doc(hidden)]
+    fn stored_operator_links(
+        &self,
+        _key: &OperatorCatalogKey,
+    ) -> Option<Option<&CatalogOperatorLinks>> {
         None
     }
 

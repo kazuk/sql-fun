@@ -337,6 +337,16 @@ impl OperatorLinks {
         }
     }
 
+    pub(crate) fn with_projected_targets(
+        mut self,
+        commutator: Option<OperatorIdentity>,
+        negator: Option<OperatorIdentity>,
+    ) -> Self {
+        self.commutator = commutator;
+        self.negator = negator;
+        self
+    }
+
     pub(crate) fn without_target(mut self, identity: &OperatorIdentity) -> Self {
         for link in [&mut self.commutator, &mut self.negator] {
             if link.as_ref() == Some(identity) {

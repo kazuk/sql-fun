@@ -545,8 +545,8 @@ impl OperatorInfoRead for BaseContext {
         identity.exists_in(self)
     }
 
-    fn operator_links(&self, identity: &OperatorIdentity) -> Option<&OperatorLinks> {
-        identity.builtin_settings(self)
+    fn operator_links(&self, identity: &OperatorIdentity) -> Option<OperatorLinks> {
+        identity.builtin_settings(self).cloned()
     }
 
     fn operator_result_is_not_null(&self, name: &OperatorName) -> Option<bool> {

@@ -913,7 +913,7 @@ mod test_wildcard_analysis_round_trip {
             .context()
             .analysis_state()
             .wildcard_expansions()
-            .rewrite(&mut statement)
+            .rewrite(&mut statement, analyzed.context())
             .unwrap();
         let output = statement.deparse_sql(Dialect::postgres()).unwrap();
         let reparsed = parse_statements(&output, Dialect::postgres())

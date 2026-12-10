@@ -164,10 +164,11 @@ impl CreateIndex {
         index = index.with_if_not_exists(ast.if_not_exists());
         index.set_predicate(predicate);
         index.applicable = index.validate_elements(context)?
-            && index
-                .predicate
-                .as_ref()
-                .is_none_or(|value| value.get_type() == Some(PgBuiltInType::bool()));
+            && index.predicate.as_ref().is_none_or(|value| {
+                value
+                    .get_type()
+                    .is_some_and(|ty| ty.same_catalog_type(&PgBuiltInType::bool(), context))
+            });
         index.applicable &= Self::retain_ast_storage(ast, context, &mut index)?;
         Ok(index)
     }

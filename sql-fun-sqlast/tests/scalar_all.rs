@@ -4,7 +4,7 @@
 mod test_helpers;
 
 use self::test_helpers::heavy;
-use ::sql_fun_sqlast::sem::PgBuiltInType;
+use ::sql_fun_sqlast::{context::BaseParseContext, sem::PgBuiltInType};
 
 #[rstest::rstest]
 #[case::char_type(r#"'r'::"char" <> ALL (ARRAY['t'::"char", 'x'::"char"])"#)]
@@ -31,18 +31,17 @@ fn typed_all_retains_boolean_and_binding(#[case] expression: &str) -> testresult
     );
     let select = analyzed.ast().clone().into_select_statemtnt().unwrap();
     let column = select.result_columns().get_column_at(0).unwrap();
-    assert_eq!(column.col_type(), &Some(PgBuiltInType::bool()));
+    assert!(
+        analyzed
+            .context()
+            .same_catalog_type(column.col_type().as_ref().unwrap(), &PgBuiltInType::bool(),)
+    );
     assert_eq!(column.is_not_null(), &None);
     let value = column.expression().unwrap();
     assert!(value.operator_binding().unwrap().resolution().is_resolved());
-    let encoded = ::serde_json::to_value(value)?;
-    let call = &encoded["Arith"]["OpAllBinary"];
-    assert_eq!(
-        call["operator_def"]["result_type"],
-        ::serde_json::to_value(PgBuiltInType::bool())?
-    );
-    assert!(!call["right_arg"].is_null());
-    assert!(!call["left_arg"].is_null());
+    let (left, right) = value.binary_operator_operands().expect("ALL operands");
+    assert!(left.get_type().is_some());
+    assert!(right.get_type().is_some());
     Ok(())
 }
 
@@ -88,10 +87,9 @@ fn invalid_all_keeps_operands_and_failure(
         value.operator_binding().unwrap().resolution().is_resolved(),
         !expression.contains("public.===")
     );
-    let encoded = ::serde_json::to_value(value)?;
-    let call = &encoded["Arith"]["UndefinedOperatorAll"];
-    assert!(!call["larg"].is_null());
-    assert!(!call["rarg"].is_null());
+    let _ = value
+        .binary_operator_operands()
+        .expect("failed ALL retains both operands");
     Ok(())
 }
 

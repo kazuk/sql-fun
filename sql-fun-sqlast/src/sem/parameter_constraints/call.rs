@@ -426,6 +426,7 @@ impl CallFacts {
             environment: if signatures.iter().any(|signature| {
                 signature.is_simple_function_template()
                     || signature.is_compatible_function_template()
+                    || signature.is_array_comparison()
             }) {
                 Some(Arc::new(InferenceEnvironment::new(context)))
             } else {

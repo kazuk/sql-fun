@@ -9,6 +9,7 @@ mod structural;
 pub(crate) use self::call::{array_cast_ranks, local_binding_domains};
 pub(crate) use self::memo::ConstraintMemo;
 pub(crate) use self::structural::TypeProjection;
+use crate::sem::CommonType;
 
 use crate::{
     CacheContext,
@@ -84,6 +85,34 @@ impl InputTypeConstraint {
         Self::types([ty.clone()])
     }
 
+    pub(crate) fn bind_in(&self, context: &impl ParseContext) -> Self {
+        self.admissible_types().map_or_else(Self::any, |types| {
+            Self::types(types.iter().map(|ty| {
+                if **ty == CommonType::unknown() || ty.is_signature_placeholder() {
+                    ty.as_ref().clone()
+                } else {
+                    ty.bind_in(context)
+                }
+            }))
+        })
+    }
+
+    pub(crate) fn align_with(&self, current: &Self, context: &impl ParseContext) -> Self {
+        match (self.admissible_types(), current.admissible_types()) {
+            (Some(required), Some(current)) => Self::shared_types(
+                current
+                    .iter()
+                    .filter(|candidate| {
+                        required
+                            .iter()
+                            .any(|ty| context.same_catalog_type(ty, candidate))
+                    })
+                    .cloned(),
+            ),
+            _ => self.clone(),
+        }
+    }
+
     /// Whether every input type is admissible.
     pub const fn is_any(&self) -> bool {
         self.0.is_none()
@@ -132,12 +161,15 @@ impl InputTypeConstraint {
         }
     }
 
-    pub(crate) fn diagnostic_types(&self) -> Vec<::sql_fun_core::analysis_problem::TypeReference> {
+    pub(crate) fn diagnostic_types(
+        &self,
+        context: &impl ParseContext,
+    ) -> Vec<::sql_fun_core::analysis_problem::TypeReference> {
         self.0
             .as_deref()
             .unwrap_or(&[])
             .iter()
-            .map(|ty| ty.as_ref().into())
+            .map(|ty| ty.diagnostic_type(context))
             .collect()
     }
 
@@ -211,12 +243,12 @@ impl ParameterConstraint {
         self.binding.as_ref().unwrap_or(&self.constraint)
     }
 
-    fn unresolved_binding_problem(&self) -> Option<AnalysisProblem> {
+    fn unresolved_binding_problem(&self, context: &impl ParseContext) -> Option<AnalysisProblem> {
         let domain = self.binding_candidates();
         if domain.single_type().is_none() && (self.binding.is_some() || !domain.is_empty()) {
             Some(AnalysisProblem::parameter_binding_ambiguous(
                 self.position,
-                &domain.diagnostic_types(),
+                &domain.diagnostic_types(context),
             ))
         } else {
             None
@@ -261,6 +293,7 @@ pub struct ParameterConstraints {
     parameters: Vec<ParameterConstraint>,
     outputs: Vec<InputTypeConstraint>,
     graph: Option<ConstraintGraph>,
+    inspection_environment: Option<Arc<environment::InferenceEnvironment>>,
     application: Option<ConstraintGraph>,
     application_failure: Option<ParameterConstraintProblem>,
 }
@@ -278,7 +311,10 @@ impl ParameterConstraints {
         &mut self,
         selections: &BTreeMap<u32, InputTypeConstraint>,
         memo: &mut ConstraintMemo,
+        context: &impl ParseContext,
     ) {
+        self.inspection_environment =
+            Some(Arc::new(environment::InferenceEnvironment::new(context)));
         for parameter in &mut self.parameters {
             parameter.binding = selections.get(&parameter.position).cloned();
         }
@@ -291,7 +327,9 @@ impl ParameterConstraints {
             if let Some(ty) = selection.single_type()
                 && let Some(node) = application.parameters.get(position).copied()
             {
-                application.restrict(node, &InputTypeConstraint::exact(&ty));
+                let selected =
+                    InputTypeConstraint::exact(&ty).align_with(application.domain(node), context);
+                application.restrict(node, &selected);
             }
         }
         // SQL-admissibility inspection keeps the original graph. Failed
@@ -304,10 +342,13 @@ impl ParameterConstraints {
         self.application_failure.as_ref()
     }
 
-    pub(crate) fn unresolved_binding_problems(&self) -> Vec<AnalysisProblem> {
+    pub(crate) fn unresolved_binding_problems(
+        &self,
+        context: &impl ParseContext,
+    ) -> Vec<AnalysisProblem> {
         self.parameters
             .iter()
-            .filter_map(ParameterConstraint::unresolved_binding_problem)
+            .filter_map(|parameter| parameter.unresolved_binding_problem(context))
             .collect()
     }
 
@@ -341,7 +382,7 @@ impl ParameterConstraints {
     /// definition; a new concrete name alone cannot provide its fields.
     pub fn allows(&self, types: &BTreeMap<u32, TypeReference>) -> bool {
         match &self.graph {
-            Some(graph) => graph.accepts(types),
+            Some(graph) => graph.accepts(types, self.inspection_environment.as_deref()),
             None => types.is_empty(),
         }
     }
@@ -351,6 +392,7 @@ impl ParameterConstraints {
             parameters: graph.parameter_constraints(),
             outputs: Vec::new(),
             graph: Some(graph.clone()),
+            inspection_environment: None,
             application: None,
             application_failure: None,
         }
@@ -392,6 +434,20 @@ impl SignatureAlternative {
             excluded: Arc::from(excluded),
             fingerprint: fingerprint.finish(),
         }
+    }
+
+    fn bind_in(&self, context: &impl ParseContext) -> Self {
+        let domains: Vec<_> = self
+            .domains
+            .iter()
+            .map(|domain| domain.bind_in(context))
+            .collect();
+        let excluded: Vec<_> = self
+            .excluded
+            .iter()
+            .map(|types| types.iter().map(|ty| ty.bind_in(context)).collect())
+            .collect();
+        Self::excluding(&domains, &excluded)
     }
 
     fn permits_result(&self, result: &InputTypeConstraint) -> bool {
@@ -522,7 +578,12 @@ impl ConstraintGraph {
             .collect()
     }
 
-    fn accepts(&self, types: &BTreeMap<u32, TypeReference>) -> bool {
+    fn accepts(
+        &self,
+        types: &BTreeMap<u32, TypeReference>,
+        environment: Option<&environment::InferenceEnvironment>,
+    ) -> bool {
+        let context = environment.map(environment::InferenceEnvironment::context);
         let mut graph = self.inspection.as_deref().unwrap_or(self).clone();
         for (position, ty) in types {
             let Some(node) = graph.parameters.get(position).copied() else {
@@ -536,7 +597,15 @@ impl ConstraintGraph {
             } else {
                 TypeProjection::identity(ty)
             };
-            graph.domains[node].intersect(&InputTypeConstraint::exact(&supplied));
+            let mut required = InputTypeConstraint::exact(&supplied);
+            if let Some(context) = &context {
+                required = if graph.domains[node].is_any() {
+                    InputTypeConstraint::types([supplied.clone(), supplied.bind_in(context)])
+                } else {
+                    required.align_with(&graph.domains[node], context)
+                };
+            }
+            graph.domains[node].intersect(&required);
         }
         graph.satisfiable(&mut ConstraintMemo::default()) && graph.unsupported_inference.is_empty()
     }
@@ -692,12 +761,33 @@ impl ConstraintGraph {
             .push(StructuralConstraint::new(source, result, projection));
     }
 
+    pub(crate) fn restrict_in_catalog(
+        &mut self,
+        node: usize,
+        required: &InputTypeConstraint,
+        context: &impl ParseContext,
+    ) {
+        let required = required.align_with(self.domain(node), context);
+        self.restrict(node, &required);
+    }
+
     pub(crate) fn prepare_projections(
         &mut self,
         context: &impl ParseContext,
         cache: &mut CacheContext,
     ) {
         self.resume_collection();
+        // Unbound builtin templates and resolved SQL operands enter the same
+        // graph. Canonicalize before graph equality and memoization.
+        for domain in &mut self.domains {
+            *domain = domain.bind_in(context);
+        }
+        for relation in &mut self.overloads {
+            for alternative in &mut relation.alternatives {
+                *alternative = alternative.bind_in(context);
+            }
+        }
+
         if let Some(facts) = &mut self.common_facts {
             let facts = Arc::make_mut(facts);
             for ty in self

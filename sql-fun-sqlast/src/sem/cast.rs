@@ -410,9 +410,9 @@ impl CreateCast {
         ast: &AstCreateCast,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
-        let source = Self::resolve_type(ast.source(), context)?;
-        let target = Self::resolve_type(ast.target(), context)?;
-        if context.has_declared_cast(&source, &target) {
+        let source = Self::resolve_type(ast.source(), context)?.bind_in(context);
+        let target = Self::resolve_type(ast.target(), context)?.bind_in(context);
+        if context.has_bound_cast(&source, &target) {
             return Err(Self::invalid("cast already exists"));
         }
         let coercion = match ast.context() {
@@ -490,13 +490,15 @@ impl CreateCast {
                 "source data type and target data type are the same",
             ));
         }
-        if arguments
-            .get(1)
-            .is_some_and(|argument| argument.as_ref() != Some(&PgBuiltInType::int4()))
-            || arguments
-                .get(2)
-                .is_some_and(|argument| argument.as_ref() != Some(&PgBuiltInType::bool()))
-        {
+        if arguments.get(1).is_some_and(|argument| {
+            !argument
+                .as_ref()
+                .is_some_and(|ty| ty.same_catalog_type(&PgBuiltInType::int4(), context))
+        }) || arguments.get(2).is_some_and(|argument| {
+            !argument
+                .as_ref()
+                .is_some_and(|ty| ty.same_catalog_type(&PgBuiltInType::bool(), context))
+        }) {
             return Err(Self::invalid(
                 "second and third cast function arguments must be integer and boolean",
             ));
@@ -529,7 +531,7 @@ impl CreateCast {
 #[cfg(test)]
 mod application_tests {
     use crate::{
-        context::{CastInfoRead, ParseContext},
+        context::ParseContext,
         names::FullName,
         sem::{TypeReference, cast_resolution::CastResolution},
         test_helpers::{
@@ -591,8 +593,8 @@ mod application_tests {
         }
         let frozen = context.freeze();
         let layer = schema_layer(std::path::Path::new("later.sql"), &frozen);
-        assert!(layer.has_declared_cast(&source, &target));
-        assert!(!layer.has_declared_cast(&target, &source));
+        assert!(layer.has_bound_cast(&source, &target));
+        assert!(!layer.has_bound_cast(&target, &source));
         let cast = layer
             .get_explicit_cast(&source, &target)
             .expect("published cast");
@@ -605,7 +607,7 @@ mod application_tests {
             let function = selected.schema_function().expect("backing overload");
             assert_eq!(
                 function.arguments(),
-                Some([Some(source.clone())].as_slice())
+                Some([Some(source.bind_in(&layer))].as_slice())
             );
         } else {
             assert!(selected.schema_function().is_none());

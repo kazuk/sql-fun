@@ -1,3 +1,4 @@
+use crate::context::{CastDeclarationLayer, TypeId};
 use crate::{
     context::{BaseContext, BaseParseContext},
     names::FullName,
@@ -63,6 +64,19 @@ use std::sync::Arc;
 pub struct FrozenBaseContext(Arc<dyn BaseParseContext + Send + Sync>);
 
 impl FrozenBaseContext {
+    /// Project a type reference to its nominal name in this frozen catalog.
+    pub fn type_reference_name<'a>(&'a self, reference: &'a TypeReference) -> Option<&'a FullName> {
+        match reference {
+            TypeReference::Bound(bound) => self.catalog().type_name_impl(bound.id()),
+            _ => reference.full_name(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cast_declaration_layer(&self) -> CastDeclarationLayer<'_> {
+        CastDeclarationLayer::new(self)
+    }
+
     // Freezing ends analysis and seals its results together with the parameter
     // evidence used to interpret them. This constructor must remain crate-private:
     // exposing it would let external consumers wrap an analysis result with
@@ -694,6 +708,18 @@ forward_catalog_reads!(crate::context::SchemaFileContext, catalog);
 forward_catalog_reads!(crate::ParsedSchemaDump, base_context);
 
 impl crate::context::TypeInfoRead for FrozenBaseContext {
+    fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
+        self.catalog().type_id_impl(name)
+    }
+
+    fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &TypeDefinition)> {
+        self.catalog().type_declaration_impl(id)
+    }
+
+    fn generated_array_name_impl(&self, element: TypeId) -> Option<&FullName> {
+        self.catalog().generated_array_name_impl(element)
+    }
+
     fn local_type_references(&self) -> Vec<TypeReference> {
         self.catalog().local_type_references()
     }

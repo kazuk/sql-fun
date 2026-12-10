@@ -77,8 +77,8 @@ impl ViewColumnLineage {
             !ast.target().array_bounds().is_empty(),
         );
         if let Some(source) = column.get_type()
-            && let Some(source) = context.canonicalize_type_ref(source)
-            && context.canonicalize_type_ref(&target).as_ref() == Some(&source)
+            && let Some(target) = context.canonicalize_type_ref(&target)
+            && context.same_catalog_type(source, &target)
         {
             Ok(Some(column))
         } else {

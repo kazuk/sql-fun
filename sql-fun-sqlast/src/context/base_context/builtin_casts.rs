@@ -9,7 +9,7 @@ use std::{
 
 use crate::{
     TrieMap,
-    context::{CastCatalogLayer, CastInfoRead},
+    context::{CastCatalogLayer, CastInfoRead, TypeInfoRead},
     names::FullName,
     sem::{
         AnalysisError, CastContext, CastDefinition, TypeReference,
@@ -114,35 +114,32 @@ impl CastInfoRead for BaseContextBaseContext {
         source: &TypeReference,
         target: &TypeReference,
     ) -> Option<&CastDefinition> {
-        let source = Self::builtin_cast_key(source)?;
-        let target = Self::builtin_cast_key(target)?;
-        self.casts.get(source)?.get(target)
+        let source = self.types.bind(source.clone());
+        let target = self.types.bind(target.clone());
+        self.casts.get(&source)?.get(&target)
     }
 
     fn local_cast_sources(&self) -> Vec<TypeReference> {
-        self.casts
-            .iter()
-            .map(|(source, _)| TypeReference::from_master_type_name(&source))
-            .collect()
+        self.casts.keys().cloned().collect()
     }
 
     fn local_cast_targets(&self, source: &TypeReference) -> Vec<TypeReference> {
-        let Some(source) = Self::builtin_cast_key(source) else {
-            return Vec::new();
-        };
-        let Some(targets) = self.casts.get(source) else {
-            return Vec::new();
-        };
-        targets
-            .iter()
-            .map(|(target, _)| TypeReference::from_master_type_name(&target))
+        let source = self.types.bind(source.clone());
+        self.casts
+            .get(&source)
+            .into_iter()
+            .flat_map(|targets| targets.keys())
+            .cloned()
             .collect()
     }
 }
 
 impl BaseContextBaseContext {
-    pub(super) fn builtin_cast_key(ty: &TypeReference) -> Option<&str> {
-        let name = ty.full_name()?;
+    pub(super) fn builtin_cast_key<'a>(&'a self, ty: &'a TypeReference) -> Option<&'a str> {
+        let name = match ty {
+            TypeReference::Bound(bound) => self.type_name_impl(bound.id())?,
+            _ => ty.full_name()?,
+        };
         if ty.is_dynamic()
             || ty.is_array() != Some(false)
             || name.catalog().is_some()
@@ -159,7 +156,6 @@ impl BaseContextBaseContext {
 #[cfg(test)]
 mod test_implicit_array_cast_nullability {
     use crate::{
-        TrieMap,
         context::{BaseParseContext, FrozenBaseContext, SchemaFileContext},
         names::ColumnName,
         sem::cast_resolution::CastResolution,
@@ -179,20 +175,23 @@ mod test_implicit_array_cast_nullability {
         let target = PgBuiltInType::int4();
         for ty in [&source_type, &target] {
             let name = ty.full_name().unwrap();
-            catalog.types.insert(
-                &name.to_string(),
+            catalog.types.store_definition(
+                name,
                 TypeDefinition::builtin_with_category(name, None, None),
+                None,
             );
         }
-        let mut conversions = TrieMap::new();
+        let mut conversions = std::collections::HashMap::new();
         conversions.insert(
-            "int4",
+            catalog.types.bind(target.clone()),
             CastDefinition::function(
                 CastContext::implicit(),
                 CastFunction::Builtin("int4(jsonb)".into()),
             ),
         );
-        catalog.casts.insert("jsonb", conversions);
+        catalog
+            .casts
+            .insert(catalog.types.bind(source_type.clone()), conversions);
 
         let source_array = source_type.array_type();
         let source = if not_null {

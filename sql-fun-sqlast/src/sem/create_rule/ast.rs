@@ -310,7 +310,10 @@ impl SemCreateRule {
         } else {
             SemScalarExpr::implicit_cast_resolved(context, &PgBuiltInType::bool(), &mut predicate)?;
         }
-        if predicate.get_type() != Some(PgBuiltInType::bool()) {
+        if predicate
+            .get_type()
+            .is_none_or(|ty| !ty.same_catalog_type(&PgBuiltInType::bool(), context))
+        {
             return Self::ast_invalid(identity, "WHERE must have boolean type");
         }
         let mut validator = PredicateValidator::new(context);

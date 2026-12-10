@@ -15,8 +15,8 @@ use crate::{
     StringSpan,
     names::{AliasName, ColumnName, FullName, OperatorName, TableName, ViewName},
     sem::{
-        DefElemKey, Kind as SemKind, OwnershipIdentity, OwnershipLookup, RuleIdentity,
-        SemScalarExpr as SemSemScalarExpr, TriggerIdentity, TypeDefinition,
+        DefElemKey, Kind as SemKind, OwnershipIdentity, OwnershipLookup, ParseContext,
+        RuleIdentity, SemScalarExpr as SemSemScalarExpr, TriggerIdentity, TypeDefinition,
         TypeReference as SemTypeReference, type_system::ArgumentBindingCollection,
     },
 };
@@ -47,6 +47,28 @@ impl From<&TypeDefinition> for diagnostic::TypeDefinition {
         Self::new(&value.to_string())
     }
 }
+impl SemSemScalarExpr {
+    pub(crate) fn diagnostic_in(&self, context: &impl ParseContext) -> diagnostic::SemScalarExpr {
+        let ty = self.get_type().map(|ty| ty.diagnostic_type(context));
+        diagnostic::SemScalarExpr::new(self.diagnostic_kind(), ty.as_ref(), self.is_not_null())
+            .with_identity(self.diagnostic_identity().as_deref())
+    }
+}
+
+impl ArgumentBindingCollection {
+    pub(crate) fn diagnostic_in(
+        &self,
+        context: &impl ParseContext,
+    ) -> diagnostic::ArgumentBindingCollection {
+        diagnostic::ArgumentBindingCollection::new(
+            &self
+                .types()
+                .map(|ty| ty.map(|ty| ty.diagnostic_type(context)))
+                .collect::<Vec<_>>(),
+        )
+    }
+}
+
 impl From<&SemSemScalarExpr> for diagnostic::SemScalarExpr {
     fn from(value: &SemSemScalarExpr) -> Self {
         Self::new(

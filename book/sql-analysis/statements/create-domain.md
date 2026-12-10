@@ -1,9 +1,5 @@
 # CREATE DOMAIN
 
-sql-fun rejects underscore-prefixed PostgreSQL domain names in CREATE DOMAIN
-and as ALTER DOMAIN RENAME TO destinations under the
-[type naming rule](create-type.md).
-
 ## Overview
 
 PostgreSQL domain analysis resolves the base type and explicit collation. The
@@ -25,9 +21,8 @@ The schema catalog retains source locations for applied
 catalog. Existing references, including array references, follow the renamed
 domain. Applied renames also appear in the domain's ALTER history.
 
-Schema-declared casts continue to use the old type name after a rename.
-Reusing that name can associate the cast with the new type
-([#1483](https://github.com/kazuk/sql-fun/issues/1483)).
+Existing casts remain associated with the renamed declaration. A new type
+created under the retired name does not inherit those casts.
 
 ## Dialect and engine-specific behavior
 

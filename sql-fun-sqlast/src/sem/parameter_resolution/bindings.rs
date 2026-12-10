@@ -14,6 +14,10 @@ use std::{
     sync::Arc,
 };
 
+fn bound_defaults(context: &impl ParseContext) -> [TypeReference; 7] {
+    default_types().map(|ty| ty.bind_in(context))
+}
+
 #[derive(Default)]
 pub(super) struct BindingSelections {
     occurrences: BTreeMap<(usize, u32), LocalBinding>,
@@ -74,19 +78,21 @@ impl LocalOperand {
                 if let Some(hint) = context.get_parameter_typehint(*position as usize) {
                     if own {
                         return InputTypeConstraint::types(
-                            default_types().into_iter().chain([hint]),
+                            bound_defaults(context)
+                                .into_iter()
+                                .chain([hint.bind_in(context)]),
                         );
                     }
-                    return InputTypeConstraint::exact(&hint);
+                    return InputTypeConstraint::exact(&hint.bind_in(context));
                 }
                 if !own && let Some(selection) = selected.get(position) {
                     return selection.clone();
                 }
-                InputTypeConstraint::types(default_types())
+                InputTypeConstraint::types(bound_defaults(context))
             }
             Self::Expression(ty) => ty
                 .as_ref()
-                .map(InputTypeConstraint::exact)
+                .map(|ty| InputTypeConstraint::exact(&ty.bind_in(context)))
                 .unwrap_or_else(InputTypeConstraint::any),
         }
     }
@@ -149,15 +155,20 @@ impl LocalBinding {
             Self::Unconstrained => (InputTypeConstraint::any(), InputTypeConstraint::types([])),
             Self::Projection(binding) => {
                 let mut projection = binding.projection.clone();
-                let candidates = default_types()
-                    .into_iter()
-                    .chain(context.get_parameter_typehint(binding.position as usize));
+                let candidates = bound_defaults(context).into_iter().chain(
+                    context
+                        .get_parameter_typehint(binding.position as usize)
+                        .map(|ty| ty.bind_in(context)),
+                );
                 let accepted = InputTypeConstraint::types(
                     candidates.filter(|source| projection.prepare(context, source).is_some()),
                 );
                 (accepted, InputTypeConstraint::types([]))
             }
-            Self::Requirement(binding) => (binding.accepted.clone(), binding.identity.clone()),
+            Self::Requirement(binding) => (
+                binding.accepted.bind_in(context),
+                binding.identity.bind_in(context),
+            ),
             Self::Call(binding) => {
                 let inputs: Vec<_> = binding
                     .call
@@ -178,8 +189,10 @@ impl LocalBinding {
         cache: &mut CacheContext,
         selected: &BTreeMap<u32, InputTypeConstraint>,
     ) -> InputTypeConstraint {
-        let (mut candidates, mut identity) = self.domains(context, cache, selected);
-        candidates.intersect(&InputTypeConstraint::types(default_types()));
+        let (candidates, identity) = self.domains(context, cache, selected);
+        let mut candidates = candidates.bind_in(context);
+        let mut identity = identity.bind_in(context);
+        candidates.intersect(&InputTypeConstraint::types(bound_defaults(context)));
         identity.intersect(&candidates);
         if let Some(ty) = identity.single_type() {
             InputTypeConstraint::exact(&ty)
@@ -298,9 +311,9 @@ impl BindingSelections {
             .map(|position| {
                 let candidates =
                     if let Some(hint) = context.get_parameter_typehint(*position as usize) {
-                        InputTypeConstraint::exact(&hint)
+                        InputTypeConstraint::exact(&hint.bind_in(context))
                     } else {
-                        InputTypeConstraint::types(default_types())
+                        InputTypeConstraint::types(bound_defaults(context))
                     };
                 (*position, candidates)
             })
@@ -309,7 +322,7 @@ impl BindingSelections {
             if !selections.contains_key(position) {
                 let selection =
                     if let Some(hint) = context.get_parameter_typehint(*position as usize) {
-                        InputTypeConstraint::exact(&hint)
+                        InputTypeConstraint::exact(&hint.bind_in(context))
                     } else {
                         binding.selection(context, cache, &selections)
                     };
@@ -331,7 +344,7 @@ impl BindingSelections {
                 && let Some(selected) = selection.single_type()
             {
                 let (required, _) = binding.domains(context, cache, selections);
-                if !required.allows(&selected) {
+                if !required.bind_in(context).allows(&selected) {
                     conflicts.push((*position, selected, required));
                 }
             }

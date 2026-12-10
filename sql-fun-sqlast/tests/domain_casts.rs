@@ -4,7 +4,10 @@
 mod test_helpers;
 
 use crate::test_helpers::heavy::domain_casts as heavy;
-use ::sql_fun_sqlast::sem::TypeReference;
+use ::sql_fun_sqlast::{
+    context::BaseParseContext,
+    sem::{QueryNameResolution, SemScalarExpr, TypeReference},
+};
 
 #[rstest::rstest]
 #[case::identity(
@@ -56,16 +59,14 @@ fn explicit_cast_retains_domain_binding(
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
     let column = query.result_columns().get_column_at(0).unwrap();
     let expected: TypeReference = target.parse()?;
-    let encoded = ::serde_json::to_value(column.expression().unwrap())?;
-    assert_eq!(
-        encoded["TypeCast"]["target_type"],
-        ::serde_json::to_value(expected)?
-    );
-    assert!(!encoded["TypeCast"]["arg"].is_null());
-    assert_eq!(
-        encoded["TypeCast"]["resolution"]["Type"],
-        encoded["TypeCast"]["target_type"]
-    );
+    let expression = column.expression().unwrap();
+    let SemScalarExpr::TypeCast(cast) = expression else {
+        panic!("expected an explicit cast");
+    };
+    let target = expression.get_type().unwrap();
+    assert!(analyzed.context().same_catalog_type(&target, &expected));
+    assert!(cast.argument().get_type().is_some() || cast.argument().as_const().is_some());
+    assert_eq!(cast.resolution(), &QueryNameResolution::Type(target));
     Ok(())
 }
 
@@ -92,21 +93,23 @@ fn invalid_cast_keeps_target_lookup_and_argument(
         analyzed.context().problems()
     );
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
-    let encoded = ::serde_json::to_value(
-        query
-            .result_columns()
-            .get_column_at(0)
-            .unwrap()
-            .expression()
-            .unwrap(),
-    )?;
-    assert!(!encoded["TypeCast"]["arg"].is_null());
-    if expression.contains("no_such_domain") {
-        assert_eq!(encoded["TypeCast"]["resolution"], "NotFound");
+    let missing_target = expression.contains("no_such_domain");
+    let expression = query
+        .result_columns()
+        .get_column_at(0)
+        .unwrap()
+        .expression()
+        .unwrap();
+    let SemScalarExpr::TypeCast(cast) = expression else {
+        panic!("expected an explicit cast");
+    };
+    assert!(cast.argument().get_type().is_some() || cast.argument().as_const().is_some());
+    if missing_target {
+        assert_eq!(cast.resolution(), &QueryNameResolution::NotFound);
     } else {
         assert_eq!(
-            encoded["TypeCast"]["resolution"]["Type"],
-            encoded["TypeCast"]["target_type"]
+            cast.resolution(),
+            &QueryNameResolution::Type(expression.get_type().unwrap()),
         );
     }
     Ok(())

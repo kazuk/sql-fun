@@ -272,7 +272,7 @@ mod domain_member_tests {
         context::ParseContext,
         names::FullName,
         parse_statements,
-        sem::{AnalysisProblem, IndirectionExpr, PgBuiltInType, SemAst, TypeReference},
+        sem::{AnalysisProblem, IndirectionExpr, PgBuiltInType, SemAst},
         test_helpers::{
             column_rename::schema, composite_domains, create_cache_context, dynamic_types::record,
         },
@@ -320,39 +320,37 @@ mod domain_member_tests {
             .unwrap();
         assert_eq!(
             expression.get_type(),
-            Some(composite_domains::reference(field_type))
+            Some(composite_domains::reference(field_type).bind_in(analyzed.context()))
         );
         let IndirectionExpr::MemberRef(member) = expression.as_indirection().unwrap() else {
             panic!("member binding")
         };
         assert_eq!(
-            member.base().get_type(),
-            Some(composite_domains::reference(if field_type == "leaf_dd" {
-                "outer_d"
-            } else {
-                "leaf_dd"
-            }))
+            member
+                .base()
+                .get_type()
+                .as_ref()
+                .expect("member base type")
+                .effective_name(analyzed.context()),
+            Some(&FullName::with_schema(
+                "public",
+                if field_type == "leaf_dd" {
+                    "outer_d"
+                } else {
+                    "leaf_dd"
+                }
+            ))
         );
+        let field_binding = composite_domains::reference(field_type).bind_in(analyzed.context());
         let constraints = analyzed.context().parameter_constraints().clone();
-        let source = composite_domains::reference("outer_d");
-        let owned =
-            TypeReference::dynamic(source.definition_from_catalog(analyzed.context()).unwrap());
+        let source = composite_domains::reference("outer_d").bind_in(analyzed.context());
         drop(analyzed);
-        assert!(constraints.allows(&BTreeMap::from([(1, owned)])));
         let other =
             composite_domains::owned_domain("other", &composite_domains::reference("outer_row"));
         assert!(!constraints.allows(&BTreeMap::from([(1, other)])));
-        assert!(constraints.allows(&BTreeMap::from([(
-            1,
-            composite_domains::reference("outer_d")
-        )])));
+        assert!(constraints.allows(&BTreeMap::from([(1, source)])));
         assert!(!constraints.allows(&BTreeMap::from([(1, PgBuiltInType::int4())])));
-        assert!(
-            constraints
-                .result_column(0)
-                .unwrap()
-                .allows(&composite_domains::reference(field_type))
-        );
+        assert!(constraints.result_column(0).unwrap().allows(&field_binding));
     }
 
     #[test]
@@ -368,11 +366,9 @@ mod domain_member_tests {
         )
         .unwrap();
         let constraints = analyzed.context().parameter_constraints().clone();
+        let source = composite_domains::reference("outer_d").bind_in(analyzed.context());
         drop(analyzed);
-        assert!(constraints.allows(&BTreeMap::from([(
-            1,
-            composite_domains::reference("outer_d")
-        )])));
+        assert!(constraints.allows(&BTreeMap::from([(1, source)])));
         assert!(!constraints.allows(&BTreeMap::from([(
             1,
             composite_domains::reference("leaf_dd")
@@ -472,9 +468,12 @@ mod domain_member_tests {
         assert!(member.member_type().is_none());
         // Conflicting deferred constraints may leave the parameter type unresolved.
         if !sql.contains("$1") {
-            assert_eq!(
-                member.base().get_type(),
-                Some(composite_domains::reference(base))
+            assert!(
+                member
+                    .base()
+                    .get_type()
+                    .unwrap()
+                    .same_catalog_type(&composite_domains::reference(base), analyzed.context(),)
             );
         }
     }

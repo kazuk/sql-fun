@@ -1,6 +1,6 @@
 use crate::{
     names::ColumnName,
-    sem::{AnalysisError, InputTypeConstraint, ParseContext, TypeDefinition, TypeReference},
+    sem::{AnalysisError, InputTypeConstraint, ParseContext, TypeReference},
 };
 
 /// A functional type relationship, evaluated in the graph's common fixed point.
@@ -22,7 +22,7 @@ pub(crate) enum TypeProjection {
 #[derive(Clone, Debug)]
 pub(crate) struct MemberProjection {
     name: String,
-    definitions: Vec<(TypeReference, TypeReference)>,
+    fields: Vec<(TypeReference, TypeReference)>,
 }
 
 impl TypeProjection {
@@ -41,18 +41,15 @@ impl TypeProjection {
     pub(crate) fn member(name: &str) -> Self {
         Self::Member(MemberProjection {
             name: name.to_owned(),
-            definitions: Vec::new(),
+            fields: Vec::new(),
         })
     }
 
     pub(super) fn retain_owned(&mut self, source: &TypeReference) {
-        if let Self::Member(MemberProjection { definitions, .. }) = self
-            && source.type_definition().is_some()
+        if let Self::Member(member) = self
+            && let Some(field) = member.owned_field(source)
         {
-            let key = Self::identity(source);
-            if !definitions.iter().any(|(ty, _)| ty == &key) {
-                definitions.push((key, source.clone()));
-            }
+            member.retain(Self::identity(source), field);
         }
     }
 
@@ -80,38 +77,27 @@ impl TypeProjection {
         context: &impl ParseContext,
         source: &TypeReference,
     ) -> Option<TypeReference> {
-        if !matches!(self, Self::Member(_)) || source.is_array() != Some(false) {
-            return self.project(source);
-        }
-        if let Some(columns) = source.row_columns(context) {
-            // Resolve domain/table row fields while the catalog is available,
-            // retaining the source identity for correlated input assignments.
-            let owned = TypeReference::dynamic(&TypeDefinition::implicit_composite(&columns));
-            if let Self::Member(MemberProjection { definitions, .. }) = self {
-                if let Some((_, retained)) = definitions.iter_mut().find(|(ty, _)| ty == source) {
-                    *retained = owned;
-                } else {
-                    definitions.push((source.clone(), owned));
-                }
-            }
+        if let Self::Member(member) = self
+            && source.is_array() == Some(false)
+            && let Some(columns) = source.row_columns(context)
+            && let Some(field) = columns.get_column_def(&ColumnName::from(member.name.as_str()))
+            && let Some(ty) = field.get_type_cloned()
+        {
+            // This query snapshot needs only the type of the selected field.
+            member.retain(source.clone(), ty);
         }
         self.project(source)
     }
 
     pub(super) fn project(&self, source: &TypeReference) -> Option<TypeReference> {
-        if let Self::Member(MemberProjection { name, definitions }) = self {
+        if let Self::Member(member) = self {
             if source.is_array() != Some(false) {
                 return None;
             }
-            let owned = definitions
-                .iter()
-                .find(|(ty, _)| ty == source)
-                .map(|(_, owned)| owned)
-                .unwrap_or(source);
-            return owned
-                .owned_row_columns()?
-                .get_column_def(&ColumnName::from(name.as_str()))?
-                .get_type_cloned();
+            if let Some((_, field)) = member.fields.iter().find(|(ty, _)| ty == source) {
+                return Some(field.clone());
+            }
+            return member.owned_field(source);
         }
         if matches!(self, Self::ConstructArray) {
             return Some(source.array_type());
@@ -138,6 +124,23 @@ impl TypeProjection {
             Self::ArrayElement if result.is_array() == Some(false) => Some(result.array_type()),
             Self::Array if result.is_array() == Some(true) => Some(result.clone()),
             _ => None,
+        }
+    }
+}
+
+impl MemberProjection {
+    fn owned_field(&self, source: &TypeReference) -> Option<TypeReference> {
+        source
+            .owned_row_columns()?
+            .get_column_def(&ColumnName::from(self.name.as_str()))?
+            .get_type_cloned()
+    }
+
+    fn retain(&mut self, source: TypeReference, field: TypeReference) {
+        if let Some((_, retained)) = self.fields.iter_mut().find(|(ty, _)| ty == &source) {
+            *retained = field;
+        } else {
+            self.fields.push((source, field));
         }
     }
 }

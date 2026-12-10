@@ -236,10 +236,12 @@ fn composite_access_propagates_named_field_types(
     };
     assert_eq!(member.member(), "n");
     assert!(member.base().get_type().is_some());
-    let base = TypeReference::concrete_type_ref(
+    let base = TypeReference::bind_catalog_name(
+        analyzed.context(),
         &FullName::with_schema("public", "point_value"),
         sql.contains("[]"),
-    );
+    )
+    .expect("declared point type");
     assert!(constraints.allows(&BTreeMap::from([(1, base)])));
     Ok(())
 }
@@ -311,22 +313,25 @@ fn nested_composite_and_table_fields_use_owned_definitions(
         analyzed.context().problems()
     );
     let constraints = analyzed.context().parameter_constraints().clone();
+    let outer = TypeReference::bind_catalog_name(
+        analyzed.context(),
+        &FullName::with_schema("public", "outer_value"),
+        false,
+    )
+    .unwrap();
+    let table = TypeReference::bind_catalog_name(
+        analyzed.context(),
+        &FullName::with_schema("public", "table_value"),
+        false,
+    )
+    .unwrap();
     drop(analyzed);
     for column in 0..2 {
         let domain = constraints.result_column(column).unwrap();
         assert!(!domain.is_any());
         assert!(domain.allows(&PgBuiltInType::int4()));
     }
-    assert!(constraints.allows(&BTreeMap::from([
-        (
-            1,
-            TypeReference::from_full_name(FullName::with_schema("public", "outer_value"))
-        ),
-        (
-            2,
-            TypeReference::from_full_name(FullName::with_schema("public", "table_value"))
-        ),
-    ])));
+    assert!(constraints.allows(&BTreeMap::from([(1, outer), (2, table)])));
     Ok(())
 }
 
@@ -412,8 +417,9 @@ fn nested_deferred_members_report_structured_errors(
 }
 
 #[test]
-fn owned_named_composites_preserve_nominal_identity() -> Result<(), Box<dyn std::error::Error>> {
-    use crate::{context::BaseParseContext, names::FullName, sem::TypeReference};
+fn named_composites_preserve_nominal_identity_after_analysis()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::{names::FullName, sem::TypeReference};
     let mut cache_context = create_cache_context();
     // Schema cast metadata distinguishes named composites with identical fields.
     let context = test_helpers::schema(
@@ -422,8 +428,8 @@ fn owned_named_composites_preserve_nominal_identity() -> Result<(), Box<dyn std:
     )?;
     let first = FullName::with_schema("public", "first_value");
     let second = FullName::with_schema("public", "second_value");
-    let owned_first = TypeReference::dynamic(context.get_type(&first).unwrap());
-    let owned_second = TypeReference::dynamic(context.get_type(&second).unwrap());
+    let first_binding = TypeReference::bind_catalog_name(&context, &first, false).unwrap();
+    let second_binding = TypeReference::bind_catalog_name(&context, &second, false).unwrap();
     let analyzed = SemAst::from_ast(
         &parse_statements("select ($1).n, $1::public.first_value", Dialect::postgres())
             .next()
@@ -433,8 +439,8 @@ fn owned_named_composites_preserve_nominal_identity() -> Result<(), Box<dyn std:
     )?;
     let constraints = analyzed.context().parameter_constraints().clone();
     drop(analyzed);
-    assert!(constraints.allows(&BTreeMap::from([(1, owned_first)])));
-    assert!(!constraints.allows(&BTreeMap::from([(1, owned_second)])));
+    assert!(constraints.allows(&BTreeMap::from([(1, first_binding)])));
+    assert!(!constraints.allows(&BTreeMap::from([(1, second_binding)])));
     assert!(!constraints.allows(&BTreeMap::from([(
         1,
         TypeReference::from_full_name(second)

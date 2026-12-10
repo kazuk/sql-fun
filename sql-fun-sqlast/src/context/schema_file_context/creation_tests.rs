@@ -42,7 +42,7 @@ fn enum_references_retain_catalog_identity(
         view.get_column_def(&ColumnName::from("status"))
             .expect("selected enum column")
             .get_type(),
-        Some(&reference)
+        TypeReference::bind_catalog_name(&context, &name, false).as_ref()
     );
     Ok(())
 }
@@ -62,7 +62,7 @@ fn generated_array_alias_follows_search_path_and_inherited_table_rename() -> tes
     let other_item = FullName::with_schema("other", "item");
     assert_eq!(
         context.resolve_signature_type(&alias, false, false),
-        Some(TypeReference::concrete_type_ref(&other_item, true))
+        TypeReference::bind_catalog_name(&context, &other_item, true)
     );
     assert!(
         context
@@ -78,17 +78,15 @@ fn generated_array_alias_follows_search_path_and_inherited_table_rename() -> tes
     );
     assert_eq!(
         context.resolve_signature_type(&alias, false, false),
-        Some(TypeReference::concrete_type_ref(
-            &FullName::with_schema("public", "item"),
-            true
-        ))
+        TypeReference::bind_catalog_name(&context, &FullName::with_schema("public", "item"), true)
     );
     assert_eq!(
         context.resolve_signature_type(&FullName::with_schema("other", "_renamed"), false, false),
-        Some(TypeReference::concrete_type_ref(
+        TypeReference::bind_catalog_name(
+            &context,
             &FullName::with_schema("other", "renamed"),
             true
-        ))
+        )
     );
     Ok(())
 }
@@ -104,8 +102,18 @@ fn distinct_enums_keep_distinct_references_and_missing_name_reports_a_problem()
          CREATE TABLE public.enum_items (first public.first_status, second public.second_status); \
          CREATE TABLE public.missing_items (status public.absent_status);",
     )?;
-    let first = TypeReference::from_full_name(FullName::with_schema("public", "first_status"));
-    let second = TypeReference::from_full_name(FullName::with_schema("public", "second_status"));
+    let first = TypeReference::bind_catalog_name(
+        &context,
+        &FullName::with_schema("public", "first_status"),
+        false,
+    )
+    .unwrap();
+    let second = TypeReference::bind_catalog_name(
+        &context,
+        &FullName::with_schema("public", "second_status"),
+        false,
+    )
+    .unwrap();
     assert_ne!(first, second);
     let table = context
         .get_table_impl(&FullName::with_schema("public", "enum_items"))

@@ -1,4 +1,4 @@
-use crate::{names::TableName, sem::type_system::SimpleInferResult};
+use crate::sem::type_system::SimpleInferResult;
 
 use crate::sem::{
     FunctionParam, SemScalarExpr, TypeReference,
@@ -43,12 +43,6 @@ pub struct FunctionParamVariadic {
     param_type: Option<TypeReference>,
 }
 impl FunctionParamVariadic {
-    pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        if let Some(ty) = &mut self.param_type {
-            ty.rename_relation(old, new);
-        }
-    }
-
     pub fn new(name: Option<&String>, param_type: Option<&TypeReference>) -> Self {
         Self {
             name: name.cloned(),

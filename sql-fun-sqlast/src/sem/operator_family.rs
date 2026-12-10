@@ -88,7 +88,11 @@ impl OperatorFamily {
         }
     }
 
-    pub(crate) fn search_strategies(&self, declaration: &OperatorIdentity) -> Vec<i32> {
+    pub(crate) fn search_strategies(
+        &self,
+        declaration: &OperatorIdentity,
+        same_type: impl Fn(&TypeReference, &TypeReference) -> bool,
+    ) -> Vec<i32> {
         let mut strategies = self
             .members
             .iter()
@@ -97,7 +101,7 @@ impl OperatorFamily {
                     return None;
                 };
                 if member.order_family.is_none()
-                    && declaration.matches_binary(name, &slot.left, &slot.right)
+                    && declaration.matches_binary(name, &slot.left, &slot.right, &same_type)
                 {
                     Some(slot.number)
                 } else {

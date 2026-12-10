@@ -25,7 +25,9 @@ fn renamed_table_updates_retained_base_type_element(
     let custom = test_helpers::name("custom");
     let definition = context.get_type_impl(&custom).unwrap();
     let original_identity = definition.type_reference().cloned();
-    let old_element = TypeReference::concrete_type_ref(&test_helpers::name("before_name"), array);
+    let old_element =
+        TypeReference::bind_catalog_name(&context, &test_helpers::name("before_name"), array)
+            .unwrap();
     assert_eq!(
         definition.base_type_options().unwrap().element(),
         Some(Some(&old_element))
@@ -37,7 +39,9 @@ fn renamed_table_updates_retained_base_type_element(
     )?
     .into_context();
     let definition = context.get_type_impl(&custom).unwrap();
-    let new_element = TypeReference::concrete_type_ref(&test_helpers::name("after_name"), array);
+    let new_element =
+        TypeReference::bind_catalog_name(&context, &test_helpers::name("after_name"), array)
+            .unwrap();
     assert_eq!(definition.type_reference(), original_identity.as_ref());
     assert_eq!(
         definition.base_type_options().unwrap().element(),
@@ -400,7 +404,7 @@ fn qualified_foreign_key_and_row_type_consumers_follow_the_target() -> testresul
             .unwrap()
             .get_type()
             .unwrap()
-            .full_name(),
+            .effective_name(&context),
         Some(&test_helpers::name("after_name"))
     );
     let overloads = context
@@ -413,7 +417,7 @@ fn qualified_foreign_key_and_row_type_consumers_follow_the_target() -> testresul
             .ret_type()
             .as_ref()
             .unwrap()
-            .full_name(),
+            .effective_name(&context),
         Some(&test_helpers::name("after_name"))
     );
     test_helpers::assert_select(context, "SELECT (row_value).id FROM dependent")?;

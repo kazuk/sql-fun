@@ -256,10 +256,10 @@ impl<'cache> ParameterResolution<'cache> {
         }
     }
 
-    pub(crate) fn constraints(&mut self) -> ParameterConstraints {
+    pub(crate) fn constraints(&mut self, context: &impl ParseContext) -> ParameterConstraints {
         let mut constraints = ParameterConstraints::from_graph(&self.graph);
         constraints.set_outputs(&self.completed.constraints(&self.graph));
-        constraints.select_bindings(&self.selected, &mut self.memo);
+        constraints.select_bindings(&self.selected, &mut self.memo, context);
         constraints
     }
 
@@ -379,10 +379,10 @@ impl<'cache> ParameterResolution<'cache> {
             ))?;
         }
         for (position, selected, required) in conflicts {
-            let required = required.diagnostic_types();
+            let required = required.diagnostic_types(context);
             context.report_analysis_problem(AnalysisProblem::parameter_binding_conflict(
                 position,
-                &(&selected).into(),
+                &selected.diagnostic_type(context),
                 &required,
             ))?;
         }
@@ -520,8 +520,7 @@ impl<'cache> ParameterResolution<'cache> {
             .unwrap_or_else(|| {
                 context
                     .get_parameter_typehint(value.position() as usize)
-                    .as_ref()
-                    .map(InputTypeConstraint::exact)
+                    .map(|ty| InputTypeConstraint::exact(&ty.bind_in(context)))
                     .unwrap_or_else(InputTypeConstraint::any)
             });
         self.parameter(value.position(), &domain)
@@ -561,7 +560,7 @@ impl<'cache> ParameterResolution<'cache> {
             let sources =
                 InputTypeConstraint::types(self.cache.cast_sources(context, &target, false));
             self.bindings.accept_target(condition, &sources, &target);
-            self.graph.restrict(node, &sources);
+            self.graph.restrict_in_catalog(node, &sources, context);
         }
         node
     }
@@ -631,7 +630,7 @@ impl<'cache> ParameterResolution<'cache> {
         let sources = TruthTestExpr::input_types(context);
         self.bindings
             .accept_target(argument, &sources, &PgBuiltInType::bool());
-        self.graph.restrict(input, &sources);
+        self.graph.restrict_in_catalog(input, &sources, context);
         self.graph.overload(
             &[input, output],
             &[SignatureAlternative::new(&[sources, types.clone()])],
@@ -900,10 +899,11 @@ impl<'cache> ParameterResolution<'cache> {
         value: &SemScalarExpr,
         target: &TypeReference,
     ) {
-        let required = InputTypeConstraint::types(self.cache.assignment_sources(context, target));
+        let required = InputTypeConstraint::types(self.cache.assignment_sources(context, target))
+            .bind_in(context);
         let node = self.input(value);
         self.bindings.accept_target(value, &required, target);
-        self.graph.restrict(node, &required);
+        self.graph.restrict_in_catalog(node, &required, context);
     }
 
     pub(crate) fn require(
@@ -915,9 +915,10 @@ impl<'cache> ParameterResolution<'cache> {
     ) {
         if let Some(node) = value.constraint_node() {
             let required =
-                InputTypeConstraint::types(self.cache.cast_sources(catalog, target, explicit));
+                InputTypeConstraint::types(self.cache.cast_sources(catalog, target, explicit))
+                    .bind_in(catalog);
             self.bindings.accept_target(value, &required, target);
-            self.graph.restrict(node, &required);
+            self.graph.restrict_in_catalog(node, &required, catalog);
         }
     }
 }
@@ -1101,18 +1102,25 @@ impl<'cache> ParameterResolution<'cache> {
         for target in choices.clone() {
             choices.extend(self.cache.cast_sources(context, &target, false));
         }
-        let choices = InputTypeConstraint::types(choices);
+        let choices = InputTypeConstraint::types(choices).bind_in(context);
         let mut nodes = Vec::new();
         let mut domains = Vec::new();
         for argument in arguments {
             let node = if let Some(node) = argument.constraint_node() {
-                self.graph.restrict(node, &choices);
+                self.graph.restrict_in_catalog(node, &choices, context);
                 node
             } else {
                 self.graph.node(
                     &SemScalarExpr::common_type_input(argument)
                         .as_ref()
-                        .map(InputTypeConstraint::exact)
+                        .map(|ty| {
+                            let ty = if ty == &CommonType::unknown() {
+                                ty.clone()
+                            } else {
+                                ty.bind_in(context)
+                            };
+                            InputTypeConstraint::exact(&ty)
+                        })
                         .unwrap_or_else(InputTypeConstraint::any),
                 )
             };
@@ -2154,7 +2162,7 @@ impl<'cache> ParameterResolution<'cache> {
         loop {
             query.walk(&mut collector)?;
             collector.parameters.solve(collector.context)?;
-            let constraints = collector.parameters.constraints();
+            let constraints = collector.parameters.constraints(collector.context);
             let mut finalizer = Finalizer::new(&constraints, collector.context);
             query.walk(&mut finalizer)?;
             let expanded_arrays = finalizer.expanded_arrays;
@@ -2282,7 +2290,7 @@ impl<'cache> ParameterResolution<'cache> {
         loop {
             insert.walk(&mut collector)?;
             collector.parameters.solve(collector.context)?;
-            let constraints = collector.parameters.constraints();
+            let constraints = collector.parameters.constraints(collector.context);
             let mut finalizer = Finalizer::new(&constraints, collector.context);
             insert.walk(&mut finalizer)?;
             let expanded_arrays = finalizer.expanded_arrays;
@@ -2404,7 +2412,7 @@ impl<'cache> ParameterResolution<'cache> {
         loop {
             update.walk(&mut collector)?;
             collector.parameters.solve(collector.context)?;
-            let constraints = collector.parameters.constraints();
+            let constraints = collector.parameters.constraints(collector.context);
             let mut finalizer = Finalizer::new(&constraints, collector.context);
             update.walk(&mut finalizer)?;
             let expanded_arrays = finalizer.expanded_arrays;
@@ -2523,7 +2531,7 @@ impl<'cache> ParameterResolution<'cache> {
         loop {
             delete.walk(&mut collector)?;
             collector.parameters.solve(collector.context)?;
-            let constraints = collector.parameters.constraints();
+            let constraints = collector.parameters.constraints(collector.context);
             let mut finalizer = Finalizer::new(&constraints, collector.context);
             delete.walk(&mut finalizer)?;
             let expanded_arrays = finalizer.expanded_arrays;
@@ -2602,7 +2610,7 @@ impl<'cache> ParameterResolution<'cache> {
         loop {
             merge.walk(&mut collector)?;
             collector.parameters.solve(collector.context)?;
-            let constraints = collector.parameters.constraints();
+            let constraints = collector.parameters.constraints(collector.context);
             let mut finalizer = Finalizer::new(&constraints, collector.context);
             merge.walk(&mut finalizer)?;
             let expanded_arrays = finalizer.expanded_arrays;
@@ -2717,10 +2725,13 @@ impl<'cache> ParameterResolution<'cache> {
                     .parameters
                     .bindings
                     .accept_target(expression, &domain, target);
-                collector.parameters.graph.restrict(node, &domain);
+                collector
+                    .parameters
+                    .graph
+                    .restrict_in_catalog(node, &domain, collector.context);
             }
             collector.parameters.solve(collector.context)?;
-            let constraints = collector.parameters.constraints();
+            let constraints = collector.parameters.constraints(collector.context);
             let mut finalizer = Finalizer::new(&constraints, collector.context);
             expression.walk(&mut finalizer)?;
             let expanded_arrays = finalizer.expanded_arrays;

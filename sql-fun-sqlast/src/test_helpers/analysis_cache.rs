@@ -57,8 +57,8 @@ pub(crate) fn assert_equivalent(
     let expected_query = expected.ast().clone().into_select_statemtnt().unwrap();
     let actual_query = actual.ast().clone().into_select_statemtnt().unwrap();
     assert_eq!(
-        ::serde_json::to_value(expected_query.result_columns()).unwrap(),
-        ::serde_json::to_value(actual_query.result_columns()).unwrap(),
+        expected_query.result_columns(),
+        actual_query.result_columns(),
     );
     let expected = expected.context().parameter_constraints();
     let actual = actual.context().parameter_constraints();

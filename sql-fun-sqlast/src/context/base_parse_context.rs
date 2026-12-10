@@ -119,8 +119,24 @@ pub trait BaseParseContext:
         &[]
     }
 
+    /// Bind a named type dependency to the visible declaration.
+    #[doc(hidden)]
+    fn bind_type_dependency(&self, identity: &DependencyIdentity) -> DependencyIdentity {
+        if let DependencyIdentity::Type(reference) = identity
+            && let Some(name) = reference.full_name()
+            && let Some(id) = self.type_id_impl(name)
+        {
+            return DependencyIdentity::Type(TypeReference::bound(
+                id,
+                reference.is_array() == Some(true),
+            ));
+        }
+        identity.clone()
+    }
+
     /// Direct relationships whose target is the given object.
     fn direct_dependents(&self, target: &DependencyIdentity) -> Vec<DependencyEdge> {
+        let target = &self.bind_type_dependency(target);
         self.registered_dependents(target)
             .iter()
             .map(|registration| DependencyEdge::new(target, registration))
@@ -129,6 +145,7 @@ pub trait BaseParseContext:
 
     /// Direct relationships whose dependent is the given object.
     fn direct_dependencies(&self, dependent: &DependencyIdentity) -> Vec<DependencyEdge> {
+        let dependent = &self.bind_type_dependency(dependent);
         self.dependency_targets(dependent)
             .iter()
             .flat_map(|target| {
@@ -279,6 +296,40 @@ pub trait BaseParseContext:
         expand_search_path_inst(self, name, |key| self.get_function_impl(key))
     }
 
+    /// Compare type references against this catalog's nominal identities.
+    #[doc(hidden)]
+    fn same_catalog_type(&self, left: &TypeReference, right: &TypeReference) -> bool {
+        if left == right {
+            return true;
+        }
+        let key = |reference: &TypeReference| match reference {
+            TypeReference::Bound(reference) => Some((reference.id(), reference.is_array())),
+            _ => Some((
+                self.type_id_impl(reference.full_name()?)?,
+                reference.is_array()?,
+            )),
+        };
+        key(left).is_some_and(|identity| key(right) == Some(identity))
+    }
+
+    /// Compare two exact signatures, including missing argument positions.
+    #[doc(hidden)]
+    fn same_catalog_signature(
+        &self,
+        left: &[Option<TypeReference>],
+        right: &[Option<TypeReference>],
+    ) -> bool {
+        left.len() == right.len()
+            && left
+                .iter()
+                .zip(right)
+                .all(|(left, right)| match (left, right) {
+                    (Some(left), Some(right)) => self.same_catalog_type(left, right),
+                    (None, None) => true,
+                    _ => false,
+                })
+    }
+
     /// Find the first visible overload with the exact input types.
     fn find_exact_function(
         &self,
@@ -291,12 +342,19 @@ pub trait BaseParseContext:
             if self
                 .ownership_definitions(ObjectKind::PROCEDURE, key)
                 .iter()
-                .any(|definition| definition.identity().arguments() == Some(arguments))
+                .any(|definition| {
+                    definition
+                        .identity()
+                        .arguments()
+                        .is_some_and(|declared| self.same_catalog_signature(declared, arguments))
+                })
             {
                 return Some(None);
             }
             self.get_function_impl(key)?
-                .exact_function(key, arguments)
+                .exact_function(key, |declared| {
+                    self.same_catalog_signature(declared, arguments)
+                })
                 .map(Some)
         })
         .flatten()
@@ -320,16 +378,18 @@ pub trait BaseParseContext:
     /// Definitions without originating SQL return no location.
     fn type_creation_location(&self, name: &FullName) -> Option<&SourcePathWithSpan> {
         if let Some(array) = self.array_type_by_catalog_name(name) {
-            return self
-                .get_type_impl(array.full_name()?)?
-                .creation_location(self);
+            let definition = match array {
+                TypeReference::Bound(bound) => self.type_definition_impl(bound.id())?,
+                _ => self.get_type_impl(array.full_name()?)?,
+            };
+            return definition.creation_location(self);
         }
         self.get_type_impl(name)?.creation_location(self)
     }
 
     /// Canonicalize a concrete reference through the search path; preserve owned definitions.
     fn canonicalize_type_ref(&self, type_ref: &TypeReference) -> Option<TypeReference> {
-        if type_ref.is_dynamic() {
+        if type_ref.is_dynamic() || matches!(type_ref, TypeReference::Bound(_)) {
             return Some(type_ref.clone());
         }
         let name = type_ref.full_name()?;

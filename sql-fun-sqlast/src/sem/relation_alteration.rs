@@ -232,15 +232,14 @@ impl RelationAlteration {
         let [AstAlterCommand::Rename(destination)] = ast.commands().as_slice() else {
             return Ok(None);
         };
-        match ast.kind() {
+        if !matches!(
+            ast.kind(),
             AstAlterRelationKind::Table
-            | AstAlterRelationKind::View
-            | AstAlterRelationKind::CompositeType
-            | AstAlterRelationKind::Domain => {
-                let name = FullName::from_ast_name(destination)?;
-                context.validate_type_introduction_name(name.name().as_str())?;
-            }
-            _ => return Ok(None),
+                | AstAlterRelationKind::View
+                | AstAlterRelationKind::CompositeType
+                | AstAlterRelationKind::Domain
+        ) {
+            return Ok(None);
         }
         if matches!(
             ast.kind(),
@@ -295,7 +294,6 @@ impl RelationAlteration {
         );
         if context.get_type_impl(&new).is_some()
             || (definition.is_composite_type() && context.object_kind(&new).is_some())
-            || context.array_type_by_catalog_name(&new).is_some()
         {
             return Err("type rename destination already exists");
         }
@@ -306,11 +304,11 @@ impl RelationAlteration {
 #[cfg(test)]
 mod test_analyze_type_introducing_rename {
     use crate::{
-        ast::{AlterRelationKind, StatementNode},
+        ast::StatementNode,
         context::ParseContext,
         names::FullName,
-        sem::{AnalysisError, RelationAlteration, SemAst},
-        test_helpers::{ownership::ownership_statement, schema_creation, source_span},
+        sem::{RelationAlteration, SemAst},
+        test_helpers::{ownership::ownership_statement, schema_creation},
     };
 
     #[test]
@@ -352,51 +350,30 @@ mod test_analyze_type_introducing_rename {
     }
 
     #[rstest::rstest]
-    #[case::table("ALTER TABLE public.demo RENAME TO _demo")]
-    #[case::view("ALTER VIEW public.demo RENAME TO _demo")]
-    #[case::named_type("ALTER TYPE public.demo RENAME TO _demo")]
-    #[case::domain("ALTER DOMAIN public.demo RENAME TO _demo")]
-    fn rejects_underscore_prefixed_destination_during_analysis(
-        #[case] sql: &str,
-        #[values(false, true)] builtin: bool,
+    #[case::table(
+        "CREATE TABLE public.demo (id integer)",
+        "ALTER TABLE public.demo RENAME TO _demo"
+    )]
+    #[case::named_type(
+        "CREATE TYPE public.demo AS ENUM ('ok')",
+        "ALTER TYPE public.demo RENAME TO _demo"
+    )]
+    #[case::domain(
+        "CREATE DOMAIN public.demo AS integer",
+        "ALTER DOMAIN public.demo RENAME TO _demo"
+    )]
+    fn accepts_underscore_prefixed_rename_destination(
+        #[case] create: &str,
+        #[case] alter: &str,
     ) -> testresult::TestResult {
-        let StatementNode::AlterRelation(rename) = ownership_statement(sql)? else {
-            panic!("expected converted rename");
-        };
-        let mut context = schema_creation::postgres("CREATE TABLE public.demo (id integer)")?;
-        if builtin {
-            context.mark_postgres_builtin_schema();
-        }
-        let outcome = RelationAlteration::from_ast_type_introducing_rename(
-            &rename,
-            &mut context,
-            Some(&source_span()),
+        let context = schema_creation::postgres(create)?;
+        let context = schema_creation::apply(context, alter)?;
+        assert!(context.problems().is_empty());
+        assert!(
+            context
+                .catalog_type_id(&FullName::with_schema("public", "_demo"))
+                .is_some()
         );
-        match (builtin, rename.kind()) {
-            (false, _) => assert!(matches!(
-                outcome,
-                Err(AnalysisError::UnsupportedPostgresTypeName(name)) if name == "_demo"
-            )),
-            (true, AlterRelationKind::Table) => {
-                let statement = outcome?.expect("table rename statement");
-                assert!(
-                    statement
-                        .alter_table_statement()
-                        .expect("table rename")
-                        .validate_analysis()
-                        .is_ok()
-                );
-            }
-            (true, AlterRelationKind::View) => assert!(matches!(
-                outcome,
-                Err(AnalysisError::UnexpectedInput(reason))
-                    if reason == "unsupported PostgreSQL object rename"
-            )),
-            (true, _) => assert!(matches!(
-                outcome?,
-                Some(SemAst::RenameType(rename)) if rename.rejection().is_some()
-            )),
-        }
         Ok(())
     }
 }

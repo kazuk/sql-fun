@@ -77,20 +77,27 @@ impl SchemaCatalog {
         dependent: &DependencyIdentity,
         reference: &TypeReference,
     ) {
-        let is_array = reference.is_array() == Some(true);
-        let element = if is_array {
-            Some(reference.element_type())
-        } else {
-            None
-        };
-        if let Some(name) = element.as_ref().unwrap_or(reference).full_name()
-            && !self
-                .get_type_impl(name)
-                .is_some_and(TypeDefinition::is_builtin)
-        {
-            let canonical = TypeReference::concrete_type_ref(name, is_array);
-            self.register_normal_type_edge(DependencyIdentity::Type(canonical), dependent);
+        if let Some(target) = self.catalog_type_dependency(reference) {
+            self.register_normal_type_edge(target, dependent);
         }
+    }
+
+    pub(super) fn catalog_type_dependency(
+        &self,
+        reference: &TypeReference,
+    ) -> Option<DependencyIdentity> {
+        let id = match reference {
+            TypeReference::Bound(bound) => bound.id(),
+            _ => self.type_id_impl(reference.full_name()?)?,
+        };
+        let definition = self.type_definition_impl(id)?;
+        if definition.is_builtin() {
+            return None;
+        }
+        Some(DependencyIdentity::Type(TypeReference::bound(
+            id,
+            reference.is_array() == Some(true),
+        )))
     }
 
     fn register_normal_type_edge(
@@ -146,12 +153,6 @@ impl SchemaCatalog {
         definition: &TypeDefinition,
     ) -> Vec<(DependencyIdentity, DependencyIdentity)> {
         let mut identities = Vec::new();
-        for array in [false, true] {
-            identities.push((
-                DependencyIdentity::Type(TypeReference::concrete_type_ref(old, array)),
-                DependencyIdentity::Type(TypeReference::concrete_type_ref(new, array)),
-            ));
-        }
         if definition.is_composite_type() {
             identities.push((
                 DependencyIdentity::Relation(old.clone()),
@@ -226,20 +227,10 @@ impl SchemaCatalog {
         new: &FullName,
         columns: &ColumnCollection,
     ) {
-        for array in [false, true] {
-            let old_type = DependencyIdentity::Type(TypeReference::concrete_type_ref(old, array));
-            let new_type = DependencyIdentity::Type(TypeReference::concrete_type_ref(new, array));
-            for edge in self.registered_dependents(&old_type).to_vec() {
-                if edge.kind() == DependencyKind::Normal {
-                    self.unregister_dependency(&old_type, edge.dependent());
-                    self.register_normal_type_edge(new_type.clone(), edge.dependent());
-                }
-            }
-        }
-        let old_row = DependencyIdentity::Type(TypeReference::concrete_type_ref(old, false));
-        let old_array = DependencyIdentity::Type(TypeReference::concrete_type_ref(old, true));
-        self.unregister_dependency(&old_row, &old_array);
-        self.unregister_dependency(&DependencyIdentity::Relation(old.clone()), &old_row);
+        let row = self.bind_type_dependency(&DependencyIdentity::Type(
+            TypeReference::concrete_type_ref(new, false),
+        ));
+        self.unregister_dependency(&DependencyIdentity::Relation(old.clone()), &row);
         self.register_row_type_dependency(new);
         for column in columns.names() {
             self.move_outgoing_type_dependencies(
@@ -250,8 +241,11 @@ impl SchemaCatalog {
     }
 
     pub(super) fn clear_relation_types(&mut self, name: &FullName) {
-        let row = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false));
-        let array = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, true));
+        let Some(id) = self.type_id_impl(name) else {
+            return;
+        };
+        let row = DependencyIdentity::Type(TypeReference::bound(id, false));
+        let array = DependencyIdentity::Type(TypeReference::bound(id, true));
         if !self.registered_dependents(&array).is_empty()
             || self
                 .registered_dependents(&row)
@@ -303,6 +297,7 @@ impl SchemaCatalog {
     }
 
     pub(super) fn register_array_dependency(&mut self, name: &FullName, relation_owned: bool) {
+        self.ensure_generated_array(name);
         let action: Arc<dyn CatalogDependent> = if relation_owned {
             Arc::new(GeneratedRelationType(name.clone()))
         } else {
@@ -395,6 +390,7 @@ mod type_dependency_tests {
         target: &DependencyIdentity,
         kind: DependencyKind,
     ) {
+        let target = &context.bind_type_dependency(target);
         let outgoing = context.direct_dependencies(dependent);
         let edge = outgoing
             .iter()
@@ -577,6 +573,7 @@ mod type_dependency_tests {
             (relation, named_type("renamed", false)),
             (named_type("renamed", false), named_type("renamed", true)),
         ] {
+            let dependent = context.bind_type_dependency(&dependent);
             let edge = context
                 .registered_dependents(&target)
                 .iter()
@@ -954,6 +951,9 @@ impl SchemaCatalog {
         target: DependencyIdentity,
         registration: DependencyRegistration,
     ) {
+        let target = self.bind_type_dependency(&target);
+        let dependent = self.bind_type_dependency(registration.dependent());
+        let registration = registration.with_dependent(dependent);
         let mut dependents = self.registered_dependents(&target).to_vec();
         dependents.retain(|edge| edge.dependent() != registration.dependent());
         let dependent = registration.dependent().clone();
@@ -972,6 +972,8 @@ impl SchemaCatalog {
         target: &DependencyIdentity,
         dependent: &DependencyIdentity,
     ) {
+        let target = &self.bind_type_dependency(target);
+        let dependent = &self.bind_type_dependency(dependent);
         let mut dependents = self.registered_dependents(target).to_vec();
         dependents.retain(|edge| edge.dependent() != dependent);
         let mut targets = self.dependency_targets(dependent).to_vec();

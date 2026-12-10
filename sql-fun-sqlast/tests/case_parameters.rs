@@ -5,8 +5,8 @@ mod test_helpers;
 
 use crate::test_helpers::heavy;
 use ::sql_fun_sqlast::{
-    context::ParseContext,
-    sem::{PgBuiltInType, TypeReference},
+    context::{BaseParseContext, ParseContext},
+    sem::{PgBuiltInType, SemScalarExpr, TypeReference},
 };
 use std::collections::BTreeMap;
 
@@ -31,19 +31,18 @@ fn numeric_inputs_retain_admissible_alternatives(#[case] sql: &str) -> testresul
     assert!(constraints.allows(&BTreeMap::from([(1, PgBuiltInType::int4())])));
     assert!(constraints.allows(&BTreeMap::from([(1, PgBuiltInType::int8())])));
     assert!(!constraints.allows(&BTreeMap::from([(1, PgBuiltInType::bool())])));
-    assert!(!constraints.result_column(0).unwrap().is_any());
-    assert!(
-        constraints
-            .result_column(0)
-            .unwrap()
-            .allows(&PgBuiltInType::int4())
-    );
-    assert!(
-        constraints
-            .result_column(0)
-            .unwrap()
-            .allows(&PgBuiltInType::int8())
-    );
+    let result = constraints
+        .result_column(0)
+        .unwrap()
+        .admissible_types()
+        .unwrap();
+    for expected in [PgBuiltInType::int4(), PgBuiltInType::int8()] {
+        assert!(
+            result
+                .iter()
+                .any(|actual| analyzed.context().same_catalog_type(actual, &expected))
+        );
+    }
     Ok(())
 }
 
@@ -95,13 +94,25 @@ fn condition_parameters_preserve_result_selection(
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
     let column = query.result_columns().get_column_at(0).unwrap();
     let expected = TypeReference::from_master_type_name(ty);
-    assert_eq!(column.col_type(), &Some(expected.clone()));
+    assert!(
+        analyzed
+            .context()
+            .same_catalog_type(column.col_type().as_ref().unwrap(), &expected)
+    );
     assert_eq!(column.is_not_null(), &not_null);
     let case = column.expression().unwrap().as_case().unwrap();
     assert!(case.argument().is_none());
     for arm in case.arms() {
-        assert_eq!(arm.result().get_type(), Some(expected.clone()));
-        assert_eq!(arm.condition().get_type(), Some(PgBuiltInType::bool()));
+        assert!(
+            analyzed
+                .context()
+                .same_catalog_type(&arm.result().get_type().unwrap(), &expected)
+        );
+        assert!(
+            analyzed
+                .context()
+                .same_catalog_type(&arm.condition().get_type().unwrap(), &PgBuiltInType::bool())
+        );
     }
     assert!(
         analyzed
@@ -154,9 +165,15 @@ fn finalization_preserves_case_structure_and_branch_coercions(
             .allows(&BTreeMap::from([(1, PgBuiltInType::int4())]))
     );
     if sql.contains("smallint") {
-        assert_eq!(column.col_type(), &Some(PgBuiltInType::int4()));
-        let serialized = ::serde_json::to_value(case.arms()[0].result())?;
-        assert!(serialized.get("ImplicitCast").is_some(), "{serialized}");
+        assert!(
+            analyzed
+                .context()
+                .same_catalog_type(column.col_type().as_ref().unwrap(), &PgBuiltInType::int4())
+        );
+        assert!(matches!(
+            case.arms()[0].result(),
+            SemScalarExpr::ImplicitCast(_)
+        ));
     } else {
         assert!(column.col_type().is_none());
         assert!(
@@ -186,13 +203,15 @@ fn an_outer_cast_receives_the_case_result_domain() -> testresult::TestResult {
     );
     let constraints = analyzed.context().parameter_constraints();
     assert!(constraints.allows(&BTreeMap::from([(1, PgBuiltInType::int8())])));
-    assert_eq!(
-        constraints
-            .result_column(0)
-            .unwrap()
-            .resolved()
-            .admissible_types(),
-        Some([TypeReference::from_master_type_name("int2")].as_slice())
+    let resolved = constraints.result_column(0).unwrap().resolved();
+    let admissible = resolved.admissible_types().unwrap();
+    let [actual] = admissible else {
+        panic!("expected one result type")
+    };
+    assert!(
+        analyzed
+            .context()
+            .same_catalog_type(actual, &TypeReference::from_master_type_name("int2"))
     );
     Ok(())
 }

@@ -1,5 +1,3 @@
-use std::str::FromStr;
-
 use crate::{
     context::{CastCatalogLayer, CastInfoRead, schema_file_context::SchemaCatalog},
     sem::{CastDefinition, TypeReference},
@@ -15,25 +13,19 @@ impl CastInfoRead for SchemaCatalog {
         source: &TypeReference,
         target: &TypeReference,
     ) -> Option<&CastDefinition> {
-        self.casts
-            .get(&source.to_string())?
-            .get(&target.to_string())
+        self.casts.get(source)?.get(target)
     }
 
     fn local_cast_sources(&self) -> Vec<TypeReference> {
-        self.casts
-            .iter()
-            .map(|(source, _)| TypeReference::from_str(&source).expect("canonical cast source"))
-            .collect()
+        self.casts.keys().cloned().collect()
     }
 
     fn local_cast_targets(&self, source: &TypeReference) -> Vec<TypeReference> {
-        let Some(targets) = self.casts.get(&source.to_string()) else {
-            return Vec::new();
-        };
-        targets
-            .iter()
-            .map(|(target, _)| TypeReference::from_str(&target).expect("canonical cast target"))
+        self.casts
+            .get(source)
+            .into_iter()
+            .flat_map(|targets| targets.keys())
+            .cloned()
             .collect()
     }
 }

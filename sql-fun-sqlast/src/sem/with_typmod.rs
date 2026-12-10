@@ -1,5 +1,6 @@
 use crate::{
     ast::{Dialect, TypeName},
+    context::ParseContext,
     sem::{AnalysisError, TypeReference},
 };
 
@@ -86,13 +87,17 @@ impl<T> WithTypmod<T> {
 }
 
 impl WithTypmod<TypeReference> {
-    pub(crate) fn interpret_postgres(&mut self, resolved: &TypeReference) {
+    pub(crate) fn interpret_postgres(
+        &mut self,
+        resolved: &TypeReference,
+        context: &impl ParseContext,
+    ) {
         if self.arguments.is_empty() {
             return;
         }
         // Extension types may define arbitrary typmod input functions. Retain
         // their arguments without claiming that a builtin rule validates them.
-        let Some(name) = resolved.full_name() else {
+        let Some(name) = resolved.effective_name(context) else {
             return;
         };
         if name
@@ -337,13 +342,14 @@ impl WithTypmod<TypeReference> {
     pub(crate) fn from_ast_declaration(
         ast: &TypeName,
         resolved: Option<&TypeReference>,
+        context: &impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let mut declaration = Self::new(
             &TypeReference::from_ast(ast)?,
             &Self::ast_modifier_arguments(ast)?,
         );
         if let Some(resolved) = resolved {
-            declaration.interpret_postgres(resolved);
+            declaration.interpret_postgres(resolved, context);
         }
         Ok(declaration)
     }

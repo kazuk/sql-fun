@@ -80,8 +80,14 @@ impl OperatorIdentity {
         name: &OperatorName,
         left: &TypeReference,
         right: &TypeReference,
+        same_type: &impl Fn(&TypeReference, &TypeReference) -> bool,
     ) -> bool {
-        &self.name == name && self.left.as_ref() == Some(left) && &self.right == right
+        &self.name == name
+            && self
+                .left
+                .as_ref()
+                .is_some_and(|actual| same_type(actual, left))
+            && same_type(&self.right, right)
     }
 
     pub(crate) const fn binary(&self) -> bool {
@@ -232,15 +238,16 @@ impl OperatorIdentity {
         match context.get_operator_op(&self.name, self.binary(), true)? {
             OperatorDefinition::Binary(overloads) => {
                 let overload = overloads.iter().find(|overload| {
-                    self.left.as_ref() == Some(overload.left_arg_type())
-                        && &self.right == overload.right_arg_type()
+                    self.left.as_ref().is_some_and(|left| {
+                        context.same_catalog_type(left, overload.left_arg_type())
+                    }) && context.same_catalog_type(&self.right, overload.right_arg_type())
                 })?;
                 Some(overload.get_return_type())
             }
             OperatorDefinition::RightUnary(overloads) => {
                 let overload = overloads
                     .iter()
-                    .find(|overload| &self.right == overload.arg_type())?;
+                    .find(|overload| context.same_catalog_type(&self.right, overload.arg_type()))?;
                 Some(overload.get_return_type())
             }
             OperatorDefinition::LeftUnary(_) => None,
@@ -578,7 +585,7 @@ impl<C: ParseContext> Declaration<'_, C> {
                     None,
                 )?;
             }
-            if result != Some(&builtin("bool"))
+            if result.is_none_or(|ty| !ty.same_catalog_type(&builtin("bool"), self.context))
                 && (links.negator.is_some()
                     || option(ast, &["restrict"]).is_some()
                     || has_join
@@ -634,7 +641,7 @@ impl<C: ParseContext> Declaration<'_, C> {
             && !name.set_of()
             && let Some(reference) = self
                 .context
-                .canonicalize_type_ref(&TypeReference::from_ast(name)?)
+                .resolve_bound_type(&TypeReference::from_ast(name)?)
         {
             return Ok(Some(reference));
         }

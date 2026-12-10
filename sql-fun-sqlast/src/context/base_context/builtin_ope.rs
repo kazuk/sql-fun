@@ -1,3 +1,4 @@
+use crate::context::type_info::TypeDefinitionCollection;
 use crate::{
     TrieMap,
     context::base_context::deserialize_from_path,
@@ -95,7 +96,10 @@ impl OperatorSettingsDecl {
 pub struct PgBuiltinOperators {}
 
 impl PgBuiltinOperators {
-    pub(super) fn load_binary<P>(path: P) -> Result<TrieMap<OperatorDefinition>, AnalysisError>
+    pub(super) fn load_binary<P>(
+        path: P,
+        types: &TypeDefinitionCollection,
+    ) -> Result<TrieMap<OperatorDefinition>, AnalysisError>
     where
         P: AsRef<Path>,
     {
@@ -106,9 +110,9 @@ impl PgBuiltinOperators {
         for (k, v) in &master_definitions {
             let mut overloads = Vec::new();
             for overload in v {
-                let left = TypeReference::from_master_type_name(&overload.left);
-                let right = TypeReference::from_master_type_name(&overload.right);
-                let result = TypeReference::from_master_type_name(&overload.result);
+                let left = types.bind_signature_type(&overload.left);
+                let right = types.bind_signature_type(&overload.right);
+                let result = types.bind_signature_type(&overload.result);
                 let strict = overload.strict;
                 overloads.push(
                     BinaryOperatorDefinition::new(&left, &right, &result, strict).with_settings(
@@ -128,7 +132,10 @@ impl PgBuiltinOperators {
         Ok(master)
     }
 
-    pub(super) fn load_left_unary<P>(path: P) -> Result<TrieMap<OperatorDefinition>, AnalysisError>
+    pub(super) fn load_left_unary<P>(
+        path: P,
+        types: &TypeDefinitionCollection,
+    ) -> Result<TrieMap<OperatorDefinition>, AnalysisError>
     where
         P: AsRef<Path>,
     {
@@ -138,8 +145,8 @@ impl PgBuiltinOperators {
         for (k, v) in &master_definitions {
             let mut overloads = Vec::new();
             for overload in v {
-                let input = TypeReference::from_master_type_name(&overload.input);
-                let result = TypeReference::from_master_type_name(&overload.result);
+                let input = types.bind_signature_type(&overload.input);
+                let result = types.bind_signature_type(&overload.result);
                 let strict = overload.strict;
                 overloads.push(UnaryOperatorDefinition::new(&input, &result, strict));
             }
@@ -151,7 +158,10 @@ impl PgBuiltinOperators {
         Ok(master)
     }
 
-    pub(super) fn load_right_unary<P>(path: P) -> Result<TrieMap<OperatorDefinition>, AnalysisError>
+    pub(super) fn load_right_unary<P>(
+        path: P,
+        types: &TypeDefinitionCollection,
+    ) -> Result<TrieMap<OperatorDefinition>, AnalysisError>
     where
         P: AsRef<Path>,
     {
@@ -161,8 +171,8 @@ impl PgBuiltinOperators {
         for (k, v) in &master_definitions {
             let mut overloads = Vec::new();
             for overload in v {
-                let input = TypeReference::from_master_type_name(&overload.input);
-                let result = TypeReference::from_master_type_name(&overload.result);
+                let input = types.bind_signature_type(&overload.input);
+                let result = types.bind_signature_type(&overload.result);
                 let strict = overload.strict;
                 overloads.push(
                     UnaryOperatorDefinition::new(&input, &result, strict).with_settings(

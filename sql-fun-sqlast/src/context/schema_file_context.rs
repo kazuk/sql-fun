@@ -71,8 +71,9 @@ pub(crate) use self::dependency::IndexRenameTargetUpdate;
 use self::{
     func_info::FunctionDefinitionCollection, ownership::LargeObjectDeclarations,
     sequence_info::SequenceInfoCollection, table_info::TableDefinitionCollection,
-    type_info::TypeDefinitionCollection, view_info::ViewInformationCollection,
+    view_info::ViewInformationCollection,
 };
+use crate::context::type_info::{GeneratedArrayNames, TypeDefinitionCollection};
 use ::sql_fun_core::SqlFunArgs;
 use std::path::Path;
 
@@ -91,7 +92,6 @@ struct SchemaFileContextInner {
     lint_configuration: ::sql_fun_core::LintConfigurations,
     catalog: Box<SchemaCatalog>,
     active_extension: Option<String>,
-    postgres_builtin_schema: bool,
     statement_span: StringSpan,
     source_access_service: Option<Box<dyn SourceAccessService>>,
     diagnostic_source: Option<String>,
@@ -108,7 +108,6 @@ pub(super) struct SchemaCatalog {
     dependencies: std::sync::Arc<DependencyLayer>,
     function_tombstones: std::collections::HashMap<OwnershipIdentity, FunctionTombstone>,
     view_tombstones: std::collections::HashMap<FullName, ViewTombstone>,
-    replaced_routines: std::collections::HashSet<FullName>,
     renamed_relations: std::collections::HashSet<FullName>,
     dropped_indexes: std::sync::Arc<std::collections::HashSet<FullName>>,
     renamed_tables: std::collections::HashSet<FullName>,
@@ -131,6 +130,7 @@ pub(super) struct SchemaCatalog {
     metadata: ::sql_fun_core::SqlFunMetadata,
     search_path: Vec<SchemaName>,
     types: TypeDefinitionCollection,
+    generated_arrays: GeneratedArrayNames,
     tables: TableDefinitionCollection,
     functions: FunctionDefinitionCollection,
     function_view_rows: std::collections::HashMap<(FullName, SemOverloadVariant), bool>,
@@ -145,7 +145,10 @@ pub(super) struct SchemaCatalog {
     comments: TrieMap<(ObjectKind, String)>,
     views: ViewInformationCollection,
     // Concrete TypeReference spelling preserves canonical FullName + array identity.
-    casts: TrieMap<TrieMap<CastDefinition>>,
+    casts: std::collections::HashMap<
+        TypeReference,
+        std::collections::HashMap<TypeReference, CastDefinition>,
+    >,
     binary_operators: TrieMap<OperatorDefinition>,
     operator_links: std::collections::HashMap<OperatorIdentity, Option<OperatorLinks>>,
     left_unary_operators: TrieMap<OperatorDefinition>,
@@ -157,10 +160,6 @@ pub(super) struct SchemaCatalog {
 }
 
 impl SchemaFileContext {
-    pub(crate) const fn mark_postgres_builtin_schema(&mut self) {
-        self.inner.postgres_builtin_schema = true;
-    }
-
     /// Supply immutable declarations for project lints.
     pub fn set_lint_configuration(&mut self, configuration: &::sql_fun_core::LintConfigurations) {
         self.inner.lint_configuration = configuration.clone();
@@ -202,7 +201,6 @@ impl SchemaFileContext {
                 lint_configuration: Default::default(),
                 statement_span: StringSpan::default(),
                 active_extension: None,
-                postgres_builtin_schema: false,
                 source_access_service: None,
                 diagnostic_source: None,
                 presentations: Vec::new(),
@@ -227,7 +225,6 @@ impl SchemaCatalog {
             dependencies: Default::default(),
             function_tombstones: std::collections::HashMap::new(),
             view_tombstones: std::collections::HashMap::new(),
-            replaced_routines: std::collections::HashSet::new(),
             renamed_relations: std::collections::HashSet::new(),
             dropped_indexes: Default::default(),
             renamed_tables: std::collections::HashSet::new(),
@@ -251,6 +248,7 @@ impl SchemaCatalog {
             search_path: base.get_search_path().to_vec(),
             sql_source_file,
             types: TypeDefinitionCollection::default(),
+            generated_arrays: Default::default(),
             tables: TableDefinitionCollection::default(),
             functions: FunctionDefinitionCollection::default(),
             function_view_rows: std::collections::HashMap::default(),
@@ -262,7 +260,7 @@ impl SchemaCatalog {
             sequences: SequenceInfoCollection::default(),
             comments: TrieMap::default(),
             views: ViewInformationCollection::default(),
-            casts: TrieMap::default(),
+            casts: Default::default(),
             binary_operators: TrieMap::default(),
             operator_links: Default::default(),
             left_unary_operators: TrieMap::default(),
@@ -936,14 +934,18 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
     ) -> Option<&OperatorClassDefinition> {
         self.operator_classes()
             .into_iter()
-            .filter(|class| class.belongs_to(key) && class.has_input(typ))
+            .filter(|class| {
+                class.belongs_to(key) && self.same_catalog_type(&class.input_reference(), typ)
+            })
             .min_by(|left, right| (left.name(), left.schema()).cmp(&(right.name(), right.schema())))
     }
 
     fn has_default_operator_class(&self, method: &str, typ: &TypeReference) -> bool {
-        self.operator_classes()
-            .into_iter()
-            .any(|class| class.default() && class.access_method() == method && class.has_input(typ))
+        self.operator_classes().into_iter().any(|class| {
+            class.default()
+                && class.access_method() == method
+                && self.same_catalog_type(&class.input_reference(), typ)
+        })
     }
 
     fn operator_family(&self, key: &OperatorFamilyKey) -> Option<&OperatorFamily> {
@@ -1227,12 +1229,28 @@ impl BaseParseContext for SchemaCatalog {
     }
 
     fn dependency_targets(&self, dependent: &DependencyIdentity) -> &[DependencyIdentity] {
+        if let DependencyIdentity::Type(reference) = dependent
+            && reference
+                .full_name()
+                .is_some_and(|name| self.type_name_is_masked(name))
+        {
+            return &[];
+        }
+        let dependent = &self.bind_type_dependency(dependent);
         self.dependencies
             .sources(dependent)
             .unwrap_or_else(|| self.base.dependency_targets(dependent))
     }
 
     fn registered_dependents(&self, target: &DependencyIdentity) -> &[DependencyRegistration] {
+        if let DependencyIdentity::Type(reference) = target
+            && reference
+                .full_name()
+                .is_some_and(|name| self.type_name_is_masked(name))
+        {
+            return &[];
+        }
+        let target = &self.bind_type_dependency(target);
         self.dependencies
             .get(target)
             .unwrap_or_else(|| self.base.registered_dependents(target))
@@ -1561,10 +1579,6 @@ impl ParseContext for SchemaFileContext {
             return None;
         }
         todo!("SQLite index catalog for ANALYZE (#552)")
-    }
-
-    fn is_postgres_builtin_schema(&self) -> bool {
-        self.inner.postgres_builtin_schema
     }
 
     fn apply_create_cast(mut self, statement: &CreateCast) -> Result<Self, AnalysisError> {
@@ -2151,16 +2165,14 @@ impl SchemaFileContext {
         target: &TypeReference,
         cast: CastDefinition,
     ) {
-        if let Some(targets) = self.inner.catalog.casts.get_mut(&source.to_string()) {
-            targets.insert(&target.to_string(), cast);
-        } else {
-            let mut targets = TrieMap::new();
-            targets.insert(&target.to_string(), cast);
-            self.inner
-                .catalog
-                .casts
-                .insert(&source.to_string(), targets);
-        }
+        let source = source.bind_in(self);
+        let target = target.bind_in(self);
+        self.inner
+            .catalog
+            .casts
+            .entry(source)
+            .or_default()
+            .insert(target, cast);
     }
 }
 #[cfg(test)]

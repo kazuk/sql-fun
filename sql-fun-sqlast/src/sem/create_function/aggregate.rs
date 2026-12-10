@@ -147,7 +147,11 @@ impl CreateFunction {
                             None => None,
                         };
                         if return_type.is_none()
-                            || (option.key() != "finalfunc" && return_type != state)
+                            || (option.key() != "finalfunc"
+                                && !context.same_catalog_signature(
+                                    std::slice::from_ref(&return_type),
+                                    std::slice::from_ref(&state),
+                                ))
                         {
                             outcome.reject(
                                 &name,

@@ -68,7 +68,7 @@ impl DependencyIdentity {
         context: &'a impl ParseContext,
     ) -> Option<&'a FullName> {
         match self {
-            Self::Type(reference) => reference.full_name(),
+            Self::Type(reference) => reference.effective_name(context),
             Self::Routine(identity) => Some(identity.name()),
             Self::View(id) | Self::ViewDefault(id) | Self::ViewColumn(id, _) => {
                 Some(context.get_view_by_id(*id)?.0)

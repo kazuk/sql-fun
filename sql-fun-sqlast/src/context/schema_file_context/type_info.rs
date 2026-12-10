@@ -1,17 +1,114 @@
 use crate::{
-    TrieMap,
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, GetSourcePathWithSpanOpt, TypeInfoRead, TypeInfoWrite,
+        BaseParseContext, GetSourcePathWithSpanOpt, TypeId, TypeInfoRead, TypeInfoWrite,
         dependency::DependencyIdentity,
         schema_file_context::{SchemaCatalog, SchemaFileContext, table_rename::RenameUpdates},
+        type_info::TypeDefinitionCollection,
     },
     error::AnalysisError,
-    names::{FullName, TableName},
+    names::{FullName, LocalName, TableName},
     sem::{CreateCompositeType, CreateDomain, CreateEnum, Kind, TypeDefinition, TypeReference},
 };
 
+impl SchemaCatalog {
+    pub(super) fn type_name_is_masked(&self, name: &FullName) -> bool {
+        self.renamed_types.contains(name) || self.view_tombstones.contains_key(name)
+    }
+
+    pub(super) fn store_type_definition(&mut self, name: &FullName, definition: TypeDefinition) {
+        let id = self.type_id_impl(name);
+        self.types.store_definition(name, definition, id);
+    }
+
+    pub(super) fn ensure_generated_array(&mut self, element: &FullName) {
+        if Dialect::from(self.metadata()) != Dialect::postgres() {
+            return;
+        }
+        if let Some(id) = self.type_id_impl(element)
+            && self.generated_array_name_impl(id).is_none()
+        {
+            self.assign_generated_array(id, element, false);
+        }
+    }
+
+    pub(super) fn rename_generated_array(&mut self, element: &FullName) {
+        if let Some(id) = self.type_id_impl(element)
+            && self
+                .type_definition_impl(id)
+                .is_some_and(TypeDefinition::has_postgres_array_type)
+        {
+            self.assign_generated_array(id, element, false);
+        }
+    }
+
+    pub(super) fn vacate_generated_array_name(&mut self, name: &FullName) {
+        if let Some(TypeReference::Bound(bound)) = self.array_type_by_catalog_name(name) {
+            self.assign_generated_array(bound.id(), name, true);
+        }
+    }
+
+    fn assign_generated_array(&mut self, id: TypeId, stem: &FullName, displacement: bool) {
+        let use_suffix = !displacement && self.postgres_version().is_some_and(|v| v.major() >= 16);
+        let stem_text = stem.name().as_str();
+        for attempt in 0.. {
+            let prefix = if use_suffix {
+                "_".to_owned()
+            } else {
+                "_".repeat(attempt + 1)
+            };
+            let suffix = if use_suffix && attempt != 0 {
+                format!("_{attempt}")
+            } else {
+                String::new()
+            };
+            let capacity = 63usize
+                .checked_sub(prefix.len() + suffix.len())
+                .expect("array name space exhausted");
+            let mut end = stem_text.len().min(capacity);
+            while !stem_text.is_char_boundary(end) {
+                end -= 1;
+            }
+            let local = LocalName::from(format!("{prefix}{}{suffix}", &stem_text[..end]).as_str());
+            let candidate =
+                FullName::new(&stem.catalog().cloned(), &stem.schema().cloned(), &local);
+            if self.get_type_impl(&candidate).is_some()
+                || self.array_type_by_catalog_name(&candidate).is_some()
+            {
+                continue;
+            }
+            self.generated_arrays.insert(id, candidate);
+            break;
+        }
+    }
+}
+
 impl TypeInfoRead for SchemaCatalog {
+    fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
+        if self.type_name_is_masked(name) {
+            return None;
+        }
+        match self.types.local_id(name) {
+            Some(id) => Some(id),
+            None => self.base.type_id_impl(name),
+        }
+    }
+
+    fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &TypeDefinition)> {
+        let (name, definition) = if let Some(local) = self.types.declaration(id) {
+            local
+        } else {
+            self.base.type_declaration_impl(id)?
+        };
+        if self.type_name_is_masked(name)
+            || self.types.local_id(name).is_some_and(|local| local != id)
+        {
+            None
+        } else {
+            Some((name, definition))
+        }
+    }
+
     fn local_type_references(&self) -> Vec<TypeReference> {
         self.types
             .defined_type_references()
@@ -42,26 +139,38 @@ impl TypeInfoRead for SchemaCatalog {
     }
 
     fn get_type_impl(&self, key: &FullName) -> Option<&TypeDefinition> {
-        if self.renamed_types.contains(key) {
+        if self.type_name_is_masked(key) {
             return None;
         }
         self.types.get_type_impl(key, &self.base)
     }
 
-    fn array_type_by_catalog_name(&self, key: &FullName) -> Option<TypeReference> {
-        if let Some(reference) = self.base.array_type_by_catalog_name(key)
-            && reference
-                .full_name()
-                .is_none_or(|name| !self.renamed_types.contains(name))
-        {
-            return Some(reference);
+    fn generated_array_name_impl(&self, element: TypeId) -> Option<&FullName> {
+        self.type_name_impl(element)?;
+        match self.generated_arrays.array_name(element) {
+            Some(name) => Some(name),
+            None => self.base.generated_array_name_impl(element),
         }
+    }
+
+    fn array_type_by_catalog_name(&self, key: &FullName) -> Option<TypeReference> {
         if Dialect::from(self.metadata()) != Dialect::postgres()
             || self.get_type_impl(key).is_some()
         {
             return None;
         }
-        self.types.generated_array_type(key, &self.renamed_types)
+        if let Some(id) = self.generated_arrays.element_id(key)
+            && self.generated_array_name_impl(id) == Some(key)
+        {
+            return Some(TypeReference::bound(id, true));
+        }
+        let inherited = self.base.array_type_by_catalog_name(key)?;
+        if let TypeReference::Bound(bound) = inherited
+            && self.generated_array_name_impl(bound.id()) != Some(key)
+        {
+            return None;
+        }
+        Some(inherited)
     }
 
     fn get_array_item_type(&self, type_name: &TypeReference) -> Option<TypeReference> {
@@ -74,6 +183,18 @@ impl TypeInfoRead for SchemaCatalog {
 }
 
 impl TypeInfoRead for SchemaFileContext {
+    fn type_id_impl(&self, name: &FullName) -> Option<TypeId> {
+        self.inner.catalog.type_id_impl(name)
+    }
+
+    fn type_declaration_impl(&self, id: TypeId) -> Option<(&FullName, &TypeDefinition)> {
+        self.inner.catalog.type_declaration_impl(id)
+    }
+
+    fn generated_array_name_impl(&self, element: TypeId) -> Option<&FullName> {
+        self.inner.catalog.generated_array_name_impl(element)
+    }
+
     fn local_type_references(&self) -> Vec<TypeReference> {
         self.inner.catalog.local_type_references()
     }
@@ -233,6 +354,9 @@ mod creation_location_tests {
 
 impl TypeInfoWrite for SchemaFileContext {
     fn insert_table_ref_type(&mut self, name: &TableName) {
+        self.inner
+            .catalog
+            .vacate_generated_array_name(name.full_name());
         self.inner.catalog.renamed_types.remove(name.full_name());
         self.inner.catalog.types.insert_table_ref(name);
         self.inner
@@ -245,6 +369,7 @@ impl TypeInfoWrite for SchemaFileContext {
         name: &FullName,
         create_comp_type: &CreateCompositeType,
     ) {
+        self.inner.catalog.vacate_generated_array_name(name);
         self.inner.catalog.renamed_relations.remove(name);
         self.inner.catalog.renamed_types.remove(name);
         self.inner
@@ -265,6 +390,7 @@ impl TypeInfoWrite for SchemaFileContext {
     }
 
     fn insert_create_domain(&mut self, name: &FullName, create_domain: &CreateDomain) {
+        self.inner.catalog.vacate_generated_array_name(name);
         self.inner.catalog.renamed_types.remove(name);
         self.inner
             .catalog
@@ -280,11 +406,11 @@ impl TypeInfoWrite for SchemaFileContext {
     }
 
     fn insert_shell_or_base_type(&mut self, name: &FullName, definition: &TypeDefinition) {
-        self.inner.catalog.renamed_types.remove(name);
-        self.inner
-            .catalog
-            .types
-            .replace_definition(name, definition);
+        let id = self.type_id_impl(name);
+        let catalog = &mut self.inner.catalog;
+        catalog.vacate_generated_array_name(name);
+        catalog.renamed_types.remove(name);
+        catalog.types.store_definition(name, definition.clone(), id);
         if definition.is_shell() {
             self.record_named_extension_member(ObjectKind::TYPE, name);
         } else if definition.has_postgres_array_type() {
@@ -310,10 +436,13 @@ impl TypeInfoWrite for SchemaFileContext {
             self.get_source_path_with_span()
                 .map_or(&[], std::slice::from_ref),
         );
+        let id = self.type_id_impl(old);
         let catalog = &mut self.inner.catalog;
         catalog.renamed_types.insert(old.clone());
         catalog.renamed_types.remove(new);
-        catalog.types.replace_definition(new, &definition);
+        catalog.vacate_generated_array_name(new);
+        catalog.types.store_definition(new, definition.clone(), id);
+        catalog.rename_generated_array(new);
         if is_composite {
             catalog.renamed_relations.insert(old.clone());
             catalog.renamed_relations.remove(new);
@@ -330,11 +459,11 @@ impl TypeInfoWrite for SchemaFileContext {
     fn replace_type_settings(&mut self, name: &FullName, definition: &TypeDefinition) {
         self.inner
             .catalog
-            .types
-            .replace_definition(name, definition);
+            .store_type_definition(name, definition.clone());
     }
 
     fn insert_create_enum(&mut self, name: &FullName, create_enum: &CreateEnum) {
+        self.inner.catalog.vacate_generated_array_name(name);
         self.inner.catalog.renamed_types.remove(name);
         self.inner
             .catalog
@@ -353,6 +482,150 @@ mod type_rename_tests {
         sem::{SemAst, TypeDefinition, TypeReference},
         test_helpers::{ownership::apply_ownership_sql, schema_creation, table_rename},
     };
+
+    #[test]
+    fn type_identity_survives_copy_up_rename_and_old_name_reuse() -> testresult::TestResult {
+        let parent = schema_creation::postgres("CREATE TYPE public.mood AS ENUM ('ok');")?.freeze();
+        let child = schema_creation::child(parent.clone());
+        let mood = FullName::with_schema("public", "mood");
+        let state = FullName::with_schema("public", "state");
+        let original = parent.type_id_impl(&mood).unwrap();
+        let reference = TypeReference::bind_catalog_name(&child, &mood, false).unwrap();
+
+        let child =
+            apply_ownership_sql(child, "ALTER TYPE public.mood ADD VALUE 'other'")?.into_context();
+        assert_eq!(child.type_id_impl(&mood), Some(original));
+        assert_ne!(
+            reference.bound_definition(&child),
+            parent.get_type_impl(&mood)
+        );
+
+        let child =
+            apply_ownership_sql(child, "ALTER TYPE public.mood RENAME TO state")?.into_context();
+        assert_eq!(child.type_id_impl(&state), Some(original));
+        assert_eq!(reference.effective_name(&child), Some(&state));
+        assert_eq!(
+            reference.bound_definition(&child),
+            child.get_type_impl(&state)
+        );
+        assert_eq!(child.type_id_impl(&mood), None);
+
+        let child = apply_ownership_sql(child, "CREATE TYPE public.mood AS ENUM ('replacement')")?
+            .into_context();
+        assert_ne!(child.type_id_impl(&mood).unwrap(), original);
+        let replacement = TypeReference::bind_catalog_name(&child, &mood, false).unwrap();
+        assert_ne!(reference, replacement);
+        assert_eq!(reference.array_type().element_type(), reference);
+        assert!(serde_json::to_value(&reference).is_err());
+        let independent = schema_creation::postgres("CREATE TYPE public.state AS ENUM ('ok');")?;
+        assert_eq!(reference.effective_name(&independent), None);
+        assert_eq!(reference.bound_definition(&independent), None);
+        assert_ne!(
+            TypeReference::bind_catalog_name(&independent, &state, false),
+            Some(reference.clone())
+        );
+        assert_eq!(parent.type_id_impl(&mood), Some(original));
+        assert_eq!(parent.type_id_impl(&state), None);
+        assert_eq!(parent.type_reference_name(&replacement), None);
+        let sibling = schema_creation::child(parent.clone()).freeze();
+        let frozen_child = child.freeze();
+        assert_eq!(parent.type_reference_name(&reference), Some(&mood));
+        assert_eq!(sibling.type_reference_name(&reference), Some(&mood));
+        assert_eq!(frozen_child.type_reference_name(&reference), Some(&state));
+        Ok(())
+    }
+
+    #[test]
+    fn shell_at_reused_name_has_a_new_identity_in_child_catalog() -> testresult::TestResult {
+        let parent = schema_creation::postgres("CREATE TYPE public.mood AS ENUM ('ok');")?.freeze();
+        let mood = FullName::with_schema("public", "mood");
+        let state = FullName::with_schema("public", "state");
+        let original = parent.type_id_impl(&mood).unwrap();
+        let child = schema_creation::child(parent.clone());
+        let child =
+            apply_ownership_sql(child, "ALTER TYPE public.mood RENAME TO state")?.into_context();
+        let child = apply_ownership_sql(child, "CREATE TYPE public.mood")?.into_context();
+        assert_ne!(child.type_id_impl(&mood).unwrap(), original);
+        assert_eq!(child.type_id_impl(&state), Some(original));
+        assert_eq!(parent.type_id_impl(&mood), Some(original));
+        Ok(())
+    }
+
+    #[test]
+    fn replacing_inherited_view_preserves_generated_array_binding() -> testresult::TestResult {
+        let parent = schema_creation::postgres("CREATE VIEW public.v AS SELECT 1 AS id;")?.freeze();
+        let array = FullName::with_schema("public", "_v");
+        let original = parent.array_type_by_catalog_name(&array).unwrap();
+        let child = schema_creation::child(parent.clone());
+        let result =
+            apply_ownership_sql(child, "CREATE OR REPLACE VIEW public.v AS SELECT 2 AS id")?;
+        assert!(result.context().problems().is_empty());
+        let child = result.into_context();
+        assert_eq!(
+            child.array_type_by_catalog_name(&array),
+            Some(original.clone())
+        );
+        assert_eq!(parent.array_type_by_catalog_name(&array), Some(original));
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::inherited(true)]
+    #[case::local(false)]
+    fn renamed_argument_type_keeps_dropped_routine_masked(
+        #[case] inherited: bool,
+    ) -> testresult::TestResult {
+        use crate::context::OwnershipInfoRead;
+
+        let declaration = "CREATE FUNCTION public.f(public.mood) RETURNS integer
+            LANGUAGE sql IMMUTABLE AS 'SELECT 1';";
+        let mut schema = "CREATE TYPE public.mood AS ENUM ('ok');".to_owned();
+        if inherited {
+            schema.push_str(declaration);
+        }
+        let parent = schema_creation::postgres(&schema)?.freeze();
+        let mut child = schema_creation::child(parent.clone());
+        if !inherited {
+            child = apply_ownership_sql(child, declaration)?.into_context();
+        }
+        let name = FullName::with_schema("public", "f");
+        assert_eq!(child.routine_definitions(&name).len(), 1);
+        for ddl in [
+            "DROP FUNCTION public.f(public.mood)",
+            "ALTER TYPE public.mood RENAME TO state",
+            "CREATE TYPE public.mood AS ENUM ('new')",
+        ] {
+            let result = apply_ownership_sql(child, ddl)?;
+            assert!(result.context().problems().is_empty());
+            child = result.into_context();
+            assert!(child.routine_definitions(&name).is_empty());
+        }
+        let child = apply_ownership_sql(child, declaration)?.into_context();
+        assert_eq!(child.routine_definitions(&name).len(), 1);
+        let current = TypeReference::bind_catalog_name(
+            &child,
+            &FullName::with_schema("public", "mood"),
+            false,
+        )
+        .unwrap();
+        let previous = TypeReference::bind_catalog_name(
+            &child,
+            &FullName::with_schema("public", "state"),
+            false,
+        )
+        .unwrap();
+        assert!(child.find_exact_function(&name, &[Some(current)]).is_some());
+        assert!(
+            child
+                .find_exact_function(&name, &[Some(previous)])
+                .is_none()
+        );
+        assert_eq!(
+            parent.routine_definitions(&name).len(),
+            usize::from(inherited)
+        );
+        Ok(())
+    }
 
     #[test]
     fn rejected_rename_preserves_catalog_and_history() -> testresult::TestResult {
@@ -414,8 +687,12 @@ mod type_rename_tests {
         let definition = context
             .get_type_impl(&FullName::with_schema("public", "custom"))
             .unwrap();
-        let expected =
-            TypeReference::concrete_type_ref(&FullName::with_schema("public", "renamed"), true);
+        let expected = TypeReference::bind_catalog_name(
+            &context,
+            &FullName::with_schema("public", "renamed"),
+            true,
+        )
+        .unwrap();
         assert_eq!(
             definition.base_type_options().unwrap().element(),
             Some(Some(&expected))
@@ -438,8 +715,12 @@ mod type_rename_tests {
         let table = FullName::with_schema("public", "items");
         for (column, array) in [("m", false), ("ms", true)] {
             let dependent = DependencyIdentity::Column(table.clone(), column.into());
-            let renamed = DependencyIdentity::Type(TypeReference::concrete_type_ref(&new, array));
-            let previous = DependencyIdentity::Type(TypeReference::concrete_type_ref(&old, array));
+            let renamed = DependencyIdentity::Type(
+                TypeReference::bind_catalog_name(&context, &new, array).unwrap(),
+            );
+            let previous = DependencyIdentity::Type(
+                TypeReference::bind_catalog_name(&context, &old, array).unwrap(),
+            );
             let dependencies = context.direct_dependencies(&dependent);
             assert_eq!(dependencies.len(), 1);
             assert_eq!(dependencies[0].target(), &renamed);
@@ -454,15 +735,21 @@ mod type_rename_tests {
                     .contains(&dependencies[0])
             );
         }
-        let scalar = DependencyIdentity::Type(TypeReference::concrete_type_ref(&new, false));
-        let array = DependencyIdentity::Type(TypeReference::concrete_type_ref(&new, true));
+        let scalar = DependencyIdentity::Type(
+            TypeReference::bind_catalog_name(&context, &new, false).unwrap(),
+        );
+        let array = DependencyIdentity::Type(
+            TypeReference::bind_catalog_name(&context, &new, true).unwrap(),
+        );
         assert!(
             context
                 .direct_dependencies(&array)
                 .iter()
                 .any(|edge| edge.target() == &scalar)
         );
-        let domain = DependencyIdentity::Type(TypeReference::concrete_type_ref(&domain, false));
+        let domain = DependencyIdentity::Type(
+            TypeReference::bind_catalog_name(&context, &domain, false).unwrap(),
+        );
         assert!(
             context
                 .direct_dependencies(&domain)
@@ -471,7 +758,7 @@ mod type_rename_tests {
         );
         assert_eq!(
             context.array_type_by_catalog_name(&FullName::with_schema("public", "_state")),
-            Some(TypeReference::concrete_type_ref(&new, true))
+            Some(TypeReference::bind_catalog_name(&context, &new, true).unwrap())
         );
         Ok(())
     }
@@ -511,62 +798,11 @@ mod shell_membership_tests {
     }
 }
 
-#[derive(Clone, Debug, Default)]
-pub(super) struct TypeDefinitionCollection(TrieMap<TypeDefinition>);
-
 impl TypeDefinitionCollection {
-    pub(super) fn visit_names(&self, mut visit: impl FnMut(&FullName)) {
-        for (_, definition) in self.0.iter() {
-            if let Some(name) = definition.full_name() {
-                visit(name);
-            }
-        }
-    }
-
-    fn generated_array_type(
-        &self,
-        key: &FullName,
-        renamed_types: &std::collections::HashSet<FullName>,
-    ) -> Option<TypeReference> {
-        let alias = key.name().as_str().strip_prefix('_')?;
-        let mut matches = self.0.iter().filter_map(|(_, definition)| {
-            let name = definition.full_name()?;
-            if name.schema() != key.schema()
-                || name.catalog() != key.catalog()
-                || !definition.has_postgres_array_type()
-                || renamed_types.contains(name)
-            {
-                return None;
-            }
-            let element = name.name().as_str();
-            // PostgreSQL reserves one byte of its 63-byte identifier for the prefix.
-            let mut end = element.len().min(62);
-            while !element.is_char_boundary(end) {
-                end -= 1;
-            }
-            if alias == &element[..end] {
-                Some(TypeReference::concrete_type_ref(name, true))
-            } else {
-                None
-            }
-        });
-        let result = matches.next()?;
-        if matches.next().is_none() {
-            Some(result)
-        } else {
-            None
-        }
-    }
-
-    pub(super) fn replace_definition(&mut self, key: &FullName, definition: &TypeDefinition) {
-        self.0.insert(&key.to_string(), definition.clone());
-    }
-
     fn defined_type_references(&self) -> impl Iterator<Item = TypeReference> + '_ {
-        self.0.iter().filter_map(|(_, definition)| {
-            let name = definition.full_name().filter(|_| !definition.is_shell())?;
-            Some(TypeReference::concrete_type_ref(name, false))
-        })
+        self.iter()
+            .filter(|(_, definition)| !definition.is_shell())
+            .map(|(name, _)| TypeReference::concrete_type_ref(name, false))
     }
 
     fn cast_source_types(&self) -> Vec<TypeReference> {
@@ -583,23 +819,22 @@ impl TypeDefinitionCollection {
     where
         TBaseContext: BaseParseContext + std::fmt::Debug,
     {
-        if let Some(v) = self.0.get(&key.to_string()) {
-            Some(v)
-        } else {
-            base.get_type_impl(key)
+        match self.definition_named(key) {
+            Some(definition) => Some(definition),
+            None => base.get_type_impl(key),
         }
     }
 
     pub(super) fn insert_table_ref(&mut self, table_name: &TableName) {
         let table_ref = TypeDefinition::table_ref(table_name);
-        self.0
-            .insert(&table_name.full_name().to_string(), table_ref);
+        self.store_definition(table_name.full_name(), table_ref, None);
     }
 
     pub(super) fn insert_create_enum(&mut self, name: &FullName, create_enum: &CreateEnum) {
-        self.0.insert(
-            &name.to_string(),
+        self.store_definition(
+            name,
             TypeDefinition::from(&create_enum.with_name(name)),
+            None,
         );
     }
 
@@ -608,12 +843,10 @@ impl TypeDefinitionCollection {
         name: &FullName,
         create_comp_type: &CreateCompositeType,
     ) {
-        self.0
-            .insert(&name.to_string(), TypeDefinition::from(create_comp_type));
+        self.store_definition(name, TypeDefinition::from(create_comp_type), None);
     }
 
     pub(super) fn insert_create_domain(&mut self, name: &FullName, create_domain: &CreateDomain) {
-        self.0
-            .insert(&name.to_string(), TypeDefinition::from(create_domain));
+        self.store_definition(name, TypeDefinition::from(create_domain), None);
     }
 }

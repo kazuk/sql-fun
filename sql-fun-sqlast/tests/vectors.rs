@@ -5,8 +5,8 @@ mod test_helpers;
 
 use crate::test_helpers::heavy;
 use ::sql_fun_sqlast::{
-    context::TypeInfoRead,
-    sem::{CastResolution, TypeReference},
+    context::{BaseParseContext, TypeInfoRead},
+    sem::{CastResolution, ColumnReferenceExpr, SemScalarExpr, TypeReference},
 };
 
 #[rstest::rstest]
@@ -34,26 +34,33 @@ fn builtin_vector_results(
     );
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
     let column = query.result_columns().get_column_at(0).unwrap();
-    assert_eq!(
-        column.col_type(),
-        &Some(TypeReference::from_master_type_name(expected))
-    );
+    assert!(analyzed.context().same_catalog_type(
+        column.col_type().as_ref().unwrap(),
+        &TypeReference::from_master_type_name(expected)
+    ));
     let expression = column.expression().unwrap();
     if let Some(function) = expression.as_function_call() {
         assert!(function.overload().is_some());
         assert!(!function.args().is_empty());
         for argument in function.args() {
-            assert_eq!(
-                argument.arg_expr().get_type().as_ref(),
-                argument.arg_definition().as_ref().unwrap().get_type()
+            assert!(
+                analyzed.context().same_catalog_type(
+                    &argument.arg_expr().get_type().unwrap(),
+                    argument
+                        .arg_definition()
+                        .as_ref()
+                        .unwrap()
+                        .get_type()
+                        .unwrap()
+                )
             );
         }
     } else {
-        let retained = ::serde_json::to_value(expression)?;
-        assert!(
-            retained["TypeCast"]["resolution"].is_object()
-                || retained["Constrained"]["semantic_call"].is_object()
-        );
+        match expression {
+            SemScalarExpr::TypeCast(cast) => assert!(cast.resolution().is_resolved()),
+            SemScalarExpr::Constrained(_) => assert!(expression.get_type().is_some()),
+            _ => panic!("expected cast or constrained call"),
+        }
     }
     Ok(())
 }
@@ -121,11 +128,17 @@ fn vector_element_cast_context_is_preserved(
         assignment
     );
     assert_eq!(
-        context.get_implicit_castable(&source).contains(&target),
+        context
+            .get_implicit_castable(&source)
+            .iter()
+            .any(|actual| context.same_catalog_type(actual, &target)),
         implicit
     );
     assert_eq!(
-        context.cast_sources(&target, false).contains(&source),
+        context
+            .cast_sources(&target, false)
+            .iter()
+            .any(|actual| context.same_catalog_type(actual, &source)),
         implicit
     );
     Ok(())
@@ -148,15 +161,17 @@ fn vector_from_functions_retain_output_bindings() -> testresult::TestResult {
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
     for (index, expected) in [(0, "int2"), (1, "int2"), (2, "int4")] {
         let column = query.result_columns().get_column_at(index).unwrap();
-        assert_eq!(
-            column.col_type(),
-            &Some(TypeReference::from_master_type_name(expected))
-        );
-        let retained = ::serde_json::to_value(column.expression().unwrap())?;
-        let binding = &retained["ColumnRef"]["TableFuncColumn"];
-        assert!(binding["table_function"].is_object());
-        assert!(binding["column_def"].is_object());
-        assert_eq!(binding["args"].as_array().unwrap().len(), 1);
+        assert!(analyzed.context().same_catalog_type(
+            column.col_type().as_ref().unwrap(),
+            &TypeReference::from_master_type_name(expected)
+        ));
+        let SemScalarExpr::ColumnRef(ColumnReferenceExpr::TableFuncColumn(binding)) =
+            column.expression().unwrap()
+        else {
+            panic!("expected table-function column binding");
+        };
+        assert!(binding.overload().is_some());
+        assert_eq!(binding.arguments().len(), 1);
     }
     Ok(())
 }
@@ -178,10 +193,10 @@ fn vector_operator_binding_keeps_named_inputs(#[case] vector: &str) -> testresul
     );
     let query = analyzed.ast().clone().into_select_statemtnt().unwrap();
     let column = query.result_columns().get_column_at(0).unwrap();
-    assert_eq!(
-        column.col_type(),
-        &Some(TypeReference::from_master_type_name("bool"))
-    );
+    assert!(analyzed.context().same_catalog_type(
+        column.col_type().as_ref().unwrap(),
+        &TypeReference::from_master_type_name("bool")
+    ));
     let expression = column.expression().unwrap();
     assert!(
         expression
@@ -190,10 +205,14 @@ fn vector_operator_binding_keeps_named_inputs(#[case] vector: &str) -> testresul
             .resolution()
             .is_resolved()
     );
-    let encoded = ::serde_json::to_value(expression)?;
-    let call = &encoded["Arith"]["OpBinary"];
-    let expected = ::serde_json::to_value(TypeReference::from_master_type_name(vector))?;
-    assert_eq!(call["left_arg_type"], expected);
-    assert_eq!(call["right_arg_type"], expected);
+    let (left, right) = expression.binary_operator_operands().unwrap();
+    let expected = TypeReference::from_master_type_name(vector);
+    for operand in [left, right] {
+        assert!(
+            analyzed
+                .context()
+                .same_catalog_type(&operand.get_type().unwrap(), &expected)
+        );
+    }
     Ok(())
 }

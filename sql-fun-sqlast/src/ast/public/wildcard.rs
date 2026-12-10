@@ -71,7 +71,7 @@ mod tests {
         let groups = expansions(&owner);
         assert_eq!(groups.len(), 2);
         assert_ne!(groups.groups()[0].location(), groups.groups()[1].location());
-        assert_eq!(groups.rewrite(&mut owner).unwrap(), 2);
+        assert_eq!(groups.rewrite(&mut owner, &catalog()).unwrap(), 2);
         let emitted = owner.deparse_sql(Dialect::postgres()).unwrap();
         assert!(!emitted.contains('*'), "{emitted}");
         assert!(
@@ -111,7 +111,7 @@ mod tests {
             .synchronize_target_locations(statement(&before))
             .unwrap();
         let groups = expansions(&owner);
-        assert_eq!(groups.rewrite(&mut owner).unwrap(), 1);
+        assert_eq!(groups.rewrite(&mut owner, &catalog()).unwrap(), 1);
     }
 
     #[test]
@@ -150,6 +150,6 @@ mod tests {
             .synchronize_target_locations(statement(&rendered))
             .unwrap();
         let groups = expansions(&owner);
-        assert_eq!(groups.rewrite(&mut owner).unwrap(), 2);
+        assert_eq!(groups.rewrite(&mut owner, &catalog()).unwrap(), 2);
     }
 }

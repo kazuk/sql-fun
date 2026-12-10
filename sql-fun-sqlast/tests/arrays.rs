@@ -1,8 +1,8 @@
 //! ARRAY semantics through the maintained SQL analysis boundary.
 
 use ::sql_fun_sqlast::{
-    context::ParseContext,
-    sem::{PgBuiltInType, SemAst, TypeReference},
+    context::{BaseParseContext, ParseContext},
+    sem::{PgBuiltInType, SemAst, SemScalarExpr, TypeReference},
 };
 // Shared support lives below tests/ to avoid an extra Cargo test target.
 #[path = "test_helpers/shared.rs"]
@@ -67,12 +67,13 @@ fn invalid_arrays_keep_failure_and_allow_next_statement(
         .unwrap()
         .expression()
         .unwrap();
-    let encoded = ::serde_json::to_value(expression)?;
-    let array = encoded
-        .get("Array")
-        .unwrap_or(&encoded["TypeCast"]["arg"]["Array"]);
-    assert_eq!(array["values"].as_array().unwrap().len(), count);
-    assert_eq!(array["types"], ::serde_json::json!([]));
+    let operand = match expression {
+        SemScalarExpr::TypeCast(cast) => cast.argument(),
+        _ => expression,
+    };
+    let array = operand.as_array().expect("array expression");
+    assert_eq!(array.values().len(), count);
+    assert_eq!(array.types().admissible_types(), Some([].as_slice()));
     let context = analyzed.into_context();
     let next = SemAst::from_ast(
         &::sql_fun_sqlast::parse_statements(
@@ -200,17 +201,24 @@ fn anonymous_record_arrays_keep_their_element_fields(
     assert_eq!(ty.is_array(), Some(true));
     let element = analyzed.context().get_array_item_type(ty).unwrap();
     assert!(element.is_record());
-    assert_eq!(
-        element
-            .type_definition()
-            .unwrap()
-            .get_member_type(analyzed.context(), "pg_control_version"),
-        Some(PgBuiltInType::int4())
+    let member = element
+        .type_definition()
+        .unwrap()
+        .get_member_type(analyzed.context(), "pg_control_version")
+        .unwrap();
+    assert!(
+        analyzed
+            .context()
+            .same_catalog_type(&member, &PgBuiltInType::int4())
     );
     let array = column.expression().unwrap().as_array().unwrap();
     assert_eq!(array.values().len(), count);
-    let encoded = ::serde_json::to_value(array)?;
-    assert!(!encoded.is_null());
+    assert!(
+        array
+            .values()
+            .iter()
+            .all(|value| value.get_type().is_some())
+    );
     Ok(())
 }
 
@@ -265,13 +273,18 @@ fn late_constraints_reach_array_results(
         "{:?}",
         analyzed.context().problems()
     );
+    let domain = analyzed
+        .context()
+        .parameter_constraints()
+        .result_column(0)
+        .unwrap();
+    let expected = TypeReference::from_master_type_name(ty);
     assert!(
-        analyzed
-            .context()
-            .parameter_constraints()
-            .result_column(0)
+        domain
+            .admissible_types()
             .unwrap()
-            .allows(&TypeReference::from_master_type_name(ty))
+            .iter()
+            .any(|actual| { analyzed.context().same_catalog_type(actual, &expected) })
     );
     Ok(())
 }
@@ -311,16 +324,24 @@ fn ordinary_array_equality_retains_binding_and_types(
             .resolution()
             .is_resolved()
     );
-    let encoded = ::serde_json::to_value(expression)?;
-    let call = &encoded["Arith"]["OpBinary"];
-    let expected = ::serde_json::to_value(TypeReference::from_master_type_name(array_type))?;
-    assert_eq!(call["left_arg_type"], expected);
-    assert_eq!(call["right_arg_type"], expected);
-    assert_eq!(
-        call["return_type"],
-        ::serde_json::to_value(PgBuiltInType::bool())?
+    let call = expression
+        .as_binary_operator()
+        .expect("resolved binary operator");
+    let expected = TypeReference::from_master_type_name(array_type);
+    let (left, right) = expression.binary_operator_operands().unwrap();
+    for operand in [left, right] {
+        assert!(
+            analyzed
+                .context()
+                .same_catalog_type(&operand.get_type().unwrap(), &expected)
+        );
+    }
+    assert!(
+        analyzed
+            .context()
+            .same_catalog_type(call.get_return_type(), &PgBuiltInType::bool())
     );
-    assert_eq!(call["strict"], true);
+    assert!(call.is_strict());
     Ok(())
 }
 
@@ -343,9 +364,7 @@ fn invalid_array_equality_retains_failure(#[case] expression: &str) -> testresul
             .resolution()
             .is_resolved()
     );
-    let encoded = ::serde_json::to_value(expression)?;
-    let call = &encoded["Arith"]["UndefinedOperator"];
-    assert!(!call["larg"].is_null());
-    assert!(!call["rarg"].is_null());
+    assert!(expression.as_binary_operator().is_none());
+    assert!(expression.binary_operator_operands().is_some());
     Ok(())
 }

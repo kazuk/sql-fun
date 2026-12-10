@@ -34,12 +34,15 @@ mod type_info;
 mod view_info;
 
 pub(crate) use self::schema_file_context::IndexRenameTargetUpdate;
+use crate::sem::{TypeDefinition, TypeReference};
+
+pub(crate) mod operator_lookup;
 
 pub use self::{
     access_method_info::{AccessMethodInfoRead, AccessMethodInfoWrite},
     base_context::{BaseContext, PgBuiltInFunctions, PgBuiltinCasts, PgBuiltinOperators},
     base_parse_context::{BaseParseContext, NamedCatalogKind, OperatorSignatureVisitor},
-    cast_info::{CastCatalogLayer, CastInfoRead},
+    cast_info::{CastCatalogLayer, CastDeclarationLayer, CastInfoRead},
     conflict_info::ConflictInfoRead,
     diagnostic::DiagnosticContext,
     foreign_data_wrapper_info::{ForeignDataWrapperInfoRead, ForeignDataWrapperInfoWrite},
@@ -69,7 +72,7 @@ pub use self::{
         TriggerInfoRead, TriggerInfoWrite, TriggerInventoryMember, TriggerInventoryScope,
     },
     type_hint::{ParameterTypeHintRead, ParameterTypeHintWrite},
-    type_info::{TypeInfoRead, TypeInfoWrite},
+    type_info::{TypeId, TypeInfoRead, TypeInfoWrite},
     view_info::{
         ViewDeleteInfoRead, ViewDependents, ViewInfoRead, ViewInfoWrite, ViewInsertInfoRead,
         ViewMergeInfoRead, ViewUpdateInfoRead,
@@ -129,6 +132,38 @@ pub trait ParseContext:
 where
     Self: Sized,
 {
+    /// Identity of the declaration visible under a resolved catalog name.
+    fn catalog_type_id(&self, name: &FullName) -> Option<TypeId> {
+        self.type_id_impl(name)
+    }
+
+    /// Current scalar declaration name in this analysis catalog.
+    fn catalog_type_name(&self, id: TypeId) -> Option<&FullName> {
+        self.type_name_impl(id)
+    }
+
+    /// Definition of the nominal type in this analysis catalog.
+    fn catalog_type_definition(&self, id: TypeId) -> Option<&TypeDefinition> {
+        self.type_definition_impl(id)
+    }
+
+    /// Resolve a written type with the existing dialect and search-path rules.
+    fn resolve_bound_type(&self, written: &TypeReference) -> Option<TypeReference> {
+        self.canonicalize_type_ref(written)
+            .map(|reference| reference.bind_in(self))
+    }
+
+    /// Cast declarations supplied by the current catalog layer.
+    #[doc(hidden)]
+    fn cast_declaration_layer(&self) -> CastDeclarationLayer<'_> {
+        CastDeclarationLayer::new(self)
+    }
+
+    /// Check an exact cast after binding its endpoints in this analysis catalog.
+    fn has_bound_cast(&self, source: &TypeReference, target: &TypeReference) -> bool {
+        self.has_declared_cast(&source.bind_in(self), &target.bind_in(self))
+    }
+
     /// Resolve a SQLite database name, including attached databases known to this catalog.
     fn sqlite_database(&self, name: &str) -> Option<SchemaName>;
 
@@ -296,25 +331,8 @@ where
         Ok(true)
     }
 
-    /// Whether this layer is replaying the extracted PostgreSQL builtin catalog.
-    fn is_postgres_builtin_schema(&self) -> bool {
-        false
-    }
-
-    /// Validate an introduced type name in the current PostgreSQL schema source.
-    fn validate_type_introduction_name(&self, name: &str) -> Result<(), AnalysisError> {
-        if self.dialect() == Dialect::postgres()
-            && !self.is_postgres_builtin_schema()
-            && name.starts_with('_')
-        {
-            return Err(AnalysisError::UnsupportedPostgresTypeName(name.to_owned()));
-        }
-        Ok(())
-    }
-
     /// Validate a separate PostgreSQL type-name namespace without publishing a definition.
     fn permits_type_creation(&mut self, name: &FullName) -> Result<bool, AnalysisError> {
-        self.validate_type_introduction_name(name.name().as_str())?;
         if self.get_type_impl(name).is_some() {
             let span = self
                 .get_source_path_with_span()
@@ -415,7 +433,7 @@ where
     fn parameter(&mut self, position: u32) -> SemScalarExpr {
         self.analysis_state_mut().parameter();
         let constraint = if let Some(ty) = self.get_parameter_typehint(position as usize) {
-            InputTypeConstraint::exact(&ty)
+            InputTypeConstraint::exact(&ty.bind_in(self))
         } else {
             InputTypeConstraint::any()
         };
@@ -693,7 +711,8 @@ where
 #[cfg(test)]
 mod type_declaration_name_tests {
     use crate::{
-        sem::AnalysisError,
+        context::ParseContext,
+        names::FullName,
         test_helpers::ownership::{apply_ownership_sql, ownership_context},
     };
 
@@ -704,12 +723,18 @@ mod type_declaration_name_tests {
     #[case::table("CREATE TABLE public._demo (id integer)")]
     #[case::view("CREATE VIEW public._demo AS SELECT 1 AS id")]
     #[case::domain("CREATE DOMAIN public._demo AS integer")]
-    fn rejects_underscore_prefixed_type_identity(#[case] statement: &str) {
-        let result = apply_ownership_sql(ownership_context(), statement);
-        assert!(matches!(
-            result,
-            Err(AnalysisError::UnsupportedPostgresTypeName(name)) if name == "_demo"
-        ));
+    fn accepts_underscore_prefixed_type_identity(
+        #[case] statement: &str,
+    ) -> testresult::TestResult {
+        let result = apply_ownership_sql(ownership_context(), statement)?;
+        assert!(result.context().problems().is_empty());
+        assert!(
+            result
+                .context()
+                .catalog_type_id(&FullName::with_schema("public", "_demo"))
+                .is_some()
+        );
+        Ok(())
     }
 }
 

@@ -30,7 +30,7 @@ impl CreateDomain {
         let name = FullName::from_ast_name(ast.name())?;
         name.name().lint_identifier_length(context)?;
         let base_name = FullName::from_ast_name(ast.base().name())?;
-        let base = context.canonicalize_type_ref(&TypeReference::from_ast(ast.base())?);
+        let base = context.resolve_bound_type(&TypeReference::from_ast(ast.base())?);
         if base.is_none() {
             context.report_analysis_problem(AnalysisProblem::domain_base_type_not_found(
                 &name,
@@ -54,6 +54,7 @@ impl CreateDomain {
         domain.retain_requested_type(&WithTypmod::<TypeReference>::from_ast_declaration(
             ast.base(),
             domain.base_type(),
+            context,
         )?);
         let lookup = FullName::from_optional_ast_name(ast.collation())?
             .map(|name| context.lookup_collation(&name));

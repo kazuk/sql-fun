@@ -10,7 +10,7 @@ use ::sql_fun_server_api::{
 };
 use ::sql_fun_sqlast::{
     ast::Dialect,
-    context::{BaseParseContext, NamedCatalogKind},
+    context::{BaseParseContext, CastInfoRead, FrozenBaseContext, NamedCatalogKind},
     names::{CatalogName, FullName, SchemaName},
     sem::{FunctionParam, Kind, TypeReference},
 };
@@ -41,7 +41,7 @@ impl Session<'_, '_> {
 }
 
 fn summaries(
-    catalog: &impl BaseParseContext,
+    catalog: &FrozenBaseContext,
     args: &ListObjectArgs,
     dialect: Dialect,
 ) -> Vec<ObjectSummary> {
@@ -60,7 +60,7 @@ fn summaries(
 }
 
 fn named_summaries(
-    catalog: &impl BaseParseContext,
+    catalog: &FrozenBaseContext,
     args: &ListObjectArgs,
     dialect: Dialect,
     summaries: &mut Vec<(FullName, ObjectSummary)>,
@@ -79,7 +79,7 @@ fn named_summaries(
 }
 
 fn routine_summaries(
-    catalog: &impl BaseParseContext,
+    catalog: &FrozenBaseContext,
     args: &ListObjectArgs,
     dialect: Dialect,
     summaries: &mut Vec<(FullName, ObjectSummary)>,
@@ -103,12 +103,16 @@ fn routine_summaries(
                 resource_name(name),
                 params.len().to_string(),
             ];
-            fields.extend(params.iter().map(resource_parameter));
-            fields.push(resource_type(overload.ret_type().as_ref()));
+            fields.extend(
+                params
+                    .iter()
+                    .map(|param| resource_parameter(param, catalog)),
+            );
+            fields.push(resource_type(overload.ret_type().as_ref(), catalog));
             let display_hint = params
                 .iter()
                 .filter_map(FunctionParam::get_type)
-                .map(ToString::to_string)
+                .map(|ty| display_type(ty, catalog))
                 .collect::<Vec<_>>()
                 .join(", ");
             summaries.push((
@@ -124,7 +128,7 @@ fn routine_summaries(
 }
 
 fn operator_summaries(
-    catalog: &impl BaseParseContext,
+    catalog: &FrozenBaseContext,
     args: &ListObjectArgs,
     summaries: &mut Vec<(FullName, ObjectSummary)>,
 ) {
@@ -140,8 +144,8 @@ fn operator_summaries(
                     )
                 },
             );
-            let left = resource_type(left);
-            let right = resource_type(right);
+            let left = resource_type(left, catalog);
+            let right = resource_type(right, catalog);
             summaries.push((
                 name.clone(),
                 ObjectSummary::new(
@@ -159,24 +163,28 @@ fn operator_summaries(
 }
 
 fn cast_summaries(
-    catalog: &impl BaseParseContext,
+    catalog: &FrozenBaseContext,
     args: &ListObjectArgs,
     summaries: &mut Vec<(FullName, ObjectSummary)>,
 ) {
     for source in catalog.local_cast_sources() {
-        let Some(name) = source.full_name() else {
+        let Some(name) = catalog.type_reference_name(&source) else {
             continue;
         };
         if !selected(args, ListObjectKind::Cast, name) {
             continue;
         }
         for target in catalog.local_cast_targets(&source) {
-            let source_key = resource_type(Some(&source));
-            let target_key = resource_type(Some(&target));
+            let source_key = resource_type(Some(&source), catalog);
+            let target_key = resource_type(Some(&target), catalog);
             summaries.push((
                 name.clone(),
                 ObjectSummary::new(
-                    format!("({source} AS {target})"),
+                    format!(
+                        "({} AS {})",
+                        display_type(&source, catalog),
+                        display_type(&target, catalog)
+                    ),
                     String::new(),
                     format!(
                         "{}:{source_key}:{target_key}",
@@ -265,7 +273,7 @@ fn resource_name(name: &FullName) -> String {
     encode_resource_name(catalog, schema, local)
 }
 
-fn resource_parameter(parameter: &FunctionParam) -> String {
+fn resource_parameter(parameter: &FunctionParam, catalog: &FrozenBaseContext) -> String {
     let mode = match parameter {
         FunctionParam::In(_) => "I",
         FunctionParam::Out(_) => "O",
@@ -278,14 +286,17 @@ fn resource_parameter(parameter: &FunctionParam) -> String {
     } else {
         ""
     };
-    format!("{mode}{default}!{}", resource_type(parameter.get_type()))
+    format!(
+        "{mode}{default}!{}",
+        resource_type(parameter.get_type(), catalog)
+    )
 }
 
-fn resource_type(reference: Option<&TypeReference>) -> String {
+fn resource_type(reference: Option<&TypeReference>, catalog: &FrozenBaseContext) -> String {
     let Some(reference) = reference else {
         return "!".to_owned();
     };
-    let mut name = match reference.full_name() {
+    let mut name = match catalog.type_reference_name(reference) {
         Some(name) => resource_name(name),
         // An anonymous return row is described by the encoded output parameters.
         None => "!record".to_owned(),
@@ -294,4 +305,16 @@ fn resource_type(reference: Option<&TypeReference>) -> String {
         name.push_str("[]");
     }
     name
+}
+
+fn display_type(reference: &TypeReference, catalog: &FrozenBaseContext) -> String {
+    if let Some(name) = catalog.type_reference_name(reference) {
+        let mut display = name.to_string();
+        if reference.is_array() == Some(true) {
+            display.push_str("[]");
+        }
+        display
+    } else {
+        reference.to_string()
+    }
 }

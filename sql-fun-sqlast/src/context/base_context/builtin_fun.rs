@@ -2,7 +2,9 @@ mod parse_util;
 
 use self::parse_util::{deserialize_braced_list, deserialize_braced_list_opt};
 use crate::{
-    context::base_context::aggregate_info::builtin_aggregate,
+    context::{
+        base_context::aggregate_info::builtin_aggregate, type_info::TypeDefinitionCollection,
+    },
     names::{ColumnName, FullName},
     sem::{
         AnalysisError, ColumnCollection, ColumnDefinition, CompositeFieldCollection,
@@ -77,7 +79,11 @@ impl PgFunctionProto {
         self.returns_set
             .expect("builtin function returns_set metadata")
     }
-    fn matches_input_signature(&self, overload: &OverloadVariant) -> bool {
+    fn matches_input_signature(
+        &self,
+        overload: &OverloadVariant,
+        types: &TypeDefinitionCollection,
+    ) -> bool {
         let input: Vec<_> = overload
             .params()
             .iter()
@@ -85,7 +91,7 @@ impl PgFunctionProto {
             .collect();
         self.args.len() == input.len()
             && self.args.iter().zip(input).all(|(name, parameter)| {
-                parameter.get_type() == Some(&TypeReference::from_master_type_name(name))
+                parameter.get_type() == Some(&types.bind_signature_type(name))
             })
     }
 }
@@ -224,14 +230,29 @@ impl PgBuiltInFunctions {
             .collect()
     }
 
-    pub(super) fn preserves_view_rows(&self, name: &FullName, overload: &OverloadVariant) -> bool {
-        self.property(name, overload, PgFunctionProto::preserves_view_rows)
+    pub(super) fn preserves_view_rows(
+        &self,
+        name: &FullName,
+        overload: &OverloadVariant,
+        types: &TypeDefinitionCollection,
+    ) -> bool {
+        self.property(name, overload, types, PgFunctionProto::preserves_view_rows)
     }
-    pub(super) fn returns_set(&self, name: &FullName, overload: &OverloadVariant) -> bool {
-        self.property(name, overload, PgFunctionProto::returns_set)
+    pub(super) fn returns_set(
+        &self,
+        name: &FullName,
+        overload: &OverloadVariant,
+        types: &TypeDefinitionCollection,
+    ) -> bool {
+        self.property(name, overload, types, PgFunctionProto::returns_set)
     }
-    pub(super) fn is_aggregate(&self, name: &FullName, overload: &OverloadVariant) -> bool {
-        self.property(name, overload, |definition| {
+    pub(super) fn is_aggregate(
+        &self,
+        name: &FullName,
+        overload: &OverloadVariant,
+        types: &TypeDefinitionCollection,
+    ) -> bool {
+        self.property(name, overload, types, |definition| {
             definition
                 .kind
                 .as_deref()
@@ -242,6 +263,7 @@ impl PgBuiltInFunctions {
         &self,
         name: &FullName,
         overload: &OverloadVariant,
+        types: &TypeDefinitionCollection,
         property: impl Fn(&PgFunctionProto) -> bool,
     ) -> bool {
         let definitions = self
@@ -263,7 +285,7 @@ impl PgBuiltInFunctions {
             return common.expect("builtin has overloads");
         }
         for definition in definitions {
-            if definition.matches_input_signature(overload) {
+            if definition.matches_input_signature(overload, types) {
                 return property(definition);
             }
         }
@@ -296,7 +318,11 @@ impl PgBuiltInFunctions {
     }
 
     #[tracing::instrument(skip(self))]
-    pub(super) fn find_function_by_name(&self, name: &FullName) -> Option<CreateFunction> {
+    pub(super) fn find_function_by_name(
+        &self,
+        name: &FullName,
+        types: &TypeDefinitionCollection,
+    ) -> Option<CreateFunction> {
         let local_name = name.name().as_str();
         let func_def = self.function_by_name.get(local_name)?;
 
@@ -310,11 +336,11 @@ impl PgBuiltInFunctions {
                 let mut args = Vec::new();
                 for arg in details.arg_iter() {
                     let arg_name = arg.arg_name.cloned();
-                    let arg_type = Some(TypeReference::from_master_type_name(arg.arg_type));
+                    let arg_type = Some(types.bind_signature_type(arg.arg_type));
                     args.push(arg.arg_mode.function_param(&arg_name, &arg_type));
                 }
 
-                let mut ret_type = TypeReference::from_master_type_name(&overload.ret);
+                let mut ret_type = types.bind_signature_type(&overload.ret);
                 if details.out_args().next().is_some() {
                     let mut composite_fields = CompositeFieldCollection::default();
                     for arg in &args {
@@ -333,14 +359,14 @@ impl PgBuiltInFunctions {
                     false,
                 ));
             } else {
-                let ret_type = Some(TypeReference::from_master_type_name(&overload.ret));
+                let ret_type = Some(types.bind_signature_type(&overload.ret));
                 let params = overload
                     .args
                     .iter()
                     .map(|a| {
                         FunctionParam::new_input_param(
                             &None,
-                            &Some(TypeReference::from_master_type_name(a)),
+                            &Some(types.bind_signature_type(a)),
                             &None,
                         )
                     })
@@ -358,7 +384,7 @@ impl PgBuiltInFunctions {
         {
             let mut columns = Vec::new();
             for out_arg in details.out_args() {
-                let col_type = TypeReference::from_master_type_name(out_arg.arg_type);
+                let col_type = types.bind_signature_type(out_arg.arg_type);
 
                 columns.push(ColumnDefinition::new(
                     &out_arg.arg_name.map(|v| ColumnName::from(v.clone())),
@@ -404,7 +430,10 @@ mod test_declared_builtin_results {
     ) {
         let functions = functions_with_scalar_and_output_overloads();
         let function = functions
-            .find_function_by_name(&FullName::with_schema("pg_catalog", "probe"))
+            .find_function_by_name(
+                &FullName::with_schema("pg_catalog", "probe"),
+                &Default::default(),
+            )
             .unwrap();
         let overload = function.overloads().get_at(index).unwrap();
         assert_eq!(
@@ -437,7 +466,10 @@ mod test_declared_builtin_results {
     ) {
         let functions = functions_with_scalar_and_output_overloads();
         let function = functions
-            .find_function_by_name(&FullName::with_schema("pg_catalog", "probe"))
+            .find_function_by_name(
+                &FullName::with_schema("pg_catalog", "probe"),
+                &Default::default(),
+            )
             .unwrap();
         let overload = function.overloads().get_at(index).unwrap();
         let result = overload.ret_type().as_ref().unwrap();
@@ -496,7 +528,10 @@ mod test_builtin_function_details {
                 ("ts_debug", [7, 8]),
             ] {
                 let function = functions
-                    .find_function_by_name(&FullName::with_schema("pg_catalog", name))
+                    .find_function_by_name(
+                        &FullName::with_schema("pg_catalog", name),
+                        &Default::default(),
+                    )
                     .expect("builtin function exists");
                 let variants: Vec<_> = function.overloads().iter().collect();
                 assert_eq!(variants.len(), parameter_counts.len(), "{version}: {name}");

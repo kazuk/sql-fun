@@ -31,9 +31,15 @@ impl QualifiedName {
 struct SeedType(String, String, bool);
 
 impl SeedType {
-    fn intern(&self, types: &mut HashSet<Arc<TypeReference>>) -> Arc<TypeReference> {
-        let reference =
-            TypeReference::concrete_type_ref(&FullName::with_schema(&self.0, &self.1), self.2);
+    fn intern(
+        &self,
+        types: &mut HashSet<Arc<TypeReference>>,
+        bind: &impl Fn(TypeReference) -> TypeReference,
+    ) -> Arc<TypeReference> {
+        let reference = bind(TypeReference::concrete_type_ref(
+            &FullName::with_schema(&self.0, &self.1),
+            self.2,
+        ));
         if let Some(shared) = types.get(&reference) {
             return shared.clone();
         }
@@ -86,6 +92,7 @@ impl SeedFamily {
     fn into_family(
         self,
         types: &mut HashSet<Arc<TypeReference>>,
+        bind: &impl Fn(TypeReference) -> TypeReference,
     ) -> Result<OperatorFamily, String> {
         let mut family = OperatorFamily::new(OperatorFamilyKey::new(
             FullName::with_schema(&self.schema, &self.name),
@@ -97,8 +104,8 @@ impl SeedFamily {
                 FamilySlot {
                     kind: MemberKind::Operator,
                     number,
-                    left: left.intern(types),
-                    right: right.intern(types),
+                    left: left.intern(types, bind),
+                    right: right.intern(types, bind),
                 },
                 FamilyMember {
                     object: MemberObject::Operator(OperatorName::from_full_name(
@@ -115,8 +122,8 @@ impl SeedFamily {
                 FamilySlot {
                     kind: MemberKind::Function,
                     number,
-                    left: left.intern(types),
-                    right: right.intern(types),
+                    left: left.intern(types, bind),
+                    right: right.intern(types, bind),
                 },
                 FamilyMember {
                     object: MemberObject::Function(function.full_name()),
@@ -131,6 +138,7 @@ impl SeedFamily {
 
 pub(crate) fn load(
     path: &Path,
+    bind: impl Fn(TypeReference) -> TypeReference,
 ) -> Result<HashMap<OperatorFamilyKey, OperatorFamily>, AnalysisError> {
     let invalid_seed = |error: &dyn std::fmt::Display| {
         AnalysisError::unexpected_input_error(&format!("{}: {error}", path.display()))
@@ -142,7 +150,7 @@ pub(crate) fn load(
     let mut types = HashSet::new();
     for row in rows {
         let family = row
-            .into_family(&mut types)
+            .into_family(&mut types, &bind)
             .map_err(|error| invalid_seed(&error))?;
         if families.insert(family.key.clone(), family).is_some() {
             return Err(invalid_seed(&"duplicate operator family"));

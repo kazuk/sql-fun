@@ -86,7 +86,7 @@ impl<C: ParseContext> Declaration<'_, C> {
         let resolve = |name: &TypeName| {
             Ok::<_, AnalysisError>(
                 self.context
-                    .canonicalize_type_ref(&TypeReference::from_ast(name)?),
+                    .resolve_bound_type(&TypeReference::from_ast(name)?),
             )
         };
         let left_type = left.map(resolve).transpose()?.flatten();
@@ -121,7 +121,9 @@ impl<C: ParseContext> Declaration<'_, C> {
         } else {
             false
         };
-        let boolean = identity.result_type(self.context) == Some(&builtin("bool"));
+        let boolean = identity
+            .result_type(self.context)
+            .is_some_and(|ty| ty.same_catalog_type(&builtin("bool"), self.context));
         let mut settings = self
             .context
             .operator_links(identity)

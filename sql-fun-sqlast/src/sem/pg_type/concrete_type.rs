@@ -36,7 +36,7 @@ impl ConcreteTypeReference {
     ///
     pub fn element_type(&self) -> TypeReference {
         assert!(self.is_array);
-        TypeReference::Concrete(Self {
+        TypeReference::Unresolved(Self {
             base: self.base.clone(),
             is_array: false,
         })

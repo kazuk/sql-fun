@@ -3,6 +3,7 @@ use crate::{
         DerivedTable, Expr, FromItem, Name, Query, Statement, Target, TypeName,
         projection::{ProjectionScope, ProjectionScopes, ScopedSource, ScopedSourceEdit},
     },
+    context::ParseContext,
     sem::{
         WildcardExpansion, WildcardRewriteError, WildcardRowsSource, WildcardSourceProjection,
         WildcardTypedRecord, wildcard_expansion::rewrite::rows_source::freeze,
@@ -11,17 +12,23 @@ use crate::{
 };
 // Stage resolved source transformations and commit them in lexical scope order.
 
-pub(super) struct SourcePlans {
+pub(super) struct SourcePlans<'a, C> {
+    context: &'a C,
     edits: Vec<SourceEdit>,
     failure: Option<WildcardRewriteError>,
 }
-impl SourcePlans {
-    pub(super) const fn new() -> Self {
+impl<'a, C: ParseContext> SourcePlans<'a, C> {
+    pub(super) const fn new(context: &'a C) -> Self {
         Self {
+            context,
             edits: Vec::new(),
             failure: None,
         }
     }
+    pub(super) const fn context(&self) -> &C {
+        self.context
+    }
+
     fn add(&mut self, source: &ScopedSource, alias: &str, transform: &SourceTransform) {
         if self
             .edits
@@ -42,11 +49,11 @@ impl SourcePlans {
         }
     }
 }
-impl ScopedSourceEdit for SourcePlans {
+impl<C: ParseContext> ScopedSourceEdit for SourcePlans<'_, C> {
     fn replace_sources(&mut self, scope: usize, projection: &mut ProjectionScope<'_>) {
         for edit in &self.edits {
             if self.failure.is_none() {
-                self.failure = edit.apply_in_scope(scope, projection).err();
+                self.failure = edit.apply_in_scope(scope, projection, self.context).err();
             }
         }
     }
@@ -71,13 +78,16 @@ impl SourceEdit {
         &self,
         owner: usize,
         scope: &mut ProjectionScope<'_>,
+        context: &impl ParseContext,
     ) -> Result<(), WildcardRewriteError> {
         if self.owner != owner {
             return Ok(());
         }
         // This runs only on the isolated staging statement. Rebuilding from its
         // current subtree retains successfully staged child-scope edits.
-        scope.try_transform_source(&self.alias, &mut |source| self.transform.apply(source))
+        scope.try_transform_source(&self.alias, &mut |source| {
+            self.transform.apply(source, context)
+        })
     }
 }
 #[derive(Clone)]
@@ -92,9 +102,13 @@ impl SourceTransform {
     fn rows(source: &WildcardRowsSource) -> Self {
         Self::Rows(source.clone())
     }
-    fn apply(&self, source: &FromItem) -> Result<FromItem, WildcardRewriteError> {
+    fn apply(
+        &self,
+        source: &FromItem,
+        context: &impl ParseContext,
+    ) -> Result<FromItem, WildcardRewriteError> {
         match self {
-            Self::Projection(projection) => projection.freeze_source(source),
+            Self::Projection(projection) => projection.freeze_source(source, context),
             Self::Rows(rows) => rows.freeze_rows_source(source),
         }
     }
@@ -103,7 +117,7 @@ impl WildcardExpansion {
     pub(super) fn prepare_sources(
         &self,
         scopes: &ProjectionScopes,
-        plans: &mut SourcePlans,
+        plans: &mut SourcePlans<'_, impl ParseContext>,
     ) -> Result<(), WildcardRewriteError> {
         let Some(location) = self.location() else {
             return Err(WildcardRewriteError::missing_location());
@@ -128,7 +142,11 @@ impl WildcardExpansion {
     }
 }
 impl WildcardSourceProjection {
-    fn freeze_source(&self, source: &FromItem) -> Result<FromItem, WildcardRewriteError> {
+    fn freeze_source(
+        &self,
+        source: &FromItem,
+        context: &impl ParseContext,
+    ) -> Result<FromItem, WildcardRewriteError> {
         with_stack(|| {
             let mut from = source.clone();
             from.clear_projection_alias();
@@ -143,10 +161,10 @@ impl WildcardSourceProjection {
                 let nested = from
                     .visible_source(projection.alias())
                     .map_err(WildcardRewriteError::from)?;
-                let replacement = projection.freeze_source(&nested)?;
+                let replacement = projection.freeze_source(&nested, context)?;
                 from.replace_visible_source(projection.alias(), &replacement);
             }
-            let targets = self.rewrite_targets()?;
+            let targets = self.rewrite_targets(context)?;
             let query = Query::projection(&targets, &[from]);
             Ok(FromItem::query(DerivedTable::lateral_projection(
                 &query,
@@ -154,7 +172,10 @@ impl WildcardSourceProjection {
             )))
         })
     }
-    fn rewrite_targets(&self) -> Result<Vec<Target>, WildcardRewriteError> {
+    fn rewrite_targets(
+        &self,
+        context: &impl ParseContext,
+    ) -> Result<Vec<Target>, WildcardRewriteError> {
         let bindings = self.qualifiers();
         let mut targets = Vec::new();
         for record in &self.columns {
@@ -162,6 +183,7 @@ impl WildcardSourceProjection {
             let expression = record.projection_expression(
                 bindings,
                 "duplicate-label source has no resolved expression",
+                context,
             )?;
             let Some(name) = column.column_name() else {
                 return Err(WildcardRewriteError::invalid(

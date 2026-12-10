@@ -53,9 +53,9 @@ pub struct CatalogTypeIdentity {
 }
 
 impl CatalogTypeIdentity {
-    fn from_reference(reference: &TypeReference) -> Self {
+    fn from_reference(reference: &TypeReference, context: &impl ParseContext) -> Self {
         let name = reference
-            .full_name()
+            .effective_name(context)
             .expect("resolved declaration type has a name");
         let schema = name
             .schema()
@@ -270,6 +270,7 @@ impl OperatorClassDefinition {
         input: &TypeReference,
         default: bool,
         storage: Option<&TypeReference>,
+        context: &impl ParseContext,
     ) -> Self {
         Self {
             schema: name
@@ -289,9 +290,10 @@ impl OperatorClassDefinition {
                 name: family.name().name().as_str().to_owned(),
                 access_method: family.method().to_owned(),
             },
-            input_type: CatalogTypeIdentity::from_reference(input),
+            input_type: CatalogTypeIdentity::from_reference(input, context),
             default,
-            key_type: storage.map(CatalogTypeIdentity::from_reference),
+            key_type: storage
+                .map(|reference| CatalogTypeIdentity::from_reference(reference, context)),
             declared_input: Some(input.clone()),
         }
     }
@@ -300,11 +302,10 @@ impl OperatorClassDefinition {
         self.family.access_method() == key.method() && self.family.qualified_name() == *key.name()
     }
 
-    pub(crate) fn has_input(&self, typ: &TypeReference) -> bool {
-        match &self.declared_input {
-            Some(input) => input == typ,
-            None => self.input_type.type_reference() == *typ,
-        }
+    pub(crate) fn input_reference(&self) -> TypeReference {
+        self.declared_input
+            .clone()
+            .unwrap_or_else(|| self.input_type.type_reference())
     }
 
     pub(crate) fn matches_name(&self, name: &FullName) -> bool {
@@ -377,7 +378,8 @@ impl<'a> OperatorClasses<'a> {
             if !class.default() || class.access_method() != method {
                 continue;
             }
-            let input = class.input_type().type_reference();
+            let input = class.input_reference();
+            let input = context.resolve_bound_type(&input).unwrap_or(input);
             let Some(rank) = class.default_rank(context, ty, &input) else {
                 continue;
             };
@@ -401,7 +403,7 @@ impl OperatorClassDefinition {
         ty: &TypeReference,
         input: &TypeReference,
     ) -> Option<OperatorClassRank> {
-        if self.has_input(ty) {
+        if context.same_catalog_type(ty, input) {
             return Some(OperatorClassRank::Exact);
         }
         if !ty.is_binary_coercible_to(input, context) {
@@ -437,14 +439,17 @@ mod test_extracted_class_input {
             },
             "default": true, "key_type": null
         }))?;
-        assert!(class.has_input(&TypeReference::concrete_type_ref(
-            &FullName::with_schema("public", "widget"),
-            true,
-        )));
-        assert!(!class.has_input(&TypeReference::concrete_type_ref(
-            &FullName::with_schema("public", "array_catalog_name"),
-            false,
-        )));
+        assert_eq!(
+            class.input_reference(),
+            TypeReference::concrete_type_ref(&FullName::with_schema("public", "widget"), true,)
+        );
+        assert_ne!(
+            class.input_reference(),
+            TypeReference::concrete_type_ref(
+                &FullName::with_schema("public", "array_catalog_name"),
+                false,
+            )
+        );
         Ok(())
     }
 }

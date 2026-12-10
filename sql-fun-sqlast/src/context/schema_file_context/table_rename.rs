@@ -3,16 +3,16 @@
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        FunctionInfoRead, IndexInfoRead, ObjectInfoRead, OwnershipInfoRead, ParseContext,
-        SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
+        IndexInfoRead, ObjectInfoRead, ParseContext, SequenceInfoRead, TableInfoRead, TypeInfoRead,
+        ViewInfoRead,
         dependency::DependencyIdentity,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
     sem::{
-        AlterTable, AnalysisError, ColumnRename, CreateFunction, CreateIndex, CreateRule,
-        CreateSequence, CreateTable, CreateTrigger, OverloadVariant, RuleIdentity, RuleReferences,
-        TriggerIdentity, TriggerReferences, TypeDefinition, ViewLike,
+        AlterTable, AnalysisError, ColumnRename, CreateIndex, CreateRule, CreateSequence,
+        CreateTable, CreateTrigger, RuleIdentity, RuleReferences, TriggerIdentity,
+        TriggerReferences, TypeDefinition, ViewLike,
     },
 };
 
@@ -43,8 +43,19 @@ impl SchemaFileContext {
                     .catalog
                     .rename_extension_member(kind, &key, destination.full_name());
             }
+            let id = self.inner.catalog.type_id_impl(&key);
             self.inner.catalog.renamed_types.insert(key.clone());
-            self.inner.catalog.types.insert_table_ref(destination);
+            self.inner
+                .catalog
+                .vacate_generated_array_name(destination.full_name());
+            self.inner.catalog.types.store_definition(
+                destination.full_name(),
+                TypeDefinition::table_ref(destination),
+                id,
+            );
+            self.inner
+                .catalog
+                .rename_generated_array(destination.full_name());
             self.inner.catalog.rename_table_type_dependencies(
                 &key,
                 destination.full_name(),
@@ -82,10 +93,6 @@ pub(super) struct RenameUpdates {
     views: Vec<(FullName, ViewLike)>,
     triggers: Vec<(TriggerIdentity, CreateTrigger)>,
     rules: Vec<(RuleIdentity, CreateRule)>,
-    types: Vec<(FullName, TypeDefinition)>,
-    routines: Vec<(FullName, Vec<CreateFunction>)>,
-    routine_dependency_moves: Vec<(DependencyIdentity, DependencyIdentity)>,
-    routine_properties: Vec<((FullName, OverloadVariant), bool)>,
     indexes: Vec<CreateIndex>,
     sequences: Vec<CreateSequence>,
 }
@@ -116,8 +123,6 @@ impl RenameUpdates {
     ) -> Result<Self, AnalysisError> {
         let mut updates = Self::default();
         updates.collect_relations(context, &RenameChange::relation(old, new))?;
-        updates.collect_types(context, old, new);
-        updates.collect_routines(context, old, new);
         Ok(updates)
     }
 
@@ -185,50 +190,6 @@ impl RenameUpdates {
         Ok(())
     }
 
-    fn collect_types(&mut self, context: &SchemaFileContext, old: &TableName, new: &TableName) {
-        for reference in context.type_references() {
-            if reference.is_array() == Some(false)
-                && let Some(name) = reference.full_name()
-                && name != old.full_name()
-                && let Some(mut definition) = context.get_type_impl(name).cloned()
-            {
-                let before = definition.clone();
-                definition.rename_relation(old, new);
-                if definition != before {
-                    self.types.push((name.clone(), definition));
-                }
-            }
-        }
-    }
-
-    fn collect_routines(&mut self, context: &SchemaFileContext, old: &TableName, new: &TableName) {
-        for name in context.declared_routine_names() {
-            let mut definitions = context.routine_definitions(&name);
-            let mut changed = false;
-            let mut properties = Vec::new();
-            for definition in &mut definitions {
-                properties.extend(
-                    definition
-                        .overloads()
-                        .renamed_row_properties(context, &name, old, new),
-                );
-                let before = definition.ownership_identity(&name);
-                changed |= definition.rename_relation(old, new);
-                let after = definition.ownership_identity(&name);
-                if before != after {
-                    self.routine_dependency_moves.push((
-                        DependencyIdentity::Routine(before.into()),
-                        DependencyIdentity::Routine(after.into()),
-                    ));
-                }
-            }
-            if changed {
-                self.routine_properties.extend(properties);
-                self.routines.push((name, definitions));
-            }
-        }
-    }
-
     pub(super) fn commit(self, catalog: &mut SchemaCatalog, new: &TableName) {
         for (identity, trigger) in self.triggers {
             catalog.triggers.insert(identity, None);
@@ -239,20 +200,6 @@ impl RenameUpdates {
         for (identity, rule) in self.rules {
             catalog.rules.insert(identity, None);
             catalog.rules.insert(rule.identity().clone(), Some(rule));
-        }
-        for (old, new) in self.routine_dependency_moves {
-            catalog.move_outgoing_type_dependencies(&old, &new);
-        }
-        for (name, definitions) in self.routines {
-            catalog
-                .function_view_rows
-                .retain(|(function, _), _| function != &name);
-            catalog.replaced_routines.insert(name.clone());
-            catalog.functions.replace(&name, &definitions);
-        }
-        catalog.function_view_rows.extend(self.routine_properties);
-        for (name, definition) in self.types {
-            catalog.types.replace_definition(&name, &definition);
         }
         for (name, table) in self.tables {
             catalog.store_table(&name, &table);

@@ -101,11 +101,13 @@ fn convert_explicit(
     context: &mut impl ParseContext,
 ) -> Result<SemScalarExpr, AnalysisError> {
     if let Some(source) = value.get_type()
-        && &source != target
+        && !source.same_catalog_type(target, context)
         && context.get_explicit_cast(&source, target).is_none()
     {
-        context
-            .report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(&source, target))?;
+        context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
+            source.diagnostic_type(context),
+            target.diagnostic_type(context),
+        ))?;
     }
     Ok(SemScalarExpr::explicit_cast(&value, target))
 }
@@ -318,10 +320,11 @@ fn json_result(
     let default_type = if matches!(
         name,
         "json_object" | "json_array" | "json_objectagg" | "json_arrayagg"
-    ) && arguments
-        .iter()
-        .any(|operand| operand.get_type().as_ref() == Some(&pg_type("jsonb")))
-    {
+    ) && arguments.iter().any(|operand| {
+        operand
+            .get_type()
+            .is_some_and(|ty| ty.same_catalog_type(&pg_type("jsonb"), context))
+    }) {
         "jsonb"
     } else {
         default_type
@@ -330,9 +333,9 @@ fn json_result(
     if let Some(target) = &target {
         let base = CommonType::base_type(context, target);
         let valid = match name {
-            "json" | "json_scalar" => is_json_type(target),
+            "json" | "json_scalar" => is_json_type(target, context),
             "json_serialize" => is_json_text(&base, context),
-            _ => is_json_text(&base, context) || is_json_type(&base),
+            _ => is_json_text(&base, context) || is_json_type(&base, context),
         };
         if !name.is_empty() && !valid {
             let problem = if matches!(name, "json" | "json_scalar") {
@@ -422,15 +425,17 @@ fn resolve_json_output<'a>(
     Ok((target, format))
 }
 
-fn is_json_type(value: &TypeReference) -> bool {
-    value == &pg_type("json") || value == &pg_type("jsonb")
+fn is_json_type(value: &TypeReference, context: &impl ParseContext) -> bool {
+    ["json", "jsonb"]
+        .iter()
+        .any(|name| value.same_catalog_type(&pg_type(name), context))
 }
 
 fn is_json_text(value: &TypeReference, context: &impl ParseContext) -> bool {
     if value.is_array() == Some(true) {
         return false;
     }
-    if value == &pg_type("bytea") {
+    if value.same_catalog_type(&pg_type("bytea"), context) {
         return true;
     }
     if let Some(definition) = value.definition_from_catalog(context)
@@ -447,9 +452,9 @@ fn validate_json_input(
 ) -> Result<(), AnalysisError> {
     if let Some(input) = input {
         let base = CommonType::base_type(context, &input);
-        if !is_json_type(&base) && !is_json_text(&base, context) {
+        if !is_json_type(&base, context) && !is_json_text(&base, context) {
             context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
-                &input,
+                input.diagnostic_type(context),
                 &pg_type("json"),
             ))?;
         }
@@ -513,7 +518,9 @@ impl JsonFormat {
         target: &TypeReference,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
-        if !matches!(self.encoding, JsonEncoding::Default) && target != &pg_type("bytea") {
+        if !matches!(self.encoding, JsonEncoding::Default)
+            && !target.same_catalog_type(&pg_type("bytea"), context)
+        {
             return context.report_analysis_problem(AnalysisProblem::query(
                 QueryProblem::InvalidDocument(DocumentProblem::OutputEncodingType),
             ));
@@ -575,7 +582,7 @@ impl JsonFormat {
     ) -> Result<(), AnalysisError> {
         if !matches!(self.encoding, JsonEncoding::Default)
             && let Some(source) = input
-            && CommonType::base_type(context, source) != pg_type("bytea")
+            && !CommonType::base_type(context, source).same_catalog_type(&pg_type("bytea"), context)
         {
             return context.report_analysis_problem(AnalysisProblem::query(
                 QueryProblem::InvalidDocument(DocumentProblem::InputEncodingType),
@@ -598,10 +605,10 @@ impl JsonValue {
             .as_ref()
             .is_none_or(|format| !format.is_explicit())
             && let Some(input) = item.get_type()
-            && CommonType::base_type(context, &input) == pg_type("bytea")
+            && CommonType::base_type(context, &input).same_catalog_type(&pg_type("bytea"), context)
         {
             context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
-                &input,
+                input.diagnostic_type(context),
                 &pg_type("jsonb"),
             ))?;
         }
@@ -866,11 +873,12 @@ impl JsonArrayQuery {
             format.validate_input(input.as_ref(), context)?;
             validate_json_input(input.clone(), context)?;
         }
-        let default_type = if input == Some(pg_type("jsonb")) {
-            "jsonb"
-        } else {
-            "json"
-        };
+        let default_type =
+            if input.is_some_and(|ty| ty.same_catalog_type(&pg_type("jsonb"), context)) {
+                "jsonb"
+            } else {
+                "json"
+            };
         let argument = SemScalarExpr::array_subquery(context, &query)?;
         let mut options = vec![
             DocumentOption::ArrayQuery(0),
@@ -942,14 +950,15 @@ fn coerce_json_default(
     let Some(source) = argument.get_type() else {
         return convert_explicit(argument, target, context);
     };
-    if &source == target {
+    if source.same_catalog_type(target, context) {
         return Ok(argument);
     }
     // PostgreSQL's transformJsonBehavior uses json_populate_type at runtime
     // for jsonb and boolean values. Boolean to int4 (including domains over
     // int4) instead uses PostgreSQL's boolean-to-integer cast.
-    if source == pg_type("jsonb")
-        || (source == pg_type("bool") && CommonType::base_type(context, target) != pg_type("int4"))
+    if source.same_catalog_type(&pg_type("jsonb"), context)
+        || (source.same_catalog_type(&pg_type("bool"), context)
+            && !CommonType::base_type(context, target).same_catalog_type(&pg_type("int4"), context))
     {
         return Ok(argument);
     }
@@ -965,7 +974,8 @@ fn coerce_json_default(
         let conversion = context.get_assignment_cast(&source, target);
         if conversion.is_none() {
             context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
-                &source, target,
+                source.diagnostic_type(context),
+                target.diagnostic_type(context),
             ))?;
         }
         return Ok(SemScalarExpr::implicit_cast_with_conversion(

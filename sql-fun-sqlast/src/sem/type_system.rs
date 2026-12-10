@@ -12,7 +12,7 @@ pub use self::{
 };
 
 use crate::{
-    names::{FullName, TableName},
+    names::FullName,
     sem::{
         AnalysisError, pg_type::TypeReference as PgTypeTypeReference,
         scalar_expr::SemScalarExpr as ScalarExprSemScalarExpr, traversal::SemanticVisitor,
@@ -149,20 +149,6 @@ impl OverloadVariant {
             parameter.visit_references(visitor)?;
         }
         Ok(())
-    }
-
-    pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        if let Some(ty) = &mut self.ret_type {
-            ty.rename_relation(old, new);
-        }
-        for param in &mut self.params {
-            param.rename_relation(old, new);
-        }
-        if let Some(arguments) = &mut self.declaration_arguments {
-            for reference in arguments.iter_mut().flatten() {
-                reference.rename_relation(old, new);
-            }
-        }
     }
 
     pub(crate) fn is_variadic(&self) -> bool {

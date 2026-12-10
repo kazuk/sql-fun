@@ -50,14 +50,12 @@ corresponding inherited values regardless of their order. Inherited values stay
 unavailable when the source catalog lacks them. PostgreSQL validates the
 physical layout at execution.
 
-Array catalog names such as `_name` resolve to the same type as `name[]`
-when the name is available in the builtin catalog or can be determined from
-the declared schema. Schema qualification and the active search path apply.
-Use `name[]` when PostgreSQL assigned a collision-dependent catalog name.
-sql-fun rejects PostgreSQL declarations and renames that introduce an
-underscore-prefixed type name in project or extension SQL
-([#1209](https://github.com/kazuk/sql-fun/issues/1209)). PostgreSQL-owned names
-already recorded in the builtin catalog remain available.
+Array catalog names such as `_name` resolve to the same array as `name[]`
+when that name is assigned in the active catalog. Schema qualification and the
+search path apply. An explicit declaration can use an underscore-prefixed name.
+When it occupies a generated array name, PostgreSQL assigns the array a
+different catalog name. The element notation `name[]` still resolves that array.
+
 An input routine can also introduce the shell through
 [CREATE FUNCTION](create-function.md). The completed type keeps the identity
 used by the support functions. Range type declarations remain unsupported.
@@ -115,9 +113,8 @@ CREATE location is unavailable.
 references, including array references, follow the renamed type. This form
 also accepts domains.
 
-Schema-declared casts continue to use the old type name after a rename.
-Reusing that name can associate the cast with the new type
-([#1483](https://github.com/kazuk/sql-fun/issues/1483)).
+Existing casts remain associated with the renamed declaration. A new type
+created under the retired name does not inherit those casts.
 
 For enums, `ALTER TYPE ... ADD VALUE` appends a label or inserts it next to
 the label specified by `BEFORE` or `AFTER`. `RENAME VALUE` replaces a label

@@ -73,20 +73,13 @@ impl MinMaxExpr {
         if base.is_array() == Some(true) {
             return Self::ordered(context, &base.element_type());
         }
-        let definition = if let Some(definition) = base.type_definition() {
-            Some(definition)
-        } else {
-            context.get_type_impl(
-                base.full_name()
-                    .expect("owned definitions are handled before nominal lookup"),
-            )
-        };
+        let definition = base.definition_from_catalog(context);
         if definition.is_some_and(|definition| definition.has_structural_ordering()) {
             return Some(true);
         }
         // PostgreSQL's default B-tree classes for these concrete families
         // have polymorphic input types, not the concrete result type's name.
-        let direct = if let Some(name) = base.full_name() {
+        let direct = if let Some(name) = base.effective_name(context) {
             context.builtin_type_ordered(name)
         } else {
             None
@@ -95,12 +88,19 @@ impl MinMaxExpr {
             return direct;
         }
         let (category, _) = CommonType::category(context, &base).ok()?;
+        let nominal = base
+            .effective_name(context)
+            .cloned()
+            .map(TypeReference::from_full_name);
+        let range_type = nominal.as_ref().unwrap_or(&base);
         let range_family = category == 'R';
-        let family = if range_family && base.is_range() {
+        let family = if range_family && range_type.is_range() {
             Some("anyrange")
-        } else if range_family && base.is_multi_range() {
+        } else if range_family && range_type.is_multi_range() {
             Some("anymultirange")
-        } else if base == TypeReference::from_master_type_name("int2vector") {
+        } else if base
+            .same_catalog_type(&TypeReference::from_master_type_name("int2vector"), context)
+        {
             // int2vector uses array comparison over int2 despite having a
             // distinct nominal spelling in the legacy type representation.
             Some("anyarray")
@@ -124,9 +124,11 @@ impl MinMaxExpr {
         let target = CommonType::select_common_type(context, inputs)?;
         match Self::ordered(context, &target) {
             Some(true) => {}
-            Some(false) => return Err(MinMaxProblem::not_ordered(&target)),
+            Some(false) => return Err(MinMaxProblem::not_ordered(target.diagnostic_type(context))),
             None => {
-                return Err(MinMaxProblem::missing_comparison_facts(&target));
+                return Err(MinMaxProblem::missing_comparison_facts(
+                    target.diagnostic_type(context),
+                ));
             }
         }
         Ok(target)
@@ -155,7 +157,9 @@ mod comparison_knowledge_tests {
 impl MinMaxExpr {
     fn coerce(&mut self, context: &impl ParseContext, target: &TypeReference) {
         for argument in &mut self.arguments {
-            if argument.get_type().as_ref() != Some(target)
+            if argument
+                .get_type()
+                .is_none_or(|ty| !ty.same_catalog_type(target, context))
                 || SemScalarExpr::common_type_input(argument) == Some(CommonType::unknown())
             {
                 *argument = SemScalarExpr::wrap_resolved_implicit_cast(context, target, argument);

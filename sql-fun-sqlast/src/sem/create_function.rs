@@ -3,7 +3,8 @@ use crate::sem::{AnalysisError, traversal::SemanticVisitor};
 mod ddl;
 use crate::{
     ast::ObjectKind,
-    names::{FullName, TableName},
+    context::TypeId,
+    names::FullName,
     sem::{
         AlterFunction, ColumnCollection, FunctionOverloadCollection, FunctionVolatility,
         ObjectPrivilegeDeclaration, OverloadVariant, OwnerSpecification, OwnershipIdentity,
@@ -34,8 +35,14 @@ pub struct CreateFunction {
 
 #[derive(Debug, Clone)]
 enum FunctionDeclarationOutcome {
-    Applicable(Option<Box<TypeDefinition>>),
+    Applicable(Option<Box<ImplicitShell>>),
     Rejected(String),
+}
+
+#[derive(Debug, Clone)]
+struct ImplicitShell {
+    id: TypeId,
+    definition: TypeDefinition,
 }
 
 impl Default for FunctionDeclarationOutcome {
@@ -60,12 +67,16 @@ impl CreateFunction {
 
     /// The implicit shell to register together with this declaration, if any.
     pub fn implicit_shell(&self) -> Option<&TypeDefinition> {
-        self.outcome.shell()
+        self.outcome.shell().map(|shell| &shell.definition)
+    }
+
+    pub(crate) fn implicit_shell_id(&self) -> Option<TypeId> {
+        self.outcome.shell().map(|shell| shell.id)
     }
 }
 
 impl FunctionDeclarationOutcome {
-    fn shell(&self) -> Option<&TypeDefinition> {
+    fn shell(&self) -> Option<&ImplicitShell> {
         match self {
             Self::Applicable(shell) => shell.as_deref(),
             Self::Rejected(_) => None,
@@ -98,16 +109,6 @@ impl CreateFunction {
             columns.visit_references(visitor)?;
         }
         Ok(())
-    }
-
-    pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) -> bool {
-        let previous = self.clone();
-        self.overloads.rename_relation(old, new);
-        if let Some(columns) = &mut self.returning_columdef {
-            columns.rename_relation(old, new);
-        }
-        !self.overloads.same_signatures(&previous.overloads)
-            || self.returning_columdef != previous.returning_columdef
     }
 
     /// Parallel safety recorded for this definition, if available.

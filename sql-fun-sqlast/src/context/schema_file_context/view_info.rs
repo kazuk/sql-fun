@@ -2,7 +2,7 @@ use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ExtensionInfoRead, ParseContext, RuleInfoWrite, TriggerInfoWrite,
+        BaseParseContext, ExtensionInfoRead, ParseContext, TypeInfoRead, RuleInfoWrite, TriggerInfoWrite,
         ViewDependents, ViewInfoRead, ViewInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
@@ -99,6 +99,8 @@ impl CatalogDependent for DependentViewDefault {
 pub(super) struct ViewDependencies {
     query: Vec<DependencyIdentity>,
     defaults: Vec<DependencyIdentity>,
+    query_types: Vec<TypeReference>,
+    default_types: Vec<TypeReference>,
     operators: Vec<OperatorIdentity>,
 }
 
@@ -113,6 +115,8 @@ impl ViewDependencies {
         Ok(Self {
             query: query.relations,
             defaults: defaults.relations,
+            query_types: query.types,
+            default_types: defaults.types,
             operators: query.operators,
         })
     }
@@ -122,6 +126,7 @@ impl ViewDependencies {
 struct RelationReferences {
     relations: Vec<DependencyIdentity>,
     operators: Vec<OperatorIdentity>,
+    types: Vec<TypeReference>,
 }
 
 impl SemanticVisitor for RelationReferences {
@@ -152,8 +157,8 @@ impl SemanticVisitor for RelationReferences {
     }
 
     fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
-        if let Some(name) = reference.full_name() {
-            self.relation_identity(name);
+        if !reference.is_dynamic() && !self.types.contains(reference) {
+            self.types.push(reference.clone());
         }
         Ok(())
     }
@@ -291,7 +296,7 @@ impl SchemaCatalog {
                 .operators
                 .iter()
                 .map(DependencyIdentity::operator),
-        );
+        ).chain(dependencies.query_types.iter().filter_map(|ty| self.catalog_type_dependency(ty))).collect::<Vec<_>>();
         let removal = Arc::new(DependentView(id));
         for target in targets {
             self.register_dependency(
@@ -303,7 +308,7 @@ impl SchemaCatalog {
                 ),
             );
         }
-        if !dependencies.defaults.is_empty() {
+        if !dependencies.defaults.is_empty() || !dependencies.default_types.is_empty() {
             let removal = Arc::new(DependentViewDefault(id));
             self.register_dependency(
                 relation.clone(),
@@ -313,13 +318,14 @@ impl SchemaCatalog {
                     removal.clone(),
                 ),
             );
-            for referenced in dependencies
+            let targets: Vec<_> = dependencies
                 .defaults
                 .iter()
-                .filter(|referenced| **referenced != relation)
-            {
+                .filter(|referenced| **referenced != relation).cloned()
+                .chain(dependencies.default_types.iter().filter_map(|ty| self.catalog_type_dependency(ty))).collect();
+            for target in targets {
                 self.register_dependency(
-                    referenced.clone(),
+                    target,
                     DependencyRegistration::new(
                         default.clone(),
                         DependencyKind::Normal,
@@ -416,8 +422,10 @@ mod test_operator_dependencies {
         }
         let base = base.freeze();
         let operator = OperatorName::from_parts(Some("public"), "===");
-        let small = PgBuiltInType::int4();
-        let large = PgBuiltInType::int8();
+        let child = schema_layer(Path::new("child.sql"), &base);
+        let builtin_small = PgBuiltInType::int4();
+        let small = builtin_small.bind_in(&child);
+        let large = PgBuiltInType::int8().bind_in(&child);
         let first_identity = OperatorIdentity::bound(&operator, Some(&small), &small);
         let first = DependencyIdentity::operator(&first_identity);
         let second =
@@ -440,7 +448,6 @@ mod test_operator_dependencies {
                 .id(),
         );
 
-        let child = schema_layer(Path::new("child.sql"), &base);
         assert_eq!(
             child.dependency_targets(&view),
             &[source.clone(), first.clone()]
@@ -512,6 +519,23 @@ impl ViewInfoRead for SchemaCatalog {
             };
             if let Some((name, _)) = self.get_view_by_id(*id) {
                 names.push(name.clone());
+            }
+        }
+        if let Some(id) = self.type_id_impl(name) {
+            for array in [false, true] {
+                let target = DependencyIdentity::Type(TypeReference::bound(id, array));
+                for edge in self.registered_dependents(&target) {
+                    let (id, names) = match edge.dependent() {
+                        DependencyIdentity::View(id) => (id, &mut queries),
+                        DependencyIdentity::ViewDefault(id) => (id, &mut defaults),
+                        _ => continue,
+                    };
+                    if let Some((name, _)) = self.get_view_by_id(*id)
+                        && !names.contains(name)
+                    {
+                        names.push(name.clone());
+                    }
+                }
             }
         }
         ViewDependents::new(queries, defaults)

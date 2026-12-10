@@ -2,13 +2,13 @@ use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ExtensionInfoRead, ObjectInfoRead, ViewInfoRead,
+        BaseParseContext, ExtensionInfoRead, ObjectInfoRead, TypeInfoRead, ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext, view_info::ViewDependencies},
     },
     names::FullName,
     sem::{
         AnalysisError, CreateCompositeType, CreateIndex, CreateSequence, CreateTable,
-        ExtensionMembershipChange, Kind, OwnershipIdentity, ViewLike,
+        ExtensionMembershipChange, Kind, OwnershipIdentity, TypeDefinition, ViewLike,
     },
 };
 
@@ -111,12 +111,13 @@ impl SchemaCatalog {
             let columns = previous.column_dependencies().collect::<Vec<_>>();
             self.clear_view_column_types(columns);
         }
+        let row_type_id = self.type_id_impl(&name);
         self.renamed_relations.remove(&name);
         self.renamed_types.remove(&name);
         self.view_tombstones.remove(&name);
         self.register_view(&name, definition, dependencies)?;
         if let Some(row_type) = row_type {
-            self.types.insert_create_composite_type(&name, &row_type);
+            self.types.store_definition(&name, TypeDefinition::from(&row_type), row_type_id);
             self.register_view_types(&name, definition.id(), &row_type.get_column_collection());
         }
         let kind = if definition.is_materialized() {

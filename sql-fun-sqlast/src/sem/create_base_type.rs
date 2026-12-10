@@ -33,7 +33,6 @@ impl CreateType {
                 ))
             };
         };
-        context.validate_type_introduction_name(name.name().as_str())?;
         if context
             .get_type_impl(&name)
             .is_some_and(|definition| !definition.is_shell())
@@ -100,9 +99,8 @@ impl CreateType {
         // A structural array reference names its element, whose layout is unrelated.
         let source = if let Some(reference) = &like_type
             && reference.is_array() != Some(true)
-            && let Some(name) = reference.full_name()
         {
-            context.get_type_impl(name)
+            reference.definition_from_catalog(context)
         } else {
             None
         };
@@ -145,7 +143,7 @@ mod application_tests {
     use crate::{
         context::{BaseParseContext, ParseContext, TypeInfoRead},
         names::FullName,
-        sem::{AnalysisProblem, SemAst, TypeDefinition, TypeReference, pg_type::TypeStorage},
+        sem::{AnalysisProblem, SemAst, TypeDefinition, pg_type::TypeStorage},
         test_helpers::{
             ownership::{apply_located_ownership_sql, apply_ownership_sql, ownership_context},
             schema_layer,
@@ -262,11 +260,11 @@ mod application_tests {
             Some(TypeStorage::Extended)
         );
         assert_eq!(
-            declaration.like_type(),
-            Some(&TypeReference::concrete_type_ref(
-                &FullName::with_schema("public", "source"),
-                false,
-            ))
+            declaration
+                .like_type()
+                .expect("LIKE source type")
+                .effective_name(result.context()),
+            Some(&FullName::with_schema("public", "source"))
         );
         assert_eq!(
             declaration.support_function_name("input"),
@@ -302,8 +300,7 @@ mod application_tests {
             options.support_function("input").flatten(),
             declaration.support_function_name("input")
         );
-        let round_trip: TypeDefinition = serde_json::from_value(serde_json::to_value(effective)?)?;
-        assert_eq!(&round_trip, effective);
+        assert!(serde_json::to_value(effective).is_err());
         Ok(())
     }
 
@@ -657,6 +654,7 @@ impl BaseTypeOption {
             matches!(self.value(), Some(SyntaxValue::Type(ty)) if !ty.array_bounds().is_empty());
         context
             .resolve_signature_type(&target, array, false)
+            .map(|reference| reference.bind_in(context))
             .ok_or_else(|| invalid(&format!("type {target} does not exist or is incomplete")))
     }
 

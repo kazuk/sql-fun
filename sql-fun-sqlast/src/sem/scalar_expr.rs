@@ -835,6 +835,30 @@ impl SemScalarExpr {
             value.retain_semantic_call(call);
         }
     }
+    /// The selected ordinary binary operator call, when overload resolution succeeded.
+    pub fn as_binary_operator(&self) -> Option<&arith_expr::BinaryOpCallSite> {
+        if let Self::Arith(ArithExpr::OpBinary(call)) = self {
+            Some(call)
+        } else {
+            None
+        }
+    }
+
+    /// Operands of an analyzed binary operator expression, including failed calls.
+    pub fn binary_operator_operands(&self) -> Option<(&Self, &Self)> {
+        match self {
+            Self::Arith(ArithExpr::OpBinary(call)) => Some((call.argument(0)?, call.argument(1)?)),
+            Self::Arith(ArithExpr::UndefinedOperator(call)) => {
+                Some((call.argument(0)?, call.argument(1)?))
+            }
+            Self::Arith(ArithExpr::OpAnyBinary(call)) => Some(call.operands()),
+            Self::Arith(ArithExpr::OpAllBinary(call)) => Some(call.operands()),
+            Self::Arith(ArithExpr::UndefinedOperatorAny(call)) => Some(call.operands()),
+            Self::Arith(ArithExpr::UndefinedOperatorAll(call)) => Some(call.operands()),
+            _ => None,
+        }
+    }
+
     /// Completed operator-name binding retained before and after parameter inference.
     pub fn operator_binding(&self) -> Option<&ResolvedOperator> {
         match self {
@@ -2265,12 +2289,13 @@ impl SemScalarExpr {
     pub(crate) fn projection_expression(
         &self,
         bindings: &WildcardQualifiers,
+        context: &impl ParseContext,
     ) -> Result<AstExpr, WildcardRewriteError> {
         with_stack(|| match self {
             Self::ColumnRef(value) => value.projection_expression(bindings),
-            Self::Coalesce(value) => value.projection_expression(bindings),
-            Self::ImplicitCast(value) => value.projection_expression(bindings),
-            Self::TypeCast(value) => value.projection_expression(bindings),
+            Self::Coalesce(value) => value.projection_expression(bindings, context),
+            Self::ImplicitCast(value) => value.projection_expression(bindings, context),
+            Self::TypeCast(value) => value.projection_expression(bindings, context),
             _ => Err(WildcardRewriteError::invalid(
                 "resolved wildcard expression has no executable projection representation",
             )),
@@ -2280,21 +2305,17 @@ impl SemScalarExpr {
         &self,
         target: &TypeReference,
         bindings: &WildcardQualifiers,
+        context: &impl ParseContext,
     ) -> Result<AstExpr, WildcardRewriteError> {
-        if target.type_definition().is_some() {
-            return Err(WildcardRewriteError::invalid(
-                "wildcard cast target has no SQL type name",
-            ));
-        }
-        let expression = self.projection_expression(bindings)?;
-        let target = TypeName::projection(
-            &Name::from_full_name(
-                target
-                    .full_name()
-                    .expect("owned cast targets rejected above"),
-            ),
-            target.is_array() == Some(true),
-        );
+        let name = target
+            .effective_name(context)
+            .filter(|_| !target.is_dynamic())
+            .ok_or_else(|| {
+                WildcardRewriteError::invalid("wildcard cast target has no SQL type name")
+            })?;
+        let expression = self.projection_expression(bindings, context)?;
+        let target =
+            TypeName::projection(&Name::from_full_name(name), target.is_array() == Some(true));
         Ok(AstExpr::projection_cast(&expression, &target))
     }
 }

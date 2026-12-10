@@ -53,6 +53,16 @@ impl TableFunctionColumnRef {
     pub(super) const fn constraint_binding(&self) -> (&str, &ColumnName) {
         (self.alias.as_str(), &self.column)
     }
+    /// Selected overload of this table-function source.
+    pub const fn overload(&self) -> Option<&OverloadVariant> {
+        self.table_function.as_ref()
+    }
+
+    /// Arguments retained by the table-function source.
+    pub fn arguments(&self) -> &[SemScalarExpr] {
+        self.args.as_slice()
+    }
+
     /// Declaration-local modifiers retained from the table invocation.
     pub const fn type_declaration(&self) -> Option<&WithTypmod<TypeReference>> {
         self.type_declaration.as_ref()

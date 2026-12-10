@@ -274,7 +274,7 @@ impl ExtensionMembershipChange {
             &types,
         );
         Ok(match types.as_slice() {
-            [Some(source), Some(target)] if context.has_declared_cast(source, target) => {
+            [Some(source), Some(target)] if context.has_bound_cast(source, target) => {
                 OwnershipLookup::resolved(&identity)
             }
             _ if !missing.is_empty() => {

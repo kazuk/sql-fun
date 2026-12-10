@@ -6,7 +6,7 @@ mod test_helpers;
 
 use crate::test_helpers::heavy::qualified_columns as heavy;
 use crate::test_helpers::qualified_columns::assert_problem_code;
-use ::sql_fun_sqlast::names::FullName;
+use ::sql_fun_sqlast::{context::BaseParseContext, names::FullName};
 
 #[rstest::rstest]
 #[case::schema("SELECT a.t.id FROM a.t", "a", "t")]
@@ -57,7 +57,11 @@ fn same_named_relations_keep_distinct_qualified_bindings() -> testresult::TestRe
             .table_column_reference()
             .expect("distinct qualified relation binding");
         assert_eq!(binding.relation(), &FullName::with_schema(schema, "t"));
-        assert_eq!(result.col_type(), &Some(expected_type));
+        assert!(
+            analyzed
+                .context()
+                .same_catalog_type(result.col_type().as_ref().unwrap(), &expected_type)
+        );
     }
     Ok(())
 }
@@ -136,10 +140,10 @@ fn checks_exact_database_names_before_local_binding(
             expression.table_column_reference().unwrap().relation(),
             &FullName::with_schema("a", "t")
         );
-        assert_eq!(
-            result.col_type(),
-            &Some(::sql_fun_sqlast::sem::PgBuiltInType::int4())
-        );
+        assert!(analyzed.context().same_catalog_type(
+            result.col_type().as_ref().unwrap(),
+            &::sql_fun_sqlast::sem::PgBuiltInType::int4()
+        ));
     } else {
         assert_problem_code(analyzed.context(), code);
         assert_eq!(expression.qualification_failure().unwrap().code(), code);

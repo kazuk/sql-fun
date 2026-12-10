@@ -186,7 +186,10 @@ impl<C: ParseContext> SemanticVisitorMut for CheckExpression<'_, C> {
             self.valid = false;
             self.context
                 .report_analysis_problem(AnalysisProblem::Check(problem))?;
-        } else if expression.get_type() != Some(PgBuiltInType::bool()) {
+        } else if expression
+            .get_type()
+            .is_none_or(|ty| !ty.same_catalog_type(&PgBuiltInType::bool(), self.context))
+        {
             *expression = SemScalarExpr::wrap_resolved_implicit_cast(
                 self.context,
                 &PgBuiltInType::bool(),

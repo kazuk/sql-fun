@@ -20,7 +20,9 @@ impl OwnershipIdentity {
         context: &mut impl ParseContext,
     ) -> Result<Option<TypeReference>, AnalysisError> {
         let requested = FullName::from_ast_name(ast.name())?;
-        Ok(context.resolve_signature_type(&requested, !ast.array_bounds().is_empty(), false))
+        Ok(context
+            .resolve_signature_type(&requested, !ast.array_bounds().is_empty(), false)
+            .map(|reference| reference.bind_signature(context)))
     }
 }
 
@@ -335,7 +337,7 @@ impl OwnershipIdentity {
         for name in names {
             for definition in context.ownership_definitions(ObjectKind::ROUTINE, name) {
                 let identity = definition.identity();
-                if !Self::contains_signature(&visible, identity) {
+                if !Self::contains_signature(&visible, identity, context) {
                     visible.push(identity.clone());
                 }
             }
@@ -394,9 +396,17 @@ mod test_omitted_routine_signatures_consider_all_visible_search_path_candidates 
 }
 
 impl OwnershipIdentity {
-    fn contains_signature(identities: &[Self], candidate: &Self) -> bool {
+    fn contains_signature(
+        identities: &[Self],
+        candidate: &Self,
+        context: &impl ParseContext,
+    ) -> bool {
         for identity in identities {
-            if identity.arguments() == candidate.arguments() {
+            if identity
+                .arguments()
+                .zip(candidate.arguments())
+                .is_some_and(|(left, right)| context.same_catalog_signature(left, right))
+            {
                 return true;
             }
         }
@@ -479,10 +489,11 @@ impl RequestedIdentity {
                 } else {
                     candidate
                 };
-                if identity
-                    .arguments()
-                    .is_none_or(|args| candidate.arguments() == Some(args))
-                    && !OwnershipIdentity::contains_signature(&visible, &candidate)
+                if identity.arguments().is_none_or(|args| {
+                    candidate
+                        .arguments()
+                        .is_some_and(|candidate| context.same_catalog_signature(candidate, args))
+                }) && !OwnershipIdentity::contains_signature(&visible, &candidate, context)
                 {
                     visible.push(candidate);
                 }

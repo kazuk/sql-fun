@@ -107,5 +107,121 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "renamed_enum_keeps_cast",
+    "sql": "SELECT stage::public.stage_destination AS result FROM public.stage_items",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "type": {
+            "schema_name": "public",
+            "local_name": "stage_destination",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "replacement_enum_does_not_inherit_cast",
+    "sql": "SELECT 'replacement'::public.stage::public.stage_destination AS result",
+    "expected": {
+      "diagnostics": [
+        "explicit_cast_not_defined"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "type": {
+            "schema_name": "public",
+            "local_name": "stage_destination",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "renamed_and_replacement_enum_select_distinct_overloads",
+    "sql": "SELECT public.stage_dispatch(stage) AS original, public.stage_dispatch('replacement'::public.stage) AS replacement FROM public.stage_items",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "original",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "replacement",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "generated_array_collision_keeps_explicit_type_and_both_array_spellings",
+    "sql": "SELECT NULL::public.phase[] AS by_element, NULL::public._phase_1 AS by_catalog_name, NULL::public._phase AS explicit_type",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "by_element",
+          "type": {
+            "schema_name": "public",
+            "local_name": "phase",
+            "is_array": true
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "by_catalog_name",
+          "type": {
+            "schema_name": "public",
+            "local_name": "phase",
+            "is_array": true
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "explicit_type",
+          "type": {
+            "schema_name": "public",
+            "local_name": "_phase",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "dropped_routine_stays_absent_after_argument_type_rename",
+    "sql": "SELECT public.stage_retired(stage) AS result FROM public.stage_items",
+    "expected": {
+      "diagnostics": [
+        "function_not_found"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "unknown"
+        }
+      ]
+    }
   }
 ]

@@ -75,7 +75,7 @@ pub(crate) fn expansions(statement: &Statement) -> WildcardExpansionCollection {
 pub(crate) fn rewritten(sql: &str) -> (Statement, usize) {
     let mut statement = statement(sql);
     let groups = expansions(&statement);
-    let count = groups.rewrite(&mut statement).unwrap();
+    let count = groups.rewrite(&mut statement, &catalog()).unwrap();
     (statement, count)
 }
 

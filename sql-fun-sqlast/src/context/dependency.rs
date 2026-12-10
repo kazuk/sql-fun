@@ -6,8 +6,12 @@ use std::{
 };
 
 use crate::{
-    context::{ParseContext, SchemaFileContext},
-    names::{ColumnName, FullName},
+    ast::ObjectKind,
+    context::{
+        ParseContext, ResolvedTypeReference, SchemaFileContext, TypeInfoRead,
+        type_info::CatalogTypeKey,
+    },
+    names::{ColumnName, FullName, OperatorName},
     sem::{
         AlterConstraint, AlterTable, AnalysisError, CreateTable, DropFunction, DropSequence,
         DropView, OperatorIdentity, OwnershipIdentity, SourcePathWithSpan, TypeReference,
@@ -79,6 +83,100 @@ impl DependencyIdentity {
             | Self::Constraint(name, _)
             | Self::InlineForeignKey(name, _) => Some(name),
             Self::Operator(_) | Self::Type(_) | Self::Routine(_) => None,
+        }
+    }
+}
+
+/// Internal catalog key behind a name-based dependency identity.
+#[doc(hidden)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct DependencyKey(DependencyKeyKind);
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+enum DependencyKeyKind {
+    Type(ResolvedTypeReference),
+    Routine(ObjectKind, FullName, Vec<Option<CatalogTypeKey>>),
+    Operator(OperatorName, Option<CatalogTypeKey>, CatalogTypeKey),
+    Named(DependencyIdentity),
+}
+
+impl DependencyKey {
+    pub(crate) fn bind(
+        catalog: &(impl TypeInfoRead + ?Sized),
+        identity: &DependencyIdentity,
+    ) -> Self {
+        if let DependencyIdentity::Type(reference) = identity
+            && let Some(bound) = ResolvedTypeReference::bind(catalog, reference)
+        {
+            return Self(DependencyKeyKind::Type(bound));
+        }
+        if let DependencyIdentity::Routine(routine) = identity
+            && let Some(arguments) = routine.arguments()
+        {
+            let arguments = arguments
+                .iter()
+                .map(|argument| {
+                    argument
+                        .as_ref()
+                        .map(|ty| CatalogTypeKey::from_reference(catalog, ty))
+                })
+                .collect();
+            return Self(DependencyKeyKind::Routine(
+                routine.kind(),
+                routine.name().clone(),
+                arguments,
+            ));
+        }
+        if let DependencyIdentity::Operator(operator) = identity {
+            let operands = operator.operands();
+            let left = operands
+                .left()
+                .map(|ty| CatalogTypeKey::from_reference(catalog, ty));
+            let right = CatalogTypeKey::from_reference(catalog, operands.right());
+            return Self(DependencyKeyKind::Operator(
+                operator.name().clone(),
+                left,
+                right,
+            ));
+        }
+        Self(DependencyKeyKind::Named(identity.clone()))
+    }
+
+    pub(crate) fn project(
+        &self,
+        catalog: &(impl TypeInfoRead + ?Sized),
+    ) -> Option<DependencyIdentity> {
+        match &self.0 {
+            DependencyKeyKind::Type(bound) => {
+                Some(DependencyIdentity::Type(bound.named_reference(catalog)?))
+            }
+            DependencyKeyKind::Routine(kind, name, arguments) => {
+                let mut projected = Vec::with_capacity(arguments.len());
+                for argument in arguments {
+                    projected.push(Self::project_optional_type(catalog, argument.as_ref())?);
+                }
+                Some(DependencyIdentity::Routine(Arc::new(
+                    OwnershipIdentity::with_arguments(*kind, name, &projected),
+                )))
+            }
+            DependencyKeyKind::Operator(name, left, right) => {
+                let left = Self::project_optional_type(catalog, left.as_ref())?;
+                let right = right.reference(catalog)?;
+                Some(DependencyIdentity::operator(
+                    &OperatorIdentity::from_signature(name.clone(), left, right),
+                ))
+            }
+            DependencyKeyKind::Named(identity) => Some(identity.clone()),
+        }
+    }
+
+    fn project_optional_type(
+        catalog: &(impl TypeInfoRead + ?Sized),
+        ty: Option<&CatalogTypeKey>,
+    ) -> Option<Option<TypeReference>> {
+        match ty {
+            Some(ty) => Some(Some(ty.reference(catalog)?)),
+            None => Some(None),
         }
     }
 }
@@ -271,6 +369,7 @@ pub trait CatalogDependent: std::fmt::Debug + Send + Sync {
 #[derive(Clone, Debug)]
 pub struct DependencyRegistration {
     dependent: DependencyIdentity,
+    catalog_key: Option<DependencyKey>,
     kind: DependencyKind,
     action: Arc<dyn CatalogDependent>,
 }
@@ -284,6 +383,7 @@ impl DependencyRegistration {
     ) -> Self {
         Self {
             dependent,
+            catalog_key: None,
             kind,
             action,
         }
@@ -291,7 +391,26 @@ impl DependencyRegistration {
 
     pub(crate) fn with_dependent(mut self, dependent: DependencyIdentity) -> Self {
         self.dependent = dependent;
+        self.catalog_key = None;
         self
+    }
+
+    pub(crate) fn bind_key(&mut self, catalog: &impl TypeInfoRead) -> DependencyKey {
+        let key = DependencyKey::bind(catalog, &self.dependent);
+        self.catalog_key = Some(key.clone());
+        key
+    }
+
+    pub(crate) fn catalog_key(&self) -> Option<&DependencyKey> {
+        self.catalog_key.as_ref()
+    }
+
+    pub(crate) fn project(&self, catalog: &(impl TypeInfoRead + ?Sized)) -> Option<Self> {
+        let mut registration = self.clone();
+        if let Some(key) = &self.catalog_key {
+            registration.dependent = key.project(catalog)?;
+        }
+        Some(registration)
     }
 
     pub(crate) fn remove(
@@ -324,30 +443,30 @@ impl DependencyRegistration {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct DependencyLayer {
-    targets: HashMap<DependencyIdentity, Vec<DependencyRegistration>>,
-    sources: HashMap<DependencyIdentity, Vec<DependencyIdentity>>,
+    targets: HashMap<DependencyKey, Vec<DependencyRegistration>>,
+    sources: HashMap<DependencyKey, Vec<DependencyKey>>,
 }
 
 impl DependencyLayer {
-    pub(crate) fn get(&self, target: &DependencyIdentity) -> Option<&[DependencyRegistration]> {
+    pub(crate) fn get(&self, target: &DependencyKey) -> Option<&[DependencyRegistration]> {
         self.targets.get(target).map(Vec::as_slice)
     }
 
-    pub(crate) fn sources(&self, dependent: &DependencyIdentity) -> Option<&[DependencyIdentity]> {
+    pub(crate) fn sources(&self, dependent: &DependencyKey) -> Option<&[DependencyKey]> {
         self.sources.get(dependent).map(Vec::as_slice)
     }
 
     pub(crate) fn replace_sources(
         &mut self,
-        dependent: DependencyIdentity,
-        sources: Vec<DependencyIdentity>,
+        dependent: DependencyKey,
+        sources: Vec<DependencyKey>,
     ) {
         self.sources.insert(dependent, sources);
     }
 
     pub(crate) fn replace(
         &mut self,
-        target: DependencyIdentity,
+        target: DependencyKey,
         dependents: Vec<DependencyRegistration>,
     ) {
         self.targets.insert(target, dependents);

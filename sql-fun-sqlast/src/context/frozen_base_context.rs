@@ -656,18 +656,18 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().local_named_objects(visit);
             }
 
-            fn dependency_targets(
+            fn dependency_targets_by_key(
                 &self,
-                dependent: &crate::context::dependency::DependencyIdentity,
-            ) -> &[crate::context::dependency::DependencyIdentity] {
-                self.$catalog().dependency_targets(dependent)
+                key: &$crate::context::dependency::DependencyKey,
+            ) -> &[$crate::context::dependency::DependencyKey] {
+                self.$catalog().dependency_targets_by_key(key)
             }
 
-            fn registered_dependents(
+            fn registered_dependents_by_key(
                 &self,
-                target: &crate::context::dependency::DependencyIdentity,
-            ) -> &[crate::context::dependency::DependencyRegistration] {
-                self.$catalog().registered_dependents(target)
+                key: &$crate::context::dependency::DependencyKey,
+            ) -> &[$crate::context::dependency::DependencyRegistration] {
+                self.$catalog().registered_dependents_by_key(key)
             }
 
             fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {

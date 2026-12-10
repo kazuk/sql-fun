@@ -14,7 +14,7 @@ use crate::{
         OperatorFamilyInfoRead, OperatorInfoRead, RuleInfoRead, SearchPathRead, SequenceInfoRead,
         TableInfoRead, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
         TransformationInfoRead, TriggerInfoRead, TypeInfoRead, ViewInfoRead,
-        dependency::{DependencyEdge, DependencyIdentity, DependencyRegistration},
+        dependency::{DependencyEdge, DependencyIdentity, DependencyKey, DependencyRegistration},
     },
     names::{FullName, OperatorName, TableName, ViewName},
     sem::{
@@ -109,14 +109,32 @@ pub trait BaseParseContext:
     /// Enumerate objects identified by name that belong to this catalog layer.
     fn local_named_objects(&self, _visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {}
 
-    /// Direct dependency registrations for a canonical target.
-    fn registered_dependents(&self, _target: &DependencyIdentity) -> &[DependencyRegistration] {
+    #[doc(hidden)]
+    fn registered_dependents_by_key(&self, _key: &DependencyKey) -> &[DependencyRegistration] {
         &[]
     }
 
-    /// Targets on which the given dependent is directly registered.
-    fn dependency_targets(&self, _dependent: &DependencyIdentity) -> &[DependencyIdentity] {
+    #[doc(hidden)]
+    fn dependency_targets_by_key(&self, _key: &DependencyKey) -> &[DependencyKey] {
         &[]
+    }
+
+    /// Direct dependency registrations rendered in the effective catalog.
+    fn registered_dependents(&self, target: &DependencyIdentity) -> Vec<DependencyRegistration> {
+        let key = DependencyKey::bind(self, target);
+        self.registered_dependents_by_key(&key)
+            .iter()
+            .filter_map(|registration| registration.project(self))
+            .collect()
+    }
+
+    /// Targets on which the given dependent is directly registered.
+    fn dependency_targets(&self, dependent: &DependencyIdentity) -> Vec<DependencyIdentity> {
+        let key = DependencyKey::bind(self, dependent);
+        self.dependency_targets_by_key(&key)
+            .iter()
+            .filter_map(|target| target.project(self))
+            .collect()
     }
 
     /// Direct relationships whose target is the given object.
@@ -130,12 +148,12 @@ pub trait BaseParseContext:
     /// Direct relationships whose dependent is the given object.
     fn direct_dependencies(&self, dependent: &DependencyIdentity) -> Vec<DependencyEdge> {
         self.dependency_targets(dependent)
-            .iter()
+            .into_iter()
             .flat_map(|target| {
-                self.registered_dependents(target)
-                    .iter()
-                    .filter(|registration| registration.dependent() == dependent)
-                    .map(|registration| DependencyEdge::new(target, registration))
+                self.registered_dependents(&target)
+                    .into_iter()
+                    .filter(move |registration| registration.dependent() == dependent)
+                    .map(move |registration| DependencyEdge::new(&target, &registration))
             })
             .collect()
     }

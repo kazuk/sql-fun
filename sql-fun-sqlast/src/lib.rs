@@ -246,7 +246,7 @@ impl PostgresDialect {
             args,
             metadata,
             None,
-            (false, None),
+            None,
         )
     }
 
@@ -268,7 +268,7 @@ impl PostgresDialect {
             args,
             metadata,
             None,
-            (false, Some(configuration)),
+            Some(configuration),
         )
     }
 
@@ -292,7 +292,7 @@ impl PostgresDialect {
             args,
             metadata,
             None,
-            (true, None),
+            None,
         )
     }
 
@@ -316,7 +316,7 @@ impl PostgresDialect {
             args,
             metadata,
             Some((search_path, extension, schema)),
-            (false, None),
+            None,
         )
     }
 
@@ -327,7 +327,7 @@ impl PostgresDialect {
         args: &::sql_fun_core::SqlFunArgs,
         metadata: &::sql_fun_core::SqlFunMetadata,
         extension_script: Option<(&[names::SchemaName], &str, Option<&str>)>,
-        (builtin_schema, lint_configuration): (bool, Option<&::sql_fun_core::LintConfigurations>),
+        lint_configuration: Option<&::sql_fun_core::LintConfigurations>,
     ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
         let statements = split_postgres_statements(&sql_statements)?;
         let mut context = SchemaFileContext::new(dump_file, input_context, args, metadata);
@@ -335,9 +335,6 @@ impl PostgresDialect {
             context.set_lint_configuration(configuration);
         }
         AnalysisError::check_dialect(Dialect::postgres(), context.dialect())?;
-        if builtin_schema {
-            context.mark_postgres_builtin_schema();
-        }
         let previous_search_path = extension_script.map(|(path, extension, schema)| {
             context.enter_extension_script(extension, schema);
             let previous = context.get_search_path().to_vec();

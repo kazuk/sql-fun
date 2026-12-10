@@ -1,7 +1,6 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{
-    context::BaseParseContext,
     error::AnalysisError,
     names::{FullName, TableName},
     sem::{CreateCompositeType, CreateDomain, CreateEnum, TypeDefinition, TypeReference},
@@ -77,7 +76,7 @@ pub(crate) enum CatalogTypeKey {
 
 impl CatalogTypeKey {
     pub(crate) fn from_reference(
-        context: &dyn BaseParseContext,
+        context: &(impl TypeInfoRead + ?Sized),
         reference: &TypeReference,
     ) -> Self {
         match ResolvedTypeReference::bind(context, reference) {
@@ -86,7 +85,10 @@ impl CatalogTypeKey {
         }
     }
 
-    pub(crate) fn reference(&self, context: &dyn BaseParseContext) -> Option<TypeReference> {
+    pub(crate) fn reference(
+        &self,
+        context: &(impl TypeInfoRead + ?Sized),
+    ) -> Option<TypeReference> {
         match self {
             Self::Bound(bound) => bound.named_reference(context),
             Self::Name(reference) => Some(reference.clone()),

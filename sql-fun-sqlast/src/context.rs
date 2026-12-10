@@ -297,25 +297,8 @@ where
         Ok(true)
     }
 
-    /// Whether this layer is replaying the extracted PostgreSQL builtin catalog.
-    fn is_postgres_builtin_schema(&self) -> bool {
-        false
-    }
-
-    /// Validate an introduced type name in the current PostgreSQL schema source.
-    fn validate_type_introduction_name(&self, name: &str) -> Result<(), AnalysisError> {
-        if self.dialect() == Dialect::postgres()
-            && !self.is_postgres_builtin_schema()
-            && name.starts_with('_')
-        {
-            return Err(AnalysisError::UnsupportedPostgresTypeName(name.to_owned()));
-        }
-        Ok(())
-    }
-
     /// Validate a separate PostgreSQL type-name namespace without publishing a definition.
     fn permits_type_creation(&mut self, name: &FullName) -> Result<bool, AnalysisError> {
-        self.validate_type_introduction_name(name.name().as_str())?;
         if self.get_type_impl(name).is_some() {
             let span = self
                 .get_source_path_with_span()
@@ -694,7 +677,8 @@ where
 #[cfg(test)]
 mod type_declaration_name_tests {
     use crate::{
-        sem::AnalysisError,
+        context::TypeInfoRead,
+        names::FullName,
         test_helpers::ownership::{apply_ownership_sql, ownership_context},
     };
 
@@ -705,12 +689,14 @@ mod type_declaration_name_tests {
     #[case::table("CREATE TABLE public._demo (id integer)")]
     #[case::view("CREATE VIEW public._demo AS SELECT 1 AS id")]
     #[case::domain("CREATE DOMAIN public._demo AS integer")]
-    fn rejects_underscore_prefixed_type_identity(#[case] statement: &str) {
-        let result = apply_ownership_sql(ownership_context(), statement);
-        assert!(matches!(
-            result,
-            Err(AnalysisError::UnsupportedPostgresTypeName(name)) if name == "_demo"
-        ));
+    fn accepts_underscore_prefixed_type_identity(
+        #[case] statement: &str,
+    ) -> testresult::TestResult {
+        let context = apply_ownership_sql(ownership_context(), statement)?.into_context();
+        let name = FullName::with_schema("public", "_demo");
+        assert!(context.get_type_impl(&name).is_some());
+        assert!(context.array_type_by_catalog_name(&name).is_none());
+        Ok(())
     }
 }
 

@@ -46,7 +46,7 @@ use crate::{
         ParameterTypeHints, ParseContext, RuleInfoRead, RuleInfoWrite, SearchPathRead,
         SourceAccessService, TableInfoRead, TriggerInfoRead, TriggerInventoryMember,
         TriggerInventoryScope, ViewInfoRead,
-        dependency::{DependencyIdentity, DependencyLayer, DependencyRegistration},
+        dependency::{DependencyKey, DependencyLayer, DependencyRegistration},
         ownership::{ConfiguredRoles, OwnershipCatalog},
     },
     names::{FullName, OperatorName, SchemaName, TableName as NamesTableName},
@@ -91,7 +91,6 @@ struct SchemaFileContextInner {
     lint_configuration: ::sql_fun_core::LintConfigurations,
     catalog: Box<SchemaCatalog>,
     active_extension: Option<String>,
-    postgres_builtin_schema: bool,
     statement_span: StringSpan,
     source_access_service: Option<Box<dyn SourceAccessService>>,
     diagnostic_source: Option<String>,
@@ -160,10 +159,6 @@ pub(super) struct SchemaCatalog {
 }
 
 impl SchemaFileContext {
-    pub(crate) const fn mark_postgres_builtin_schema(&mut self) {
-        self.inner.postgres_builtin_schema = true;
-    }
-
     /// Supply immutable declarations for project lints.
     pub fn set_lint_configuration(&mut self, configuration: &::sql_fun_core::LintConfigurations) {
         self.inner.lint_configuration = configuration.clone();
@@ -205,7 +200,6 @@ impl SchemaFileContext {
                 lint_configuration: Default::default(),
                 statement_span: StringSpan::default(),
                 active_extension: None,
-                postgres_builtin_schema: false,
                 source_access_service: None,
                 diagnostic_source: None,
                 presentations: Vec::new(),
@@ -1180,16 +1174,16 @@ impl BaseParseContext for SchemaCatalog {
         });
     }
 
-    fn dependency_targets(&self, dependent: &DependencyIdentity) -> &[DependencyIdentity] {
+    fn dependency_targets_by_key(&self, key: &DependencyKey) -> &[DependencyKey] {
         self.dependencies
-            .sources(dependent)
-            .unwrap_or_else(|| self.base.dependency_targets(dependent))
+            .sources(key)
+            .unwrap_or_else(|| self.base.dependency_targets_by_key(key))
     }
 
-    fn registered_dependents(&self, target: &DependencyIdentity) -> &[DependencyRegistration] {
+    fn registered_dependents_by_key(&self, key: &DependencyKey) -> &[DependencyRegistration] {
         self.dependencies
-            .get(target)
-            .unwrap_or_else(|| self.base.registered_dependents(target))
+            .get(key)
+            .unwrap_or_else(|| self.base.registered_dependents_by_key(key))
     }
 
     fn sqlite_relation_identity(&self, name: &FullName) -> Option<FullName> {
@@ -1508,10 +1502,6 @@ impl ParseContext for SchemaFileContext {
             return None;
         }
         todo!("SQLite index catalog for ANALYZE (#552)")
-    }
-
-    fn is_postgres_builtin_schema(&self) -> bool {
-        self.inner.postgres_builtin_schema
     }
 
     fn apply_create_cast(mut self, statement: &CreateCast) -> Result<Self, AnalysisError> {

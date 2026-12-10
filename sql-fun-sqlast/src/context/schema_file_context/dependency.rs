@@ -6,8 +6,8 @@ use crate::{
         BaseParseContext, IndexInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
         TypeInfoRead,
         dependency::{
-            CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
-            DependencyRemovalSource,
+            CatalogDependent, DependencyIdentity, DependencyKey, DependencyKind,
+            DependencyRegistration, DependencyRemovalSource,
         },
         schema_file_context::SchemaCatalog,
     },
@@ -129,12 +129,6 @@ impl SchemaCatalog {
         definition: &TypeDefinition,
     ) -> Vec<(DependencyIdentity, DependencyIdentity)> {
         let mut identities = Vec::new();
-        for array in [false, true] {
-            identities.push((
-                DependencyIdentity::Type(TypeReference::concrete_type_ref(old, array)),
-                DependencyIdentity::Type(TypeReference::concrete_type_ref(new, array)),
-            ));
-        }
         if definition.is_composite_type() {
             identities.push((
                 DependencyIdentity::Relation(old.clone()),
@@ -160,12 +154,12 @@ impl SchemaCatalog {
                 edges.push((original.clone(), edge.clone()));
             }
             for target in self.dependency_targets(original) {
-                if !identities.iter().any(|(identity, _)| identity == target) {
+                if !identities.iter().any(|(identity, _)| identity == &target) {
                     edges.extend(
-                        self.registered_dependents(target)
-                            .iter()
+                        self.registered_dependents(&target)
+                            .into_iter()
                             .filter(|edge| edge.dependent() == original)
-                            .map(|edge| (target.clone(), edge.clone())),
+                            .map(|edge| (target.clone(), edge)),
                     );
                 }
             }
@@ -209,20 +203,8 @@ impl SchemaCatalog {
         new: &FullName,
         columns: &ColumnCollection,
     ) {
-        for array in [false, true] {
-            let old_type = DependencyIdentity::Type(TypeReference::concrete_type_ref(old, array));
-            let new_type = DependencyIdentity::Type(TypeReference::concrete_type_ref(new, array));
-            for edge in self.registered_dependents(&old_type).to_vec() {
-                if edge.kind() == DependencyKind::Normal {
-                    self.unregister_dependency(&old_type, edge.dependent());
-                    self.register_normal_type_edge(new_type.clone(), edge.dependent());
-                }
-            }
-        }
-        let old_row = DependencyIdentity::Type(TypeReference::concrete_type_ref(old, false));
-        let old_array = DependencyIdentity::Type(TypeReference::concrete_type_ref(old, true));
-        self.unregister_dependency(&old_row, &old_array);
-        self.unregister_dependency(&DependencyIdentity::Relation(old.clone()), &old_row);
+        let row = DependencyIdentity::Type(TypeReference::concrete_type_ref(new, false));
+        self.unregister_dependency(&DependencyIdentity::Relation(old.clone()), &row);
         self.register_row_type_dependency(new);
         for column in columns.names() {
             self.move_outgoing_type_dependencies(
@@ -338,7 +320,8 @@ mod type_dependency_tests {
         context::{
             BaseParseContext, ParseContext,
             dependency::{
-                DependencyIdentity, DependencyKind, DependencyRegistration, DependencyRemovalSource,
+                DependencyIdentity, DependencyKey, DependencyKind, DependencyRegistration,
+                DependencyRemovalSource,
             },
             schema_file_context::dependency::GeneratedRelationType,
         },
@@ -487,8 +470,9 @@ mod type_dependency_tests {
         let target = named_type("mood", false);
         let column =
             DependencyIdentity::Column(FullName::with_schema("public", "t"), "value".into());
+        let key = DependencyKey::bind(&base, &target);
         let original = base
-            .registered_dependents(&target)
+            .registered_dependents_by_key(&key)
             .iter()
             .find(|edge| edge.dependent() == &column)
             .expect("inherited column registration");
@@ -497,7 +481,7 @@ mod type_dependency_tests {
             "ALTER TABLE t REPLICA IDENTITY FULL;",
         )?;
         let retained = after
-            .registered_dependents(&target)
+            .registered_dependents_by_key(&key)
             .iter()
             .find(|edge| edge.dependent() == &column)
             .expect("effective column registration");
@@ -910,12 +894,13 @@ impl SchemaCatalog {
     pub(super) fn register_dependency(
         &mut self,
         target: DependencyIdentity,
-        registration: DependencyRegistration,
+        mut registration: DependencyRegistration,
     ) {
-        let mut dependents = self.registered_dependents(&target).to_vec();
-        dependents.retain(|edge| edge.dependent() != registration.dependent());
-        let dependent = registration.dependent().clone();
-        let mut targets = self.dependency_targets(&dependent).to_vec();
+        let target = DependencyKey::bind(self, &target);
+        let dependent = registration.bind_key(self);
+        let mut dependents = self.registered_dependents_by_key(&target).to_vec();
+        dependents.retain(|edge| edge.catalog_key() != Some(&dependent));
+        let mut targets = self.dependency_targets_by_key(&dependent).to_vec();
         if !targets.contains(&target) {
             targets.push(target.clone());
         }
@@ -930,13 +915,15 @@ impl SchemaCatalog {
         target: &DependencyIdentity,
         dependent: &DependencyIdentity,
     ) {
-        let mut dependents = self.registered_dependents(target).to_vec();
-        dependents.retain(|edge| edge.dependent() != dependent);
-        let mut targets = self.dependency_targets(dependent).to_vec();
-        targets.retain(|candidate| candidate != target);
+        let target = DependencyKey::bind(self, target);
+        let dependent = DependencyKey::bind(self, dependent);
+        let mut dependents = self.registered_dependents_by_key(&target).to_vec();
+        dependents.retain(|edge| edge.catalog_key() != Some(&dependent));
+        let mut targets = self.dependency_targets_by_key(&dependent).to_vec();
+        targets.retain(|candidate| candidate != &target);
         let dependencies = Arc::make_mut(&mut self.dependencies);
-        dependencies.replace(target.clone(), dependents);
-        dependencies.replace_sources(dependent.clone(), targets);
+        dependencies.replace(target, dependents);
+        dependencies.replace_sources(dependent, targets);
     }
 
     pub(super) fn rekey_dependency_target(

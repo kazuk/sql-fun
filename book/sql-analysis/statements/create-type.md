@@ -50,14 +50,12 @@ corresponding inherited values regardless of their order. Inherited values stay
 unavailable when the source catalog lacks them. PostgreSQL validates the
 physical layout at execution.
 
-Array catalog names such as `_name` resolve to the same type as `name[]`
-when the name is available in the builtin catalog or can be determined from
-the declared schema. Schema qualification and the active search path apply.
-Use `name[]` when PostgreSQL assigned a collision-dependent catalog name.
-sql-fun rejects PostgreSQL declarations and renames that introduce an
-underscore-prefixed type name in project or extension SQL
-([#1209](https://github.com/kazuk/sql-fun/issues/1209)). PostgreSQL-owned names
-already recorded in the builtin catalog remain available.
+Array catalog names such as `_name` and collision-dependent names resolve
+to their generated array types. Schema qualification and the active search
+path apply. An explicitly declared type can begin with an underscore. Its
+name is distinct from the generated array name, which moves when necessary
+to make room for the explicit declaration. Use `name[]` to refer to the
+array without depending on its generated catalog name.
 An input routine can also introduce the shell through
 [CREATE FUNCTION](create-function.md). The completed type keeps the identity
 used by the support functions. Range type declarations remain unsupported.

@@ -403,12 +403,12 @@ impl SchemaCatalog {
             });
         let current = self
             .dependency_targets(&sequence)
-            .iter()
+            .into_iter()
             .find(|target| matches!(target, DependencyIdentity::Column(_, _)));
-        if current == next.as_ref() {
+        if current == next {
             return;
         }
-        if let Some(target) = current.cloned() {
+        if let Some(target) = current {
             self.unregister_dependency(&target, &sequence);
         }
         if let Some(target) = next {
@@ -648,7 +648,8 @@ mod sequence_dependency_lifecycle_tests {
         context::{
             BaseParseContext, MutSourcePathWithSpan, ParseContext, SequenceInfoRead, TableInfoRead,
             dependency::{
-                DependencyDropAnalysis, DependencyIdentity, DependencyKind, DependencyRemovalSource,
+                DependencyDropAnalysis, DependencyIdentity, DependencyKey, DependencyKind,
+                DependencyRemovalSource,
             },
         },
         names::{ColumnName, FullName, TableName},
@@ -683,9 +684,10 @@ mod sequence_dependency_lifecycle_tests {
         child.set_source_path_with_span(&source_span());
         child = apply_ownership_sql(child, "ALTER TABLE items ADD COLUMN unrelated integer")?
             .into_context();
+        let key = DependencyKey::bind(&child, &destination);
         assert!(std::ptr::eq(
-            child.registered_dependents(&destination),
-            renamed_base.registered_dependents(&destination),
+            child.registered_dependents_by_key(&key),
+            renamed_base.registered_dependents_by_key(&key),
         ));
         assert!(child.problems().is_empty(), "{:?}", child.problems());
         assert!(child.registered_dependents(&initial).is_empty());

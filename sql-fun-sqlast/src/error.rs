@@ -28,12 +28,6 @@ pub enum AnalysisError {
     #[error("unexpected input :{0}")]
     UnexpectedInput(String),
 
-    /// Unsupported type name in the declared PostgreSQL schema.
-    #[error(
-        "unsupported PostgreSQL type declaration name {0:?}: names beginning with an underscore are reserved for array catalog references"
-    )]
-    UnsupportedPostgresTypeName(String),
-
     /// Type name is invalid
     #[error("invalid type name ")]
     TypeNameFormat(String),

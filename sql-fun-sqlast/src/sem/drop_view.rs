@@ -426,8 +426,8 @@ impl DropView {
         let targets: Vec<_> = self
             .removals
             .iter()
-            .cloned()
-            .map(DependencyIdentity::Relation)
+            .filter_map(|name| context.get_view_impl(name))
+            .map(|view| DependencyIdentity::View(view.id()))
             .collect();
         match DependencyDropAnalysis::default().resolve_all(
             context,
@@ -437,7 +437,7 @@ impl DropView {
             Ok(removals) => self.dependency_removals = removals,
             Err(dependent) => {
                 self.applicable = false;
-                let Some(name) = dependent.diagnostic_name() else {
+                let Some(name) = dependent.diagnostic_name(context) else {
                     return AnalysisError::raise_unexpected_input(
                         "view removal blocked by a dependency without a relation",
                     );
@@ -448,11 +448,17 @@ impl DropView {
                 return Ok(());
             }
         }
-        self.dependent_views.extend(
-            self.dependency_removals
-                .iter()
-                .filter_map(|edge| edge.dependent().as_relation().cloned()),
-        );
+        self.dependent_views
+            .extend(
+                self.dependency_removals
+                    .iter()
+                    .filter_map(|edge| match edge.dependent() {
+                        DependencyIdentity::View(id) => {
+                            context.get_view_by_id(*id).map(|(name, _)| name.clone())
+                        }
+                        _ => None,
+                    }),
+            );
         self.validate_extension_membership(context)?;
         if self.applicable {
             self.removals.extend(self.dependent_views.iter().cloned());

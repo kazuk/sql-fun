@@ -298,10 +298,10 @@ impl FunctionInfoWrite for SchemaFileContext {
         }
         // A cascade can remove both a view and other views using its row type.
         // Clear every removed view's column edges before masking any row type.
-        for (name, tombstone) in &views {
+        for (_, tombstone) in &views {
             self.inner
                 .catalog
-                .clear_view_column_types(name, tombstone.definition())?;
+                .clear_view_column_types(tombstone.definition().column_dependencies());
         }
         for (name, tombstone) in views {
             self.inner.catalog.mask_view(name, tombstone)?;

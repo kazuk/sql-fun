@@ -60,7 +60,10 @@ pub(crate) fn assert_view_sequence_cascade(
     let sequence = FullName::with_schema("public", "counter");
     let table = FullName::with_schema("public", "sequence_consumer");
     let id = ColumnName::from("id");
-    let view_column = DependencyIdentity::Column(view.clone(), ColumnName::from("n"));
+    let view_column = DependencyIdentity::ViewColumn(
+        parent.get_view_impl(view).unwrap().id(),
+        ColumnName::from("n"),
+    );
     let sequence_id = DependencyIdentity::Sequence(sequence.clone());
     let default_id = DependencyIdentity::ColumnDefault(table.clone(), id.clone());
     assert!(parent.get_view_impl(view).is_some());

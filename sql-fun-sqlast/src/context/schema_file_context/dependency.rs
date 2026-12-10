@@ -14,7 +14,7 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, ColumnCollection, CreateIndex, CreateTable, ForeignKeyColumnConstraint,
-        Kind, TypeDefinition, TypeReference,
+        TypeDefinition, TypeReference,
     },
 };
 
@@ -52,6 +52,25 @@ impl CatalogDependent for GeneratedRelationType {
             return Ok(());
         }
         todo!("remove generated type independently of its owning relation")
+    }
+}
+
+#[derive(Debug)]
+struct GeneratedViewType(crate::sem::ViewId);
+
+impl CatalogDependent for GeneratedViewType {
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        let Some((name, _)) = crate::context::ViewInfoRead::get_view_by_id(context, self.0) else {
+            return Ok(());
+        };
+        if source.removes_view(self.0, name) {
+            return Ok(());
+        }
+        todo!("remove generated type independently of its owning view")
     }
 }
 
@@ -277,17 +296,11 @@ impl SchemaCatalog {
         }
     }
 
-    fn clear_column_type(&mut self, dependent: &DependencyIdentity) {
+    pub(super) fn clear_column_type(&mut self, dependent: &DependencyIdentity) {
         for target in self.dependency_targets(dependent).to_vec() {
             if matches!(target, DependencyIdentity::Type(_)) {
                 self.unregister_dependency(&target, dependent);
             }
-        }
-    }
-
-    pub(super) fn clear_column_types(&mut self, name: &FullName, columns: &ColumnCollection) {
-        for attribute in columns.names() {
-            self.clear_column_type(&DependencyIdentity::Column(name.clone(), attribute));
         }
     }
 
@@ -305,6 +318,31 @@ impl SchemaCatalog {
                 action,
             ),
         );
+    }
+
+    pub(super) fn register_view_types(
+        &mut self,
+        name: &FullName,
+        id: crate::sem::ViewId,
+        columns: &ColumnCollection,
+    ) {
+        let row = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false));
+        let array = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, true));
+        let action = Arc::new(GeneratedViewType(id));
+        self.register_dependency(
+            DependencyIdentity::View(id),
+            DependencyRegistration::new(row.clone(), DependencyKind::Internal, action.clone()),
+        );
+        self.register_dependency(
+            row,
+            DependencyRegistration::new(array, DependencyKind::Internal, action),
+        );
+        for (attribute, reference) in columns.named_types() {
+            self.register_type_reference(
+                &DependencyIdentity::ViewColumn(id, attribute.clone()),
+                reference,
+            );
+        }
     }
 
     pub(super) fn register_row_type_dependency(&mut self, name: &FullName) {
@@ -453,7 +491,14 @@ mod type_dependency_tests {
         assert_edge(
             &child,
             &row,
-            &DependencyIdentity::Relation(FullName::with_schema("public", "v")),
+            &DependencyIdentity::View(
+                crate::context::ViewInfoRead::get_view_impl(
+                    &child,
+                    &FullName::with_schema("public", "v"),
+                )
+                .unwrap()
+                .id(),
+            ),
             DependencyKind::Internal,
         );
         assert!(
@@ -765,10 +810,8 @@ impl SchemaFileContext {
                 table.clone(),
                 constraint.to_owned(),
             ))
-        } else if index.target().kind() == Some(Kind::materialized_view()) {
-            Some(DependencyIdentity::Relation(index.target().name().clone()))
         } else {
-            None
+            index.target().view_id().map(DependencyIdentity::View)
         };
         if let Some(owner) = owner {
             self.register_dependency(

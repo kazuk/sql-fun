@@ -217,7 +217,7 @@
             "local_name": "bool",
             "is_array": false
           },
-          "nullability": "nullable"
+          "nullability": "unknown"
         },
         {
           "name": "replacement",
@@ -226,7 +226,7 @@
             "local_name": "text",
             "is_array": false
           },
-          "nullability": "nullable"
+          "nullability": "unknown"
         }
       ]
     }
@@ -244,7 +244,7 @@
             "local_name": "signature_state",
             "is_array": false
           },
-          "nullability": "nullable"
+          "nullability": "unknown"
         }
       ]
     }

@@ -1088,18 +1088,22 @@ impl BaseParseContext for SchemaCatalog {
                     continue;
                 };
                 let name = operator.full_name().expect("valid operator name");
-                definition.visit_operands(|left, right| visit(&name, left, right));
+                definition
+                    .project_catalog_types(self)
+                    .visit_operands(|left, right| visit(&name, left, right));
             }
         }
     }
 
     fn local_routines(&self, visit: &mut dyn FnMut(&FullName, &CreateFunction)) {
         self.functions.visit_definitions(&mut |name, definition| {
+            let mut definition = definition.clone();
+            definition.project_catalog_types(self);
             if !self
                 .function_tombstones
                 .contains_key(&definition.ownership_identity(name))
             {
-                visit(name, definition);
+                visit(name, &definition);
             }
         });
     }

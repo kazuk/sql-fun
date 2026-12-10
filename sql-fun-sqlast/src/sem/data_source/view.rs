@@ -3,7 +3,7 @@ use crate::{
     names::{AliasName, ColumnName, FullName, ViewName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnReferenceExpr,
-        DataSource, Nullable, ResultColumn, SemScalarExpr, ViewLike, WildcardTypedRecord,
+        DataSource, Nullable, ResultColumn, SemScalarExpr, ViewId, ViewLike, WildcardTypedRecord,
         data_source::{QualifiedSource, qualified::relation_matches},
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
@@ -11,7 +11,8 @@ use crate::{
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ViewDataSource {
-    view: ViewName,
+    #[serde(skip)]
+    id: Option<ViewId>,
     alias: AliasSpec,
 }
 
@@ -24,7 +25,7 @@ impl ViewDataSource {
         alias: Option<&'a AliasSpec>,
     ) -> Option<QualifiedSource<'a>> {
         let alias = alias.unwrap_or(&self.alias);
-        if relation_matches(context, name, self.view.full_name(), alias) {
+        if relation_matches(context, name, self.name(context)?, alias) {
             Some(QualifiedSource::new(source, alias.name()))
         } else {
             None
@@ -54,32 +55,44 @@ impl ViewDataSource {
         column: &ColumnName,
         nullability: Nullable,
     ) -> Result<ColumnReferenceExpr, AnalysisError> {
-        let view = context.get_view(&self.view);
-        let definition = view.and_then(|view| self.column_definition(view, column));
-        let id = view.map(ViewLike::id);
-        if definition.is_none() {
+        let definition = self
+            .definition(context)
+            .and_then(|view| self.column_definition(view, column));
+        if definition.is_none()
+            && let Some(name) = self.name(context)
+        {
+            let name = ViewName::from_full_name(name);
             context.report_analysis_problem(AnalysisProblem::column_not_found_in_view(
-                &self.view, column,
+                &name, column,
             ))?;
         }
         Ok(ColumnReferenceExpr::view_column(
             alias,
             column,
-            id,
+            self.id,
             definition.as_ref(),
             nullability,
         ))
     }
 
-    pub(super) fn from_name(view: &ViewName, alias: &AliasSpec) -> Self {
+    pub(super) fn new(id: ViewId, alias: &AliasSpec) -> Self {
         Self {
-            view: view.clone(),
+            id: Some(id),
             alias: alias.clone(),
         }
     }
 
-    pub const fn view_name(&self) -> &ViewName {
-        &self.view
+    /// Completed catalog binding, available while analyzing in memory.
+    pub const fn view_id(&self) -> Option<ViewId> {
+        self.id
+    }
+
+    pub(crate) fn name<'a>(&self, context: &'a impl ParseContext) -> Option<&'a FullName> {
+        Some(context.get_view_by_id(self.id?)?.0)
+    }
+
+    pub(crate) fn definition<'a>(&self, context: &'a impl ParseContext) -> Option<&'a ViewLike> {
+        Some(context.get_view_by_id(self.id?)?.1)
     }
 
     pub(super) fn push_alias_names(&self, names: &mut Vec<AliasSpec>) {
@@ -106,7 +119,7 @@ impl ViewDataSource {
     ) where
         TParseContext: ParseContext,
     {
-        if let Some(view) = context.get_view(&self.view)
+        if let Some(view) = self.definition(context)
             && self.result_column(view, column).is_some()
         {
             names.push(self.alias.clone());
@@ -119,15 +132,17 @@ impl ViewDataSource {
         &mut self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        visitor.source_binding(self.view.full_name(), &self.alias);
-        visitor.relation_identity(self.view.full_name());
+        if let Some(id) = self.id {
+            visitor.view_binding(id, &self.alias);
+        }
         visitor.relation(None, self.alias.name().as_str(), &[]);
         Ok(())
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
-        visitor.schema_relation(self.view.full_name(), true)?;
-        visitor.source_binding(self.view.full_name(), &self.alias);
-        visitor.relation_identity(self.view.full_name());
+        if let Some(id) = self.id {
+            visitor.schema_view(id)?;
+            visitor.view_binding(id, &self.alias);
+        }
         visitor.relation(None, self.alias.name().as_str(), &[]);
         Ok(())
     }
@@ -140,16 +155,16 @@ impl ViewDataSource {
         context: &impl ParseContext,
         index: usize,
     ) -> Option<WildcardTypedRecord> {
-        WildcardTypedRecord::from_view(alias, &self.view, context, index)
+        WildcardTypedRecord::from_view(alias, self.id?, context, index)
     }
 
-    pub(super) const fn wildcard_relation(&self) -> &FullName {
-        self.view.full_name()
-    }
-
-    pub(super) fn unaliased_projection_relation(&self, alias: &AliasName) -> Option<&FullName> {
+    pub(super) fn unaliased_projection_relation<'a>(
+        &self,
+        context: &'a impl ParseContext,
+        alias: &AliasName,
+    ) -> Option<&'a FullName> {
         if !self.alias.is_explicit() && self.alias.name() == alias {
-            Some(self.view.full_name())
+            self.name(context)
         } else {
             None
         }
@@ -163,14 +178,14 @@ impl ViewDataSource {
         index: usize,
         nullable: bool,
     ) -> SemScalarExpr {
-        let view = context.get_view(&self.view);
+        let view = self.definition(context);
         let definition = view
             .and_then(|view| view.result_columns().get_column_at(index))
             .map(ResultColumn::create_column_definition);
         SemScalarExpr::column_reference(ColumnReferenceExpr::view_column(
             alias,
             column,
-            view.map(ViewLike::id),
+            self.id,
             definition.as_ref(),
             nullable,
         ))
@@ -182,7 +197,7 @@ impl ViewDataSource {
         &self,
         context: &impl ParseContext,
     ) -> Result<Vec<ColumnName>, AnalysisError> {
-        let Some(view) = context.get_view(&self.view) else {
+        let Some(view) = self.definition(context) else {
             return AnalysisError::raise_unexpected_none("star view");
         };
         Ok(view.result_columns().names())

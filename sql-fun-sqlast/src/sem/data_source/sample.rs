@@ -723,7 +723,8 @@ impl DataSource {
         match self {
             Self::Table(_) => true,
             Self::View(view) => context
-                .get_view(view.view_name())
+                .get_view_by_id(view.view_id()?)
+                .map(|(_, definition)| definition)
                 .is_some_and(|view| view.is_materialized()),
             _ => false,
         }

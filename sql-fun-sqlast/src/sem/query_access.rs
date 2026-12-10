@@ -1001,6 +1001,37 @@ impl<'a, C: ParseContext> AccessCollector<'a, C> {
         self.records
     }
 }
+impl<C: ParseContext> AccessCollector<'_, C> {
+    fn bind_relation(
+        &mut self,
+        name: &FullName,
+        alias: &AliasSpec,
+        kind: AccessObjectKind,
+        names: Vec<ColumnName>,
+    ) {
+        let scope = self.scope();
+        let target_binding = !scope.target_bound && scope.target.as_ref() == Some(name);
+        scope.target_bound |= target_binding;
+        if !target_binding {
+            self.records
+                .record(AccessKind::read_rows(), kind, name, None);
+        }
+        let outputs = Outputs(
+            names
+                .into_iter()
+                .map(|column| {
+                    (
+                        column.clone(),
+                        vec![AccessInput::column(AccessColumn::new(kind, name, &column))],
+                    )
+                })
+                .collect(),
+        )
+        .aliased(alias);
+        self.scope().bind(alias, outputs);
+    }
+}
+
 impl<C: ParseContext> SemanticVisitor for AccessCollector<'_, C> {
     fn cte_dependency_order(&self) -> bool {
         true
@@ -1050,17 +1081,20 @@ impl<C: ParseContext> SemanticVisitor for AccessCollector<'_, C> {
             self.records.record(kind, object, name, None);
         }
     }
+    fn view_binding(&mut self, id: crate::sem::ViewId, alias: &AliasSpec) {
+        if let Some((name, view)) = self.context.get_view_by_id(id) {
+            let kind = if view.is_materialized() {
+                AccessObjectKind::materialized_view()
+            } else {
+                AccessObjectKind::view()
+            };
+            self.bind_relation(name, alias, kind, view.result_columns().names());
+        }
+    }
     fn source_binding(&mut self, name: &FullName, alias: &AliasSpec) {
         let Some(kind) = self.object_kind(name) else {
             return;
         };
-        let scope = self.scope();
-        let target_binding = !scope.target_bound && scope.target.as_ref() == Some(name);
-        scope.target_bound |= target_binding;
-        if !target_binding {
-            self.records
-                .record(AccessKind::read_rows(), kind, name, None);
-        }
         let names = if let Some(table) = self.context.get_table(&TableName::from(name.clone())) {
             table.column_names()
         } else if let Some(view) = self.context.get_view(&ViewName::from_full_name(name)) {
@@ -1068,19 +1102,7 @@ impl<C: ParseContext> SemanticVisitor for AccessCollector<'_, C> {
         } else {
             Vec::new()
         };
-        let outputs = Outputs(
-            names
-                .into_iter()
-                .map(|column| {
-                    (
-                        column.clone(),
-                        vec![AccessInput::column(AccessColumn::new(kind, name, &column))],
-                    )
-                })
-                .collect(),
-        )
-        .aliased(alias);
-        self.scope().bind(alias, outputs);
+        self.bind_relation(name, alias, kind, names);
     }
     fn enter_rows_functions(&mut self) {
         let start = self.scope().source_order.len();

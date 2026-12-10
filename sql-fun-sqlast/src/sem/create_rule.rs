@@ -513,6 +513,7 @@ mod test_replacement_updates_links_without_duplicates_and_rejected_analysis_pres
 #[derive(Debug, Clone, Default)]
 pub struct RuleDependencies {
     relations: Vec<FullName>,
+    views: Vec<crate::sem::ViewId>,
     functions: Vec<FullName>,
     types: Vec<FullName>,
 }
@@ -520,6 +521,10 @@ impl RuleDependencies {
     /// Resolved relation identities.
     pub fn relations(&self) -> &[FullName] {
         &self.relations
+    }
+    /// Bound views referenced by the definition.
+    pub fn views(&self) -> &[crate::sem::ViewId] {
+        &self.views
     }
     /// Bound function identities.
     pub fn functions(&self) -> &[FullName] {
@@ -531,6 +536,12 @@ impl RuleDependencies {
     }
 }
 impl SemanticVisitorMut for RuleDependencies {
+    fn view_binding(&mut self, id: crate::sem::ViewId, _alias: &crate::sem::AliasSpec) {
+        if !self.views.contains(&id) {
+            self.views.push(id);
+        }
+    }
+
     fn relation_identity(&mut self, name: &FullName) {
         if !self.relations.contains(name) {
             self.relations.push(name.clone());

@@ -2,7 +2,7 @@
 
 use crate::{
     context::{IndexRenameTargetUpdate, ParseContext},
-    names::{ColumnName, FullName, TableName, ViewName},
+    names::{ColumnName, FullName, TableName},
     sem::{
         AliasSpec, AnalysisError, AnalysisProblem, CreateTable, CreateTableAs, DataSource, Kind,
         problem::{IndexProblem, IndexProblemKind},
@@ -48,8 +48,17 @@ impl IndexTargetBinding {
             partitioned: behavior.is_partitioned_target(),
             resolved: true,
         };
-        let source = behavior.index_source(target.name(), &alias);
-        (target, Some(source))
+        let source = if kind == Kind::MaterializedView {
+            context
+                .get_view_impl(target.name())
+                .map(|view| DataSource::bound_view(view.id(), &alias))
+        } else {
+            Some(DataSource::bound_table(
+                &TableName::from(target.name().clone()),
+                &alias,
+            ))
+        };
+        (target, source)
     }
 
     fn rejected(name: &FullName, kind: Option<Kind>) -> Self {
@@ -149,8 +158,6 @@ impl IndexTargetBinding {
 }
 
 pub(crate) trait IndexTargetBehavior {
-    fn index_source(&self, name: &FullName, alias: &AliasSpec) -> DataSource;
-
     fn is_partitioned_target(&self) -> bool {
         false
     }
@@ -171,10 +178,6 @@ pub(crate) trait IndexTargetBehavior {
 }
 
 impl IndexTargetBehavior for CreateTable {
-    fn index_source(&self, name: &FullName, alias: &AliasSpec) -> DataSource {
-        DataSource::bound_table(&TableName::from(name.clone()), alias)
-    }
-
     fn is_partitioned_target(&self) -> bool {
         self.is_partitioned()
     }
@@ -198,10 +201,6 @@ impl IndexTargetBehavior for CreateTable {
 }
 
 impl IndexTargetBehavior for CreateTableAs {
-    fn index_source(&self, name: &FullName, alias: &AliasSpec) -> DataSource {
-        DataSource::bound_view(&ViewName::from_full_name(name), alias)
-    }
-
     fn index_key_is_not_null(&self, _column: &ColumnName) -> bool {
         false
     }

@@ -250,6 +250,7 @@ fn dependent_views(
             let mut probe = ViewDependencyProbe {
                 targets,
                 removed: &removed,
+                context,
                 found: false,
             };
             view.query().visit(&mut probe)?;
@@ -265,13 +266,20 @@ fn dependent_views(
     Ok(views)
 }
 
-struct ViewDependencyProbe<'a> {
+struct ViewDependencyProbe<'a, C> {
+    context: &'a C,
     targets: &'a [OwnershipIdentity],
     removed: &'a std::collections::HashSet<FullName>,
     found: bool,
 }
 
-impl SemanticVisitor for ViewDependencyProbe<'_> {
+impl<C: ParseContext> SemanticVisitor for ViewDependencyProbe<'_, C> {
+    fn view_binding(&mut self, id: crate::sem::ViewId, _alias: &crate::sem::AliasSpec) {
+        if let Some((name, _)) = self.context.get_view_by_id(id) {
+            self.found |= self.removed.contains(name);
+        }
+    }
+
     fn relation_identity(&mut self, name: &FullName) {
         self.found |= self.removed.contains(name);
     }

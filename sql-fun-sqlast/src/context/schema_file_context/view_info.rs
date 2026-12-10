@@ -96,7 +96,10 @@ pub(super) struct ViewDependencies {
 }
 
 impl ViewDependencies {
-    pub(super) fn collect(view: &ViewLike) -> Result<Self, AnalysisError> {
+    pub(super) fn collect(
+        view: &ViewLike,
+        catalog: &impl ViewInfoRead,
+    ) -> Result<Self, AnalysisError> {
         let mut query = RelationReferences::default();
         view.query().visit(&mut query)?;
         let mut defaults = RelationReferences::default();
@@ -104,8 +107,8 @@ impl ViewDependencies {
             view.visit_defaults(&mut defaults)?;
         }
         Ok(Self {
-            query: query.0,
-            defaults: defaults.0,
+            query: query.names(catalog),
+            defaults: defaults.names(catalog),
             operators: query.1,
         })
     }
@@ -131,9 +134,33 @@ impl ViewDependencies {
 }
 
 #[derive(Default)]
-struct RelationReferences(Vec<FullName>, Vec<OperatorIdentity>);
+struct RelationReferences(
+    Vec<FullName>,
+    Vec<OperatorIdentity>,
+    Vec<crate::sem::ViewId>,
+);
+
+impl RelationReferences {
+    fn names(&self, catalog: &impl ViewInfoRead) -> Vec<FullName> {
+        let mut names = self.0.clone();
+        for id in &self.2 {
+            if let Some((name, _)) = catalog.get_view_by_id(*id)
+                && !names.contains(name)
+            {
+                names.push(name.clone());
+            }
+        }
+        names
+    }
+}
 
 impl SemanticVisitor for RelationReferences {
+    fn view_binding(&mut self, id: crate::sem::ViewId, _alias: &crate::sem::AliasSpec) {
+        if !self.2.contains(&id) {
+            self.2.push(id);
+        }
+    }
+
     fn operator_overload(
         &mut self,
         name: &OperatorName,
@@ -289,7 +316,7 @@ impl SchemaCatalog {
     ) -> Result<(), AnalysisError> {
         let target = CascadeTarget::View(name.clone());
         if let Some(previous) = self.get_view_impl(name) {
-            let old = ViewDependencies::collect(previous)?;
+            let old = ViewDependencies::collect(previous, self)?;
             for identity in old.operators {
                 if !dependencies.operators.contains(&identity) {
                     self.update_operator_dependent(&identity, &target, None);
@@ -377,7 +404,7 @@ impl SchemaCatalog {
         self.clear_dependencies(&DependencyIdentity::Relation(name.clone()));
         self.clear_dependencies(&DependencyIdentity::ViewDefault(name.clone()));
         let target = CascadeTarget::View(name.clone());
-        for identity in ViewDependencies::collect(tombstone.definition())?.operators {
+        for identity in ViewDependencies::collect(tombstone.definition(), self)?.operators {
             self.update_operator_dependent(&identity, &target, None);
         }
         self.clear_view_column_types(&name, tombstone.definition())?;

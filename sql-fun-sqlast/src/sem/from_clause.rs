@@ -374,10 +374,10 @@ impl FromClause {
             .find_map(|source| source.merge_row_target(alias))
     }
 
-    pub(crate) fn single_relation_name(&self) -> Option<FullName> {
+    pub(crate) fn single_relation_name(&self, context: &impl ParseContext) -> Option<FullName> {
         match self.0.as_slice() {
             [DataSource::Table(table)] => Some(table.name().full_name().clone()),
-            [DataSource::View(view)] => Some(view.view_name().full_name().clone()),
+            [DataSource::View(view)] => view.name(context).cloned(),
             _ => None,
         }
     }

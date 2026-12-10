@@ -1,8 +1,8 @@
-use crate::context::BaseParseContext;
 mod ast;
 
 use crate::{
     ast::Dialect,
+    context::{bind_trigger_relation, trigger_relation_name},
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnDrop, ColumnRename,
@@ -28,22 +28,8 @@ pub(crate) enum TriggerRelation {
 }
 
 impl TriggerRelation {
-    pub(crate) fn bind(name: &FullName, context: &impl BaseParseContext) -> Self {
-        if let Some(table) = context.get_table_impl(name) {
-            Self::Table(table.id())
-        } else if let Some(view) = context.get_view_impl(name) {
-            Self::View(view.id())
-        } else {
-            Self::Named(name.clone())
-        }
-    }
-
-    pub(crate) fn name<'a>(&'a self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
-        match self {
-            Self::Named(name) => Some(name),
-            Self::Table(id) => Some(context.get_table_by_id(*id)?.0),
-            Self::View(id) => Some(context.get_view_by_id(*id)?.0),
-        }
+    pub(crate) fn bind(name: &FullName, context: &impl ParseContext) -> Self {
+        bind_trigger_relation(name, context)
     }
 
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
@@ -124,7 +110,7 @@ impl TriggerIdentity {
 
     pub(crate) fn diagnostic_identity(
         &self,
-        context: &impl BaseParseContext,
+        context: &impl ParseContext,
     ) -> sql_fun_core::analysis_problem::TriggerIdentity {
         if let Some(target) = self.current_relation(context) {
             sql_fun_core::analysis_problem::TriggerIdentity::new(&format!(
@@ -448,8 +434,8 @@ impl TriggerConstraint {
         }
     }
     /// Referenced relation identity.
-    pub fn relation<'a>(&'a self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
-        self.relation.as_ref()?.name(context)
+    pub fn relation<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a FullName> {
+        trigger_relation_name(self.relation.as_ref()?, context)
     }
     /// Whether firing can be deferred.
     pub const fn deferrable(&self) -> bool {
@@ -484,8 +470,8 @@ impl TriggerTransition {
         self.new
     }
     /// Relation supplying the transition row type.
-    pub fn relation<'a>(&'a self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
-        self.relation.name(context)
+    pub fn relation<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a FullName> {
+        trigger_relation_name(&self.relation, context)
     }
 }
 /// Completed CREATE TRIGGER semantics. Applying it is a separate catalog operation.
@@ -804,8 +790,8 @@ impl CreateTrigger {
     }
 
     /// Current catalog name of the owning relation.
-    pub fn target<'a>(&'a self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
-        self.target_binding()?.name(context)
+    pub fn target<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a FullName> {
+        trigger_relation_name(self.target_binding()?, context)
     }
     /// Trigger firing time.
     pub const fn timing(&self) -> TriggerTiming {

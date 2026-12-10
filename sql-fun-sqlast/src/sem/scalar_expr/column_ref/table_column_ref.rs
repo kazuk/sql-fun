@@ -7,16 +7,13 @@ use crate::{
 };
 
 /// table column reference
-#[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, Hash, PartialEq)]
 pub struct TableColumnRef {
     alias: AliasName,
-    #[serde(skip)]
     derived_name: SourceFlag,
-    #[serde(skip)]
     unqualified: SourceFlag,
     column: ColumnName,
-    #[serde(skip)]
-    table_id: Option<TableId>,
+    table_id: TableId,
     column_def: Option<ColumnDefinition>,
     datasource_nullable: Nullable,
 }
@@ -63,8 +60,7 @@ impl TableColumnRef {
         if let Some(column) = &self.column_def
             && let Some(source) = rename.source()
         {
-            self.table_id.is_some_and(|id| rename.matches_table_id(id))
-                && column.name() == source.name()
+            rename.matches_table_id(self.table_id) && column.name() == source.name()
         } else {
             false
         }
@@ -78,7 +74,7 @@ impl TableColumnRef {
         self.unqualified = SourceFlag::new(true);
     }
     pub(super) fn renamed_output(&self, rename: &ColumnRename) -> Option<&ColumnName> {
-        if self.table_id.is_some_and(|id| rename.matches_table_id(id))
+        if rename.matches_table_id(self.table_id)
             && !self.derived_name.get()
             && &self.column == rename.destination()
         {
@@ -89,7 +85,7 @@ impl TableColumnRef {
     }
 
     pub(super) fn rename_column(&mut self, rename: &ColumnRename) {
-        if self.table_id.is_some_and(|id| rename.matches_table_id(id)) {
+        if rename.matches_table_id(self.table_id) {
             if !self.derived_name.get() && self.matches_column(rename) {
                 self.column = rename.destination().clone();
             }
@@ -124,11 +120,11 @@ impl TableColumnRef {
     }
     /// Exact relation identity for this resolved column.
     pub fn relation<'a>(&self, context: &'a impl ParseContext) -> Option<&'a FullName> {
-        Some(context.get_table_by_id(self.table_id?)?.0)
+        Some(context.get_table_by_id(self.table_id)?.0)
     }
 
     /// Identity of the table that owns this column.
-    pub const fn table_id(&self) -> Option<TableId> {
+    pub const fn table_id(&self) -> TableId {
         self.table_id
     }
     /// Local source alias, including trigger OLD/NEW aliases.
@@ -144,7 +140,7 @@ impl TableColumnRef {
     pub fn new(
         alias: &AliasName,
         column: &ColumnName,
-        table_id: Option<TableId>,
+        table_id: TableId,
         column_def: Option<&ColumnDefinition>,
         datasource_nullable: Nullable,
     ) -> Self {

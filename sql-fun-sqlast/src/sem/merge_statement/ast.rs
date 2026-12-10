@@ -365,9 +365,9 @@ impl MergeStatement {
 }
 
 #[cfg(test)]
-mod test_serializes_typed_update_and_insert_actions {
+mod test_retains_typed_update_and_insert_actions {
     use crate::{
-        sem::{MergeRecordRole, MergeStatement},
+        sem::MergeRecordRole,
         test_helpers::{
             document_merge::catalog, merge_assignments::assignment_catalog,
             statements::resolve_postgres as resolve,
@@ -375,7 +375,7 @@ mod test_serializes_typed_update_and_insert_actions {
     };
 
     #[test]
-    fn serializes_typed_update_and_insert_actions() {
+    fn retains_typed_update_and_insert_actions() {
         let mut context = catalog(17);
         let statement = resolve(
             "MERGE INTO items t USING incoming s ON true WHEN MATCHED THEN UPDATE SET id=s.sid WHEN NOT MATCHED THEN INSERT(id,label) VALUES(s.sid,s.slabel)",
@@ -398,16 +398,7 @@ mod test_serializes_typed_update_and_insert_actions {
                 .role(),
             MergeRecordRole::target()
         );
-        assert!(merge.clauses()[1].action().as_insert().is_some());
-
-        let serialized = ::serde_json::to_value(merge).unwrap();
-        let clauses = serialized["clauses"].as_array().unwrap();
-        assert!(clauses[0]["action"].get("Update").is_some());
-        assert!(clauses[1]["action"].get("Insert").is_some());
-
-        let restored: MergeStatement = ::serde_json::from_value(serialized).unwrap();
-        assert!(restored.clauses()[0].action().as_update().is_some());
-        let insert = restored.clauses()[1].action().as_insert().unwrap();
+        let insert = merge.clauses()[1].action().as_insert().unwrap();
         assert_eq!(insert.targets().len(), 2);
         assert_eq!(insert.values().unwrap().len(), 2);
     }

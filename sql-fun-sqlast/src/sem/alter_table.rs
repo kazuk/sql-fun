@@ -1,4 +1,3 @@
-use crate::context::BaseParseContext;
 use crate::sem::TableId;
 mod ddl;
 
@@ -255,7 +254,7 @@ impl AlterTable {
     }
 
     /// Current name of the ALTER TABLE target.
-    pub fn resolved_target(&self, context: &impl BaseParseContext) -> Option<TableName> {
+    pub fn resolved_target(&self, context: &impl ParseContext) -> Option<TableName> {
         match &self.resolved_target {
             Some(AlterTableTarget::Bound(id)) => {
                 Some(TableName::from(context.get_table_by_id(*id)?.0.clone()))

@@ -527,7 +527,7 @@ impl DataSource {
     fn whole_row_table(&self) -> Option<TableId> {
         match self {
             Self::RangeTableSample(sample) => sample.source().whole_row_table(),
-            Self::Table(table) => table.table_id(),
+            Self::Table(table) => Some(table.table_id()),
             _ => None,
         }
     }

@@ -1,5 +1,3 @@
-use crate::context::BaseParseContext;
-use crate::sem::TableId;
 use crate::{
     ast::{
         ColumnConstraint as AstColumnConstraint, Deferrability, ForeignKeyAction,
@@ -9,7 +7,7 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnConstraint, ColumnConstraintKind, ColumnConstraintTrait, ColumnRename,
-        ForeignKeyIndexScope, ForeignKeyTarget, SupportingIndex, TypeReference,
+        ForeignKeyIndexScope, ForeignKeyTarget, SupportingIndex, TableId, TypeReference,
         traversal::SemanticVisitor,
     },
 };
@@ -19,7 +17,7 @@ use crate::{
 pub struct ForeignKeyColumnConstraint {
     table_name: TableName,
     column_name: ColumnName,
-    #[serde(skip)]
+    #[serde(default, serialize_with = "ForeignKeyTarget::serialize_outcome")]
     primary_key_table: ForeignKeyTarget,
     primary_key_column: Option<ColumnName>,
     primary_key_column_type: Option<TypeReference>,
@@ -147,6 +145,7 @@ mod test_foreign_key_serialization {
         let restored: ForeignKeyColumnConstraint = ::serde_json::from_value(json)?;
         assert!(constraint.primary_key_table_id().is_some());
         assert!(restored.primary_key_table_id().is_none());
+        assert!(restored.primary_key_table_was_resolved());
         assert_eq!(
             restored.primary_key_column(),
             constraint.primary_key_column()
@@ -168,7 +167,7 @@ mod test_foreign_key_serialization {
             .unwrap();
         assert!(unresolved.primary_key_table_id().is_none());
         let json = ::serde_json::to_value(unresolved)?;
-        assert!(json["primary_key_table"].is_null());
+        assert_eq!(json["primary_key_table"], "Unresolved");
         let restored: ForeignKeyColumnConstraint = ::serde_json::from_value(json)?;
         assert_eq!(&restored, unresolved);
         Ok(())
@@ -260,13 +259,18 @@ impl ForeignKeyColumnConstraint {
 
     /// Canonical referenced relation, or `None` after failed target lookup.
     ///
+    /// Whether analysis resolved the referenced relation.
+    pub const fn primary_key_table_was_resolved(&self) -> bool {
+        self.primary_key_table.was_resolved()
+    }
+
     /// Later search-path changes do not alter this retained binding.
     pub const fn primary_key_table_id(&self) -> Option<TableId> {
         self.primary_key_table.id()
     }
 
     /// Current catalog name of the referenced table.
-    pub fn primary_key_table(&self, context: &impl BaseParseContext) -> Option<TableName> {
+    pub fn primary_key_table(&self, context: &impl ParseContext) -> Option<TableName> {
         self.primary_key_table.relation(context)
     }
 

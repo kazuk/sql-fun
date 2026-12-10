@@ -583,7 +583,12 @@ impl<Constraints: std::fmt::Debug> IndexInfoRead for TestContext<Constraints> {
     fn indexes_for_relation(&self, relation: &FullName) -> Vec<&CreateIndex> {
         self.create_indexes
             .iter()
-            .filter(|index| index.target().current_name(self) == Some(relation))
+            .filter(|index| {
+                index.target().name_with_catalog_lookup(
+                    |id| self.get_table_by_id(id).map(|(name, _)| name),
+                    |id| self.get_view_by_id(id).map(|(name, _)| name),
+                ) == Some(relation)
+            })
             .collect()
     }
     fn get_index_impl(&self, index_name: &FullName) -> Option<&CreateIndex> {

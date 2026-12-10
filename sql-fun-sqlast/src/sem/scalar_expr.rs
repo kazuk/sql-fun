@@ -1280,8 +1280,7 @@ mod test_get_column_def_and_name {
         let table_id = TableId::allocate();
         let col_def =
             ColumnDefinition::new(&Some(column.clone()), Some(column_type), is_not_null, &[]);
-        let table_column =
-            TableColumnRef::new(&alias, &column, Some(table_id), Some(&col_def), false);
+        let table_column = TableColumnRef::new(&alias, &column, table_id, Some(&col_def), false);
         SemScalarExpr::ColumnRef(ColumnReferenceExpr::TableColumn(table_column))
     }
 

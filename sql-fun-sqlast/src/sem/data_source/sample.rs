@@ -53,11 +53,9 @@ impl TableSampleSource {
 #[cfg(test)]
 mod test_sampling_semantics {
     use crate::{
+        context::TableInfoRead,
         names::{FullName, SchemaName},
-        sem::{
-            ParseContext, PgBuiltInType, SamplingMethod, SamplingMethodLookup,
-            data_source::sample::TableSampleSource,
-        },
+        sem::{DataSource, ParseContext, PgBuiltInType, SamplingMethod, SamplingMethodLookup},
         test_helpers::sampling::{context, query, sources, with_views},
     };
 
@@ -108,9 +106,12 @@ mod test_sampling_semantics {
             columns.get_column_at(1).unwrap().col_type(),
             &Some(PgBuiltInType::text())
         );
-        let encoded = ::serde_json::to_string(sample)?;
-        let restored: TableSampleSource = ::serde_json::from_str(&encoded)?;
-        assert_eq!(::serde_json::to_string(&restored)?, encoded);
+        let DataSource::Table(table) = sample.source() else {
+            panic!("expected a bound table sample");
+        };
+        let (name, _) = context.get_table_by_id(table.table_id()).unwrap();
+        assert_eq!(name.local_name(), "sampled");
+        assert!(::serde_json::to_string(sample).is_err());
         Ok(())
     }
 

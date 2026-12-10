@@ -1,6 +1,5 @@
 //! Creation-time foreign-key bindings, independent of subsequent search paths.
 
-use crate::context::BaseParseContext;
 use crate::{
     ast::Dialect,
     context::{ParseContext, dependency::DependencyDropAnalysis},
@@ -97,28 +96,55 @@ impl<'a> ForeignKeyIndexScope<'a> {
     }
 }
 
-/// A completed target lookup: `None` means the relation was unresolved.
-#[derive(Debug, Clone, Default, Eq, Hash, PartialEq)]
-pub(crate) struct ForeignKeyTarget(Option<TableId>);
+/// The result of relation lookup, with a catalog binding available during analysis.
+#[derive(Debug, Clone, Default, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum ForeignKeyTarget {
+    #[default]
+    Unresolved,
+    #[serde(skip)]
+    Bound(TableId),
+    Resolved,
+}
 
 impl ForeignKeyTarget {
-    pub(crate) const fn new(id: Option<TableId>) -> Self {
-        Self(id)
+    pub(crate) fn new(id: Option<TableId>) -> Self {
+        id.map_or(Self::Unresolved, Self::Bound)
     }
 
     pub(crate) const fn id(&self) -> Option<TableId> {
-        self.0
+        match self {
+            Self::Bound(id) => Some(*id),
+            Self::Unresolved | Self::Resolved => None,
+        }
     }
 
-    pub(crate) fn relation(&self, context: &impl BaseParseContext) -> Option<TableName> {
-        Some(TableName::from(context.get_table_by_id(self.0?)?.0.clone()))
+    pub(crate) const fn was_resolved(&self) -> bool {
+        matches!(self, Self::Bound(_) | Self::Resolved)
+    }
+
+    pub(crate) fn relation(&self, context: &impl ParseContext) -> Option<TableName> {
+        Some(TableName::from(
+            context.get_table_by_id(self.id()?)?.0.clone(),
+        ))
+    }
+
+    pub(crate) fn serialize_outcome<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let outcome = if self.was_resolved() {
+            Self::Resolved
+        } else {
+            Self::Unresolved
+        };
+        serde::Serialize::serialize(&outcome, serializer)
     }
 
     fn resolve(context: &impl ParseContext, requested: &TableName) -> Self {
         let Some(name) = context.resolve_table_name(requested) else {
             return Self::default();
         };
-        Self(
+        Self::new(
             context
                 .get_table_impl(name.full_name())
                 .map(CreateTable::id),
@@ -165,7 +191,7 @@ impl ForeignKeyTarget {
                 Self::resolve(context, &TableName::from(key.clone())).id()
             }
         });
-        let target = Self(id);
+        let target = Self::new(id);
         if target.id().is_none() && context.dialect() == Dialect::postgres() {
             let problem = if inline {
                 AnalysisProblem::table_not_found(requested)
@@ -363,11 +389,11 @@ mod test_foreign_key_bindings {
             Some(fk::name("a", "renamed"))
         );
         assert_eq!(
-            declaration.target(&parent, "child"),
+            declaration.target(&fk::child(&parent), "child"),
             Some(fk::name("a", "parent"))
         );
         assert_eq!(
-            declaration.target(&parent, "later"),
+            declaration.target(&fk::child(&parent), "later"),
             Some(fk::name("b", "parent"))
         );
         assert!(context.problems().is_empty());
@@ -658,7 +684,8 @@ mod test_foreign_key_bindings {
         );
         assert!(context.problems().is_empty());
         assert_eq!(
-            fk::inline(&parent, &FullName::with_schema("main", "child")).primary_key_table(&parent),
+            fk::inline(&parent, &FullName::with_schema("main", "child"))
+                .primary_key_table(&fk::child(&parent)),
             Some(fk::name("main", "parent"))
         );
         let oracle = ::rusqlite::Connection::open_in_memory()?;

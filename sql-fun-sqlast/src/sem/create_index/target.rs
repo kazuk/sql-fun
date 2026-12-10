@@ -1,6 +1,5 @@
 //! Target binding and relation-dependent operations for indexes.
 
-use crate::context::BaseParseContext;
 use crate::{
     context::{IndexRenameTargetUpdate, ParseContext},
     names::{ColumnName, FullName, TableName},
@@ -167,10 +166,21 @@ impl IndexTargetBinding {
     }
 
     /// Current catalog name, or the requested name on an unbound target.
-    pub fn current_name<'a>(&'a self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
+    pub fn current_name<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a FullName> {
+        self.name_with_catalog_lookup(
+            |id| context.get_table_by_id(id).map(|(name, _)| name),
+            |id| context.get_view_by_id(id).map(|(name, _)| name),
+        )
+    }
+
+    pub(crate) fn name_with_catalog_lookup<'a>(
+        &'a self,
+        table_name: impl FnOnce(TableId) -> Option<&'a FullName>,
+        view_name: impl FnOnce(ViewId) -> Option<&'a FullName>,
+    ) -> Option<&'a FullName> {
         match &self.relation {
-            IndexRelation::Table(id) => Some(context.get_table_by_id(*id)?.0),
-            IndexRelation::View(id) => Some(context.get_view_by_id(*id)?.0),
+            IndexRelation::Table(id) => table_name(*id),
+            IndexRelation::View(id) => view_name(*id),
             IndexRelation::Unbound(name) | IndexRelation::PendingTable(name) => Some(name),
         }
     }

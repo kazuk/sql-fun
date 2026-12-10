@@ -29,6 +29,7 @@ mod text_search_dictionary_info;
 mod text_search_template_info;
 mod transformation_info;
 mod trigger_info;
+pub(crate) use trigger_info::{bind_trigger_relation, trigger_relation_name};
 mod type_hint;
 mod type_info;
 mod view_info;

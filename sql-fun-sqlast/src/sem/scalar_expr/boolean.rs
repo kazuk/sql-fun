@@ -104,6 +104,11 @@ impl NullTestExpr {
             arg_expr: Box::new(arg_expr),
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn argument(&self) -> &SemScalarExpr {
+        &self.arg_expr
+    }
 }
 
 impl SemScalarExprNode for NullTestExpr {

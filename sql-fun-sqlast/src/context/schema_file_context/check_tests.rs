@@ -5,7 +5,7 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterObjSubCommand, CheckColumnConstraint, ColumnConstraintTrait, ColumnDefinition,
-        Constraint, PgBuiltInType,
+        Constraint, PgBuiltInType, SemScalarExpr,
     },
     test_helpers::{checks, foreign_keys, serial, statements},
 };
@@ -21,9 +21,10 @@ fn create_retains_all_checks_and_late_column_bindings() -> testresult::TestResul
     assert!(table.checks().all(|check| check.can_apply()));
     let check = table.constraint("named").unwrap().as_check().unwrap();
     assert_eq!(check.expression().get_type(), Some(PgBuiltInType::bool()));
-    let encoded = ::serde_json::to_string(check.expression())?;
-    assert!(encoded.contains("TableColumn"), "{encoded}");
-    assert!(encoded.contains("int4"), "{encoded}");
+    assert_eq!(
+        checks::table_columns(check.expression())?,
+        [(table.id(), ColumnName::from("b"))]
+    );
     assert!(
         table
             .constraint("named")
@@ -82,18 +83,17 @@ fn rejected_create_retains_expression_and_does_not_publish(
         let column = table.get_column_def(&ColumnName::from("a")).unwrap();
         let check = column.constraints()[0].as_check().unwrap();
         assert!(!check.can_apply());
-        let encoded = ::serde_json::to_value(check.expr())?;
-        if diagnostic == "column_not_found_in_table" {
-            assert_eq!(
-                encoded.pointer("/NullTest/arg_expr/ColumnRef/TableColumn/column_def"),
-                Some(&::serde_json::Value::Null)
-            );
-        } else if diagnostic == "undefined_alias" {
-            assert!(
-                encoded
-                    .pointer("/NullTest/arg_expr/ColumnRef/UndefinedAlias")
-                    .is_some()
-            );
+        if matches!(diagnostic, "column_not_found_in_table" | "undefined_alias") {
+            let SemScalarExpr::NullTest(test) = check.expr() else {
+                panic!("expected retained IS NULL expression");
+            };
+            assert!(!test.argument().check_references_resolved());
+            if diagnostic == "column_not_found_in_table" {
+                assert_eq!(
+                    test.argument().table_column_reference().unwrap().table_id(),
+                    table.id()
+                );
+            }
         }
     } else {
         assert!(!table.checks().next().unwrap().can_apply());
@@ -208,22 +208,17 @@ fn check_bindings_follow_renames_without_changing_frozen_layers() -> testresult:
         .unwrap();
     let check = table.constraint("ordered").unwrap().as_check().unwrap();
     assert_eq!(check.table_id(), Some(table.id()));
-    let encoded = ::serde_json::to_string(check.expression())?;
-    assert!(encoded.contains("first"), "{encoded}");
-    assert!(!encoded.contains("table_id"), "{encoded}");
+    assert!(
+        checks::table_columns(check.expression())?
+            .contains(&(table.id(), ColumnName::from("first")))
+    );
     let original = frozen
         .get_table_impl(&FullName::with_schema("public", "bounds"))
         .unwrap();
+    let original_check = original.constraint("ordered").unwrap().as_check().unwrap();
     assert!(
-        ::serde_json::to_string(
-            original
-                .constraint("ordered")
-                .unwrap()
-                .as_check()
-                .unwrap()
-                .expression()
-        )?
-        .contains("bounds")
+        checks::table_columns(original_check.expression())?
+            .contains(&(table.id(), ColumnName::from("a")))
     );
     assert!(original.get_column_def(&ColumnName::from("a")).is_some());
     Ok(())
@@ -383,8 +378,8 @@ fn whole_row_lookup_preserves_column_qualification(
         .next()
         .unwrap();
     assert!(check.can_apply());
-    let encoded = ::serde_json::to_string(check.expression())?;
-    assert!(encoded.contains(binding), "{encoded}");
+    let expression = format!("{:?}", check.expression());
+    assert!(expression.contains(binding), "{expression}");
     assert!(
         pair.context().problems().is_empty(),
         "{:?}",
@@ -455,11 +450,19 @@ fn inline_checks_preserve_ownership_order_options_and_serialization() -> testres
     assert!(first.no_inherit());
     assert_eq!(first.enforced(), None);
     assert_eq!(constraints[0].column_name(), &ColumnName::from("a"));
-    let encoded = ::serde_json::to_value(first)?;
+    assert_eq!(
+        checks::table_columns(first.expr())?,
+        [
+            (table.id(), ColumnName::from("a")),
+            (table.id(), ColumnName::from("b"))
+        ]
+    );
+    assert!(::serde_json::to_value(first).is_err());
+    let constant = constraints[2].as_check().unwrap();
+    let encoded = ::serde_json::to_value(constant)?;
     assert!(encoded.get("table_name").is_some());
     assert!(encoded.get("column_name").is_some());
     assert!(encoded.get("expr").is_some());
-    assert!(encoded.to_string().contains("TableColumn"));
     let decoded: CheckColumnConstraint = ::serde_json::from_value(encoded.clone())?;
     assert_eq!(::serde_json::to_value(&decoded)?, encoded);
     let mut old = encoded;
@@ -551,10 +554,13 @@ fn inline_cross_column_bindings_follow_renames_and_keep_frozen_layer() -> testre
         &ColumnName::from("lower_bound")
     );
     let check = column.constraints()[0].as_check().unwrap();
-    let encoded = ::serde_json::to_string(check)?;
-    assert!(encoded.contains("upper_bound"), "{encoded}");
-    assert!(encoded.contains("lower_bound"), "{encoded}");
-    assert!(!encoded.contains("table_id"), "{encoded}");
+    assert_eq!(
+        checks::table_columns(check.expr())?,
+        [
+            (table.id(), ColumnName::from("lower_bound")),
+            (table.id(), ColumnName::from("upper_bound"))
+        ]
+    );
     assert!(check.can_apply());
     let original = frozen
         .get_table_impl(&FullName::with_schema("public", "bounds"))

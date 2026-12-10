@@ -22,6 +22,8 @@ pub struct WholeRowExpr {
 enum RowLookup {
     Source(Box<RowSource>),
     #[serde(skip)]
+    Table(TableId, Box<RowSource>),
+    #[serde(skip)]
     View(Box<ViewRowSource>),
     Failed(RowFailure),
 }
@@ -29,8 +31,6 @@ enum RowLookup {
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 struct RowSource {
     alias: AliasName,
-    #[serde(skip)]
-    table: Option<TableId>,
     type_ref: Option<TypeReference>,
     levels_up: usize,
     not_null: Option<bool>,
@@ -68,7 +68,7 @@ impl WholeRowExpr {
 
     pub(super) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
         let source = match &mut self.lookup {
-            RowLookup::Source(source) => source,
+            RowLookup::Source(source) | RowLookup::Table(_, source) => source,
             RowLookup::View(view) => &mut view.source,
             RowLookup::Failed(_) => return,
         };
@@ -118,7 +118,7 @@ impl WholeRowExpr {
     pub const fn view_id(&self) -> Option<ViewId> {
         match &self.lookup {
             RowLookup::View(view) => Some(view.id),
-            RowLookup::Source(_) | RowLookup::Failed(_) => None,
+            RowLookup::Source(_) | RowLookup::Table(_, _) | RowLookup::Failed(_) => None,
         }
     }
 
@@ -141,7 +141,8 @@ impl WholeRowExpr {
     /// Nominal table identity, when the selected source is a table.
     pub const fn table_id(&self) -> Option<TableId> {
         match &self.lookup {
-            RowLookup::Source(source) => source.table,
+            RowLookup::Table(id, _) => Some(*id),
+            RowLookup::Source(_) => None,
             RowLookup::View(_) | RowLookup::Failed(_) => None,
         }
     }
@@ -199,16 +200,19 @@ impl RowLookup {
         levels_up: usize,
         not_null: Option<bool>,
     ) -> Self {
-        Self::Source(Box::new(RowSource::new(
-            alias, table, type_ref, levels_up, not_null,
-        )))
+        let source = Box::new(RowSource::new(alias, type_ref, levels_up, not_null));
+        if let Some(id) = table {
+            Self::Table(id, source)
+        } else {
+            Self::Source(source)
+        }
     }
     const fn failed(failure: RowFailure) -> Self {
         Self::Failed(failure)
     }
     const fn source_ref(&self) -> Option<&RowSource> {
         match self {
-            Self::Source(source) => Some(source),
+            Self::Source(source) | Self::Table(_, source) => Some(source),
             Self::View(view) => Some(&view.source),
             Self::Failed(_) => None,
         }
@@ -216,7 +220,7 @@ impl RowLookup {
     const fn failure(&self) -> Option<&RowFailure> {
         match self {
             Self::Failed(problem) => Some(problem),
-            Self::Source(_) | Self::View(_) => None,
+            Self::Source(_) | Self::Table(_, _) | Self::View(_) => None,
         }
     }
 }
@@ -418,14 +422,12 @@ impl WholeRowFields {
 impl RowSource {
     fn new(
         alias: &AliasName,
-        table: Option<TableId>,
         type_ref: Option<&TypeReference>,
         levels_up: usize,
         not_null: Option<bool>,
     ) -> Self {
         Self {
             alias: alias.clone(),
-            table,
             type_ref: type_ref.cloned(),
             levels_up,
             not_null,

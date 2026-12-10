@@ -446,7 +446,7 @@ impl DataSource {
             return None;
         }
         match self {
-            Self::Table(table) => Some(NamespaceRelation::Table(table.table_id()?)),
+            Self::Table(table) => Some(NamespaceRelation::Table(table.table_id())),
             Self::View(view) => Some(NamespaceRelation::View(view.view_id())),
             Self::RangeTableSample(sample) => sample.source().unaliased_relation(alias),
             _ => None,

@@ -120,12 +120,36 @@ pub trait TriggerInfoWrite: Sized {
     fn dissociate_trigger(self, target: &FullName, name: &FullName) -> Result<Self, AnalysisError>;
 }
 
+pub(crate) fn bind_trigger_relation(
+    name: &FullName,
+    context: &impl BaseParseContext,
+) -> TriggerRelation {
+    if let Some(table) = context.get_table_impl(name) {
+        TriggerRelation::Table(table.id())
+    } else if let Some(view) = context.get_view_impl(name) {
+        TriggerRelation::View(view.id())
+    } else {
+        TriggerRelation::Named(name.clone())
+    }
+}
+
+pub(crate) fn trigger_relation_name<'a>(
+    relation: &'a TriggerRelation,
+    context: &'a impl BaseParseContext,
+) -> Option<&'a FullName> {
+    match relation {
+        TriggerRelation::Named(name) => Some(name),
+        TriggerRelation::Table(id) => Some(context.get_table_by_id(*id)?.0),
+        TriggerRelation::View(id) => Some(context.get_view_by_id(*id)?.0),
+    }
+}
+
 impl TriggerIdentity {
     pub(crate) fn bind_in_catalog(self, catalog: &impl BaseParseContext) -> Self {
         let Some(name) = self.relation() else {
             return self;
         };
-        let relation = TriggerRelation::bind(name, catalog);
+        let relation = bind_trigger_relation(name, catalog);
         self.with_bound_relation(relation)
     }
 
@@ -133,7 +157,7 @@ impl TriggerIdentity {
         &'a self,
         catalog: &'a impl BaseParseContext,
     ) -> Option<&'a FullName> {
-        self.bound_relation()?.name(catalog)
+        trigger_relation_name(self.bound_relation()?, catalog)
     }
 }
 

@@ -1,4 +1,3 @@
-use crate::context::BaseParseContext;
 mod ast;
 
 use crate::{
@@ -80,7 +79,7 @@ impl RuleIdentity {
 
     pub(crate) fn diagnostic_identity(
         &self,
-        context: &impl BaseParseContext,
+        context: &impl ParseContext,
     ) -> sql_fun_core::analysis_problem::RuleIdentity {
         if let Some(target) = self.current_target(context) {
             sql_fun_core::analysis_problem::RuleIdentity::new(&format!(
@@ -325,7 +324,7 @@ impl CreateRule {
     }
 
     /// Name in the rule's registration namespace.
-    pub fn target<'a>(&'a self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
+    pub fn target<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a FullName> {
         self.identity.current_target(context)
     }
     /// Rule event.

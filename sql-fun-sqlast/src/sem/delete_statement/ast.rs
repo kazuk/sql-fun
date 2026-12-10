@@ -36,7 +36,7 @@ mod test_analyzes_unused_cte_and_resets_statement_parameter_state {
     use crate::{
         ast::Dialect,
         context::ParseContext,
-        sem::{DeleteStatement, PgBuiltInType},
+        sem::{PgBuiltInType, ResultColumn},
         test_helpers::{delete as test_helpers, delete::catalog},
     };
 
@@ -57,20 +57,12 @@ mod test_analyzes_unused_cte_and_resets_statement_parameter_state {
         )
         .unwrap();
         assert!(context.parameter_constraints().parameter(1).is_none());
-        // Result metadata serialization follows the existing ResultColumn contract:
-        // Expressions and catalog bindings are skipped. Column metadata persists.
-        let serialized = ::serde_json::to_value(result.as_delete().unwrap()).unwrap();
-        let restored: DeleteStatement = ::serde_json::from_value(serialized).unwrap();
-        assert!(result.as_delete().unwrap().target().table_id().is_some());
-        assert!(restored.target().table_id().is_none());
-        assert_eq!(
-            restored
-                .result_columns()
-                .get_column_at(0)
-                .unwrap()
-                .col_type(),
-            &Some(PgBuiltInType::int4())
-        );
+        let delete = result.as_delete().unwrap();
+        assert!(delete.target().table_id().is_some());
+        let result_column = delete.result_columns().get_column_at(0).unwrap();
+        let serialized = ::serde_json::to_value(result_column).unwrap();
+        let restored: ResultColumn = ::serde_json::from_value(serialized).unwrap();
+        assert_eq!(restored.col_type(), &Some(PgBuiltInType::int4()));
     }
 }
 

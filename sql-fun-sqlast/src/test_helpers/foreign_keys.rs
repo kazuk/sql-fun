@@ -115,7 +115,7 @@ impl Declaration {
         }
     }
 
-    pub(crate) fn target(self, context: &impl BaseParseContext, child: &str) -> Option<TableName> {
+    pub(crate) fn target(self, context: &impl ParseContext, child: &str) -> Option<TableName> {
         target(context, child, self.is_table())
     }
 }
@@ -151,7 +151,7 @@ pub(crate) fn inline(
 }
 
 pub(crate) fn target(
-    context: &impl BaseParseContext,
+    context: &impl ParseContext,
     child: &str,
     table_constraint: bool,
 ) -> Option<TableName> {

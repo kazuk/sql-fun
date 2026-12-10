@@ -1,10 +1,12 @@
-use crate::context::BaseParseContext;
 mod ast;
 
 use crate::{
+    context::trigger_relation_name,
     names::FullName,
-    sem::create_trigger::TriggerRelation,
-    sem::{AnalysisError, DropDependencyBehavior, ParseContext, SemAst, TriggerIdentity, ViewId},
+    sem::{
+        AnalysisError, DropDependencyBehavior, ParseContext, SemAst, TriggerIdentity, ViewId,
+        create_trigger::TriggerRelation,
+    },
 };
 
 /// Resolved DROP TRIGGER and the completed lookup outcome.
@@ -65,8 +67,8 @@ impl DropTrigger {
     }
 
     /// Current owning relation name in the effective catalog.
-    pub fn target<'a>(&'a self, context: &'a impl BaseParseContext) -> Option<&'a FullName> {
-        self.target_binding()?.name(context)
+    pub fn target<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a FullName> {
+        trigger_relation_name(self.target_binding()?, context)
     }
 
     /// Bound owning view, when the trigger belongs to a view.

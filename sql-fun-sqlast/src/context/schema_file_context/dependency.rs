@@ -95,7 +95,7 @@ impl SchemaCatalog {
         if definition.is_builtin() {
             return None;
         }
-        Some(DependencyIdentity::Type(TypeReference::bound(
+        Some(DependencyIdentity::named_type(TypeReference::bound(
             id,
             reference.is_array() == Some(true),
         )))

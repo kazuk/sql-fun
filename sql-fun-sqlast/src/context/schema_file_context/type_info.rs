@@ -405,6 +405,43 @@ mod type_rename_tests {
     };
 
     #[test]
+    fn retained_routine_signature_projects_types_for_the_effective_catalog()
+    -> testresult::TestResult {
+        use crate::context::OwnershipInfoRead;
+
+        let parent = schema_creation::postgres(
+            "CREATE TYPE public.mood AS ENUM ('ok');
+             CREATE FUNCTION public.identity(public.mood) RETURNS public.mood
+               LANGUAGE sql AS 'SELECT $1';",
+        )?
+        .freeze();
+        let child = schema_creation::child(parent.clone());
+        let child =
+            apply_ownership_sql(child, "ALTER TYPE public.mood RENAME TO state")?.into_context();
+        let child =
+            apply_ownership_sql(child, "CREATE TYPE public.mood AS ENUM ('new')")?.into_context();
+
+        let routine = FullName::with_schema("public", "identity");
+        let mut declaration = parent.routine_definitions(&routine).remove(0);
+        let original = TypeReference::from_full_name(FullName::with_schema("public", "mood"));
+        let renamed = TypeReference::from_full_name(FullName::with_schema("public", "state"));
+        for reference in [&original, &renamed, &original] {
+            if reference == &renamed {
+                declaration.project_catalog_types(&child);
+            } else {
+                declaration.project_catalog_types(&parent);
+            }
+            let signature = declaration
+                .overloads()
+                .get_at(0)
+                .expect("declared signature");
+            assert_eq!(signature.ret_type().as_ref(), Some(reference));
+            assert_eq!(signature.params()[0].get_type(), Some(reference));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn generated_array_catalog_names_follow_their_declarations() -> testresult::TestResult {
         let parent = schema_creation::postgres(
             "CREATE TYPE public.mood AS ENUM ('ok');

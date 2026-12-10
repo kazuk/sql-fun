@@ -53,6 +53,10 @@ pub struct FunctionParamIn {
 }
 
 impl FunctionParamIn {
+    pub(super) fn replace_type(&mut self, ty: Option<TypeReference>) {
+        self.param_type = ty;
+    }
+
     pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
         if let Some(ty) = &mut self.param_type {
             ty.rename_relation(old, new);

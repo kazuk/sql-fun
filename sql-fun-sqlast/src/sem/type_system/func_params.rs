@@ -128,6 +128,16 @@ impl FunctionParam {
         }
     }
 
+    pub(super) fn replace_type(&mut self, ty: Option<TypeReference>) {
+        match self {
+            Self::In(value) => value.replace_type(ty),
+            Self::Out(value) => value.replace_type(ty),
+            Self::InOut(value) => value.replace_type(ty),
+            Self::Variadic(value) => value.replace_type(ty),
+            Self::Table(value) => value.replace_type(ty),
+        }
+    }
+
     pub(crate) fn name(&self) -> Option<&String> {
         match self {
             Self::In(p) => p.name(),
@@ -168,10 +178,15 @@ impl FunctionParam {
     }
 
     pub(crate) fn identity_argument(&self) -> Option<Option<TypeReference>> {
-        match self {
-            Self::In(_) | Self::InOut(_) | Self::Variadic(_) => Some(self.get_type().cloned()),
-            Self::Out(_) | Self::Table(_) => None,
+        if self.participates_in_identity() {
+            Some(self.get_type().cloned())
+        } else {
+            None
         }
+    }
+
+    pub(super) const fn participates_in_identity(&self) -> bool {
+        matches!(self, Self::In(_) | Self::InOut(_) | Self::Variadic(_))
     }
 
     pub(crate) fn is_input(&self) -> bool {

@@ -82,6 +82,9 @@ impl OwnershipInfoRead for SchemaCatalog {
     }
     fn routine_definitions(&self, name: &FullName) -> Vec<CreateFunction> {
         let mut definitions = self.functions.definitions(name);
+        for definition in &mut definitions {
+            definition.project_catalog_types(self);
+        }
         definitions.retain(|definition| {
             !self
                 .function_tombstones
@@ -90,7 +93,8 @@ impl OwnershipInfoRead for SchemaCatalog {
         if self.replaced_routines.contains(name) {
             return definitions;
         }
-        for base in self.base.routine_definitions(name) {
+        for mut base in self.base.routine_definitions(name) {
+            base.project_catalog_types(self);
             let identity = base.ownership_identity(name);
             if !self.function_tombstones.contains_key(&identity)
                 && !CreateFunction::contains_identity(&definitions, name, &identity)

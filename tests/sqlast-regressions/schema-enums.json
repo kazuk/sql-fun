@@ -176,5 +176,32 @@
         }
       ]
     }
+  },
+  {
+    "name": "renamed_and_replacement_types_select_distinct_overloads",
+    "sql": "SELECT public.classify(NULL::public.signature_state) AS original, public.classify(NULL::public.signature_mood) AS replacement",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "original",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "replacement",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
   }
 ]

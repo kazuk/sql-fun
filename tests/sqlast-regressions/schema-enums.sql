@@ -28,3 +28,11 @@ CREATE TYPE public._array_state AS ENUM ('occupied');
 CREATE TYPE public.array_mood AS ENUM ('initial');
 ALTER TYPE public.array_mood RENAME TO array_state;
 CREATE TYPE public.array_mood AS ENUM ('replacement');
+
+CREATE TYPE public.signature_mood AS ENUM ('ready');
+CREATE FUNCTION public.classify(public.signature_mood) RETURNS integer
+  LANGUAGE sql IMMUTABLE AS 'SELECT 1';
+ALTER TYPE public.signature_mood RENAME TO signature_state;
+CREATE TYPE public.signature_mood AS ENUM ('replacement');
+CREATE FUNCTION public.classify(public.signature_mood) RETURNS text
+  LANGUAGE sql IMMUTABLE AS 'SELECT ''replacement''::text';

@@ -48,8 +48,10 @@ impl FunctionDefinitionCollection {
     pub(super) fn insert(&mut self, name: &FullName, create_function: &CreateFunction) {
         let mut definitions = self.definitions(name);
         for definition in create_function.split_definitions() {
-            let identity = definition.ownership_identity(name);
-            definitions.retain(|existing| existing.ownership_identity(name) != identity);
+            definitions.retain(|existing| {
+                existing.object_kind() != definition.object_kind()
+                    || !existing.same_signature(&definition)
+            });
             definitions.push(definition);
         }
         self.replace(name, &definitions);
@@ -354,7 +356,8 @@ impl FunctionInfoWrite for SchemaFileContext {
             shell.set_shell_or_base_creation_location(create_function.source());
             self.insert_shell_or_base_type(name, &shell);
         }
-        for candidate in candidates {
+        for mut candidate in candidates {
+            candidate.bind_catalog_types(self.inner.catalog.as_ref());
             let identity = candidate.ownership_identity(name);
             self.inner.catalog.function_tombstones.remove(&identity);
             self.inner

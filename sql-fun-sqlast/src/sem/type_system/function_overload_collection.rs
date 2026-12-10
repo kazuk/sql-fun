@@ -1,5 +1,5 @@
 use crate::{
-    context::{BaseParseContext, ParseContext},
+    context::{BaseParseContext, ParseContext, TypeInfoRead},
     names::{ColumnName, FullName, TableName},
     sem::{
         ColumnCollection, ExactFunction, OverloadVariant, TypeReference,
@@ -144,6 +144,18 @@ impl FunctionOverloadCollection {
             Some(requirement)
         } else {
             None
+        }
+    }
+
+    pub(crate) fn bind_catalog_types(&mut self, catalog: &impl TypeInfoRead) {
+        for overload in &mut self.overloads {
+            overload.bind_catalog_types(catalog);
+        }
+    }
+
+    pub(crate) fn project_catalog_types(&mut self, catalog: &impl TypeInfoRead) {
+        for overload in &mut self.overloads {
+            overload.project_catalog_types(catalog);
         }
     }
 

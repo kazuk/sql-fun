@@ -12,6 +12,7 @@ pub use self::{
 };
 
 use crate::{
+    context::{ResolvedTypeReference, TypeInfoRead},
     names::{FullName, TableName},
     sem::{
         AnalysisError, pg_type::TypeReference as PgTypeTypeReference,
@@ -113,6 +114,14 @@ pub struct OverloadVariant {
     returns_not_null: bool,
     #[serde(skip)]
     declaration_arguments: Option<Vec<Option<TypeReference>>>,
+    #[serde(skip)]
+    catalog_types: Option<Box<RoutineTypeBindings>>,
+}
+
+#[derive(Debug, Clone)]
+struct RoutineTypeBindings {
+    result: Option<ResolvedTypeReference>,
+    parameters: Vec<Option<ResolvedTypeReference>>,
 }
 
 // The selected declaration is local analysis provenance. The overload's
@@ -138,6 +147,69 @@ impl Hash for OverloadVariant {
 }
 
 impl OverloadVariant {
+    pub(crate) fn bind_catalog_types(&mut self, catalog: &impl TypeInfoRead) {
+        if self.catalog_types.is_some() {
+            return;
+        }
+        let result = if let Some(reference) = &self.ret_type {
+            ResolvedTypeReference::bind(catalog, reference)
+        } else {
+            None
+        };
+        let parameters = self
+            .params
+            .iter()
+            .map(|parameter| ResolvedTypeReference::bind(catalog, parameter.get_type()?))
+            .collect();
+        self.catalog_types = Some(Box::new(RoutineTypeBindings { result, parameters }));
+    }
+
+    pub(crate) fn project_catalog_types(&mut self, catalog: &impl TypeInfoRead) {
+        if let Some(types) = &self.catalog_types {
+            if let Some(result) = types.result {
+                self.ret_type = result.named_reference(catalog);
+            }
+            for (parameter, binding) in self.params.iter_mut().zip(&types.parameters) {
+                if let Some(binding) = binding {
+                    parameter.replace_type(binding.named_reference(catalog));
+                }
+            }
+        }
+    }
+
+    pub(crate) fn same_catalog_arguments(&self, other: &Self) -> bool {
+        let left = self
+            .params
+            .iter()
+            .enumerate()
+            .filter(|(_, param)| param.participates_in_identity());
+        let right = other
+            .params
+            .iter()
+            .enumerate()
+            .filter(|(_, param)| param.participates_in_identity());
+        let mut left = left.peekable();
+        let mut right = right.peekable();
+        while let (Some((i, a)), Some((j, b))) = (left.peek(), right.peek()) {
+            let a_bound = self.bound_parameter(*i);
+            let b_bound = other.bound_parameter(*j);
+            let same = match (a_bound, b_bound) {
+                (Some(a), Some(b)) => a == b,
+                _ => a.get_type() == b.get_type(),
+            };
+            if !same {
+                return false;
+            }
+            left.next();
+            right.next();
+        }
+        left.peek().is_none() && right.peek().is_none()
+    }
+
+    fn bound_parameter(&self, index: usize) -> Option<ResolvedTypeReference> {
+        self.catalog_types.as_ref()?.parameters[index]
+    }
+
     pub(crate) fn visit_references<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
@@ -253,6 +325,7 @@ impl OverloadVariant {
             is_strict,
             returns_not_null,
             declaration_arguments: None,
+            catalog_types: None,
         }
     }
 

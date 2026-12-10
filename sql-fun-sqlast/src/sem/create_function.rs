@@ -3,6 +3,7 @@ use crate::sem::{AnalysisError, traversal::SemanticVisitor};
 mod ddl;
 use crate::{
     ast::ObjectKind,
+    context::TypeInfoRead,
     names::{FullName, TableName},
     sem::{
         AlterFunction, ColumnCollection, FunctionOverloadCollection, FunctionVolatility,
@@ -234,14 +235,20 @@ impl CreateFunction {
         }
         None
     }
-    fn same_signature(&self, other: &Self) -> bool {
-        self.overloads
-            .get_at(0)
-            .map(OverloadVariant::identity_arguments)
-            == other
-                .overloads
-                .get_at(0)
-                .map(OverloadVariant::identity_arguments)
+    pub(crate) fn same_signature(&self, other: &Self) -> bool {
+        match (self.overloads.get_at(0), other.overloads.get_at(0)) {
+            (Some(left), Some(right)) => left.same_catalog_arguments(right),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
+    pub(crate) fn bind_catalog_types(&mut self, catalog: &impl TypeInfoRead) {
+        self.overloads.bind_catalog_types(catalog);
+    }
+
+    pub(crate) fn project_catalog_types(&mut self, catalog: &impl TypeInfoRead) {
+        self.overloads.project_catalog_types(catalog);
     }
     pub(crate) fn can_replace(&self, other: &Self) -> bool {
         self.object_kind == other.object_kind

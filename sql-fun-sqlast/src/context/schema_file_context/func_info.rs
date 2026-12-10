@@ -2,8 +2,7 @@ use crate::{
     TrieMap,
     ast::ObjectKind,
     context::{
-        FunctionInfoRead, FunctionInfoWrite, OwnershipInfoRead, ParseContext, TypeInfoWrite,
-        ViewInfoRead,
+        FunctionInfoRead, FunctionInfoWrite, OwnershipInfoRead, TypeInfoWrite, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyRemovalSource},
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },

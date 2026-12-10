@@ -96,6 +96,19 @@ impl FunctionOverloadCollection {
         }
     }
 
+    pub(crate) fn record_definition_requirement(&self) -> Option<bool> {
+        let requirement = self.overloads.first()?.requires_record_definition();
+        if self
+            .overloads
+            .iter()
+            .all(|overload| overload.requires_record_definition() == requirement)
+        {
+            Some(requirement)
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn bind_catalog_types(&mut self, catalog: &impl TypeInfoRead) {
         for overload in &mut self.overloads {
             overload.bind_catalog_types(catalog);

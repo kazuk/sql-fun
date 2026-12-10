@@ -142,6 +142,10 @@ mod test_extension_catalog {
 }
 
 impl TypeInfoRead for ParsedSchemaDump {
+    fn type_id(&self, key: &FullName) -> Option<crate::context::TypeId> {
+        self.base_context().type_id(key)
+    }
+
     fn local_type_references(&self) -> Vec<TypeReference> {
         self.base_context().local_type_references()
     }

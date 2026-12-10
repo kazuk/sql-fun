@@ -668,6 +668,10 @@ forward_catalog_reads!(crate::context::SchemaFileContext, catalog);
 forward_catalog_reads!(crate::ParsedSchemaDump, base_context);
 
 impl crate::context::TypeInfoRead for FrozenBaseContext {
+    fn type_id(&self, key: &FullName) -> Option<crate::context::TypeId> {
+        self.catalog().type_id(key)
+    }
+
     fn local_type_references(&self) -> Vec<TypeReference> {
         self.catalog().local_type_references()
     }

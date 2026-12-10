@@ -1,11 +1,34 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use crate::{
     error::AnalysisError,
     names::{FullName, TableName},
     sem::{CreateCompositeType, CreateDomain, CreateEnum, TypeDefinition, TypeReference},
 };
 
+/// An opaque, in-memory identifier for a catalog type declaration.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct TypeId(u64);
+
+impl TypeId {
+    pub(crate) fn allocate() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(
+            NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                value.checked_add(1)
+            })
+            .expect("type identity counter exhausted"),
+        )
+    }
+}
+
 /// get type definition
 pub trait TypeInfoRead {
+    /// Look up the identity of a declaration by its effective catalog name.
+    fn type_id(&self, _key: &FullName) -> Option<TypeId> {
+        None
+    }
+
     /// Enumerate catalog type identities for deferred type relationships.
     /// Definitions and unrelated catalog objects are not copied.
     fn type_references(&self) -> Vec<TypeReference>;

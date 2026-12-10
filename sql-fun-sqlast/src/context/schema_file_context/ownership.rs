@@ -401,8 +401,7 @@ impl SchemaFileContext {
         definition.extend_applied_alter_locations(source.map_or(&[], std::slice::from_ref));
         self.inner
             .catalog
-            .types
-            .replace_definition(name, &definition);
+            .replace_type_definition(name, &definition);
         if !owner_stored {
             self.retain_owner_override(identity, owner);
         }
@@ -653,8 +652,7 @@ impl SchemaFileContext {
             if definition.append_privilege(declaration) {
                 self.inner
                     .catalog
-                    .types
-                    .replace_definition(name, &definition);
+                    .replace_type_definition(name, &definition);
             } else if matches!(definition, TypeDefinition::TableRef(..))
                 && let Some(mut table) = self.get_table_impl(name).cloned()
             {

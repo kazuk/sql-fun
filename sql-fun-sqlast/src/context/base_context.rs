@@ -46,6 +46,7 @@ pub struct BaseContext {
     context_args: SqlFunArgs,
     metadata: SqlFunMetadata,
     types: TrieMap<TypeDefinition>,
+    type_ids: TrieMap<super::TypeId>,
     array_names: TrieMap<TypeReference>,
     binary_ordered_types: std::collections::HashSet<FullName>,
     casts: TrieMap<TrieMap<CastDefinition>>,
@@ -276,6 +277,13 @@ impl BaseContext {
             masters,
             operator_families,
             operator_capabilities,
+            type_ids: {
+                let mut ids = TrieMap::default();
+                for (name, _) in builtin_type_data.definitions.iter() {
+                    ids.insert(&name, super::TypeId::allocate());
+                }
+                ids
+            },
             types: builtin_type_data.definitions,
             array_names: builtin_type_data.array_names,
             binary_ordered_types,
@@ -424,6 +432,10 @@ impl BaseContext {
 mod test_metadata;
 
 impl TypeInfoRead for BaseContext {
+    fn type_id(&self, key: &FullName) -> Option<super::TypeId> {
+        self.type_ids.get(&key.to_string()).copied()
+    }
+
     fn local_type_references(&self) -> Vec<TypeReference> {
         self.type_references()
     }

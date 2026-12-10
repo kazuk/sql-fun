@@ -45,8 +45,7 @@ impl SchemaFileContext {
                     .catalog
                     .rename_extension_member(kind, &key, destination.full_name());
             }
-            self.inner.catalog.renamed_types.insert(key.clone());
-            self.inner.catalog.types.insert_table_ref(destination);
+            self.inner.catalog.rename_table_row_type(&key, destination);
             self.inner.catalog.rename_table_type_dependencies(
                 &key,
                 destination.full_name(),
@@ -259,7 +258,7 @@ impl RenameUpdates {
         }
         catalog.function_view_rows.extend(self.routine_properties);
         for (name, definition) in self.types {
-            catalog.types.replace_definition(&name, &definition);
+            catalog.replace_type_definition(&name, &definition);
         }
         for (name, table) in self.tables {
             catalog.store_table(&name, &table);

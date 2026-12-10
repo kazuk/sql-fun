@@ -1,8 +1,10 @@
+use std::collections::HashMap;
+
 use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, GetSourcePathWithSpanOpt, TypeInfoRead, TypeInfoWrite,
+        BaseParseContext, GetSourcePathWithSpanOpt, TypeId, TypeInfoRead, TypeInfoWrite,
         dependency::DependencyIdentity,
         schema_file_context::{SchemaCatalog, SchemaFileContext, table_rename::RenameUpdates},
     },
@@ -12,6 +14,13 @@ use crate::{
 };
 
 impl TypeInfoRead for SchemaCatalog {
+    fn type_id(&self, key: &FullName) -> Option<TypeId> {
+        if self.renamed_types.contains(key) {
+            return None;
+        }
+        self.types.id(key).or_else(|| self.base.type_id(key))
+    }
+
     fn local_type_references(&self) -> Vec<TypeReference> {
         self.types
             .defined_type_references()
@@ -74,6 +83,10 @@ impl TypeInfoRead for SchemaCatalog {
 }
 
 impl TypeInfoRead for SchemaFileContext {
+    fn type_id(&self, key: &FullName) -> Option<TypeId> {
+        self.inner.catalog.type_id(key)
+    }
+
     fn local_type_references(&self) -> Vec<TypeReference> {
         self.inner.catalog.local_type_references()
     }
@@ -280,11 +293,14 @@ impl TypeInfoWrite for SchemaFileContext {
     }
 
     fn insert_shell_or_base_type(&mut self, name: &FullName, definition: &TypeDefinition) {
-        self.inner.catalog.renamed_types.remove(name);
-        self.inner
-            .catalog
-            .types
-            .replace_definition(name, definition);
+        let catalog = &mut self.inner.catalog;
+        let id = if definition.is_shell() {
+            None
+        } else {
+            catalog.type_id(name)
+        };
+        catalog.renamed_types.remove(name);
+        catalog.types.insert(name, id, definition.clone());
         if definition.is_shell() {
             self.record_named_extension_member(ObjectKind::TYPE, name);
         } else if definition.has_postgres_array_type() {
@@ -311,9 +327,11 @@ impl TypeInfoWrite for SchemaFileContext {
                 .map_or(&[], std::slice::from_ref),
         );
         let catalog = &mut self.inner.catalog;
+        let id = catalog.type_id(old);
         catalog.renamed_types.insert(old.clone());
         catalog.renamed_types.remove(new);
-        catalog.types.replace_definition(new, &definition);
+        catalog.types.clear_name(old);
+        catalog.types.insert(new, id, definition.clone());
         if is_composite {
             catalog.renamed_relations.insert(old.clone());
             catalog.renamed_relations.remove(new);
@@ -328,10 +346,7 @@ impl TypeInfoWrite for SchemaFileContext {
     }
 
     fn replace_type_settings(&mut self, name: &FullName, definition: &TypeDefinition) {
-        self.inner
-            .catalog
-            .types
-            .replace_definition(name, definition);
+        self.inner.catalog.replace_type_definition(name, definition);
     }
 
     fn insert_create_enum(&mut self, name: &FullName, create_enum: &CreateEnum) {
@@ -353,6 +368,29 @@ mod type_rename_tests {
         sem::{SemAst, TypeDefinition, TypeReference},
         test_helpers::{ownership::apply_ownership_sql, schema_creation, table_rename},
     };
+
+    #[test]
+    fn declaration_id_survives_copy_up_and_old_name_reuse() -> testresult::TestResult {
+        let original = schema_creation::postgres("CREATE TYPE public.mood AS ENUM ('ok');")?;
+        let old = FullName::with_schema("public", "mood");
+        let new = FullName::with_schema("public", "state");
+        let id = original.type_id(&old).expect("declared type ID");
+        let parent = original.freeze();
+        let child = schema_creation::child(parent.clone());
+        let child =
+            apply_ownership_sql(child, "ALTER TYPE public.mood RENAME TO state")?.into_context();
+        assert_eq!(child.type_id(&old), None);
+        assert_eq!(child.type_id(&new), Some(id));
+
+        let child =
+            apply_ownership_sql(child, "CREATE TYPE public.mood AS ENUM ('other')")?.into_context();
+        let replacement_id = child.type_id(&old).expect("replacement type ID");
+        assert_ne!(replacement_id, id);
+        assert_eq!(child.type_id(&new), Some(id));
+        assert_eq!(parent.type_id(&old), Some(id));
+        assert_eq!(parent.type_id(&new), None);
+        Ok(())
+    }
 
     #[test]
     fn rejected_rename_preserves_catalog_and_history() -> testresult::TestResult {
@@ -512,11 +550,50 @@ mod shell_membership_tests {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(super) struct TypeDefinitionCollection(TrieMap<TypeDefinition>);
+pub(super) struct TypeDefinitionCollection {
+    names: TrieMap<Option<TypeId>>,
+    definitions: HashMap<TypeId, TypeDefinition>,
+}
+
+impl SchemaCatalog {
+    pub(super) fn replace_type_definition(&mut self, key: &FullName, definition: &TypeDefinition) {
+        let id = self.type_id(key);
+        self.types.insert(key, id, definition.clone());
+    }
+
+    pub(super) fn rename_table_row_type(&mut self, old: &FullName, new: &TableName) {
+        let id = self.type_id(old);
+        self.renamed_types.insert(old.clone());
+        self.renamed_types.remove(new.full_name());
+        self.types.clear_name(old);
+        self.types
+            .insert(new.full_name(), id, TypeDefinition::table_ref(new));
+    }
+}
 
 impl TypeDefinitionCollection {
+    fn id(&self, key: &FullName) -> Option<TypeId> {
+        self.names.get(&key.to_string()).copied().flatten()
+    }
+
+    fn clear_name(&mut self, key: &FullName) {
+        self.names.insert(&key.to_string(), None);
+    }
+
+    fn insert(&mut self, key: &FullName, id: Option<TypeId>, definition: TypeDefinition) {
+        let id = id.unwrap_or_else(TypeId::allocate);
+        self.names.insert(&key.to_string(), Some(id));
+        self.definitions.insert(id, definition);
+    }
+
+    fn definitions_in_name_order(&self) -> impl Iterator<Item = &TypeDefinition> {
+        self.names
+            .iter()
+            .filter_map(|(_, id)| id.and_then(|id| self.definitions.get(&id)))
+    }
+
     pub(super) fn visit_names(&self, mut visit: impl FnMut(&FullName)) {
-        for (_, definition) in self.0.iter() {
+        for definition in self.definitions_in_name_order() {
             if let Some(name) = definition.full_name() {
                 visit(name);
             }
@@ -529,7 +606,7 @@ impl TypeDefinitionCollection {
         renamed_types: &std::collections::HashSet<FullName>,
     ) -> Option<TypeReference> {
         let alias = key.name().as_str().strip_prefix('_')?;
-        let mut matches = self.0.iter().filter_map(|(_, definition)| {
+        let mut matches = self.definitions_in_name_order().filter_map(|definition| {
             let name = definition.full_name()?;
             if name.schema() != key.schema()
                 || name.catalog() != key.catalog()
@@ -558,12 +635,8 @@ impl TypeDefinitionCollection {
         }
     }
 
-    pub(super) fn replace_definition(&mut self, key: &FullName, definition: &TypeDefinition) {
-        self.0.insert(&key.to_string(), definition.clone());
-    }
-
     fn defined_type_references(&self) -> impl Iterator<Item = TypeReference> + '_ {
-        self.0.iter().filter_map(|(_, definition)| {
+        self.definitions_in_name_order().filter_map(|definition| {
             let name = definition.full_name().filter(|_| !definition.is_shell())?;
             Some(TypeReference::concrete_type_ref(name, false))
         })
@@ -583,7 +656,7 @@ impl TypeDefinitionCollection {
     where
         TBaseContext: BaseParseContext + std::fmt::Debug,
     {
-        if let Some(v) = self.0.get(&key.to_string()) {
+        if let Some(v) = self.id(key).and_then(|id| self.definitions.get(&id)) {
             Some(v)
         } else {
             base.get_type_impl(key)
@@ -592,13 +665,13 @@ impl TypeDefinitionCollection {
 
     pub(super) fn insert_table_ref(&mut self, table_name: &TableName) {
         let table_ref = TypeDefinition::table_ref(table_name);
-        self.0
-            .insert(&table_name.full_name().to_string(), table_ref);
+        self.insert(table_name.full_name(), None, table_ref);
     }
 
     pub(super) fn insert_create_enum(&mut self, name: &FullName, create_enum: &CreateEnum) {
-        self.0.insert(
-            &name.to_string(),
+        self.insert(
+            name,
+            None,
             TypeDefinition::from(&create_enum.with_name(name)),
         );
     }
@@ -608,12 +681,10 @@ impl TypeDefinitionCollection {
         name: &FullName,
         create_comp_type: &CreateCompositeType,
     ) {
-        self.0
-            .insert(&name.to_string(), TypeDefinition::from(create_comp_type));
+        self.insert(name, None, TypeDefinition::from(create_comp_type));
     }
 
     pub(super) fn insert_create_domain(&mut self, name: &FullName, create_domain: &CreateDomain) {
-        self.0
-            .insert(&name.to_string(), TypeDefinition::from(create_domain));
+        self.insert(name, None, TypeDefinition::from(create_domain));
     }
 }

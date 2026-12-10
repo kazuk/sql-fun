@@ -1,7 +1,7 @@
 use crate::{
-    names::{AliasName, ColumnName, FullName, ViewName},
+    names::{AliasName, ColumnName},
     sem::{
-        ColumnDefinition, Nullable, TypeReference,
+        ColumnDefinition, Nullable, TypeReference, ViewId,
         scalar_expr::column_ref::{ColumnReference, ColumnReferenceExpr},
         source_flag::SourceFlag,
     },
@@ -13,7 +13,8 @@ pub struct ViewColumnRef {
     #[serde(skip)]
     unqualified: SourceFlag,
     column: ColumnName,
-    view_name: ViewName,
+    #[serde(skip)]
+    view_id: Option<ViewId>,
     column_def: Option<ColumnDefinition>,
     datasource_nullable: Nullable,
 }
@@ -49,8 +50,8 @@ impl ColumnReference for ViewColumnRef {
 }
 
 impl ViewColumnRef {
-    pub(super) const fn access_relation(&self) -> &FullName {
-        self.view_name.full_name()
+    pub(super) const fn view_id(&self) -> Option<ViewId> {
+        self.view_id
     }
 
     pub(super) fn set_projection_name(&mut self, name: &ColumnName) {
@@ -76,14 +77,10 @@ impl ViewColumnRef {
     pub(super) fn canonicalize_grouping_key(&mut self) {
         self.column_def = None;
     }
-    pub(super) fn belongs_to(&self, relation: &FullName) -> bool {
-        self.view_name.full_name() == relation
-    }
-
     fn new(
         alias: &AliasName,
         column: &ColumnName,
-        view_name: &ViewName,
+        view_id: Option<ViewId>,
         column_def: &Option<ColumnDefinition>,
         datasource_nullable: Nullable,
     ) -> Self {
@@ -91,7 +88,7 @@ impl ViewColumnRef {
             alias: alias.clone(),
             unqualified: SourceFlag::new(false),
             column: column.clone(),
-            view_name: view_name.clone(),
+            view_id,
             column_def: column_def.clone(),
             datasource_nullable,
         }
@@ -102,14 +99,14 @@ impl ColumnReferenceExpr {
     pub(crate) fn view_column(
         alias: &AliasName,
         column: &ColumnName,
-        view: &ViewName,
+        view_id: Option<ViewId>,
         definition: Option<&ColumnDefinition>,
         nullable: Nullable,
     ) -> Self {
         Self::ViewColumn(ViewColumnRef::new(
             alias,
             column,
-            view,
+            view_id,
             &definition.cloned(),
             nullable,
         ))

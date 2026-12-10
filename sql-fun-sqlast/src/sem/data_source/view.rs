@@ -54,10 +54,9 @@ impl ViewDataSource {
         column: &ColumnName,
         nullability: Nullable,
     ) -> Result<ColumnReferenceExpr, AnalysisError> {
-        let definition = match context.get_view(&self.view) {
-            Some(view) => self.column_definition(view, column),
-            None => None,
-        };
+        let view = context.get_view(&self.view);
+        let definition = view.and_then(|view| self.column_definition(view, column));
+        let id = view.map(ViewLike::id);
         if definition.is_none() {
             context.report_analysis_problem(AnalysisProblem::column_not_found_in_view(
                 &self.view, column,
@@ -66,7 +65,7 @@ impl ViewDataSource {
         Ok(ColumnReferenceExpr::view_column(
             alias,
             column,
-            &self.view,
+            id,
             definition.as_ref(),
             nullability,
         ))
@@ -164,17 +163,14 @@ impl ViewDataSource {
         index: usize,
         nullable: bool,
     ) -> SemScalarExpr {
-        let definition = if let Some(view) = context.get_view(&self.view) {
-            view.result_columns()
-                .get_column_at(index)
-                .map(ResultColumn::create_column_definition)
-        } else {
-            None
-        };
+        let view = context.get_view(&self.view);
+        let definition = view
+            .and_then(|view| view.result_columns().get_column_at(index))
+            .map(ResultColumn::create_column_definition);
         SemScalarExpr::column_reference(ColumnReferenceExpr::view_column(
             alias,
             column,
-            &self.view,
+            view.map(ViewLike::id),
             definition.as_ref(),
             nullable,
         ))

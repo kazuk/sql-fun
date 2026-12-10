@@ -307,10 +307,16 @@ impl ColumnReferenceExpr {
         }
     }
 
-    pub(crate) fn bound_view_column(&self, view: &FullName) -> Option<&ColumnName> {
+    pub(crate) fn bound_view_column(
+        &self,
+        view: &FullName,
+        id: crate::sem::ViewId,
+    ) -> Option<&ColumnName> {
         match self {
             Self::TableColumn(column) if column.belongs_to(view) => Some(column.get_column_name()),
-            Self::ViewColumn(column) if column.belongs_to(view) => Some(column.get_column_name()),
+            Self::ViewColumn(column) if column.view_id() == Some(id) => {
+                Some(column.get_column_name())
+            }
             _ => None,
         }
     }
@@ -531,7 +537,19 @@ impl ColumnReferenceExpr {
 }
 
 impl ColumnReferenceExpr {
-    pub(crate) fn access_column(&self) -> Option<QueryAccessAccessColumn> {
+    pub(crate) fn is_bound_view_column(&self) -> bool {
+        match self {
+            Self::ViewColumn(_) => true,
+            Self::DeleteRow(value) => value.source().is_bound_view_column(),
+            Self::MergeRecord(value) => value.source().is_bound_view_column(),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn access_column(
+        &self,
+        context: &impl ParseContext,
+    ) -> Option<QueryAccessAccessColumn> {
         use crate::sem::query_access::{AccessColumn, AccessObjectKind};
         match self {
             Self::TableColumn(value) => {
@@ -544,19 +562,21 @@ impl ColumnReferenceExpr {
             }
             Self::ViewColumn(value) => {
                 let column = value.get_column_def().as_ref()?.name().as_ref()?;
-                Some(AccessColumn::new(
-                    AccessObjectKind::view(),
-                    value.access_relation(),
-                    column,
-                ))
+                let (name, view) = context.get_view_by_id(value.view_id()?)?;
+                let kind = if view.is_materialized() {
+                    AccessObjectKind::materialized_view()
+                } else {
+                    AccessObjectKind::view()
+                };
+                Some(AccessColumn::new(kind, name, column))
             }
             Self::SystemColumn(value) => Some(AccessColumn::new(
                 AccessObjectKind::table(),
                 value.relation(),
                 value.attribute(),
             )),
-            Self::DeleteRow(value) => value.source().access_column(),
-            Self::MergeRecord(value) => value.source().access_column(),
+            Self::DeleteRow(value) => value.source().access_column(context),
+            Self::MergeRecord(value) => value.source().access_column(context),
             _ => None,
         }
     }
@@ -600,10 +620,11 @@ impl ColumnReferenceExpr {
                 }
             }
             Self::ViewColumn(value) => {
-                if let Some(definition) = value.get_column_def()
+                if let Some(id) = value.view_id()
+                    && let Some(definition) = value.get_column_def()
                     && let Some(column) = definition.name()
                 {
-                    visitor.schema_column(value.access_relation(), true, column)?;
+                    visitor.schema_view_column(id, column)?;
                 }
             }
             Self::SystemColumn(value) => {

@@ -574,11 +574,12 @@ mod tests {
 
     #[test]
     fn sql_visible_objects_stop_at_view_and_function_outputs() {
-        let accesses = query_access::analyze_in(
-            "SELECT v.id, f.f, m.id FROM v CROSS JOIN f() CROSS JOIN m",
-            query_access::object_context(),
-            Dialect::postgres(),
-        );
+        let sql = "SELECT v.id, f.f, m.id FROM v CROSS JOIN f() CROSS JOIN m";
+        let accesses =
+            query_access::analyze_in(sql, query_access::object_context(), Dialect::postgres());
+        let independently_bound =
+            query_access::analyze_in(sql, query_access::object_context(), Dialect::postgres());
+        assert_eq!(accesses.records(), independently_bound.records());
         assert!(
             accesses
                 .records()
@@ -949,11 +950,11 @@ impl<'a, C: ParseContext> AccessCollector<'a, C> {
 
     fn columns(&self, expression: &SemScalarExpr) -> Vec<AccessInput> {
         if let Some(reference) = expression.access_reference() {
-            if let Some(mut column) = reference.access_column() {
-                if column.kind.is_view() {
-                    column.kind = self.object_kind(&column.relation).unwrap_or(column.kind);
-                }
+            if let Some(column) = reference.access_column(self.context) {
                 return vec![AccessInput::column(column)];
+            }
+            if reference.is_bound_view_column() {
+                return Vec::new();
             }
             if let Some(index) = expression.output_index()
                 && let Some(scope) = self.scopes.last()

@@ -160,6 +160,7 @@ impl ViewWriteSupport {
 // Transient projection used only by this evaluation and conflict rewriting. It is never registered.
 struct EvaluationView<'a> {
     name: FullName,
+    id: crate::sem::ViewId,
     definition: &'a CreateView,
     source: Option<FullName>,
     projections: Vec<(ColumnDefinition, Option<ColumnName>)>,
@@ -230,6 +231,7 @@ impl<'a> EvaluationView<'a> {
             .project(definition.result_columns());
         Ok(Self {
             name: name.clone(),
+            id: view.id(),
             definition,
             source,
             projections,
@@ -671,7 +673,7 @@ struct ViewColumnMapper<'a, C> {
 }
 impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for ViewColumnMapper<'_, C> {
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
-        let Some(column) = expression.bound_view_column(&self.view.name) else {
+        let Some(column) = expression.bound_view_column(&self.view.name, self.view.id) else {
             return Ok(());
         };
         let Some(mapped) = self.view.source_column(column) else {

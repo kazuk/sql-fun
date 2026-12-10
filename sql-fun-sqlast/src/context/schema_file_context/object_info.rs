@@ -1,5 +1,6 @@
 use crate::context::schema_file_context::view_info::ViewDependencies;
 
+use crate::sem::TypeDefinition;
 use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
@@ -109,6 +110,7 @@ impl SchemaCatalog {
         } else {
             None
         };
+        let mut replaces_row_type = false;
         if row_type.is_some()
             && let Some(previous) = self.get_view_impl(&name)
         {
@@ -117,6 +119,7 @@ impl SchemaCatalog {
                 .composite_field_collection()?
                 .get_column_collection();
             self.clear_column_types(&name, &columns);
+            replaces_row_type = true;
         }
         self.renamed_relations.remove(&name);
         self.renamed_types.remove(&name);
@@ -124,7 +127,11 @@ impl SchemaCatalog {
         self.register_view(&name, definition, dependencies)?;
         if let Some(mut row_type) = row_type {
             row_type.bind_field_types(self);
-            self.types.insert_create_composite_type(&name, &row_type);
+            if replaces_row_type {
+                self.replace_type_definition(&name, &TypeDefinition::from(&row_type));
+            } else {
+                self.types.insert_create_composite_type(&name, &row_type);
+            }
             self.register_row_type_dependency(&name);
             self.register_column_types(&name, &row_type.get_column_collection());
         }

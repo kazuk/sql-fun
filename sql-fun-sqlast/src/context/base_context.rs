@@ -301,6 +301,7 @@ impl BaseContext {
             search_path,
         };
         catalog.bind_builtin_casts(&casts);
+        catalog.bind_builtin_operators();
         Ok(catalog)
     }
 }
@@ -326,6 +327,29 @@ impl BaseContext {
     /// Returns an error for a non-SQLite context or an invalid name.
     pub fn declare_sqlite_collation(&mut self, name: &str) -> Result<(), AnalysisError> {
         self.masters.declare_sqlite_collation(name)
+    }
+
+    fn bind_builtin_operators(&mut self) {
+        fn bind(
+            catalog: &BaseContext,
+            mut declarations: TrieMap<OperatorDefinition>,
+        ) -> TrieMap<OperatorDefinition> {
+            let names: Vec<_> = declarations.iter().map(|(name, _)| name).collect();
+            for name in names {
+                declarations
+                    .get_mut(&name)
+                    .expect("operator came from this catalog")
+                    .bind_catalog_types(catalog);
+            }
+            declarations
+        }
+
+        let binary = std::mem::take(&mut self.binary_operators);
+        self.binary_operators = bind(self, binary);
+        let left = std::mem::take(&mut self.left_unary_operators);
+        self.left_unary_operators = bind(self, left);
+        let right = std::mem::take(&mut self.right_unary_operators);
+        self.right_unary_operators = bind(self, right);
     }
 
     fn load_builtin_types(paths: &PostgresBuiltinPaths) -> Result<BuiltinTypes, AnalysisError> {
@@ -541,7 +565,8 @@ impl FunctionInfoRead for BaseContext {
     }
 
     fn get_function_impl(&self, name: &FullName) -> Option<FunctionOverloadCollection> {
-        let create_function = self.functions.find_function_by_name(name)?;
+        let mut create_function = self.functions.find_function_by_name(name)?;
+        create_function.bind_catalog_types(self);
         Some(create_function.overloads().clone())
     }
 }
@@ -820,6 +845,7 @@ impl crate::context::OwnershipInfoRead for BaseContext {
                     self.functions.returns_set(name, overload),
                 );
             }
+            definition.bind_catalog_types(self);
         }
         definitions
     }

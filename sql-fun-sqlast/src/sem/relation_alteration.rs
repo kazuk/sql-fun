@@ -579,7 +579,7 @@ mod sequence_owner_applicability {
         assert_eq!(
             retained
                 .owning_view_id()
-                .and_then(|id| context.get_view_by_id(id))
+                .and_then(|id| crate::context::ViewInfoRead::get_view_by_id(&context, id))
                 .map(|(name, _)| name),
             Some(&FullName::with_schema("public", "v"))
         );

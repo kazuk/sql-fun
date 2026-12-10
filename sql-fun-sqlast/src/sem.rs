@@ -610,7 +610,9 @@ impl SemAst {
                 Ok(())
             }
             Self::DropTrigger(trigger) => {
-                if let Some(target) = trigger.target() {
+                if let Some(id) = trigger.view_target() {
+                    visitor.schema_view(id)?;
+                } else if let Some(target) = trigger.target() {
                     visitor.schema_relation_identity(target)?;
                 }
                 Ok(())

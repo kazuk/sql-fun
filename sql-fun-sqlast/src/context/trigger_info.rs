@@ -90,6 +90,15 @@ pub trait TriggerInfoRead {
         false
     }
 
+    /// Read an already-bound identity, including cancellation.
+    fn trigger_entry(&self, identity: &TriggerIdentity) -> Option<Option<&CreateTrigger>> {
+        if self.trigger_is_cancelled(identity) {
+            Some(None)
+        } else {
+            self.trigger(identity).map(Some)
+        }
+    }
+
     /// Look up an exact trigger identity in the effective context layer.
     fn trigger(&self, identity: &TriggerIdentity) -> Option<&CreateTrigger>;
 }

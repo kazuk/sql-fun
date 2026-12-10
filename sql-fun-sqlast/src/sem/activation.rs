@@ -172,7 +172,7 @@ impl ActivationChange {
                     &relation.schema().cloned(),
                     &LocalName::from(name.as_str()),
                 );
-                let identity = TriggerIdentity::postgres(relation, &name);
+                let identity = TriggerIdentity::postgres(relation, &name).bind(context);
                 let Some(identity) = context.named_activation_trigger(&identity) else {
                     context.report_analysis_problem(AnalysisProblem::trigger(
                         &TriggerProblem::missing(&identity),

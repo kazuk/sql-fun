@@ -175,6 +175,7 @@ impl SemDropTrigger {
                     &requested,
                     Some(&identity),
                     Some(definition.target()),
+                    definition.view_target(),
                     ast.if_exists(),
                 ));
             }
@@ -187,6 +188,7 @@ impl SemDropTrigger {
                         &requested,
                         Some(&identity),
                         Some(definition.target()),
+                        definition.view_target(),
                         ast.if_exists(),
                     ));
                 }
@@ -198,7 +200,13 @@ impl SemDropTrigger {
                 &requested,
             )));
         }
-        Ok(Self::sqlite(&requested, identity.as_ref(), None, true))
+        Ok(Self::sqlite(
+            &requested,
+            identity.as_ref(),
+            None,
+            None,
+            true,
+        ))
     }
 }
 
@@ -387,7 +395,7 @@ impl SemDropTrigger {
             &target.schema().cloned(),
             requested.name(),
         );
-        let identity = TriggerIdentity::postgres(target, &name);
+        let identity = TriggerIdentity::postgres(target, &name).bind(context);
         let found = context.trigger(&identity).is_some();
         if !found && !ast.if_exists() {
             return Err(ResolutionFailure::trigger(&TriggerProblem::missing(

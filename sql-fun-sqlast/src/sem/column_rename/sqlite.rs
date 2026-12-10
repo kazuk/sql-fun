@@ -391,6 +391,11 @@ impl<C: ParseContext> SemanticVisitorMut for RenameNamespaces<'_, C> {
             self.add_source(alias, &columns.original, &columns.current);
         }
     }
+    fn view_binding(&mut self, id: crate::sem::ViewId, alias: &AliasSpec) {
+        if let Some((name, _)) = self.context.get_view_by_id(id) {
+            self.source_binding(name, alias);
+        }
+    }
     fn source_binding(&mut self, relation: &FullName, alias: &AliasSpec) {
         self.affected |= relation == self.rename.table().full_name()
             || self.outputs.get(relation).is_some_and(|columns| {

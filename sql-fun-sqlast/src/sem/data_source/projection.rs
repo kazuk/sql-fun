@@ -76,7 +76,7 @@ impl<'a> ProjectionSource<'a> {
             let mut sources = ProjectionSources::default();
             for column in &self.columns {
                 let expression = column.bind(context, scope)?;
-                projection.append_bound_column(column, &expression);
+                projection.append_bound_column(context, column, &expression);
                 column.collect_projection_sources(&mut sources);
             }
             projection.retain_source_projections(&sources.resolve(context, scope)?);
@@ -125,9 +125,9 @@ impl<'a> MergedProjection<'a> {
         self.left.collect_rows_sources(sources);
         self.right.collect_rows_sources(sources);
     }
-    fn collect_qualifiers(&self, qualifiers: &mut WildcardQualifiers) {
-        self.left.collect_qualifiers(qualifiers);
-        self.right.collect_qualifiers(qualifiers);
+    fn collect_qualifiers(&self, context: &impl ParseContext, qualifiers: &mut WildcardQualifiers) {
+        self.left.collect_qualifiers(context, qualifiers);
+        self.right.collect_qualifiers(context, qualifiers);
     }
 
     fn new(left: &ProjectionColumn<'a>, right: &ProjectionColumn<'a>) -> Self {
@@ -259,10 +259,10 @@ impl<'a> ProjectionBinding<'a> {
             merged.collect_rows_sources(sources);
         }
     }
-    fn collect_qualifiers(&self, qualifiers: &mut WildcardQualifiers) {
+    fn collect_qualifiers(&self, context: &impl ParseContext, qualifiers: &mut WildcardQualifiers) {
         match self {
-            Self::Source(source) => source.retain_wildcard_qualifier(qualifiers),
-            Self::Merged(merged) => merged.collect_qualifiers(qualifiers),
+            Self::Source(source) => source.retain_wildcard_qualifier(context, qualifiers),
+            Self::Merged(merged) => merged.collect_qualifiers(context, qualifiers),
             Self::Expression(_) => {}
         }
     }
@@ -273,9 +273,13 @@ impl<'a> ProjectionBinding<'a> {
     const fn is_merged(&self) -> bool {
         matches!(self, Self::Merged(_))
     }
-    fn visible_reference(&self, column: &ColumnName) -> Option<Vec<String>> {
+    fn visible_reference(
+        &self,
+        context: &impl ParseContext,
+        column: &ColumnName,
+    ) -> Option<Vec<String>> {
         match self {
-            Self::Source(source) => Some(source.projection_reference(column)),
+            Self::Source(source) => Some(source.projection_reference(context, column)),
             _ => None,
         }
     }
@@ -385,6 +389,7 @@ impl<'a> ProjectionColumn<'a> {
     }
     pub(crate) fn projection_reference(
         &self,
+        context: &impl ParseContext,
         binding_qualifier: Option<&AliasName>,
     ) -> Option<Vec<String>> {
         if let Some(alias) = binding_qualifier {
@@ -393,7 +398,7 @@ impl<'a> ProjectionColumn<'a> {
                 self.name.as_str().to_owned(),
             ])
         } else {
-            self.visible_reference()
+            self.visible_reference(context)
         }
     }
 
@@ -418,9 +423,13 @@ impl<'a> ProjectionColumn<'a> {
         }
     }
 
-    pub(crate) fn collect_qualifiers(&self, qualifiers: &mut WildcardQualifiers) {
+    pub(crate) fn collect_qualifiers(
+        &self,
+        context: &impl ParseContext,
+        qualifiers: &mut WildcardQualifiers,
+    ) {
         with_stack(|| {
-            self.binding.collect_qualifiers(qualifiers);
+            self.binding.collect_qualifiers(context, qualifiers);
         });
     }
     fn with_derived_name(mut self, alias: &AliasSpec, index: usize) -> Self {
@@ -471,14 +480,14 @@ impl<'a> ProjectionColumn<'a> {
             self.binding.collect_projection_sources(sources);
         });
     }
-    pub(crate) fn visible_reference(&self) -> Option<Vec<String>> {
+    pub(crate) fn visible_reference(&self, context: &impl ParseContext) -> Option<Vec<String>> {
         if let Some(alias) = &self.alias {
             Some(vec![
                 alias.as_str().to_owned(),
                 self.name.as_str().to_owned(),
             ])
         } else {
-            self.binding.visible_reference(&self.column)
+            self.binding.visible_reference(context, &self.column)
         }
     }
     pub(super) const fn is_merged(&self) -> bool {
@@ -876,7 +885,7 @@ impl<'a> WildcardProjection<'a> {
         let mut expansion = WildcardExpansion::new(location, results, first, self.table_dependent);
         expansion.retain_source_scope(self.source_scope_depth);
         expansion.retain_source_projections(&sources.resolve(context, scope)?);
-        expansion.retain_projection_origins(&self.columns, binding_qualifier);
+        expansion.retain_projection_origins(context, &self.columns, binding_qualifier);
         context.analysis_state_mut().record_wildcard(expansion);
         Ok(self.source_found)
     }

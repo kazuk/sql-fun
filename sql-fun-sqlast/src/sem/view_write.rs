@@ -745,7 +745,7 @@ fn automatic_view_source(
                 Ok(query
                     .source_scope()
                     .expect("simple SELECT sources")
-                    .single_relation_name())
+                    .single_relation_name(context))
             } else {
                 Ok(None)
             }

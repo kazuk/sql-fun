@@ -40,30 +40,44 @@ impl<'a> QualifiedSource<'a> {
             .typed_projection_record(&self.alias, context, index)
     }
 
-    pub(super) fn retain_wildcard_qualifier(&self, qualifiers: &mut WildcardQualifiers) {
-        if let Some(qualifier) = self.wildcard_qualifier() {
+    pub(super) fn retain_wildcard_qualifier(
+        &self,
+        context: &impl ParseContext,
+        qualifiers: &mut WildcardQualifiers,
+    ) {
+        if let Some(qualifier) = self.wildcard_qualifier(context) {
             qualifiers.include(&qualifier);
         }
     }
 
-    pub(super) fn wildcard_qualifier(&self) -> Option<WildcardQualifier> {
+    pub(super) fn wildcard_qualifier(
+        &self,
+        context: &impl ParseContext,
+    ) -> Option<WildcardQualifier> {
         Some(WildcardQualifier::new(
-            self.source.wildcard_relation()?,
+            self.source.wildcard_relation(context)?,
             &self.alias,
-            &self.projection_qualifier(),
+            &self.projection_qualifier(context),
         ))
     }
 
-    fn projection_qualifier(&self) -> Vec<String> {
-        if let Some(relation) = self.source.unaliased_projection_relation(&self.alias) {
+    fn projection_qualifier(&self, context: &impl ParseContext) -> Vec<String> {
+        if let Some(relation) = self
+            .source
+            .unaliased_projection_relation(context, &self.alias)
+        {
             relation.projection_parts()
         } else {
             vec![self.alias.as_str().to_owned()]
         }
     }
 
-    pub(super) fn projection_reference(&self, column: &ColumnName) -> Vec<String> {
-        let mut parts = self.projection_qualifier();
+    pub(super) fn projection_reference(
+        &self,
+        context: &impl ParseContext,
+        column: &ColumnName,
+    ) -> Vec<String> {
+        let mut parts = self.projection_qualifier(context);
         parts.push(column.as_str().to_owned());
         parts
     }
@@ -300,7 +314,7 @@ impl QualifiedSource<'_> {
         } else if type_ref
             .as_ref()
             .is_some_and(|ty| ty.row_columns(context).is_none())
-            && self.source.whole_row_relation().is_none()
+            && self.source.whole_row_relation(context).is_none()
         {
             fields.scalar_not_null()
         } else {
@@ -309,7 +323,7 @@ impl QualifiedSource<'_> {
         Ok(SemScalarExpr::whole_row(&WholeRowExpr::resolved(
             requested,
             &self.alias,
-            self.source.whole_row_relation(),
+            self.source.whole_row_relation(context),
             type_ref.as_ref(),
             levels_up,
             not_null,
@@ -455,7 +469,7 @@ impl DataSource {
     }
 
     fn whole_row_type(&self, context: &impl ParseContext) -> Option<TypeReference> {
-        if let Some(relation) = self.whole_row_relation() {
+        if let Some(relation) = self.whole_row_relation(context) {
             return Some(TypeReference::concrete_type_ref(relation, false));
         }
         if let Self::CallTableFunc(function) = self {
@@ -507,11 +521,11 @@ mod test_scalar_function_source_keeps_its_scalar_type {
 }
 
 impl DataSource {
-    const fn whole_row_relation(&self) -> Option<&FullName> {
+    fn whole_row_relation<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a FullName> {
         match self {
-            Self::RangeTableSample(sample) => sample.source().whole_row_relation(),
+            Self::RangeTableSample(sample) => sample.source().whole_row_relation(context),
             Self::Table(table) => Some(table.name().full_name()),
-            Self::View(view) => Some(view.view_name().full_name()),
+            Self::View(view) => view.name(context),
             _ => None,
         }
     }
@@ -546,18 +560,22 @@ impl DataSource {
         }
     }
 
-    const fn wildcard_relation(&self) -> Option<&FullName> {
+    fn wildcard_relation<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a FullName> {
         match self {
             Self::Table(source) => Some(source.wildcard_relation()),
-            Self::View(source) => Some(source.wildcard_relation()),
+            Self::View(source) => source.name(context),
             _ => None,
         }
     }
 
-    fn unaliased_projection_relation(&self, alias: &AliasName) -> Option<&FullName> {
+    fn unaliased_projection_relation<'a>(
+        &'a self,
+        context: &'a impl ParseContext,
+        alias: &AliasName,
+    ) -> Option<&'a FullName> {
         match self {
             Self::Table(source) => source.unaliased_projection_relation(alias),
-            Self::View(source) => source.unaliased_projection_relation(alias),
+            Self::View(source) => source.unaliased_projection_relation(context, alias),
             _ => None,
         }
     }

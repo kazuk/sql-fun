@@ -18,8 +18,14 @@ pub(crate) struct SourceNamespace<'a> {
 struct SourceBinding<'a> {
     alias: AliasSpec,
     source: QualifiedSource<'a>,
-    relation: Option<FullName>,
+    relation: Option<NamespaceRelation>,
     unqualified: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum NamespaceRelation {
+    Table(FullName),
+    View(crate::sem::ViewId),
 }
 
 impl<'a> SourceBinding<'a> {
@@ -434,13 +440,13 @@ mod test_unique_column_retains_its_occurrence {
 }
 
 impl DataSource {
-    pub(super) fn unaliased_relation(&self, alias: &AliasSpec) -> Option<FullName> {
+    fn unaliased_relation(&self, alias: &AliasSpec) -> Option<NamespaceRelation> {
         if alias.is_explicit() {
             return None;
         }
         match self {
-            Self::Table(table) => Some(table.name().full_name().clone()),
-            Self::View(view) => Some(view.view_name().full_name().clone()),
+            Self::Table(table) => Some(NamespaceRelation::Table(table.name().full_name().clone())),
+            Self::View(view) => view.view_id().map(NamespaceRelation::View),
             Self::RangeTableSample(sample) => sample.source().unaliased_relation(alias),
             _ => None,
         }

@@ -171,6 +171,8 @@ pub(crate) trait SemanticVisitor {
     }
     fn bound_definition(&mut self, _column: &ColumnDefinition, _destination: &SemScalarExpr) {}
     fn derived_binding(&mut self, _alias: &AliasSpec, _columns: &[ColumnName]) {}
+    fn view_binding(&mut self, _id: crate::sem::ViewId, _alias: &AliasSpec) {}
+
     fn source_binding(&mut self, _relation: &FullName, _alias: &AliasSpec) {}
 
     fn predicate(&mut self, _value: &SemScalarExpr) {}
@@ -308,6 +310,8 @@ pub(crate) trait SemanticVisitorMut {
     }
     fn bound_definition(&mut self, _column: &mut ColumnDefinition, _destination: &SemScalarExpr) {}
     fn derived_binding(&mut self, _alias: &AliasSpec, _columns: &[ColumnName]) {}
+    fn view_binding(&mut self, _id: crate::sem::ViewId, _alias: &AliasSpec) {}
+
     fn source_binding(&mut self, _relation: &FullName, _alias: &AliasSpec) {}
 
     fn predicate(&mut self, _value: &SemScalarExpr) {}

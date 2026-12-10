@@ -24,7 +24,7 @@ impl DataSource {
     ) -> Option<ColumnName> {
         let target = match self {
             Self::Table(table) => table.name().full_name(),
-            Self::View(view) => view.view_name().full_name(),
+            Self::View(view) => view.name(context)?,
             _ => return None,
         };
         CreateTrigger::column(context, target, column)?
@@ -174,13 +174,15 @@ mod test_action_lookup_retains_the_first_relation_on_the_search_path {
             .unwrap();
         let name = FullName::with_schema("pg_catalog", "items");
         let view = CreateView::new(&name, &query, &[], &None, false);
-        context.set_get_view_impl_result(&name, &Some(ViewLike::from(&view)));
+        let view = ViewLike::from(&view);
+        let id = view.id();
+        context.set_get_view_impl_result(&name, &Some(view));
         let statement = statements::resolve_postgres(
             "CREATE RULE r AS ON UPDATE TO public.sink DO SELECT id FROM items",
             &mut context,
         )?;
         let rule = statement.rule().unwrap();
-        assert!(rule.dependencies().relations().contains(&name));
+        assert!(rule.dependencies().views().contains(&id));
         assert!(
             !rule
                 .dependencies()
@@ -287,15 +289,18 @@ impl DataSource {
         TableDataSource::new_data_source(name, alias)
     }
 
-    pub(crate) fn bound_view(name: &ViewName, alias: &AliasSpec) -> Self {
-        Self::View(ViewDataSource::from_name(name, alias))
+    pub(crate) fn bound_view(id: crate::sem::ViewId, alias: &AliasSpec) -> Self {
+        Self::View(ViewDataSource::new(id, alias))
     }
 
     fn from_relation_name(context: &impl ParseContext, name: &FullName, alias: &AliasSpec) -> Self {
         if context.get_table(&TableName::from(name.clone())).is_some() {
             Self::bound_table(&TableName::from(name.clone()), alias)
         } else {
-            Self::bound_view(&ViewName::from_full_name(name), alias)
+            match context.get_view(&ViewName::from_full_name(name)) {
+                Some(view) => Self::bound_view(view.id(), alias),
+                None => Self::unknown(&name.to_string(), alias),
+            }
         }
     }
 

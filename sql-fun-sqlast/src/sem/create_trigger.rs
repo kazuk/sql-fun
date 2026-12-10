@@ -982,6 +982,7 @@ mod test_named_lookup_and_target_links_agree_across_layers {
 #[derive(Debug, Clone, Default)]
 pub struct TriggerDependencies {
     relations: Vec<FullName>,
+    views: Vec<crate::sem::ViewId>,
     functions: Vec<FullName>,
     types: Vec<FullName>,
 }
@@ -989,6 +990,10 @@ impl TriggerDependencies {
     /// Resolved relation dependencies.
     pub fn relations(&self) -> &[FullName] {
         &self.relations
+    }
+    /// Bound views referenced by the definition.
+    pub fn views(&self) -> &[crate::sem::ViewId] {
+        &self.views
     }
     /// Resolved function dependencies, including the trigger function.
     pub fn functions(&self) -> &[FullName] {
@@ -1005,6 +1010,12 @@ impl TriggerDependencies {
     }
 }
 impl crate::sem::traversal::SemanticVisitorMut for TriggerDependencies {
+    fn view_binding(&mut self, id: crate::sem::ViewId, _alias: &crate::sem::AliasSpec) {
+        if !self.views.contains(&id) {
+            self.views.push(id);
+        }
+    }
+
     fn relation_identity(&mut self, name: &FullName) {
         if !self.relations.contains(name) {
             self.relations.push(name.clone());

@@ -92,7 +92,7 @@ impl SchemaCatalog {
     ) -> Result<(), AnalysisError> {
         let name = self.relation_identity(name);
         let dependencies = if Dialect::from(self.metadata()) == Dialect::postgres() {
-            ViewDependencies::collect(definition)?
+            ViewDependencies::collect(definition, self)?
         } else {
             ViewDependencies::default()
         };

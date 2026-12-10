@@ -160,7 +160,7 @@ impl RenameUpdates {
                 let mut view = view.clone();
                 change.view(context, &mut view)?;
                 let dependencies = if context.dialect() == Dialect::postgres() {
-                    ViewDependencies::collect(&view)?
+                    ViewDependencies::collect(&view, context)?
                 } else {
                     ViewDependencies::default()
                 };

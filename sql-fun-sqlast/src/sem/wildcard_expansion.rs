@@ -5,7 +5,7 @@ mod rewrite;
 pub use self::rewrite::WildcardRewriteError;
 
 use crate::{
-    names::{AliasName, ColumnName, FullName, TableName, ViewName},
+    names::{AliasName, ColumnName, FullName, TableName},
     sem::{
         OverloadVariant, ParseContext, ProjectionColumn, ResultColumn, ResultColumnCollection,
         SemScalarExpr,
@@ -154,14 +154,18 @@ impl WildcardExpansion {
     }
     pub(crate) fn retain_projection_origins(
         &mut self,
+        context: &impl ParseContext,
         columns: &[ProjectionColumn<'_>],
         binding_qualifier: Option<&AliasName>,
     ) {
         assert_eq!(self.columns.len(), columns.len());
         for (record, column) in self.columns.iter_mut().zip(columns) {
-            record.retain_origin(column, column.projection_reference(binding_qualifier));
+            record.retain_origin(
+                column,
+                column.projection_reference(context, binding_qualifier),
+            );
             column.collect_rows_sources(&mut self.rows_sources);
-            column.collect_qualifiers(&mut self.qualifiers);
+            column.collect_qualifiers(context, &mut self.qualifiers);
         }
     }
     #[cfg(test)]
@@ -202,14 +206,15 @@ impl WildcardSourceProjection {
     }
     pub(crate) fn append_bound_column(
         &mut self,
+        context: &impl ParseContext,
         column: &ProjectionColumn<'_>,
         expression: &SemScalarExpr,
     ) {
         let result = ResultColumn::resolved(column.name(), expression);
         let mut record = WildcardProjectionColumn::new(result);
-        record.retain_origin(column, column.visible_reference());
+        record.retain_origin(column, column.visible_reference(context));
         self.columns.push(record);
-        column.collect_qualifiers(&mut self.qualifiers);
+        column.collect_qualifiers(context, &mut self.qualifiers);
         column.collect_rows_sources(&mut self.rows_sources);
     }
     pub(crate) fn retain_source_projections(&mut self, projections: &[Self]) {
@@ -338,17 +343,17 @@ impl WildcardTypedRecord {
 
     pub(crate) fn from_view(
         alias: &AliasName,
-        view: &ViewName,
+        id: crate::sem::ViewId,
         context: &impl ParseContext,
         index: usize,
     ) -> Option<Self> {
-        let column = context
-            .get_view(view)?
+        let (name, view) = context.get_view_by_id(id)?;
+        let column = view
             .result_columns()
             .get_column_at(index)?
             .column_name()
             .as_ref()?;
-        Some(Self::new(alias, view.full_name(), column))
+        Some(Self::new(alias, name, column))
     }
 
     pub(crate) fn from_function(

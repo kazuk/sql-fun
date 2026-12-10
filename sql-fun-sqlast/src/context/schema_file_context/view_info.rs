@@ -130,7 +130,7 @@ struct RelationReferences {
 }
 
 impl SemanticVisitor for RelationReferences {
-    fn view_binding(&mut self, id: crate::sem::ViewId, _alias: &crate::sem::AliasSpec) {
+    fn view_identity(&mut self, id: crate::sem::ViewId) {
         let target = DependencyIdentity::View(id);
         if !self.relations.contains(&target) {
             self.relations.push(target);

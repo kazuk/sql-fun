@@ -10,6 +10,7 @@ use crate::{
 /// INSERT-owned projection of existing relation definitions.
 pub(crate) struct InsertDestination {
     name: TableName,
+    view: Option<crate::sem::ViewId>,
     columns: Vec<ColumnDefinition>,
     table: Option<CreateTable>,
     view_support: Option<ViewInsertSupport>,
@@ -40,6 +41,7 @@ impl InsertDestination {
     fn from_rule_view(name: &TableName, view: &ViewLike) -> Result<Self, AnalysisError> {
         Ok(Self {
             name: name.clone(),
+            view: Some(view.id()),
             columns: view.result_columns().column_definitions()?,
             table: None,
             view_support: None,
@@ -85,6 +87,7 @@ impl InsertDestination {
                 name: TableName::from(key.clone()),
                 columns,
                 table: Some(table.clone()),
+                view: None,
                 view_support: None,
                 merge_view_support: None,
             }));
@@ -101,6 +104,7 @@ impl InsertDestination {
         let view = context
             .get_view(&ViewName::from_full_name(key))
             .expect("resolved view");
+        let id = view.id();
         let (columns, support) = if view.is_materialized() {
             (Vec::new(), ViewInsertSupport::read_only())
         } else {
@@ -119,6 +123,7 @@ impl InsertDestination {
             name: TableName::from(key.clone()),
             columns,
             table: None,
+            view: Some(id),
             view_support: Some(support),
             merge_view_support: None,
         }))
@@ -140,6 +145,7 @@ impl InsertDestination {
             .collect();
         Ok(Self {
             name: name.clone(),
+            view: Some(view.id()),
             columns,
             table: None,
             view_support: None,
@@ -164,6 +170,10 @@ impl InsertDestination {
             column
         }
     }
+    pub(crate) const fn view_id(&self) -> Option<crate::sem::ViewId> {
+        self.view
+    }
+
     pub(crate) const fn name(&self) -> &TableName {
         &self.name
     }

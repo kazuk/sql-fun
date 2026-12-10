@@ -28,7 +28,7 @@ mod view_support;
 /// An analyzed INSERT with destination bindings, source and RETURNING metadata.
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct InsertStatement {
-    target: TableName,
+    target: crate::sem::DmlTarget,
     view_support: Option<ViewInsertSupport>,
     columns: InsertTargetCollection,
     source: InsertSource,
@@ -47,7 +47,7 @@ impl InsertStatement {
         returning: &ResultColumnCollection,
     ) -> Self {
         Self {
-            target: target.clone(),
+            target: crate::sem::DmlTarget::Named(target.clone()),
             view_support: None,
             columns: columns.clone(),
             source: source.clone(),
@@ -76,7 +76,7 @@ impl InsertStatement {
         self.view_support.as_ref()
     }
     /// Catalog identity of the destination relation (table or view).
-    pub const fn target(&self) -> &TableName {
+    pub const fn target(&self) -> &crate::sem::DmlTarget {
         &self.target
     }
     /// Ordered destination bindings for source values.
@@ -137,22 +137,22 @@ impl InsertStatement {
         &mut self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        visitor.relation_identity(self.target().full_name());
+        self.target.walk_identity(visitor);
         visitor.enter_query();
         let result = self.walk_body(visitor);
         visitor.leave_query();
         result
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
-        visitor.schema_relation(self.target().full_name(), self.view_support.is_some())?;
-        visitor.relation_identity(self.target().full_name());
+        self.target.visit_schema(visitor)?;
+        self.target.visit_identity(visitor);
         visitor.enter_query();
         let result = self.visit_body(visitor);
         visitor.leave_query();
         result
     }
     fn walk_body<V: SemanticVisitorMut>(&mut self, visitor: &mut V) -> Result<(), AnalysisError> {
-        visitor.table_binding(&mut self.target);
+        self.target.walk_table(visitor);
         QueryCte::walk_all(&mut self.with, visitor)?;
         self.source.walk(visitor, self.columns.as_mut_slice())?;
         for conflict in &mut self.conflicts {
@@ -161,9 +161,8 @@ impl InsertStatement {
         self.returning.walk(visitor)
     }
     fn visit_body<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
-        visitor.access_action(self.target.full_name(), AccessKind::insert_rows());
+        self.target.visit_access(visitor, AccessKind::insert_rows());
         visitor.access_purpose(AccessKind::insert_input());
-        visitor.table_binding(&self.target);
         QueryCte::visit_all(&self.with, visitor)?;
         self.source.visit(visitor, self.columns.as_slice())?;
         visitor.access_purpose(AccessKind::insert_conflict());

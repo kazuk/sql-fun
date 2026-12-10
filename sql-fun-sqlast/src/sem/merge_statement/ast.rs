@@ -117,12 +117,8 @@ impl MergeStatement {
             .map(AliasSpec::from_ast)
             .unwrap_or_else(|| AliasSpec::from_local_name(&requested.full_name().local_name()));
         let with = WithClause::from_ast(ast.with_clause(), context, outer)?;
-        let target = DataSource::resolve_relation(
-            context,
-            table.name().full_name(),
-            &alias,
-            &WithClause::default(),
-        )?;
+        let target =
+            DataSource::resolve_dml_source(context, table.name(), table.view_id(), &alias)?;
         let source = DataSource::from_ast(
             ast.source_relation(),
             context,
@@ -172,6 +168,7 @@ impl MergeStatement {
             &returning,
             ast.relation().inherit(),
         );
+        statement.target.retain_view(table.view_id());
         statement.set_view_support(table.view_support());
         statement.validate_assignments(context)?;
         Ok(statement)
@@ -252,7 +249,10 @@ mod test_retains_merge_bindings {
             context.reported_problems()
         );
         let merge = statement.as_merge().unwrap();
-        assert_eq!(merge.target().to_string(), "public.items");
+        assert_eq!(
+            merge.target().name(&context).unwrap().to_string(),
+            "public.items"
+        );
         assert_eq!(merge.clauses().len(), 1);
     }
 }

@@ -204,11 +204,11 @@ impl UpdateStatement {
         }
         let scope = ScalarAnalysisContext::nested(&with, &from, trigger_outer);
         let mut target_from = FromClause::default();
-        target_from.push(DataSource::resolve_relation(
+        target_from.push(DataSource::resolve_dml_source(
             context,
-            table.name().full_name(),
+            table.name(),
+            table.view_id(),
             &alias,
-            &WithClause::default(),
         )?);
         let target_scope = ScalarAnalysisContext::nested(&with, &target_from, None);
         let assignments = UpdateAssignmentCollection::resolve(
@@ -229,6 +229,7 @@ impl UpdateStatement {
             &predicate,
             &returning,
         );
+        update.target.retain_view(table.view_id());
         update.set_modifiers(
             table.view_support(),
             ast.or_conflict(),
@@ -270,7 +271,10 @@ mod test_retains_update_bindings {
             context.reported_problems()
         );
         let update = statement.as_update().unwrap();
-        assert_eq!(update.target().to_string(), "public.items");
+        assert_eq!(
+            update.target().name(&context).unwrap().to_string(),
+            "public.items"
+        );
         assert!(!update.assignments().is_empty());
         assert!(update.assignments()[0].destination().get_type().is_some());
     }
@@ -408,7 +412,14 @@ mod test_respects_update_capabilities {
         );
         if valid {
             assert_eq!(
-                result.unwrap().as_update().unwrap().target().to_string(),
+                result
+                    .unwrap()
+                    .as_update()
+                    .unwrap()
+                    .target()
+                    .name(&context)
+                    .unwrap()
+                    .to_string(),
                 "public.writable_items"
             );
         }
@@ -457,12 +468,7 @@ impl UpdateStatement {
         // FROM subqueries cannot implicitly see the UPDATE target. Correlation
         // within RHS expressions uses the complete scope assembled below.
         let mut from = DataSource::from_ast_list_in(ast.from(), context, with, outer)?;
-        let source = DataSource::resolve_relation(
-            context,
-            table.name().full_name(),
-            alias,
-            &WithClause::default(),
-        )?;
+        let source = DataSource::resolve_dml_source(context, table.name(), table.view_id(), alias)?;
         from.validate_source(context, &source)?;
         from.push(source);
         Ok(from)
@@ -515,11 +521,11 @@ impl UpdateStatement {
         if context.dialect() == Dialect::sqlite() {
             let returning_alias = AliasSpec::from_local_name(&requested.full_name().local_name());
             let mut returning_from = FromClause::default();
-            returning_from.push(DataSource::resolve_relation(
+            returning_from.push(DataSource::resolve_dml_source(
                 context,
-                table.name().full_name(),
+                table.name(),
+                table.view_id(),
                 &returning_alias,
-                &WithClause::default(),
             )?);
             let scope = ScalarAnalysisContext::nested(with, &returning_from, None);
             ResultColumnCollection::resolve_for_update(

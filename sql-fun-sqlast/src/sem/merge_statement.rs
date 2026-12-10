@@ -247,7 +247,7 @@ impl MergeWhenCollection {
 /// An analyzed PostgreSQL MERGE statement.
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MergeStatement {
-    target: TableName,
+    target: crate::sem::DmlTarget,
     with: Vec<QueryCte>,
     from: FromClause,
     on: SemScalarExpr,
@@ -352,7 +352,7 @@ impl MergeStatement {
         inherit: bool,
     ) -> Self {
         Self {
-            target: target.clone(),
+            target: crate::sem::DmlTarget::Named(target.clone()),
             with: with.to_vec(),
             from: from.clone(),
             on: on.clone(),
@@ -370,7 +370,7 @@ impl MergeStatement {
         self.view_support.as_ref()
     }
     /// Resolved catalog target.
-    pub const fn target(&self) -> &TableName {
+    pub const fn target(&self) -> &crate::sem::DmlTarget {
         &self.target
     }
     /// Local CTE definitions.
@@ -440,7 +440,7 @@ impl MergeStatement {
         for clause in &self.clauses.0 {
             let kind = clause.action.access_action();
             if let Some(kind) = kind {
-                visitor.access_action(self.target.full_name(), kind);
+                self.target.visit_access(visitor, kind);
             }
         }
         self.from.visit(visitor)?;

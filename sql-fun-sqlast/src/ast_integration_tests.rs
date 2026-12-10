@@ -1296,7 +1296,10 @@ mod test_sql_driven_delete_cte_preserves_bindings_types_and_schema {
         let CteStatement::Delete(delete) = boundary.with()[0].statement() else {
             panic!("DELETE CTE")
         };
-        assert_eq!(delete.target().to_string(), "public.items");
+        assert_eq!(
+            delete.target().table_name().unwrap().to_string(),
+            "public.items"
+        );
         for (alias, relation) in [("i", "items"), ("s", "sources")] {
             let source = delete
                 .from()

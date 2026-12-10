@@ -122,6 +122,7 @@ impl DeleteStatement {
             &predicate,
             &returning,
         );
+        delete.target.retain_view(table.view_id());
         delete.set_modifiers(
             table.view_support(),
             ast.relation().indexed(),
@@ -159,7 +160,10 @@ mod test_retains_delete_bindings {
             context.reported_problems()
         );
         let delete = statement.as_delete().unwrap();
-        assert_eq!(delete.target().to_string(), "public.items");
+        assert_eq!(
+            delete.target().name(&context).unwrap().to_string(),
+            "public.items"
+        );
         assert_eq!(delete.includes_descendants(), !sql.contains("ONLY"));
         assert!(
             delete
@@ -276,7 +280,13 @@ mod test_respects_delete_capabilities {
         assert_eq!(result.as_delete().unwrap().view_support(), Some(&support));
         if valid {
             assert_eq!(
-                result.as_delete().unwrap().target().to_string(),
+                result
+                    .as_delete()
+                    .unwrap()
+                    .target()
+                    .name(&context)
+                    .unwrap()
+                    .to_string(),
                 "public.writable_items"
             );
         }
@@ -302,7 +312,10 @@ mod test_retains_destination_lookup_outcome {
         assert_eq!(delete.target_found(), found);
         assert_eq!(context.reported_problem_count() == 0, found);
         if !found {
-            assert_eq!(delete.target().to_string(), "absent");
+            assert_eq!(
+                delete.target().name(&context).unwrap().to_string(),
+                "absent"
+            );
             assert!(matches!(
                 delete
                     .from()
@@ -409,12 +422,7 @@ impl DeleteStatement {
         // USING subqueries cannot implicitly see the DELETE target. WHERE and
         // RETURNING subqueries use the complete scope assembled below.
         let mut from = DataSource::from_ast_list_in(ast.using(), context, with, outer)?;
-        let source = DataSource::resolve_relation(
-            context,
-            table.name().full_name(),
-            alias,
-            &WithClause::default(),
-        )?;
+        let source = DataSource::resolve_dml_source(context, table.name(), table.view_id(), alias)?;
         from.validate_source(context, &source)?;
         from.push(source);
         Ok(from)
@@ -467,11 +475,11 @@ impl DeleteStatement {
         if context.dialect() == Dialect::sqlite() {
             let returning_alias = AliasSpec::from_local_name(&requested.full_name().local_name());
             let mut returning_from = FromClause::default();
-            returning_from.push(DataSource::resolve_relation(
+            returning_from.push(DataSource::resolve_dml_source(
                 context,
-                table.name().full_name(),
+                table.name(),
+                table.view_id(),
                 &returning_alias,
-                &WithClause::default(),
             )?);
             let mut scope = ScalarAnalysisContext::nested(with, &returning_from, None);
             scope.set_delete_returning_target(returning_alias.name(), context);

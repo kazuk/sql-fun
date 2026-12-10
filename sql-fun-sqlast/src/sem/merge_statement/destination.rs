@@ -128,6 +128,10 @@ mod test_automatic_view_requires_postgresql_17_and_preserves_returning_support {
 }
 
 impl MergeDestination {
+    pub(crate) const fn view_id(&self) -> Option<crate::sem::ViewId> {
+        self.insert.view_id()
+    }
+
     pub(crate) const fn name(&self) -> &TableName {
         &self.name
     }

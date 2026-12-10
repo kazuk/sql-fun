@@ -66,7 +66,9 @@ mod declaration_collation;
 mod def_elem;
 mod delete_statement;
 mod deprecated_lint;
+mod dml_target;
 pub(crate) mod drop_function;
+pub use dml_target::DmlTarget;
 mod drop_sequence;
 pub use self::drop_sequence::{DropSequence, DropSequenceLookup, DropSequenceTarget};
 mod drop_view;
@@ -643,11 +645,11 @@ impl SemAst {
             Self::InsertStatement(insert) => insert.walk(visitor),
             Self::MergeStatement(merge) => merge.walk(visitor),
             Self::UpdateStatement(update) => {
-                visitor.relation_identity(update.target().full_name());
+                update.target().walk_identity(visitor);
                 update.walk(visitor)
             }
             Self::DeleteStatement(delete) => {
-                visitor.relation_identity(delete.target().full_name());
+                delete.target().walk_identity(visitor);
                 delete.walk(visitor)
             }
             _ => unreachable!("only resolved common query/DML actions are traversed here"),
@@ -662,11 +664,11 @@ impl SemAst {
             Self::InsertStatement(insert) => insert.visit(visitor),
             Self::MergeStatement(merge) => merge.visit(visitor),
             Self::UpdateStatement(update) => {
-                visitor.relation_identity(update.target().full_name());
+                update.target().visit_identity(visitor);
                 update.visit(visitor)
             }
             Self::DeleteStatement(delete) => {
-                visitor.relation_identity(delete.target().full_name());
+                delete.target().visit_identity(visitor);
                 delete.visit(visitor)
             }
             _ => unreachable!("only resolved common query/DML actions are traversed here"),

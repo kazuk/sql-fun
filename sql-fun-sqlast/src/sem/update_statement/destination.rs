@@ -10,6 +10,7 @@ use crate::{
 /// UPDATE-owned projection of existing relation definitions.
 pub(crate) struct UpdateDestination {
     name: TableName,
+    view: Option<crate::sem::ViewId>,
     columns: Vec<ColumnDefinition>,
     view_support: Option<ViewUpdateSupport>,
     merge_view_support: Option<ViewMergeSupport>,
@@ -35,6 +36,7 @@ impl UpdateDestination {
     fn from_rule_view(name: &TableName, view: &ViewLike) -> Result<Self, AnalysisError> {
         Ok(Self {
             name: name.clone(),
+            view: Some(view.id()),
             columns: view.result_columns().column_definitions()?,
             view_support: None,
             merge_view_support: None,
@@ -78,6 +80,7 @@ impl UpdateDestination {
             return Ok(Some(Self {
                 name: TableName::from(key.clone()),
                 columns,
+                view: None,
                 view_support: None,
                 merge_view_support: None,
             }));
@@ -94,6 +97,7 @@ impl UpdateDestination {
         let view = context
             .get_view(&ViewName::from_full_name(key))
             .expect("resolved view");
+        let id = view.id();
         let (columns, support) = if view.is_materialized() {
             (Vec::new(), ViewUpdateSupport::read_only())
         } else {
@@ -111,6 +115,7 @@ impl UpdateDestination {
         Ok(Some(Self {
             name: TableName::from(key.clone()),
             columns,
+            view: Some(id),
             view_support: Some(support),
             merge_view_support: None,
         }))
@@ -132,6 +137,7 @@ impl UpdateDestination {
             .collect();
         Ok(Self {
             name: name.clone(),
+            view: Some(view.id()),
             columns,
             view_support: None,
             merge_view_support: Some(support.clone()),
@@ -155,6 +161,10 @@ impl UpdateDestination {
             column
         }
     }
+    pub(crate) const fn view_id(&self) -> Option<crate::sem::ViewId> {
+        self.view
+    }
+
     pub(crate) const fn name(&self) -> &TableName {
         &self.name
     }

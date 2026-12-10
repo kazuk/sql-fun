@@ -57,7 +57,7 @@ impl UpdateAssignmentCollection {
 /// An analyzed UPDATE, including its destination, sources and RETURNING outputs.
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct UpdateStatement {
-    target: TableName,
+    target: crate::sem::DmlTarget,
     assignments: UpdateAssignmentCollection,
     with: Vec<QueryCte>,
     from: FromClause,
@@ -79,7 +79,7 @@ impl UpdateStatement {
         returning: &ResultColumnCollection,
     ) -> Self {
         Self {
-            target: target.clone(),
+            target: crate::sem::DmlTarget::Named(target.clone()),
             assignments: assignments.clone(),
             with: with.to_vec(),
             from: from.clone(),
@@ -107,7 +107,7 @@ impl UpdateStatement {
         self.inherit = inherit;
     }
     /// Qualified catalog destination identity.
-    pub const fn target(&self) -> &TableName {
+    pub const fn target(&self) -> &crate::sem::DmlTarget {
         &self.target
     }
     /// Assignments in SQL order; RHS bindings refer to the pre-update row.
@@ -192,7 +192,7 @@ impl UpdateStatement {
         result
     }
     fn walk_body<V: SemanticVisitorMut>(&mut self, visitor: &mut V) -> Result<(), AnalysisError> {
-        visitor.table_binding(&mut self.target);
+        self.target.walk_table(visitor);
         QueryCte::walk_all(&mut self.with, visitor)?;
         self.from.walk(visitor)?;
         if let Some(predicate) = &mut self.predicate {
@@ -204,9 +204,8 @@ impl UpdateStatement {
         self.assignments.walk(visitor)
     }
     fn visit_body<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
-        visitor.access_action(self.target.full_name(), AccessKind::update_rows());
+        self.target.visit_access(visitor, AccessKind::update_rows());
         visitor.access_purpose(AccessKind::update_source());
-        visitor.table_binding(&self.target);
         QueryCte::visit_all(&self.with, visitor)?;
         self.from.visit(visitor)?;
         visitor.access_purpose(AccessKind::update_filter());

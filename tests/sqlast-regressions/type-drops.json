@@ -37,5 +37,15 @@
     "name": "if_exists_only_skips_absent_targets",
     "sql": "DROP DOMAIN IF EXISTS public.restricted_type",
     "expected": {"diagnostics": ["drop_type_wrong_kind"], "columns": []}
+  },
+  {
+    "name": "view_row_type_requires_the_view",
+    "sql": "DROP TYPE public.view_row",
+    "expected": {"diagnostics": ["drop_type_wrong_kind"], "columns": []}
+  },
+  {
+    "name": "materialized_view_row_type_requires_the_view",
+    "sql": "DROP TYPE public.materialized_row CASCADE",
+    "expected": {"diagnostics": ["drop_type_wrong_kind"], "columns": []}
   }
 ]

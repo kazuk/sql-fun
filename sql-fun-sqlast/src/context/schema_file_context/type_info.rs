@@ -447,7 +447,7 @@ mod type_rename_tests {
     #[test]
     fn retained_routine_signature_projects_types_for_the_effective_catalog()
     -> testresult::TestResult {
-        use crate::context::OwnershipInfoRead;
+        use crate::{context::OwnershipInfoRead, sem::OverloadVariant};
 
         let parent = schema_creation::postgres(
             "CREATE TYPE public.mood AS ENUM ('ok');
@@ -477,6 +477,10 @@ mod type_rename_tests {
                 .expect("declared signature");
             assert_eq!(signature.ret_type().as_ref(), Some(reference));
             assert_eq!(signature.params()[0].get_type(), Some(reference));
+            let serialized = ::serde_json::to_value(signature)?;
+            assert_eq!(serialized["ret_type"], ::serde_json::to_value(reference)?);
+            let restored: OverloadVariant = ::serde_json::from_value(serialized.clone())?;
+            assert_eq!(::serde_json::to_value(restored)?, serialized);
         }
         Ok(())
     }

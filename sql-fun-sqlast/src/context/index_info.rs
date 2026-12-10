@@ -16,6 +16,11 @@ pub trait IndexInfoRead {
     /// Enumerate indexes bound to a qualified relation.
     fn indexes_for_relation(&self, relation: &FullName) -> Vec<&CreateIndex>;
 
+    /// Indexes bound to the exact view in this catalog lineage.
+    fn indexes_for_view(&self, _view: crate::sem::ViewId) -> Vec<&CreateIndex> {
+        Vec::new()
+    }
+
     /// Find the effective index owned by this exact table constraint.
     fn index_for_constraint(&self, table: &FullName, constraint: &str) -> Option<&CreateIndex> {
         self.indexes_for_relation(table)

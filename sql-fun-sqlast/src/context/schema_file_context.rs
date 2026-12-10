@@ -347,18 +347,46 @@ impl MutSourcePathWithSpan for SchemaFileContext {
     }
 }
 
-impl IndexInfoRead for SchemaCatalog {
-    fn indexes_for_relation(&self, relation: &FullName) -> Vec<&CreateIndex> {
-        let mut indexes = self.base.indexes_for_relation(relation);
+impl SchemaCatalog {
+    fn merge_indexes<'a>(
+        &'a self,
+        mut indexes: Vec<&'a CreateIndex>,
+        matches: impl Fn(&CreateIndex) -> bool,
+    ) -> Vec<&'a CreateIndex> {
         indexes.retain(|index| {
-            !self.dropped_indexes.contains(index.name())
+            matches(index)
+                && !self.dropped_indexes.contains(index.name())
                 && !self.indexes.contains(&index.name().to_string())
         });
-        indexes.extend(self.indexes.iter().map(|(_, index)| index).filter(|index| {
-            index.target().name() == relation && !self.dropped_indexes.contains(index.name())
-        }));
+        indexes.extend(
+            self.indexes
+                .iter()
+                .map(|(_, index)| index)
+                .filter(|index| matches(index) && !self.dropped_indexes.contains(index.name())),
+        );
         indexes
     }
+}
+
+impl IndexInfoRead for SchemaCatalog {
+    fn indexes_for_relation(&self, relation: &FullName) -> Vec<&CreateIndex> {
+        if let Some(view) = self.get_view_impl(relation) {
+            return self.indexes_for_view(view.id());
+        }
+        self.merge_indexes(self.base.indexes_for_relation(relation), |index| {
+            index.target().view_id().is_none() && index.target().name() == relation
+        })
+    }
+
+    fn indexes_for_view(&self, id: crate::sem::ViewId) -> Vec<&CreateIndex> {
+        if self.get_view_by_id(id).is_none() {
+            return Vec::new();
+        }
+        self.merge_indexes(self.base.indexes_for_view(id), |index| {
+            index.target().view_id() == Some(id)
+        })
+    }
+
     fn get_index_impl(&self, index_name: &FullName) -> Option<&CreateIndex> {
         if self.dropped_indexes.contains(index_name) {
             return None;

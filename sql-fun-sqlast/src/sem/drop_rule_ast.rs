@@ -89,7 +89,10 @@ mod test_resolved_drop_does_not_apply_until_requested {
         )?;
         let drop = statement.rule_drop().unwrap();
         assert!(drop.found());
-        assert_eq!(drop.identity(), Some(&test_helpers::identity()));
+        assert_eq!(
+            drop.identity(),
+            Some(&test_helpers::identity().bind(&child))
+        );
         assert_eq!(drop.behavior(), behavior);
         assert!(!drop.if_exists());
         assert!(child.rule(&test_helpers::identity()).is_some());

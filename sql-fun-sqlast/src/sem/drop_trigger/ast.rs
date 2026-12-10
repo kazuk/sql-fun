@@ -51,7 +51,10 @@ mod test_from_ast {
         )?;
         let drop = statement.trigger_drop().unwrap();
         assert!(drop.found());
-        assert_eq!(drop.identity(), Some(&test_helpers::identity()));
+        assert_eq!(
+            drop.identity(),
+            Some(&test_helpers::identity().bind(&child))
+        );
         assert_eq!(drop.behavior().unwrap().is_cascade(), cascade);
         assert!(!drop.if_exists());
         assert!(child.trigger(&test_helpers::identity()).is_some());

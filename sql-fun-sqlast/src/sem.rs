@@ -334,7 +334,7 @@ pub use {
             ViewUpdateSupport,
         },
         variable_set::VariableSet,
-        view_like::ViewLike,
+        view_like::{ViewId, ViewLike},
         wildcard_expansion::{
             WildcardExpansion, WildcardExpansionCollection, WildcardRewriteError,
         },

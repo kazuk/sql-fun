@@ -49,6 +49,11 @@ pub trait ViewInfoRead {
         ViewDependents::default()
     }
 
+    /// Find the current qualified name and definition of a visible view.
+    fn get_view_by_id(&self, _id: crate::sem::ViewId) -> Option<(&FullName, &ViewLike)> {
+        None
+    }
+
     /// get `CREATE VIEW` statement by view name
     fn get_view_impl(&self, key: &FullName) -> Option<&ViewLike>;
 }

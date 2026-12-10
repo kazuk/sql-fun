@@ -24,6 +24,7 @@ use crate::{
 #[derive(Clone, Debug, Default)]
 pub struct ViewInformationCollection {
     definitions: TrieMap<ViewLike>,
+    names_by_id: HashMap<crate::sem::ViewId, FullName>,
     names: Vec<FullName>,
     dependencies: HashMap<FullName, ViewDependencies>,
     query_dependents: HashMap<FullName, Vec<FullName>>,
@@ -203,9 +204,19 @@ impl ViewInformationCollection {
     }
 
     pub(super) fn insert(&mut self, key: &FullName, value: &ViewLike) {
+        if let Some(previous) = self.get(key).map(ViewLike::id) {
+            self.remove_id_at(previous, key);
+        }
+        self.names_by_id.insert(value.id(), key.clone());
         self.definitions.insert(&key.to_string(), value.clone());
         if !self.names.contains(key) {
             self.names.push(key.clone());
+        }
+    }
+
+    fn remove_id_at(&mut self, id: crate::sem::ViewId, name: &FullName) {
+        if self.names_by_id.get(&id) == Some(name) {
+            self.names_by_id.remove(&id);
         }
     }
 }
@@ -371,6 +382,7 @@ impl SchemaCatalog {
         }
         self.clear_view_column_types(&name, tombstone.definition())?;
         self.clear_relation_types(&name);
+        self.views.remove_id_at(tombstone.definition().id(), &name);
         self.view_tombstones.insert(name, tombstone);
         Ok(())
     }
@@ -521,6 +533,15 @@ impl ViewInfoRead for SchemaCatalog {
         ViewDependents::new(queries, defaults)
     }
 
+    fn get_view_by_id(&self, id: crate::sem::ViewId) -> Option<(&FullName, &ViewLike)> {
+        let name = match self.views.names_by_id.get(&id) {
+            Some(name) => name,
+            None => self.base.get_view_by_id(id)?.0,
+        };
+        let definition = self.get_view_impl(name)?;
+        (definition.id() == id).then_some((name, definition))
+    }
+
     fn get_view_impl(&self, key: &FullName) -> Option<&ViewLike> {
         let identity = self.relation_identity(key);
         let key = &identity;
@@ -657,30 +678,23 @@ impl ViewInfoWrite for SchemaFileContext {
             return Ok(self);
         }
         let is_new = self.get_view_impl(&name).is_none();
-        let mut definition = ViewLike::from(create_view);
-        if create_view.replace()
-            && let Some(previous) = self.get_view_impl(&name)
-        {
-            if !definition
-                .result_columns()
-                .can_replace_view_columns(previous.result_columns())
+        let definition =
+            if create_view.replace()
+                && let Some(previous) = self.get_view_impl(&name)
             {
-                self.report_analysis_problem(AnalysisProblem::creation(CreationProblem::named(
-                    &name,
-                    "view replacement",
-                    &self.creation_span(),
-                )))?;
-                return Ok(self);
-            }
-            if let Some(previous) = previous.ordinary_definition()
-                && let ViewLike::View(current) = &mut definition
-            {
-                current.retain_relation_state(previous);
-            }
-            if let Some(owner) = previous.owner() {
-                definition.change_owner(owner);
-            }
-        }
+                if !create_view
+                    .result_columns()
+                    .can_replace_view_columns(previous.result_columns())
+                {
+                    self.report_analysis_problem(AnalysisProblem::creation(
+                        CreationProblem::named(&name, "view replacement", &self.creation_span()),
+                    ))?;
+                    return Ok(self);
+                }
+                ViewLike::replacement(create_view, previous)
+            } else {
+                ViewLike::from(create_view)
+            };
         self.inner.catalog.store_view(&name, &definition)?;
         if is_new {
             let kind = if create_view.is_materialized() {
@@ -754,6 +768,8 @@ mod test_view_provenance {
         let base = apply(base, &base_sql, alter)?;
         assert!(base.problems().is_empty(), "{:?}", base.problems());
         let base = base.freeze();
+        let name = FullName::with_schema("public", "v");
+        let id = base.get_view_impl(&name).expect("created view").id();
 
         let layer = schema_layer(Path::new("next.sql"), &base);
         assert_location(view(&layer).creation_location(), "base.sql", 0, create);
@@ -781,6 +797,15 @@ mod test_view_provenance {
         let layer = apply(layer, &rejected_sql, invalid_owner)?;
         assert_eq!(layer.problems().len(), 3);
 
+        assert_eq!(layer.get_view_impl(&name).expect("replaced view").id(), id);
+        let (current_name, current_definition) = layer.get_view_by_id(id).expect("view by ID");
+        assert_eq!(current_name, &name);
+        assert!(std::ptr::eq(
+            current_definition
+                .ordinary_definition()
+                .expect("ordinary view"),
+            view(&layer),
+        ));
         let effective = view(&layer);
         assert_location(
             effective.creation_location(),
@@ -795,6 +820,44 @@ mod test_view_provenance {
         assert_location(second.source_location(), "next.sql", prefix.len(), owner);
         assert_location(view(&base).creation_location(), "base.sql", 0, create);
         assert_eq!(view(&base).alter_statements().len(), 1);
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::ordinary("VIEW")]
+    #[case::materialized("MATERIALIZED VIEW")]
+    fn view_id_tracks_effective_catalog_layers(#[case] kind: &str) -> testresult::TestResult {
+        let name = FullName::with_schema("public", "v");
+        let create = format!("CREATE {kind} public.v AS SELECT 1 AS id");
+        let drop = format!("DROP {kind} public.v");
+        let base = apply(ownership_context(), &create, &create)?.freeze();
+        let definition = base.get_view_impl(&name).expect("created view");
+        let id = definition.id();
+        assert_eq!(definition.clone().id(), id);
+        assert_eq!(base.get_view_by_id(id).expect("base view").0, &name);
+
+        let child = schema_layer(Path::new("child.sql"), &base);
+        let owner = format!("ALTER {kind} public.v OWNER TO alice");
+        let child = apply(child, &owner, &owner)?;
+        let (current_name, current_definition) = child.get_view_by_id(id).expect("copied view");
+        assert_eq!(current_name, &name);
+        assert_ne!(current_definition.owner(), definition.owner());
+
+        let child = apply(child, &drop, &drop)?;
+        assert!(child.get_view_impl(&name).is_none());
+        assert!(child.get_view_by_id(id).is_none());
+        let child = apply(child, &create, &create)?;
+        let new_id = child.get_view_impl(&name).expect("recreated view").id();
+        assert_ne!(new_id, id);
+        assert!(child.get_view_by_id(id).is_none());
+        assert_eq!(child.get_view_by_id(new_id).expect("new view").0, &name);
+
+        let sibling = schema_layer(Path::new("sibling.sql"), &base);
+        let (current_name, current_definition) =
+            sibling.get_view_by_id(id).expect("inherited view");
+        assert_eq!(current_name, &name);
+        assert!(std::ptr::eq(current_definition, definition));
+        assert!(sibling.get_view_by_id(new_id).is_none());
         Ok(())
     }
 

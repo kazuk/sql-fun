@@ -29,7 +29,9 @@ The core representations are in
 the borrowed context. `type_definition()` exposes that owned definition and
 returns `None` for concrete references. Dynamic is an ownership/representation
 choice, not a synonym for an unresolved parameter or an unrestricted domain.
-Use it for anonymous types as well as definitions retained from the catalog.
+Use it for anonymous and structural values. For registered nominal values,
+retain the catalog identity and read the effective definition when needed.
+Context-free inference retains the derived structural projection it needs.
 
 Ownership is not recursive catalog capture. Fields may still contain named
 references, and `TypeDefinition::TableRef` refers to a table whose columns live
@@ -74,8 +76,8 @@ consumers.
 
 ### Operation boundaries
 
-`TypeReference::full_name()` exposes optional nominal identity. Concrete
-references return their name; owned named definitions return their retained name.
+`TypeReference::full_name()` exposes optional nominal spelling. Concrete
+references return their name, and owned named definitions return their retained name.
 Anonymous composites and structural arrays have no standalone catalog name.
 `TypeDefinition::full_name()` and its borrowed `type_reference()` return `None`
 for implicit composites. Use the retained definition and row/structural APIs

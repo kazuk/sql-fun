@@ -299,8 +299,12 @@ impl FunctionInfoWrite for SchemaFileContext {
         // Clear every removed view's column edges before masking any row type.
         for (_, tombstone) in &views {
             let id = tombstone.definition().id();
-            self.inner.catalog.clear_dependency_sources(&DependencyIdentity::View(id));
-            self.inner.catalog.clear_dependency_sources(&DependencyIdentity::ViewDefault(id));
+            self.inner
+                .catalog
+                .clear_dependency_sources(&DependencyIdentity::View(id));
+            self.inner
+                .catalog
+                .clear_dependency_sources(&DependencyIdentity::ViewDefault(id));
             self.inner
                 .catalog
                 .clear_view_column_types(tombstone.definition().column_dependencies());

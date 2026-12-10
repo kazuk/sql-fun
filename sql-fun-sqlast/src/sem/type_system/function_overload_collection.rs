@@ -187,6 +187,13 @@ impl FunctionOverloadCollection {
         overload: &mut OverloadVariant,
         catalog: &impl BaseParseContext,
     ) -> Result<(), TypeError> {
+        if overload
+            .ret_type()
+            .as_ref()
+            .is_some_and(|ty| ty.is_any_range() || ty.is_any_multi_range())
+        {
+            return Err(TypeError::RangeInferenceUnavailable);
+        }
         let mut simple_infer_context = SimpleInferContext::default();
         for param in bind_result {
             param.collect_simple(&mut simple_infer_context, catalog)?;
@@ -214,6 +221,13 @@ impl FunctionOverloadCollection {
     where
         TParseContext: ParseContext,
     {
+        if overload
+            .ret_type()
+            .as_ref()
+            .is_some_and(|ty| ty.is_any_compatible_range() || ty.is_any_compatible_multi_range())
+        {
+            return Err(TypeError::RangeInferenceUnavailable);
+        }
         let mut common_infer_context = CommonInferContext::default();
         for param in bind_result {
             param.collect_common(&mut common_infer_context, context)?;

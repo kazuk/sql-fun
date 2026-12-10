@@ -464,23 +464,21 @@ mod test_builtin_cast_identity {
         assert!(
             resolver
                 .get_implicit_castable(&smallint_array)
-                .contains(&integer_array.bind_in(&schema_context))
+                .contains(&integer_array.bind_if_known(&schema_context))
         );
-        assert!(
-            !resolver
-                .get_implicit_castable(&smallint_array)
-                .contains(&TypeReference::from_master_type_name("int4").bind_in(&schema_context))
-        );
+        assert!(!resolver.get_implicit_castable(&smallint_array).contains(
+            &TypeReference::from_master_type_name("int4").bind_if_known(&schema_context)
+        ));
         assert!(resolver.get_implicit_cast(&oid, &regclass).is_some());
         assert!(
             resolver
                 .get_implicit_castable(&text)
-                .contains(&regclass.bind_in(&schema_context))
+                .contains(&regclass.bind_if_known(&schema_context))
         );
         assert!(
             !resolver
                 .get_implicit_castable(&text)
-                .contains(&xml.bind_in(&schema_context))
+                .contains(&xml.bind_if_known(&schema_context))
         );
 
         assert!(schema_context.get_implicit_cast(&mood, &mood).is_some());
@@ -493,7 +491,7 @@ mod test_builtin_cast_identity {
         assert!(
             schema_context
                 .get_implicit_castable(&smallint_array)
-                .contains(&integer_array.bind_in(&schema_context))
+                .contains(&integer_array.bind_if_known(&schema_context))
         );
         assert!(schema_context.get_explicit_cast(&text, &xml).is_some());
         assert!(schema_context.get_implicit_cast(&text, &xml).is_none());
@@ -710,7 +708,7 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
         for target in self
             .layer
             .catalog
-            .local_cast_targets(&source_type.bind_in(self.layer.context))
+            .local_cast_targets(&source_type.bind_if_known(self.layer.context))
         {
             if self
                 .local_declaration(source_type, &target)
@@ -778,8 +776,8 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
         target: &TypeReference,
     ) -> Option<&CastDefinition> {
         self.layer.catalog.local_declared_cast(
-            &source.bind_in(self.layer.context),
-            &target.bind_in(self.layer.context),
+            &source.bind_if_known(self.layer.context),
+            &target.bind_if_known(self.layer.context),
         )
     }
 
@@ -795,8 +793,9 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
         let context = self.layer.context;
         context.get_type_impl(source.effective_name(context)?)?;
         context.get_type_impl(target.effective_name(context)?)?;
-        let strings = Self::io_string_types().map(|reference| reference.bind_in(context));
-        if strings.contains(&source.bind_in(context)) || strings.contains(&target.bind_in(context))
+        let strings = Self::io_string_types().map(|reference| reference.bind_if_known(context));
+        if strings.contains(&source.bind_if_known(context))
+            || strings.contains(&target.bind_if_known(context))
         {
             return Some(ResolvedCast::in_out(CastContext::explicit()));
         }

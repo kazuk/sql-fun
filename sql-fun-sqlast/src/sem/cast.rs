@@ -412,6 +412,9 @@ impl CreateCast {
     ) -> Result<Self, AnalysisError> {
         let source = Self::resolve_type(ast.source(), context)?.bind_in(context);
         let target = Self::resolve_type(ast.target(), context)?.bind_in(context);
+        if source.binding_failed() || target.binding_failed() {
+            return Err(Self::invalid("cast type does not exist"));
+        }
         if context.has_bound_cast(&source, &target) {
             return Err(Self::invalid("cast already exists"));
         }

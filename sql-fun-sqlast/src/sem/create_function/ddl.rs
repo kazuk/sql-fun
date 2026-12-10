@@ -158,6 +158,9 @@ impl CreateFunction {
             )?;
         }
         let ret_type = ret_type.map(|reference| reference.bind_signature(context));
+        if ret_type.as_ref().is_some_and(TypeReference::binding_failed) {
+            declaration.reject(&name, "return type could not be bound".to_owned(), context)?;
+        }
         let overload = OverloadVariant::new(&ret_type, &params, strict, false);
         let returning = if let Some(result_type) = result_type {
             Self::returning_columns(result_type, &overload, context)

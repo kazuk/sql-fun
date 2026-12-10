@@ -520,7 +520,7 @@ impl<'cache> ParameterResolution<'cache> {
             .unwrap_or_else(|| {
                 context
                     .get_parameter_typehint(value.position() as usize)
-                    .map(|ty| InputTypeConstraint::exact(&ty.bind_in(context)))
+                    .map(|ty| InputTypeConstraint::exact(&ty.bind_if_known(context)))
                     .unwrap_or_else(InputTypeConstraint::any)
             });
         self.parameter(value.position(), &domain)
@@ -900,7 +900,7 @@ impl<'cache> ParameterResolution<'cache> {
         target: &TypeReference,
     ) {
         let required = InputTypeConstraint::types(self.cache.assignment_sources(context, target))
-            .bind_in(context);
+            .bind_if_known(context);
         let node = self.input(value);
         self.bindings.accept_target(value, &required, target);
         self.graph.restrict_in_catalog(node, &required, context);
@@ -916,7 +916,7 @@ impl<'cache> ParameterResolution<'cache> {
         if let Some(node) = value.constraint_node() {
             let required =
                 InputTypeConstraint::types(self.cache.cast_sources(catalog, target, explicit))
-                    .bind_in(catalog);
+                    .bind_if_known(catalog);
             self.bindings.accept_target(value, &required, target);
             self.graph.restrict_in_catalog(node, &required, catalog);
         }
@@ -1102,7 +1102,7 @@ impl<'cache> ParameterResolution<'cache> {
         for target in choices.clone() {
             choices.extend(self.cache.cast_sources(context, &target, false));
         }
-        let choices = InputTypeConstraint::types(choices).bind_in(context);
+        let choices = InputTypeConstraint::types(choices).bind_if_known(context);
         let mut nodes = Vec::new();
         let mut domains = Vec::new();
         for argument in arguments {
@@ -1117,7 +1117,7 @@ impl<'cache> ParameterResolution<'cache> {
                             let ty = if ty == &CommonType::unknown() {
                                 ty.clone()
                             } else {
-                                ty.bind_in(context)
+                                ty.bind_if_known(context)
                             };
                             InputTypeConstraint::exact(&ty)
                         })

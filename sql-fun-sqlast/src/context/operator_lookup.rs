@@ -4,11 +4,14 @@ use crate::{
     context::{BaseParseContext, ParseContext},
     names::{OperatorName, SchemaName},
     sem::{
-        CommonType, OperatorDefinition, OperatorFamilyKey, OperatorIdentity, TypeReference,
+        BinaryOperatorDefinition, CommonType, OperatorDefinition, OperatorFamilyKey,
+        OperatorIdentity, TypeReference, UnaryOperatorDefinition,
         conflict_masters::OperatorClasses, operator_family::OperatorFamilyStrategy,
         search_path::operator_search_keys,
     },
 };
+
+type VisibleSignatures = HashMap<(TypeReference, Option<TypeReference>), usize>;
 
 /// Collects visible operator declarations for the existing overload resolver.
 pub struct OperatorLookupService<'a, C: ?Sized>(&'a C);
@@ -86,32 +89,43 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
             .find_map(
                 |key| match self.0.get_operator_op(&key, left.is_some(), true)? {
                     OperatorDefinition::Binary(entries) => {
-                        let actual_left = left?;
-                        let entry = entries.iter().find(|entry| {
-                            self.0.same_catalog_type(actual_left, entry.left_arg_type())
-                                && self.0.same_catalog_type(right, entry.right_arg_type())
-                        })?;
-                        Some((
-                            OperatorIdentity::bound(
-                                &key,
-                                Some(entry.left_arg_type()),
-                                entry.right_arg_type(),
-                            ),
-                            entry.get_return_type(),
-                        ))
+                        self.exact_binary(&key, entries, left?, right)
                     }
                     OperatorDefinition::RightUnary(entries) => {
-                        let entry = entries
-                            .iter()
-                            .find(|entry| self.0.same_catalog_type(right, entry.arg_type()))?;
-                        Some((
-                            OperatorIdentity::bound(&key, None, entry.arg_type()),
-                            entry.get_return_type(),
-                        ))
+                        self.exact_prefix(&key, entries, right)
                     }
                     OperatorDefinition::LeftUnary(_) => None,
                 },
             )
+    }
+
+    fn exact_binary(
+        &self,
+        key: &OperatorName,
+        entries: &'a [BinaryOperatorDefinition],
+        left: &TypeReference,
+        right: &TypeReference,
+    ) -> Option<(OperatorIdentity, &'a TypeReference)> {
+        let entry = entries.iter().find(|entry| {
+            self.0.same_catalog_type(left, entry.left_arg_type())
+                && self.0.same_catalog_type(right, entry.right_arg_type())
+        })?;
+        let identity =
+            OperatorIdentity::bound(key, Some(entry.left_arg_type()), entry.right_arg_type());
+        Some((identity, entry.get_return_type()))
+    }
+
+    fn exact_prefix(
+        &self,
+        key: &OperatorName,
+        entries: &'a [UnaryOperatorDefinition],
+        right: &TypeReference,
+    ) -> Option<(OperatorIdentity, &'a TypeReference)> {
+        let entry = entries
+            .iter()
+            .find(|entry| self.0.same_catalog_type(right, entry.arg_type()))?;
+        let identity = OperatorIdentity::bound(key, None, entry.arg_type());
+        Some((identity, entry.get_return_type()))
     }
 
     /// Whether the selected index method can enforce exclusion constraints.
@@ -138,17 +152,7 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
         for (position, key) in operator_search_keys(self.0, name).into_iter().enumerate() {
             match (&mut visible, self.0.get_operator_op(&key, left, right)) {
                 (OperatorDefinition::Binary(out), Some(OperatorDefinition::Binary(entries))) => {
-                    out.extend(entries.iter().filter_map(|entry| {
-                        let signature = (
-                            Some(entry.left_arg_type().bind_in(self.0)),
-                            Some(entry.right_arg_type().bind_in(self.0)),
-                        );
-                        if *first_schema.entry(signature).or_insert(position) == position {
-                            Some(entry.clone().with_declaration_name(&key))
-                        } else {
-                            None
-                        }
-                    }));
+                    self.append_visible_binary(out, entries, &mut first_schema, position, &key)
                 }
                 (
                     OperatorDefinition::LeftUnary(out),
@@ -157,16 +161,7 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
                 | (
                     OperatorDefinition::RightUnary(out),
                     Some(OperatorDefinition::RightUnary(entries)),
-                ) => {
-                    out.extend(entries.iter().filter_map(|entry| {
-                        let signature = (Some(entry.arg_type().bind_in(self.0)), None);
-                        if *first_schema.entry(signature).or_insert(position) == position {
-                            Some(entry.clone().with_declaration_name(&key))
-                        } else {
-                            None
-                        }
-                    }));
-                }
+                ) => self.append_visible_unary(out, entries, &mut first_schema, position, &key),
                 _ => {}
             }
         }
@@ -174,6 +169,40 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
             None
         } else {
             Some(visible)
+        }
+    }
+    fn append_visible_binary(
+        &self,
+        out: &mut Vec<BinaryOperatorDefinition>,
+        entries: &[BinaryOperatorDefinition],
+        first_schema: &mut VisibleSignatures,
+        position: usize,
+        key: &OperatorName,
+    ) {
+        for entry in entries {
+            let signature = (
+                entry.left_arg_type().bind_if_known(self.0),
+                Some(entry.right_arg_type().bind_if_known(self.0)),
+            );
+            if *first_schema.entry(signature).or_insert(position) == position {
+                out.push(entry.clone().with_declaration_name(key));
+            }
+        }
+    }
+
+    fn append_visible_unary(
+        &self,
+        out: &mut Vec<UnaryOperatorDefinition>,
+        entries: &[UnaryOperatorDefinition],
+        first_schema: &mut VisibleSignatures,
+        position: usize,
+        key: &OperatorName,
+    ) {
+        for entry in entries {
+            let signature = (entry.arg_type().bind_if_known(self.0), None);
+            if *first_schema.entry(signature).or_insert(position) == position {
+                out.push(entry.clone().with_declaration_name(key));
+            }
         }
     }
 }

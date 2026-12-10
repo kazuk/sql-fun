@@ -88,15 +88,10 @@ impl MinMaxExpr {
             return direct;
         }
         let (category, _) = CommonType::category(context, &base).ok()?;
-        let nominal = base
-            .effective_name(context)
-            .cloned()
-            .map(TypeReference::from_full_name);
-        let range_type = nominal.as_ref().unwrap_or(&base);
         let range_family = category == 'R';
-        let family = if range_family && range_type.is_range() {
+        let family = if range_family && base.is_range(context) {
             Some("anyrange")
-        } else if range_family && range_type.is_multi_range() {
+        } else if range_family && base.is_multi_range(context) {
             Some("anymultirange")
         } else if base
             .same_catalog_type(&TypeReference::from_master_type_name("int2vector"), context)

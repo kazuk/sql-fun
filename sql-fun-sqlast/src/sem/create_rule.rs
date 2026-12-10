@@ -4,7 +4,8 @@ use crate::{
     names::{FullName, LocalName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnRename, ParseContext,
-        SelectStatement, SemAst, SemScalarExpr, SourcePathWithSpan, TypeReference, ViewColumnLineage, ViewId,
+        SelectStatement, SemAst, SemScalarExpr, SourcePathWithSpan, TypeReference,
+        ViewColumnLineage, ViewId,
         problem::RuleProblem,
         traversal::{ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut},
         view_write::WriteEvent,

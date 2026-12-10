@@ -120,6 +120,24 @@ mod test_resolves_postgres_statement_without_applying {
         test_helpers::trigger as test_helpers,
     };
 
+    #[test]
+    fn accepts_a_bound_boolean_column_in_when() -> testresult::TestResult {
+        use crate::test_helpers::{heavy::selected_root::selected_root, schema_creation};
+        let context = schema_creation::apply(
+            schema_creation::child(selected_root()?),
+            "CREATE TABLE public.items(enabled boolean);
+             CREATE FUNCTION public.audit_fn() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+             CREATE TRIGGER audit BEFORE UPDATE ON public.items FOR EACH ROW
+                 WHEN (NEW.enabled) EXECUTE FUNCTION public.audit_fn();",
+        )?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let table = context
+            .get_table_impl(&FullName::with_schema("public", "items"))
+            .unwrap();
+        assert_eq!(table.triggers().names().len(), 1);
+        Ok(())
+    }
+
     #[rstest::rstest]
     #[case::function_when(
         "CREATE TRIGGER audit BEFORE UPDATE ON items FOR EACH ROW WHEN (predicate_fn()) EXECUTE FUNCTION audit_fn()"
@@ -308,7 +326,7 @@ impl SemCreateTrigger {
             }
             if predicate
                 .get_type()
-                .is_none_or(|ty| ty != PgBuiltInType::bool())
+                .is_none_or(|ty| !ty.same_catalog_type(&PgBuiltInType::bool(), context))
             {
                 return Self::ast_invalid(target, "WHEN must have boolean type");
             }

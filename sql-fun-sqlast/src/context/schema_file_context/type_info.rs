@@ -484,6 +484,75 @@ mod type_rename_tests {
     };
 
     #[test]
+    fn failed_binding_stays_failed_after_a_declaration_is_created() -> testresult::TestResult {
+        let parent = schema_creation::postgres("")?.freeze();
+        let context = schema_creation::child(parent);
+        let name = FullName::with_schema("public", "later");
+        let written = TypeReference::from_full_name(name);
+        let analyzed = apply_ownership_sql(context, "SELECT NULL::public.later")?;
+        assert!(
+            analyzed
+                .context()
+                .problems()
+                .iter()
+                .any(|problem| { problem.code() == "parameter_constraint" })
+        );
+        let select = analyzed.ast().clone().into_select_statemtnt().unwrap();
+        let failed = select
+            .result_columns()
+            .get_column_at(0)
+            .unwrap()
+            .expression()
+            .unwrap()
+            .get_type()
+            .unwrap();
+        assert!(failed.binding_failed());
+
+        let child = apply_ownership_sql(
+            analyzed.into_context(),
+            "CREATE TYPE public.later AS ENUM ('value')",
+        )?
+        .into_context();
+        let bound = child.resolve_bound_type(&written).unwrap();
+        assert_eq!(failed.bind_in(&child), failed);
+        assert!(failed.definition_from_catalog(&child).is_none());
+        assert!(!child.same_catalog_type(&failed, &bound));
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::range("int4range", true, false)]
+    #[case::multirange("int4multirange", false, true)]
+    fn range_family_classification_survives_catalog_binding(
+        #[case] name: &str,
+        #[case] range: bool,
+        #[case] multirange: bool,
+    ) -> testresult::TestResult {
+        use crate::test_helpers::heavy::selected_root::selected_root;
+        let context = schema_creation::child(selected_root()?);
+        let reference = context
+            .resolve_bound_type(&TypeReference::from_master_type_name(name))
+            .unwrap();
+        assert!(matches!(reference, TypeReference::Bound(_)));
+        assert_eq!(reference.is_range(&context), range);
+        assert_eq!(reference.is_multi_range(&context), multirange);
+        assert!(!reference.array_type().is_range(&context));
+        assert!(!reference.array_type().is_multi_range(&context));
+        let range_argument = TypeReference::from_master_type_name("anyrange");
+        let multirange_argument = TypeReference::from_master_type_name("anymultirange");
+        assert_eq!(
+            reference.is_binary_coercible_to(&range_argument, &context),
+            range
+        );
+        assert_eq!(
+            reference.is_binary_coercible_to(&multirange_argument, &context),
+            multirange
+        );
+
+        Ok(())
+    }
+
+    #[test]
     fn type_identity_survives_copy_up_rename_and_old_name_reuse() -> testresult::TestResult {
         let parent = schema_creation::postgres("CREATE TYPE public.mood AS ENUM ('ok');")?.freeze();
         let child = schema_creation::child(parent.clone());

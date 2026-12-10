@@ -117,7 +117,8 @@ impl SchemaCatalog {
         self.view_tombstones.remove(&name);
         self.register_view(&name, definition, dependencies)?;
         if let Some(row_type) = row_type {
-            self.types.store_definition(&name, TypeDefinition::from(&row_type), row_type_id);
+            self.types
+                .store_definition(&name, TypeDefinition::from(&row_type), row_type_id);
             self.register_view_types(&name, definition.id(), &row_type.get_column_collection());
         }
         let kind = if definition.is_materialized() {

@@ -7,7 +7,7 @@ use crate::{
         AliasSpec, AnalysisError, CreateRule as SemCreateRule, DataSource, FromClause,
         PgBuiltInType, ResolutionFailure, ResultColumn, ResultColumnCollection,
         RuleEvent as SemRuleEvent, RuleIdentity, ScalarAnalysisContext, SemAst, SemScalarExpr,
-        TypeReference, ViewColumnLineage, ViewLike, WithClause, problem::RuleProblem,
+        ViewColumnLineage, ViewLike, WithClause, problem::RuleProblem,
         traversal::SemanticVisitorMut,
     },
 };
@@ -390,8 +390,8 @@ impl SemCreateRule {
             } else {
                 None
             };
-            if expected_type.is_some_and(TypeReference::rule_shape_needs_modifiers)
-                || actual_type.is_some_and(TypeReference::rule_shape_needs_modifiers)
+            if expected_type.is_some_and(|ty| ty.rule_shape_needs_modifiers(context))
+                || actual_type.is_some_and(|ty| ty.rule_shape_needs_modifiers(context))
             {
                 return Self::ast_invalid(
                     identity,

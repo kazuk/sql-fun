@@ -5,7 +5,7 @@ use crate::{
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, CastContext as SemCastContext,
-        ColumnCollection as SemColumnCollection,
+        ColumnCollection as SemColumnCollection, CommonType,
         pg_type::{
             TypeDefinition, concrete_type::ConcreteTypeReference,
             dynamic_type::DynamicTypeReference,
@@ -23,6 +23,8 @@ pub enum TypeReference {
     /// A type name and its written array qualifier before catalog binding.
     #[serde(rename = "Concrete")]
     Unresolved(ConcreteTypeReference),
+    /// A written name that failed to bind in its analysis catalog.
+    Failed(ConcreteTypeReference),
     /// Resolved nominal type in the active catalog.
     #[serde(skip)]
     Bound(BoundTypeReference),
@@ -64,15 +66,32 @@ impl TypeReference {
         }))
     }
 
-    /// Bind a name-based reference at a catalog lookup boundary.
+    /// Bind a written reference at a catalog lookup boundary.
     pub(crate) fn bind_in(&self, context: &impl ParseContext) -> Self {
-        match self {
-            Self::Unresolved(name) => {
-                Self::bind_catalog_name(context, name.full_name(), name.is_array())
-                    .unwrap_or_else(|| self.clone())
+        let reference = self.bind_if_known(context);
+        if let Self::Unresolved(name) = &reference
+            && !reference.is_symbolic()
+        {
+            // Minimal unit-test contexts can provide a definition without allocating an ID.
+            #[cfg(test)]
+            if context.get_type_impl(name.full_name()).is_some() {
+                return reference;
             }
-            _ => self.clone(),
+            return Self::Failed(name.clone());
         }
+        reference
+    }
+
+    /// Normalize a comparison candidate without recording a SQL name lookup.
+    pub(crate) fn bind_if_known(&self, context: &impl ParseContext) -> Self {
+        if let Self::Unresolved(name) = self
+            && !self.is_symbolic()
+            && let Some(reference) =
+                Self::bind_catalog_name(context, name.full_name(), name.is_array())
+        {
+            return reference;
+        }
+        self.clone()
     }
 
     /// Bind a routine signature type. PostgreSQL polymorphic placeholders
@@ -83,6 +102,22 @@ impl TypeReference {
         } else {
             self.bind_in(context)
         }
+    }
+
+    fn is_symbolic(&self) -> bool {
+        self.is_signature_placeholder() || *self == CommonType::unknown()
+    }
+
+    pub(crate) fn failed_lookup(self) -> Self {
+        if let Self::Unresolved(written) = self {
+            Self::Failed(written)
+        } else {
+            self
+        }
+    }
+
+    pub(crate) const fn binding_failed(&self) -> bool {
+        matches!(self, Self::Failed(_))
     }
 
     pub(crate) fn is_signature_placeholder(&self) -> bool {
@@ -108,22 +143,23 @@ impl TypeReference {
         &self,
         context: &impl ParseContext,
     ) -> sql_fun_core::analysis_problem::TypeReference {
-        let display = match self {
-            Self::Bound(BoundTypeReference { array, .. }) => {
-                self.effective_name(context).map_or_else(
-                    || self.to_string(),
-                    |name| {
-                        if *array {
-                            format!("{name}[]")
-                        } else {
-                            name.to_string()
-                        }
-                    },
-                )
-            }
-            _ => self.to_string(),
+        let display = if let Self::Bound(bound) = self {
+            self.bound_display(context, bound.is_array())
+        } else {
+            self.to_string()
         };
         sql_fun_core::analysis_problem::TypeReference::new(&display)
+    }
+
+    fn bound_display(&self, context: &impl ParseContext, array: bool) -> String {
+        let Some(name) = self.effective_name(context) else {
+            return self.to_string();
+        };
+        if array {
+            format!("{name}[]")
+        } else {
+            name.to_string()
+        }
     }
 
     /// Look up the definition in the catalog that owns the binding.
@@ -265,32 +301,31 @@ impl TypeReference {
         visited: &mut HashSet<FullName>,
     ) -> Option<bool> {
         match self {
-            Self::Unresolved(reference) => {
-                if reference.is_array() {
-                    return reference
-                        .element_type()
-                        .collation_capability_in(context, visited);
-                }
-                if !visited.insert(reference.full_name().clone()) {
-                    return None;
-                }
-                self.definition_from_catalog(context)?
-                    .collation_capability_in(context, visited)
-            }
-            Self::Bound(BoundTypeReference { array: true, .. }) => self
-                .element_type()
-                .collation_capability_in(context, visited),
-            Self::Bound(BoundTypeReference { .. }) => {
-                if !visited.insert(self.effective_name(context)?.clone()) {
-                    return None;
-                }
-                self.bound_definition(context)?
-                    .collation_capability_in(context, visited)
+            Self::Unresolved(_) | Self::Bound(_) => {
+                self.nominal_collation_capability(context, visited)
             }
             Self::Dynamic(reference) => reference
                 .type_definition()
                 .collation_capability_in(context, visited),
+            Self::Failed(_) => None,
         }
+    }
+
+    fn nominal_collation_capability(
+        &self,
+        context: &impl ParseContext,
+        visited: &mut HashSet<FullName>,
+    ) -> Option<bool> {
+        if self.is_array() == Some(true) {
+            return self
+                .element_type()
+                .collation_capability_in(context, visited);
+        }
+        if !visited.insert(self.effective_name(context)?.clone()) {
+            return None;
+        }
+        self.definition_from_catalog(context)?
+            .collation_capability_in(context, visited)
     }
 }
 
@@ -354,8 +389,8 @@ mod test_dynamic_identity {
     fn anonymous_types_are_neither_ranges_nor_placeholders(#[case] array: bool) {
         let row = record(&PgBuiltInType::int4());
         let reference = if array { row.array_type() } else { row };
-        assert!(!reference.is_range());
-        assert!(!reference.is_multi_range());
+        assert!(!reference.is_range(&TestParseContext::default()));
+        assert!(!reference.is_multi_range(&TestParseContext::default()));
         assert!(!reference.is_simple_infer_arg());
         assert!(!reference.is_common_infer_arg());
         assert!(!reference.is_any_element());
@@ -390,8 +425,11 @@ mod test_dynamic_identity {
         assert_eq!(reference.full_name(), Some(&name));
         assert_eq!(reference.to_string(), name.to_string());
         assert_eq!(reference.is_record(), record);
-        assert_eq!(reference.is_range(), range);
-        assert_eq!(reference.is_multi_range(), multirange);
+        assert_eq!(reference.is_range(&TestParseContext::default()), range);
+        assert_eq!(
+            reference.is_multi_range(&TestParseContext::default()),
+            multirange
+        );
     }
 }
 
@@ -402,7 +440,7 @@ impl TypeReference {
     pub fn full_name(&self) -> Option<&FullName> {
         match self {
             Self::Unresolved(c) => Some(c.full_name()),
-            Self::Bound(BoundTypeReference { .. }) => None,
+            Self::Bound(_) | Self::Failed(_) => None,
             Self::Dynamic(d) => d.type_definition().full_name(),
         }
     }
@@ -416,6 +454,9 @@ impl TypeReference {
         }
         match self {
             Self::Unresolved(value) => Self::concrete_type_ref(value.full_name(), true),
+            Self::Failed(value) => {
+                Self::Failed(ConcreteTypeReference::new(value.full_name(), true))
+            }
             Self::Bound(BoundTypeReference { id, .. }) => Self::Bound(BoundTypeReference {
                 id: *id,
                 array: true,
@@ -468,7 +509,7 @@ impl TypeReference {
     #[must_use]
     pub fn type_definition(&self) -> Option<&TypeDefinition> {
         match self {
-            Self::Unresolved(_) | Self::Bound(BoundTypeReference { .. }) => None,
+            Self::Unresolved(_) | Self::Bound(_) | Self::Failed(_) => None,
             Self::Dynamic(d) => Some(d.type_definition()),
         }
     }
@@ -480,6 +521,7 @@ impl TypeReference {
         match self {
             Self::Bound(BoundTypeReference { id, .. }) => context.catalog_type_definition(*id),
             Self::Unresolved(name) => context.get_type(name.full_name()),
+            Self::Failed(_) => None,
             Self::Dynamic(value) => Some(value.type_definition()),
         }
     }
@@ -794,7 +836,7 @@ impl TypeReference {
     #[must_use]
     pub fn is_array(&self) -> Option<bool> {
         match self {
-            Self::Unresolved(c) => Some(c.is_array()),
+            Self::Unresolved(c) | Self::Failed(c) => Some(c.is_array()),
             Self::Bound(BoundTypeReference { array, .. }) => Some(*array),
             Self::Dynamic(d) => d.is_array(),
         }
@@ -810,13 +852,8 @@ impl TypeReference {
     pub fn element_type(&self) -> Self {
         match self {
             Self::Unresolved(c) => c.element_type(),
-            Self::Bound(BoundTypeReference { id, array }) => {
-                assert!(*array, "requires an array reference");
-                Self::Bound(BoundTypeReference {
-                    id: *id,
-                    array: false,
-                })
-            }
+            Self::Failed(c) => Self::Failed(ConcreteTypeReference::new(c.full_name(), false)),
+            Self::Bound(bound) => Self::bound_element(*bound),
             Self::Dynamic(value) => value
                 .type_definition()
                 .array_element()
@@ -825,12 +862,17 @@ impl TypeReference {
         }
     }
 
+    fn bound_element(bound: BoundTypeReference) -> Self {
+        assert!(bound.is_array(), "requires an array reference");
+        Self::bound(bound.id(), false)
+    }
+
     /// is record type?
     #[must_use]
     pub fn is_record(&self) -> bool {
         match self {
             Self::Unresolved(c) => c.is_record(),
-            Self::Bound(BoundTypeReference { .. }) => false,
+            Self::Bound(_) | Self::Failed(_) => false,
             Self::Dynamic(value) => {
                 value.type_definition().is_anonymous_record()
                     || value
@@ -859,72 +901,20 @@ impl TypeReference {
         Self::Unresolved(ConcreteTypeReference::new(full_name, is_array))
     }
 
-    /// is multi range type?
+    /// Whether this scalar reference has a range name in the effective catalog.
     #[must_use]
-    pub fn is_range(&self) -> bool {
-        match self {
-            Self::Unresolved(c) => c.is_range(),
-            Self::Bound(BoundTypeReference { .. }) => false,
-            Self::Dynamic(d) => d
-                .type_definition()
-                .type_reference()
-                .is_some_and(Self::is_range),
-        }
+    pub fn is_range(&self, context: &impl ParseContext) -> bool {
+        self.is_array() != Some(true)
+            && self.effective_name(context).is_some_and(FullName::is_range)
     }
 
-    /// Get the subtype of a range. Nominal subtype metadata remains pending #914.
-    ///
-    /// # Panics
-    /// Requires a range receiver; existing nominal metadata extraction is unimplemented.
+    /// Whether this scalar reference has a multirange name in the effective catalog.
     #[must_use]
-    pub fn range_subtype(&self) -> Self {
-        match self {
-            Self::Unresolved(c) => c.range_subtype(),
-            Self::Bound(BoundTypeReference { .. }) => {
-                panic!("nominal range metadata requires a catalog")
-            }
-            Self::Dynamic(d) => {
-                assert!(self.is_range(), "requires a range reference");
-                d.type_definition()
-                    .type_reference()
-                    .expect("named range definition")
-                    .range_subtype()
-            }
-        }
-    }
-
-    /// is multi range type?
-    #[must_use]
-    pub fn is_multi_range(&self) -> bool {
-        match self {
-            Self::Unresolved(c) => c.is_multi_range(),
-            Self::Bound(BoundTypeReference { .. }) => false,
-            Self::Dynamic(d) => d
-                .type_definition()
-                .type_reference()
-                .is_some_and(Self::is_multi_range),
-        }
-    }
-
-    /// Get the subtype of a multirange. Nominal subtype metadata remains pending #914.
-    ///
-    /// # Panics
-    /// Requires a multirange receiver; existing nominal metadata extraction is unimplemented.
-    #[must_use]
-    pub fn multi_range_base_element(&self) -> Self {
-        match self {
-            Self::Unresolved(c) => c.multi_range_base_element(),
-            Self::Bound(BoundTypeReference { .. }) => {
-                panic!("nominal range metadata requires a catalog")
-            }
-            Self::Dynamic(d) => {
-                assert!(self.is_multi_range(), "requires a multirange reference");
-                d.type_definition()
-                    .type_reference()
-                    .expect("named range definition")
-                    .multi_range_base_element()
-            }
-        }
+    pub fn is_multi_range(&self, context: &impl ParseContext) -> bool {
+        self.is_array() != Some(true)
+            && self
+                .effective_name(context)
+                .is_some_and(FullName::is_multi_range)
     }
 
     /// type is simple inference arg
@@ -932,7 +922,7 @@ impl TypeReference {
     pub fn is_simple_infer_arg(&self) -> bool {
         match self {
             Self::Unresolved(c) => c.is_simple_infer_arg(),
-            Self::Bound(BoundTypeReference { .. }) => false,
+            Self::Bound(_) | Self::Failed(_) => false,
             Self::Dynamic(d) => d
                 .type_definition()
                 .type_reference()
@@ -945,7 +935,7 @@ impl TypeReference {
     pub fn is_common_infer_arg(&self) -> bool {
         match self {
             Self::Unresolved(c) => c.is_common_infer_arg(),
-            Self::Bound(BoundTypeReference { .. }) => false,
+            Self::Bound(_) | Self::Failed(_) => false,
             Self::Dynamic(d) => d
                 .type_definition()
                 .type_reference()
@@ -958,7 +948,7 @@ impl TypeReference {
     pub fn is_any_element(&self) -> bool {
         match self {
             Self::Unresolved(c) => c.is_any_element(),
-            Self::Bound(BoundTypeReference { .. }) => false,
+            Self::Bound(_) | Self::Failed(_) => false,
             Self::Dynamic(d) => d
                 .type_definition()
                 .type_reference()
@@ -971,7 +961,7 @@ impl TypeReference {
     pub fn is_any_array(&self) -> bool {
         match self {
             Self::Unresolved(c) => c.is_any_array(),
-            Self::Bound(BoundTypeReference { .. }) => false,
+            Self::Bound(_) | Self::Failed(_) => false,
             Self::Dynamic(d) => d
                 .type_definition()
                 .type_reference()
@@ -984,7 +974,7 @@ impl TypeReference {
     pub fn is_any_non_array(&self) -> bool {
         match self {
             Self::Unresolved(c) => c.is_any_non_array(),
-            Self::Bound(BoundTypeReference { .. }) => false,
+            Self::Bound(_) | Self::Failed(_) => false,
             Self::Dynamic(d) => d
                 .type_definition()
                 .type_reference()
@@ -997,7 +987,7 @@ impl TypeReference {
     pub fn is_any_range(&self) -> bool {
         match self {
             Self::Unresolved(c) => c.is_any_range(),
-            Self::Bound(BoundTypeReference { .. }) => false,
+            Self::Bound(_) | Self::Failed(_) => false,
             Self::Dynamic(d) => d
                 .type_definition()
                 .type_reference()
@@ -1010,7 +1000,7 @@ impl TypeReference {
     pub fn is_any_multi_range(&self) -> bool {
         match self {
             Self::Unresolved(c) => c.is_any_multi_range(),
-            Self::Bound(BoundTypeReference { .. }) => false,
+            Self::Bound(_) | Self::Failed(_) => false,
             Self::Dynamic(d) => d
                 .type_definition()
                 .type_reference()
@@ -1023,7 +1013,7 @@ impl TypeReference {
     pub fn is_any_compatible(&self) -> bool {
         match self {
             Self::Unresolved(c) => c.is_any_compatible(),
-            Self::Bound(BoundTypeReference { .. }) => false,
+            Self::Bound(_) | Self::Failed(_) => false,
             Self::Dynamic(d) => d
                 .type_definition()
                 .type_reference()
@@ -1036,7 +1026,7 @@ impl TypeReference {
     pub fn is_any_compatible_array(&self) -> bool {
         match self {
             Self::Unresolved(c) => c.is_any_compatible_array(),
-            Self::Bound(BoundTypeReference { .. }) => false,
+            Self::Bound(_) | Self::Failed(_) => false,
             Self::Dynamic(d) => d
                 .type_definition()
                 .type_reference()
@@ -1049,7 +1039,7 @@ impl TypeReference {
     pub fn is_any_compatible_non_array(&self) -> bool {
         match self {
             Self::Unresolved(c) => c.is_any_compatible_non_array(),
-            Self::Bound(BoundTypeReference { .. }) => false,
+            Self::Bound(_) | Self::Failed(_) => false,
             Self::Dynamic(d) => d
                 .type_definition()
                 .type_reference()
@@ -1062,7 +1052,7 @@ impl TypeReference {
     pub fn is_any_compatible_range(&self) -> bool {
         match self {
             Self::Unresolved(c) => c.is_any_compatible_range(),
-            Self::Bound(BoundTypeReference { .. }) => false,
+            Self::Bound(_) | Self::Failed(_) => false,
             Self::Dynamic(d) => d
                 .type_definition()
                 .type_reference()
@@ -1075,35 +1065,11 @@ impl TypeReference {
     pub fn is_any_compatible_multi_range(&self) -> bool {
         match self {
             Self::Unresolved(c) => c.is_any_compatible_multi_range(),
-            Self::Bound(BoundTypeReference { .. }) => false,
+            Self::Bound(_) | Self::Failed(_) => false,
             Self::Dynamic(d) => d
                 .type_definition()
                 .type_reference()
                 .is_some_and(Self::is_any_compatible_multi_range),
-        }
-    }
-
-    /// convert to range type
-    #[must_use]
-    pub fn into_range_type(&self) -> Self {
-        match self {
-            Self::Unresolved(c) => c.get_range_type(),
-            Self::Bound(BoundTypeReference { .. }) => {
-                panic!("nominal range metadata requires a catalog")
-            }
-            Self::Dynamic(_d) => todo!("range construction requires catalog semantics: #914"),
-        }
-    }
-
-    /// convert to multi range type
-    #[must_use]
-    pub fn into_multi_range_type(&self) -> Self {
-        match self {
-            Self::Unresolved(c) => c.get_multi_range_type(),
-            Self::Bound(BoundTypeReference { .. }) => {
-                panic!("nominal range metadata requires a catalog")
-            }
-            Self::Dynamic(_d) => todo!("range construction requires catalog semantics: #914"),
         }
     }
 
@@ -1114,10 +1080,6 @@ impl TypeReference {
             *self = infer_result_type.clone();
         } else if self.is_any_array() {
             *self = infer_result_type.array_type();
-        } else if self.is_any_range() {
-            *self = infer_result_type.into_range_type();
-        } else if self.is_any_multi_range() {
-            *self = infer_result_type.into_multi_range_type();
         }
     }
 
@@ -1128,10 +1090,6 @@ impl TypeReference {
             *self = infer_result_type.clone();
         } else if self.is_any_compatible_array() {
             *self = infer_result_type.array_type();
-        } else if self.is_any_compatible_range() {
-            *self = infer_result_type.into_range_type();
-        } else if self.is_any_compatible_multi_range() {
-            *self = infer_result_type.into_multi_range_type();
         }
     }
 }
@@ -1213,7 +1171,7 @@ impl TypeReference {
 impl std::fmt::Display for TypeReference {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unresolved(c) => write!(f, "{c}"),
+            Self::Unresolved(c) | Self::Failed(c) => write!(f, "{c}"),
             Self::Bound(BoundTypeReference { .. }) => f.write_str("<catalog type>"),
             Self::Dynamic(d) => d.type_definition().fmt(f),
         }
@@ -1321,28 +1279,10 @@ impl TypeReference {
                     !is_array && matches!(definition, Some(TypeDefinition::Enum(_)))
                 }
                 ("anyrange" | "anycompatiblerange", false) => {
-                    !is_array
-                        && definition.is_some_and(|ty| {
-                            ty.is_builtin()
-                                && ty
-                                    .intrinsic_category()
-                                    .is_some_and(|kind| kind.code() == 'R')
-                                && !ty.full_name().is_some_and(|name| {
-                                    name.name().as_str().ends_with("multirange")
-                                })
-                        })
+                    source.accepts_builtin_range_family(context, false)
                 }
                 ("anymultirange" | "anycompatiblemultirange", false) => {
-                    !is_array
-                        && definition.is_some_and(|ty| {
-                            ty.is_builtin()
-                                && ty
-                                    .intrinsic_category()
-                                    .is_some_and(|kind| kind.code() == 'R')
-                                && ty.full_name().is_some_and(|name| {
-                                    name.name().as_str().ends_with("multirange")
-                                })
-                        })
+                    source.accepts_builtin_range_family(context, true)
                 }
                 ("record", array) => composite && array == is_array,
                 _ => false,
@@ -1358,6 +1298,23 @@ impl TypeReference {
     }
 
     /// Resolve domain layers without erasing array element or source identity.
+    fn accepts_builtin_range_family(&self, context: &impl ParseContext, multirange: bool) -> bool {
+        let has_range_kind = if multirange {
+            self.is_multi_range(context)
+        } else {
+            self.is_range(context)
+        };
+        has_range_kind
+            && self
+                .definition_from_catalog(context)
+                .is_some_and(|definition| {
+                    definition.is_builtin()
+                        && definition
+                            .intrinsic_category()
+                            .is_some_and(|kind| kind.code() == 'R')
+                })
+    }
+
     /// Missing domain bases and cycles cannot establish coercion eligibility.
     pub(crate) fn domain_base_type(&self, context: &impl ParseContext) -> Option<Self> {
         let mut base = self.clone();
@@ -1398,11 +1355,11 @@ impl TypeReference {
 }
 
 impl TypeReference {
-    pub(crate) fn rule_shape_needs_modifiers(&self) -> bool {
+    pub(crate) fn rule_shape_needs_modifiers(&self, context: &impl ParseContext) -> bool {
         if self.is_dynamic() {
             return false;
         }
-        let Some(name) = self.full_name() else {
+        let Some(name) = self.effective_name(context) else {
             return false;
         };
         name.schema()

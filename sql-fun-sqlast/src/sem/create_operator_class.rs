@@ -131,7 +131,8 @@ impl CreateOperatorClass {
             method_kind: context.access_method(method).map(|method| method.kind()),
             input_type: context
                 .canonicalize_type_ref(&TypeReference::from_ast(syntax.input_type())?)
-                .map(|reference| reference.bind_signature(context)),
+                .map(|reference| reference.bind_signature(context))
+                .filter(|reference| !reference.binding_failed()),
             family: None,
             members: vec![MemberAnalysis::Blocked; syntax.members().len()],
             failures: Vec::new(),

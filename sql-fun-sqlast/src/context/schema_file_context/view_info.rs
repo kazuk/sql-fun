@@ -890,9 +890,11 @@ mod test_view_provenance {
 
         // Exercise catalog rebinding directly. SQL rename application belongs to #544.
         child.inner.catalog.renamed_relations.insert(old.clone());
+        child.inner.catalog.renamed_types.insert(old.clone());
         child.inner.catalog.store_view(&moved, &definition)?;
         assert!(child.get_view_impl(&old).is_none());
         let child = apply(child, create, create)?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
         assert_ne!(child.get_view_impl(&old).expect("reused name").id(), id);
         assert_eq!(
             child.get_view_by_id(id).expect("moved definition").0,

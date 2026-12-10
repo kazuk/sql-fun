@@ -311,6 +311,17 @@ impl TestParseContext {
 }
 
 impl<Constraints: std::fmt::Debug> ViewInfoRead for TestContext<Constraints> {
+    fn get_view_by_id(&self, id: crate::sem::ViewId) -> Option<(&FullName, &ViewLike)> {
+        self.view_definitions.iter().find_map(|(name, view)| {
+            let view = view.as_ref()?;
+            if view.id() == id {
+                Some((name, view))
+            } else {
+                None
+            }
+        })
+    }
+
     fn get_view_impl(&self, key: &FullName) -> Option<&ViewLike> {
         if let Some(v) = self.view_definitions.get(key) {
             v.as_ref()

@@ -27,6 +27,14 @@ pub(crate) trait SemanticVisitor {
         Ok(())
     }
 
+    fn schema_view_column(
+        &mut self,
+        _id: crate::sem::ViewId,
+        _column: &ColumnName,
+    ) -> Result<(), AnalysisError> {
+        Ok(())
+    }
+
     fn schema_view(&mut self, _id: crate::sem::ViewId) -> Result<(), AnalysisError> {
         Ok(())
     }

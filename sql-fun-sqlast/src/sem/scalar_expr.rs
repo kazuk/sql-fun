@@ -756,9 +756,13 @@ impl SemScalarExpr {
             _ => unreachable!("row-image lookup must produce a column reference"),
         }
     }
-    pub(crate) fn bound_view_column(&self, view: &NamesFullName) -> Option<&ColumnName> {
+    pub(crate) fn bound_view_column(
+        &self,
+        view: &NamesFullName,
+        id: crate::sem::ViewId,
+    ) -> Option<&ColumnName> {
         if let Self::ColumnRef(column) = self {
-            column.bound_view_column(view)
+            column.bound_view_column(view, id)
         } else {
             None
         }

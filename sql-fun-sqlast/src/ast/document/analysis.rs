@@ -193,6 +193,9 @@ impl Xml {
             not_null,
         ))
     }
+}
+
+impl Xml {
     fn result_nullability(&self, arguments: &[SemScalarExpr]) -> Option<bool> {
         match self.op {
             XmlExprOp::Xmlelement => Some(true),
@@ -407,15 +410,52 @@ impl JsonFormat {
         !matches!(self.format_type, JsonFormatType::Default)
             || !matches!(self.encoding, JsonEncoding::Default)
     }
+}
 
+impl JsonFormat {
     const fn semantic(&self) -> DocumentFormat {
         DocumentFormat::new(self.format_type, self.encoding)
     }
+}
 
+impl JsonFormat {
     fn record_input(&self, operand: usize, options: &mut Vec<DocumentOption>) {
         options.push(DocumentOption::input_format(operand, self.semantic()));
     }
+}
 
+#[cfg(test)]
+mod test_record_json_input_format {
+    use crate::{
+        ast::document::{JsonEncoding, JsonFormat, JsonFormatType},
+        sem::{DocumentFormat, DocumentOption},
+    };
+
+    #[test]
+    fn preserves_the_format_and_encoding_at_the_supplied_operand() {
+        let format = JsonFormat {
+            format_type: JsonFormatType::Json,
+            encoding: JsonEncoding::Utf8,
+            location: None,
+        };
+        let mut options = vec![DocumentOption::AbsentOnNull(true)];
+
+        format.record_input(2, &mut options);
+
+        assert_eq!(
+            options,
+            [
+                DocumentOption::AbsentOnNull(true),
+                DocumentOption::input_format(
+                    2,
+                    DocumentFormat::new(JsonFormatType::Json, JsonEncoding::Utf8),
+                ),
+            ],
+        );
+    }
+}
+
+impl JsonFormat {
     fn validate_output(
         &self,
         target: &TypeReference,
@@ -433,7 +473,9 @@ impl JsonFormat {
         }
         Ok(())
     }
+}
 
+impl JsonFormat {
     fn validate_input(
         &self,
         input: Option<&TypeReference>,
@@ -473,7 +515,9 @@ impl JsonValue {
         }
         Ok(item)
     }
+}
 
+impl JsonValue {
     fn analyze_document(
         &self,
         options: &mut Vec<DocumentOption>,
@@ -490,7 +534,9 @@ impl JsonValue {
         }
         Ok(argument)
     }
+}
 
+impl JsonValue {
     fn analyze(
         &self,
         operand: usize,
@@ -848,6 +894,30 @@ impl JsonExprOp {
     }
 }
 
+#[cfg(test)]
+mod test_json_path_behavior {
+    use crate::ast::document::{JsonBehaviorType, JsonExprOp};
+
+    #[rstest::rstest]
+    #[case(JsonExprOp::Exists, JsonBehaviorType::False, true)]
+    #[case(JsonExprOp::Exists, JsonBehaviorType::Unknown, true)]
+    #[case(JsonExprOp::Exists, JsonBehaviorType::Default, false)]
+    #[case(JsonExprOp::Query, JsonBehaviorType::EmptyArray, true)]
+    #[case(JsonExprOp::Query, JsonBehaviorType::EmptyObject, true)]
+    #[case(JsonExprOp::Query, JsonBehaviorType::Unknown, false)]
+    #[case(JsonExprOp::Value, JsonBehaviorType::Default, true)]
+    #[case(JsonExprOp::Value, JsonBehaviorType::Error, true)]
+    #[case(JsonExprOp::Value, JsonBehaviorType::True, false)]
+    #[case(JsonExprOp::Value, JsonBehaviorType::EmptyArray, false)]
+    fn checks_fallback_against_the_path_operation(
+        #[case] operation: JsonExprOp,
+        #[case] behavior: JsonBehaviorType,
+        #[case] expected: bool,
+    ) {
+        assert_eq!(operation.accepts_behavior(behavior), expected);
+    }
+}
+
 impl JsonFunction {
     fn analyze(
         &self,
@@ -911,6 +981,9 @@ impl JsonFunction {
             name, arguments, options, target, not_null,
         ))
     }
+}
+
+impl JsonFunction {
     fn result_is_not_null(&self, item: &SemScalarExpr, path: &SemScalarExpr) -> bool {
         matches!(self.op, JsonExprOp::Exists)
             && self.on_error.as_ref().is_none_or(|behavior| {

@@ -1,5 +1,5 @@
 use crate::{
-    context::{FrozenBaseContext, TypeInfoRead},
+    context::{FrozenBaseContext, TypeId, TypeInfoRead},
     names::FullName,
     sem::{AnalysisError, AnalysisProblem, SemAst, TypeDefinition, TypeReference},
 };
@@ -142,7 +142,7 @@ mod test_extension_catalog {
 }
 
 impl TypeInfoRead for ParsedSchemaDump {
-    fn type_id(&self, key: &FullName) -> Option<crate::context::TypeId> {
+    fn type_id(&self, key: &FullName) -> Option<TypeId> {
         self.base_context().type_id(key)
     }
 

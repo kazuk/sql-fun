@@ -13,7 +13,7 @@ use crate::{
     context::{
         BaseParseContext, ConflictMasters, FunctionInfoRead, GetSourcePathWithSpanOpt,
         IndexInfoRead, NamedCatalogKind, OperatorInfoRead, OperatorSignatureVisitor,
-        SearchPathRead, SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
+        SearchPathRead, SequenceInfoRead, TableInfoRead, TypeId, TypeInfoRead, ViewInfoRead,
         base_context::aggregate_info::builtin_aggregate, ownership::ConfiguredRoles,
     },
     names::{FullName, OperatorName, SchemaName, TableName},
@@ -46,7 +46,7 @@ pub struct BaseContext {
     context_args: SqlFunArgs,
     metadata: SqlFunMetadata,
     types: TrieMap<TypeDefinition>,
-    type_ids: TrieMap<super::TypeId>,
+    type_ids: TrieMap<TypeId>,
     array_names: TrieMap<TypeReference>,
     binary_ordered_types: std::collections::HashSet<FullName>,
     casts: TrieMap<TrieMap<CastDefinition>>,
@@ -280,7 +280,7 @@ impl BaseContext {
             type_ids: {
                 let mut ids = TrieMap::default();
                 for (name, _) in builtin_type_data.definitions.iter() {
-                    ids.insert(&name, super::TypeId::allocate());
+                    ids.insert(&name, TypeId::allocate());
                 }
                 ids
             },
@@ -432,7 +432,7 @@ impl BaseContext {
 mod test_metadata;
 
 impl TypeInfoRead for BaseContext {
-    fn type_id(&self, key: &FullName) -> Option<super::TypeId> {
+    fn type_id(&self, key: &FullName) -> Option<TypeId> {
         self.type_ids.get(&key.to_string()).copied()
     }
 

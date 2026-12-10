@@ -1,5 +1,5 @@
 use crate::{
-    context::{BaseContext, BaseParseContext},
+    context::{BaseContext, BaseParseContext, TypeId},
     names::FullName,
     sem::{TypeDefinition, TypeReference},
 };
@@ -668,7 +668,7 @@ forward_catalog_reads!(crate::context::SchemaFileContext, catalog);
 forward_catalog_reads!(crate::ParsedSchemaDump, base_context);
 
 impl crate::context::TypeInfoRead for FrozenBaseContext {
-    fn type_id(&self, key: &FullName) -> Option<crate::context::TypeId> {
+    fn type_id(&self, key: &FullName) -> Option<TypeId> {
         self.catalog().type_id(key)
     }
 

@@ -81,9 +81,11 @@ A removed sequence is absent from subsequent analysis and object listings for
 the resulting schema layer. An earlier schema layer still contains its
 original definition. The name can be reused in the resulting layer.
 
-A view that binds a sequence reference does not currently prevent a
-restrictive drop or get removed by a cascading drop. Sequence dependencies
-from views are tracked in [#1480](https://github.com/kazuk/sql-fun/issues/1480).
+A view query that binds a sequence reference, such as
+`nextval('public.item_ids'::regclass)`, also prevents removal under
+`RESTRICT`. With `CASCADE`, the dependent view is removed along with the
+sequence. A query that looks up a sequence name at runtime does not establish
+this dependency.
 
 ## Dialect and engine-specific behavior
 

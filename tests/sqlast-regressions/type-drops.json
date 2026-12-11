@@ -145,5 +145,20 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "restrict_sees_named_array_used_only_by_a_trigger",
+    "sql": "DROP TYPE public.trigger_only_type RESTRICT",
+    "expected": {"diagnostics": ["drop_type_dependency"], "columns": []}
+  },
+  {
+    "name": "type_used_by_removed_view_trigger_can_be_dropped",
+    "sql": "CREATE TABLE probe (sample public.removed_trigger_type)",
+    "expected": {"diagnostics": ["column_type_not_found"], "columns": []}
+  },
+  {
+    "name": "type_used_by_cascaded_view_trigger_can_be_dropped",
+    "sql": "CREATE TABLE probe (sample public.cascaded_trigger_type)",
+    "expected": {"diagnostics": ["column_type_not_found"], "columns": []}
   }
 ]

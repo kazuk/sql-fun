@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::sem::create_trigger::TriggerRelation;
 use crate::{
     ast::Dialect,
@@ -10,19 +12,25 @@ use crate::{
 };
 
 #[derive(Debug)]
-pub(super) struct DependentTrigger;
+pub(super) struct DependentTrigger(Arc<TriggerIdentity>);
+
+impl DependentTrigger {
+    pub(super) const fn new(identity: Arc<TriggerIdentity>) -> Self {
+        Self(identity)
+    }
+}
 
 impl CatalogDependent for DependentTrigger {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
-        false
+        true
     }
 
     fn remove(
         &self,
-        _context: &mut SchemaFileContext,
+        context: &mut SchemaFileContext,
         _source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        todo!("remove a dependent trigger through its catalog action (#1514)");
+        context.remove_dependent_trigger(&self.0)
     }
 }
 

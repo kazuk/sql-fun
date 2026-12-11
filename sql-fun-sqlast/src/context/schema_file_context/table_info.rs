@@ -15,7 +15,7 @@ use crate::{
         ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
         ConstraintAction, ConstraintChangeOutcome, CreateIndex, CreateTable, DropTable,
         ExtensionMembershipChange, ImplicitChange, Kind, OwnershipIdentity, TableId,
-        TriggerIdentity, problem::CreationProblem, search_path::expand_relation_search_path,
+        problem::CreationProblem, search_path::expand_relation_search_path,
     },
 };
 
@@ -266,11 +266,6 @@ impl SchemaFileContext {
             return AnalysisError::raise_unexpected_input("table scheduled for removal is missing");
         };
         let (name, table) = (name.clone(), table.clone());
-        for trigger in table.triggers().names() {
-            self.inner
-                .catalog
-                .mask_trigger(&TriggerIdentity::postgres(&name, trigger));
-        }
         for rule in table.rules().identities() {
             self.store_rule(rule, None);
         }

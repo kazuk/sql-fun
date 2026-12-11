@@ -16,8 +16,7 @@ use crate::{
     sem::{
         AlterView, AnalysisError, AnalysisProblem, CascadeRemoval, CascadeTarget, CreateTableAs,
         CreateView, DropView, ExtensionMembershipChange, Kind, OperatorIdentity, OwnershipIdentity,
-        SequenceId, TriggerIdentity, TypeDefinition, TypeReference, ViewId, ViewLike,
-        ViewTombstone,
+        SequenceId, TypeDefinition, TypeReference, ViewId, ViewLike, ViewTombstone,
         problem::CreationProblem,
         traversal::{SemanticVisitor, TypeReferences},
     },
@@ -288,15 +287,6 @@ impl SchemaFileContext {
             ObjectKind::VIEW
         };
         let member = OwnershipIdentity::named(kind, name);
-        if self.dialect() == Dialect::postgres()
-            && let Some(triggers) = view.triggers()
-        {
-            for trigger in triggers.names() {
-                self.inner
-                    .catalog
-                    .mask_trigger(&TriggerIdentity::postgres(name, trigger));
-            }
-        }
         if let Some(rules) = view.rules() {
             for rule in rules.identities() {
                 self.store_rule(rule, None);

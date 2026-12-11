@@ -1179,20 +1179,15 @@ mod type_dependency_tests {
             .map(|edge| edge.dependent().clone())
             .collect();
         assert_eq!(dependents.len(), 2);
-        for remove_other in [
-            "DROP RULE audit ON public.t",
-            "DROP TRIGGER audit ON public.t",
-        ] {
-            let child = schema_creation::apply(
-                schema_creation::child(parent.clone()),
-                &format!("{remove_other}; DROP TYPE public.mood CASCADE;"),
-            )?;
-            assert_eq!(
-                child.problems().last().unwrap().code(),
-                "drop_type_unsupported_cascade"
-            );
-            assert_eq!(child.direct_dependents(&target).len(), 1);
-        }
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP TRIGGER audit ON public.t; DROP TYPE public.mood CASCADE;",
+        )?;
+        assert_eq!(
+            child.problems().last().unwrap().code(),
+            "drop_type_unsupported_cascade"
+        );
+        assert_eq!(child.direct_dependents(&target).len(), 1);
         let child = schema_creation::apply(
             schema_creation::child(parent.clone()),
             "CREATE OR REPLACE RULE audit AS ON UPDATE TO public.t DO ALSO SELECT 1;
@@ -1209,6 +1204,226 @@ mod type_dependency_tests {
             );
             assert_edge(&parent, dependent, &target, DependencyKind::Normal);
         }
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::table_restrict("DROP TABLE public.t RESTRICT")]
+    #[case::table_cascade("DROP TABLE public.t CASCADE")]
+    #[case::explicit("DROP TRIGGER audit ON public.t")]
+    #[case::type_cascade("DROP TYPE public.mood CASCADE")]
+    fn trigger_removal_clears_inherited_edges(#[case] removal: &str) -> testresult::TestResult {
+        use crate::{
+            ast::ObjectKind,
+            context::TriggerInfoRead,
+            sem::{OwnershipIdentity, TriggerIdentity},
+            test_helpers::heavy::selected_root::selected_root,
+        };
+
+        let table_name = FullName::with_schema("public", "t");
+        let trigger_name = FullName::with_schema("public", "audit");
+        let parent = schema_creation::apply(
+            schema_creation::child(selected_root()?),
+            "CREATE TYPE public.mood AS ENUM ('ok');
+             CREATE TABLE public.t (x integer);
+             CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+             CREATE FUNCTION public.audit(integer) RETURNS integer LANGUAGE SQL AS 'SELECT 1';
+             CREATE TRIGGER audit BEFORE UPDATE ON public.t FOR EACH ROW
+                 WHEN (NULL::public.mood[] IS NULL) EXECUTE PROCEDURE public.audit('argument');",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let table = parent.get_table_impl(&table_name).unwrap().id();
+        let owner = DependencyIdentity::Table(table);
+        let identity = TriggerIdentity::postgres(&table_name, &trigger_name).bind(&parent);
+        let trigger = DependencyIdentity::Trigger(identity.clone().into());
+        let routine = DependencyIdentity::Routine(
+            OwnershipIdentity::with_arguments(ObjectKind::FUNCTION, &trigger_name, &[]).into(),
+        );
+        let target = named_type("mood", true);
+
+        let parent = parent.freeze();
+        assert_edge(&parent, &trigger, &owner, DependencyKind::Owned);
+        assert_edge(&parent, &trigger, &routine, DependencyKind::Normal);
+        assert_edge(&parent, &trigger, &target, DependencyKind::Normal);
+
+        let child = schema_creation::apply(schema_creation::child(parent.clone()), removal)?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(child.trigger(&identity).is_none());
+        if let Some(table) = child.get_table_impl(&table_name) {
+            assert!(table.triggers().names().is_empty());
+        }
+        assert!(child.direct_dependencies(&trigger).is_empty());
+        for dependency in [&owner, &routine, &target] {
+            assert!(
+                !child
+                    .direct_dependents(dependency)
+                    .iter()
+                    .any(|edge| edge.dependent() == &trigger)
+            );
+        }
+        assert!(parent.trigger(&identity).is_some());
+        assert_edge(&parent, &trigger, &owner, DependencyKind::Owned);
+        assert_edge(&parent, &trigger, &routine, DependencyKind::Normal);
+        assert_edge(&parent, &trigger, &target, DependencyKind::Normal);
+        Ok(())
+    }
+
+    #[test]
+    fn routine_edge_removes_trigger_from_surviving_view() -> testresult::TestResult {
+        use crate::{
+            ast::ObjectKind,
+            context::TriggerInfoRead,
+            sem::{OwnershipIdentity, TriggerIdentity, ViewInsertSupport},
+            test_helpers::heavy::selected_root::selected_root,
+        };
+
+        let view_name = FullName::with_schema("public", "v");
+        let function_name = FullName::with_schema("public", "audit");
+        let routine = DependencyIdentity::Routine(
+            OwnershipIdentity::with_arguments(ObjectKind::FUNCTION, &function_name, &[]).into(),
+        );
+        let parent = schema_creation::apply(
+            schema_creation::child(selected_root()?),
+            "CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+             CREATE VIEW public.v AS SELECT 1 AS x;
+             CREATE TRIGGER audit INSTEAD OF INSERT ON public.v FOR EACH ROW
+                 EXECUTE FUNCTION public.audit();",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let identity = TriggerIdentity::postgres(&view_name, &function_name).bind(&parent);
+        let trigger = DependencyIdentity::Trigger(identity.clone().into());
+        let owner = DependencyIdentity::View(parent.get_view_impl(&view_name).unwrap().id());
+        let parent = parent.freeze();
+        assert_edge(&parent, &trigger, &routine, DependencyKind::Normal);
+        assert_edge(&parent, &trigger, &owner, DependencyKind::Owned);
+
+        let mut child = schema_creation::child(parent.clone());
+        assert!(
+            ViewInsertSupport::analyze(&mut child, &view_name)?
+                .unwrap()
+                .is_writable()
+        );
+        let actions = parent.registered_dependents(&routine);
+        assert_eq!(actions.len(), 1);
+        child.apply_dependency_removals(actions, DependencyRemovalSource::from_type_drop(None))?;
+        assert!(child.trigger(&identity).is_none());
+        assert!(
+            child
+                .get_view_impl(&view_name)
+                .unwrap()
+                .triggers()
+                .unwrap()
+                .names()
+                .is_empty()
+        );
+        assert!(
+            !ViewInsertSupport::analyze(&mut child, &view_name)?
+                .unwrap()
+                .is_writable()
+        );
+        assert!(child.direct_dependencies(&trigger).is_empty());
+        assert!(child.direct_dependents(&routine).is_empty());
+        assert!(parent.trigger(&identity).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn trigger_replacement_refreshes_edges_after_rename() -> testresult::TestResult {
+        use crate::{
+            ast::ObjectKind,
+            context::TriggerInfoRead,
+            sem::{OwnershipIdentity, TriggerIdentity},
+            test_helpers::heavy::selected_root::selected_root,
+        };
+
+        let original = FullName::with_schema("public", "t");
+        let renamed = FullName::with_schema("public", "renamed");
+        let audit = FullName::with_schema("public", "audit");
+        let replacement = FullName::with_schema("public", "replacement");
+        let parent = schema_creation::apply(
+            schema_creation::child(selected_root()?),
+            "CREATE TYPE public.mood AS ENUM ('ok');
+             CREATE TYPE public.tone AS ENUM ('ok');
+             CREATE TABLE public.t (x integer);
+             CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+             CREATE FUNCTION public.replacement() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+             CREATE TRIGGER audit BEFORE UPDATE OF x ON public.t FOR EACH ROW
+                 WHEN (NULL::public.mood[] IS NULL) EXECUTE FUNCTION public.audit();",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let owner = DependencyIdentity::Table(parent.get_table_impl(&original).unwrap().id());
+        let identity = TriggerIdentity::postgres(&original, &audit).bind(&parent);
+        let trigger = DependencyIdentity::Trigger(identity.clone().into());
+        let routine = |name| {
+            DependencyIdentity::Routine(
+                OwnershipIdentity::with_arguments(ObjectKind::FUNCTION, name, &[]).into(),
+            )
+        };
+        let parent = parent.freeze();
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "ALTER TABLE public.t RENAME COLUMN x TO y;
+             ALTER TABLE public.t RENAME TO renamed;
+             ALTER TABLE ONLY public.renamed DISABLE TRIGGER audit;",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert_eq!(
+            child.direct_dependencies(&trigger),
+            parent.direct_dependencies(&trigger)
+        );
+        let child = schema_creation::apply(
+            child,
+            "CREATE OR REPLACE TRIGGER audit BEFORE UPDATE OF y ON public.renamed FOR EACH ROW
+                 WHEN (NULL::public.tone[] IS NULL) EXECUTE FUNCTION public.replacement();",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert_eq!(
+            TriggerIdentity::postgres(&renamed, &audit).bind(&child),
+            identity
+        );
+        assert_edge(&child, &trigger, &owner, DependencyKind::Owned);
+        assert_edge(
+            &child,
+            &trigger,
+            &routine(&replacement),
+            DependencyKind::Normal,
+        );
+        assert_edge(
+            &child,
+            &trigger,
+            &named_type("tone", true),
+            DependencyKind::Normal,
+        );
+        for retired in [routine(&audit), named_type("mood", true)] {
+            assert!(child.direct_dependents(&retired).is_empty());
+            assert_edge(&parent, &trigger, &retired, DependencyKind::Normal);
+        }
+
+        let child = schema_creation::apply(
+            child,
+            "CREATE OR REPLACE TRIGGER audit BEFORE UPDATE ON public.renamed
+                 EXECUTE FUNCTION public.absent();",
+        )?;
+        assert!(!child.problems().is_empty());
+        assert_edge(
+            &child,
+            &trigger,
+            &routine(&replacement),
+            DependencyKind::Normal,
+        );
+        let child = schema_creation::apply(
+            child,
+            "DROP TABLE public.renamed RESTRICT;
+             CREATE TABLE public.renamed (y integer);
+             CREATE TRIGGER audit BEFORE UPDATE ON public.renamed
+                 EXECUTE FUNCTION public.audit();",
+        )?;
+        let reused = TriggerIdentity::postgres(&renamed, &audit).bind(&child);
+        assert_ne!(reused, identity);
+        assert!(child.trigger(&identity).is_none());
+        assert!(child.trigger(&reused).is_some());
+        assert!(child.direct_dependencies(&trigger).is_empty());
+        assert!(parent.trigger(&identity).is_some());
         Ok(())
     }
 
@@ -1876,10 +2091,14 @@ impl SchemaFileContext {
                     (identity.clone(), Arc::new(DependentRule))
                 }
                 DropDependencyKind::Trigger => {
-                    let Some(identity) = dependent.bound_identity() else {
+                    let Some(DependencyIdentity::Trigger(identity)) = dependent.bound_identity()
+                    else {
                         continue;
                     };
-                    (identity.clone(), Arc::new(DependentTrigger))
+                    (
+                        DependencyIdentity::Trigger(identity.clone()),
+                        Arc::new(DependentTrigger::new(identity.clone())),
+                    )
                 }
             };
             edges.push(DependencyRegistration::new(

@@ -27,8 +27,13 @@ impl<'a> IndexTarget<'a> {
         Self { catalog, index }
     }
 
-    fn relation(&self) -> DependencyIdentity {
-        DependencyIdentity::Relation(self.index.target().name().clone())
+    fn relation(&self) -> Option<DependencyIdentity> {
+        let target = self.index.target();
+        if let Some(id) = target.table_id() {
+            Some(DependencyIdentity::Table(id))
+        } else {
+            target.view_id().map(DependencyIdentity::View)
+        }
     }
 }
 
@@ -46,14 +51,19 @@ impl DescribeTarget for IndexTarget<'_> {
     }
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
-        let relation = match reference(self.catalog, &self.relation()) {
-            Some(reference) => DescribeMetadata::Present(reference),
-            None => DescribeMetadata::NotRetained,
+        let relation = if let Some(identity) = self.relation()
+            && let Some(relation) = reference(self.catalog, &identity)
+        {
+            DescribeMetadata::Present(relation)
+        } else {
+            DescribeMetadata::NotRetained
         };
-        let owning_constraint = if let Some((owner, name)) = self.index.owning_constraint() {
+        let owning_constraint = if let Some(name) = self.index.owning_constraint()
+            && let Some(owner) = self.index.target().table_id()
+        {
             reference(
                 self.catalog,
-                &DependencyIdentity::Constraint(owner.clone(), name.to_owned()),
+                &DependencyIdentity::Constraint(owner, name.to_owned()),
             )
         } else {
             None
@@ -61,7 +71,7 @@ impl DescribeTarget for IndexTarget<'_> {
         let predicate = self
             .index
             .predicate()
-            .map(|expr| ::serde_json::to_value(expr.definition()))
+            .map(|expr| ::serde_json::to_value(expr.definition_in(self.catalog)))
             .transpose()?;
         let storage_parameters = self
             .index
@@ -89,8 +99,16 @@ impl DescribeTarget for IndexTarget<'_> {
     }
 
     fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
-        let keys = self.index.keys().map(entry).collect::<Result<_, _>>()?;
-        let includes = self.index.includes().map(entry).collect::<Result<_, _>>()?;
+        let keys = self
+            .index
+            .keys()
+            .map(|value| entry(self.catalog, value))
+            .collect::<Result<_, _>>()?;
+        let includes = self
+            .index
+            .includes()
+            .map(|value| entry(self.catalog, value))
+            .collect::<Result<_, _>>()?;
         Ok(DescribeMetadata::Partial(DescribeIndexChildren::new(
             keys, includes,
         )))
@@ -102,7 +120,9 @@ impl DescribeTarget for IndexTarget<'_> {
         related_references(
             self.catalog,
             &identity,
-            std::iter::once(&relation).chain(self.catalog.dependency_targets(&identity)),
+            relation
+                .iter()
+                .chain(self.catalog.dependency_targets(&identity)),
         )
     }
 
@@ -119,19 +139,22 @@ impl DescribeTarget for IndexTarget<'_> {
     }
 }
 
-fn entry(value: &IndexElementWithOrder) -> Result<DescribeIndexEntry, JsonRpcError> {
+fn entry(
+    catalog: &dyn BaseParseContext,
+    value: &IndexElementWithOrder,
+) -> Result<DescribeIndexEntry, JsonRpcError> {
     let element = match value.element() {
-        IndexElement::ColumnName(name) => DescribeIndexElement::ColumnName(name.to_string()),
-        IndexElement::BoundColumn(column) => {
-            DescribeIndexElement::BoundColumn(::serde_json::to_value(column.definition())?)
-        }
-        IndexElement::Expr(expression) => {
-            DescribeIndexElement::Expression(::serde_json::to_value(expression.definition())?)
-        }
+        IndexElement::ColumnName(name) => DescribeIndexElement::column_name(name.to_string()),
+        IndexElement::BoundColumn(column) => DescribeIndexElement::bound_column(
+            ::serde_json::to_value(column.definition_in(catalog))?,
+        ),
+        IndexElement::Expr(expression) => DescribeIndexElement::expression(::serde_json::to_value(
+            expression.definition_in(catalog),
+        )?),
     };
     let order = match value.order() {
-        SortOrder::Asc => DescribeIndexOrder::Asc,
-        SortOrder::Desc => DescribeIndexOrder::Desc,
+        SortOrder::Asc => DescribeIndexOrder::asc(),
+        SortOrder::Desc => DescribeIndexOrder::desc(),
     };
     Ok(DescribeIndexEntry::new(
         element,
@@ -142,8 +165,8 @@ fn entry(value: &IndexElementWithOrder) -> Result<DescribeIndexEntry, JsonRpcErr
 
 const fn storage_value(value: &IndexStorageValue) -> DescribeIndexStorageValue {
     match value {
-        IndexStorageValue::Integer(value) => DescribeIndexStorageValue::Integer(*value),
-        IndexStorageValue::Boolean(value) => DescribeIndexStorageValue::Boolean(*value),
-        IndexStorageValue::Real(value) => DescribeIndexStorageValue::Real(*value),
+        IndexStorageValue::Integer(value) => DescribeIndexStorageValue::integer(*value),
+        IndexStorageValue::Boolean(value) => DescribeIndexStorageValue::boolean(*value),
+        IndexStorageValue::Real(value) => DescribeIndexStorageValue::real(*value),
     }
 }

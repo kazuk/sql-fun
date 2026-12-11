@@ -187,3 +187,57 @@ pub enum DescribeIndexOrder {
     /// Descending order.
     Desc,
 }
+
+impl DescribeIndexStorageValue {
+    /// An integral setting.
+    #[must_use]
+    pub const fn integer(value: i32) -> Self {
+        Self::Integer(value)
+    }
+
+    /// A Boolean setting.
+    #[must_use]
+    pub const fn boolean(value: bool) -> Self {
+        Self::Boolean(value)
+    }
+
+    /// A floating-point setting.
+    #[must_use]
+    pub const fn real(value: f64) -> Self {
+        Self::Real(value)
+    }
+}
+
+impl DescribeIndexElement {
+    /// A column name retained from a constraint.
+    #[must_use]
+    pub const fn column_name(value: String) -> Self {
+        Self::ColumnName(value)
+    }
+
+    /// A bound column definition.
+    #[must_use]
+    pub const fn bound_column(value: ::serde_json::Value) -> Self {
+        Self::BoundColumn(value)
+    }
+
+    /// A structured expression definition.
+    #[must_use]
+    pub const fn expression(value: ::serde_json::Value) -> Self {
+        Self::Expression(value)
+    }
+}
+
+impl DescribeIndexOrder {
+    /// Ascending order.
+    #[must_use]
+    pub const fn asc() -> Self {
+        Self::Asc
+    }
+
+    /// Descending order.
+    #[must_use]
+    pub const fn desc() -> Self {
+        Self::Desc
+    }
+}

@@ -712,6 +712,9 @@ impl SchemaCacheService {
         hasher.append_str(&::serde_json::to_string(&schema).expect("schema serialization"));
         hasher.append_str(snapshot.content_hash());
         hasher.append_str(
+            &::serde_json::to_string(script.settings().requires()).expect("requires serialization"),
+        );
+        hasher.append_str(
             &::serde_json::to_string(&search_path).expect("string array serialization"),
         );
         let hash = hasher.finish();
@@ -728,6 +731,7 @@ impl SchemaCacheService {
             .map(|name| SchemaName::from(name))
             .collect();
         let extension = script.name().to_owned();
+        let requires = script.settings().requires().to_vec();
         let schema = schema.map(str::to_owned);
         let parent = parent.clone();
         let args = args.clone();
@@ -741,7 +745,7 @@ impl SchemaCacheService {
                 &args,
                 &metadata,
                 &search_path,
-                (&extension, schema.as_deref()),
+                (&extension, schema.as_deref(), &requires),
             );
             let outcome = Self::outcome(parsed, &path, &base.diagnostics)?;
             let outcome = layers.publish(&key, &outcome);

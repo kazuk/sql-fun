@@ -33,6 +33,11 @@ pub trait ExtensionInfoRead {
             .map(ExtensionMembershipChange::extension)
     }
 
+    /// Effective member identities for an installed extension.
+    fn extension_members(&self, _name: &str) -> Vec<OwnershipIdentity> {
+        Vec::new()
+    }
+
     /// Membership history, including removals, in application order.
     fn extension_membership_history(
         &self,

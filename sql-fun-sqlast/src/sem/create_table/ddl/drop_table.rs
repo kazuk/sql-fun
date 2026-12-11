@@ -27,7 +27,6 @@ pub(crate) struct PostgresDropTable {
 #[derive(Clone, Debug)]
 pub(crate) struct TableDropApplication {
     tables: Vec<(TableId, TypeId)>,
-    indexes: Vec<FullName>,
     dependents: Vec<DependencyRegistration>,
 }
 
@@ -126,21 +125,24 @@ impl DropTable {
     ) -> Result<Option<TableDropApplication>, AnalysisError> {
         let mut application = TableDropApplication::for_tables(plan.roots(), context)?;
         let roots = application.dependency_roots();
-        let removals =
-            match DependencyDropAnalysis::default().resolve_all(context, &roots, self.cascade)? {
-                Ok(removals) => removals,
-                Err(blocker) => {
-                    let name = diagnostic_name(&blocker, context)?;
-                    context.report_analysis_problem(AnalysisProblem::DropTable(
-                        DropTableProblem::Dependency(name),
-                    ))?;
-                    return Ok(None);
-                }
-            };
+        let removals = match DependencyDropAnalysis::with_extension_cascades().resolve_all(
+            context,
+            &roots,
+            self.cascade,
+        )? {
+            Ok(removals) => removals,
+            Err(blocker) => {
+                let name = diagnostic_name(&blocker, context)?;
+                context.report_analysis_problem(AnalysisProblem::DropTable(
+                    DropTableProblem::Dependency(name),
+                ))?;
+                return Ok(None);
+            }
+        };
         let source = DependencyRemovalSource::from_table_drop(self).with_dependents(&removals);
         for edge in &removals {
             let dependent = edge.dependent();
-            let requires_extension = dependent.requires_extension_removal(context);
+            let requires_extension = source.blocks_extension_removal(dependent, context);
             if requires_extension || !edge.supports_removal_in(context, source)? {
                 let name = diagnostic_name(dependent, context)?;
                 let problem = if requires_extension && !self.cascade {
@@ -162,10 +164,6 @@ impl TableDropApplication {
         &self.tables
     }
 
-    pub(crate) fn indexes(&self) -> &[FullName] {
-        &self.indexes
-    }
-
     pub(crate) fn dependents(&self) -> &[DependencyRegistration] {
         &self.dependents
     }
@@ -175,7 +173,6 @@ impl TableDropApplication {
         context: &impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let mut tables = Vec::new();
-        let mut indexes = Vec::new();
         for id in ids {
             let root = DependencyIdentity::Table(id);
             let row = context
@@ -193,26 +190,17 @@ impl TableDropApplication {
                 AnalysisError::unexpected_input_error("bound table is missing its row type")
             })?;
             tables.push((id, row));
-            indexes.extend(
-                context
-                    .indexes_for_table_id(id)
-                    .into_iter()
-                    .map(|index| index.name().clone()),
-            );
         }
         Ok(Self {
             tables,
-            indexes,
             dependents: Vec::new(),
         })
     }
 
     fn dependency_roots(&self) -> Vec<DependencyIdentity> {
-        // A supporting index provides a root for its incoming foreign keys.
         self.tables
             .iter()
             .map(|(id, _)| DependencyIdentity::Table(*id))
-            .chain(self.indexes.iter().cloned().map(DependencyIdentity::Index))
             .collect()
     }
 }

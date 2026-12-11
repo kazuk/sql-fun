@@ -220,11 +220,6 @@ impl SchemaFileContext {
         let staged = TableCatalogStage::new(self);
         let context = &mut *staged.context;
         context.apply_dependency_removals(application.dependents(), source)?;
-        for index in application.indexes() {
-            context.clear_dependencies(&DependencyIdentity::Index(index.clone()));
-            std::sync::Arc::make_mut(&mut context.inner.catalog.dropped_indexes)
-                .insert(index.clone());
-        }
         for &(id, _) in application.tables() {
             context.remove_table_for_drop(id, source)?;
         }
@@ -232,7 +227,7 @@ impl SchemaFileContext {
         Ok(())
     }
 
-    fn remove_table_for_drop(
+    pub(super) fn remove_table_for_drop(
         &mut self,
         id: TableId,
         source: DependencyRemovalSource<'_>,

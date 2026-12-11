@@ -111,6 +111,13 @@ where
 /// dialect for PostgreSQL
 pub struct PostgresDialect;
 
+struct ExtensionSnapshot<'a> {
+    search_path: &'a [names::SchemaName],
+    name: &'a str,
+    schema: Option<&'a str>,
+    requires: &'a [String],
+}
+
 impl PostgresDialect {
     /// parse SQL statement
     ///
@@ -297,7 +304,8 @@ impl PostgresDialect {
     }
 
     /// Analyze prepared extension SQL under its installation search path.
-    /// The parent search path is restored on the resulting catalog.
+    /// The extension tuple carries its name, installation schema and required
+    /// extension names. The parent search path is restored on the resulting catalog.
     ///
     /// # Errors
     /// Returns syntax or fatal semantic analysis failures.
@@ -307,7 +315,7 @@ impl PostgresDialect {
         args: &::sql_fun_core::SqlFunArgs,
         metadata: &::sql_fun_core::SqlFunMetadata,
         search_path: &[names::SchemaName],
-        (extension, schema): (&str, Option<&str>),
+        (extension, schema, requires): (&str, Option<&str>, &[String]),
     ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
         Self::parse_schema_text(
             snapshot.text().to_owned(),
@@ -315,7 +323,12 @@ impl PostgresDialect {
             input_context,
             args,
             metadata,
-            Some((search_path, extension, schema)),
+            Some(ExtensionSnapshot {
+                search_path,
+                name: extension,
+                schema,
+                requires,
+            }),
             None,
         )
     }
@@ -326,7 +339,7 @@ impl PostgresDialect {
         input_context: &FrozenBaseContext,
         args: &::sql_fun_core::SqlFunArgs,
         metadata: &::sql_fun_core::SqlFunMetadata,
-        extension_script: Option<(&[names::SchemaName], &str, Option<&str>)>,
+        extension_script: Option<ExtensionSnapshot<'_>>,
         lint_configuration: Option<&::sql_fun_core::LintConfigurations>,
     ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
         let statements = split_postgres_statements(&sql_statements)?;
@@ -335,10 +348,11 @@ impl PostgresDialect {
             context.set_lint_configuration(configuration);
         }
         AnalysisError::check_dialect(Dialect::postgres(), context.dialect())?;
-        let previous_search_path = extension_script.map(|(path, extension, schema)| {
-            context.enter_extension_script(extension, schema);
+        let previous_search_path = extension_script.map(|extension| {
+            context.enter_extension_script(extension.name, extension.schema);
+            context.register_extension_requirements(extension.name, extension.requires);
             let previous = context.get_search_path().to_vec();
-            context.set_search_path(path);
+            context.set_search_path(extension.search_path);
             previous
         });
         let mut sem_results = Vec::new();
@@ -404,7 +418,7 @@ mod test_extension_function_attributes {
             environment.get_args(),
             environment.metadata(),
             &[SchemaName::from("public")],
-            ("parallel_probe", Some("public")),
+            ("parallel_probe", Some("public"), &[]),
         )?;
         assert!(parsed.problems().is_empty(), "{:?}", parsed.problems());
         let catalog = parsed.base_context();

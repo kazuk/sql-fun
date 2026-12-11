@@ -597,11 +597,11 @@ impl DependencyDropAnalysis {
         targets: &[DependencyIdentity],
         cascade: bool,
     ) -> Result<Vec<DependencyRegistration>, DependencyIdentity> {
-        let mut visited: HashSet<_> = targets.iter().cloned().collect();
-        let mut ordered = Vec::new();
-        for target in targets {
-            self.collect(context, target, cascade, &mut visited, &mut ordered);
-        }
+        let (visited, ordered) = self
+            .ordered_removals(context, targets, cascade, &|_| {
+                Ok::<_, std::convert::Infallible>(Vec::new())
+            })
+            .unwrap_or_else(|never| match never {});
         if !cascade {
             for identity in targets
                 .iter()
@@ -616,6 +616,39 @@ impl DependencyDropAnalysis {
         }
         self.removed.extend(visited);
         Ok(ordered)
+    }
+
+    pub(crate) fn resolve_type_cascade(
+        &self,
+        context: &impl ParseContext,
+        targets: &[DependencyIdentity],
+    ) -> Result<Vec<DependencyRegistration>, AnalysisError> {
+        let (_, ordered) = self.ordered_removals(context, targets, true, &|target| {
+            SchemaFileContext::plan_column_dependents(context, target)
+        })?;
+        Ok(ordered)
+    }
+
+    fn ordered_removals<E>(
+        &self,
+        context: &impl ParseContext,
+        targets: &[DependencyIdentity],
+        cascade: bool,
+        additional: &impl Fn(&DependencyIdentity) -> Result<Vec<DependencyRegistration>, E>,
+    ) -> Result<(HashSet<DependencyIdentity>, Vec<DependencyRegistration>), E> {
+        let mut visited: HashSet<_> = targets.iter().cloned().collect();
+        let mut ordered = Vec::new();
+        for target in targets {
+            self.collect(
+                context,
+                target,
+                cascade,
+                additional,
+                &mut visited,
+                &mut ordered,
+            )?;
+        }
+        Ok((visited, ordered))
     }
 
     fn is_scheduled_for_removal(
@@ -685,15 +718,17 @@ impl DependencyDropAnalysis {
             })
     }
 
-    fn collect(
+    fn collect<E>(
         &self,
         context: &impl ParseContext,
         target: &DependencyIdentity,
         cascade: bool,
+        additional: &impl Fn(&DependencyIdentity) -> Result<Vec<DependencyRegistration>, E>,
         visited: &mut HashSet<DependencyIdentity>,
         ordered: &mut Vec<DependencyRegistration>,
-    ) {
-        for edge in Self::removal_edges(context, target) {
+    ) -> Result<(), E> {
+        let additional_edges = additional(target)?;
+        for edge in Self::removal_edges(context, target).chain(&additional_edges) {
             let dependent = edge.removal_target();
             if (cascade
                 || matches!(
@@ -703,9 +738,10 @@ impl DependencyDropAnalysis {
                 && !self.removed.contains(dependent)
                 && visited.insert(dependent.clone())
             {
-                self.collect(context, dependent, cascade, visited, ordered);
+                self.collect(context, dependent, cascade, additional, visited, ordered)?;
                 ordered.push(edge.clone().with_dependent(dependent.clone()));
             }
         }
+        Ok(())
     }
 }

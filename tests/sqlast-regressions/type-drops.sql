@@ -36,4 +36,8 @@ CREATE TABLE public.surviving_table (
     ) STORED,
     last integer
 );
+CREATE INDEX surviving_table_removed ON public.surviving_table (removed);
+CREATE VIEW public.column_consumer AS
+    SELECT removed IS NULL AS absent FROM public.surviving_table;
+CREATE VIEW public.column_downstream AS SELECT * FROM public.column_consumer;
 DROP TYPE public.column_type CASCADE;

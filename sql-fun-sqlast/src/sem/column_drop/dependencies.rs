@@ -15,6 +15,26 @@ use crate::{
 };
 
 impl ColumnDrop {
+    pub(crate) fn catalog_dependency_probe(
+        context: &impl ParseContext,
+        id: TableId,
+        column: &ColumnName,
+    ) -> Result<Option<Self>, AnalysisError> {
+        let Some((name, table)) = context.get_table_by_id(id) else {
+            return Ok(None);
+        };
+        Self::resolve(
+            context,
+            &TableName::from(name.clone()),
+            Some(table),
+            column,
+            false,
+            true,
+            false,
+        )
+        .map(Some)
+    }
+
     pub(crate) fn supports_catalog_removal(
         context: &impl ParseContext,
         id: TableId,
@@ -24,18 +44,9 @@ impl ColumnDrop {
         if source.removes_table(id) {
             return Ok(true);
         }
-        let Some((name, table)) = context.get_table_by_id(id) else {
+        let Some(change) = Self::catalog_dependency_probe(context, id, column)? else {
             return Ok(false);
         };
-        let change = Self::resolve(
-            context,
-            &TableName::from(name.clone()),
-            Some(table),
-            column,
-            false,
-            true,
-            false,
-        )?;
         Ok(change.is_locally_applicable()
             && change
                 .dependencies()

@@ -183,4 +183,4 @@ document-xml	builtin	-	14	17,18,19
 index-column-bindings	project	index-column-bindings.sql	20	17,18,19
 sequence-rename	project	sequence-rename.sql	6	17,18,19
 sequence-view-ownership	project	sequence-view-ownership.sql	4	17,18,19
-type-drops	project	type-drops.sql	14	17,18,19
+type-drops	project	type-drops.sql	15	17,18,19

@@ -93,18 +93,19 @@ dependent `ELEMENT` is also removed if all required removals are supported.
 A cascade also removes views with dependent output columns and named CHECK
 constraints that reference the dropped type.
 A cascade removes dependent ordinary and generated columns and follows their
-dependencies to constraints, indexes, views, and other generated columns. If a required
-removal is unsupported, the drop is rejected before the schema changes.
+dependencies to constraints, indexes, views, and other generated columns. If a
+required removal is unsupported, the drop is rejected before the schema changes.
 A dependent routine overload is removed along with views that use it. Other
 objects that reference the routine, such as column defaults, may remain in
 the analyzed schema ([#1185](https://github.com/kazuk/sql-fun/issues/1185)).
 A cast is removed when either endpoint is a dropped type.
 A cascade also removes dependent operator overloads and operator classes.
 Unnamed inline CHECK constraints are also removed when they depend on a
-dropped type or column. Removal of rules and triggers through a type cascade
-produces the unsupported-cascade diagnostic. Track those
-removal actions in [#1500](https://github.com/kazuk/sql-fun/issues/1500) and
-index expression and predicate dependencies in
+dropped type or column. A cascade that requires removing a rule or trigger
+reports an unsupported-cascade diagnostic. The shared removal actions are
+tracked in [#1514](https://github.com/kazuk/sql-fun/issues/1514) for triggers
+and [#1515](https://github.com/kazuk/sql-fun/issues/1515) for rules. Index
+expression and predicate dependencies are tracked in
 [#1508](https://github.com/kazuk/sql-fun/issues/1508).
 
 A drop applies all its targets together to the active schema layer. Later

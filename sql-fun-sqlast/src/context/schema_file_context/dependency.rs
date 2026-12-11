@@ -29,14 +29,13 @@ use crate::{
 use std::{collections::HashMap, sync::Arc};
 
 #[derive(Debug)]
-struct UnimplementedTypeRemoval(Option<DependencyIdentity>);
+struct UnimplementedTypeRemoval(DependencyIdentity);
 
 impl CatalogDependent for UnimplementedTypeRemoval {
     fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
-        match &self.0 {
-            Some(DependencyIdentity::Relation(name)) => source.removes_relation(name),
-            Some(DependencyIdentity::Table(id)) => source.removes_table(*id),
-            Some(DependencyIdentity::View(id)) => source.removes_view(*id),
+        match self.0.rule_or_trigger_owner() {
+            Some(DependencyIdentity::Table(id)) => source.removes_table(id),
+            Some(DependencyIdentity::View(id)) => source.removes_view(id),
             _ => false,
         }
     }
@@ -50,11 +49,11 @@ impl CatalogDependent for UnimplementedTypeRemoval {
             return Ok(());
         }
         match &self.0 {
-            Some(DependencyIdentity::Table(_)) => {
-                todo!("remove surviving table column through its type dependency (#1505)")
+            DependencyIdentity::Rule(_) => {
+                todo!("remove type-dependent rule through its catalog removal action (#1515)")
             }
-            Some(DependencyIdentity::View(_)) => {
-                todo!("remove surviving view column through its type dependency (#1197)")
+            DependencyIdentity::Trigger(_) => {
+                todo!("remove type-dependent trigger through its catalog removal action (#1514)")
             }
             _ => todo!("remove dependent catalog object through its type dependency (#1506)"),
         }
@@ -250,7 +249,7 @@ impl SchemaCatalog {
                 Arc::new(DependentRoutine::new(identity.clone()))
             }
             DependencyIdentity::ViewColumn(id, _) => Arc::new(DependentView::new(*id)),
-            _ => Arc::new(UnimplementedTypeRemoval(dependent.rule_or_trigger_owner())),
+            _ => Arc::new(UnimplementedTypeRemoval(dependent.clone())),
         };
         let mut edge =
             DependencyRegistration::new(dependent.clone(), DependencyKind::Normal, action);
@@ -1485,9 +1484,9 @@ mod type_dependency_tests {
         let name = FullName::with_schema("public", "renamed");
         let relation = DependencyIdentity::Relation(name.clone());
         let scheduled = [DependencyRegistration::new(
-            relation,
+            relation.clone(),
             DependencyKind::Internal,
-            std::sync::Arc::new(UnimplementedTypeRemoval(None)),
+            std::sync::Arc::new(UnimplementedTypeRemoval(relation)),
         )];
         let source = DependencyRemovalSource::from_alter_table(
             statement.alter_table_statement().expect("ALTER TABLE"),

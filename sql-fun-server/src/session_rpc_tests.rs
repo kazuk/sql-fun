@@ -27,7 +27,7 @@ async fn initialization_reuses_cache_across_connections_with_local_handles() {
     );
     assert_eq!(result["schema_dump_hash"], request["expected_hash"]);
     let problems = &result["problems"];
-    assert_eq!(problems["total_length"], 2);
+    assert_eq!(problems["total_length"], 1);
     assert_eq!(problems["items"][0]["code"], "table_not_found");
     assert_eq!(problems["items"][0]["file_path"], request["schema_dump"]);
     assert!(problems["items"][0]["statement_span"].is_null());
@@ -74,7 +74,7 @@ async fn collection_rpc_pages_repeatably_and_releases(
     #[case] length: usize,
 ) {
     let project = SchemaProject::new();
-    let request = project.diagnostic_request(513);
+    let request = project.diagnostic_request(1026);
     // The test requires a real socket to check wire paging and release.
     let mut connection = heavy::Connection::start(4096, 2).await;
     connection.authenticate().await;
@@ -300,17 +300,7 @@ async fn extension_diagnostics_follow_explicit_request_order() {
                 .unwrap()
         })
         .collect();
-    assert_eq!(
-        paths,
-        [
-            "second--2.0.sql",
-            "second--2.0.sql",
-            "first--1.0.sql",
-            "first--1.0.sql",
-            "rpc.sql",
-            "rpc.sql"
-        ]
-    );
+    assert_eq!(paths, ["second--2.0.sql", "first--1.0.sql", "rpc.sql"]);
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
@@ -440,10 +430,10 @@ async fn initialization_rpc_accepts_prefix_and_omits_project_only_requirements(
         response["result"]["schema_dump_hash"].is_string(),
         level == "project"
     );
-    // Each DROP fixture produces two diagnostics, whereas builtin SQL is empty.
+    // Each DROP fixture produces one diagnostic, whereas builtin SQL is empty.
     assert_eq!(
         response["result"]["problems"]["total_length"],
-        ::serde_json::json!(layers.saturating_sub(1) * 2)
+        ::serde_json::json!(layers.saturating_sub(1))
     );
     connection.end_requests().await;
     connection.finish().await.unwrap();

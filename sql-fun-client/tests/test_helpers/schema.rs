@@ -13,7 +13,7 @@ impl SchemaFixture {
     /// Writes small fixture-owned files; no catalog parsing or external service.
     pub fn new() -> ::testresult::TestResult<Self> {
         let mut sql = String::new();
-        for index in 0..513 {
+        for index in 0..1026 {
             ::std::writeln!(sql, "DROP TABLE missing_{index};")?;
         }
         Self::with_sql(&sql)

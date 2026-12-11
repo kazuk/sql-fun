@@ -22,3 +22,7 @@ CREATE TABLE public.default_type_consumer (
 CREATE TYPE public.cast_source AS ENUM ('item');
 CREATE TYPE public.cast_target AS ENUM ('item');
 CREATE CAST (public.cast_source[] AS public.cast_target) WITH INOUT;
+
+CREATE TYPE public.attribute_type AS ENUM ('item');
+CREATE TYPE public.surviving_composite AS (removed public.attribute_type, retained integer);
+DROP TYPE public.attribute_type CASCADE;

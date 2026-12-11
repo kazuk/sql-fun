@@ -87,10 +87,11 @@ Dropping a type removes its generated array type. `RESTRICT` is the default
 and rejects a drop if a registered dependent would survive it. `CASCADE`
 also removes registered dependents whose removal is supported, such as a
 domain declared over the dropped type or a column default that references
-it. Removal of surviving table columns, CHECK constraints, generation
-expressions, routines, base types with a named element, casts, operators, operator
-classes, rules, and triggers through their registered type dependencies
-remains unimplemented and can terminate schema analysis. Track those
+it. A dependent composite attribute is removed while the composite type
+and its other attributes remain available. A cascade that requires removing a
+surviving table column, view, CHECK constraint, generated column, routine, base
+type with a named element, cast, operator, operator class, rule, or trigger is
+reported as unsupported before the schema changes. Track those
 removal actions in [#1500](https://github.com/kazuk/sql-fun/issues/1500) and
 index expression and predicate dependencies in
 [#1508](https://github.com/kazuk/sql-fun/issues/1508).

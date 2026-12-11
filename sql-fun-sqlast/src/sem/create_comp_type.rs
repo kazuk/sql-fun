@@ -72,6 +72,10 @@ pub struct CreateCompositeType {
 }
 
 impl CreateCompositeType {
+    pub(crate) fn remove_attribute(&mut self, name: &ColumnName) {
+        self.fields.0.retain(|field| field.name != name.as_str());
+    }
+
     pub(super) const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
         self.creation_location.as_ref()
     }

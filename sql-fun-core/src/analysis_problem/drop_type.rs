@@ -12,6 +12,8 @@ pub enum DropTypeProblem {
     CrossDatabase(FullName),
     /// A registered dependent blocks restrictive removal.
     Dependency(FullName),
+    /// Analysis cannot apply a required cascading removal.
+    UnsupportedCascade(FullName),
 }
 
 impl DropTypeProblem {
@@ -21,6 +23,7 @@ impl DropTypeProblem {
             Self::WrongKind(_) => "drop_type_wrong_kind",
             Self::CrossDatabase(_) => "drop_type_cross_database",
             Self::Dependency(_) => "drop_type_dependency",
+            Self::UnsupportedCascade(_) => "drop_type_unsupported_cascade",
         }
     }
 }
@@ -32,6 +35,9 @@ impl DiagnosticMessage for DropTypeProblem {
             Self::WrongKind(name) => format!("type {name} cannot be dropped by this statement"),
             Self::CrossDatabase(name) => format!("cross-database type reference {name}"),
             Self::Dependency(name) => format!("{name} depends on the type"),
+            Self::UnsupportedCascade(name) => {
+                format!("cascading removal of {name} is not supported")
+            }
         }
     }
 }

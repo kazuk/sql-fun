@@ -75,9 +75,10 @@ An extension script can drop its own member views. A direct drop outside
 that script is rejected while the extension still owns the view.
 
 A column default on a surviving view or a declaration that uses the view's
-row or array type can also block `RESTRICT`. Analysis stops if `CASCADE`
-would need to remove a surviving view's default, an extension, or a surviving
-declaration registered through the row or array type. Dependencies inside
+row or array type can also block `RESTRICT`. If `CASCADE` would remove a column
+from a surviving table, schema analysis reports a dependency diagnostic and
+leaves both the view and table available. Analysis stops for other unsupported
+removals, such as a surviving view's default or an extension. Dependencies inside
 SQL-standard routine bodies still need separate catalog support.
 Further dependency coverage is tracked in
 [#1197](https://github.com/kazuk/sql-fun/issues/1197).

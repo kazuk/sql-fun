@@ -521,6 +521,11 @@ impl DependencyRegistration {
         self.action.supports_removal(source)
     }
 
+    pub(crate) fn is_unplanned_column_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
+        matches!(self.dependent(), DependencyIdentity::TableColumn(..))
+            && !self.supports_removal(source)
+    }
+
     pub(crate) fn supports_removal_in(
         &self,
         context: &impl ParseContext,

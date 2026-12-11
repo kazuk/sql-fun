@@ -2055,6 +2055,14 @@ impl SchemaFileContext {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let source = source.with_dependents(removals);
+        if removals
+            .iter()
+            .any(|edge| edge.is_unplanned_column_removal(source))
+        {
+            return AnalysisError::raise_unexpected_input(
+                "cascading column removal requires a validated dependency plan (#1505, #1197)",
+            );
+        }
         let mut removed_inline_checks = std::collections::HashSet::new();
         for edge in removals {
             if let DependencyIdentity::InlineCheck(id, column, _) = edge.dependent() {

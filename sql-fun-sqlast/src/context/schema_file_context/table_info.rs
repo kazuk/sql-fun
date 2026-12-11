@@ -28,7 +28,7 @@ impl DependentColumn {
 
 impl CatalogDependent for DependentColumn {
     fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
-        !source.is_table_drop() || source.removes_table(self.0)
+        source.is_type_drop() || source.removes_table(self.0)
     }
 
     fn remove(

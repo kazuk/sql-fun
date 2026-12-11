@@ -469,6 +469,20 @@ impl DropView {
                 return Ok(());
             }
         }
+        if let Some(edge) = self
+            .dependency_removals
+            .iter()
+            .find(|edge| matches!(edge.dependent(), DependencyIdentity::TableColumn(..)))
+        {
+            let Some(name) = edge.dependent().diagnostic_name(context) else {
+                return AnalysisError::raise_unexpected_input("dependent column has no relation");
+            };
+            self.applicable = false;
+            context.report_analysis_problem(AnalysisProblem::view(
+                &ViewProblem::drop_dependency(name),
+            ))?;
+            return Ok(());
+        }
         self.dependent_views
             .extend(
                 self.dependency_removals

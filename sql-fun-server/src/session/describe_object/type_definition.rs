@@ -87,7 +87,7 @@ impl<'a> TypeTarget<'a> {
             TypeDefinition::CompositeType(_) => DescribeTypeForm::Composite,
             TypeDefinition::Domain(domain) => self.domain_form(domain),
             TypeDefinition::Array(array) => self.array_form(array.element()),
-            TypeDefinition::TableRef(relation, _) => self.relation_row_form(relation),
+            TypeDefinition::TableRef(relation, _) => self.relation_row_form(*relation),
             TypeDefinition::ImplicitComposite(_) => DescribeTypeForm::ImplicitComposite,
         }
     }
@@ -125,19 +125,19 @@ impl<'a> TypeTarget<'a> {
         DescribeTypeForm::array(type_reference(self.catalog, element, None))
     }
 
-    fn relation_row_form(&self, relation: &TableId) -> DescribeTypeForm {
-        let Some((name, _)) = self.catalog.get_table_by_id(*relation) else {
+    fn relation_row_form(&self, relation: TableId) -> DescribeTypeForm {
+        let Some((name, _)) = self.catalog.get_table_by_id(relation) else {
             return DescribeTypeForm::relation_row("", None);
         };
-        let reference = self.relation_reference(*relation);
+        let reference = self.relation_reference(relation);
         DescribeTypeForm::relation_row(
             &name.to_string(),
             reference.as_ref().map(DescribeObjectReference::resource_id),
         )
     }
 
-    fn relation_row_creation(&self, relation: &TableId) -> DescribeMetadata<DescribeLocation> {
-        if let Some((_, table)) = self.catalog.get_table_by_id(*relation)
+    fn relation_row_creation(&self, relation: TableId) -> DescribeMetadata<DescribeLocation> {
+        if let Some((_, table)) = self.catalog.get_table_by_id(relation)
             && let Some(source) = location(table)
         {
             DescribeMetadata::Present(source)
@@ -194,7 +194,7 @@ impl DescribeTarget for TypeTarget<'_> {
     fn creation(&self) -> DescribeMetadata<DescribeLocation> {
         match self.definition {
             TypeDefinition::Builtin(_) => DescribeMetadata::Absent,
-            TypeDefinition::TableRef(relation, _) => self.relation_row_creation(relation),
+            TypeDefinition::TableRef(relation, _) => self.relation_row_creation(*relation),
             _ => DescribeMetadata::NotRetained,
         }
     }

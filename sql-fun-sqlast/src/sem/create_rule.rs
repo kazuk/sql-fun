@@ -145,7 +145,6 @@ impl RuleReferences {
     pub fn identities(&self) -> &[RuleIdentity] {
         &self.0
     }
-    /// Currently effective analyzed definitions, in attachment order.
 
     pub(crate) fn associate(&mut self, identity: &RuleIdentity) {
         if !self.0.contains(identity) {

@@ -20,10 +20,11 @@ use crate::{
     },
     names::{ColumnName, FullName},
     sem::{
-        AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop, CreateIndex, CreateTable,
-        DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
-        ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
-        SemScalarExpr, TypeDefinition, TypeReference, ViewId, traversal::TypeReferences,
+        AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop, Constraint, ConstraintTarget,
+        CreateIndex, CreateTable, DropDependencyKind, DropFunction, DropOperator,
+        ExtensionMembershipChange, ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity,
+        OwnershipIdentity, SemScalarExpr, TypeDefinition, TypeReference, ViewId,
+        traversal::TypeReferences,
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -607,7 +608,7 @@ mod type_dependency_tests {
             schema_file_context::dependency::{GeneratedTableType, UnimplementedTypeRemoval},
         },
         names::{ColumnName, FullName},
-        sem::TypeReference,
+        sem::{PgBuiltInType, TypeReference},
         test_helpers::{checks, schema_creation},
     };
 
@@ -1283,7 +1284,7 @@ mod type_dependency_tests {
             .unwrap();
         let source = TypeReference::bound(source_id, true);
         let target = TypeReference::bound(target_id, false);
-        let integer = crate::sem::PgBuiltInType::int4().bind_if_known(&parent);
+        let integer = PgBuiltInType::int4().bind_if_known(&parent);
         let parent = parent.freeze();
         let child = schema_creation::apply(
             schema_creation::child(parent.clone()),
@@ -1754,7 +1755,7 @@ impl SchemaFileContext {
 }
 
 #[derive(Debug)]
-struct DependentTableConstraint(TableId, String, Box<crate::sem::Constraint>);
+struct DependentTableConstraint(TableId, String, Box<Constraint>);
 
 impl CatalogDependent for DependentTableConstraint {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
@@ -1773,10 +1774,7 @@ impl CatalogDependent for DependentTableConstraint {
             return AnalysisError::raise_unexpected_input("dependent constraint table is missing");
         };
         let (name, mut table) = (name.clone(), table.clone());
-        table.remove_constraint(
-            &self.1,
-            &crate::sem::ConstraintTarget::Table(self.2.clone()),
-        );
+        table.remove_constraint(&self.1, &ConstraintTarget::Table(self.2.clone()));
         source.record_table_history(&mut table);
         context.inner.catalog.store_table(&name, &table);
         Ok(())

@@ -95,7 +95,10 @@ constraints that reference the dropped type.
 A cascade removes dependent ordinary and generated columns and follows their
 dependencies to indexes, views, and other generated columns. If a required
 removal is unsupported, the drop is rejected before the schema changes.
-Removal of unnamed inline CHECK constraints, routines, casts, operators,
+A dependent routine overload is removed along with views that use it. Other
+objects that reference the routine, such as column defaults, may remain in
+the analyzed schema ([#1185](https://github.com/kazuk/sql-fun/issues/1185)).
+Removal of unnamed inline CHECK constraints, casts, operators,
 operator classes, rules, and triggers also produces this diagnostic. Track those
 removal actions in [#1500](https://github.com/kazuk/sql-fun/issues/1500) and
 index expression and predicate dependencies in

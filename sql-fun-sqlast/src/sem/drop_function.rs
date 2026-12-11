@@ -129,6 +129,13 @@ impl DropFunction {
         &self.dependent_views
     }
 
+    pub(crate) fn views_depending_on(
+        context: &impl ParseContext,
+        identity: &OwnershipIdentity,
+    ) -> Result<Vec<ViewId>, AnalysisError> {
+        dependent_views(context, std::slice::from_ref(identity))
+    }
+
     /// Whether this statement can apply catalog changes.
     pub const fn applicable(&self) -> bool {
         self.applicable && !self.targets.is_empty()

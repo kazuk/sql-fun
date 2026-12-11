@@ -2,17 +2,51 @@ use crate::{
     TrieMap,
     ast::ObjectKind,
     context::{
-        FunctionInfoRead, FunctionInfoWrite, OwnershipInfoRead, ParseContext, ViewInfoRead,
-        dependency::{DependencyIdentity, DependencyRemovalSource},
+        ExtensionInfoRead, FunctionInfoRead, FunctionInfoWrite, OwnershipInfoRead, ParseContext,
+        ViewInfoRead,
+        dependency::{CatalogDependent, DependencyIdentity, DependencyRemovalSource},
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::FullName,
     sem::{
-        AlterFunction, AnalysisError, CreateFunction, DropFunction, FunctionOverloadCollection,
-        FunctionTombstone, OverloadVariant, OwnershipIdentity, ViewTombstone,
-        traversal::TypeReferences,
+        AlterFunction, AnalysisError, CreateFunction, DropFunction, ExtensionMembershipChange,
+        FunctionOverloadCollection, FunctionTombstone, OverloadVariant, OwnershipIdentity,
+        ViewTombstone, traversal::TypeReferences,
     },
 };
+
+#[derive(Debug)]
+pub(super) struct DependentRoutine(std::sync::Arc<OwnershipIdentity>);
+
+impl DependentRoutine {
+    pub(super) const fn new(identity: std::sync::Arc<OwnershipIdentity>) -> Self {
+        Self(identity)
+    }
+}
+
+impl CatalogDependent for DependentRoutine {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        if let Some(extension) = context.extension_membership(&self.0) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &self.0, source.source_span());
+            context.inner.catalog.apply_extension_membership(&change);
+        }
+        context
+            .inner
+            .catalog
+            .function_tombstones
+            .insert(self.0.as_ref().clone(), None);
+        Ok(())
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct FunctionDefinitionCollection(TrieMap<Vec<CreateFunction>>, Vec<FullName>);
@@ -59,7 +93,7 @@ impl FunctionDefinitionCollection {
 impl FunctionInfoRead for SchemaCatalog {
     fn function_tombstone(&self, identity: &OwnershipIdentity) -> Option<&FunctionTombstone> {
         if let Some(tombstone) = self.function_tombstones.get(identity) {
-            return Some(tombstone);
+            return tombstone.as_ref();
         }
         if CreateFunction::contains_identity(
             &self.functions.definitions(identity.name()),
@@ -275,7 +309,10 @@ impl FunctionInfoWrite for SchemaFileContext {
                     "DROP FUNCTION definition missing from catalog",
                 );
             };
-            removals.push((identity.clone(), FunctionTombstone::new(definition, &cause)));
+            removals.push((
+                identity.clone(),
+                Some(FunctionTombstone::new(definition, &cause)),
+            ));
         }
         let mut views = Vec::new();
         for id in statement.dependent_views() {

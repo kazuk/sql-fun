@@ -108,7 +108,8 @@ struct SchemaFileContextInner {
 #[derive(Clone, Debug)]
 pub(super) struct SchemaCatalog {
     dependencies: std::sync::Arc<DependencyLayer>,
-    function_tombstones: std::collections::HashMap<OwnershipIdentity, FunctionTombstone>,
+    // Cascades from other statements mask the overload without DROP FUNCTION provenance.
+    function_tombstones: std::collections::HashMap<OwnershipIdentity, Option<FunctionTombstone>>,
     view_tombstones: std::collections::HashMap<FullName, ViewTombstone>,
     renamed_relations: std::collections::HashSet<FullName>,
     dropped_indexes: std::sync::Arc<std::collections::HashSet<FullName>>,

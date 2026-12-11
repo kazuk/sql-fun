@@ -10,6 +10,7 @@ use crate::{
         },
         schema_file_context::{
             SchemaCatalog,
+            func_info::DependentRoutine,
             table_info::{DependentColumn, NamedCheck},
             type_info::CompositeAttribute,
             view_info::DependentView,
@@ -18,8 +19,8 @@ use crate::{
     names::{ColumnName, FullName},
     sem::{
         AnalysisError, ColumnCollection, ColumnDrop, CreateIndex, CreateTable, DropDependencyKind,
-        ForeignKeyColumnConstraint, SemScalarExpr, TypeDefinition, TypeReference, ViewId,
-        traversal::TypeReferences,
+        DropFunction, ForeignKeyColumnConstraint, SemScalarExpr, TypeDefinition, TypeReference,
+        ViewId, traversal::TypeReferences,
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -236,6 +237,9 @@ impl SchemaCatalog {
             ))),
             DependencyIdentity::Constraint(id, name) => {
                 Arc::new(NamedCheck::new(*id, name.clone()))
+            }
+            DependencyIdentity::Routine(identity) => {
+                Arc::new(DependentRoutine::new(identity.clone()))
             }
             DependencyIdentity::ViewColumn(id, _) => Arc::new(DependentView::new(*id)),
             _ => Arc::new(UnimplementedTypeRemoval(dependent.rule_or_trigger_owner())),
@@ -1095,6 +1099,49 @@ mod type_dependency_tests {
     }
 
     #[test]
+    fn type_cascade_removes_exact_routine_and_its_view_consumers() -> testresult::TestResult {
+        use crate::context::OwnershipInfoRead;
+
+        let parent = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE FUNCTION f(integer DEFAULT CASE WHEN NULL::mood[] IS NULL THEN 1 ELSE 0 END)
+                 RETURNS integer LANGUAGE SQL AS 'SELECT $1';
+             CREATE FUNCTION f(text) RETURNS integer LANGUAGE SQL AS 'SELECT 2';
+             CREATE VIEW v AS SELECT f(42) AS value;",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let name = FullName::with_schema("public", "f");
+        let view = FullName::with_schema("public", "v");
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP TYPE mood CASCADE",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        let surviving = child.routine_definitions(&name);
+        assert_eq!(surviving.len(), 1);
+        let identity = surviving[0].ownership_identity(&name);
+        assert!(child.same_catalog_signature(
+            identity.arguments().unwrap(),
+            &[Some(crate::sem::PgBuiltInType::text())],
+        ));
+        assert!(child.get_view_impl(&view).is_none());
+        assert_eq!(parent.routine_definitions(&name).len(), 2);
+        assert!(parent.get_view_impl(&view).is_some());
+        let recreated = schema_creation::apply(
+            child,
+            "CREATE FUNCTION f(integer) RETURNS integer LANGUAGE SQL AS 'SELECT $1'",
+        )?;
+        assert!(
+            recreated.problems().is_empty(),
+            "{:?}",
+            recreated.problems()
+        );
+        assert_eq!(recreated.routine_definitions(&name).len(), 2);
+        Ok(())
+    }
+
+    #[test]
     fn routine_replacement_updates_only_its_exact_outgoing_edges() -> testresult::TestResult {
         let parent = schema_creation::postgres(
             "CREATE VIEW v AS SELECT 1 AS x;
@@ -1298,6 +1345,25 @@ mod type_dependency_tests {
 }
 
 impl SchemaFileContext {
+    pub(crate) fn plan_routine_dependents(
+        context: &impl ParseContext,
+        target: &DependencyIdentity,
+    ) -> Result<Vec<DependencyRegistration>, AnalysisError> {
+        let DependencyIdentity::Routine(identity) = target else {
+            return Ok(Vec::new());
+        };
+        Ok(DropFunction::views_depending_on(context, identity)?
+            .into_iter()
+            .map(|id| {
+                DependencyRegistration::new(
+                    DependencyIdentity::View(id),
+                    DependencyKind::Normal,
+                    Arc::new(DependentView::new(id)),
+                )
+            })
+            .collect())
+    }
+
     pub(crate) fn plan_column_dependents(
         context: &impl ParseContext,
         target: &DependencyIdentity,

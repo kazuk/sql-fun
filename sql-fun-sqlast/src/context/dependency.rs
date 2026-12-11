@@ -139,6 +139,7 @@ impl DependencyIdentity {
                 };
                 OwnershipIdentity::named(kind, name)
             }
+            Self::Routine(identity) => identity.as_ref().clone(),
             _ => return false,
         };
         if let Some(extension) = context.extension_membership(&member) {
@@ -623,9 +624,13 @@ impl DependencyDropAnalysis {
         context: &impl ParseContext,
         targets: &[DependencyIdentity],
     ) -> Result<Vec<DependencyRegistration>, AnalysisError> {
-        let (_, ordered) = self.ordered_removals(context, targets, true, &|target| {
-            SchemaFileContext::plan_column_dependents(context, target)
-        })?;
+        let (_, ordered) =
+            self.ordered_removals(context, targets, true, &|target| match target {
+                DependencyIdentity::Routine(_) => {
+                    SchemaFileContext::plan_routine_dependents(context, target)
+                }
+                _ => SchemaFileContext::plan_column_dependents(context, target),
+            })?;
         Ok(ordered)
     }
 

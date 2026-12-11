@@ -6513,11 +6513,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata11"
+              "$ref": "#/$defs/DescribeMetadata14"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata11"
+              "$ref": "#/$defs/DescribeMetadata14"
             }
           },
           "required": [
@@ -6733,6 +6733,20 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeSequenceDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "Retained index definition.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "Index"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeIndexDefinition",
                   "required": [
                     "kind"
                   ]
@@ -8382,6 +8396,451 @@
                       "const": "present"
                     },
                     "value": {
+                      "$ref": "#/$defs/DescribeIndexAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeIndexAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeIndexAttributes": {
+              "description": "Index properties retained in the effective catalog.",
+              "type": "object",
+              "properties": {
+                "relation": {
+                  "description": "Indexed table or materialized view.",
+                  "$ref": "#/$defs/DescribeMetadata10"
+                },
+                "unique": {
+                  "description": "Whether the index enforces uniqueness.",
+                  "type": "boolean"
+                },
+                "deferrable": {
+                  "description": "Whether the index is deferrable.",
+                  "type": "boolean"
+                },
+                "owning_constraint": {
+                  "description": "Owning constraint for a constraint-backed index.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeReference"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "predicate": {
+                  "description": "Retained WHERE expression of a partial index."
+                },
+                "settings": {
+                  "description": "Retained access method and settings.",
+                  "$ref": "#/$defs/DescribeIndexSettings"
+                }
+              },
+              "required": [
+                "relation",
+                "unique",
+                "deferrable",
+                "settings"
+              ]
+            },
+            "DescribeMetadata10": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeReference"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeReference"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeIndexSettings": {
+              "description": "Retained access method and effective settings.",
+              "type": "object",
+              "properties": {
+                "access_method": {
+                  "type": "string"
+                },
+                "storage_parameters": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/DescribeIndexStorageValue"
+                  }
+                },
+                "statistics_targets": {
+                  "description": "Statistics targets in index column order.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeIndexStatisticsTarget"
+                  }
+                }
+              },
+              "required": [
+                "access_method",
+                "storage_parameters",
+                "statistics_targets"
+              ]
+            },
+            "DescribeIndexStorageValue": {
+              "description": "Typed index storage parameter.",
+              "oneOf": [
+                {
+                  "description": "Integral setting.",
+                  "type": "object",
+                  "properties": {
+                    "Integer": {
+                      "type": "integer",
+                      "format": "int32"
+                    }
+                  },
+                  "required": [
+                    "Integer"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Boolean setting.",
+                  "type": "object",
+                  "properties": {
+                    "Boolean": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "Boolean"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Floating-point setting.",
+                  "type": "object",
+                  "properties": {
+                    "Real": {
+                      "type": "number",
+                      "format": "double"
+                    }
+                  },
+                  "required": [
+                    "Real"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DescribeIndexStatisticsTarget": {
+              "description": "Effective statistics setting for an index column.",
+              "type": "object",
+              "properties": {
+                "column": {
+                  "description": "One-based index column number.",
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "target": {
+                  "description": "Explicit statistics target.",
+                  "type": "integer",
+                  "format": "int32"
+                }
+              },
+              "required": [
+                "column",
+                "target"
+              ]
+            },
+            "DescribeMetadata11": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeIndexChildren"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeIndexChildren"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeIndexChildren": {
+              "description": "Ordered key and INCLUDE definitions.",
+              "type": "object",
+              "properties": {
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeIndexEntry"
+                  }
+                },
+                "includes": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeIndexEntry"
+                  }
+                }
+              },
+              "required": [
+                "keys",
+                "includes"
+              ]
+            },
+            "DescribeIndexEntry": {
+              "description": "One entry in the retained index definition.",
+              "type": "object",
+              "properties": {
+                "element": {
+                  "$ref": "#/$defs/DescribeIndexElement"
+                },
+                "declared_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "order": {
+                  "$ref": "#/$defs/DescribeIndexOrder"
+                }
+              },
+              "required": [
+                "element",
+                "order"
+              ]
+            },
+            "DescribeIndexElement": {
+              "description": "Column or expression in an index entry.",
+              "oneOf": [
+                {
+                  "description": "A column name supplied by a semantic constructor, such as a table constraint.",
+                  "type": "object",
+                  "properties": {
+                    "ColumnName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ColumnName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A column reference resolved against the indexed relation.",
+                  "type": "object",
+                  "properties": {
+                    "BoundColumn": true
+                  },
+                  "required": [
+                    "BoundColumn"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A retained scalar expression.",
+                  "type": "object",
+                  "properties": {
+                    "Expression": true
+                  },
+                  "required": [
+                    "Expression"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DescribeIndexOrder": {
+              "description": "Effective order retained for an index entry.",
+              "oneOf": [
+                {
+                  "description": "Ascending order.",
+                  "type": "string",
+                  "const": "Asc"
+                },
+                {
+                  "description": "Descending order.",
+                  "type": "string",
+                  "const": "Desc"
+                }
+              ]
+            },
+            "DescribeIndexDefinition": {
+              "description": "Retained definition of an index.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "$ref": "#/$defs/DescribeMetadata9"
+                },
+                "children": {
+                  "$ref": "#/$defs/DescribeMetadata11"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata12": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
                       "$ref": "#/$defs/DescribeTypeAttributes"
                     }
                   },
@@ -8817,7 +9276,7 @@
                 "relation"
               ]
             },
-            "DescribeMetadata10": {
+            "DescribeMetadata13": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -8996,10 +9455,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata9"
+                  "$ref": "#/$defs/DescribeMetadata12"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata10"
+                  "$ref": "#/$defs/DescribeMetadata13"
                 }
               },
               "required": [
@@ -9007,7 +9466,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata11": {
+            "DescribeMetadata14": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

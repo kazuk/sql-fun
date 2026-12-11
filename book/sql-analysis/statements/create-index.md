@@ -52,6 +52,9 @@ also do not have complete analyzed application
 ([#547](https://github.com/kazuk/sql-fun/issues/547)). Expression-key scope,
 partial predicates and supported B-tree storage settings are already analyzed;
 the remaining modifier gap does not mean those implemented parts are absent.
+PostgreSQL DROP INDEX is valid SQL. A schema input containing it can fail
+initialization before the resulting catalog can be browsed
+([#1386](https://github.com/kazuk/sql-fun/issues/1386)).
 SQLite/Turso DROP INDEX and index maintenance are separately unimplemented in
 the [statement support inventory](../statements.md#unimplemented-sqlite-and-turso-statement-analysis).
 

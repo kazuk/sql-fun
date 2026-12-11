@@ -102,6 +102,14 @@ This increment does not implement all ADD COLUMN definitions:
   operator path remain [#504](https://github.com/kazuk/sql-fun/issues/504).
   Supported truth/null tests and logical expressions use SQLite truth semantics.
 
+### Adding a constraint using an existing index
+
+Schema analysis cannot apply PostgreSQL ADD CONSTRAINT with UNIQUE USING INDEX
+or PRIMARY KEY USING INDEX. The statement fails during conversion from the
+PostgreSQL parse tree, before catalog analysis.
+[#1520](https://github.com/kazuk/sql-fun/issues/1520) tracks support for index
+adoption.
+
 ### Changing existing PostgreSQL constraints
 
 `ALTER CONSTRAINT` resolves the named constraint and analyzes changes to

@@ -187,7 +187,9 @@ impl WholeRowExpr {
         } else if let Some(id) = self.view_id() {
             visitor.schema_view(id)?;
         }
-        self.fields.visit(visitor)?;
+        if visitor.walk_whole_row_fields() {
+            self.fields.visit(visitor)?;
+        }
         Ok(())
     }
 }

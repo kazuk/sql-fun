@@ -8015,6 +8015,20 @@
                   ]
                 },
                 {
+                  "description": "A column within its owning relation.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "column"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeColumnReference",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
                   "description": "A constraint with a retained name.",
                   "type": "object",
                   "properties": {
@@ -8055,6 +8069,24 @@
               },
               "required": [
                 "resource_id"
+              ]
+            },
+            "DescribeColumnReference": {
+              "description": "A named column within its owning relation.",
+              "type": "object",
+              "properties": {
+                "owner_resource_id": {
+                  "description": "Canonical identity of the owning relation.",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Stored column name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "owner_resource_id",
+                "name"
               ]
             },
             "DescribeInlineForeignKeyReference": {

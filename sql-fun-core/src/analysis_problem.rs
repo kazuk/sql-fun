@@ -1368,8 +1368,8 @@ impl DiagnosticMessage for AnalysisProblem {
             }
             Self::DropType(problem) => problem.diagnostic_message(),
             Self::DropTable(problem) => problem.diagnostic_message(),
-            Self::DropFunctionDependency(view) => {
-                format!("cannot drop function because view {view} depends on it")
+            Self::DropFunctionDependency(dependent) => {
+                format!("cannot drop function because {dependent} depends on it")
             }
             Self::Rule(problem) => problem.diagnostic_message(),
             Self::ForeignDataWrapper(problem) => problem.diagnostic_message(),

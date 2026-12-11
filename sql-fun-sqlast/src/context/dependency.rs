@@ -6,7 +6,7 @@ use crate::{
     context::{ParseContext, SchemaFileContext},
     names::{ColumnName, FullName},
     sem::{
-        AlterConstraint, AlterTable, AnalysisError, ColumnDrop, CreateTable, DropFunction,
+        AlterConstraint, AlterTable, AnalysisError, ColumnDrop, CreateTable, DropFunction, DropOperator,
         DropSequence, DropTable, DropView, OperatorIdentity, OwnershipIdentity, RuleIdentity,
         SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
     },
@@ -308,7 +308,7 @@ enum RemovalStatement<'a> {
     DropView(&'a Arc<DropView>),
     DropSequence(&'a DropSequence),
     DropFunction(&'a Arc<DropFunction>),
-    DropOperator(Option<&'a SourcePathWithSpan>),
+    DropOperator(&'a DropOperator),
     DropType(Option<&'a SourcePathWithSpan>),
     DropTable(&'a DropTable),
 }
@@ -344,9 +344,9 @@ impl<'a> DependencyRemovalSource<'a> {
         }
     }
 
-    pub(crate) const fn from_operator_drop(source: Option<&'a SourcePathWithSpan>) -> Self {
+    pub(crate) const fn from_operator_drop(statement: &'a DropOperator) -> Self {
         Self {
-            statement: RemovalStatement::DropOperator(source),
+            statement: RemovalStatement::DropOperator(statement),
             dependents: &[],
         }
     }
@@ -384,7 +384,8 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::DropView(statement) => statement.source().as_ref(),
             RemovalStatement::DropSequence(statement) => statement.source(),
             RemovalStatement::DropFunction(statement) => statement.source(),
-            RemovalStatement::DropOperator(source) | RemovalStatement::DropType(source) => source,
+            RemovalStatement::DropOperator(statement) => statement.source(),
+            RemovalStatement::DropType(source) => source,
             RemovalStatement::DropTable(statement) => statement.postgres_plan()?.source(),
         }
     }
@@ -413,6 +414,7 @@ impl<'a> DependencyRemovalSource<'a> {
         let planned = match self.statement {
             RemovalStatement::DropView(drop) => drop.removals().contains(&id),
             RemovalStatement::DropFunction(drop) => drop.dependent_views().contains(&id),
+            RemovalStatement::DropOperator(drop) => drop.removes_view(id),
             _ => false,
         };
         planned

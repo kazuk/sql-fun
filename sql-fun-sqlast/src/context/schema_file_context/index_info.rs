@@ -1,0 +1,364 @@
+//! Catalog registration and removal of analyzed indexes.
+
+use crate::{
+    ast::{Dialect, ObjectKind},
+    context::{
+        BaseParseContext, IndexInfoRead, OperatorInfoRead, OwnershipInfoRead, ParseContext,
+        SchemaFileContext, TableInfoRead,
+        dependency::{
+            CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
+            DependencyRemovalSource,
+        },
+    },
+    names::{ColumnName, FullName, OperatorName},
+    sem::{
+        AnalysisError, CreateIndex, IndexElement, MembershipExpr, OperatorIdentity,
+        OwnershipIdentity, SemScalarExpr, TableId, TypeCastExpr, TypeReference, ViewId,
+        cast_resolution::CastResolution, traversal::SemanticVisitor,
+    },
+};
+use std::{collections::HashSet, sync::Arc};
+
+impl SchemaFileContext {
+    pub(super) fn store_created_index(&mut self, index: &CreateIndex) -> Result<(), AnalysisError> {
+        if self.dialect() == Dialect::postgres() {
+            self.register_index_dependencies(index)?;
+        }
+        self.inner.catalog.store_index(index);
+        Ok(())
+    }
+
+    fn register_index_dependencies(&mut self, index: &CreateIndex) -> Result<(), AnalysisError> {
+        let mut references = IndexReferences {
+            context: self,
+            columns: Vec::new(),
+            external: Vec::new(),
+            types: Vec::new(),
+        };
+        index.visit_references(&mut references)?;
+        let owner = match (index.target().table_id(), index.owning_constraint()) {
+            (Some(id), Some(name)) => Some(DependencyIdentity::Constraint(id, name.to_owned())),
+            _ => None,
+        };
+        let relation = if let Some(id) = index.target().table_id() {
+            Some(DependencyIdentity::Table(id))
+        } else {
+            index.target().view_id().map(DependencyIdentity::View)
+        };
+        let index_identity = DependencyIdentity::Index(index.name().clone());
+        let action = Arc::new(DependentIndex(index.name().clone()));
+        let types: Vec<_> = references
+            .types
+            .iter()
+            .filter_map(|ty| self.inner.catalog.catalog_type_dependency(ty))
+            .collect();
+        let external = references.external;
+        let has_simple_column =
+            index
+                .keys()
+                .chain(index.includes())
+                .any(|entry| match entry.element() {
+                    IndexElement::ColumnName(_) | IndexElement::BoundColumn(_) => true,
+                    IndexElement::Expr(expression) => is_simple_index_column(expression, self),
+                });
+        let automatic = if let Some(owner) = owner {
+            // The constraint owns its index and carries the key-column dependencies.
+            vec![owner]
+        } else {
+            let mut columns = references.columns;
+            if !has_simple_column {
+                columns.extend(relation);
+            }
+            columns
+        };
+        let mut registered = HashSet::new();
+        for target in automatic
+            .into_iter()
+            .filter(|target| registered.insert(target.clone()))
+        {
+            self.register_dependency(
+                target,
+                DependencyRegistration::new(
+                    index_identity.clone(),
+                    DependencyKind::Owned,
+                    action.clone(),
+                ),
+            );
+        }
+        for target in external
+            .into_iter()
+            .chain(types)
+            .filter(|target| registered.insert(target.clone()))
+        {
+            self.register_dependency(
+                target,
+                DependencyRegistration::new(
+                    index_identity.clone(),
+                    DependencyKind::Normal,
+                    action.clone(),
+                ),
+            );
+        }
+        Ok(())
+    }
+}
+
+// PostgreSQL strips top-level COLLATE and identity casts when classifying index attributes.
+fn is_simple_index_column(expression: &SemScalarExpr, context: &SchemaFileContext) -> bool {
+    match expression {
+        SemScalarExpr::ColumnRef(_) => true,
+        SemScalarExpr::Collate(collate) => is_simple_index_column(collate.argument(), context),
+        SemScalarExpr::TypeCast(cast) => {
+            let (argument, target) = cast.projection_operand();
+            argument
+                .get_type()
+                .is_some_and(|source| context.same_catalog_type(&source, target))
+                && is_simple_index_column(argument, context)
+        }
+        _ => false,
+    }
+}
+
+struct IndexReferences<'a> {
+    context: &'a SchemaFileContext,
+    columns: Vec<DependencyIdentity>,
+    external: Vec<DependencyIdentity>,
+    types: Vec<TypeReference>,
+}
+
+impl IndexReferences<'_> {
+    fn register_operator_reference(&mut self, identity: &OperatorIdentity) {
+        if !self.context.operator_is_system_required(identity) {
+            self.external.push(DependencyIdentity::operator(identity));
+        }
+    }
+}
+
+impl SemanticVisitor for IndexReferences<'_> {
+    fn walk_source_column_values(&self) -> bool {
+        false
+    }
+
+    fn walk_whole_row_fields(&self) -> bool {
+        false
+    }
+
+    fn schema_table_column(
+        &mut self,
+        id: TableId,
+        column: &ColumnName,
+    ) -> Result<(), AnalysisError> {
+        self.columns
+            .push(DependencyIdentity::TableColumn(id, column.clone()));
+        Ok(())
+    }
+
+    fn schema_view_column(&mut self, id: ViewId, column: &ColumnName) -> Result<(), AnalysisError> {
+        self.columns
+            .push(DependencyIdentity::ViewColumn(id, column.clone()));
+        Ok(())
+    }
+
+    fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
+        self.types.push(reference.clone());
+        Ok(())
+    }
+
+    fn schema_sequence(&mut self, name: &FullName) -> Result<(), AnalysisError> {
+        self.external
+            .push(DependencyIdentity::Sequence(name.clone()));
+        Ok(())
+    }
+
+    fn operator_overload(
+        &mut self,
+        name: &OperatorName,
+        left: Option<&TypeReference>,
+        right: &TypeReference,
+    ) {
+        self.register_operator_reference(&OperatorIdentity::bound(name, left, right));
+    }
+
+    fn membership(&mut self, value: &MembershipExpr) -> Result<(), AnalysisError> {
+        for identity in value
+            .comparisons()
+            .iter()
+            .filter_map(|comparison| comparison.expression()?.operator_declaration())
+        {
+            self.register_operator_reference(identity);
+        }
+        Ok(())
+    }
+
+    fn expression(&mut self, expression: &SemScalarExpr) -> Result<(), AnalysisError> {
+        if let Some(name) = expression.function_dependency()
+            && let Some(call) = expression.as_function_call()
+            && let Some(overload) = call.overload()
+        {
+            let identity = OwnershipIdentity::with_arguments(
+                ObjectKind::FUNCTION,
+                name,
+                &overload.declaration_arguments(),
+            );
+            if name
+                .schema()
+                .is_none_or(|schema| schema.as_str() != "pg_catalog")
+                || self
+                    .context
+                    .exact_routine_definition(&identity)
+                    .is_some_and(|definition| definition.source().is_some())
+            {
+                self.external
+                    .push(DependencyIdentity::Routine(Arc::new(identity)));
+            }
+        }
+        let conversion = match expression {
+            SemScalarExpr::TypeCast(cast) => {
+                let (argument, target) = cast.projection_operand();
+                TypeCastExpr::resolved_conversion(self.context, argument, target)
+            }
+            SemScalarExpr::ImplicitCast(cast) => {
+                let (argument, target) = cast.projection_operand();
+                if let Some(source) = argument.get_type() {
+                    self.context.get_implicit_cast(&source, target)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        if let Some(conversion) = conversion
+            && let Some(identity) = conversion.schema_function()
+        {
+            self.external
+                .push(DependencyIdentity::Routine(Arc::new(identity.clone())));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct DependentIndex(pub(super) FullName);
+
+impl CatalogDependent for DependentIndex {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        _source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        if let Some(index) = context.get_index_impl(&self.0)
+            && let Some(id) = index.target().table_id()
+            && let Some((name, table)) = context.get_table_by_id(id)
+        {
+            let name = name.clone();
+            let mut table = table.clone();
+            if table.clear_replica_identity_index(&self.0) {
+                context.inner.catalog.store_table(&name, &table);
+            }
+        }
+        Arc::make_mut(&mut context.inner.catalog.dropped_indexes).insert(self.0.clone());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_index_dependencies {
+    use crate::{
+        ast::ObjectKind,
+        context::{
+            BaseParseContext, IndexInfoRead, ParseContext, TableInfoRead,
+            dependency::{DependencyIdentity, DependencyKind},
+        },
+        names::{ColumnName, FullName},
+        sem::{OwnershipIdentity, PgBuiltInType},
+        test_helpers::{column_rename, ownership::apply_ownership_sql},
+    };
+
+    #[test]
+    fn retained_index_edges_follow_column_and_index_renames_and_function_drop()
+    -> testresult::TestResult {
+        let mut context = column_rename::schema(&[
+            "CREATE TABLE public.items(id integer, extra integer, flag integer)",
+            "CREATE FUNCTION public.index_key(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1'",
+            "CREATE FUNCTION public.index_key() RETURNS integer LANGUAGE sql AS 'SELECT 1'",
+            "CREATE INDEX idx_expr ON public.items (public.index_key(id)) INCLUDE (extra) WHERE flag IS NOT NULL",
+            "CREATE INDEX idx_const ON public.items ((1))",
+        ])?;
+        let table = FullName::with_schema("public", "items");
+        let table_id = context.get_table_impl(&table).unwrap().id();
+        let original = FullName::with_schema("public", "idx_expr");
+        let constant = DependencyIdentity::Index(FullName::with_schema("public", "idx_const"));
+        assert_eq!(
+            context.dependency_targets(&constant),
+            &[DependencyIdentity::Table(table_id)]
+        );
+        for sql in [
+            "ALTER TABLE public.items RENAME COLUMN flag TO active",
+            "ALTER INDEX public.idx_expr RENAME TO idx_active",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        let index = FullName::with_schema("public", "idx_active");
+        let identity = DependencyIdentity::Index(index.clone());
+        for column in ["id", "extra", "active"] {
+            let target = DependencyIdentity::TableColumn(table_id, ColumnName::from(column));
+            assert!(context.direct_dependents(&target).iter().any(|edge| {
+                edge.dependent() == &identity && edge.kind() == DependencyKind::Owned
+            }));
+        }
+        assert!(
+            context
+                .dependency_targets(&DependencyIdentity::Index(original))
+                .is_empty()
+        );
+        assert!(
+            context
+                .dependency_targets(&identity)
+                .iter()
+                .all(|target| !matches!(target, DependencyIdentity::Table(_)))
+        );
+        let function = FullName::with_schema("public", "index_key");
+        let routine = DependencyIdentity::Routine(
+            OwnershipIdentity::with_arguments(
+                ObjectKind::FUNCTION,
+                &function,
+                &[Some(PgBuiltInType::int4())],
+            )
+            .into(),
+        );
+        assert!(
+            context
+                .direct_dependencies(&identity)
+                .iter()
+                .any(|edge| edge.target() == &routine && edge.kind() == DependencyKind::Normal)
+        );
+        let parent = context.freeze();
+        let rejected = apply_ownership_sql(
+            column_rename::child(&parent),
+            "DROP FUNCTION public.index_key(integer) RESTRICT",
+        )?;
+        assert!(
+            rejected
+                .context()
+                .problems()
+                .iter()
+                .any(|problem| problem.code() == "drop_function_dependency")
+        );
+        assert!(rejected.context().get_index_impl(&index).is_some());
+        let child = apply_ownership_sql(
+            column_rename::child(&parent),
+            "DROP FUNCTION public.index_key(integer) CASCADE",
+        )?
+        .into_context();
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(child.get_index_impl(&index).is_none());
+        assert!(child.dependency_targets(&identity).is_empty());
+        assert!(child.registered_dependents(&routine).is_empty());
+        assert!(parent.get_index_impl(&index).is_some());
+        Ok(())
+    }
+}

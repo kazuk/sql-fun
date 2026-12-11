@@ -242,6 +242,16 @@ impl ResolvedCast {
         }
     }
 
+    pub(crate) fn schema_function(&self) -> Option<&OwnershipIdentity> {
+        match &self.operation {
+            CastOperation::Direct(definition) => definition.schema_function(),
+            CastOperation::Domain(inner) | CastOperation::ArrayElements(inner) => {
+                inner.schema_function()
+            }
+            CastOperation::Identity | CastOperation::InOut => None,
+        }
+    }
+
     /// The operation applied to each input element, if this is an array conversion.
     pub fn element_conversion(&self) -> Option<&Self> {
         match &self.operation {

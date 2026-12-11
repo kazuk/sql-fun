@@ -107,7 +107,7 @@ privilege-statements	project	privilege-statements.sql	17	17,18,19
 foreign-data-wrapper	project	foreign-data-wrapper.sql	15	17,18,19
 foreign-server	project	foreign-server.sql	4	17,18,19
 access-methods	project	access-methods.sql	3	17,18,19
-drop-function	project	drop-function.sql	9	17,18,19
+drop-function	project	drop-function.sql	10	17,18,19
 drop-operator	project	drop-operator.sql	11	17,18,19
 drop-materialized-view	project	drop-materialized-view.sql	10	17,18,19
 drop-sequence	project	drop-sequence.sql	12	17,18,19

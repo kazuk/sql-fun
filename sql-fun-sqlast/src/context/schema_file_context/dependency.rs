@@ -1,3 +1,4 @@
+use super::index_info::DependentIndex;
 use crate::sem::TableId;
 use crate::{
     ast::{Dialect, ObjectKind},
@@ -1939,36 +1940,30 @@ impl SchemaFileContext {
         self.inner
             .catalog
             .rekey_dependency_target(&original, &destination);
+        self.rename_index_dependencies(&original, &destination, replacement);
         self.clear_dependencies(&original);
         Arc::make_mut(&mut self.inner.catalog.dropped_indexes).insert(old.clone());
-        self.store_created_index(replacement);
+        self.inner.catalog.store_index(replacement);
         Ok(())
     }
 
-    pub(super) fn store_created_index(&mut self, index: &CreateIndex) {
-        self.inner.catalog.store_index(index);
-        self.register_index_owner(index);
-    }
-
-    pub(super) fn register_index_owner(&mut self, index: &CreateIndex) {
-        if self.dialect() != Dialect::postgres() {
-            return;
-        }
-        let owner = if let Some(constraint) = index.owning_constraint()
-            && let Some(id) = index.target().table_id()
-        {
-            Some(DependencyIdentity::Constraint(id, constraint.to_owned()))
-        } else {
-            index.target().view_id().map(DependencyIdentity::View)
-        };
-        if let Some(owner) = owner {
+    fn rename_index_dependencies(
+        &mut self,
+        original: &DependencyIdentity,
+        destination: &DependencyIdentity,
+        replacement: &CreateIndex,
+    ) {
+        let action = Arc::new(DependentIndex(replacement.name().clone()));
+        for edge in self.direct_dependencies(original) {
+            let target = match (edge.target(), replacement.owning_constraint()) {
+                (DependencyIdentity::Constraint(id, _), Some(constraint)) => {
+                    DependencyIdentity::Constraint(*id, constraint.to_owned())
+                }
+                (target, _) => target.clone(),
+            };
             self.register_dependency(
-                owner,
-                DependencyRegistration::new(
-                    DependencyIdentity::Index(index.name().clone()),
-                    DependencyKind::Owned,
-                    Arc::new(OwnedIndex(index.name().clone())),
-                ),
+                target,
+                DependencyRegistration::new(destination.clone(), edge.kind(), action.clone()),
             );
         }
     }

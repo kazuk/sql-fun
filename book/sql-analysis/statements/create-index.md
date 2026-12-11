@@ -30,10 +30,26 @@ uniqueness checks and runtime access-method validation occur in PostgreSQL.
 A declaration on a partitioned parent records the index on that parent.
 A declaration on a leaf table records a separate index on the leaf. Parent
 declarations do not generate child index entries in the analysis catalog.
+Index attachment relationships are tracked by
+[#660](https://github.com/kazuk/sql-fun/issues/660).
 An inline `CREATE TABLE ... PARTITION OF` currently lacks inherited column
 analysis ([#546](https://github.com/kazuk/sql-fun/issues/546)). An index on a
 column available only through that inheritance reports
 [column_not_found_in_source](../../diagnostics/column_not_found_in_source.md).
+
+## Dependencies
+
+PostgreSQL index analysis records automatic dependencies on columns used by
+ordinary index keys, INCLUDE entries, and predicates. An index with no plain key or
+INCLUDE column also records an automatic dependency on the indexed relation.
+Constraint-backed indexes retain their owning constraint relationship.
+Bound expression references can also establish direct dependencies on other
+catalog objects. A `regclass` literal that binds a sequence can contribute a
+dependency. An OID alias literal such as `'public.t'::regclass` for a table
+or `'public.f(int)'::regprocedure` for a function lacks that target binding
+in index analysis ([#1522](https://github.com/kazuk/sql-fun/issues/1522)).
+See [index descriptions](../../cli/describe-object.md#indexes) for how
+registered relationships are reported.
 
 ## Dialect and engine-specific behavior
 

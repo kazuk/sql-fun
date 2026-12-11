@@ -33,9 +33,9 @@ pub use self::{
     },
     describe_object::{
         DescribeArrayType, DescribeBaseType, DescribeBuiltinType, DescribeCheckConstraint,
-        DescribeColumnDeclaration, DescribeColumnStatistics, DescribeCompositeFields,
-        DescribeConstraintReference, DescribeDeclaredPrivilege, DescribeDefinition,
-        DescribeDomainType, DescribeEnumLabels, DescribeForeignKeyAction,
+        DescribeColumnDeclaration, DescribeColumnReference, DescribeColumnStatistics,
+        DescribeCompositeFields, DescribeConstraintReference, DescribeDeclaredPrivilege,
+        DescribeDefinition, DescribeDomainType, DescribeEnumLabels, DescribeForeignKeyAction,
         DescribeForeignKeyActions, DescribeForeignKeyConstraint, DescribeForeignKeyMatch,
         DescribeForeignKeyOptions, DescribeGeneratedColumn, DescribeIndexAttributes,
         DescribeIndexChildren, DescribeIndexDefinition, DescribeIndexElement, DescribeIndexEntry,

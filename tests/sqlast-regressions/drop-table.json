@@ -106,15 +106,48 @@
     }
   },
   {
-    "name": "cascade_removes_array_consumer_column",
-    "sql": "SELECT * FROM public.drop_table_array_consumer",
+    "name": "cascade_preserves_surviving_column_order",
+    "sql": "SELECT * FROM public.drop_table_row_consumer",
     "expected": {
       "diagnostics": [],
       "columns": [
         {
           "name": "retained",
           "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false},
+          "nullability": "not_null"
+        },
+        {
+          "name": "tail",
+          "type": {"schema_name": "pg_catalog", "local_name": "text", "is_array": false},
           "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cascade_preserves_surviving_row_type",
+    "sql": "SELECT (value).tail AS tail FROM public.drop_table_nested_consumer",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "tail",
+          "type": {"schema_name": "pg_catalog", "local_name": "text", "is_array": false},
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cascade_removes_view_depending_on_removed_column",
+    "sql": "SELECT 1 AS value FROM public.drop_table_column_view",
+    "expected": {
+      "diagnostics": ["relation_not_found"],
+      "columns": [
+        {
+          "name": "value",
+          "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false},
+          "nullability": "not_null"
         }
       ]
     }

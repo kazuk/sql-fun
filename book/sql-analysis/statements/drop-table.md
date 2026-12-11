@@ -29,6 +29,10 @@ When CASCADE requires a removal that analysis does not support, it reports
 [other unsupported consumers of generated types][types], and
 [unsupported view dependencies such as surviving view defaults][views].
 
+An owned sequence that belongs to an extension blocks RESTRICT outside that
+extension's script. CASCADE would remove the extension, which schema analysis
+reports as unsupported ([#1510][extension-sequence]).
+
 ## SQLite and Turso
 
 Schema analysis records DROP TABLE as metadata. The table and its name remain
@@ -54,3 +58,4 @@ visible. An absent target produces a diagnostic even with IF EXISTS.
 [types]: https://github.com/kazuk/sql-fun/issues/1506
 [views]: https://github.com/kazuk/sql-fun/issues/1197
 [sequence-id]: https://github.com/kazuk/sql-fun/issues/1504
+[extension-sequence]: https://github.com/kazuk/sql-fun/issues/1510

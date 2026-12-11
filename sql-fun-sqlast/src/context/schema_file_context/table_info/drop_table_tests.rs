@@ -1,11 +1,12 @@
 use crate::{
-    ast::{Dialect, StatementNode},
+    ast::{Dialect, ObjectKind, StatementNode},
     context::{
-        BaseParseContext, IndexInfoRead, ObjectInfoRead, ParseContext, SequenceInfoRead,
-        TableInfoRead, TableInfoWrite, TypeInfoRead, ViewInfoRead, dependency::DependencyIdentity,
+        BaseParseContext, ExtensionInfoRead, IndexInfoRead, ObjectInfoRead, ParseContext,
+        SequenceInfoRead, TableInfoRead, TableInfoWrite, TypeInfoRead, ViewInfoRead,
+        dependency::DependencyIdentity,
     },
     names::{ColumnName, FullName},
-    sem::{DropTable, TypeReference},
+    sem::{DropTable, OwnershipIdentity, TypeReference},
     test_helpers::{
         public_analysis,
         schema_creation::{apply, child, postgres},
@@ -152,5 +153,34 @@ fn multi_target_restrict_accounts_for_internal_foreign_keys_and_is_atomic() -> t
     assert!(context.get_table_impl(&consumer).is_none());
     assert!(context.get_table_impl(&independent).is_some());
     assert_eq!(context.problems().len(), 1);
+    Ok(())
+}
+
+#[rstest::rstest]
+#[case("RESTRICT", "drop_table_dependency")]
+#[case("CASCADE", "drop_table_unsupported_cascade")]
+fn extension_owned_sequence_blocks_table_drop_before_application(
+    #[case] behavior: &str,
+    #[case] expected: &str,
+) -> testresult::TestResult {
+    let parent = apply(
+        serial::context(),
+        "CREATE EXTENSION ext;
+         CREATE TABLE public.items (id serial);
+         ALTER EXTENSION ext ADD SEQUENCE public.items_id_seq;",
+    )?;
+    assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+    let context = apply(
+        child(parent.freeze()),
+        &format!("DROP TABLE public.items {behavior}"),
+    )?;
+    assert_eq!(context.problems().len(), 1);
+    assert_eq!(context.problems()[0].code(), expected);
+    let table = FullName::with_schema("public", "items");
+    let sequence = FullName::with_schema("public", "items_id_seq");
+    let sequence_member = OwnershipIdentity::named(ObjectKind::SEQUENCE, &sequence);
+    assert!(context.get_table_impl(&table).is_some());
+    assert!(context.get_sequence_impl(&sequence).is_some());
+    assert_eq!(context.extension_membership(&sequence_member), Some("ext"));
     Ok(())
 }

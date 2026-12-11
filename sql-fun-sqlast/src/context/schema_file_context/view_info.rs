@@ -66,6 +66,10 @@ impl CascadeRemoval for DependentView {
 }
 
 impl CatalogDependent for DependentView {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
     fn remove(
         &self,
         context: &mut SchemaFileContext,
@@ -94,9 +98,13 @@ impl CatalogDependent for DependentViewDefault {
         if context.get_view_by_id(self.0).is_none() || source.removes_view(self.0) {
             return Ok(());
         }
-        Err(AnalysisError::unexpected_input_error(
-            "cascading to a view column default is unsupported (#1197)",
-        ))
+        // Earlier DDL paths can still call this action without preflight.
+        if !source.is_table_drop() {
+            return Err(AnalysisError::unexpected_input_error(
+                "cascading to a view column default is unsupported (#1197)",
+            ));
+        }
+        todo!("remove the default from a surviving view (#1197)")
     }
 }
 
@@ -268,9 +276,13 @@ impl SchemaFileContext {
         }
         if let Some(extension) = self.extension_membership(&member) {
             if self.active_extension() != Some(extension) {
-                return Err(AnalysisError::unexpected_input_error(
-                    "cascading to an extension-owned view is unsupported (#1197)",
-                ));
+                // Earlier DDL paths can still call this operation without preflight.
+                if !source.is_table_drop() {
+                    return Err(AnalysisError::unexpected_input_error(
+                        "cascading to an extension-owned view is unsupported (#1197)",
+                    ));
+                }
+                todo!("cascade removal through the owning extension (#1197)");
             }
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());

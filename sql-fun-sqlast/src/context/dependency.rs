@@ -1,6 +1,7 @@
 //! Direct, target-side catalog dependency registrations.
 
 use crate::{
+    ast::ObjectKind,
     context::{ParseContext, SchemaFileContext},
     names::{ColumnName, FullName},
     sem::{
@@ -77,6 +78,29 @@ impl DependencyIdentity {
             Some(name)
         } else {
             None
+        }
+    }
+
+    pub(crate) fn requires_extension_removal(&self, context: &impl ParseContext) -> bool {
+        let member = match self {
+            Self::Sequence(name) => OwnershipIdentity::named(ObjectKind::SEQUENCE, name),
+            Self::View(id) => {
+                let Some((name, view)) = context.get_view_by_id(*id) else {
+                    return false;
+                };
+                let kind = if view.is_materialized() {
+                    ObjectKind::MATERIALIZED_VIEW
+                } else {
+                    ObjectKind::VIEW
+                };
+                OwnershipIdentity::named(kind, name)
+            }
+            _ => return false,
+        };
+        if let Some(extension) = context.extension_membership(&member) {
+            context.active_extension() != Some(extension)
+        } else {
+            false
         }
     }
 
@@ -235,6 +259,10 @@ impl<'a> DependencyRemovalSource<'a> {
         }
     }
 
+    pub(crate) const fn is_table_drop(self) -> bool {
+        matches!(self.statement, RemovalStatement::DropTable(_))
+    }
+
     pub(crate) const fn with_dependents(self, dependents: &'a [DependencyRegistration]) -> Self {
         Self { dependents, ..self }
     }
@@ -326,9 +354,7 @@ pub trait CatalogDependent: std::fmt::Debug + Send + Sync {
     ) -> Result<(), AnalysisError>;
 
     /// Whether this action is implemented for the complete removal plan.
-    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
-        true
-    }
+    fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool;
 
     /// Apply a non-deletion change when the dependent uses the changed metadata.
     ///

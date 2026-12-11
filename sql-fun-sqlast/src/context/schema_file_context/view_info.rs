@@ -1382,6 +1382,34 @@ mod registered_view_drop_tests {
     }
 
     #[test]
+    fn view_drop_preserves_table_when_column_cascade_is_unplanned() -> testresult::TestResult {
+        let parent = column_rename::schema(&[
+            "CREATE VIEW public.v AS SELECT 1 AS n",
+            "CREATE TABLE public.t (payload public.v, x integer CHECK (payload IS NULL))",
+        ])?
+        .freeze();
+        let result =
+            apply_ownership_sql(column_rename::child(&parent), "DROP VIEW public.v CASCADE")?;
+        assert!(!result.ast().as_drop_view().unwrap().applicable());
+        assert!(
+            result
+                .context()
+                .get_view_impl(&column_rename::name("v"))
+                .is_some()
+        );
+        let name = column_rename::name("t");
+        assert_eq!(
+            result
+                .context()
+                .get_table_impl(&name)
+                .unwrap()
+                .column_names(),
+            parent.get_table_impl(&name).unwrap().column_names(),
+        );
+        Ok(())
+    }
+
+    #[test]
     fn view_drop_cascades_through_a_view_column_of_its_row_type() -> testresult::TestResult {
         let parent = column_rename::schema(&[
             "CREATE VIEW public.v AS SELECT 1 AS id",

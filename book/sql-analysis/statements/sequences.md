@@ -105,9 +105,10 @@ syntax. Remaining sequence option analysis is tracked in
 [#545](https://github.com/kazuk/sql-fun/issues/545). ALTER TABLE DROP
 COLUMN and DROP DEFAULT do not apply the respective removals to the catalog
 ([#1076](https://github.com/kazuk/sql-fun/issues/1076),
-[#1407](https://github.com/kazuk/sql-fun/issues/1407)). DROP TABLE records
-the drop without removing the table or its sequence dependencies
-([#1468](https://github.com/kazuk/sql-fun/issues/1468)).
+[#1407](https://github.com/kazuk/sql-fun/issues/1407)). PostgreSQL
+[DROP TABLE](drop-table.md) removes owned sequences with their owning table.
+An external default that uses an owned sequence blocks RESTRICT. CASCADE
+removes that default from the surviving table.
 An unresolved OWNED BY relation prevents the sequence declaration from
 applying. PostgreSQL also accepts foreign-table columns. Binding to those
 columns in schema analysis depends on

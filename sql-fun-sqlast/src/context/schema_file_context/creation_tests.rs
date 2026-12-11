@@ -511,19 +511,6 @@ fn view_replacement_policy(#[case] sql: &str, #[case] accepted: bool) -> testres
     Ok(())
 }
 
-#[test]
-fn record_only_drop_retains_the_name() -> testresult::TestResult {
-    let context = test_helpers::postgres(
-        "CREATE TABLE public.t(id integer); DROP TABLE public.t; CREATE TABLE public.t(other integer)",
-    )?;
-    assert_eq!(context.problems().len(), 1);
-    assert_eq!(
-        context.object_kind(&FullName::with_schema("public", "t")),
-        Some(Kind::table())
-    );
-    Ok(())
-}
-
 #[cfg(feature = "sqlite")]
 mod sqlite {
     use crate::context::ObjectInfoRead;

@@ -47,10 +47,9 @@ analysis and automatically generated database index names remain unsupported.
 SQLite tables with repeated constraint names also remain unsupported by schema
 analysis, although SQLite itself permits them.
 
-[DROP TABLE](statements/drop-table.md) is retained as schema metadata; it does
-not remove the definition or free its name for another CREATE. Supply the
-intended schema definitions rather than treating schema files as a migration
-history.
+PostgreSQL [DROP TABLE](statements/drop-table.md) removes applicable table
+definitions and frees their names for a later CREATE. SQLite and Turso retain
+the statement as schema metadata.
 
 The [conflicting_creation](../diagnostics/conflicting_creation.md) diagnostic
 reports an object-identity conflict. Statement-specific existence diagnostics

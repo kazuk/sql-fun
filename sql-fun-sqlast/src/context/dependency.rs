@@ -5,8 +5,8 @@ use crate::{
     names::{ColumnName, FullName},
     sem::{
         AlterConstraint, AlterTable, AnalysisError, CreateTable, DropFunction, DropSequence,
-        DropView, OperatorIdentity, OwnershipIdentity, SourcePathWithSpan, TableId, TypeReference,
-        ViewDropCause, ViewId,
+        DropTable, DropView, OperatorIdentity, OwnershipIdentity, SourcePathWithSpan, TableId,
+        TypeReference, ViewDropCause, ViewId,
     },
 };
 use std::{
@@ -180,6 +180,7 @@ enum RemovalStatement<'a> {
     DropFunction(&'a Arc<DropFunction>),
     DropOperator(Option<&'a SourcePathWithSpan>),
     DropType(Option<&'a SourcePathWithSpan>),
+    DropTable(&'a DropTable),
 }
 
 impl<'a> DependencyRemovalSource<'a> {
@@ -227,6 +228,13 @@ impl<'a> DependencyRemovalSource<'a> {
         }
     }
 
+    pub(crate) const fn from_table_drop(statement: &'a DropTable) -> Self {
+        Self {
+            statement: RemovalStatement::DropTable(statement),
+            dependents: &[],
+        }
+    }
+
     pub(crate) const fn with_dependents(self, dependents: &'a [DependencyRegistration]) -> Self {
         Self { dependents, ..self }
     }
@@ -239,6 +247,7 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::DropSequence(statement) => statement.source(),
             RemovalStatement::DropFunction(statement) => statement.source(),
             RemovalStatement::DropOperator(source) | RemovalStatement::DropType(source) => source,
+            RemovalStatement::DropTable(statement) => statement.postgres_plan()?.source(),
         }
     }
 
@@ -250,6 +259,13 @@ impl<'a> DependencyRemovalSource<'a> {
     }
 
     pub(crate) fn removes_table(self, id: TableId) -> bool {
+        if let RemovalStatement::DropTable(statement) = self.statement
+            && statement
+                .postgres_plan()
+                .is_some_and(|plan| plan.roots().any(|root| root == id))
+        {
+            return true;
+        }
         self.dependents
             .iter()
             .any(|edge| edge.dependent() == &DependencyIdentity::Table(id))
@@ -278,6 +294,7 @@ impl<'a> DependencyRemovalSource<'a> {
             }
             RemovalStatement::DropOperator(_) => ViewDropCause::Operator,
             RemovalStatement::DropType(_) => ViewDropCause::Type,
+            RemovalStatement::DropTable(_) => ViewDropCause::Table(self.source_span().cloned()),
             RemovalStatement::DropSequence(statement) => {
                 ViewDropCause::Sequence(Arc::new(statement.clone()))
             }
@@ -307,6 +324,11 @@ pub trait CatalogDependent: std::fmt::Debug + Send + Sync {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError>;
+
+    /// Whether this action is implemented for the complete removal plan.
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
 
     /// Apply a non-deletion change when the dependent uses the changed metadata.
     ///
@@ -355,6 +377,10 @@ impl DependencyRegistration {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         self.action.remove(context, source)
+    }
+
+    pub(crate) fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
+        self.action.supports_removal(source)
     }
 
     pub(crate) fn change_constraint(
@@ -482,9 +508,19 @@ impl DependencyDropAnalysis {
             DependencyIdentity::View(id) => context.get_view_by_id(*id),
             _ => None,
         };
+        let table = match target {
+            DependencyIdentity::Table(id) => context.get_table_by_id(*id).map(|(_, table)| table),
+            _ => None,
+        };
         context
             .registered_dependents(target)
             .iter()
+            .chain(table.into_iter().flat_map(|table| {
+                table.column_names().into_iter().flat_map(|column| {
+                    context
+                        .registered_dependents(&DependencyIdentity::TableColumn(table.id(), column))
+                })
+            }))
             .chain(view.into_iter().flat_map(|(name, view)| {
                 let relation = DependencyIdentity::Relation(name.clone());
                 context.registered_dependents(&relation).iter().chain(

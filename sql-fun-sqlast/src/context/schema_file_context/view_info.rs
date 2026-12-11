@@ -10,6 +10,7 @@ use crate::{
             DependencyRemovalSource,
         },
         schema_file_context::{SchemaCatalog, SchemaFileContext},
+        type_info::composite_member_base,
     },
     names::{ColumnName, FullName, OperatorName, TableName},
     sem::{
@@ -343,7 +344,7 @@ impl SchemaCatalog {
         base: &TypeReference,
         member: &ColumnName,
     ) -> Option<DependencyIdentity> {
-        let base = base.member_base(self)?;
+        let base = composite_member_base(self, base)?;
         if base.is_array() == Some(true) {
             return None;
         }

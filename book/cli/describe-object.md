@@ -119,9 +119,20 @@ modifiers, including tablespaces, key collations, and operator classes, are
 outside the retained catalog definition. See
 [CREATE INDEX](../sql-analysis/statements/create-index.md#dialect-and-engine-specific-behavior).
 
-Creation and ALTER locations are `not_retained`
-([#1507](https://github.com/kazuk/sql-fun/issues/1507)). Dependencies include
-the indexed relation and any recorded ownership or dependency references.
+The creation location points to the statement that established the index.
+For a constraint-generated index, this can be a CREATE TABLE or ALTER TABLE
+statement. The owning constraint is reported independently.
+An unavailable creation location is marked `not_retained`.
+Adopting an existing index with ALTER TABLE ADD CONSTRAINT USING INDEX is
+tracked in [#1520](https://github.com/kazuk/sql-fun/issues/1520).
+
+The ALTER list gives the locations of applied ALTER INDEX statements in
+application order, including renames. A complete history with no alterations
+is an empty list. An incomplete history is marked `partial` when some locations
+are available and `not_retained` when none are available.
+
+Dependencies include the indexed relation and any recorded ownership or
+dependency references.
 Reverse references are reported where registered. A dependency list can be
 `partial`, and an unrecorded list is `not_retained`
 ([#1508](https://github.com/kazuk/sql-fun/issues/1508)).

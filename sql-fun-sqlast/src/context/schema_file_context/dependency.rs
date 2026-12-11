@@ -1,4 +1,3 @@
-use super::index_info::DependentIndex;
 use crate::sem::TableId;
 use crate::{
     ast::{Dialect, ObjectKind},
@@ -1945,27 +1944,6 @@ impl SchemaFileContext {
         Arc::make_mut(&mut self.inner.catalog.dropped_indexes).insert(old.clone());
         self.inner.catalog.store_index(replacement);
         Ok(())
-    }
-
-    fn rename_index_dependencies(
-        &mut self,
-        original: &DependencyIdentity,
-        destination: &DependencyIdentity,
-        replacement: &CreateIndex,
-    ) {
-        let action = Arc::new(DependentIndex(replacement.name().clone()));
-        for edge in self.direct_dependencies(original) {
-            let target = match (edge.target(), replacement.owning_constraint()) {
-                (DependencyIdentity::Constraint(id, _), Some(constraint)) => {
-                    DependencyIdentity::Constraint(*id, constraint.to_owned())
-                }
-                (target, _) => target.clone(),
-            };
-            self.register_dependency(
-                target,
-                DependencyRegistration::new(destination.clone(), edge.kind(), action.clone()),
-            );
-        }
     }
 
     pub(super) fn register_new_foreign_keys(

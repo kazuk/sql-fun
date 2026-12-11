@@ -865,6 +865,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A PostgreSQL table removal diagnostic.",
+                  "type": "object",
+                  "properties": {
+                    "DropTable": {
+                      "$ref": "#/$defs/DropTableProblem"
+                    }
+                  },
+                  "required": [
+                    "DropTable"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "An ALTER FUNCTION attribute was specified more than once.",
                   "type": "string",
                   "const": "AlterFunctionDuplicateAttribute"
@@ -3383,6 +3396,76 @@
                   },
                   "required": [
                     "Dependency"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DropTableProblem": {
+              "description": "A diagnostic emitted while planning PostgreSQL table removal.",
+              "oneOf": [
+                {
+                  "description": "The visible relation is a different kind.",
+                  "type": "object",
+                  "properties": {
+                    "WrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "WrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target qualifies another database.",
+                  "type": "object",
+                  "properties": {
+                    "CrossDatabase": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "CrossDatabase"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An extension requires the table.",
+                  "type": "object",
+                  "properties": {
+                    "ExtensionMember": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "ExtensionMember"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An external dependency blocks restrictive removal.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "SQL analysis cannot apply a required cascade action.",
+                  "type": "object",
+                  "properties": {
+                    "UnsupportedCascade": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "UnsupportedCascade"
                   ],
                   "additionalProperties": false
                 }
@@ -7498,6 +7581,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A PostgreSQL table removal diagnostic.",
+                  "type": "object",
+                  "properties": {
+                    "DropTable": {
+                      "$ref": "#/$defs/DropTableProblem"
+                    }
+                  },
+                  "required": [
+                    "DropTable"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "An ALTER FUNCTION attribute was specified more than once.",
                   "type": "string",
                   "const": "AlterFunctionDuplicateAttribute"
@@ -10016,6 +10112,76 @@
                   },
                   "required": [
                     "Dependency"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DropTableProblem": {
+              "description": "A diagnostic emitted while planning PostgreSQL table removal.",
+              "oneOf": [
+                {
+                  "description": "The visible relation is a different kind.",
+                  "type": "object",
+                  "properties": {
+                    "WrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "WrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target qualifies another database.",
+                  "type": "object",
+                  "properties": {
+                    "CrossDatabase": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "CrossDatabase"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An extension requires the table.",
+                  "type": "object",
+                  "properties": {
+                    "ExtensionMember": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "ExtensionMember"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An external dependency blocks restrictive removal.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "SQL analysis cannot apply a required cascade action.",
+                  "type": "object",
+                  "properties": {
+                    "UnsupportedCascade": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "UnsupportedCascade"
                   ],
                   "additionalProperties": false
                 }
@@ -13772,6 +13938,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A PostgreSQL table removal diagnostic.",
+                  "type": "object",
+                  "properties": {
+                    "DropTable": {
+                      "$ref": "#/$defs/DropTableProblem"
+                    }
+                  },
+                  "required": [
+                    "DropTable"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "An ALTER FUNCTION attribute was specified more than once.",
                   "type": "string",
                   "const": "AlterFunctionDuplicateAttribute"
@@ -16290,6 +16469,76 @@
                   },
                   "required": [
                     "Dependency"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DropTableProblem": {
+              "description": "A diagnostic emitted while planning PostgreSQL table removal.",
+              "oneOf": [
+                {
+                  "description": "The visible relation is a different kind.",
+                  "type": "object",
+                  "properties": {
+                    "WrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "WrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target qualifies another database.",
+                  "type": "object",
+                  "properties": {
+                    "CrossDatabase": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "CrossDatabase"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An extension requires the table.",
+                  "type": "object",
+                  "properties": {
+                    "ExtensionMember": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "ExtensionMember"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An external dependency blocks restrictive removal.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "SQL analysis cannot apply a required cascade action.",
+                  "type": "object",
+                  "properties": {
+                    "UnsupportedCascade": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "UnsupportedCascade"
                   ],
                   "additionalProperties": false
                 }

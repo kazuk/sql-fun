@@ -54,14 +54,9 @@ where
         alter_table: &AlterTable,
     ) -> Result<AlterTableApplication, AlterTableApplicationError>;
 
-    /// apply `drop table` statement to current schema
+    /// Apply a validated PostgreSQL table removal or record SQLite drop metadata.
     ///
-    /// # Note
-    ///
-    /// `sql-fun` only records `DROP TABLE` statement existing.
-    ///
-    /// Schema dump is a Source of Truth, can not to change table existing state.
-    ///
+    /// PostgreSQL statements with an inapplicable removal plan leave the catalog intact.
     fn apply_drop_table(self, drop_table: &DropTable) -> Result<Self, AnalysisError>;
 
     /// Register dependencies for the new table after its indexes become visible.

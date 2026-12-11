@@ -674,7 +674,7 @@ fn local_unqualified_declaration_retains_its_catalog_key_after_alter(
 #[case::unqualified_reversed("items", &["b", "a"], "b")]
 #[case::qualified_a("a.items", &["b", "a"], "a")]
 #[case::qualified_b("b.items", &["a", "b"], "b")]
-fn inherited_drop_records_without_removing_tables_or_changing_other_layers(
+fn inherited_drop_masks_only_the_selected_table_in_the_child_layer(
     #[case] target: &str,
     #[case] search_path: &[&str],
     #[case] selected_schema: &str,
@@ -683,7 +683,7 @@ fn inherited_drop_records_without_removing_tables_or_changing_other_layers(
     let child = load_layer(
         parent.base_context(),
         search_path,
-        &format!("DROP TABLE {target}; SELECT id FROM {target};"),
+        &format!("DROP TABLE {target}; SELECT 1 FROM {selected_schema}.items;"),
     )?;
     let sibling = load_layer(
         parent.base_context(),
@@ -691,11 +691,14 @@ fn inherited_drop_records_without_removing_tables_or_changing_other_layers(
         &format!("SELECT id FROM {selected_schema}.items;"),
     )?;
 
-    assert!(child.problems().is_empty());
+    let selected = format!("{selected_schema}.items");
+    assert_missing_relation(child.problems(), &selected);
+    assert_eq!(child.problems().len(), 1);
+    let selected = TableName::from(selected.parse::<FullName>()?);
+    assert!(child.get_table(&selected).is_none());
     assert!(sibling.problems().is_empty());
     assert_primary_key(&child, "items", Some("id"));
-    assert_primary_key(&child, "a.items", Some("id"));
-    assert_primary_key(&child, "b.items", Some("id"));
+
     assert_primary_key(&sibling, "a.items", Some("id"));
     assert_primary_key(&sibling, "b.items", Some("id"));
     assert_primary_key(&parent, "a.items", Some("id"));

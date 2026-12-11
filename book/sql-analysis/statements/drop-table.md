@@ -1,29 +1,56 @@
 # DROP TABLE
 
-## Overview
+## PostgreSQL
 
-DROP TABLE analysis looks up the requested tables but does **not** remove their
-definitions or free their names for another CREATE during subsequent schema
-analysis ([#1468](https://github.com/kazuk/sql-fun/issues/1468)).
+Schema analysis removes successfully dropped tables, their columns, and their
+generated row and array types from the catalog used by subsequent statements.
+A later CREATE can reuse the table name.
 
 ```sql
-DROP TABLE public.items;
+DROP TABLE IF EXISTS public.items;
 ```
 
-Supply the intended schema definitions rather than treating schema files as a
-complete migration execution history. No database table or dependency is
-removed, and CASCADE does not execute dependency removal. Catalog application,
-including removal of table row and array types, is tracked in
-[#1468](https://github.com/kazuk/sql-fun/issues/1468).
+IF EXISTS skips absent tables. An explicit RESTRICT, or omission of CASCADE,
+allows the removal of table-owned objects such as indexes and owned sequences.
+An external dependency blocks the drop. Foreign keys between tables in the same
+drop list do not block it.
 
-## Dialect and engine-specific behavior
+CASCADE also removes supported dependents, including dependent views, foreign
+keys on surviving tables, and defaults on surviving tables that reference a
+removed owned sequence. A failed multi-table drop leaves all targets and
+dependents in place.
+If analysis loses the link between a view and a renamed owned sequence, the
+view can survive the cascade. See the
+[sequence rename limitation](sequences.md#rename-sequences) ([#1504][sequence-id]).
 
-For PostgreSQL and the feature-gated SQLite analysis, an absent table still
-produces a diagnostic even with IF EXISTS; do not infer database-style
-suppression from the syntax flag. Other DROP object types have separate support
-boundaries; rule and trigger drops are documented on their owning pages.
+When CASCADE requires a removal that analysis does not support, it reports
+`drop_table_unsupported_cascade` and leaves the catalog unchanged. This includes
+[columns on surviving tables that use a removed row or array type][columns],
+[other unsupported consumers of generated types][types], and
+[unsupported view dependencies such as surviving view defaults][views].
+
+## SQLite and Turso
+
+Schema analysis records DROP TABLE as metadata. The table and its name remain
+visible. An absent target produces a diagnostic even with IF EXISTS.
 
 ## Diagnostics
 
-- [table_not_found](../../diagnostics/table_not_found.md): a requested table
-  cannot be resolved on the DROP lookup/application path.
+- [table_not_found](../../diagnostics/table_not_found.md) reports an absent
+  required target.
+- [drop_table_wrong_kind](../../diagnostics/drop_table_wrong_kind.md)
+  reports a visible relation of a different kind.
+- [drop_table_cross_database](../../diagnostics/drop_table_cross_database.md)
+  reports a target in another database.
+- [drop_table_extension_member](../../diagnostics/drop_table_extension_member.md)
+  reports a table required by an extension.
+- [drop_table_dependency](../../diagnostics/drop_table_dependency.md)
+  reports an external dependent under RESTRICT.
+- [drop_table_unsupported_cascade](../../diagnostics/drop_table_unsupported_cascade.md)
+  reports a required catalog removal that
+  analysis cannot apply.
+
+[columns]: https://github.com/kazuk/sql-fun/issues/1505
+[types]: https://github.com/kazuk/sql-fun/issues/1506
+[views]: https://github.com/kazuk/sql-fun/issues/1197
+[sequence-id]: https://github.com/kazuk/sql-fun/issues/1504

@@ -82,6 +82,10 @@ impl CatalogDependent for DependentView {
 struct DependentViewDefault(ViewId);
 
 impl CatalogDependent for DependentViewDefault {
+    fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
+        source.removes_view(self.0)
+    }
+
     fn remove(
         &self,
         context: &mut SchemaFileContext,

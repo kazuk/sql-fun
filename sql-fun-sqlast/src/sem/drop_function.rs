@@ -176,6 +176,8 @@ pub enum ViewDropCause {
     Operator,
     /// A registered removal propagated from DROP TYPE or DROP DOMAIN.
     Type,
+    /// A registered removal propagated from DROP TABLE.
+    Table(Option<SourcePathWithSpan>),
 }
 
 impl ViewDropCause {

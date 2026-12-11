@@ -2,8 +2,8 @@ use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
     context::{
-        AlterTableApplication, AlterTableApplicationError, BaseParseContext, ParseContext,
-        TableInfoRead, TableInfoWrite,
+        AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
+        ParseContext, RuleInfoWrite, TableInfoRead, TableInfoWrite, TypeId,
         dependency::{DependencyIdentity, DependencyRemovalSource},
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
@@ -11,7 +11,8 @@ use crate::{
     sem::{
         ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
         ConstraintAction, ConstraintChangeOutcome, CreateIndex, CreateTable, DropTable,
-        ImplicitChange, Kind, TableId, problem::CreationProblem,
+        ExtensionMembershipChange, ImplicitChange, Kind, OwnershipIdentity, TableId,
+        TriggerIdentity, TypeReference, problem::CreationProblem,
         search_path::expand_relation_search_path,
     },
 };
@@ -88,6 +89,63 @@ impl TableInfoRead for SchemaCatalog {
 }
 
 impl SchemaFileContext {
+    fn apply_postgres_table_drop(&mut self, statement: &DropTable) -> Result<(), AnalysisError> {
+        let Some(application) = statement
+            .postgres_plan()
+            .and_then(|plan| plan.application())
+        else {
+            return Ok(());
+        };
+        let source = DependencyRemovalSource::from_table_drop(statement);
+        let staged = TableCatalogStage::new(self);
+        let context = &mut *staged.context;
+        context.apply_dependency_removals(application.dependents(), source)?;
+        for index in application.indexes() {
+            context.clear_dependencies(&DependencyIdentity::Index(index.clone()));
+            std::sync::Arc::make_mut(&mut context.inner.catalog.dropped_indexes)
+                .insert(index.clone());
+        }
+        for &(id, row) in application.tables() {
+            context.remove_table_for_drop(id, row, source)?;
+        }
+        staged.commit();
+        Ok(())
+    }
+
+    fn remove_table_for_drop(
+        &mut self,
+        id: TableId,
+        row: TypeId,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        let Some((name, table)) = self.get_table_by_id(id) else {
+            return AnalysisError::raise_unexpected_input("table scheduled for removal is missing");
+        };
+        let (name, table) = (name.clone(), table.clone());
+        for trigger in table.triggers().names() {
+            self.inner
+                .catalog
+                .mask_trigger(&TriggerIdentity::postgres(&name, trigger));
+        }
+        for rule in table.rules().identities() {
+            self.store_rule(rule, None);
+        }
+        let member = OwnershipIdentity::named(ObjectKind::TABLE, &name);
+        if let Some(extension) = self.extension_membership(&member) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &member, source.source_span());
+            self.inner.catalog.apply_extension_membership(&change);
+        }
+        self.inner.catalog.clear_dropped_table_dependencies(&table);
+        self.clear_dependencies(&DependencyIdentity::Type(TypeReference::bound(row, true)));
+        self.inner.catalog.generated_arrays.remove(row);
+        self.inner.catalog.remove_named_type(row)?;
+        self.inner.catalog.tables.names_by_id.remove(&id);
+        self.inner.catalog.renamed_tables.insert(name.clone());
+        self.inner.catalog.renamed_relations.insert(name);
+        Ok(())
+    }
+
     fn table_for_update(&self, name: &TableName) -> Option<(FullName, CreateTable)> {
         expand_relation_search_path(self, name.full_name(), |key| {
             let table = self.get_table_impl(key)?.clone();
@@ -285,13 +343,13 @@ impl SchemaFileContext {
     }
 }
 
-// Keep the original catalog available until preparation succeeds, including during unwinding.
-struct AlterTableStage<'a> {
+// Keep the original catalog available until the table changes can be published.
+struct TableCatalogStage<'a> {
     context: &'a mut SchemaFileContext,
     original: Option<Box<SchemaCatalog>>,
 }
 
-impl<'a> AlterTableStage<'a> {
+impl<'a> TableCatalogStage<'a> {
     fn new(context: &'a mut SchemaFileContext) -> Self {
         let staged = context.inner.catalog.clone();
         let original = std::mem::replace(&mut context.inner.catalog, staged);
@@ -306,7 +364,7 @@ impl<'a> AlterTableStage<'a> {
     }
 }
 
-impl Drop for AlterTableStage<'_> {
+impl Drop for TableCatalogStage<'_> {
     fn drop(&mut self) {
         if let Some(original) = self.original.take() {
             self.context.inner.catalog = original;
@@ -325,13 +383,17 @@ impl TableInfoWrite for SchemaFileContext {
             return Ok(AlterTableApplication::NoOp);
         }
 
-        let staged = AlterTableStage::new(self);
+        let staged = TableCatalogStage::new(self);
         staged.context.prepare_alter_table(alter_table)?;
         staged.commit();
         Ok(AlterTableApplication::Applied)
     }
 
     fn apply_drop_table(mut self, drop_table: &DropTable) -> Result<Self, AnalysisError> {
+        if drop_table.postgres_plan().is_some() {
+            self.apply_postgres_table_drop(drop_table)?;
+            return Ok(self);
+        }
         let table_names = drop_table.table_names();
         for table_name in table_names {
             let Some((key, table)) = self.table_for_update(table_name) else {
@@ -363,6 +425,10 @@ impl TableInfoWrite for SchemaFileContext {
         self.record_named_extension_member(ObjectKind::TABLE, name);
     }
 }
+
+// Schema-chain coverage for the analyzer, dependency graph and catalog layers.
+#[cfg(test)]
+mod drop_table_tests;
 
 #[cfg(test)]
 mod alter_table_application_tests {
@@ -652,58 +718,6 @@ mod test_not_null_constraint_application {
         let table = context.get_table_impl(&name).expect("updated table");
         assert!(table.constraint("original").is_none());
         assert!(table.constraint("replacement").is_some());
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod test_drop_catalog_key {
-    use crate::test_helpers::schema_layer;
-    use crate::test_helpers::unqualified_tables as test_helpers;
-    use crate::{
-        context::{BaseParseContext, ParseContext, TableInfoRead, TableInfoWrite},
-        names::{FullName, TableName},
-        sem::DropTable,
-    };
-
-    #[rstest::rstest]
-    #[case::qualified("a.items", &["b", "a"], "a", "b")]
-    #[case::unqualified("items", &["a", "b"], "a", "b")]
-    #[case::reversed("items", &["b", "a"], "b", "a")]
-    fn drop_copies_unqualified_declarations_under_the_resolved_catalog_key(
-        #[case] target: &str,
-        #[case] path: &[&str],
-        #[case] selected: &str,
-        #[case] other: &str,
-        #[values(false, true)] inherited: bool,
-    ) -> testresult::TestResult {
-        let mut context = test_helpers::unqualified_tables()?;
-        if inherited {
-            let base = context.freeze();
-            context = schema_layer(std::path::Path::new("child.sql"), &base);
-        }
-        test_helpers::set_search_path(&mut context, path);
-        let name = TableName::from(target.parse::<FullName>()?);
-        let context = context.apply_drop_table(&DropTable::new(&[name], false, false))?;
-
-        // DROP records a statement without removing the table. Verify that its
-        // local copy shadows the resolved key, not the unqualified declaration.
-        let key = FullName::with_schema(selected, "items");
-        assert!(context.inner.catalog.tables.get(&key).is_some());
-        assert!(
-            context
-                .inner
-                .catalog
-                .tables
-                .get(&"items".parse::<FullName>()?)
-                .is_none()
-        );
-        assert!(
-            context
-                .get_table_impl(&FullName::with_schema(other, "items"))
-                .is_some()
-        );
-        assert!(context.get_table(&TableName::from(key)).is_some());
         Ok(())
     }
 }

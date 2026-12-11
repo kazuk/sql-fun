@@ -507,6 +507,9 @@ impl CreateTable {
     }
 }
 
+mod drop_table;
+pub(crate) use drop_table::PostgresDropTable;
+
 impl DropTable {
     pub(crate) fn from_ast_and_apply<TContext>(
         ast: &AstDropTable,
@@ -515,6 +518,14 @@ impl DropTable {
     where
         TContext: ParseContext,
     {
+        if context.dialect() == AstDialect::postgres() {
+            let statement = Self::analyze_postgres(ast, &mut context)?;
+            let context = context.apply_drop_table(&statement)?;
+            return Ok(AstAndContextPair::new(
+                SemAst::from_drop_table(&statement),
+                context,
+            ));
+        }
         let mut names = Vec::new();
         for name in ast.names() {
             let table_name = TableName::from(FullName::from_ast_name(name)?);

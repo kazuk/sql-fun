@@ -1661,6 +1661,7 @@ impl CreateTable {
 /// `DROP TABLE` statement
 #[derive(Debug, Clone)]
 pub struct DropTable {
+    plan: Option<ddl::PostgresDropTable>,
     if_exists: bool,
     table_names: Vec<TableName>,
     cascade: bool,
@@ -1672,9 +1673,14 @@ impl DropTable {
     pub fn new(table_names: &[TableName], if_exists: bool, cascade: bool) -> Self {
         Self {
             if_exists,
+            plan: None,
             table_names: table_names.to_vec(),
             cascade,
         }
+    }
+
+    pub(crate) fn postgres_plan(&self) -> Option<&ddl::PostgresDropTable> {
+        self.plan.as_ref()
     }
 
     /// True when `IF EXISTS` or same meaning specified.

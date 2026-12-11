@@ -1,0 +1,118 @@
+[
+  {
+    "name": "removed_table",
+    "sql": "SELECT 1 AS value FROM public.drop_table_removed",
+    "expected": {
+      "diagnostics": [
+        "relation_not_found"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "removed_view",
+    "sql": "SELECT 1 AS value FROM public.drop_table_removed_view",
+    "expected": {
+      "diagnostics": [
+        "relation_not_found"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "reused_name",
+    "sql": "SELECT * FROM public.drop_table_reused",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "owned_sequence_removed_under_restrict",
+    "sql": "DROP SEQUENCE public.drop_table_reused_old_column_seq",
+    "expected": {
+      "diagnostics": [
+        "sequence_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing_table",
+    "sql": "DROP TABLE public.drop_table_removed",
+    "expected": {
+      "diagnostics": [
+        "table_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "skip_missing_table",
+    "sql": "DROP TABLE IF EXISTS public.drop_table_removed",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "wrong_relation_kind",
+    "sql": "DROP TABLE IF EXISTS public.drop_table_retained_view",
+    "expected": {
+      "diagnostics": [
+        "drop_table_wrong_kind"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "restrict_external_view",
+    "sql": "DROP TABLE public.drop_table_retained",
+    "expected": {
+      "diagnostics": [
+        "drop_table_dependency"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "unsupported_array_consumer",
+    "sql": "DROP TABLE public.drop_table_row CASCADE",
+    "expected": {
+      "diagnostics": [
+        "drop_table_unsupported_cascade"
+      ],
+      "columns": []
+    }
+  }
+]

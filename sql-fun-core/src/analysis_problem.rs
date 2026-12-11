@@ -8,6 +8,7 @@ mod creation;
 mod delete;
 mod distinct;
 mod drop_sequence;
+mod drop_table;
 mod drop_type;
 mod engine_version;
 mod facts;
@@ -34,6 +35,7 @@ mod truth_test;
 mod update;
 mod values;
 mod view;
+
 pub use self::{
     alter_column::{AlterColumnProblem, ColumnAttributeProblem, ColumnDropDependency},
     array::ArrayProblem,
@@ -44,6 +46,7 @@ pub use self::{
     delete::{CursorNameProblem, CursorTargetMismatchProblem, DeleteProblem, DeleteProblemKind},
     distinct::DistinctProblem,
     drop_sequence::DropSequenceProblem,
+    drop_table::DropTableProblem,
     drop_type::DropTypeProblem,
     engine_version::EngineVersionProblem,
     facts::{
@@ -528,6 +531,8 @@ pub enum AnalysisProblem {
     DropFunctionDependency(FullName),
     /// A PostgreSQL DROP TYPE or DROP DOMAIN validation failure.
     DropType(DropTypeProblem),
+    /// A PostgreSQL table removal diagnostic.
+    DropTable(DropTableProblem),
     /// An ALTER FUNCTION attribute was specified more than once.
     AlterFunctionDuplicateAttribute,
     /// Invalid rule definition.
@@ -1044,6 +1049,7 @@ impl AnalysisProblem {
             Self::Creation(_) => "conflicting_creation",
             Self::AlterFunctionDuplicateAttribute => "alter_function_duplicate_attribute",
             Self::DropType(problem) => problem.code(),
+            Self::DropTable(problem) => problem.code(),
             Self::DropFunctionDependency(_) => "drop_function_dependency",
             Self::Ownership(problem) => problem.code(),
             Self::Privilege(_) => "invalid_privilege_declaration",
@@ -1169,6 +1175,7 @@ impl AnalysisProblem {
             | Self::OperatorNameSyntax(_)
             | Self::AlterFunctionDuplicateAttribute
             | Self::DropType(_)
+            | Self::DropTable(_)
             | Self::DropFunctionDependency(_)
             | Self::ForeignDataWrapper(_)
             | Self::InvalidForeignServer(_)
@@ -1360,6 +1367,7 @@ impl DiagnosticMessage for AnalysisProblem {
                 "conflicting or redundant ALTER FUNCTION attributes".to_owned()
             }
             Self::DropType(problem) => problem.diagnostic_message(),
+            Self::DropTable(problem) => problem.diagnostic_message(),
             Self::DropFunctionDependency(view) => {
                 format!("cannot drop function because view {view} depends on it")
             }

@@ -13,7 +13,7 @@ use crate::json_rpc::JsonRpcError;
 use crate::session::{
     describe_resolution::{ResolvedTarget, resolve},
     facade::Session,
-    resource_id::{ResourceKey, resource_name},
+    resource_id::{ResourceKey, operator_id, resource_name, resource_type},
 };
 use ::sql_fun_server_api::{
     SqlFunServerApiError,
@@ -187,9 +187,14 @@ fn type_reference(
     } else {
         (None, None)
     };
+    let display = match data_type.name_in_catalog(catalog) {
+        Some(name) if data_type.is_array() == Some(true) => format!("{name}[]"),
+        Some(name) => name.to_string(),
+        None => data_type.to_string(),
+    };
     DescribeTypeReference::new(
         resource_id,
-        data_type.to_string(),
+        display,
         data_type.is_array(),
         modifiers,
         encoded_modifier,
@@ -198,7 +203,7 @@ fn type_reference(
 
 fn type_resource_id(catalog: &dyn BaseParseContext, data_type: &TypeReference) -> Option<String> {
     data_type
-        .full_name()
+        .name_in_catalog(catalog)
         .filter(|name| catalog.get_type_impl(name).is_some())
         .map(|name| format!("type:{}", resource_name(name)))
 }
@@ -269,19 +274,55 @@ fn reference(
     let (kind, name) = match identity {
         DependencyIdentity::Constraint(owner, name) => {
             return Some(DescribeReference::Constraint(
-                DescribeConstraintReference::new(&format!("table:{}", resource_name(owner)), name),
+                DescribeConstraintReference::new(
+                    &format!(
+                        "table:{}",
+                        resource_name(catalog.get_table_by_id(*owner)?.0)
+                    ),
+                    name,
+                ),
             ));
         }
         DependencyIdentity::InlineForeignKey(owner, slot) => {
             return Some(DescribeReference::InlineForeignKey(
                 DescribeInlineForeignKeyReference::new(
-                    &format!("table:{}", resource_name(owner)),
+                    &format!(
+                        "table:{}",
+                        resource_name(catalog.get_table_by_id(*owner)?.0)
+                    ),
                     *slot,
                 ),
             ));
         }
         DependencyIdentity::Index(name) => ("index", name),
-        DependencyIdentity::Relation(name) | DependencyIdentity::ViewDefault(name) => {
+        DependencyIdentity::Table(id) => ("table", catalog.get_table_by_id(*id)?.0),
+        DependencyIdentity::View(id)
+        | DependencyIdentity::ViewDefault(id)
+        | DependencyIdentity::ViewColumn(id, _) => {
+            let (name, view) = catalog.get_view_by_id(*id)?;
+            let kind = if view.is_materialized() {
+                "materialized-view"
+            } else {
+                "view"
+            };
+            (kind, name)
+        }
+        DependencyIdentity::TableColumn(id, _) | DependencyIdentity::ColumnDefault(id, _) => {
+            ("table", catalog.get_table_by_id(*id)?.0)
+        }
+        DependencyIdentity::Sequence(name) => ("sequence", catalog.get_sequence_impl(name)?.name()),
+        DependencyIdentity::Type(ty) => ("type", ty.name_in_catalog(catalog)?),
+        DependencyIdentity::Operator(identity) => {
+            let operands = identity.operands();
+            let name = identity.name().full_name()?;
+            let left = resource_type(operands.left(), catalog);
+            let right = resource_type(Some(operands.right()), catalog);
+            return Some(DescribeReference::Object(DescribeObjectReference::from(
+                operator_id(&name, &left, &right).as_str(),
+            )));
+        }
+        DependencyIdentity::Routine(_) => return None,
+        DependencyIdentity::Relation(name) | DependencyIdentity::Column(name, _) => {
             let kind = match catalog.object_kind(name)? {
                 Kind::Table => "table",
                 Kind::View => "view",

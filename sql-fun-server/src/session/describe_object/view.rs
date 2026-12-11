@@ -16,6 +16,7 @@ use ::sql_fun_server_api::payloads::{
     DescribeViewQuery, ListObjectKind,
 };
 use ::sql_fun_sqlast::{
+    ast::Dialect,
     context::{
         BaseParseContext, NamedCatalogKind,
         dependency::{DependencyIdentity, DependencyRegistration},
@@ -52,7 +53,7 @@ impl<'a> ViewTarget<'a> {
             .map(|rule| {
                 let identity = rule.identity();
                 attachment_reference(
-                    NamedCatalogKind::Rule(identity.target()),
+                    NamedCatalogKind::Rule(self.name),
                     ListObjectKind::Rule,
                     identity.name(),
                 )
@@ -68,7 +69,15 @@ impl<'a> ViewTarget<'a> {
             .map(|trigger| {
                 let identity = trigger.identity();
                 attachment_reference(
-                    NamedCatalogKind::Trigger(identity.relation()),
+                    NamedCatalogKind::Trigger(
+                        if identity.relation().is_none()
+                            && Dialect::from(self.catalog.metadata()) == Dialect::sqlite()
+                        {
+                            None
+                        } else {
+                            Some(self.name)
+                        },
+                    ),
                     ListObjectKind::Trigger,
                     identity.name(),
                 )
@@ -132,8 +141,8 @@ impl DescribeTarget for ViewTarget<'_> {
     }
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        let relation = DependencyIdentity::Relation(self.name.clone());
-        let defaults = DependencyIdentity::ViewDefault(self.name.clone());
+        let relation = DependencyIdentity::View(self.view.id());
+        let defaults = DependencyIdentity::ViewDefault(self.view.id());
         related_references(
             self.catalog,
             &relation,
@@ -145,7 +154,7 @@ impl DescribeTarget for ViewTarget<'_> {
     }
 
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        let relation = DependencyIdentity::Relation(self.name.clone());
+        let relation = DependencyIdentity::View(self.view.id());
         related_references(
             self.catalog,
             &relation,
@@ -196,14 +205,14 @@ pub(super) fn describe_query(
             Ok(DescribeViewColumn::new(
                 name.map(ColumnName::as_str),
                 sql_type,
-                expression_definition(column.expression())?,
-                expression_definition(default)?,
+                expression_definition(catalog, column.expression())?,
+                expression_definition(catalog, default)?,
             ))
         })
         .collect::<Result<_, JsonRpcError>>()?;
     Ok(DescribeViewQuery::new(
         columns,
-        ::serde_json::to_value(query.definition())?,
+        ::serde_json::to_value(query.definition_in(catalog))?,
     ))
 }
 
@@ -253,9 +262,10 @@ mod test_describe_query {
 }
 
 fn expression_definition(
+    catalog: &dyn BaseParseContext,
     expression: Option<&SemScalarExpr>,
 ) -> Result<Option<::serde_json::Value>, ::serde_json::Error> {
     expression
-        .map(|value| ::serde_json::to_value(value.definition()))
+        .map(|value| ::serde_json::to_value(value.definition_in(catalog)))
         .transpose()
 }

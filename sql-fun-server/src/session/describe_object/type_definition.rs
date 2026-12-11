@@ -15,10 +15,10 @@ use ::sql_fun_server_api::payloads::{
 };
 use ::sql_fun_sqlast::{
     context::{BaseParseContext, dependency::DependencyIdentity},
-    names::{FullName, TableName},
+    names::FullName,
     sem::{
         BuiltinTypeDefinition, CompositeFieldDefinition, CreateCompositeType, CreateDomain,
-        DeclarationCollation, TypeCategory, TypeDefinition, TypeReference, TypeStorage,
+        DeclarationCollation, TableId, TypeCategory, TypeDefinition, TypeReference, TypeStorage,
     },
 };
 use std::collections::HashSet;
@@ -53,17 +53,22 @@ impl<'a> TypeTarget<'a> {
         }
     }
 
-    fn relation_reference(&self, name: &FullName) -> Option<DescribeObjectReference> {
-        match reference(self.catalog, &DependencyIdentity::Relation(name.clone()))? {
+    fn relation_reference(&self, id: TableId) -> Option<DescribeObjectReference> {
+        match reference(self.catalog, &DependencyIdentity::Table(id))? {
             DescribeReference::Object(object) => Some(object),
             _ => None,
         }
     }
 
     fn properties(&self, collatable: Option<bool>) -> DescribePhysicalTypeProperties {
-        let layout = self.definition.physical_layout().map(|layout| {
-            DescribePhysicalTypeLayout::new(layout.length(), layout.alignment(), layout.by_value())
-        });
+        let layout = if let Some(layout) = self.definition.physical_layout()
+            && let (Some(length), Some(alignment), Some(by_value)) =
+                (layout.length(), layout.alignment(), layout.by_value())
+        {
+            Some(DescribePhysicalTypeLayout::new(length, alignment, by_value))
+        } else {
+            None
+        };
         let storage = self.definition.storage().map(|storage| match storage {
             TypeStorage::Plain => DescribeTypeStorage::Plain,
             TypeStorage::External => DescribeTypeStorage::External,
@@ -120,17 +125,19 @@ impl<'a> TypeTarget<'a> {
         DescribeTypeForm::array(type_reference(self.catalog, element, None))
     }
 
-    fn relation_row_form(&self, relation: &TableName) -> DescribeTypeForm {
-        let name = relation.full_name();
-        let reference = self.relation_reference(name);
+    fn relation_row_form(&self, relation: &TableId) -> DescribeTypeForm {
+        let Some((name, _)) = self.catalog.get_table_by_id(*relation) else {
+            return DescribeTypeForm::relation_row("", None);
+        };
+        let reference = self.relation_reference(*relation);
         DescribeTypeForm::relation_row(
             &name.to_string(),
             reference.as_ref().map(DescribeObjectReference::resource_id),
         )
     }
 
-    fn relation_row_creation(&self, relation: &TableName) -> DescribeMetadata<DescribeLocation> {
-        if let Some(table) = self.catalog.get_table_impl(relation.full_name())
+    fn relation_row_creation(&self, relation: &TableId) -> DescribeMetadata<DescribeLocation> {
+        if let Some((_, table)) = self.catalog.get_table_by_id(*relation)
             && let Some(source) = location(table)
         {
             DescribeMetadata::Present(source)
@@ -243,7 +250,7 @@ impl DescribeTarget for TypeTarget<'_> {
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
         let mut seen = HashSet::new();
         let references = if let TypeDefinition::TableRef(relation, _) = self.definition {
-            self.relation_reference(relation.full_name())
+            self.relation_reference(*relation)
                 .map(DescribeReference::Object)
                 .into_iter()
                 .collect()

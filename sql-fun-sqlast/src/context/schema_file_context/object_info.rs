@@ -2,7 +2,8 @@ use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ExtensionDefinition, ExtensionInfoRead, ObjectInfoRead, TypeInfoRead, ViewInfoRead,
+        BaseParseContext, ExtensionDefinition, ExtensionInfoRead, ObjectInfoRead, TypeInfoRead,
+        ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext, view_info::ViewDependencies},
     },
     names::FullName,

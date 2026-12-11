@@ -21,11 +21,11 @@ use ::sql_fun_server_api::payloads::{
 use ::sql_fun_sqlast::{
     ast::{Deferrability, Dialect, ForeignKeyAction, ForeignKeyMatchType, GeneratedColumnMode},
     context::{BaseParseContext, NamedCatalogKind},
-    names::{ColumnName, FullName, TableName},
+    names::{ColumnName, FullName},
     sem::{
         ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, ColumnNullabilityConstraint,
-        Constraint, CreateTable, Kind, PrimaryKeyColumnConstraint, ReplicaIdentity, SemScalarExpr,
-        TriggerIdentity,
+        Constraint, CreateTable, PrimaryKeyColumnConstraint, ReplicaIdentity, SemScalarExpr,
+        TableId, TriggerIdentity,
     },
 };
 
@@ -111,7 +111,7 @@ impl DescribeTarget for TableTarget<'_> {
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
         retained_subset(
             self.table
-                .dependency_identities(self.name)
+                .dependency_identities()
                 .flat_map(|identity| self.catalog.dependency_targets(&identity))
                 .filter_map(|target| reference(self.catalog, target))
                 .collect(),
@@ -121,7 +121,7 @@ impl DescribeTarget for TableTarget<'_> {
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
         retained_subset(
             self.table
-                .dependency_identities(self.name)
+                .dependency_identities()
                 .flat_map(|identity| self.catalog.registered_dependents(&identity))
                 .filter_map(|edge| reference(self.catalog, edge.dependent()))
                 .collect(),
@@ -243,7 +243,7 @@ fn inline_constraints(
                 key.name(),
                 Wire::ForeignKey(DescribeForeignKeyConstraint::new(
                     vec![key.column_name().to_string()],
-                    table_resource_id(catalog, key.primary_key_table()),
+                    table_resource_id(catalog, key.primary_key_table_id()),
                     key.primary_key_column().map(|name| vec![name.to_string()]),
                     key.supporting_index()
                         .map(|name| format!("index:{}", resource_name(name))),
@@ -283,11 +283,9 @@ fn replica_identity(value: &ReplicaIdentity) -> DescribeReplicaIdentity {
     }
 }
 
-fn table_resource_id(catalog: &dyn BaseParseContext, table: Option<&TableName>) -> Option<String> {
-    table
-        .map(TableName::full_name)
-        .filter(|name| catalog.object_kind(name) == Some(Kind::Table))
-        .map(|name| format!("table:{}", resource_name(name)))
+fn table_resource_id(catalog: &dyn BaseParseContext, table: Option<TableId>) -> Option<String> {
+    let (name, _) = catalog.get_table_by_id(table?)?;
+    Some(format!("table:{}", resource_name(name)))
 }
 
 impl TableTarget<'_> {
@@ -340,7 +338,7 @@ impl TableTarget<'_> {
                     .iter()
                     .map(ToString::to_string)
                     .collect(),
-                table_resource_id(self.catalog, key.target_table()),
+                table_resource_id(self.catalog, key.target_table_id()),
                 key.target_columns()
                     .map(|columns| columns.iter().map(ToString::to_string).collect()),
                 key.supporting_index()
@@ -355,7 +353,7 @@ impl TableTarget<'_> {
                 ),
                 foreign_options(key.match_type(), key.deferrability(), key.validated()),
                 if let Some(Some(constraint)) = key.temporal_key()
-                    && let Some(owner) = table_resource_id(self.catalog, key.target_table())
+                    && let Some(owner) = table_resource_id(self.catalog, key.target_table_id())
                 {
                     Some(DescribeConstraintReference::new(&owner, constraint))
                 } else {
@@ -375,7 +373,7 @@ impl TableTarget<'_> {
         self.catalog
             .indexes_for_relation(self.name)
             .into_iter()
-            .find(|index| index.owning_constraint() == Some((self.name, constraint)))
+            .find(|index| index.owning_constraint() == Some(constraint))
             .map(|index| format!("index:{}", resource_name(index.name())))
     }
 
@@ -408,7 +406,7 @@ impl TableTarget<'_> {
                 };
                 self.catalog.trigger(&identity)?;
                 Some(named_resource_id(
-                    NamedCatalogKind::Trigger(identity.relation()),
+                    NamedCatalogKind::Trigger(if sqlite { None } else { Some(self.name) }),
                     "trigger",
                     name,
                 ))
@@ -422,7 +420,7 @@ impl TableTarget<'_> {
             .filter_map(|identity| {
                 self.catalog.rule(identity)?;
                 Some(named_resource_id(
-                    NamedCatalogKind::Rule(identity.target()),
+                    NamedCatalogKind::Rule(self.name),
                     "rule",
                     identity.name(),
                 ))

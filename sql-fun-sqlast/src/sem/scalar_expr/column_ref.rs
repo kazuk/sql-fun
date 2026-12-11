@@ -667,6 +667,7 @@ crate::sem::definition::definition_enum!(ColumnReferenceExpr {
         TableColumn,
         SystemColumn,
         ViewColumn,
+        PendingTableColumn,
         TableFuncColumn,
         JsonTableColumn,
         XmlTableColumn,

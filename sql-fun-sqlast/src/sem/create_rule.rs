@@ -1,7 +1,6 @@
 mod ast;
 
 use crate::{
-    context::BaseParseContext,
     names::{FullName, LocalName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnRename, ParseContext,
@@ -147,16 +146,7 @@ impl RuleReferences {
         &self.0
     }
     /// Currently effective analyzed definitions, in attachment order.
-    /// Tombstones are excluded, and replacement uses the current definition.
-    pub fn resolve<'a>(
-        &self,
-        context: &'a (impl BaseParseContext + ?Sized),
-    ) -> Vec<&'a CreateRule> {
-        self.0
-            .iter()
-            .filter_map(|identity| context.rule(identity))
-            .collect()
-    }
+
     pub(crate) fn associate(&mut self, identity: &RuleIdentity) {
         if !self.0.contains(identity) {
             self.0.push(identity.clone());

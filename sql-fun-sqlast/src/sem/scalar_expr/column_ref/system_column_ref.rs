@@ -101,7 +101,8 @@ impl SystemColumnRef {
 }
 
 crate::sem::definition::definition_struct!(SystemColumnRef {
-    plain: [alias, column, attribute, table],
+    plain: [alias, column, attribute],
     nested: [],
     analysis: [column_type, source_nullable],
+    relation: "table" = get_table_by_id(table),
 });

@@ -64,11 +64,13 @@ impl DescribeTarget for SequenceTarget<'_> {
     }
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        if let Some(owner) = self.sequence.owned_by()
-            && let Some(reference) = reference(
-                self.catalog,
-                &DependencyIdentity::Relation(owner.full_name().clone()),
-            )
+        let owner = self
+            .sequence
+            .owning_table_id()
+            .map(DependencyIdentity::Table)
+            .or_else(|| self.sequence.owning_view_id().map(DependencyIdentity::View));
+        if let Some(owner) = owner
+            && let Some(reference) = reference(self.catalog, &owner)
         {
             DescribeMetadata::Partial(vec![reference])
         } else {

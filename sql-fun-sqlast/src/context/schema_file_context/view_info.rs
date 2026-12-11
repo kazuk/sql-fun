@@ -1382,7 +1382,7 @@ mod registered_view_drop_tests {
     }
 
     #[test]
-    fn view_drop_preserves_table_when_column_cascade_is_unplanned() -> testresult::TestResult {
+    fn view_drop_cascades_to_table_column_and_check() -> testresult::TestResult {
         let parent = column_rename::schema(&[
             "CREATE VIEW public.v AS SELECT 1 AS n",
             "CREATE TABLE public.t (payload public.v, x integer CHECK (payload IS NULL))",
@@ -1390,21 +1390,28 @@ mod registered_view_drop_tests {
         .freeze();
         let result =
             apply_ownership_sql(column_rename::child(&parent), "DROP VIEW public.v CASCADE")?;
-        assert!(!result.ast().as_drop_view().unwrap().applicable());
+        assert!(result.ast().as_drop_view().unwrap().applicable());
         assert!(
             result
                 .context()
                 .get_view_impl(&column_rename::name("v"))
-                .is_some()
+                .is_none()
         );
         let name = column_rename::name("t");
-        assert_eq!(
-            result
-                .context()
-                .get_table_impl(&name)
+        let table = result.context().get_table_impl(&name).unwrap();
+        let x = ColumnName::from("x");
+        assert_eq!(table.column_names(), vec![x.clone()]);
+        assert!(
+            table
+                .get_column_def(&x)
                 .unwrap()
-                .column_names(),
-            parent.get_table_impl(&name).unwrap().column_names(),
+                .constraints()
+                .iter()
+                .all(|c| c.as_check().is_none())
+        );
+        assert_eq!(
+            parent.get_table_impl(&name).unwrap().column_names().len(),
+            2
         );
         Ok(())
     }
@@ -1610,8 +1617,14 @@ mod registered_view_drop_tests {
         let result = apply_ownership_sql(
             column_rename::child(&catalog),
             "DROP MATERIALIZED VIEW public.mv CASCADE",
+        )?;
+        assert!(!result.ast().as_drop_view().unwrap().applicable());
+        assert!(
+            result
+                .context()
+                .get_view_impl(&column_rename::name("mv"))
+                .is_some()
         );
-        assert!(result.is_err());
         assert!(catalog.get_view_impl(&column_rename::name("mv")).is_some());
         assert!(
             catalog

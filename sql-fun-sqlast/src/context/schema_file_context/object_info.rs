@@ -2,7 +2,8 @@ use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ExtensionInfoRead, ObjectInfoRead, TypeInfoRead, ViewInfoRead,
+        BaseParseContext, ExtensionInfoRead, ObjectInfoRead, TableInfoRead, TypeInfoRead,
+        ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext, view_info::ViewDependencies},
     },
     names::FullName,
@@ -76,9 +77,12 @@ impl SchemaCatalog {
     }
     pub(super) fn store_table(&mut self, name: &FullName, definition: &CreateTable) {
         let name = self.relation_identity(name);
+        if self.get_table_impl(&name).is_none() {
+            self.renamed_types.remove(&name);
+        }
         self.renamed_relations.remove(&name);
         self.renamed_tables.remove(&name);
-        self.renamed_types.remove(&name);
+
         self.view_tombstones.remove(&name);
         self.tables.insert_create_table(&name, definition);
         self.objects.insert(&name.to_string(), Kind::table());

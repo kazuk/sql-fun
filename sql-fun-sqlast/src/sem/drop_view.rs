@@ -1,8 +1,13 @@
+use std::sync::Arc;
+
 use crate::{
     ast::{self, Dialect, Name, ObjectKind},
     context::{
         ParseContext,
-        dependency::{DependencyDropAnalysis, DependencyIdentity, DependencyRegistration},
+        dependency::{
+            DependencyDropAnalysis, DependencyIdentity, DependencyRegistration,
+            DependencyRemovalSource,
+        },
     },
     names::{CatalogName, FullName, ViewName},
     sem::{
@@ -454,7 +459,7 @@ impl DropView {
             context,
             &targets,
             self.behavior.is_cascade(),
-        ) {
+        )? {
             Ok(removals) => self.dependency_removals = removals,
             Err(dependent) => {
                 self.applicable = false;
@@ -469,11 +474,13 @@ impl DropView {
                 return Ok(());
             }
         }
-        if let Some(edge) = self
-            .dependency_removals
-            .iter()
-            .find(|edge| matches!(edge.dependent(), DependencyIdentity::TableColumn(..)))
-        {
+        let planned = Arc::new(self.clone());
+        let source = DependencyRemovalSource::from_view_drop(&planned)
+            .with_dependents(&self.dependency_removals);
+        for edge in &self.dependency_removals {
+            if edge.supports_removal_in(context, source)? {
+                continue;
+            }
             let Some(name) = edge.dependent().diagnostic_name(context) else {
                 return AnalysisError::raise_unexpected_input("dependent column has no relation");
             };

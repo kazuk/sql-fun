@@ -521,11 +521,6 @@ impl DependencyRegistration {
         self.action.supports_removal(source)
     }
 
-    pub(crate) fn is_unplanned_column_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
-        matches!(self.dependent(), DependencyIdentity::TableColumn(..))
-            && !self.supports_removal(source)
-    }
-
     pub(crate) fn supports_removal_in(
         &self,
         context: &impl ParseContext,
@@ -609,8 +604,8 @@ impl DependencyDropAnalysis {
         context: &impl ParseContext,
         target: DependencyIdentity,
         cascade: bool,
-    ) -> Option<Vec<DependencyRegistration>> {
-        self.resolve_all(context, &[target], cascade).ok()
+    ) -> Result<Option<Vec<DependencyRegistration>>, AnalysisError> {
+        Ok(self.resolve_all(context, &[target], cascade)?.ok())
     }
 
     pub(crate) fn resolve_all(
@@ -618,12 +613,12 @@ impl DependencyDropAnalysis {
         context: &impl ParseContext,
         targets: &[DependencyIdentity],
         cascade: bool,
-    ) -> Result<Vec<DependencyRegistration>, DependencyIdentity> {
-        let (visited, ordered) = self
-            .ordered_removals(context, targets, cascade, &|_| {
-                Ok::<_, std::convert::Infallible>(Vec::new())
-            })
-            .unwrap_or_else(|never| match never {});
+    ) -> Result<Result<Vec<DependencyRegistration>, DependencyIdentity>, AnalysisError> {
+        let mut visited: HashSet<_> = targets.iter().cloned().collect();
+        let mut ordered = Vec::new();
+        for target in targets {
+            self.collect(context, target, cascade, &mut visited, &mut ordered)?;
+        }
         if !cascade {
             for identity in targets
                 .iter()
@@ -631,53 +626,13 @@ impl DependencyDropAnalysis {
             {
                 for edge in Self::removal_edges(context, identity) {
                     if !self.is_scheduled_for_removal(edge.dependent(), &visited) {
-                        return Err(edge.dependent().clone());
+                        return Ok(Err(edge.dependent().clone()));
                     }
                 }
             }
         }
         self.removed.extend(visited);
-        Ok(ordered)
-    }
-
-    pub(crate) fn resolve_type_cascade(
-        &self,
-        context: &impl ParseContext,
-        targets: &[DependencyIdentity],
-    ) -> Result<Vec<DependencyRegistration>, AnalysisError> {
-        let (_, ordered) =
-            self.ordered_removals(context, targets, true, &|target| match target {
-                DependencyIdentity::Routine(_) => {
-                    SchemaFileContext::plan_routine_dependents(context, target)
-                }
-                DependencyIdentity::Operator(identity) => Ok(
-                    SchemaFileContext::plan_operator_dependents(context, identity),
-                ),
-                _ => SchemaFileContext::plan_column_dependents(context, target),
-            })?;
-        Ok(ordered)
-    }
-
-    fn ordered_removals<E>(
-        &self,
-        context: &impl ParseContext,
-        targets: &[DependencyIdentity],
-        cascade: bool,
-        additional: &impl Fn(&DependencyIdentity) -> Result<Vec<DependencyRegistration>, E>,
-    ) -> Result<(HashSet<DependencyIdentity>, Vec<DependencyRegistration>), E> {
-        let mut visited: HashSet<_> = targets.iter().cloned().collect();
-        let mut ordered = Vec::new();
-        for target in targets {
-            self.collect(
-                context,
-                target,
-                cascade,
-                additional,
-                &mut visited,
-                &mut ordered,
-            )?;
-        }
-        Ok((visited, ordered))
+        Ok(Ok(ordered))
     }
 
     fn is_scheduled_for_removal(
@@ -741,22 +696,33 @@ impl DependencyDropAnalysis {
             .flat_map(|(_, view)| view.column_dependencies())
             .collect();
         Self::default()
-            .resolve_all(context, &targets, true)
+            .resolve_all(context, &targets, true)?
             .map_err(|_| {
                 AnalysisError::unexpected_input_error("cascading view column removal was blocked")
             })
     }
 
-    fn collect<E>(
+    fn collect(
         &self,
         context: &impl ParseContext,
         target: &DependencyIdentity,
         cascade: bool,
-        additional: &impl Fn(&DependencyIdentity) -> Result<Vec<DependencyRegistration>, E>,
         visited: &mut HashSet<DependencyIdentity>,
         ordered: &mut Vec<DependencyRegistration>,
-    ) -> Result<(), E> {
-        let additional_edges = additional(target)?;
+    ) -> Result<(), AnalysisError> {
+        let additional_edges = if cascade {
+            match target {
+                DependencyIdentity::Routine(_) => {
+                    SchemaFileContext::plan_routine_dependents(context, target)?
+                }
+                DependencyIdentity::Operator(identity) => {
+                    SchemaFileContext::plan_operator_dependents(context, identity)
+                }
+                _ => SchemaFileContext::plan_column_dependents(context, target)?,
+            }
+        } else {
+            Vec::new()
+        };
         for edge in Self::removal_edges(context, target).chain(&additional_edges) {
             let dependent = edge.removal_target();
             if (cascade
@@ -767,7 +733,7 @@ impl DependencyDropAnalysis {
                 && !self.removed.contains(dependent)
                 && visited.insert(dependent.clone())
             {
-                self.collect(context, dependent, cascade, additional, visited, ordered)?;
+                self.collect(context, dependent, cascade, visited, ordered)?;
                 ordered.push(edge.clone().with_dependent(dependent.clone()));
             }
         }

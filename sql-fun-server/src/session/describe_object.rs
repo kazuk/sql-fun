@@ -319,7 +319,7 @@ fn reference(
         DependencyIdentity::TableColumn(id, _) | DependencyIdentity::ColumnDefault(id, _) => {
             ("table", catalog.get_table_by_id(*id)?.0)
         }
-        DependencyIdentity::Sequence(name) => ("sequence", catalog.get_sequence_impl(name)?.name()),
+        DependencyIdentity::Sequence(id) => ("sequence", catalog.get_sequence_by_id(*id)?.0),
         DependencyIdentity::Type(ty) => ("type", ty.name_in_catalog(catalog)?),
         DependencyIdentity::Operator(identity) => {
             let operands = identity.operands();
@@ -342,6 +342,12 @@ fn reference(
             };
             (kind, name)
         }
+        DependencyIdentity::GeneratedColumn(..)
+        | DependencyIdentity::InlineCheck(..)
+        | DependencyIdentity::Cast(_)
+        | DependencyIdentity::OperatorClass(..)
+        | DependencyIdentity::Rule(_)
+        | DependencyIdentity::Trigger(_) => return None,
     };
     Some(DescribeReference::Object(DescribeObjectReference::from(
         format!("{kind}:{}", resource_name(name)).as_str(),

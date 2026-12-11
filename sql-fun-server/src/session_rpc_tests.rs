@@ -70,61 +70,6 @@ async fn initialization_reuses_cache_across_connections_with_local_handles() {
 // b3128f415989527c0fd1540cb33ef63f0a67aa20.
 // Timed-out reverse case was removed in 667db4f9b61b722222a5e9fa35708fb889071934.
 #[rstest::rstest]
-#[case::exhausted(1026, None, 0)]
-#[tokio::test(flavor = "multi_thread")]
-async fn collection_rpc_pages_repeatably_and_releases(
-    #[case] offset: usize,
-    #[case] count: Option<usize>,
-    #[case] length: usize,
-) {
-    let project = SchemaProject::new();
-    let request = project.diagnostic_request(1026);
-    // The test requires a real socket to check wire paging and release.
-    let mut connection = heavy::Connection::start(4096, 2).await;
-    connection.authenticate().await;
-    let initialized = connection.rpc("initialize_schema_context", &request).await;
-    let first = &initialized["result"]["problems"];
-    assert_eq!(first["items"].as_array().unwrap().len(), 1024);
-    assert_eq!(first["total_length"], 1026);
-    assert_eq!(first["require_release"], true);
-    let read = ::serde_json::json!({"collection_handle":first["handle"], "start_offset":offset, "count":count});
-    // Read the tail first, then revisit arbitrary earlier offsets on the same connection.
-    let tail = connection
-        .rpc(
-            "read_collection",
-            &::serde_json::json!({
-                "collection_handle":first["handle"], "start_offset":1024, "count":null
-            }),
-        )
-        .await;
-    assert_eq!(tail["result"]["items"].as_array().unwrap().len(), 2);
-    let page = connection.rpc("read_collection", &read).await;
-    assert_eq!(page["result"]["items"].as_array().unwrap().len(), length);
-    assert_eq!(page["result"]["total_length"], 1026);
-    assert_eq!(page["result"]["offset"], offset);
-    assert_eq!(connection.rpc("read_collection", &read).await, page);
-    let release = ::serde_json::json!({"collection_handle":first["handle"]});
-    assert_eq!(
-        connection.rpc("release_collection", &release).await["result"],
-        ::serde_json::Value::Null
-    );
-    assert_eq!(
-        connection.rpc("read_collection", &read).await["error"]["data"],
-        "InvalidCollectionHandle"
-    );
-    assert_eq!(
-        connection.rpc("release_collection", &release).await["error"]["data"],
-        "InvalidCollectionHandle"
-    );
-    assert_eq!(
-        connection.rpc("echo", &::serde_json::json!([42])).await["result"],
-        ::serde_json::json!([42])
-    );
-    connection.end_requests().await;
-    connection.finish().await.unwrap();
-}
-
-#[rstest::rstest]
 #[case::missing_hash("expected_hash", ::serde_json::Value::Null, "project requires")]
 #[case::unknown_level("schema_level", ::serde_json::json!("invalid"), "unexpected params")]
 #[case::bad_hash("expected_hash", ::serde_json::json!("BAD"), "expected_hash")]

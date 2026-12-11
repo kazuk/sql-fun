@@ -100,12 +100,6 @@ impl SemScalarExprNode for ColumnReferenceExpr {
 }
 
 impl ColumnReferenceExpr {
-    /// Serialize the retained column reference without analysis state.
-    #[must_use]
-    pub const fn definition(&self) -> impl ::serde::Serialize + '_ {
-        DefinitionRef::new(self)
-    }
-
     /// Serialize this column binding using names from the effective catalog.
     #[must_use]
     pub fn definition_in<'a>(

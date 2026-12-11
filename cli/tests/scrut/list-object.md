@@ -139,3 +139,83 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 PASS enum-order
 1 cases: 1 passed, 0 failed or errored
 ```
+
+## Describe listed indexes with equal local names
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> printf '%s\n' \
+>   'CREATE SCHEMA index_sample;' \
+>   'CREATE TABLE postgres.index_sample.entries(id int4, extra int4);' \
+>   'CREATE UNIQUE INDEX "entry.keys" ON postgres.index_sample.entries' \
+>   '  (COALESCE(id, 0), id DESC) INCLUDE (extra) WITH (fillfactor = 80)' \
+>   '  WHERE id IS NOT NULL;' \
+>   'ALTER INDEX postgres.index_sample."entry.keys"' \
+>   '  ALTER COLUMN 1 SET STATISTICS 12;' \
+>   'CREATE INDEX "entry.keys" ON public.entries(id);' \
+>   'CREATE INDEX old_index ON public.entries(id);' \
+>   'ALTER INDEX public.old_index RENAME TO renamed_index;' \
+>   >> sqlfun.develop.sql
+> for schema in index_sample public; do
+>   resource_id=$("$SQL_FUN_BIN" list-object --kind index \
+>     --schema "$schema" --json |
+>     jq -r '.[] | select(.qualified_name | contains("entry.keys")) | .resource_id')
+>   "$SQL_FUN_BIN" describe-object "$resource_id" |
+>     jq -c '[.resource_id, .definition.kind, .creation.status, .alterations.status,
+>       (.definition.attributes.value | .relation.value.resource_id,
+>         .unique, (.predicate | (. // {}) | keys[0]), .settings.storage_parameters.fillfactor,
+>         .settings.statistics_targets[0]),
+>       (.definition.children.value |
+>         [.keys[] | (.element | keys[0]), .order], (.includes | length)),
+>       .dependencies.status]'
+> done
+["index:postgres.index_sample.entry%2Ekeys","Index","not_retained","not_retained","table:postgres.index_sample.entries",true,"NullTest",{"Integer":80},{"column":1,"target":12},["Expression","Asc","BoundColumn","Desc"],1,"partial"]
+["index:public.entry%2Ekeys","Index","not_retained","not_retained","table:public.entries",false,null,null,null,["BoundColumn","Asc"],0,"partial"]
+```
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> "$SQL_FUN_BIN" describe-object index:public.old_index 2>&1 |
+> grep -o 'code: -32054, message: resource not found'
+code: -32054, message: resource not found
+```
+
+## Describe a constraint-owned index
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> printf '%s\n' 'CREATE TABLE public.owned_entries (id int4,' \
+>   'CONSTRAINT owned_key UNIQUE (id) DEFERRABLE);' \
+>   'CREATE UNIQUE INDEX supporting_index' \
+>   '  ON public.entries(id);' \
+>   'CREATE TABLE public.referencing_entries (entry_id int4,' \
+>   'CONSTRAINT entry_fk FOREIGN KEY (entry_id)' \
+>   '  REFERENCES public.entries(id));' \
+>   >> sqlfun.develop.sql
+> resource_id=$("$SQL_FUN_BIN" list-object --kind index \
+>   --name-prefix owned_key --json |
+>   jq -r '.[0].resource_id')
+> "$SQL_FUN_BIN" describe-object "$resource_id" |
+>   jq -r '.resource_id, .definition.attributes.value.deferrable,
+>     (.definition.attributes.value.owning_constraint | .kind, .name),
+>     .definition.children.value.keys[0].element.ColumnName'
+index:public.owned_key
+true
+constraint
+owned_key
+id
+```
+
+## Describe a registered dependent of an index
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> resource_id=$("$SQL_FUN_BIN" list-object --kind index \
+>   --name-prefix supporting_index --json |
+>   jq -r '.[0].resource_id')
+> "$SQL_FUN_BIN" describe-object "$resource_id" |
+>   jq -r '.dependents.status, (.dependents.value[] | .owner_resource_id, .name)'
+partial
+table:public.referencing_entries
+entry_fk
+```

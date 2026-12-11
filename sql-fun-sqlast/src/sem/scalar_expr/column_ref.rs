@@ -26,12 +26,12 @@ pub use self::{
 };
 use crate::{
     ast::{Expr, Name},
-    context::ParseContext,
+    context::{BaseParseContext, ParseContext},
     names::{AliasName, ColumnName, CteName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnDefinition, ColumnRename, DeleteRowColumn,
         DeleteRowVersion, SemScalarExpr, TypeReference, ViewId, WildcardQualifiers,
-        WildcardRewriteError, data_source::MergeRecordRole,
+        WildcardRewriteError, data_source::MergeRecordRole, definition::DefinitionRef,
         query_access::AccessColumn as QueryAccessAccessColumn, scalar_expr::SemScalarExprNode,
         traversal::SemanticVisitor,
     },
@@ -100,6 +100,21 @@ impl SemScalarExprNode for ColumnReferenceExpr {
 }
 
 impl ColumnReferenceExpr {
+    /// Serialize the retained column reference without analysis state.
+    #[must_use]
+    pub const fn definition(&self) -> impl ::serde::Serialize + '_ {
+        DefinitionRef::new(self)
+    }
+
+    /// Serialize this column binding using names from the effective catalog.
+    #[must_use]
+    pub fn definition_in<'a>(
+        &'a self,
+        catalog: &'a dyn BaseParseContext,
+    ) -> impl ::serde::Serialize + 'a {
+        DefinitionRef::with_catalog(self, Some(catalog))
+    }
+
     pub(crate) fn matches_column(&self, rename: &ColumnRename) -> bool {
         if let Self::TableColumn(value) = self {
             value.matches_column(rename)

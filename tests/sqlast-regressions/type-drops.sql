@@ -54,3 +54,29 @@ CREATE CAST (public.cascade_cast_source AS public.cascade_cast_target)
 WITH INOUT AS IMPLICIT;
 DROP TYPE public.cascade_cast_source CASCADE;
 CREATE TYPE public.cascade_cast_source AS ENUM ('new');
+
+CREATE FUNCTION public.type_drop_audit() RETURNS trigger
+    LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+
+CREATE TYPE public.trigger_only_type AS ENUM ('item');
+CREATE TABLE public.trigger_type_owner (value integer);
+CREATE TRIGGER type_guard BEFORE UPDATE ON public.trigger_type_owner FOR EACH ROW
+    WHEN (NULL::public.trigger_only_type[] IS NULL)
+    EXECUTE FUNCTION public.type_drop_audit();
+
+CREATE TYPE public.removed_trigger_type AS ENUM ('item');
+CREATE VIEW public.trigger_view_owner AS SELECT 1 AS value;
+CREATE TRIGGER type_guard AFTER UPDATE ON public.trigger_view_owner FOR EACH STATEMENT
+    WHEN (NULL::public.removed_trigger_type[] IS NULL)
+    EXECUTE FUNCTION public.type_drop_audit();
+DROP VIEW public.trigger_view_owner RESTRICT;
+DROP TYPE public.removed_trigger_type RESTRICT;
+
+CREATE TYPE public.cascaded_trigger_type AS ENUM ('item');
+CREATE TABLE public.trigger_view_base (value integer);
+CREATE VIEW public.cascaded_trigger_view AS SELECT value FROM public.trigger_view_base;
+CREATE TRIGGER type_guard AFTER UPDATE ON public.cascaded_trigger_view FOR EACH STATEMENT
+    WHEN (NULL::public.cascaded_trigger_type[] IS NULL)
+    EXECUTE FUNCTION public.type_drop_audit();
+DROP TABLE public.trigger_view_base CASCADE;
+DROP TYPE public.cascaded_trigger_type RESTRICT;

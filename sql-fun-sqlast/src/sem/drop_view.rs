@@ -167,7 +167,7 @@ impl DropView {
         {
             statement.resolve_registered_dependencies(context)?;
         }
-        if statement.applicable {
+        if statement.applicable && context.dialect() == Dialect::sqlite() {
             statement.resolve_trigger_removals(context)?;
         }
         Ok(statement)
@@ -188,24 +188,17 @@ impl DropView {
         &mut self,
         context: &impl ParseContext,
     ) -> Result<(), AnalysisError> {
-        let sqlite = context.dialect() == Dialect::sqlite();
         // Turso 0.8.3 leaves trigger entries when removing a view.
-        if sqlite && Self::is_turso(context) {
+        if Self::is_turso(context) {
             return Ok(());
         }
         for id in &self.removals {
-            let Some((name, view)) = context.get_view_by_id(*id) else {
+            let Some((_, view)) = context.get_view_by_id(*id) else {
                 return AnalysisError::raise_unexpected_input("DROP VIEW definition missing");
             };
             if let Some(triggers) = view.triggers() {
                 self.trigger_removals
-                    .extend(triggers.names().iter().map(|trigger| {
-                        if sqlite {
-                            TriggerIdentity::sqlite(trigger)
-                        } else {
-                            TriggerIdentity::postgres(name, trigger)
-                        }
-                    }));
+                    .extend(triggers.names().iter().map(TriggerIdentity::sqlite));
             }
         }
         Ok(())

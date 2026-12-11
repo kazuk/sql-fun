@@ -104,10 +104,10 @@ currently leaves that extension in the catalog
 ([#1527](https://github.com/kazuk/sql-fun/issues/1527)).
 A cascade also removes dependent operator overloads and operator classes.
 Unnamed inline CHECK constraints are also removed when they depend on a
-dropped type or column. A cascade that requires removing a rule or trigger
-reports an unsupported-cascade diagnostic. The shared removal actions are
-tracked in [#1514](https://github.com/kazuk/sql-fun/issues/1514) for triggers
-and [#1515](https://github.com/kazuk/sql-fun/issues/1515) for rules. Index
+dropped type or column. A cascade also removes triggers that depend on the
+dropped type. A cascade that requires removing a rule reports an
+unsupported-cascade diagnostic
+([#1515](https://github.com/kazuk/sql-fun/issues/1515)). Index
 expression and predicate dependencies are tracked in
 [#1508](https://github.com/kazuk/sql-fun/issues/1508).
 

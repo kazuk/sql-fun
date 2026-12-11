@@ -31,7 +31,14 @@ available to subsequent statements in the same schema analysis.
 
 Named types referenced in a PostgreSQL trigger's `WHEN` expression can
 prevent a type drop under `RESTRICT`. Replacing or dropping the trigger
-updates those dependencies.
+updates those dependencies. Dropping the owning table or view through
+`DROP TABLE` or `DROP VIEW` removes its triggers even under `RESTRICT`.
+A later type drop is then free of those trigger dependencies.
+
+`DROP FUNCTION` can currently leave dependent triggers in the analyzed schema
+([#1185](https://github.com/kazuk/sql-fun/issues/1185)). A view removed by
+`DROP FUNCTION ... CASCADE` or `DROP OPERATOR ... CASCADE` can leave its
+triggers' type dependencies behind ([#1513](https://github.com/kazuk/sql-fun/pull/1513)).
 
 SQLite `DROP TRIGGER` uses the schema-scoped trigger namespace, comparing ASCII
 identifiers without case sensitivity. An unqualified name searches TEMP, main,

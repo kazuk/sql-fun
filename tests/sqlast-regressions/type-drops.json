@@ -60,7 +60,7 @@
   },
   {
     "name": "unsupported_cascade_is_diagnosed",
-    "sql": "DROP TYPE public.cast_source CASCADE",
+    "sql": "DROP TYPE public.blocked_type CASCADE",
     "expected": {"diagnostics": ["drop_type_unsupported_cascade"], "columns": []}
   },
   {

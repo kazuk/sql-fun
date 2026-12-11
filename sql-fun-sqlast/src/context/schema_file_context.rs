@@ -150,7 +150,7 @@ pub(super) struct SchemaCatalog {
     // Concrete TypeReference spelling preserves canonical FullName + array identity.
     casts: std::collections::HashMap<
         TypeReference,
-        std::collections::HashMap<TypeReference, CastDefinition>,
+        std::collections::HashMap<TypeReference, Option<CastDefinition>>,
     >,
     binary_operators: TrieMap<OperatorDefinition>,
     operator_links: std::collections::HashMap<OperatorIdentity, Option<OperatorLinks>>,
@@ -2252,7 +2252,7 @@ impl SchemaFileContext {
             .casts
             .entry(source)
             .or_default()
-            .insert(target, cast);
+            .insert(target, Some(cast));
     }
 }
 #[cfg(test)]

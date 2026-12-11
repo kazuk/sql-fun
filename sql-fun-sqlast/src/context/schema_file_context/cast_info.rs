@@ -1,7 +1,41 @@
 use crate::{
-    context::{CastCatalogLayer, CastInfoRead, schema_file_context::SchemaCatalog},
-    sem::{CastDefinition, TypeReference},
+    context::{
+        CastCatalogLayer, CastInfoRead, SchemaFileContext,
+        dependency::{CastIdentity, CatalogDependent, DependencyRemovalSource},
+        schema_file_context::SchemaCatalog,
+    },
+    sem::{AnalysisError, CastDefinition, TypeReference},
 };
+
+#[derive(Debug)]
+pub(super) struct DependentCast(std::sync::Arc<CastIdentity>);
+
+impl DependentCast {
+    pub(super) const fn new(identity: std::sync::Arc<CastIdentity>) -> Self {
+        Self(identity)
+    }
+}
+
+impl CatalogDependent for DependentCast {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        _source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        context
+            .inner
+            .catalog
+            .casts
+            .entry(self.0.source().clone())
+            .or_default()
+            .insert(self.0.target().clone(), None);
+        Ok(())
+    }
+}
 
 impl CastInfoRead for SchemaCatalog {
     fn cast_catalog_layer(&self) -> CastCatalogLayer<'_> {
@@ -13,19 +47,31 @@ impl CastInfoRead for SchemaCatalog {
         source: &TypeReference,
         target: &TypeReference,
     ) -> Option<&CastDefinition> {
-        self.casts.get(source)?.get(target)
+        self.casts.get(source)?.get(target)?.as_ref()
+    }
+
+    fn local_cast_is_removed(&self, source: &TypeReference, target: &TypeReference) -> bool {
+        self.casts
+            .get(source)
+            .and_then(|targets| targets.get(target))
+            .is_some_and(Option::is_none)
     }
 
     fn local_cast_sources(&self) -> Vec<TypeReference> {
-        self.casts.keys().cloned().collect()
+        self.casts
+            .iter()
+            .filter(|(_, targets)| targets.values().any(Option::is_some))
+            .map(|(source, _)| source.clone())
+            .collect()
     }
 
     fn local_cast_targets(&self, source: &TypeReference) -> Vec<TypeReference> {
         self.casts
             .get(source)
             .into_iter()
-            .flat_map(|targets| targets.keys())
-            .cloned()
+            .flat_map(|targets| targets.iter())
+            .filter(|(_, declaration)| declaration.is_some())
+            .map(|(target, _)| target.clone())
             .collect()
     }
 }

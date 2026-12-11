@@ -745,6 +745,8 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
             } else {
                 None
             }
+        } else if self.local_cast_is_removed(source_type, target_type) {
+            None
         } else {
             self.parent
                 .get_implicit_cast(source_type, target_type)
@@ -763,7 +765,14 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
             } else {
                 None
             }
-        } else if let Some(cast) = self.parent.get_explicit_cast(source_type, target_type) {
+        } else if !self.local_cast_is_removed(source_type, target_type)
+            && let Some(cast) = self.parent.get_explicit_cast(source_type, target_type)
+            && (cast.element_conversion().is_none()
+                || !self.local_cast_is_removed(
+                    &source_type.element_type(),
+                    &target_type.element_type(),
+                ))
+        {
             Some(cast)
         } else {
             self.io_cast(source_type, target_type)
@@ -776,6 +785,13 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
         target: &TypeReference,
     ) -> Option<&CastDefinition> {
         self.layer.catalog.local_declared_cast(
+            &source.bind_if_known(self.layer.context),
+            &target.bind_if_known(self.layer.context),
+        )
+    }
+
+    fn local_cast_is_removed(&self, source: &TypeReference, target: &TypeReference) -> bool {
+        self.layer.catalog.local_cast_is_removed(
             &source.bind_if_known(self.layer.context),
             &target.bind_if_known(self.layer.context),
         )

@@ -159,6 +159,7 @@
   - [drop_table_wrong_kind](diagnostics/drop_table_wrong_kind.md)
   - [drop_type_cross_database](diagnostics/drop_type_cross_database.md)
   - [drop_type_dependency](diagnostics/drop_type_dependency.md)
+  - [drop_type_unsupported_cascade](diagnostics/drop_type_unsupported_cascade.md)
   - [drop_type_missing](diagnostics/drop_type_missing.md)
   - [drop_type_wrong_kind](diagnostics/drop_type_wrong_kind.md)
   - [drop_view_dependency](diagnostics/drop_view_dependency.md)

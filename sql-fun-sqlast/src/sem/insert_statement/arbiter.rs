@@ -1,3 +1,4 @@
+use crate::sem::definition::Catalog;
 use crate::{
     names::{ColumnName, FullName, TableName},
     sem::Constraint,
@@ -264,11 +265,14 @@ impl crate::sem::definition::Definition for InsertArbiterLookup {
     fn serialize_definition<S: ::serde::Serializer>(
         &self,
         serializer: S,
+        catalog: Catalog<'_>,
     ) -> Result<S::Ok, S::Error> {
         use crate::sem::definition::DefinitionRef;
         use ::serde::Serialize as _;
         match self {
-            Self::Constraint(value) => Some(DefinitionRef::new(value)).serialize(serializer),
+            Self::Constraint(value) => {
+                Some(DefinitionRef::with_catalog(value, catalog)).serialize(serializer)
+            }
             Self::Untargeted | Self::Inferred(_) | Self::NotFound => serializer.serialize_none(),
         }
     }

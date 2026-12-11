@@ -1,3 +1,4 @@
+use crate::sem::definition::Catalog;
 use crate::{
     ast::{Dialect, TypeName},
     context::ParseContext,
@@ -374,6 +375,7 @@ impl<T: ::serde::Serialize> super::definition::Definition for WithTypmod<T> {
     fn serialize_definition<S: ::serde::Serializer>(
         &self,
         serializer: S,
+        _catalog: Catalog<'_>,
     ) -> Result<S::Ok, S::Error> {
         use ::serde::ser::SerializeStruct as _;
         let Self {

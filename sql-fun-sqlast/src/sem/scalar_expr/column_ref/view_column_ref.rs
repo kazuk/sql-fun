@@ -118,7 +118,8 @@ impl ViewColumnRef {
 }
 
 crate::sem::definition::definition_struct!(ViewColumnRef {
-    plain: [alias, column, view_name],
+    plain: [alias, column],
     nested: [unqualified],
     analysis: [column_def, datasource_nullable],
+    relation: "view_name" = get_view_by_id(view_id),
 });

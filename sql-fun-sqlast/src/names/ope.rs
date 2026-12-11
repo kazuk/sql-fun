@@ -93,7 +93,8 @@ impl OperatorName {
         Self::Invalid
     }
 
-    pub(crate) fn full_name(&self) -> Option<FullName> {
+    /// Qualified name for a named operator.
+    pub fn full_name(&self) -> Option<FullName> {
         match self {
             Self::Valid(name) => Some(if let Some(schema) = &name.schema_name {
                 FullName::with_schema(schema.as_str(), &name.op_name)

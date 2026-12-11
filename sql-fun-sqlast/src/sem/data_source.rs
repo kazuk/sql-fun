@@ -523,8 +523,10 @@ impl DataSource {
 }
 
 crate::sem::definition::definition_enum!(DataSource {
-    plain: [CteQuery, Table, View],
+    plain: [CteQuery],
     nested: [
+        Table,
+        View,
         JoinExpr,
         MergeRecord,
         Group,

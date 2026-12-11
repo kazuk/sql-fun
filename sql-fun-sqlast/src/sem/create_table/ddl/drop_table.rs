@@ -138,15 +138,19 @@ impl DropTable {
                 }
             };
         let source = DependencyRemovalSource::from_table_drop(self).with_dependents(&removals);
-        if let Some(edge) = removals
-            .iter()
-            .find(|edge| !supports_removal(edge, context, source))
-        {
-            let name = diagnostic_name(edge.dependent(), context)?;
-            context.report_analysis_problem(AnalysisProblem::DropTable(
-                DropTableProblem::UnsupportedCascade(name),
-            ))?;
-            return Ok(None);
+        for edge in &removals {
+            let dependent = edge.dependent();
+            let requires_extension = dependent.requires_extension_removal(context);
+            if requires_extension || !edge.supports_removal(source) {
+                let name = diagnostic_name(dependent, context)?;
+                let problem = if requires_extension && !self.cascade {
+                    DropTableProblem::Dependency(name)
+                } else {
+                    DropTableProblem::UnsupportedCascade(name)
+                };
+                context.report_analysis_problem(AnalysisProblem::DropTable(problem))?;
+                return Ok(None);
+            }
         }
         application.dependents = removals;
         Ok(Some(application))
@@ -211,29 +215,6 @@ impl TableDropApplication {
             .chain(self.indexes.iter().cloned().map(DependencyIdentity::Index))
             .collect()
     }
-}
-
-fn supports_removal(
-    edge: &DependencyRegistration,
-    context: &impl ParseContext,
-    source: DependencyRemovalSource<'_>,
-) -> bool {
-    if let DependencyIdentity::View(id) = edge.dependent()
-        && let Some((name, view)) = context.get_view_by_id(*id)
-    {
-        let kind = if view.is_materialized() {
-            ObjectKind::MATERIALIZED_VIEW
-        } else {
-            ObjectKind::VIEW
-        };
-        let member = OwnershipIdentity::named(kind, name);
-        if let Some(extension) = context.extension_membership(&member)
-            && context.active_extension() != Some(extension)
-        {
-            return false;
-        }
-    }
-    edge.supports_removal(source)
 }
 
 fn diagnostic_name(

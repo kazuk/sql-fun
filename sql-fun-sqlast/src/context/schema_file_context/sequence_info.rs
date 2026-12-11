@@ -523,11 +523,20 @@ impl SchemaCatalog {
 struct OwnedSequence(FullName);
 
 impl CatalogDependent for OwnedSequence {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
     fn remove(
         &self,
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
+        if source.is_table_drop()
+            && DependencyIdentity::Sequence(self.0.clone()).requires_extension_removal(context)
+        {
+            todo!("remove the extension owning a dependent sequence (#1510)");
+        }
         context.remove_sequence(&self.0, source);
         Ok(())
     }
@@ -540,6 +549,10 @@ struct SequenceDefault {
 }
 
 impl CatalogDependent for SequenceDefault {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
     fn remove(
         &self,
         context: &mut SchemaFileContext,

@@ -39,7 +39,15 @@ impl CatalogDependent for UnimplementedTypeRemoval {
         if self.supports_removal(source) {
             return Ok(());
         }
-        todo!("remove dependent catalog object through its type dependency")
+        match &self.0 {
+            Some(DependencyIdentity::Table(_)) => {
+                todo!("remove surviving table column through its type dependency (#1505)")
+            }
+            Some(DependencyIdentity::View(_)) => {
+                todo!("remove surviving view column through its type dependency (#1197)")
+            }
+            _ => todo!("remove dependent catalog object through its type dependency (#1506)"),
+        }
     }
 }
 
@@ -59,7 +67,9 @@ impl CatalogDependent for GeneratedTableType {
         if context.get_table_by_id(self.0).is_none() || source.removes_table(self.0) {
             return Ok(());
         }
-        todo!("remove generated type independently of its owning table")
+        todo!(
+            "remove generated type through its owning table when the owner must also be removed (#1506)"
+        )
     }
 }
 
@@ -79,7 +89,9 @@ impl CatalogDependent for GeneratedViewType {
         if ViewInfoRead::get_view_by_id(context, self.0).is_none() || source.removes_view(self.0) {
             return Ok(());
         }
-        todo!("remove generated type independently of its owning view")
+        todo!(
+            "remove generated type through its owning view when the owner must also be removed (#1197)"
+        )
     }
 }
 
@@ -87,6 +99,10 @@ impl CatalogDependent for GeneratedViewType {
 struct GeneratedNamedArray(TypeId);
 
 impl CatalogDependent for GeneratedNamedArray {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
     fn remove(
         &self,
         context: &mut SchemaFileContext,
@@ -101,6 +117,10 @@ impl CatalogDependent for GeneratedNamedArray {
 struct CompositeTypeRelation(TypeId);
 
 impl CatalogDependent for CompositeTypeRelation {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
     fn remove(
         &self,
         context: &mut SchemaFileContext,
@@ -126,6 +146,10 @@ impl CatalogDependent for CompositeTypeRelation {
 struct DependentDomain(TypeId);
 
 impl CatalogDependent for DependentDomain {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
     fn remove(
         &self,
         context: &mut SchemaFileContext,
@@ -313,7 +337,7 @@ impl SchemaCatalog {
                 .iter()
                 .any(|edge| edge.dependent() != &array)
         {
-            todo!("apply relation removal with dependent row or array consumers")
+            todo!("apply relation removal with dependent row or array consumers (#1197)")
         }
         self.clear_dependencies(&array);
         self.clear_dependencies(&row);
@@ -755,6 +779,10 @@ mod type_dependency_tests {
 struct OwnedIndex(FullName);
 
 impl CatalogDependent for OwnedIndex {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
     fn remove(
         &self,
         context: &mut SchemaFileContext,
@@ -807,6 +835,10 @@ struct RegisteredForeignKey {
 }
 
 impl CatalogDependent for RegisteredForeignKey {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
     fn remove(
         &self,
         context: &mut SchemaFileContext,
@@ -1707,6 +1739,10 @@ mod tests {
     struct CountRemoval(Arc<AtomicUsize>);
 
     impl CatalogDependent for CountRemoval {
+        fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+            true
+        }
+
         fn remove(
             &self,
             _context: &mut SchemaFileContext,

@@ -396,6 +396,25 @@ enum SerialSequence {
 }
 
 impl SerialSequence {
+    fn staged(definition: CreateSequence) -> Self {
+        Self::Staged(Box::new(definition))
+    }
+
+    const fn published(id: SequenceId) -> Self {
+        Self::Published(id)
+    }
+
+    fn staged_definition(&self) -> Option<&CreateSequence> {
+        match self {
+            Self::Staged(definition) => Some(definition.as_ref()),
+            Self::Published(_) => None,
+        }
+    }
+
+    fn publish(&mut self) {
+        *self = Self::published(self.id());
+    }
+
     fn id(&self) -> SequenceId {
         match self {
             Self::Staged(sequence) => sequence.id(),
@@ -517,7 +536,7 @@ impl CreateTable {
         self.serial_sequences.extend(
             sequences
                 .iter()
-                .map(|sequence| SerialSequence::Published(sequence.id())),
+                .map(|sequence| SerialSequence::published(sequence.id())),
         );
     }
 
@@ -600,10 +619,7 @@ impl CreateTable {
     }
 
     pub(crate) fn retain_serial_sequences(&mut self, sequences: Vec<CreateSequence>) {
-        self.serial_sequences = sequences
-            .into_iter()
-            .map(|sequence| SerialSequence::Staged(Box::new(sequence)))
-            .collect();
+        self.serial_sequences = sequences.into_iter().map(SerialSequence::staged).collect();
     }
 
     pub(crate) fn permits_serial_creation(
@@ -636,10 +652,7 @@ impl CreateTable {
     pub(crate) fn staged_serial_sequences(&self) -> impl Iterator<Item = &CreateSequence> {
         self.serial_sequences
             .iter()
-            .filter_map(|sequence| match sequence {
-                SerialSequence::Staged(definition) => Some(definition.as_ref()),
-                SerialSequence::Published(_) => None,
-            })
+            .filter_map(SerialSequence::staged_definition)
     }
 
     pub(crate) fn serial_sequence_ids(&self) -> impl Iterator<Item = SequenceId> + '_ {
@@ -648,7 +661,7 @@ impl CreateTable {
 
     pub(crate) fn publish_serial_sequences(&mut self) {
         for sequence in &mut self.serial_sequences {
-            *sequence = SerialSequence::Published(sequence.id());
+            sequence.publish();
         }
     }
 

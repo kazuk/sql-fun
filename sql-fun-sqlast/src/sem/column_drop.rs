@@ -203,7 +203,7 @@ impl ColumnDrop {
     }
 
     pub(crate) fn resolve(
-        context: &mut impl ParseContext,
+        context: &impl ParseContext,
         table: &TableName,
         definition: Option<&CreateTable>,
         column: &ColumnName,

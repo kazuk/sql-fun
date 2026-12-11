@@ -2,16 +2,67 @@
 
 use crate::{
     ast::Dialect,
-    context::ParseContext,
-    names::{ColumnName, FullName},
+    context::{
+        ParseContext,
+        dependency::{DependencyIdentity, DependencyRemovalSource},
+    },
+    names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnDrop, CreateTable, DropDependency, DropDependencyDecision,
-        DropDependencyKind, DropKnowledgeGap, QueryAccess, RuleReferences, SemScalarExpr,
+        DropDependencyKind, DropKnowledgeGap, QueryAccess, RuleReferences, SemScalarExpr, TableId,
         TriggerReferences, WholeRowExpr, traversal::SemanticVisitorMut,
     },
 };
 
 impl ColumnDrop {
+    pub(crate) fn supports_catalog_removal(
+        context: &impl ParseContext,
+        id: TableId,
+        column: &ColumnName,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<bool, AnalysisError> {
+        if source.removes_table(id) {
+            return Ok(true);
+        }
+        let Some((name, table)) = context.get_table_by_id(id) else {
+            return Ok(false);
+        };
+        let change = Self::resolve(
+            context,
+            &TableName::from(name.clone()),
+            Some(table),
+            column,
+            false,
+            true,
+            false,
+        )?;
+        Ok(change.is_locally_applicable()
+            && change
+                .dependencies()
+                .iter()
+                .all(|dependency| match dependency.kind() {
+                    DropDependencyKind::View => context
+                        .get_view_impl(dependency.relation())
+                        .is_some_and(|view| source.removes_view(view.id())),
+                    DropDependencyKind::Index => dependency.object().is_some_and(|name| {
+                        source.removes(&DependencyIdentity::Index(name.clone()))
+                    }),
+                    DropDependencyKind::Constraint => context
+                        .get_table_impl(dependency.relation())
+                        .is_some_and(|table| {
+                            source.removes_table(table.id())
+                                || source.removes(&DependencyIdentity::Constraint(
+                                    table.id(),
+                                    dependency.member().to_owned(),
+                                ))
+                        }),
+                    DropDependencyKind::GeneratedColumn => source.removes(
+                        &DependencyIdentity::TableColumn(id, dependency.member().into()),
+                    ),
+                    DropDependencyKind::Rule | DropDependencyKind::Trigger => false,
+                }))
+    }
+
     pub(super) fn analyze_dependencies(
         &mut self,
         context: &impl ParseContext,

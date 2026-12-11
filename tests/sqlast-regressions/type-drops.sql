@@ -26,3 +26,14 @@ CREATE CAST (public.cast_source[] AS public.cast_target) WITH INOUT;
 CREATE TYPE public.attribute_type AS ENUM ('item');
 CREATE TYPE public.surviving_composite AS (removed public.attribute_type, retained integer);
 DROP TYPE public.attribute_type CASCADE;
+
+CREATE TYPE public.column_type AS ENUM ('item');
+CREATE TABLE public.surviving_table (
+    first integer,
+    removed public.column_type[],
+    generated integer GENERATED ALWAYS AS (
+        CASE WHEN NULL::public.column_type[] IS NULL THEN 1 ELSE 0 END
+    ) STORED,
+    last integer
+);
+DROP TYPE public.column_type CASCADE;

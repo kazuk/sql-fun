@@ -454,7 +454,7 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
     let request = project.rpc_request(
         r#"
         CREATE SCHEMA "empty.schema";
-        CREATE TABLE public."order.items" (id integer, CONSTRAINT order_key PRIMARY KEY (id), CHECK (TRUE));
+        CREATE TABLE public."order.items" (id integer, CONSTRAINT order_key PRIMARY KEY (id), CHECK (id IS NOT NULL));
         ALTER TABLE public."order.items" ADD COLUMN label integer;
         CREATE VIEW public."order.view" AS SELECT id FROM public."order.items";
         CREATE MATERIALIZED VIEW public."order.matview" AS SELECT id FROM public."order.view";

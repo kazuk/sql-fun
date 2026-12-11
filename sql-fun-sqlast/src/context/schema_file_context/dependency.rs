@@ -10,6 +10,7 @@ use crate::{
         },
         schema_file_context::{
             SchemaCatalog, table_info::NamedCheck, type_info::CompositeAttribute,
+            view_info::DependentView,
         },
     },
     names::FullName,
@@ -231,15 +232,15 @@ impl SchemaCatalog {
             DependencyIdentity::Constraint(id, name) => {
                 Arc::new(NamedCheck::new(*id, name.clone()))
             }
-            DependencyIdentity::ViewColumn(id, _) => Arc::new(UnimplementedTypeRemoval(Some(
-                DependencyIdentity::View(*id),
-            ))),
+            DependencyIdentity::ViewColumn(id, _) => Arc::new(DependentView::new(*id)),
             _ => Arc::new(UnimplementedTypeRemoval(dependent.rule_or_trigger_owner())),
         };
-        self.register_dependency(
-            target,
-            DependencyRegistration::new(dependent.clone(), DependencyKind::Normal, action),
-        );
+        let mut edge =
+            DependencyRegistration::new(dependent.clone(), DependencyKind::Normal, action);
+        if let DependencyIdentity::ViewColumn(id, _) = dependent {
+            edge = edge.with_removal_target(DependencyIdentity::View(*id));
+        }
+        self.register_dependency(target, edge);
     }
 
     pub(super) fn move_outgoing_type_dependencies(

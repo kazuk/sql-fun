@@ -9,14 +9,14 @@ use crate::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
         },
+        rule_info::DependentRule,
         schema_file_context::{
             SchemaCatalog,
-            cast_info::DependentCast,
-            func_info::DependentRoutine,
             table_info::{DependentColumn, NamedCheck, UnnamedCheck},
             type_info::CompositeAttribute,
             view_info::DependentView,
         },
+        trigger_info::DependentTrigger,
     },
     names::{ColumnName, FullName},
     sem::{
@@ -28,38 +28,6 @@ use crate::{
     },
 };
 use std::{collections::HashMap, sync::Arc};
-
-#[derive(Debug)]
-struct UnimplementedTypeRemoval(DependencyIdentity);
-
-impl CatalogDependent for UnimplementedTypeRemoval {
-    fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
-        match self.0.rule_or_trigger_owner() {
-            Some(DependencyIdentity::Table(id)) => source.removes_table(id),
-            Some(DependencyIdentity::View(id)) => source.removes_view(id),
-            _ => false,
-        }
-    }
-
-    fn remove(
-        &self,
-        _context: &mut SchemaFileContext,
-        source: DependencyRemovalSource<'_>,
-    ) -> Result<(), AnalysisError> {
-        if self.supports_removal(source) {
-            return Ok(());
-        }
-        match &self.0 {
-            DependencyIdentity::Rule(_) => {
-                todo!("remove type-dependent rule through its catalog removal action (#1515)")
-            }
-            DependencyIdentity::Trigger(_) => {
-                todo!("remove type-dependent trigger through its catalog removal action (#1514)")
-            }
-            _ => todo!("remove dependent catalog object through its type dependency (#1506)"),
-        }
-    }
-}
 
 #[derive(Debug)]
 struct GeneratedTableType(TableId);
@@ -170,13 +138,13 @@ impl CatalogDependent for DependentNamedType {
 }
 
 impl SchemaCatalog {
-    pub(super) fn register_type_reference(
+    pub(super) fn register_type_action(
         &mut self,
-        dependent: &DependencyIdentity,
         reference: &TypeReference,
+        edge: DependencyRegistration,
     ) {
         if let Some(target) = self.catalog_type_dependency(reference) {
-            self.register_normal_type_edge(target, dependent);
+            self.register_dependency(target, edge);
         }
     }
 
@@ -198,11 +166,11 @@ impl SchemaCatalog {
         )))
     }
 
-    pub(super) fn register_domain_base(&mut self, domain: &FullName, base: &TypeReference) {
+    pub(super) fn register_named_type_base(&mut self, name: &FullName, base: &TypeReference) {
         let Some(target) = self.catalog_type_dependency(base) else {
             return;
         };
-        let id = self.type_id_impl(domain).expect("registered domain");
+        let id = self.type_id_impl(name).expect("registered dependent type");
         self.register_dependency(
             target,
             DependencyRegistration::new(
@@ -213,7 +181,7 @@ impl SchemaCatalog {
         );
     }
 
-    fn register_normal_type_edge(
+    fn register_column_type_edge(
         &mut self,
         target: DependencyIdentity,
         dependent: &DependencyIdentity,
@@ -221,15 +189,6 @@ impl SchemaCatalog {
         let action: Arc<dyn CatalogDependent> = match dependent {
             DependencyIdentity::Column(name, column) => {
                 Arc::new(CompositeAttribute::new(name.clone(), column.clone()))
-            }
-            DependencyIdentity::Type(reference) => {
-                let DependencyIdentity::Type(TypeReference::Bound(bound)) =
-                    self.bind_type_dependency(dependent)
-                else {
-                    unreachable!("registered named type must have a catalog identity");
-                };
-                debug_assert_ne!(reference.is_array(), Some(true));
-                Arc::new(DependentNamedType(bound.id()))
             }
             DependencyIdentity::TableColumn(id, column)
             | DependencyIdentity::GeneratedColumn(id, column) => {
@@ -241,23 +200,11 @@ impl SchemaCatalog {
             DependencyIdentity::Constraint(id, name) => {
                 Arc::new(NamedCheck::new(*id, name.clone()))
             }
-            DependencyIdentity::Operator(identity) => Arc::new(DependentOperator(identity.clone())),
-            DependencyIdentity::OperatorClass(name, method) => {
-                Arc::new(DependentOperatorClass(name.clone(), method.clone()))
-            }
-            DependencyIdentity::Cast(identity) => Arc::new(DependentCast::new(identity.clone())),
-            DependencyIdentity::Routine(identity) => {
-                Arc::new(DependentRoutine::new(identity.clone()))
-            }
-            DependencyIdentity::ViewColumn(id, _) => Arc::new(DependentView::new(*id)),
-            _ => Arc::new(UnimplementedTypeRemoval(dependent.clone())),
+            _ => unreachable!("type dependency action must be supplied by its catalog writer"),
         };
         let mut edge =
             DependencyRegistration::new(dependent.clone(), DependencyKind::Normal, action);
         edge = match dependent {
-            DependencyIdentity::ViewColumn(id, _) => {
-                edge.with_removal_target(DependencyIdentity::View(*id))
-            }
             DependencyIdentity::GeneratedColumn(id, column) => {
                 edge.with_removal_target(DependencyIdentity::TableColumn(*id, column.clone()))
             }
@@ -277,7 +224,7 @@ impl SchemaCatalog {
         for target in self.dependency_targets(old).to_vec() {
             if matches!(target, DependencyIdentity::Type(_)) {
                 self.unregister_dependency(&target, old);
-                self.register_normal_type_edge(target, new);
+                self.register_column_type_edge(target, new);
             }
         }
     }
@@ -360,7 +307,7 @@ impl SchemaCatalog {
                 && matches!(dependent, DependencyIdentity::Column(_, _))
                 && &dependent != edge.dependent()
             {
-                self.register_normal_type_edge(target, &dependent);
+                self.register_column_type_edge(target, &dependent);
             } else {
                 self.register_dependency(target, edge.with_dependent(dependent));
             }
@@ -389,7 +336,9 @@ impl SchemaCatalog {
     pub(super) fn register_column_types(&mut self, name: &FullName, columns: &ColumnCollection) {
         for (attribute, reference) in columns.named_types() {
             let dependent = DependencyIdentity::Column(name.clone(), attribute.clone());
-            self.register_type_reference(&dependent, reference);
+            if let Some(target) = self.catalog_type_dependency(reference) {
+                self.register_column_type_edge(target, &dependent);
+            }
         }
     }
 
@@ -421,7 +370,7 @@ impl SchemaCatalog {
             }
             for target in targets {
                 if !self.dependency_targets(&dependent).contains(&target) {
-                    self.register_normal_type_edge(target, &dependent);
+                    self.register_column_type_edge(target, &dependent);
                 }
             }
         }
@@ -452,7 +401,9 @@ impl SchemaCatalog {
     pub(super) fn register_table_column_types(&mut self, table: &CreateTable) {
         for (attribute, reference) in table.declared_columns().named_types() {
             let dependent = DependencyIdentity::TableColumn(table.id(), attribute.clone());
-            self.register_type_reference(&dependent, reference);
+            if let Some(target) = self.catalog_type_dependency(reference) {
+                self.register_column_type_edge(target, &dependent);
+            }
         }
     }
 
@@ -470,7 +421,9 @@ impl SchemaCatalog {
             if remaining.remove(name) != Some(reference) {
                 let dependent = DependencyIdentity::TableColumn(table, name.clone());
                 self.clear_column_type(&dependent);
-                self.register_type_reference(&dependent, reference);
+                if let Some(target) = self.catalog_type_dependency(reference) {
+                    self.register_column_type_edge(target, &dependent);
+                }
             }
         }
         for name in remaining.into_keys() {
@@ -518,9 +471,14 @@ impl SchemaCatalog {
             DependencyRegistration::new(array, DependencyKind::Internal, action),
         );
         for (attribute, reference) in columns.named_types() {
-            self.register_type_reference(
-                &DependencyIdentity::ViewColumn(id, attribute.clone()),
+            self.register_type_action(
                 reference,
+                DependencyRegistration::new(
+                    DependencyIdentity::ViewColumn(id, attribute.clone()),
+                    DependencyKind::Normal,
+                    Arc::new(DependentView::new(id)),
+                )
+                .with_removal_target(DependencyIdentity::View(id)),
             );
         }
     }
@@ -605,7 +563,7 @@ mod type_dependency_tests {
             dependency::{
                 DependencyIdentity, DependencyKind, DependencyRegistration, DependencyRemovalSource,
             },
-            schema_file_context::dependency::{GeneratedTableType, UnimplementedTypeRemoval},
+            schema_file_context::{dependency::GeneratedTableType, type_info::CompositeAttribute},
         },
         names::{ColumnName, FullName},
         sem::{PgBuiltInType, TypeReference},
@@ -1133,6 +1091,20 @@ mod type_dependency_tests {
             .map(|edge| edge.dependent().clone())
             .collect();
         assert_eq!(dependents.len(), 2);
+        for remove_other in [
+            "DROP RULE audit ON public.t",
+            "DROP TRIGGER audit ON public.t",
+        ] {
+            let child = schema_creation::apply(
+                schema_creation::child(parent.clone()),
+                &format!("{remove_other}; DROP TYPE public.mood CASCADE;"),
+            )?;
+            assert_eq!(
+                child.problems().last().unwrap().code(),
+                "drop_type_unsupported_cascade"
+            );
+            assert_eq!(child.direct_dependents(&target).len(), 1);
+        }
         let child = schema_creation::apply(
             schema_creation::child(parent.clone()),
             "CREATE OR REPLACE RULE audit AS ON UPDATE TO public.t DO ALSO SELECT 1;
@@ -1487,7 +1459,7 @@ mod type_dependency_tests {
         let scheduled = [DependencyRegistration::new(
             relation.clone(),
             DependencyKind::Internal,
-            std::sync::Arc::new(UnimplementedTypeRemoval(relation)),
+            std::sync::Arc::new(CompositeAttribute::new(name.clone(), "value".into())),
         )];
         let source = DependencyRemovalSource::from_alter_table(
             statement.alter_table_statement().expect("ALTER TABLE"),
@@ -1544,7 +1516,13 @@ mod type_dependency_tests {
 }
 
 #[derive(Debug)]
-struct DependentOperator(Arc<OperatorIdentity>);
+pub(super) struct DependentOperator(Arc<OperatorIdentity>);
+
+impl DependentOperator {
+    pub(super) const fn new(identity: Arc<OperatorIdentity>) -> Self {
+        Self(identity)
+    }
+}
 
 impl CatalogDependent for DependentOperator {
     fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
@@ -1571,7 +1549,13 @@ impl CatalogDependent for DependentOperator {
 }
 
 #[derive(Debug)]
-struct DependentOperatorClass(FullName, String);
+pub(super) struct DependentOperatorClass(FullName, String);
+
+impl DependentOperatorClass {
+    pub(super) const fn new(name: FullName, method: String) -> Self {
+        Self(name, method)
+    }
+}
 
 impl CatalogDependent for DependentOperatorClass {
     fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
@@ -1742,7 +1726,18 @@ impl SchemaFileContext {
                     };
                     (identity, action)
                 }
-                _ => continue,
+                DropDependencyKind::Rule => {
+                    let Some(identity) = dependent.bound_identity() else {
+                        continue;
+                    };
+                    (identity.clone(), Arc::new(DependentRule))
+                }
+                DropDependencyKind::Trigger => {
+                    let Some(identity) = dependent.bound_identity() else {
+                        continue;
+                    };
+                    (identity.clone(), Arc::new(DependentTrigger))
+                }
             };
             edges.push(DependencyRegistration::new(
                 identity,

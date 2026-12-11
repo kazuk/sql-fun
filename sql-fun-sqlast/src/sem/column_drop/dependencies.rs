@@ -67,7 +67,9 @@ impl ColumnDrop {
                     DropDependencyKind::GeneratedColumn => source.removes(
                         &DependencyIdentity::TableColumn(id, dependency.member().into()),
                     ),
-                    DropDependencyKind::Rule | DropDependencyKind::Trigger => false,
+                    DropDependencyKind::Rule | DropDependencyKind::Trigger => dependency
+                        .bound_identity()
+                        .is_some_and(|identity| source.removes(identity)),
                 }))
     }
 
@@ -122,7 +124,7 @@ impl ColumnDrop {
                     relation: name.clone(),
                     object: Some(name.clone()),
                     member: String::new(),
-                    bound_constraint: None,
+                    bound_identity: None,
                     kind: DropDependencyKind::view(),
                     decision: DropDependencyDecision::Revalidate,
                 });
@@ -154,6 +156,12 @@ impl ColumnDrop {
                         DropDependencyKind::trigger(),
                         false,
                     );
+                    self.dependencies
+                        .last_mut()
+                        .expect("inserted trigger dependency")
+                        .bound_identity = Some(DependencyIdentity::Trigger(
+                        trigger.identity().clone().into(),
+                    ));
                 }
                 self.retain_probe(&probe);
             }
@@ -169,6 +177,12 @@ impl ColumnDrop {
                         DropDependencyKind::rule(),
                         false,
                     );
+                    self.dependencies
+                        .last_mut()
+                        .expect("inserted rule dependency")
+                        .bound_identity = Some(DependencyIdentity::Rule(
+                        rule.identity().clone().bind_in_catalog(context).into(),
+                    ));
                 }
                 self.retain_probe(&probe);
             }
@@ -217,7 +231,7 @@ impl ColumnDrop {
         self.dependencies
             .last_mut()
             .expect("inserted constraint dependency")
-            .bound_constraint = Some(identity);
+            .bound_identity = Some(identity);
     }
 
     pub(crate) fn dependency(
@@ -238,7 +252,7 @@ impl ColumnDrop {
             relation,
             object: None,
             member: member.to_owned(),
-            bound_constraint: None,
+            bound_identity: None,
             kind,
             decision,
         });

@@ -1,10 +1,30 @@
 use crate::sem::create_trigger::TriggerRelation;
 use crate::{
     ast::Dialect,
-    context::BaseParseContext,
+    context::{
+        BaseParseContext, SchemaFileContext,
+        dependency::{CatalogDependent, DependencyRemovalSource},
+    },
     names::FullName,
     sem::{AnalysisError, CreateTrigger, TriggerIdentity, TriggerReferences},
 };
+
+#[derive(Debug)]
+pub(super) struct DependentTrigger;
+
+impl CatalogDependent for DependentTrigger {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        false
+    }
+
+    fn remove(
+        &self,
+        _context: &mut SchemaFileContext,
+        _source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        todo!("remove a dependent trigger through its catalog action (#1514)");
+    }
+}
 
 /// Scope of a catalog inventory request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

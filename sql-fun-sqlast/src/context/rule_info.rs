@@ -1,11 +1,31 @@
 use crate::{
-    context::{BaseParseContext, ParseContext, TableInfoWrite},
+    context::{
+        BaseParseContext, ParseContext, SchemaFileContext, TableInfoWrite,
+        dependency::{CatalogDependent, DependencyRemovalSource},
+    },
     names::{FullName, TableName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, CreateRule, RuleIdentity, RuleReferences, ViewLike,
         problem::RuleProblem,
     },
 };
+
+#[derive(Debug)]
+pub(super) struct DependentRule;
+
+impl CatalogDependent for DependentRule {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        false
+    }
+
+    fn remove(
+        &self,
+        _context: &mut SchemaFileContext,
+        _source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        todo!("remove a dependent rule through its catalog action (#1515)");
+    }
+}
 
 /// Read named rules through context layers without falling through tombstones.
 ///

@@ -1,7 +1,7 @@
 use crate::sem::TableId;
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
-    ast::ObjectKind,
+    ast::{Dialect, ObjectKind},
     context::{
         BaseParseContext, CursorBindings, DiagnosticContext, ExtensionInfoRead, FrozenBaseContext,
         GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan, NamedCatalogKind,
@@ -24,8 +24,8 @@ use crate::{
         InsertConflict, Kind, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
         OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
         OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
-        ParameterConstraints, Role, RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr,
-        SourceFileHandle, SourcePathWithSpan, TextSearchDictionaryDefinition,
+        ParameterConstraints, Role, RoleMembershipDeclaration, RuleEvent, RuleIdentity, SemAst,
+        SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TextSearchDictionaryDefinition,
         TextSearchTemplateDefinition, TriggerIdentity, TypeReference, VariableSet,
         ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone,
         ViewUpdateSupport,
@@ -36,6 +36,7 @@ use crate::{
             lookup_operator_class as conflict_masters_lookup_operator_class,
         },
         problem::{CreationProblem, TriggerProblem},
+        traversal::TypeReferences,
     },
 };
 mod cast_info;
@@ -76,7 +77,7 @@ use self::{
 };
 use crate::context::type_info::{GeneratedArrayNames, TypeDefinitionCollection};
 use ::sql_fun_core::SqlFunArgs;
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 /// Mutable schema layer built over an immutable base.
 ///
@@ -596,6 +597,12 @@ impl SchemaFileContext {
                 .catalog
                 .removed_operator_classes
                 .insert((name.clone(), method.to_owned()));
+            self.inner
+                .catalog
+                .clear_dependency_sources(&DependencyIdentity::OperatorClass(
+                    name.clone(),
+                    method.to_owned(),
+                ));
         }
         self.inner.catalog.store_operator_family(family);
     }
@@ -644,6 +651,9 @@ impl SchemaFileContext {
             );
             self.inner.catalog.apply_extension_membership(&change);
         }
+        self.inner
+            .catalog
+            .clear_dependency_sources(&DependencyIdentity::operator(identity));
         Ok(())
     }
 }
@@ -857,11 +867,35 @@ impl crate::context::RuleInfoRead for SchemaCatalog {
 impl crate::context::RuleInfoWrite for SchemaFileContext {
     fn store_rule(&mut self, identity: &RuleIdentity, definition: Option<&CreateRule>) {
         let identity = identity.clone().bind_in_catalog(self);
+        if definition.is_none() {
+            self.inner
+                .catalog
+                .clear_dependency_sources(&DependencyIdentity::Rule(Arc::new(identity.clone())));
+        }
         self.inner
             .catalog
             .rules
             .insert(identity, definition.cloned());
     }
+    fn register_rule(mut self, rule: &CreateRule) -> Result<Self, AnalysisError> {
+        let identity = rule.identity().clone().bind_in_catalog(&self);
+        // The SELECT rule for an ordinary view publishes the view query itself.
+        // Its references are registered under the view identity.
+        if rule.event() != RuleEvent::select() {
+            let mut references = TypeReferences::default();
+            rule.visit_references(&mut references)?;
+            let dependent = DependencyIdentity::Rule(Arc::new(identity.clone()));
+            self.inner.catalog.clear_dependency_sources(&dependent);
+            for reference in references.into_types() {
+                self.inner
+                    .catalog
+                    .register_type_reference(&dependent, &reference);
+            }
+        }
+        self.store_rule(&identity, Some(rule));
+        Ok(self)
+    }
+
     fn store_rule_view(&mut self, target: &FullName, view: &ViewLike) {
         self.inner.catalog.views.insert(target, view);
     }
@@ -997,6 +1031,15 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
         class: &OperatorClassDefinition,
         family: &OperatorFamily,
     ) -> Self {
+        let dependent = DependencyIdentity::OperatorClass(
+            FullName::with_schema(class.schema(), class.name()),
+            class.access_method().to_owned(),
+        );
+        for reference in class.declared_type_references() {
+            self.inner
+                .catalog
+                .register_type_reference(&dependent, reference);
+        }
         self.inner.catalog.operator_classes.push(class.clone());
         self.publish_operator_family(family)
     }
@@ -1299,6 +1342,7 @@ impl BaseParseContext for SchemaCatalog {
 impl SchemaCatalog {
     fn mask_trigger(&mut self, identity: &TriggerIdentity) {
         let identity = identity.clone().bind_in_catalog(self);
+        self.clear_dependency_sources(&DependencyIdentity::Trigger(Arc::new(identity.clone())));
         self.triggers.insert(identity, None);
     }
 }
@@ -1338,6 +1382,17 @@ impl SchemaFileContext {
 
 impl crate::context::TriggerInfoWrite for SchemaFileContext {
     fn register_trigger(mut self, trigger: &CreateTrigger) -> Result<Self, AnalysisError> {
+        if self.dialect() == Dialect::postgres() {
+            let mut references = TypeReferences::default();
+            trigger.visit_references(&mut references)?;
+            let dependent = DependencyIdentity::Trigger(Arc::new(trigger.identity().clone()));
+            self.inner.catalog.clear_dependency_sources(&dependent);
+            for reference in references.into_types() {
+                self.inner
+                    .catalog
+                    .register_type_reference(&dependent, &reference);
+            }
+        }
         self.store_trigger(trigger);
         Ok(self)
     }
@@ -1597,6 +1652,12 @@ impl ParseContext for SchemaFileContext {
         let source = source.bind_in(&self);
         let target = target.bind_in(&self);
         if !source.binding_failed() && !target.binding_failed() {
+            let dependent = DependencyIdentity::cast(&source, &target);
+            for reference in [&source, &target] {
+                self.inner
+                    .catalog
+                    .register_type_reference(&dependent, reference);
+            }
             self.insert_cast(source, target, definition.clone());
         }
         Ok(self)
@@ -1630,6 +1691,12 @@ impl ParseContext for SchemaFileContext {
                 .catalog
                 .right_unary_operators
                 .insert(&name, definition);
+        }
+        let dependent = DependencyIdentity::operator(identity);
+        for reference in statement.declared_type_references() {
+            self.inner
+                .catalog
+                .register_type_reference(&dependent, reference);
         }
         let links = statement.links();
         self.inner

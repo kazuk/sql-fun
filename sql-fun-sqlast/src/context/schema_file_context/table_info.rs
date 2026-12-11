@@ -323,6 +323,9 @@ impl SchemaFileContext {
                 previous_table.declared_columns(),
                 table.declared_columns(),
             );
+            self.inner
+                .catalog
+                .sync_table_expression_types(&table, Some(&previous_table))?;
         }
         self.inner.catalog.store_table(&key, &table);
         if let Some(owner) = alter_table.applied_owner() {
@@ -338,7 +341,7 @@ impl SchemaFileContext {
         self.register_new_foreign_keys(&table, Some(&previous_table));
         self.inner
             .catalog
-            .sync_altered_sequence_defaults(&table, alter_table);
+            .sync_altered_defaults(&table, alter_table)?;
         Ok(())
     }
 }
@@ -413,9 +416,12 @@ impl TableInfoWrite for SchemaFileContext {
         table: &CreateTable,
     ) -> Result<(), AnalysisError> {
         self.register_new_foreign_keys(table, None);
-        self.inner.catalog.register_table_sequence_defaults(table);
+        self.inner.catalog.register_table_defaults(table)?;
         if self.dialect() == Dialect::postgres() {
             self.inner.catalog.register_table_column_types(table);
+            self.inner
+                .catalog
+                .sync_table_expression_types(table, None)?;
         }
         Ok(())
     }

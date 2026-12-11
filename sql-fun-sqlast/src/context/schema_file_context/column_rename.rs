@@ -1,9 +1,10 @@
 //! Prepare every dependent edit before publishing any catalog changes.
 
 use crate::{
+    ast::Dialect,
     context::{
-        SchemaFileContext, SequenceInfoRead, TableInfoRead, dependency::DependencyIdentity,
-        schema_file_context::table_rename::RenameUpdates,
+        ParseContext, SchemaFileContext, SequenceInfoRead, TableInfoRead,
+        dependency::DependencyIdentity, schema_file_context::table_rename::RenameUpdates,
     },
     sem::{AlterTable, AnalysisError, ColumnRename},
 };
@@ -19,9 +20,15 @@ impl SchemaFileContext {
         let Some(mut table) = self.get_table_impl(target.full_name()).cloned() else {
             return AnalysisError::raise_unexpected_none("bound column rename table");
         };
+        let previous = table.clone();
         table.stage_alter(alteration)?;
         table.rename_column_dependencies(rename, true)?;
         let updates = RenameUpdates::prepare_column(self, rename)?;
+        if self.dialect() == Dialect::postgres() {
+            self.inner
+                .catalog
+                .sync_table_expression_types(&table, Some(&previous))?;
+        }
         self.inner.catalog.store_table(target.full_name(), &table);
         updates.commit(&mut self.inner.catalog);
         if let Some(source) = rename.source()
@@ -35,7 +42,7 @@ impl SchemaFileContext {
             );
             self.inner
                 .catalog
-                .move_column_default(&table, column, &destination);
+                .move_column_default(&table, column, &destination)?;
         }
         for mut sequence in self.sequences_owned_by(&target) {
             if let Some(mut column) = sequence.owning_column().cloned() {

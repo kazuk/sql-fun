@@ -406,6 +406,18 @@ impl CreateOperator {
         Some((identity, definition))
     }
 
+    pub(crate) fn declared_type_references(&self) -> impl Iterator<Item = &TypeReference> {
+        let operands = self.identity.as_ref().map(OperatorIdentity::operands);
+        let result = match &self.implementation {
+            Some(function) => function.overload().ret_type().as_ref(),
+            None => None,
+        };
+        operands
+            .into_iter()
+            .flat_map(|operands| operands.left().into_iter().chain([operands.right()]))
+            .chain(result)
+    }
+
     pub(crate) const fn links(&self) -> &OperatorLinks {
         &self.links
     }

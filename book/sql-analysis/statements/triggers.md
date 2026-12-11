@@ -29,6 +29,10 @@ name within that relation. `IF EXISTS` accepts a missing trigger or relation
 without changing the schema. After a successful drop, the trigger is no longer
 available to subsequent statements in the same schema analysis.
 
+Named types referenced in a PostgreSQL trigger's `WHEN` expression can
+prevent a type drop under `RESTRICT`. Replacing or dropping the trigger
+updates those dependencies.
+
 SQLite `DROP TRIGGER` uses the schema-scoped trigger namespace, comparing ASCII
 identifiers without case sensitivity. An unqualified name searches TEMP, main,
 and the explicitly configured attached-schema order. Configure attached schemas

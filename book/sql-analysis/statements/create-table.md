@@ -84,6 +84,11 @@ COLUMN and supported inline CHECK use the
 [documented addition scope](alter-table.md#adding-columns); GENERATED, IDENTITY
 and other deferred declarations remain distinct from CREATE support.
 
+PostgreSQL column defaults, generation expressions, and CHECK constraints
+can depend on a named type even when no column uses that type. For example,
+a CHECK expression containing `NULL::status[]` depends on the generated
+array type and can prevent `DROP TYPE status RESTRICT`.
+
 ### CREATE TABLE AS
 
 The PostgreSQL table-as path analyzes its query and derives ordered columns. A

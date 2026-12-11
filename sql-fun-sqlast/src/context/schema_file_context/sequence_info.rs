@@ -17,7 +17,7 @@ use crate::{
     sem::{
         AlterSequence, AlterTable, AnalysisError, AnalysisProblem, ColumnDefinition,
         CreateSequence, CreateTable, DropSequence, ExtensionMembershipChange, Kind,
-        OwnershipIdentity, search_path::expand_relation_search_path,
+        OwnershipIdentity, search_path::expand_relation_search_path, traversal::TypeReferences,
     },
 };
 
@@ -457,45 +457,71 @@ impl SchemaCatalog {
         }
     }
 
-    pub(super) fn register_table_sequence_defaults(&mut self, table: &CreateTable) {
+    pub(super) fn register_table_defaults(
+        &mut self,
+        table: &CreateTable,
+    ) -> Result<(), AnalysisError> {
         for column in table.column_names() {
-            self.sync_sequence_default(table, &column);
+            self.sync_column_default(table, &column)?;
         }
+        Ok(())
     }
 
-    pub(super) fn sync_altered_sequence_defaults(
+    pub(super) fn sync_altered_defaults(
         &mut self,
         table: &CreateTable,
         alteration: &AlterTable,
-    ) {
+    ) -> Result<(), AnalysisError> {
         for command in alteration.commands() {
             if let Some(column) = command.changed_default_column() {
-                self.sync_sequence_default(table, &column);
+                self.sync_column_default(table, &column)?;
             }
         }
+        Ok(())
     }
 
-    fn sync_sequence_default(&mut self, table: &CreateTable, column: &ColumnName) {
-        let sources = table
-            .find_column(column, false)
-            .map_or(&[][..], ColumnDefinition::default_sequence_references);
+    fn sync_column_default(
+        &mut self,
+        table: &CreateTable,
+        column: &ColumnName,
+    ) -> Result<(), AnalysisError> {
+        let definition = table.find_column(column, false);
+        let sequences = definition.map_or(&[][..], ColumnDefinition::default_sequence_references);
+        let mut types = TypeReferences::default();
+        if let Some(definition) = definition
+            && let Some(expression) = definition.default_expression()
+        {
+            expression.visit(&mut types)?;
+        }
+        let targets: Vec<_> = sequences
+            .iter()
+            .cloned()
+            .map(DependencyIdentity::Sequence)
+            .chain(
+                types
+                    .into_types()
+                    .into_iter()
+                    .filter_map(|ty| self.catalog_type_dependency(&ty)),
+            )
+            .collect();
         let dependent = DependencyIdentity::ColumnDefault(table.id(), column.clone());
         for target in self.dependency_targets(&dependent).to_vec() {
-            if let DependencyIdentity::Sequence(sequence) = &target
-                && !sources.contains(sequence)
+            if matches!(
+                target,
+                DependencyIdentity::Sequence(_) | DependencyIdentity::Type(_)
+            ) && !targets.contains(&target)
             {
                 self.unregister_dependency(&target, &dependent);
             }
         }
-        for sequence in sources {
-            let target = DependencyIdentity::Sequence(sequence.clone());
+        for target in targets {
             if !self.dependency_targets(&dependent).contains(&target) {
                 self.register_dependency(
                     target,
                     DependencyRegistration::new(
                         dependent.clone(),
                         DependencyKind::Normal,
-                        std::sync::Arc::new(SequenceDefault {
+                        std::sync::Arc::new(ColumnDefault {
                             table: table.id(),
                             column: column.clone(),
                         }),
@@ -503,6 +529,7 @@ impl SchemaCatalog {
                 );
             }
         }
+        Ok(())
     }
 
     pub(super) fn move_column_default(
@@ -510,12 +537,12 @@ impl SchemaCatalog {
         definition: &CreateTable,
         old: &ColumnName,
         new: &ColumnName,
-    ) {
+    ) -> Result<(), AnalysisError> {
         self.clear_dependency_sources(&DependencyIdentity::ColumnDefault(
             definition.id(),
             old.clone(),
         ));
-        self.sync_sequence_default(definition, new);
+        self.sync_column_default(definition, new)
     }
 }
 
@@ -543,12 +570,12 @@ impl CatalogDependent for OwnedSequence {
 }
 
 #[derive(Debug)]
-struct SequenceDefault {
+struct ColumnDefault {
     table: TableId,
     column: ColumnName,
 }
 
-impl CatalogDependent for SequenceDefault {
+impl CatalogDependent for ColumnDefault {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
         true
     }

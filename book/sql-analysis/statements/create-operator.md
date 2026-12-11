@@ -6,7 +6,10 @@ later statements. Specify `RIGHTARG` for a prefix operator and both
 function must already be declared with those exact input types. Both
 `FUNCTION` and the historical spelling `PROCEDURE` name the implementation
 function. A schema can hold multiple overloads of a token with distinct
-operand types.
+operand types. The catalog records a dependency from the exact overload to
+each user-defined operand or result type. For an array operand or result, the
+dependency points to the generated array type. Removing the overload clears
+these type dependencies.
 
 ```sql
 CREATE OPERATOR public.%% (

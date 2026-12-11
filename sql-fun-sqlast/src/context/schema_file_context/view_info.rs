@@ -15,8 +15,9 @@ use crate::{
     sem::{
         AlterView, AnalysisError, AnalysisProblem, CascadeRemoval, CascadeTarget, CreateTableAs,
         CreateView, DropView, ExtensionMembershipChange, Kind, OperatorIdentity, OwnershipIdentity,
-        TriggerIdentity, TypeReference, ViewId, ViewLike, ViewTombstone, problem::CreationProblem,
-        traversal::SemanticVisitor,
+        TriggerIdentity, TypeReference, ViewId, ViewLike, ViewTombstone,
+        problem::CreationProblem,
+        traversal::{SemanticVisitor, TypeReferences},
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -128,8 +129,8 @@ impl ViewDependencies {
         Ok(Self {
             query: query.relations.into_iter().chain(query.sequences).collect(),
             defaults: defaults.relations,
-            query_types: query.types,
-            default_types: defaults.types,
+            query_types: query.types.into_types(),
+            default_types: defaults.types.into_types(),
             operators: query.operators,
         })
     }
@@ -140,7 +141,7 @@ struct RelationReferences {
     relations: Vec<DependencyIdentity>,
     sequences: Vec<DependencyIdentity>,
     operators: Vec<OperatorIdentity>,
-    types: Vec<TypeReference>,
+    types: TypeReferences,
 }
 
 impl SemanticVisitor for RelationReferences {
@@ -186,10 +187,7 @@ impl SemanticVisitor for RelationReferences {
     }
 
     fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
-        if !reference.is_dynamic() && !self.types.contains(reference) {
-            self.types.push(reference.clone());
-        }
-        Ok(())
+        self.types.schema_type(reference)
     }
 }
 

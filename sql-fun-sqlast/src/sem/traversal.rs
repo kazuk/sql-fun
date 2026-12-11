@@ -11,6 +11,24 @@ use crate::{
     },
 };
 
+#[derive(Default)]
+pub(crate) struct TypeReferences(Vec<TypeReference>);
+
+impl TypeReferences {
+    pub(crate) fn into_types(self) -> Vec<TypeReference> {
+        self.0
+    }
+}
+
+impl SemanticVisitor for TypeReferences {
+    fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
+        if !reference.is_dynamic() && !self.0.contains(reference) {
+            self.0.push(reference.clone());
+        }
+        Ok(())
+    }
+}
+
 /// Observe completed semantic bindings through shared references only.
 /// Visitor state can change; semantic nodes and their retained metadata cannot.
 pub(crate) trait SemanticVisitor {

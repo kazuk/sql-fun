@@ -44,6 +44,10 @@ accepts a missing relation or rule as an explicit no-op. A View's required
 instead. CASCADE/RESTRICT does not cause sql-fun to remove database
 dependencies.
 
+Named types referenced in a PostgreSQL rule condition or action can prevent
+a type drop under `RESTRICT`. Replacing or dropping the rule updates those
+dependencies.
+
 For PostgreSQL tables, [ALTER TABLE](alter-table.md#postgresql-trigger-and-rule-activation)
 can change a rule's activation mode. `CREATE OR REPLACE RULE` preserves that
 mode for the existing rule.

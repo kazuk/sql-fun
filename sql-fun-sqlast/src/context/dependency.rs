@@ -6,8 +6,8 @@ use crate::{
     names::{ColumnName, FullName},
     sem::{
         AlterConstraint, AlterTable, AnalysisError, CreateTable, DropFunction, DropSequence,
-        DropTable, DropView, OperatorIdentity, OwnershipIdentity, SourcePathWithSpan, TableId,
-        TypeReference, ViewDropCause, ViewId,
+        DropTable, DropView, OperatorIdentity, OwnershipIdentity, RuleIdentity, SourcePathWithSpan,
+        TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
     },
 };
 use std::{
@@ -34,6 +34,10 @@ pub enum DependencyIdentity {
     ViewColumn(ViewId, ColumnName),
     /// The current default of a bound table column.
     ColumnDefault(TableId, ColumnName),
+    /// The generation expression of a bound table column.
+    GeneratedColumn(TableId, ColumnName),
+    /// An unnamed inline CHECK identified by its bound column and check ordinal.
+    InlineCheck(TableId, ColumnName, usize),
     /// A named type, or its generated array when the reference denotes an array.
     Type(TypeReference),
     /// An exact routine overload.
@@ -46,13 +50,47 @@ pub enum DependencyIdentity {
     Index(FullName),
     /// An operator identified by its qualified name and exact operand types.
     Operator(Arc<OperatorIdentity>),
+    /// A directional cast identified by its bound source and target types.
+    Cast(Arc<CastIdentity>),
+    /// A PostgreSQL operator class qualified by name and index access method.
+    OperatorClass(FullName, String),
+    /// A rule in its bound relation namespace.
+    Rule(Arc<RuleIdentity>),
+    /// A trigger in its bound relation namespace.
+    Trigger(Arc<TriggerIdentity>),
     /// An unnamed inline foreign key and its retained declaration slot.
     InlineForeignKey(TableId, usize),
+}
+
+/// The ordered endpoints of a cast in the dependency graph.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct CastIdentity {
+    source: TypeReference,
+    target: TypeReference,
+}
+
+impl CastIdentity {
+    /// Type accepted by the cast.
+    pub const fn source(&self) -> &TypeReference {
+        &self.source
+    }
+
+    /// Type produced by the cast.
+    pub const fn target(&self) -> &TypeReference {
+        &self.target
+    }
 }
 
 impl DependencyIdentity {
     pub(crate) const fn view(id: ViewId) -> Self {
         Self::View(id)
+    }
+
+    pub(crate) fn cast(source: &TypeReference, target: &TypeReference) -> Self {
+        Self::Cast(Arc::new(CastIdentity {
+            source: source.clone(),
+            target: target.clone(),
+        }))
     }
 
     pub(crate) const fn named_type(reference: TypeReference) -> Self {
@@ -104,22 +142,51 @@ impl DependencyIdentity {
         }
     }
 
-    pub(crate) fn diagnostic_name<'a>(
-        &'a self,
-        context: &'a impl ParseContext,
-    ) -> Option<&'a FullName> {
-        match self {
+    pub(crate) fn diagnostic_name(
+        &self,
+        context: &impl ParseContext,
+    ) -> Option<sql_fun_core::analysis_problem::FullName> {
+        let name = match self {
+            Self::Operator(identity) => {
+                return identity.name().full_name().as_ref().map(Into::into);
+            }
             Self::Table(id)
             | Self::TableColumn(id, _)
             | Self::ColumnDefault(id, _)
+            | Self::GeneratedColumn(id, _)
+            | Self::InlineCheck(id, _, _)
             | Self::Constraint(id, _)
             | Self::InlineForeignKey(id, _) => Some(context.get_table_by_id(*id)?.0),
             Self::Type(reference) => reference.effective_name(context),
+            Self::Cast(identity) => {
+                if let Some(name) = identity.source().effective_name(context) {
+                    Some(name)
+                } else {
+                    identity.target().effective_name(context)
+                }
+            }
             Self::Routine(identity) => Some(identity.name()),
+            Self::OperatorClass(name, _) => Some(name),
+            Self::Rule(identity) => Some(identity.name()),
+            Self::Trigger(identity) => Some(identity.name()),
             Self::View(id) | Self::ViewDefault(id) | Self::ViewColumn(id, _) => {
                 Some(context.get_view_by_id(*id)?.0)
             }
             _ => self.relation_name(),
+        }?;
+        Some(name.into())
+    }
+
+    pub(super) fn rule_or_trigger_owner(&self) -> Option<Self> {
+        let (table, view) = match self {
+            Self::Rule(identity) => (identity.table_id(), identity.view_id()),
+            Self::Trigger(identity) => (identity.table_id(), identity.view_id()),
+            _ => return None,
+        };
+        if let Some(id) = table {
+            Some(Self::Table(id))
+        } else {
+            view.map(Self::View)
         }
     }
 
@@ -132,13 +199,19 @@ impl DependencyIdentity {
             Self::Table(_)
             | Self::TableColumn(..)
             | Self::ColumnDefault(..)
+            | Self::GeneratedColumn(..)
+            | Self::InlineCheck(..)
             | Self::Constraint(..)
             | Self::InlineForeignKey(..)
             | Self::Operator(_)
+            | Self::OperatorClass(..)
+            | Self::Cast(..)
             | Self::Type(_)
             | Self::Routine(_)
             | Self::ViewColumn(..)
             | Self::View(_)
+            | Self::Rule(_)
+            | Self::Trigger(_)
             | Self::ViewDefault(_) => None,
         }
     }
@@ -518,9 +591,13 @@ impl DependencyDropAnalysis {
             scheduled.contains(identity) || self.removed.contains(identity)
         };
         contains(dependent)
+            || dependent
+                .rule_or_trigger_owner()
+                .as_ref()
+                .is_some_and(contains)
             || matches!(dependent, DependencyIdentity::Column(owner, _)
                 if contains(&DependencyIdentity::Relation(owner.clone())))
-            || matches!(dependent, DependencyIdentity::TableColumn(id, _) | DependencyIdentity::ColumnDefault(id, _) | DependencyIdentity::Constraint(id, _) | DependencyIdentity::InlineForeignKey(id, _)
+            || matches!(dependent, DependencyIdentity::TableColumn(id, _) | DependencyIdentity::ColumnDefault(id, _) | DependencyIdentity::GeneratedColumn(id, _) | DependencyIdentity::InlineCheck(id, _, _) | DependencyIdentity::Constraint(id, _) | DependencyIdentity::InlineForeignKey(id, _)
                 if contains(&DependencyIdentity::Table(*id)))
             || matches!(dependent, DependencyIdentity::ViewColumn(id, _)
                 if contains(&DependencyIdentity::View(*id)))

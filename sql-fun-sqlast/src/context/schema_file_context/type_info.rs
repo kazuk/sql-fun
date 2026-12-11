@@ -439,6 +439,12 @@ impl TypeInfoWrite for SchemaFileContext {
         catalog.vacate_generated_array_name(name);
         catalog.renamed_types.remove(name);
         catalog.types.store_definition(name, definition.clone(), id);
+        if let Some(options) = definition.base_type_options()
+            && let Some(Some(reference)) = options.element()
+        {
+            let dependent = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false));
+            catalog.register_type_reference(&dependent, reference);
+        }
         if definition.is_shell() {
             self.record_named_extension_member(ObjectKind::TYPE, name);
         } else if definition.has_postgres_array_type() {

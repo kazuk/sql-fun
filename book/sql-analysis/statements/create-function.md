@@ -108,6 +108,10 @@ PostgreSQL validates a language-specific body.
 
 Defaults use shared expression diagnostics.
 
+A PostgreSQL routine can also depend on named types referenced in parameter
+defaults. For example, a default that casts a value to a named array type
+can prevent a drop of the element type under `RESTRICT`.
+
 ## ALTER FUNCTION
 
 sql-fun can convert and render PostgreSQL `ALTER FUNCTION` statements with

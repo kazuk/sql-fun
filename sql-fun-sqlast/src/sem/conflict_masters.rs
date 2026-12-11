@@ -261,6 +261,8 @@ pub struct OperatorClassDefinition {
     key_type: Option<CatalogTypeIdentity>,
     #[serde(skip)]
     declared_input: Option<TypeReference>,
+    #[serde(skip)]
+    declared_storage: Option<TypeReference>,
 }
 
 impl OperatorClassDefinition {
@@ -295,6 +297,7 @@ impl OperatorClassDefinition {
             key_type: storage
                 .map(|reference| CatalogTypeIdentity::from_reference(reference, context)),
             declared_input: Some(input.clone()),
+            declared_storage: storage.cloned(),
         }
     }
 
@@ -306,6 +309,10 @@ impl OperatorClassDefinition {
         self.declared_input
             .clone()
             .unwrap_or_else(|| self.input_type.type_reference())
+    }
+
+    pub(crate) fn declared_type_references(&self) -> impl Iterator<Item = &TypeReference> {
+        self.declared_input.iter().chain(&self.declared_storage)
     }
 
     pub(crate) fn matches_name(&self, name: &FullName) -> bool {

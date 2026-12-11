@@ -13,7 +13,7 @@ use crate::{
             SchemaCatalog,
             cast_info::DependentCast,
             func_info::DependentRoutine,
-            table_info::{DependentColumn, NamedCheck},
+            table_info::{DependentColumn, NamedCheck, UnnamedCheck},
             type_info::CompositeAttribute,
             view_info::DependentView,
         },
@@ -235,9 +235,9 @@ impl SchemaCatalog {
             | DependencyIdentity::GeneratedColumn(id, column) => {
                 Arc::new(DependentColumn::new(*id, column.clone()))
             }
-            DependencyIdentity::InlineCheck(id, _, _) => Arc::new(UnimplementedTypeRemoval(Some(
-                DependencyIdentity::Table(*id),
-            ))),
+            DependencyIdentity::InlineCheck(id, column, ordinal) => {
+                Arc::new(UnnamedCheck::new(*id, column.clone(), *ordinal))
+            }
             DependencyIdentity::Constraint(id, name) => {
                 Arc::new(NamedCheck::new(*id, name.clone()))
             }
@@ -575,17 +575,20 @@ fn table_type_expressions(table: &CreateTable) -> Vec<(DependencyIdentity, &SemS
                 generated.expression(),
             ));
         }
-        for (ordinal, check) in column
+        let mut unnamed = 0;
+        for check in column
             .constraints()
             .iter()
             .filter_map(|item| item.as_check())
-            .enumerate()
         {
+            let dependent = if let Some(name) = check.name() {
+                DependencyIdentity::Constraint(id, name.to_owned())
+            } else {
+                let identity = DependencyIdentity::InlineCheck(id, name.clone(), unnamed);
+                unnamed += 1;
+                identity
+            };
             if check.can_apply() {
-                let dependent = check.name().map_or_else(
-                    || DependencyIdentity::InlineCheck(id, name.clone(), ordinal),
-                    |name| DependencyIdentity::Constraint(id, name.to_owned()),
-                );
                 expressions.push((dependent, check.expr()));
             }
         }
@@ -880,7 +883,7 @@ mod type_dependency_tests {
 
         let parent = schema_creation::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
-             CREATE TABLE t (x integer, reasons mood[],
+             CREATE TABLE t (reasons mood[], x integer CHECK (reasons IS NULL),
                  CONSTRAINT reasons_ok CHECK (reasons IS NULL));
              CREATE INDEX reasons_ix ON t (reasons);
              CREATE VIEW consumer AS SELECT CASE WHEN reasons IS NULL THEN 1 ELSE 0 END AS no_reasons FROM t;
@@ -905,6 +908,16 @@ mod type_dependency_tests {
                 .constraint("reasons_ok")
                 .is_none()
         );
+        assert!(
+            child
+                .get_table_impl(&name)
+                .unwrap()
+                .get_column_def(&"x".into())
+                .unwrap()
+                .constraints()
+                .iter()
+                .all(|constraint| constraint.as_check().is_none())
+        );
         let index = FullName::with_schema("public", "reasons_ix");
         assert!(child.get_index_impl(&index).is_none());
         assert!(parent.get_index_impl(&index).is_some());
@@ -913,6 +926,52 @@ mod type_dependency_tests {
             assert!(child.get_view_impl(&view).is_none());
             assert!(parent.get_view_impl(&view).is_some());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn type_cascade_reindexes_surviving_unnamed_inline_checks() -> testresult::TestResult {
+        let parent = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE TYPE remaining AS ENUM ('ok');
+             CREATE TABLE t (x integer
+                 CHECK (NULL::mood[] IS NULL)
+                 CONSTRAINT kept CHECK (x IS NOT NULL)
+                 CHECK (NULL::remaining[] IS NULL)
+                 CHECK (NULL::mood[] IS NULL));",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let name = FullName::with_schema("public", "t");
+        let id = parent.get_table_impl(&name).unwrap().id();
+        let first = DependencyIdentity::InlineCheck(id, "x".into(), 0);
+        let second = DependencyIdentity::InlineCheck(id, "x".into(), 1);
+        let third = DependencyIdentity::InlineCheck(id, "x".into(), 2);
+        let remaining = named_type("remaining", true);
+        assert_edge(
+            &parent,
+            &first,
+            &named_type("mood", true),
+            DependencyKind::Normal,
+        );
+        assert_edge(&parent, &second, &remaining, DependencyKind::Normal);
+        assert_edge(
+            &parent,
+            &third,
+            &named_type("mood", true),
+            DependencyKind::Normal,
+        );
+        let parent = parent.freeze();
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP TYPE mood CASCADE",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert_edge(&child, &first, &remaining, DependencyKind::Normal);
+        assert!(child.direct_dependencies(&second).is_empty());
+        assert!(child.direct_dependencies(&third).is_empty());
+        assert_edge(&parent, &second, &remaining, DependencyKind::Normal);
+        let table = child.get_table_impl(&name).unwrap();
+        assert!(table.named_inline_constraints("kept").next().is_some());
         Ok(())
     }
 
@@ -1589,6 +1648,16 @@ impl SchemaFileContext {
                     let Some(table) = context.get_table_impl(dependent.relation()) else {
                         continue;
                     };
+                    if let DependencyIdentity::InlineCheck(id, column, ordinal) =
+                        dependent.check_identity(table.id())
+                    {
+                        edges.push(DependencyRegistration::new(
+                            DependencyIdentity::InlineCheck(id, column.clone(), ordinal),
+                            DependencyKind::Normal,
+                            Arc::new(UnnamedCheck::new(id, column, ordinal)),
+                        ));
+                        continue;
+                    }
                     let member = dependent.member();
                     let is_check = table
                         .table_check_expressions()
@@ -1895,9 +1964,42 @@ impl SchemaFileContext {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let source = source.with_dependents(removals);
+        let mut removed_inline_checks = std::collections::HashSet::new();
         for edge in removals {
+            if let DependencyIdentity::InlineCheck(id, column, _) = edge.dependent() {
+                if removed_inline_checks.insert((*id, column)) {
+                    self.apply_inline_check_removals(*id, column, removals, source)?;
+                }
+                continue;
+            }
             edge.remove(self, source)?;
             self.clear_dependencies(edge.dependent());
+        }
+        Ok(())
+    }
+    fn apply_inline_check_removals(
+        &mut self,
+        id: TableId,
+        column: &ColumnName,
+        removals: &[DependencyRegistration],
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        let mut checks: Vec<_> = removals
+            .iter()
+            .filter_map(|edge| match edge.dependent() {
+                DependencyIdentity::InlineCheck(owner, name, ordinal)
+                    if *owner == id && name == column =>
+                {
+                    Some((*ordinal, edge))
+                }
+                _ => None,
+            })
+            .collect();
+        // Higher ordinals must be removed before earlier declarations shift them.
+        checks.sort_by_key(|(ordinal, _)| std::cmp::Reverse(*ordinal));
+        for (_, edge) in checks {
+            self.clear_dependencies(edge.dependent());
+            edge.remove(self, source)?;
         }
         Ok(())
     }

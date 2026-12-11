@@ -4,11 +4,12 @@ mod dependencies;
 
 use crate::{
     ast::{AlterCommand as AstCommand, AlterRelation as AstRelation, Dialect, ddl::AlterOperation},
-    context::ParseContext,
+    context::{ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnAttributeAction,
-        ColumnDefinition, CreateTable, SemAst, SourcePathWithSpan, problem::AlterColumnProblem,
+        ColumnDefinition, CreateTable, SemAst, SourcePathWithSpan, TableId,
+        problem::AlterColumnProblem,
     },
 };
 
@@ -88,6 +89,7 @@ pub struct DropDependency {
     relation: FullName,
     object: Option<FullName>,
     member: String,
+    inline_check: Option<(ColumnName, usize)>,
     kind: DropDependencyKind,
     decision: DropDependencyDecision,
 }
@@ -117,6 +119,14 @@ impl DropDependency {
     pub fn member(&self) -> &str {
         &self.member
     }
+    pub(crate) fn check_identity(&self, table: TableId) -> DependencyIdentity {
+        if let Some((column, ordinal)) = &self.inline_check {
+            DependencyIdentity::InlineCheck(table, column.clone(), *ordinal)
+        } else {
+            DependencyIdentity::Constraint(table, self.member.clone())
+        }
+    }
+
     /// Semantic object kind.
     pub const fn kind(&self) -> DropDependencyKind {
         self.kind

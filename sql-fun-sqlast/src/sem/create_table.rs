@@ -1458,6 +1458,12 @@ impl CreateTable {
         self.constraints.values().filter_map(Constraint::as_check)
     }
 
+    pub(crate) fn remove_unnamed_check(&mut self, column: &ColumnName, ordinal: usize) {
+        if let Some(column) = self.columns.get_column_mut(column) {
+            column.remove_unnamed_check(ordinal);
+        }
+    }
+
     pub(crate) fn remove_named_check(&mut self, name: &str) {
         if self
             .constraints

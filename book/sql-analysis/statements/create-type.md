@@ -100,8 +100,9 @@ objects that reference the routine, such as column defaults, may remain in
 the analyzed schema ([#1185](https://github.com/kazuk/sql-fun/issues/1185)).
 A cast is removed when either endpoint is a dropped type.
 A cascade also removes dependent operator overloads and operator classes.
-Removal of unnamed inline CHECK constraints, rules, and triggers also produces
-this diagnostic. Track those
+Unnamed inline CHECK constraints are also removed when they depend on a
+dropped type or column. Removal of rules and triggers through a type cascade
+produces the unsupported-cascade diagnostic. Track those
 removal actions in [#1500](https://github.com/kazuk/sql-fun/issues/1500) and
 index expression and predicate dependencies in
 [#1508](https://github.com/kazuk/sql-fun/issues/1508).

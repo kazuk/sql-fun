@@ -62,10 +62,7 @@ impl ColumnDrop {
                         .get_table_impl(dependency.relation())
                         .is_some_and(|table| {
                             source.removes_table(table.id())
-                                || source.removes(&DependencyIdentity::Constraint(
-                                    table.id(),
-                                    dependency.member().to_owned(),
-                                ))
+                                || source.removes(&dependency.check_identity(table.id()))
                         }),
                     DropDependencyKind::GeneratedColumn => source.removes(
                         &DependencyIdentity::TableColumn(id, dependency.member().into()),
@@ -125,6 +122,7 @@ impl ColumnDrop {
                     relation: name.clone(),
                     object: Some(name.clone()),
                     member: String::new(),
+                    inline_check: None,
                     kind: DropDependencyKind::view(),
                     decision: DropDependencyDecision::Revalidate,
                 });
@@ -203,6 +201,26 @@ impl ColumnDrop {
             .expect("inserted dependency")
             .object = Some(object.clone());
     }
+    pub(crate) fn unnamed_check_dependency(
+        &mut self,
+        relation: FullName,
+        member: &str,
+        column: &ColumnName,
+        ordinal: usize,
+        automatic: bool,
+    ) {
+        self.dependency(
+            relation,
+            member,
+            DropDependencyKind::constraint(),
+            automatic,
+        );
+        self.dependencies
+            .last_mut()
+            .expect("inserted CHECK dependency")
+            .inline_check = Some((column.clone(), ordinal));
+    }
+
     pub(crate) fn dependency(
         &mut self,
         relation: FullName,
@@ -221,6 +239,7 @@ impl ColumnDrop {
             relation,
             object: None,
             member: member.to_owned(),
+            inline_check: None,
             kind,
             decision,
         });

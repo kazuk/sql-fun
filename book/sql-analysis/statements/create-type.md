@@ -92,9 +92,9 @@ and its other attributes remain available. A base type declared with a
 dependent `ELEMENT` is also removed if all required removals are supported.
 A cascade also removes views with dependent output columns and named CHECK
 constraints that reference the dropped type.
-A cascade removes dependent ordinary and generated columns when their required
-dependent removals are already in the plan. A cascade that would leave a known
-column dependent behind is reported as unsupported before the schema changes.
+A cascade removes dependent ordinary and generated columns and follows their
+dependencies to indexes, views, and other generated columns. If a required
+removal is unsupported, the drop is rejected before the schema changes.
 Removal of unnamed inline CHECK constraints, routines, casts, operators,
 operator classes, rules, and triggers also produces this diagnostic. Track those
 removal actions in [#1500](https://github.com/kazuk/sql-fun/issues/1500) and

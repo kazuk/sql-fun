@@ -103,17 +103,18 @@ impl DropType {
         behavior: DropDependencyBehavior,
     ) -> Result<(), AnalysisError> {
         let roots = self.roots.dependency_identities();
-        let removals = match DependencyDropAnalysis::default().resolve_all(
-            context,
-            &roots,
-            behavior.is_cascade(),
-        ) {
-            Ok(removals) => removals,
-            Err(dependent) => {
-                let name = dependent.diagnostic_name(context).ok_or_else(|| {
-                    AnalysisError::unexpected_input_error("unnamed dependency on dropped type")
-                })?;
-                return self.reject(context, AnalysisProblem::drop_type_dependency(name));
+        let mut analysis = DependencyDropAnalysis::default();
+        let removals = if behavior.is_cascade() {
+            analysis.resolve_type_cascade(context, &roots)?
+        } else {
+            match analysis.resolve_all(context, &roots, false) {
+                Ok(removals) => removals,
+                Err(dependent) => {
+                    let name = dependent.diagnostic_name(context).ok_or_else(|| {
+                        AnalysisError::unexpected_input_error("unnamed dependency on dropped type")
+                    })?;
+                    return self.reject(context, AnalysisProblem::drop_type_dependency(name));
+                }
             }
         };
         let source =

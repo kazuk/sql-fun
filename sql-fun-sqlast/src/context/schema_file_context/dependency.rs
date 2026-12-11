@@ -15,10 +15,11 @@ use crate::{
             view_info::DependentView,
         },
     },
-    names::FullName,
+    names::{ColumnName, FullName},
     sem::{
-        AnalysisError, ColumnCollection, CreateIndex, CreateTable, ForeignKeyColumnConstraint,
-        SemScalarExpr, TypeDefinition, TypeReference, ViewId, traversal::TypeReferences,
+        AnalysisError, ColumnCollection, ColumnDrop, CreateIndex, CreateTable, DropDependencyKind,
+        ForeignKeyColumnConstraint, SemScalarExpr, TypeDefinition, TypeReference, ViewId,
+        traversal::TypeReferences,
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -810,6 +811,48 @@ mod type_dependency_tests {
     }
 
     #[test]
+    fn column_cascade_plans_constraints_indexes_and_views() -> testresult::TestResult {
+        use crate::context::IndexInfoRead;
+
+        let parent = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE TABLE t (x integer, reasons mood[],
+                 CONSTRAINT reasons_ok CHECK (reasons IS NULL));
+             CREATE INDEX reasons_ix ON t (reasons);
+             CREATE VIEW consumer AS SELECT CASE WHEN reasons IS NULL THEN 1 ELSE 0 END AS no_reasons FROM t;
+             CREATE VIEW downstream AS SELECT * FROM consumer;",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP TYPE mood CASCADE",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        let name = FullName::with_schema("public", "t");
+        assert_eq!(
+            child.get_table_impl(&name).unwrap().column_names(),
+            vec![ColumnName::from("x")]
+        );
+        assert!(
+            child
+                .get_table_impl(&name)
+                .unwrap()
+                .constraint("reasons_ok")
+                .is_none()
+        );
+        let index = FullName::with_schema("public", "reasons_ix");
+        assert!(child.get_index_impl(&index).is_none());
+        assert!(parent.get_index_impl(&index).is_some());
+        for view in ["consumer", "downstream"] {
+            let view = FullName::with_schema("public", view);
+            assert!(child.get_view_impl(&view).is_none());
+            assert!(parent.get_view_impl(&view).is_some());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn type_cascade_removes_named_checks_from_inherited_table() -> testresult::TestResult {
         let parent = schema_creation::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
@@ -1251,6 +1294,76 @@ mod type_dependency_tests {
         assert!(child.direct_dependencies(&view).is_empty());
         assert!(child.direct_dependents(&named_type("v", false)).is_empty());
         Ok(())
+    }
+}
+
+impl SchemaFileContext {
+    pub(crate) fn plan_column_dependents(
+        context: &impl ParseContext,
+        target: &DependencyIdentity,
+    ) -> Result<Vec<DependencyRegistration>, AnalysisError> {
+        let DependencyIdentity::TableColumn(id, column) = target else {
+            return Ok(Vec::new());
+        };
+        let Some(change) = ColumnDrop::catalog_dependency_probe(context, *id, column)? else {
+            return Ok(Vec::new());
+        };
+        let mut edges = Vec::new();
+        for dependent in change.dependencies() {
+            let (identity, action): (_, Arc<dyn CatalogDependent>) = match dependent.kind() {
+                DropDependencyKind::View => {
+                    let Some(view) = context.get_view_impl(dependent.relation()) else {
+                        continue;
+                    };
+                    (
+                        DependencyIdentity::View(view.id()),
+                        Arc::new(DependentView::new(view.id())),
+                    )
+                }
+                DropDependencyKind::Index => {
+                    let Some(name) = dependent.object() else {
+                        continue;
+                    };
+                    (
+                        DependencyIdentity::Index(name.clone()),
+                        Arc::new(OwnedIndex(name.clone())),
+                    )
+                }
+                DropDependencyKind::GeneratedColumn => {
+                    let column = ColumnName::from(dependent.member());
+                    (
+                        DependencyIdentity::TableColumn(*id, column.clone()),
+                        Arc::new(DependentColumn::new(*id, column)),
+                    )
+                }
+                DropDependencyKind::Constraint => {
+                    let Some(table) = context.get_table_impl(dependent.relation()) else {
+                        continue;
+                    };
+                    let member = dependent.member();
+                    let is_check = table
+                        .table_check_expressions()
+                        .any(|(name, _)| name == member)
+                        || table
+                            .named_inline_constraints(member)
+                            .any(|item| item.as_check().is_some());
+                    if !is_check {
+                        continue;
+                    }
+                    (
+                        DependencyIdentity::Constraint(table.id(), member.to_owned()),
+                        Arc::new(NamedCheck::new(table.id(), member.to_owned())),
+                    )
+                }
+                _ => continue,
+            };
+            edges.push(DependencyRegistration::new(
+                identity,
+                DependencyKind::Normal,
+                action,
+            ));
+        }
+        Ok(edges)
     }
 }
 
@@ -2239,7 +2352,7 @@ mod tests {
             "CREATE TYPE public.free AS ENUM ('value');
              CREATE TYPE public.used AS ENUM ('value');
              CREATE TABLE public.consumer (items public.used[]);
-             CREATE INDEX consumer_items ON public.consumer (items);",
+             CREATE CAST (public.used[] AS public.free) WITH INOUT;",
         )?;
         let free = FullName::with_schema("public", "free");
         let used = FullName::with_schema("public", "used");

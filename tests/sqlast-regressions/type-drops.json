@@ -103,5 +103,19 @@
         }
       ]
     }
+  },
+  {
+    "name": "cascade_removes_view_using_a_dependent_column",
+    "sql": "SELECT 1 AS value FROM public.column_downstream",
+    "expected": {
+      "diagnostics": ["relation_not_found"],
+      "columns": [
+        {
+          "name": "value",
+          "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false},
+          "nullability": "not_null"
+        }
+      ]
+    }
   }
 ]

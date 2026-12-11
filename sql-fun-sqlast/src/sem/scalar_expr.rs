@@ -2342,6 +2342,15 @@ impl SemScalarExpr {
     pub const fn definition(&self) -> impl ::serde::Serialize + '_ {
         DefinitionRef::new(self)
     }
+
+    /// Serialize the retained definition with effective catalog names for bound identities.
+    #[must_use]
+    pub fn definition_in<'a>(
+        &'a self,
+        catalog: &'a dyn BaseParseContext,
+    ) -> impl ::serde::Serialize + 'a {
+        DefinitionRef::with_catalog(self, Some(catalog))
+    }
 }
 
 crate::sem::definition::definition_enum!(SemScalarExpr {

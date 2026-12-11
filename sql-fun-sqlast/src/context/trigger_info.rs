@@ -155,7 +155,7 @@ pub(crate) fn bind_trigger_relation(
 
 pub(crate) fn trigger_relation_name<'a>(
     relation: &'a TriggerRelation,
-    context: &'a impl BaseParseContext,
+    context: &'a (impl BaseParseContext + ?Sized),
 ) -> Option<&'a FullName> {
     match relation {
         TriggerRelation::Named(name) => Some(name),
@@ -185,7 +185,7 @@ impl TriggerReferences {
     /// Resolve each reference through the effective context, using its dialect namespace.
     pub fn resolve<'a>(
         &self,
-        context: &'a impl BaseParseContext,
+        context: &'a (impl BaseParseContext + ?Sized),
         target: &FullName,
     ) -> Vec<&'a CreateTrigger> {
         let sqlite = Dialect::from(context.metadata()) == Dialect::sqlite();

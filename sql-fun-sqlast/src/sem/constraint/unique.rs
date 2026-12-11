@@ -29,7 +29,6 @@ impl UniqueConstraint {
         }
     }
 
-
     /// Columns of the unique key in declaration order.
     pub fn key_columns(&self) -> Vec<ColumnName> {
         self.keys.iter().cloned().collect()

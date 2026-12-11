@@ -714,12 +714,9 @@ impl CreateTable {
     }
 
     /// Catalog identities owned by this table and eligible for dependency lookup.
-    pub fn dependency_identities<'a>(
-        &'a self,
-        name: &'a FullName,
-    ) -> impl Iterator<Item = DependencyIdentity> + 'a {
+    pub fn dependency_identities(&self) -> impl Iterator<Item = DependencyIdentity> + '_ {
         let table_constraints = self.named_constraints().into_iter().map(|(constraint, _)| {
-            DependencyIdentity::Constraint(name.clone(), constraint.to_owned())
+            DependencyIdentity::Constraint(self.id(), constraint.to_owned())
         });
         let inline_foreign_keys = self
             .columns()
@@ -728,15 +725,15 @@ impl CreateTable {
             .filter_map(|key| {
                 if let Some(constraint) = key.name() {
                     Some(DependencyIdentity::Constraint(
-                        name.clone(),
+                        self.id(),
                         constraint.to_owned(),
                     ))
                 } else {
                     key.catalog_slot()
-                        .map(|slot| DependencyIdentity::InlineForeignKey(name.clone(), slot))
+                        .map(|slot| DependencyIdentity::InlineForeignKey(self.id(), slot))
                 }
             });
-        std::iter::once(DependencyIdentity::Relation(name.clone()))
+        std::iter::once(DependencyIdentity::Table(self.id()))
             .chain(table_constraints)
             .chain(inline_foreign_keys)
     }

@@ -1,3 +1,4 @@
+use crate::sem::definition::Catalog;
 mod ast;
 mod search_cycle;
 
@@ -344,6 +345,7 @@ impl crate::sem::definition::Definition for WithClause {
     fn serialize_definition<S: ::serde::Serializer>(
         &self,
         serializer: S,
+        catalog: Catalog<'_>,
     ) -> Result<S::Ok, S::Error> {
         use crate::sem::definition::DefinitionRef;
         let Self {
@@ -355,7 +357,7 @@ impl crate::sem::definition::Definition for WithClause {
         serializer.collect_map(
             definitions
                 .iter()
-                .map(|(name, body)| (name, DefinitionRef::new(body))),
+                .map(|(name, body)| (name, DefinitionRef::with_catalog(body, catalog))),
         )
     }
 }

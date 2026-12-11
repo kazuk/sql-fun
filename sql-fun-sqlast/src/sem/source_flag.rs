@@ -1,4 +1,5 @@
 //! Lexical provenance is retained for edits but excluded from semantic equality.
+use crate::sem::definition::Catalog;
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct SourceFlag(bool);
 impl SourceFlag {
@@ -23,6 +24,7 @@ impl crate::sem::definition::Definition for SourceFlag {
     fn serialize_definition<S: ::serde::Serializer>(
         &self,
         serializer: S,
+        _catalog: Catalog<'_>,
     ) -> Result<S::Ok, S::Error> {
         serializer.serialize_bool(self.get())
     }

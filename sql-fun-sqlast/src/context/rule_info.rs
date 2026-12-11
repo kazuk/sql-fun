@@ -170,7 +170,10 @@ impl RuleIdentity {
 impl RuleReferences {
     /// Currently effective analyzed definitions, in attachment order.
     /// Tombstones are excluded, and replacement uses the current definition.
-    pub fn resolve<'a>(&self, context: &'a impl BaseParseContext) -> Vec<&'a CreateRule> {
+    pub fn resolve<'a>(
+        &self,
+        context: &'a (impl BaseParseContext + ?Sized),
+    ) -> Vec<&'a CreateRule> {
         self.identities()
             .iter()
             .filter_map(|identity| context.rule(identity))

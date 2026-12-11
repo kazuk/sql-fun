@@ -215,3 +215,10 @@ impl TableDataSource {
         Ok(table.column_names())
     }
 }
+
+crate::sem::definition::definition_struct!(TableDataSource {
+    plain: [alias],
+    nested: [],
+    analysis: [],
+    relation: "name" = get_table_by_id(id),
+});

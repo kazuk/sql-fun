@@ -68,10 +68,10 @@
     }
   },
   {
-    "name": "hstore_operator_families_require_unsupported_removal",
+    "name": "hstore_cascades_through_registered_members",
     "sql": "DROP TABLE public.hstore_target CASCADE",
     "expected": {
-      "diagnostics": ["drop_table_unsupported_cascade"],
+      "diagnostics": [],
       "columns": []
     }
   }

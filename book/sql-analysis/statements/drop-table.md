@@ -38,14 +38,14 @@ When CASCADE requires a removal that analysis does not support, it reports
 [unsupported view dependencies such as surviving view defaults][views].
 
 Outside an extension's script, an owned sequence belonging to that extension
-blocks RESTRICT. CASCADE removes the extension and its members when schema
-analysis can apply every required removal. It also drops dependent columns that
-use extension-member types while preserving their tables.
+blocks RESTRICT. CASCADE removes the extension and follows registered
+dependencies for its members, including tables, sequences, views, materialized
+views, types, domains, routines, operators, operator classes and casts. It
+drops dependent columns that use extension-member types while preserving their
+tables.
 
-Extension members such as operator families and schemas cannot yet be removed
-by schema analysis. For example, if an owned sequence belongs to hstore, its
-operator families cause CASCADE to report `drop_table_unsupported_cascade`
-and leave the table and extension in place ([#1528][extension-member-removal]).
+For hstore, the cascade does not yet remove the extension's operator families
+([#1528][extension-member-removal]).
 
 ## SQLite and Turso
 

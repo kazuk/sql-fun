@@ -35,6 +35,14 @@ pub struct ViewInformationCollection {
 pub(super) struct DependentView(ViewId);
 
 impl DependentView {
+    pub(super) fn extension_registration(id: ViewId) -> DependencyRegistration {
+        DependencyRegistration::new(
+            DependencyIdentity::View(id),
+            DependencyKind::ExtensionMember,
+            Arc::new(Self(id)),
+        )
+    }
+
     pub(super) const fn new(id: ViewId) -> Self {
         Self(id)
     }

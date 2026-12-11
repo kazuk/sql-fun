@@ -121,7 +121,17 @@ impl CatalogDependent for CompositeTypeRelation {
 }
 
 #[derive(Debug)]
-struct DependentNamedType(TypeId);
+pub(super) struct DependentNamedType(TypeId);
+
+impl DependentNamedType {
+    pub(super) fn extension_registration(id: TypeId) -> DependencyRegistration {
+        DependencyRegistration::new(
+            DependencyIdentity::Type(TypeReference::bound(id, false)),
+            DependencyKind::ExtensionMember,
+            Arc::new(Self(id)),
+        )
+    }
+}
 
 impl CatalogDependent for DependentNamedType {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
@@ -148,62 +158,23 @@ impl CatalogDependent for DependentExtension {
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        source: DependencyRemovalSource<'_>,
+        _source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let catalog = &mut context.inner.catalog;
-        for member in catalog.extension_members(&self.0) {
-            catalog.apply_extension_membership(&ExtensionMembershipChange::removed(
-                &self.0,
-                &member,
-                source.source_span(),
-            ));
-        }
         catalog.dropped_extensions.insert(self.0.clone());
         catalog.installed_extensions.remove(&self.0);
         Ok(())
     }
 }
 
-#[derive(Debug)]
-struct ExtensionMemberTable(TableId);
-
-impl CatalogDependent for ExtensionMemberTable {
-    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
-        true
-    }
-
-    fn remove(
-        &self,
-        context: &mut SchemaFileContext,
-        source: DependencyRemovalSource<'_>,
-    ) -> Result<(), AnalysisError> {
-        context.remove_table_for_drop(self.0, source)
-    }
-}
-
-#[derive(Debug)]
-struct UnsupportedExtensionMember;
-
-impl CatalogDependent for UnsupportedExtensionMember {
-    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
-        false
-    }
-
-    fn remove(
-        &self,
-        _context: &mut SchemaFileContext,
-        _source: DependencyRemovalSource<'_>,
-    ) -> Result<(), AnalysisError> {
-        AnalysisError::raise_unexpected_input("extension member removal was not preflighted")
-    }
-}
-
 impl SchemaFileContext {
     pub(crate) fn register_extension_requirements(&mut self, name: &str, requires: &[String]) {
-        let action = Self::extension_removal(name);
+        let action = Self::extension_removal(name, DependencyKind::Normal);
         self.inner
             .catalog
-            .clear_dependency_sources(action.dependent());
+            .clear_dependency_sources_matching(action.dependent(), |kind| {
+                kind == DependencyKind::Normal
+            });
         for requirement in requires {
             self.register_dependency(
                 DependencyIdentity::Extension(requirement.clone()),
@@ -212,116 +183,33 @@ impl SchemaFileContext {
         }
     }
 
-    pub(crate) fn extension_removal(name: &str) -> DependencyRegistration {
+    fn extension_removal(name: &str, kind: DependencyKind) -> DependencyRegistration {
         DependencyRegistration::new(
             DependencyIdentity::Extension(name.to_owned()),
-            DependencyKind::Normal,
+            kind,
             Arc::new(DependentExtension(name.to_owned())),
         )
     }
 
-    pub(crate) fn plan_extension_members(
-        context: &impl ParseContext,
-        extension: &str,
-    ) -> Vec<DependencyRegistration> {
-        let mut members = context.extension_members(extension);
-        members.sort_by_cached_key(ToString::to_string);
-        members
-            .into_iter()
-            .map(|member| {
-                let (identity, action) = Self::extension_member_action(context, &member)
-                    .unwrap_or_else(|| {
-                        (
-                            DependencyIdentity::UnsupportedExtensionMember(Arc::new(member)),
-                            Arc::new(UnsupportedExtensionMember),
-                        )
-                    });
-                DependencyRegistration::new(identity, DependencyKind::Internal, action)
-            })
-            .collect()
-    }
-
-    fn extension_member_action(
-        context: &impl ParseContext,
-        member: &OwnershipIdentity,
-    ) -> Option<(DependencyIdentity, Arc<dyn CatalogDependent>)> {
-        use crate::context::schema_file_context::{
-            cast_info::DependentCast, func_info::DependentRoutine, sequence_info::OwnedSequence,
+    pub(super) fn update_extension_dependencies(&mut self, change: &ExtensionMembershipChange) {
+        let Some(member) = change.member().filter(|_| change.applicable()) else {
+            return;
         };
-        let name = member.name();
-        Some(match member.kind() {
-            ObjectKind::TABLE => {
-                let id = context.get_table_impl(name)?.id();
-                (
-                    DependencyIdentity::Table(id),
-                    Arc::new(ExtensionMemberTable(id)),
-                )
-            }
-            ObjectKind::SEQUENCE => {
-                let id = context.get_sequence_impl(name)?.id();
-                (
-                    DependencyIdentity::Sequence(id),
-                    Arc::new(OwnedSequence::new(id)),
-                )
-            }
-            ObjectKind::VIEW | ObjectKind::MATERIALIZED_VIEW => {
-                let id = context.get_view_impl(name)?.id();
-                (
-                    DependencyIdentity::View(id),
-                    Arc::new(DependentView::new(id)),
-                )
-            }
-            ObjectKind::TYPE | ObjectKind::DOMAIN => {
-                let id = context.type_id_impl(name)?;
-                (
-                    DependencyIdentity::Type(TypeReference::bound(id, false)),
-                    Arc::new(DependentNamedType(id)),
-                )
-            }
-            ObjectKind::FUNCTION | ObjectKind::PROCEDURE | ObjectKind::AGGREGATE => {
-                let member = Arc::new(member.clone());
-                (
-                    DependencyIdentity::Routine(member.clone()),
-                    Arc::new(DependentRoutine::new(member)),
-                )
-            }
-            ObjectKind::OPERATOR => {
-                let [left, Some(right)] = member.arguments()? else {
-                    return None;
-                };
-                let operator = Arc::new(OperatorIdentity::from_signature(
-                    OperatorName::from_parts(
-                        name.schema().map(|schema| schema.as_str()),
-                        name.name().as_str(),
-                    ),
-                    left.clone(),
-                    right.clone(),
-                ));
-                (
-                    DependencyIdentity::operator(&operator),
-                    Arc::new(DependentOperator::new(operator)),
-                )
-            }
-            ObjectKind::OPERATOR_CLASS => {
-                let method = member.access_method()?.to_owned();
-                (
-                    DependencyIdentity::OperatorClass(name.clone(), method.clone()),
-                    Arc::new(DependentOperatorClass::new(name.clone(), method)),
-                )
-            }
-            ObjectKind::CAST => {
-                let [Some(source), Some(target)] = member.arguments()? else {
-                    return None;
-                };
-                let identity = DependencyIdentity::cast(source, target);
-                let DependencyIdentity::Cast(cast) = &identity else {
-                    unreachable!("cast identity");
-                };
-                let action = Arc::new(DependentCast::new(cast.clone()));
-                (identity, action)
-            }
-            _ => return None,
-        })
+        let Some(action) = self.member_dependency(member) else {
+            return;
+        };
+        let owner = DependencyIdentity::Extension(change.extension().to_owned());
+        let dependent = action.dependent().clone();
+        if change.is_add() {
+            self.register_dependency(owner, action);
+            self.register_dependency(
+                dependent,
+                Self::extension_removal(change.extension(), DependencyKind::ExtensionOwner),
+            );
+        } else {
+            self.unregister_dependency(&owner, &dependent);
+            self.unregister_dependency(&dependent, &owner);
+        }
     }
 }
 
@@ -1746,6 +1634,28 @@ mod type_dependency_tests {
 pub(super) struct DependentOperator(Arc<OperatorIdentity>);
 
 impl DependentOperator {
+    pub(super) fn extension_registration(
+        member: &OwnershipIdentity,
+    ) -> Option<DependencyRegistration> {
+        let [left, Some(right)] = member.arguments()? else {
+            return None;
+        };
+        let name = member.name();
+        let identity = Arc::new(OperatorIdentity::from_signature(
+            OperatorName::from_parts(
+                name.schema().map(|schema| schema.as_str()),
+                name.name().as_str(),
+            ),
+            left.clone(),
+            right.clone(),
+        ));
+        Some(DependencyRegistration::new(
+            DependencyIdentity::operator(&identity),
+            DependencyKind::ExtensionMember,
+            Arc::new(Self(identity)),
+        ))
+    }
+
     pub(super) const fn new(identity: Arc<OperatorIdentity>) -> Self {
         Self(identity)
     }
@@ -1776,6 +1686,18 @@ impl CatalogDependent for DependentOperator {
 pub(super) struct DependentOperatorClass(FullName, String);
 
 impl DependentOperatorClass {
+    pub(super) fn extension_registration(
+        member: &OwnershipIdentity,
+    ) -> Option<DependencyRegistration> {
+        let name = member.name();
+        let method = member.access_method()?;
+        Some(DependencyRegistration::new(
+            DependencyIdentity::OperatorClass(name.clone(), method.to_owned()),
+            DependencyKind::ExtensionMember,
+            Arc::new(Self(name.clone(), method.to_owned())),
+        ))
+    }
+
     pub(super) const fn new(name: FullName, method: String) -> Self {
         Self(name, method)
     }
@@ -1812,24 +1734,6 @@ impl CatalogDependent for DependentOperatorClass {
 }
 
 impl SchemaFileContext {
-    pub(crate) fn plan_table_indexes(
-        context: &impl ParseContext,
-        id: TableId,
-    ) -> Vec<DependencyRegistration> {
-        context
-            .indexes_for_table_id(id)
-            .into_iter()
-            .map(|index| {
-                let name = index.name().clone();
-                DependencyRegistration::new(
-                    DependencyIdentity::Index(name.clone()),
-                    DependencyKind::Owned,
-                    Arc::new(OwnedIndex(name)),
-                )
-            })
-            .collect()
-    }
-
     pub(crate) fn plan_operator_dependents(
         context: &impl ParseContext,
         identity: &OperatorIdentity,
@@ -2180,22 +2084,22 @@ impl SchemaFileContext {
         if self.dialect() != Dialect::postgres() {
             return;
         }
-        let owner = if let Some(constraint) = index.owning_constraint()
-            && let Some(id) = index.target().table_id()
-        {
-            Some(DependencyIdentity::Constraint(id, constraint.to_owned()))
-        } else {
-            index.target().view_id().map(DependencyIdentity::View)
-        };
-        if let Some(owner) = owner {
-            self.register_dependency(
-                owner,
-                DependencyRegistration::new(
-                    DependencyIdentity::Index(index.name().clone()),
-                    DependencyKind::Owned,
-                    Arc::new(OwnedIndex(index.name().clone())),
-                ),
-            );
+        let target = index.target();
+        let action = DependencyRegistration::new(
+            DependencyIdentity::Index(index.name().clone()),
+            DependencyKind::Owned,
+            Arc::new(OwnedIndex(index.name().clone())),
+        );
+        if let Some(id) = target.table_id() {
+            if let Some(constraint) = index.owning_constraint() {
+                self.register_dependency(
+                    DependencyIdentity::Constraint(id, constraint.to_owned()),
+                    action.clone(),
+                );
+            }
+            self.register_dependency(DependencyIdentity::Table(id), action);
+        } else if let Some(id) = target.view_id() {
+            self.register_dependency(DependencyIdentity::View(id), action);
         }
     }
 
@@ -2403,6 +2307,22 @@ impl SchemaCatalog {
         }
     }
 
+    pub(super) fn clear_dependency_sources_matching(
+        &mut self,
+        identity: &DependencyIdentity,
+        matches: impl Fn(DependencyKind) -> bool,
+    ) {
+        for target in self.dependency_targets(identity).to_vec() {
+            if self
+                .registered_dependents(&target)
+                .iter()
+                .any(|edge| edge.dependent() == identity && matches(edge.kind()))
+            {
+                self.unregister_dependency(&target, identity);
+            }
+        }
+    }
+
     pub(super) fn clear_dependency_sources(&mut self, identity: &DependencyIdentity) {
         for target in self.dependency_targets(identity).to_vec() {
             self.unregister_dependency(&target, identity);
@@ -2566,10 +2486,8 @@ mod tests {
         .freeze();
         let table = FullName::with_schema("public", "items");
         let index = FullName::with_schema("public", "items_pk");
-        let owner = DependencyIdentity::Constraint(
-            base.get_table_impl(&table).unwrap().id(),
-            "items_pk".to_owned(),
-        );
+        let id = base.get_table_impl(&table).unwrap().id();
+        let owner = DependencyIdentity::Constraint(id, "items_pk".to_owned());
         let dependent = DependencyIdentity::Index(index.clone());
         let context = checks::apply(
             schema_layer(std::path::Path::new("alter.sql"), &base),
@@ -2595,7 +2513,10 @@ mod tests {
                 .is_empty()
         );
         assert!(base.get_index_impl(&index).is_some());
-        assert_eq!(base.dependency_targets(&dependent), &[owner]);
+        assert_eq!(
+            base.dependency_targets(&dependent),
+            &[owner, DependencyIdentity::Table(id)],
+        );
         Ok(())
     }
 
@@ -2607,22 +2528,20 @@ mod tests {
         )?
         .into_context();
         let original = FullName::with_schema("public", "items");
-        let owner = DependencyIdentity::Constraint(
-            context.get_table_impl(&original).unwrap().id(),
-            "items_key".to_owned(),
-        );
+        let id = context.get_table_impl(&original).unwrap().id();
+        let owner = DependencyIdentity::Constraint(id, "items_key".to_owned());
         let index = FullName::with_schema("public", "items_key");
         let dependent = DependencyIdentity::Index(index.clone());
         assert_eq!(
             context.dependency_targets(&dependent),
-            std::slice::from_ref(&owner)
+            &[owner.clone(), DependencyIdentity::Table(id)]
         );
 
         let context =
             checks::apply(context, "ALTER TABLE items RENAME TO renamed_items")?.into_context();
         assert_eq!(
             context.dependency_targets(&dependent),
-            std::slice::from_ref(&owner)
+            &[owner.clone(), DependencyIdentity::Table(id)]
         );
         assert_eq!(
             context.registered_dependents(&owner)[0].dependent(),
@@ -2660,7 +2579,7 @@ mod tests {
         assert_eq!(edges[0].kind(), DependencyKind::Owned);
         assert_eq!(
             context.dependency_targets(&dependent),
-            std::slice::from_ref(&owner)
+            &[owner.clone(), DependencyIdentity::Table(id)]
         );
 
         let context = checks::apply(
@@ -2684,10 +2603,8 @@ mod tests {
         let context =
             checks::apply(context, "ALTER TABLE items ADD COLUMN code integer")?.into_context();
         let table = TableName::from(FullName::with_schema("public", "items"));
-        let owner = DependencyIdentity::Constraint(
-            context.get_table(&table).unwrap().id(),
-            "items_key".to_owned(),
-        );
+        let id = context.get_table(&table).unwrap().id();
+        let owner = DependencyIdentity::Constraint(id, "items_key".to_owned());
         let index = FullName::with_schema("public", "items_key");
         let dependent = DependencyIdentity::Index(index.clone());
         let prior_table = context.get_table(&table).unwrap();
@@ -2716,7 +2633,7 @@ mod tests {
         );
         assert_eq!(
             context.dependency_targets(&dependent),
-            std::slice::from_ref(&owner)
+            &[owner.clone(), DependencyIdentity::Table(id)]
         );
         let history = definition.alter_statements();
         assert_eq!(history.len(), 1);

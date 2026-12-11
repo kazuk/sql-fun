@@ -1068,14 +1068,6 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
     }
 
     fn publish_operator_family(mut self, family: &OperatorFamily) -> Self {
-        let key = family.key();
-        if self.operator_family(key).is_none() {
-            self.record_extension_member(&OwnershipIdentity::with_access_method(
-                ObjectKind::OPERATOR_FAMILY,
-                key.name(),
-                key.method(),
-            ));
-        }
         self.inner.catalog.store_operator_family(family);
         self
     }
@@ -1701,11 +1693,10 @@ impl ParseContext for SchemaFileContext {
                     .catalog
                     .register_type_action(reference, edge.clone());
             }
-            self.record_extension_member(&OwnershipIdentity::with_arguments(
-                ObjectKind::CAST,
-                &FullName::from_local_name("cast"),
-                &[Some(source.clone()), Some(target.clone())],
-            ));
+            self.record_extension_member(&OwnershipIdentity::cast(&[
+                Some(source.clone()),
+                Some(target.clone()),
+            ]));
             self.insert_cast(source, target, definition.clone());
         }
         Ok(self)
@@ -1846,6 +1837,7 @@ impl ParseContext for SchemaFileContext {
         self.inner.catalog.ownership.insert_role(role);
     }
     fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange) {
+        self.update_extension_dependencies(change);
         self.inner.catalog.apply_extension_membership(change);
     }
 

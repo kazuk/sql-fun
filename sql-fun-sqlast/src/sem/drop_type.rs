@@ -120,7 +120,7 @@ impl DropType {
             DependencyRemovalSource::from_type_drop(self.source()).with_dependents(&removals);
         for edge in &removals {
             if edge.supports_removal_in(context, source)?
-                && !edge.dependent().requires_extension_removal(context)
+                && !source.blocks_extension_removal(edge.dependent(), context)
             {
                 continue;
             }

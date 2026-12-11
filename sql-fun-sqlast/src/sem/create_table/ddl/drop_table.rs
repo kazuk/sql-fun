@@ -125,20 +125,17 @@ impl DropTable {
     ) -> Result<Option<TableDropApplication>, AnalysisError> {
         let mut application = TableDropApplication::for_tables(plan.roots(), context)?;
         let roots = application.dependency_roots();
-        let removals = match DependencyDropAnalysis::with_extension_cascades().resolve_all(
-            context,
-            &roots,
-            self.cascade,
-        )? {
-            Ok(removals) => removals,
-            Err(blocker) => {
-                let name = diagnostic_name(&blocker, context)?;
-                context.report_analysis_problem(AnalysisProblem::DropTable(
-                    DropTableProblem::Dependency(name),
-                ))?;
-                return Ok(None);
-            }
-        };
+        let removals =
+            match DependencyDropAnalysis::default().resolve_all(context, &roots, self.cascade)? {
+                Ok(removals) => removals,
+                Err(blocker) => {
+                    let name = diagnostic_name(&blocker, context)?;
+                    context.report_analysis_problem(AnalysisProblem::DropTable(
+                        DropTableProblem::Dependency(name),
+                    ))?;
+                    return Ok(None);
+                }
+            };
         let source = DependencyRemovalSource::from_table_drop(self).with_dependents(&removals);
         for edge in &removals {
             let dependent = edge.dependent();

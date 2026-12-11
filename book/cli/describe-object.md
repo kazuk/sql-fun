@@ -131,11 +131,14 @@ application order, including renames. A complete history with no alterations
 is an empty list. An incomplete history is marked `partial` when some locations
 are available and `not_retained` when none are available.
 
-Dependencies include the indexed relation and any recorded ownership or
-dependency references.
-Reverse references are reported where registered. A dependency list can be
-`partial`, and an unrecorded list is `not_retained`
-([#1508](https://github.com/kazuk/sql-fun/issues/1508)).
+The dependency list reports direct catalog registrations. A column dependency
+identifies the owning relation and the column name. An ordinary index lists its referenced columns. An index with no plain key
+or INCLUDE column also lists its relation, even when expressions reference
+columns. A constraint-backed index lists the
+owning constraint. Reverse references include registered foreign keys that
+use the index. A `partial` list shows the retained references, and
+`not_retained` indicates that there are no reportable registrations.
+Neither status establishes that all relationships are known.
 
 SQLite CREATE INDEX analysis is tracked in
 [#552](https://github.com/kazuk/sql-fun/issues/552). See the

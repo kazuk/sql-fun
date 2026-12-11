@@ -3,8 +3,7 @@
 use crate::{
     json_rpc::JsonRpcError,
     session::describe_object::{
-        DescribeTarget, reference, related_references, retained_location, retained_locations,
-        retained_subset,
+        DescribeTarget, reference, retained_location, retained_locations, retained_subset,
     },
 };
 use ::sql_fun_server_api::payloads::{
@@ -13,10 +12,7 @@ use ::sql_fun_server_api::payloads::{
     DescribeIndexStorageValue, DescribeLocation, DescribeMetadata, DescribeReference,
 };
 use ::sql_fun_sqlast::{
-    context::{
-        BaseParseContext,
-        dependency::{DependencyIdentity, DependencyRegistration},
-    },
+    context::{BaseParseContext, dependency::DependencyIdentity},
     sem::{CreateIndex, IndexElement, IndexElementWithOrder, IndexStorageValue, SortOrder},
 };
 
@@ -126,25 +122,23 @@ impl DescribeTarget for IndexTarget<'_> {
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
         let identity = DependencyIdentity::Index(self.index.name().clone());
-        let relation = self.relation();
-        related_references(
-            self.catalog,
-            &identity,
-            relation
+        retained_subset(
+            self.catalog
+                .direct_dependencies(&identity)
                 .iter()
-                .chain(self.catalog.dependency_targets(&identity)),
+                .filter_map(|edge| reference(self.catalog, edge.target()))
+                .collect(),
         )
     }
 
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
         let identity = DependencyIdentity::Index(self.index.name().clone());
-        related_references(
-            self.catalog,
-            &identity,
+        retained_subset(
             self.catalog
-                .registered_dependents(&identity)
+                .direct_dependents(&identity)
                 .iter()
-                .map(DependencyRegistration::dependent),
+                .filter_map(|edge| reference(self.catalog, edge.dependent()))
+                .collect(),
         )
     }
 }

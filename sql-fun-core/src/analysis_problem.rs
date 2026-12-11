@@ -1565,8 +1565,8 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::DropIndex(problem) => problem.diagnostic_message(),
             Self::DropSchema(problem) => problem.diagnostic_message(),
             Self::DropProcedureDependency => "cannot drop procedure because other objects depend on it".to_owned(),
-            Self::DropFunctionDependency(view) => {
-                format!("cannot drop function because view {view} depends on it")
+            Self::DropFunctionDependency(dependent) => {
+                format!("cannot drop function because {dependent} depends on it")
             }
             Self::Rule(problem) => problem.diagnostic_message(),
             Self::ForeignDataWrapper(problem) => problem.diagnostic_message(),

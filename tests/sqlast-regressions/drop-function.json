@@ -130,5 +130,15 @@
         }
       ]
     }
+  },
+  {
+    "name": "restrict_preserves_dependent_index",
+    "sql": "DROP FUNCTION public.drop_index_key(integer) RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "drop_function_dependency"
+      ],
+      "columns": []
+    }
   }
 ]

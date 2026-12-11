@@ -214,8 +214,37 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >   --name-prefix supporting_index --json |
 >   jq -r '.[0].resource_id')
 > "$SQL_FUN_BIN" describe-object "$resource_id" |
->   jq -r '.dependents.status, (.dependents.value[] | .owner_resource_id, .name)'
+>   jq -r '.dependents.status,
+>     (.dependents.value[] | .owner_resource_id, .name)'
 partial
 table:public.referencing_entries
 entry_fk
+```
+
+## Follow the bound relation after a rename and name reuse
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> printf '%s\n' 'CREATE TABLE public.original_target (id int4);' \
+>   'CREATE INDEX bound_target ON public.original_target (id);' \
+>   'ALTER TABLE public.original_target RENAME TO renamed_target;' \
+>   'CREATE TABLE public.original_target (id int4);' \
+>   'CREATE MATERIALIZED VIEW public.indexed_view AS' \
+>   'SELECT id FROM public.renamed_target;' \
+>   'CREATE INDEX bound_view ON public.indexed_view (id);' \
+>   >> sqlfun.develop.sql
+> "$SQL_FUN_BIN" list-object --kind index --name-prefix bound_ --json |
+>   jq -r '.[].resource_id' |
+>   while IFS= read -r resource_id; do
+>     "$SQL_FUN_BIN" describe-object "$resource_id" |
+>       jq -r '.resource_id,
+>         .definition.attributes.value.relation.value.resource_id,
+>         .dependencies.value[].resource_id'
+>   done
+index:public.bound_target
+table:public.renamed_target
+table:public.renamed_target
+index:public.bound_view
+materialized-view:public.indexed_view
+materialized-view:public.indexed_view
 ```

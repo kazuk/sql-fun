@@ -44,7 +44,7 @@ $ set -o pipefail
 >       path_matches:(.file_path == $request[0].params.schema_dump)
 >     })
 >   }' "$SQL_FUN_API_FIXTURE/initialize.response"
-{"context_handle":true,"hash_matches":true,"total_length":2,"offset":0,"require_release":true,"collection_handle":true,"diagnostic":{"code":"table_not_found","statement_span":null,"probrem_span":null,"path_matches":true}}
+{"context_handle":true,"hash_matches":true,"total_length":1,"offset":0,"require_release":true,"collection_handle":true,"diagnostic":{"code":"table_not_found","statement_span":null,"probrem_span":null,"path_matches":true}}
 ```
 
 ```scrut

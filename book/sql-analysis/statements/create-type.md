@@ -90,9 +90,10 @@ domain declared over the dropped type or a column default that references
 it. A dependent composite attribute is removed while the composite type
 and its other attributes remain available. A base type declared with a
 dependent `ELEMENT` is also removed if all required removals are supported.
-A cascade that requires removing a surviving table column, view, CHECK
-constraint, generated column, routine, cast, operator, operator class, rule,
-or trigger is
+A cascade also removes named CHECK constraints that reference the dropped type.
+A cascade that requires removing a surviving table column, view, unnamed inline
+CHECK constraint, generated column, routine, cast, operator, operator class,
+rule, or trigger is
 reported as unsupported before the schema changes. Track those
 removal actions in [#1500](https://github.com/kazuk/sql-fun/issues/1500) and
 index expression and predicate dependencies in

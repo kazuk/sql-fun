@@ -4,7 +4,7 @@ use crate::{
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
         ParseContext, RuleInfoWrite, TableInfoRead, TableInfoWrite, TypeId,
-        dependency::{DependencyIdentity, DependencyRemovalSource},
+        dependency::{CatalogDependent, DependencyIdentity, DependencyRemovalSource},
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
@@ -16,6 +16,40 @@ use crate::{
         search_path::expand_relation_search_path,
     },
 };
+
+#[derive(Debug)]
+pub(super) struct NamedCheck(TableId, String);
+
+impl NamedCheck {
+    pub(super) const fn new(table: TableId, name: String) -> Self {
+        Self(table, name)
+    }
+}
+
+impl CatalogDependent for NamedCheck {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        if source.removes_table(self.0) {
+            return Ok(());
+        }
+        let Some((name, table)) = context.get_table_by_id(self.0) else {
+            return AnalysisError::raise_unexpected_input("dependent CHECK table is missing");
+        };
+        let name = name.clone();
+        let mut table = table.clone();
+        table.remove_named_check(&self.1);
+        source.record_table_history(&mut table);
+        context.inner.catalog.store_table(&name, &table);
+        Ok(())
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct TableDefinitionCollection {

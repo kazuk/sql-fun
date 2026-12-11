@@ -618,6 +618,14 @@ impl ColumnDefinition {
         })
     }
 
+    pub(super) fn remove_named_check(&mut self, name: &str) {
+        self.constraints.retain(|constraint| {
+            !constraint
+                .as_check()
+                .is_some_and(|check| check.name() == Some(name))
+        });
+    }
+
     /// get column constraints
     #[must_use]
     pub const fn constraints(&self) -> &[ColumnConstraint] {

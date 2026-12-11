@@ -93,7 +93,7 @@ dependent `ELEMENT` is also removed if all required removals are supported.
 A cascade also removes views with dependent output columns and named CHECK
 constraints that reference the dropped type.
 A cascade removes dependent ordinary and generated columns and follows their
-dependencies to indexes, views, and other generated columns. If a required
+dependencies to constraints, indexes, views, and other generated columns. If a required
 removal is unsupported, the drop is rejected before the schema changes.
 A dependent routine overload is removed along with views that use it. Other
 objects that reference the routine, such as column defaults, may remain in

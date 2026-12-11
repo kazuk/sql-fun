@@ -976,6 +976,53 @@ mod type_dependency_tests {
     }
 
     #[test]
+    fn column_cascade_removes_key_constraints_and_retains_other_columns() -> testresult::TestResult
+    {
+        let parent = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE TABLE t (x mood, y integer, CONSTRAINT t_pk PRIMARY KEY (x, y));
+             CREATE TABLE u (x mood, y integer, CONSTRAINT u_fk FOREIGN KEY (x, y) REFERENCES t(x, y));
+             CREATE TABLE p (x mood PRIMARY KEY);
+             CREATE TABLE r (x mood REFERENCES p(x), y integer);",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP TYPE mood CASCADE",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        for (name, constraint) in [("t", "t_pk"), ("u", "u_fk")] {
+            let name = FullName::with_schema("public", name);
+            let table = child.get_table_impl(&name).unwrap();
+            assert_eq!(table.column_names(), vec![ColumnName::from("y")]);
+            assert!(table.catalog_constraint(constraint).is_none());
+            assert!(
+                parent
+                    .get_table_impl(&name)
+                    .unwrap()
+                    .catalog_constraint(constraint)
+                    .is_some()
+            );
+        }
+        let t = FullName::with_schema("public", "t");
+        let survivor = child
+            .get_table_impl(&t)
+            .unwrap()
+            .get_column_def(&"y".into())
+            .unwrap();
+        assert_eq!(survivor.is_not_null(), Some(true));
+        let p = FullName::with_schema("public", "p");
+        let r = FullName::with_schema("public", "r");
+        assert!(child.get_table_impl(&p).unwrap().column_names().is_empty());
+        assert_eq!(
+            child.get_table_impl(&r).unwrap().column_names(),
+            vec![ColumnName::from("y")]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn type_cascade_removes_named_checks_from_inherited_table() -> testresult::TestResult {
         let parent = schema_creation::postgres(
             "CREATE TYPE mood AS ENUM ('ok');
@@ -1649,7 +1696,7 @@ impl SchemaFileContext {
                         continue;
                     };
                     if let DependencyIdentity::InlineCheck(id, column, ordinal) =
-                        dependent.check_identity(table.id())
+                        dependent.constraint_identity(table.id())
                     {
                         edges.push(DependencyRegistration::new(
                             DependencyIdentity::InlineCheck(id, column.clone(), ordinal),
@@ -1658,20 +1705,42 @@ impl SchemaFileContext {
                         ));
                         continue;
                     }
-                    let member = dependent.member();
-                    let is_check = table
-                        .table_check_expressions()
-                        .any(|(name, _)| name == member)
-                        || table
-                            .named_inline_constraints(member)
-                            .any(|item| item.as_check().is_some());
-                    if !is_check {
-                        continue;
-                    }
-                    (
-                        DependencyIdentity::Constraint(table.id(), member.to_owned()),
-                        Arc::new(NamedCheck::new(table.id(), member.to_owned())),
-                    )
+                    let identity = dependent.constraint_identity(table.id());
+                    let action: Arc<dyn CatalogDependent> = match &identity {
+                        DependencyIdentity::Constraint(id, member) => {
+                            if let Some(constraint) = table.catalog_constraint(member) {
+                                Arc::new(DependentTableConstraint(
+                                    *id,
+                                    member.clone(),
+                                    Box::new(constraint.clone()),
+                                ))
+                            } else if table
+                                .named_inline_constraints(member)
+                                .any(|item| item.as_check().is_some())
+                            {
+                                Arc::new(NamedCheck::new(*id, member.clone()))
+                            } else if table
+                                .catalog_inline_foreign_keys()
+                                .any(|key| key.name() == Some(member))
+                            {
+                                Arc::new(RegisteredForeignKey {
+                                    table: *id,
+                                    identity: ForeignKeyIdentity::Inline(member.clone()),
+                                })
+                            } else {
+                                continue;
+                            }
+                        }
+                        DependencyIdentity::InlineForeignKey(id, slot) => {
+                            Arc::new(RegisteredForeignKey {
+                                table: *id,
+                                identity: ForeignKeyIdentity::UnnamedInline(*slot),
+                            })
+                        }
+                        // Inline keys disappear with the owning column itself.
+                        _ => continue,
+                    };
+                    (identity, action)
                 }
                 _ => continue,
             };
@@ -1682,6 +1751,36 @@ impl SchemaFileContext {
             ));
         }
         Ok(edges)
+    }
+}
+
+#[derive(Debug)]
+struct DependentTableConstraint(TableId, String, Box<crate::sem::Constraint>);
+
+impl CatalogDependent for DependentTableConstraint {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        if source.removes_table(self.0) {
+            return Ok(());
+        }
+        let Some((name, table)) = context.get_table_by_id(self.0) else {
+            return AnalysisError::raise_unexpected_input("dependent constraint table is missing");
+        };
+        let (name, mut table) = (name.clone(), table.clone());
+        table.remove_constraint(
+            &self.1,
+            &crate::sem::ConstraintTarget::Table(self.2.clone()),
+        );
+        source.record_table_history(&mut table);
+        context.inner.catalog.store_table(&name, &table);
+        Ok(())
     }
 }
 
@@ -2702,7 +2801,8 @@ mod tests {
         let mut context = schema_creation::postgres(
             "CREATE TYPE public.free AS ENUM ('value');
              CREATE TYPE public.used AS ENUM ('value');
-             CREATE TABLE public.consumer (items public.used[] PRIMARY KEY);",
+             CREATE TABLE public.consumer (items public.used[]);
+             CREATE RULE guard AS ON UPDATE TO public.consumer DO ALSO SELECT NULL::public.used[];",
         )?;
         let free = FullName::with_schema("public", "free");
         let used = FullName::with_schema("public", "used");

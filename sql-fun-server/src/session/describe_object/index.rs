@@ -2,7 +2,10 @@
 
 use crate::{
     json_rpc::JsonRpcError,
-    session::describe_object::{DescribeTarget, reference, related_references},
+    session::describe_object::{
+        DescribeTarget, reference, related_references, retained_location, retained_locations,
+        retained_subset,
+    },
 };
 use ::sql_fun_server_api::payloads::{
     DescribeIndexAttributes, DescribeIndexChildren, DescribeIndexElement, DescribeIndexEntry,
@@ -42,12 +45,19 @@ impl DescribeTarget for IndexTarget<'_> {
     type Children = DescribeIndexChildren;
 
     fn creation(&self) -> DescribeMetadata<DescribeLocation> {
-        // Index provenance is tracked in #1507.
-        DescribeMetadata::NotRetained
+        self.index
+            .creation_location()
+            .and_then(retained_location)
+            .map_or(DescribeMetadata::NotRetained, DescribeMetadata::Present)
     }
 
     fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
-        DescribeMetadata::NotRetained
+        let history = self.index.applied_alter_locations();
+        if self.index.alter_history_complete() {
+            retained_locations(history, retained_location)
+        } else {
+            retained_subset(history.iter().filter_map(retained_location).collect())
+        }
     }
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {

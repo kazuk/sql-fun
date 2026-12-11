@@ -1,0 +1,78 @@
+[
+  {
+    "name": "surviving_table_loses_extension_typed_column",
+    "sql": "SELECT * FROM public.cascade_survivor",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "keep",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "table_name_reused_after_extension_cascade",
+    "sql": "SELECT * FROM public.cascade_target",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "reused",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "extension_name_available_after_cascade",
+    "sql": "CREATE EXTENSION lo",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "owned_sequence_absent_after_cascade",
+    "sql": "DROP SEQUENCE public.cascade_target_id_seq",
+    "expected": {
+      "diagnostics": ["sequence_not_found"],
+      "columns": []
+    }
+  },
+  {
+    "name": "extension_routine_absent_after_cascade",
+    "sql": "DROP FUNCTION public.lo_manage()",
+    "expected": {
+      "diagnostics": ["function_not_found"],
+      "columns": []
+    }
+  },
+  {
+    "name": "restrict_blocks_cascade_to_hstore",
+    "sql": "DROP TABLE public.hstore_target RESTRICT",
+    "expected": {
+      "diagnostics": ["drop_table_dependency"],
+      "columns": []
+    }
+  },
+  {
+    "name": "hstore_operator_families_require_unsupported_removal",
+    "sql": "DROP TABLE public.hstore_target CASCADE",
+    "expected": {
+      "diagnostics": ["drop_table_unsupported_cascade"],
+      "columns": []
+    }
+  }
+]

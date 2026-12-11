@@ -112,6 +112,7 @@ drop-operator	project	drop-operator.sql	11	17,18,19
 drop-materialized-view	project	drop-materialized-view.sql	10	17,18,19
 drop-sequence	project	drop-sequence.sql	12	17,18,19
 drop-table	project	drop-table.sql	20	17,18,19
+drop-table-extension	project	drop-table-extension.sql	7	17,18,19
 drop-view	project	drop-view.sql	13	17,18,19
 extension-membership	project	extension-membership.sql	8	17,18,19
 alter-function-parallel	project	alter-function-parallel.sql	14	17,18,19

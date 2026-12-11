@@ -37,9 +37,15 @@ When CASCADE requires a removal that analysis does not support, it reports
 `drop_table_unsupported_cascade` and leaves the catalog unchanged. This includes
 [unsupported view dependencies such as surviving view defaults][views].
 
-An owned sequence that belongs to an extension blocks RESTRICT outside that
-extension's script. CASCADE would remove the extension, which schema analysis
-reports as unsupported ([#1510][extension-sequence]).
+Outside an extension's script, an owned sequence belonging to that extension
+blocks RESTRICT. CASCADE removes the extension and its members when schema
+analysis can apply every required removal. It also drops dependent columns that
+use extension-member types while preserving their tables.
+
+Extension members such as operator families and schemas cannot yet be removed
+by schema analysis. For example, if an owned sequence belongs to hstore, its
+operator families cause CASCADE to report `drop_table_unsupported_cascade`
+and leave the table and extension in place ([#1528][extension-member-removal]).
 
 ## SQLite and Turso
 
@@ -63,4 +69,4 @@ visible. An absent target produces a diagnostic even with IF EXISTS.
   analysis cannot apply.
 
 [views]: https://github.com/kazuk/sql-fun/issues/1197
-[extension-sequence]: https://github.com/kazuk/sql-fun/issues/1510
+[extension-member-removal]: https://github.com/kazuk/sql-fun/issues/1528

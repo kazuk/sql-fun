@@ -124,18 +124,24 @@ fn inherited_drop_clears_both_dependency_directions_and_reuses_names() -> testre
 #[test]
 fn unsupported_cascade_preserves_supported_dependents_without_diagnostic_delivery()
 -> testresult::TestResult {
-    let mut context = apply(
+    let parent = apply(
         serial::context(),
         "CREATE EXTENSION ext;
+         CREATE SCHEMA unsupported;
          CREATE TABLE public.items (id serial);
+         CREATE TABLE public.independent (id integer);
          ALTER EXTENSION ext ADD SEQUENCE public.items_id_seq;
+         ALTER EXTENSION ext ADD SCHEMA unsupported;
          CREATE FUNCTION public.items_reader(public.items[])
              RETURNS integer LANGUAGE sql AS 'SELECT 1';
          CREATE VIEW public.items_view AS SELECT id FROM public.items;",
     )?;
-    assert!(context.problems().is_empty(), "{:?}", context.problems());
-    let statement =
-        public_analysis::statement("DROP TABLE public.items CASCADE", Dialect::postgres());
+    assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+    let mut context = child(parent.freeze());
+    let statement = public_analysis::statement(
+        "DROP TABLE public.independent, public.items CASCADE",
+        Dialect::postgres(),
+    );
     let StatementNode::DropTable(ast) = statement.node() else {
         panic!("expected DROP TABLE");
     };
@@ -148,6 +154,17 @@ fn unsupported_cascade_preserves_supported_dependents_without_diagnostic_deliver
     assert!(statement.postgres_plan().unwrap().application().is_none());
     let context = context.apply_drop_table(&statement)?;
     assert!(context.problems().is_empty());
+    assert!(context.extension_exists("ext"));
+    assert!(
+        context
+            .get_table_impl(&FullName::with_schema("public", "independent"))
+            .is_some()
+    );
+    let sequence = OwnershipIdentity::named(
+        ObjectKind::SEQUENCE,
+        &FullName::with_schema("public", "items_id_seq"),
+    );
+    assert_eq!(context.extension_membership(&sequence), Some("ext"));
     assert!(
         context
             .get_table_impl(&FullName::with_schema("public", "items"))
@@ -203,31 +220,96 @@ fn multi_target_restrict_accounts_for_internal_foreign_keys_and_is_atomic() -> t
     Ok(())
 }
 
-#[rstest::rstest]
-#[case("RESTRICT", "drop_table_dependency")]
-#[case("CASCADE", "drop_table_unsupported_cascade")]
-fn extension_owned_sequence_blocks_table_drop_before_application(
-    #[case] behavior: &str,
-    #[case] expected: &str,
-) -> testresult::TestResult {
-    let parent = apply(
+#[test]
+fn extension_owned_sequence_cascades_to_members_and_surviving_table_columns()
+-> testresult::TestResult {
+    let mut parent = apply(
         serial::context(),
-        "CREATE EXTENSION ext;
+        "CREATE EXTENSION ext WITH SCHEMA public;
+         CREATE EXTENSION ext_consumer;
          CREATE TABLE public.items (id serial);
-         ALTER EXTENSION ext ADD SEQUENCE public.items_id_seq;",
+         CREATE DOMAIN public.payload AS integer;
+         CREATE TABLE public.consumer (keep integer, value public.payload);
+         CREATE TABLE public.member_table (id integer);
+         CREATE UNIQUE INDEX member_pk ON public.member_table (id);
+         CREATE TABLE public.member_ref (id integer REFERENCES public.member_table (id));
+         CREATE VIEW public.member_view AS SELECT * FROM public.member_table;
+         CREATE VIEW public.consumer_view AS SELECT value FROM public.consumer;
+         ALTER EXTENSION ext ADD SEQUENCE public.items_id_seq;
+         ALTER EXTENSION ext ADD DOMAIN public.payload;
+         ALTER EXTENSION ext ADD TABLE public.member_table;
+         ALTER EXTENSION ext_consumer ADD VIEW public.member_view;",
     )?;
     assert!(parent.problems().is_empty(), "{:?}", parent.problems());
-    let context = apply(
-        child(parent.freeze()),
-        &format!("DROP TABLE public.items {behavior}"),
-    )?;
-    assert_eq!(context.problems().len(), 1);
-    assert_eq!(context.problems()[0].code(), expected);
+    parent.register_extension_requirements("ext_consumer", &["ext".to_owned()]);
+    let parent = parent.freeze();
     let table = FullName::with_schema("public", "items");
+    let consumer = FullName::with_schema("public", "consumer");
+    let payload = FullName::with_schema("public", "payload");
+    let member_table = FullName::with_schema("public", "member_table");
+    let member_view = FullName::with_schema("public", "member_view");
+    let consumer_view = FullName::with_schema("public", "consumer_view");
     let sequence = FullName::with_schema("public", "items_id_seq");
     let sequence_member = OwnershipIdentity::named(ObjectKind::SEQUENCE, &sequence);
-    assert!(context.get_table_impl(&table).is_some());
-    assert!(context.get_sequence_impl(&sequence).is_some());
-    assert_eq!(context.extension_membership(&sequence_member), Some("ext"));
+
+    let restricted = apply(child(parent.clone()), "DROP TABLE public.items RESTRICT")?;
+    assert_eq!(restricted.problems()[0].code(), "drop_table_dependency");
+    assert!(restricted.get_table_impl(&table).is_some());
+    assert!(restricted.extension_exists("ext"));
+
+    let dropped = apply(child(parent.clone()), "DROP TABLE public.items CASCADE")?;
+    assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
+    assert!(!dropped.extension_exists("ext"));
+    assert!(!dropped.extension_exists("ext_consumer"));
+    assert!(
+        dropped
+            .direct_dependents(&DependencyIdentity::Extension("ext".to_owned()))
+            .is_empty()
+    );
+    assert_eq!(dropped.extension_schema("ext"), None);
+    assert!(dropped.extension_members("ext").is_empty());
+    assert_eq!(
+        dropped.extension_membership_history(&sequence_member).len(),
+        2
+    );
+    assert!(dropped.get_table_impl(&table).is_none());
+    assert!(dropped.get_sequence_impl(&sequence).is_none());
+    assert!(dropped.get_type_impl(&payload).is_none());
+    assert!(dropped.get_table_impl(&member_table).is_none());
+    assert!(
+        dropped
+            .get_index_impl(&FullName::with_schema("public", "member_pk"))
+            .is_none()
+    );
+    assert!(
+        dropped
+            .get_table_impl(&FullName::with_schema("public", "member_ref"))
+            .is_some()
+    );
+    assert!(dropped.get_view_impl(&member_view).is_none());
+    assert!(dropped.get_view_impl(&consumer_view).is_none());
+    assert_eq!(
+        dropped.get_table_impl(&consumer).unwrap().column_names(),
+        [ColumnName::from("keep")],
+    );
+    assert!(parent.extension_exists("ext"));
+    assert_eq!(parent.extension_membership(&sequence_member), Some("ext"));
+    assert!(parent.get_table_impl(&table).is_some());
+    assert!(parent.get_type_impl(&payload).is_some());
+
+    let recreated = apply(
+        dropped,
+        "CREATE EXTENSION ext;
+         CREATE DOMAIN public.payload AS integer;
+         CREATE TABLE public.items (id serial);",
+    )?;
+    assert!(
+        recreated.problems().is_empty(),
+        "{:?}",
+        recreated.problems()
+    );
+    assert!(recreated.extension_exists("ext"));
+    assert_eq!(recreated.extension_membership(&sequence_member), None);
+    assert!(recreated.get_table_impl(&table).is_some());
     Ok(())
 }

@@ -143,6 +143,7 @@ pub(super) struct SchemaCatalog {
     functions: FunctionDefinitionCollection,
     function_view_rows: std::collections::HashMap<(FullName, SemOverloadVariant), bool>,
     extensions: TrieMap<CreateExtension>,
+    dropped_extensions: std::collections::HashSet<String>,
     installed_extensions: std::collections::HashMap<String, Option<String>>,
     extension_memberships:
         std::collections::HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
@@ -261,6 +262,7 @@ impl SchemaCatalog {
             functions: FunctionDefinitionCollection::default(),
             function_view_rows: std::collections::HashMap::default(),
             extensions: TrieMap::default(),
+            dropped_extensions: std::collections::HashSet::new(),
             installed_extensions: std::collections::HashMap::new(),
             extension_memberships: std::collections::HashMap::new(),
             variables: TrieMap::default(),
@@ -1056,11 +1058,24 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
                 .catalog
                 .register_type_action(reference, edge.clone());
         }
+        self.record_extension_member(&OwnershipIdentity::with_access_method(
+            ObjectKind::OPERATOR_CLASS,
+            &class.qualified_name(),
+            class.access_method(),
+        ));
         self.inner.catalog.operator_classes.push(class.clone());
         self.publish_operator_family(family)
     }
 
     fn publish_operator_family(mut self, family: &OperatorFamily) -> Self {
+        let key = family.key();
+        if self.operator_family(key).is_none() {
+            self.record_extension_member(&OwnershipIdentity::with_access_method(
+                ObjectKind::OPERATOR_FAMILY,
+                key.name(),
+                key.method(),
+            ));
+        }
         self.inner.catalog.store_operator_family(family);
         self
     }
@@ -1230,13 +1245,16 @@ impl BaseParseContext for SchemaCatalog {
             visit(NamedCatalogKind::Relation(*kind), &name);
         }
         for (name, _) in self.extensions.iter() {
+            if self.dropped_extensions.contains(&name) {
+                continue;
+            }
             visit(
                 NamedCatalogKind::Extension,
                 &FullName::from_local_name(&name),
             );
         }
         for name in self.installed_extensions.keys() {
-            if !self.extensions.contains(name) {
+            if !self.extensions.contains(name) && !self.dropped_extensions.contains(name) {
                 visit(
                     NamedCatalogKind::Extension,
                     &FullName::from_local_name(name),
@@ -1683,6 +1701,11 @@ impl ParseContext for SchemaFileContext {
                     .catalog
                     .register_type_action(reference, edge.clone());
             }
+            self.record_extension_member(&OwnershipIdentity::with_arguments(
+                ObjectKind::CAST,
+                &FullName::from_local_name("cast"),
+                &[Some(source.clone()), Some(target.clone())],
+            ));
             self.insert_cast(source, target, definition.clone());
         }
         Ok(self)
@@ -1910,6 +1933,7 @@ impl ParseContext for SchemaFileContext {
             }
             return Ok(self);
         }
+        self.inner.catalog.dropped_extensions.remove(name);
         self.inner
             .catalog
             .extensions

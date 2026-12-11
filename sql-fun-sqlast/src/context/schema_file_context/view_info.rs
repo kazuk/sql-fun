@@ -295,14 +295,10 @@ impl SchemaFileContext {
             }
         }
         if let Some(extension) = self.extension_membership(&member) {
-            if self.active_extension() != Some(extension) {
-                // Earlier DDL paths can still call this operation without preflight.
-                if !source.is_table_drop() {
-                    return Err(AnalysisError::unexpected_input_error(
-                        "cascading to an extension-owned view is unsupported (#1197)",
-                    ));
-                }
-                todo!("cascade removal through the owning extension (#1197)");
+            if source.blocks_extension_removal(&DependencyIdentity::View(view.id()), self) {
+                return Err(AnalysisError::unexpected_input_error(
+                    "cascading to an extension-owned view is unsupported (#1197)",
+                ));
             }
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());

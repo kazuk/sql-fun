@@ -18,7 +18,7 @@ use crate::{
         },
         trigger_info::DependentTrigger,
     },
-    names::{ColumnName, FullName},
+    names::{ColumnName, FullName, OperatorName},
     sem::{
         AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop, Constraint, ConstraintTarget,
         CreateIndex, CreateTable, DropDependencyKind, DropFunction, DropOperator,
@@ -134,6 +134,194 @@ impl CatalogDependent for DependentNamedType {
         _source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         context.inner.catalog.remove_named_type(self.0)
+    }
+}
+
+#[derive(Debug)]
+struct DependentExtension(String);
+
+impl CatalogDependent for DependentExtension {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        let catalog = &mut context.inner.catalog;
+        for member in catalog.extension_members(&self.0) {
+            catalog.apply_extension_membership(&ExtensionMembershipChange::removed(
+                &self.0,
+                &member,
+                source.source_span(),
+            ));
+        }
+        catalog.dropped_extensions.insert(self.0.clone());
+        catalog.installed_extensions.remove(&self.0);
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct ExtensionMemberTable(TableId);
+
+impl CatalogDependent for ExtensionMemberTable {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        context.remove_table_for_drop(self.0, source)
+    }
+}
+
+#[derive(Debug)]
+struct UnsupportedExtensionMember;
+
+impl CatalogDependent for UnsupportedExtensionMember {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        false
+    }
+
+    fn remove(
+        &self,
+        _context: &mut SchemaFileContext,
+        _source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        AnalysisError::raise_unexpected_input("extension member removal was not preflighted")
+    }
+}
+
+impl SchemaFileContext {
+    pub(crate) fn register_extension_requirements(&mut self, name: &str, requires: &[String]) {
+        let action = Self::extension_removal(name);
+        self.inner
+            .catalog
+            .clear_dependency_sources(action.dependent());
+        for requirement in requires {
+            self.register_dependency(
+                DependencyIdentity::Extension(requirement.clone()),
+                action.clone(),
+            );
+        }
+    }
+
+    pub(crate) fn extension_removal(name: &str) -> DependencyRegistration {
+        DependencyRegistration::new(
+            DependencyIdentity::Extension(name.to_owned()),
+            DependencyKind::Normal,
+            Arc::new(DependentExtension(name.to_owned())),
+        )
+    }
+
+    pub(crate) fn plan_extension_members(
+        context: &impl ParseContext,
+        extension: &str,
+    ) -> Vec<DependencyRegistration> {
+        let mut members = context.extension_members(extension);
+        members.sort_by_cached_key(ToString::to_string);
+        members
+            .into_iter()
+            .map(|member| {
+                let (identity, action) = Self::extension_member_action(context, &member)
+                    .unwrap_or_else(|| {
+                        (
+                            DependencyIdentity::UnsupportedExtensionMember(Arc::new(member)),
+                            Arc::new(UnsupportedExtensionMember),
+                        )
+                    });
+                DependencyRegistration::new(identity, DependencyKind::Internal, action)
+            })
+            .collect()
+    }
+
+    fn extension_member_action(
+        context: &impl ParseContext,
+        member: &OwnershipIdentity,
+    ) -> Option<(DependencyIdentity, Arc<dyn CatalogDependent>)> {
+        use crate::context::schema_file_context::{
+            cast_info::DependentCast, func_info::DependentRoutine, sequence_info::OwnedSequence,
+        };
+        let name = member.name();
+        Some(match member.kind() {
+            ObjectKind::TABLE => {
+                let id = context.get_table_impl(name)?.id();
+                (
+                    DependencyIdentity::Table(id),
+                    Arc::new(ExtensionMemberTable(id)),
+                )
+            }
+            ObjectKind::SEQUENCE => {
+                let id = context.get_sequence_impl(name)?.id();
+                (
+                    DependencyIdentity::Sequence(id),
+                    Arc::new(OwnedSequence::new(id)),
+                )
+            }
+            ObjectKind::VIEW | ObjectKind::MATERIALIZED_VIEW => {
+                let id = context.get_view_impl(name)?.id();
+                (
+                    DependencyIdentity::View(id),
+                    Arc::new(DependentView::new(id)),
+                )
+            }
+            ObjectKind::TYPE | ObjectKind::DOMAIN => {
+                let id = context.type_id_impl(name)?;
+                (
+                    DependencyIdentity::Type(TypeReference::bound(id, false)),
+                    Arc::new(DependentNamedType(id)),
+                )
+            }
+            ObjectKind::FUNCTION | ObjectKind::PROCEDURE | ObjectKind::AGGREGATE => {
+                let member = Arc::new(member.clone());
+                (
+                    DependencyIdentity::Routine(member.clone()),
+                    Arc::new(DependentRoutine::new(member)),
+                )
+            }
+            ObjectKind::OPERATOR => {
+                let [left, Some(right)] = member.arguments()? else {
+                    return None;
+                };
+                let operator = Arc::new(OperatorIdentity::from_signature(
+                    OperatorName::from_parts(
+                        name.schema().map(|schema| schema.as_str()),
+                        name.name().as_str(),
+                    ),
+                    left.clone(),
+                    right.clone(),
+                ));
+                (
+                    DependencyIdentity::operator(&operator),
+                    Arc::new(DependentOperator::new(operator)),
+                )
+            }
+            ObjectKind::OPERATOR_CLASS => {
+                let method = member.access_method()?.to_owned();
+                (
+                    DependencyIdentity::OperatorClass(name.clone(), method.clone()),
+                    Arc::new(DependentOperatorClass::new(name.clone(), method)),
+                )
+            }
+            ObjectKind::CAST => {
+                let [Some(source), Some(target)] = member.arguments()? else {
+                    return None;
+                };
+                let identity = DependencyIdentity::cast(source, target);
+                let DependencyIdentity::Cast(cast) = &identity else {
+                    unreachable!("cast identity");
+                };
+                let action = Arc::new(DependentCast::new(cast.clone()));
+                (identity, action)
+            }
+            _ => return None,
+        })
     }
 }
 
@@ -1624,6 +1812,24 @@ impl CatalogDependent for DependentOperatorClass {
 }
 
 impl SchemaFileContext {
+    pub(crate) fn plan_table_indexes(
+        context: &impl ParseContext,
+        id: TableId,
+    ) -> Vec<DependencyRegistration> {
+        context
+            .indexes_for_table_id(id)
+            .into_iter()
+            .map(|index| {
+                let name = index.name().clone();
+                DependencyRegistration::new(
+                    DependencyIdentity::Index(name.clone()),
+                    DependencyKind::Owned,
+                    Arc::new(OwnedIndex(name)),
+                )
+            })
+            .collect()
+    }
+
     pub(crate) fn plan_operator_dependents(
         context: &impl ParseContext,
         identity: &OperatorIdentity,
@@ -1878,6 +2084,9 @@ impl CatalogDependent for RegisteredForeignKey {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
+        if source.removes_table(self.table) {
+            return Ok(());
+        }
         let Some((name, mut table)) = context
             .get_table_by_id(self.table)
             .map(|(name, table)| (name.clone(), table.clone()))
@@ -2090,7 +2299,7 @@ impl SchemaFileContext {
         let source = source.with_dependents(removals);
         for edge in removals {
             if !edge.supports_removal_in(self, source)?
-                || edge.dependent().requires_extension_removal(self)
+                || source.blocks_extension_removal(edge.dependent(), self)
             {
                 return AnalysisError::raise_unexpected_input(
                     "cascade requires an unsupported catalog removal",

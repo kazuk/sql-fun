@@ -39,12 +39,16 @@ impl ObjectInfoRead for SchemaCatalog {
 }
 impl ExtensionInfoRead for SchemaCatalog {
     fn extension_exists(&self, name: &str) -> bool {
-        self.installed_extensions.contains_key(name)
-            || self.extensions.contains(name)
-            || self.base.extension_exists(name)
+        !self.dropped_extensions.contains(name)
+            && (self.installed_extensions.contains_key(name)
+                || self.extensions.contains(name)
+                || self.base.extension_exists(name))
     }
 
     fn extension_schema(&self, name: &str) -> Option<&str> {
+        if self.dropped_extensions.contains(name) {
+            return None;
+        }
         match self.installed_extensions.get(name) {
             Some(schema) => schema.as_deref(),
             None => match self.extensions.get(name) {
@@ -52,6 +56,18 @@ impl ExtensionInfoRead for SchemaCatalog {
                 None => self.base.extension_schema(name),
             },
         }
+    }
+
+    fn extension_members(&self, name: &str) -> Vec<OwnershipIdentity> {
+        let mut members = self.base.extension_members(name);
+        members.retain(|member| !self.extension_memberships.contains_key(member));
+        members.extend(
+            self.extension_memberships
+                .keys()
+                .filter(|member| self.extension_membership(member) == Some(name))
+                .cloned(),
+        );
+        members
     }
 
     fn extension_membership_history(
@@ -186,6 +202,7 @@ impl SchemaCatalog {
 
 impl SchemaFileContext {
     pub(crate) fn enter_extension_script(&mut self, name: &str, schema: Option<&str>) {
+        self.inner.catalog.dropped_extensions.remove(name);
         self.inner
             .catalog
             .installed_extensions

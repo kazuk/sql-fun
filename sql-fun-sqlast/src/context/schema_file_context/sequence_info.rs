@@ -637,7 +637,13 @@ impl SemanticVisitor for DefaultDependencies {
 }
 
 #[derive(Debug)]
-struct OwnedSequence(SequenceId);
+pub(super) struct OwnedSequence(SequenceId);
+
+impl OwnedSequence {
+    pub(super) const fn new(id: SequenceId) -> Self {
+        Self(id)
+    }
+}
 
 impl CatalogDependent for OwnedSequence {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
@@ -649,11 +655,6 @@ impl CatalogDependent for OwnedSequence {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        if source.is_table_drop()
-            && DependencyIdentity::Sequence(self.0).requires_extension_removal(context)
-        {
-            todo!("remove the extension owning a dependent sequence (#1510)");
-        }
         context.remove_sequence(self.0, source);
         Ok(())
     }

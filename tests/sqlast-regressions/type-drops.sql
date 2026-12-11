@@ -13,3 +13,12 @@ CREATE TABLE public.type_consumer (values public.restricted_type[]);
 
 CREATE VIEW public.view_row AS SELECT 1 AS x;
 CREATE MATERIALIZED VIEW public.materialized_row AS SELECT 1 AS x;
+
+CREATE TYPE public.default_only_type AS ENUM ('ok');
+CREATE TABLE public.default_type_consumer (
+    value integer DEFAULT CASE WHEN NULL::public.default_only_type[] IS NULL THEN 1 ELSE 0 END
+);
+
+CREATE TYPE public.cast_source AS ENUM ('item');
+CREATE TYPE public.cast_target AS ENUM ('item');
+CREATE CAST (public.cast_source[] AS public.cast_target) WITH INOUT;

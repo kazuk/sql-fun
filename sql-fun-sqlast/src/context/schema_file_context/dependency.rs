@@ -13,7 +13,7 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, ColumnCollection, CreateIndex, CreateTable, ForeignKeyColumnConstraint,
-        TypeDefinition, TypeReference, ViewId,
+        SemScalarExpr, TypeDefinition, TypeReference, ViewId, traversal::TypeReferences,
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -210,9 +210,12 @@ impl SchemaCatalog {
     ) {
         let owner = match dependent {
             DependencyIdentity::Column(name, _) => Some(DependencyIdentity::Relation(name.clone())),
-            DependencyIdentity::TableColumn(id, _) => Some(DependencyIdentity::Table(*id)),
+            DependencyIdentity::TableColumn(id, _)
+            | DependencyIdentity::GeneratedColumn(id, _)
+            | DependencyIdentity::InlineCheck(id, _, _)
+            | DependencyIdentity::Constraint(id, _) => Some(DependencyIdentity::Table(*id)),
             DependencyIdentity::ViewColumn(id, _) => Some(DependencyIdentity::View(*id)),
-            _ => None,
+            _ => dependent.rule_or_trigger_owner(),
         };
         self.register_dependency(
             target,
@@ -351,12 +354,50 @@ impl SchemaCatalog {
         }
     }
 
+    pub(super) fn sync_table_expression_types(
+        &mut self,
+        table: &CreateTable,
+        previous: Option<&CreateTable>,
+    ) -> Result<(), AnalysisError> {
+        let expressions = table_type_expressions(table);
+        if let Some(previous) = previous {
+            for (dependent, _) in table_type_expressions(previous) {
+                if !expressions.iter().any(|(current, _)| current == &dependent) {
+                    self.clear_column_type(&dependent);
+                }
+            }
+        }
+        for (dependent, expression) in expressions {
+            let mut references = TypeReferences::default();
+            expression.visit(&mut references)?;
+            let targets: Vec<_> = references
+                .into_types()
+                .into_iter()
+                .filter_map(|reference| self.catalog_type_dependency(&reference))
+                .collect();
+            for target in self.dependency_targets(&dependent).to_vec() {
+                if matches!(target, DependencyIdentity::Type(_)) && !targets.contains(&target) {
+                    self.unregister_dependency(&target, &dependent);
+                }
+            }
+            for target in targets {
+                if !self.dependency_targets(&dependent).contains(&target) {
+                    self.register_normal_type_edge(target, &dependent);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn clear_dropped_table_dependencies(&mut self, table: &CreateTable) {
         let id = table.id();
         self.clear_dependencies(&DependencyIdentity::Table(id));
         for column in table.column_names() {
             self.clear_dependencies(&DependencyIdentity::TableColumn(id, column.clone()));
             self.clear_dependencies(&DependencyIdentity::ColumnDefault(id, column));
+        }
+        for (dependent, _) in table_type_expressions(table) {
+            self.clear_dependencies(&dependent);
         }
         for (name, _) in table.catalog_foreign_keys() {
             self.clear_dependencies(&DependencyIdentity::Constraint(id, name.to_owned()));
@@ -474,6 +515,46 @@ impl SchemaCatalog {
     }
 }
 
+fn table_type_expressions(table: &CreateTable) -> Vec<(DependencyIdentity, &SemScalarExpr)> {
+    let id = table.id();
+    let mut expressions: Vec<_> = table
+        .table_check_expressions()
+        .map(|(name, expression)| {
+            (
+                DependencyIdentity::Constraint(id, name.to_owned()),
+                expression,
+            )
+        })
+        .collect();
+    for name in table.column_names() {
+        let Some(column) = table.find_column(&name, false) else {
+            continue;
+        };
+        if let Some(generated) = column.generated_constraint() {
+            expressions.push((
+                DependencyIdentity::GeneratedColumn(id, name.clone()),
+                generated.expression(),
+            ));
+        }
+        for (ordinal, check) in column
+            .constraints()
+            .iter()
+            .filter_map(|item| item.as_check())
+            .enumerate()
+        {
+            if check.can_apply() {
+                let dependent = check.name().map_or_else(
+                    || DependencyIdentity::InlineCheck(id, name.clone(), ordinal),
+                    |name| DependencyIdentity::Constraint(id, name.to_owned()),
+                );
+                expressions.push((dependent, check.expr()));
+            }
+        }
+    }
+    expressions
+}
+
+// Integration coverage for DDL publication, bound identities and layered graph queries.
 #[cfg(test)]
 mod type_dependency_tests {
     use crate::{
@@ -569,6 +650,285 @@ mod type_dependency_tests {
                 .expect("routine overload");
             assert_edge(&context, routine.dependent(), &ty, DependencyKind::Normal);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn operator_type_edges_follow_exact_overloads_across_layers() -> testresult::TestResult {
+        let parent = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE FUNCTION match_array(mood[], mood[]) RETURNS integer LANGUAGE SQL AS 'SELECT 1';
+             CREATE FUNCTION match_scalar(integer) RETURNS mood LANGUAGE SQL AS 'SELECT NULL::mood';
+             CREATE OPERATOR === (LEFTARG = mood[], RIGHTARG = mood[], FUNCTION = match_array);
+             CREATE OPERATOR === (RIGHTARG = integer, FUNCTION = match_scalar);",
+        )?
+        .freeze();
+        let array = named_type("mood", true);
+        let scalar = named_type("mood", false);
+        let operator = |target| {
+            parent
+                .direct_dependents(target)
+                .into_iter()
+                .find(|edge| matches!(edge.dependent(), DependencyIdentity::Operator(_)))
+                .expect("operator dependent")
+                .dependent()
+                .clone()
+        };
+        let binary = operator(&array);
+        let prefix = operator(&scalar);
+        assert_edge(&parent, &binary, &array, DependencyKind::Normal);
+        assert_edge(&parent, &prefix, &scalar, DependencyKind::Normal);
+        assert_eq!(parent.direct_dependencies(&binary).len(), 1);
+        assert_eq!(parent.direct_dependencies(&prefix).len(), 1);
+
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP OPERATOR === (mood[], mood[]);",
+        )?;
+        assert!(child.direct_dependencies(&binary).is_empty());
+        assert!(
+            !child
+                .direct_dependents(&array)
+                .iter()
+                .any(|edge| edge.dependent() == &binary)
+        );
+        assert_edge(&child, &prefix, &scalar, DependencyKind::Normal);
+        assert_edge(&parent, &binary, &array, DependencyKind::Normal);
+        Ok(())
+    }
+
+    #[test]
+    fn operator_class_type_edges_are_removed_with_the_inherited_class() -> testresult::TestResult {
+        use crate::{
+            names::SchemaName, sem::PgBuiltInType, test_helpers::conflict_masters::Masters,
+        };
+
+        let mut builtin = Masters::new().context();
+        builtin.setup_type(PgBuiltInType::bool());
+        builtin.setup_type(PgBuiltInType::int4());
+        let mut context = schema_creation::child(builtin.freeze());
+        context.set_search_path(&[SchemaName::from("public")]);
+        let parent = schema_creation::apply(
+            context,
+            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
+             CREATE ACCESS METHOD gist TYPE INDEX HANDLER handler;
+             CREATE TYPE mood AS ENUM ('ok');
+             CREATE FUNCTION matches(mood[], mood[]) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
+             CREATE OPERATOR === (LEFTARG = mood[], RIGHTARG = mood[], FUNCTION = matches);
+             CREATE OPERATOR CLASS mood_ops FOR TYPE mood[] USING btree
+                 AS OPERATOR 3 === (mood[], mood[]);
+             CREATE OPERATOR CLASS storage_ops FOR TYPE integer USING gist AS STORAGE mood[];",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+
+        let parent = parent.freeze();
+        let class = DependencyIdentity::OperatorClass(
+            FullName::with_schema("public", "mood_ops"),
+            "btree".to_owned(),
+        );
+        let target = named_type("mood", true);
+        assert_edge(&parent, &class, &target, DependencyKind::Normal);
+        let storage_class = DependencyIdentity::OperatorClass(
+            FullName::with_schema("public", "storage_ops"),
+            "gist".to_owned(),
+        );
+        assert_edge(&parent, &storage_class, &target, DependencyKind::Normal);
+
+        let dropped = checks::apply(
+            schema_creation::child(parent.clone()),
+            "DROP OPERATOR === (mood[], mood[]) CASCADE",
+        )?;
+        let child = dropped.into_context();
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(child.direct_dependencies(&class).is_empty());
+        assert!(
+            !child
+                .direct_dependents(&target)
+                .iter()
+                .any(|edge| edge.dependent() == &class)
+        );
+        assert_edge(&parent, &class, &target, DependencyKind::Normal);
+        assert_edge(&child, &storage_class, &target, DependencyKind::Normal);
+        Ok(())
+    }
+
+    #[test]
+    fn table_expression_dependencies_follow_inherited_edits() -> testresult::TestResult {
+        let parent = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE TABLE t (
+                 x integer DEFAULT CASE WHEN NULL::mood[] IS NULL THEN 1 ELSE 0 END,
+                 g integer GENERATED ALWAYS AS (CASE WHEN NULL::mood[] IS NULL THEN 1 ELSE 0 END) STORED,
+                 CONSTRAINT mood_check CHECK (NULL::mood[] IS NULL)
+             );",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let id = parent
+            .get_table_impl(&FullName::with_schema("public", "t"))
+            .unwrap()
+            .id();
+        let target = named_type("mood", true);
+        let default = DependencyIdentity::ColumnDefault(id, "x".into());
+        let check = DependencyIdentity::Constraint(id, "mood_check".to_owned());
+        let generated = DependencyIdentity::GeneratedColumn(id, "g".into());
+        for dependent in [&default, &check, &generated] {
+            assert_edge(&parent, dependent, &target, DependencyKind::Normal);
+        }
+
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "ALTER TABLE t ALTER COLUMN x SET DEFAULT 7;
+             ALTER TABLE t DROP CONSTRAINT mood_check;
+             ALTER TABLE t RENAME COLUMN g TO renamed;",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        let renamed = DependencyIdentity::GeneratedColumn(id, "renamed".into());
+        assert_edge(&child, &renamed, &target, DependencyKind::Normal);
+        for dependent in [&default, &check, &generated] {
+            assert!(child.direct_dependencies(dependent).is_empty());
+            assert!(
+                !child
+                    .direct_dependents(&target)
+                    .iter()
+                    .any(|edge| edge.dependent() == dependent)
+            );
+            assert_edge(&parent, dependent, &target, DependencyKind::Normal);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rule_and_trigger_type_edges_follow_replacement_and_drop() -> testresult::TestResult {
+        use crate::test_helpers::heavy::selected_root::selected_root;
+
+        let parent = schema_creation::apply(
+            schema_creation::child(selected_root()?),
+            "CREATE TYPE public.mood AS ENUM ('ok');
+             CREATE TABLE public.t (x integer);
+             CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+             CREATE TRIGGER audit BEFORE UPDATE ON public.t FOR EACH ROW
+                 WHEN (NULL::public.mood[] IS NULL) EXECUTE FUNCTION public.audit();
+             CREATE RULE audit AS ON UPDATE TO public.t DO ALSO SELECT NULL::public.mood[];",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let target = named_type("mood", true);
+        let dependents: Vec<_> = parent
+            .direct_dependents(&target)
+            .into_iter()
+            .filter(|edge| {
+                matches!(
+                    edge.dependent(),
+                    DependencyIdentity::Rule(_) | DependencyIdentity::Trigger(_)
+                )
+            })
+            .map(|edge| edge.dependent().clone())
+            .collect();
+        assert_eq!(dependents.len(), 2);
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "CREATE OR REPLACE RULE audit AS ON UPDATE TO public.t DO ALSO SELECT 1;
+             DROP TRIGGER audit ON public.t;",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        for dependent in &dependents {
+            assert!(child.direct_dependencies(dependent).is_empty());
+            assert!(
+                !child
+                    .direct_dependents(&target)
+                    .iter()
+                    .any(|edge| edge.dependent() == dependent)
+            );
+            assert_edge(&parent, dependent, &target, DependencyKind::Normal);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn cast_dependencies_distinguish_direction_and_array_from_element() -> testresult::TestResult {
+        let parent = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE TYPE tone AS ENUM ('ok');
+             CREATE CAST (mood[] AS tone) WITH INOUT;",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let array = named_type("mood", true);
+        let scalar = named_type("tone", false);
+        let cast = parent
+            .direct_dependents(&array)
+            .into_iter()
+            .find(|edge| matches!(edge.dependent(), DependencyIdentity::Cast(..)))
+            .expect("cast dependent")
+            .dependent()
+            .clone();
+        assert_edge(&parent, &cast, &array, DependencyKind::Normal);
+        assert_edge(&parent, &cast, &scalar, DependencyKind::Normal);
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "CREATE CAST (tone AS mood) WITH INOUT;",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        let element = named_type("mood", false);
+        let reverse = child
+            .direct_dependents(&element)
+            .into_iter()
+            .find(|edge| matches!(edge.dependent(), DependencyIdentity::Cast(..)))
+            .expect("distinct cast dependent");
+        assert_ne!(reverse.dependent(), &cast);
+        assert_edge(
+            &child,
+            reverse.dependent(),
+            &element,
+            DependencyKind::Normal,
+        );
+        assert_edge(&child, reverse.dependent(), &scalar, DependencyKind::Normal);
+        assert_edge(&child, &cast, &array, DependencyKind::Normal);
+        assert_eq!(parent.direct_dependencies(reverse.dependent()).len(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn retained_base_element_and_routine_default_register_types() -> testresult::TestResult {
+        let context = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE TYPE wrapped;
+             CREATE TYPE wrapped (INPUT = input_fn, OUTPUT = output_fn, INTERNALLENGTH = 4, ELEMENT = mood);
+             CREATE FUNCTION f(integer DEFAULT CASE WHEN NULL::mood[] IS NULL THEN 1 ELSE 0 END)
+                 RETURNS integer LANGUAGE SQL AS 'SELECT $1';",
+        )?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        assert_edge(
+            &context,
+            &named_type("wrapped", false),
+            &named_type("mood", false),
+            DependencyKind::Normal,
+        );
+        let array = named_type("mood", true);
+        let routine = context
+            .direct_dependents(&array)
+            .into_iter()
+            .find(|edge| matches!(edge.dependent(), DependencyIdentity::Routine(_)))
+            .expect("routine dependent");
+        assert_edge(
+            &context,
+            routine.dependent(),
+            &array,
+            DependencyKind::Normal,
+        );
+        let child = schema_creation::apply(
+            schema_creation::child(context.freeze()),
+            "CREATE OR REPLACE FUNCTION f(integer DEFAULT 7) RETURNS integer LANGUAGE SQL AS 'SELECT $1';",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(child.direct_dependencies(routine.dependent()).is_empty());
+        assert!(
+            !child
+                .direct_dependents(&array)
+                .iter()
+                .any(|edge| edge.dependent() == routine.dependent())
+        );
         Ok(())
     }
 

@@ -178,7 +178,7 @@ impl DropSequence {
                 "sequence removal blocked by a dependency without a diagnostic name",
             );
         };
-        let problem = DropSequenceProblem::Dependency(name.into());
+        let problem = DropSequenceProblem::Dependency(name);
         self.dependency_blocker = Some(dependent);
         context.report_analysis_problem(AnalysisProblem::Sequence(SequenceProblem::Drop(problem)))
     }

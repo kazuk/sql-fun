@@ -1434,6 +1434,13 @@ impl CreateTable {
         self.constraints.values().filter_map(Constraint::as_check)
     }
 
+    pub(crate) fn table_check_expressions(&self) -> impl Iterator<Item = (&str, &SemScalarExpr)> {
+        self.constraints.iter().filter_map(|(name, constraint)| {
+            let check = constraint.as_check().filter(|check| check.can_apply())?;
+            Some((name.as_str(), check.expression()))
+        })
+    }
+
     /// Inspect retained table-level foreign keys, including unnamed declarations.
     ///
     /// Iteration order is unspecified; column order within each key is retained.

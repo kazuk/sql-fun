@@ -102,6 +102,13 @@ impl CreateFunction {
         if let Some(support) = &self.aggregate_support {
             support.visit_references(visitor)?;
         }
+        self.visit_declared_types(visitor)
+    }
+
+    pub(crate) fn visit_declared_types<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
         for overload in &self.overloads {
             overload.visit_references(visitor)?;
         }

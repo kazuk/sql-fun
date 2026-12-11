@@ -223,7 +223,6 @@ fn diagnostic_name(
 ) -> Result<::sql_fun_core::analysis_problem::FullName, AnalysisError> {
     identity
         .diagnostic_name(context)
-        .map(Into::into)
         .ok_or_else(|| AnalysisError::unexpected_input_error("unnamed dependency on dropped table"))
 }
 

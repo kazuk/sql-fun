@@ -79,14 +79,21 @@ A target of the wrong kind still prevents the statement from applying.
 Builtin types, generated array types, and relation row types cannot be
 dropped directly through these statements.
 
+A base type declared with `ELEMENT` also depends on the selected named
+element type. A `LIKE` declaration copies physical layout at declaration
+time.
+
 Dropping a type removes its generated array type. `RESTRICT` is the default
 and rejects a drop if a registered dependent would survive it. `CASCADE`
 also removes registered dependents whose removal is supported, such as a
-domain declared over the dropped type. Removal of some registered dependents,
-including table columns and routine signatures, remains unimplemented and can
-terminate schema analysis.
-See [#1500](https://github.com/kazuk/sql-fun/issues/1500) for removal support and
-[#1499](https://github.com/kazuk/sql-fun/issues/1499) for missing registrations.
+domain declared over the dropped type or a column default that references
+it. Removal of surviving table columns, CHECK constraints, generation
+expressions, routines, base types with a named element, casts, operators, operator
+classes, rules, and triggers through their registered type dependencies
+remains unimplemented and can terminate schema analysis. Track those
+removal actions in [#1500](https://github.com/kazuk/sql-fun/issues/1500) and
+index expression and predicate dependencies in
+[#1508](https://github.com/kazuk/sql-fun/issues/1508).
 
 A drop applies all its targets together to the active schema layer. Later
 statements in that layer can recreate a type under the same name. A parent

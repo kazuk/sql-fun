@@ -47,5 +47,15 @@
     "name": "materialized_view_row_type_requires_the_view",
     "sql": "DROP TYPE public.materialized_row CASCADE",
     "expected": {"diagnostics": ["drop_type_wrong_kind"], "columns": []}
+  },
+  {
+    "name": "restrict_sees_named_array_used_only_in_a_default",
+    "sql": "DROP TYPE public.default_only_type",
+    "expected": {"diagnostics": ["drop_type_dependency"], "columns": []}
+  },
+  {
+    "name": "restrict_sees_named_array_used_only_as_a_cast_source",
+    "sql": "DROP TYPE public.cast_source",
+    "expected": {"diagnostics": ["drop_type_dependency"], "columns": []}
   }
 ]

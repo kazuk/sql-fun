@@ -10,6 +10,7 @@ use crate::{
     sem::{
         AlterFunction, AnalysisError, CreateFunction, DropFunction, FunctionOverloadCollection,
         FunctionTombstone, OverloadVariant, OwnershipIdentity, ViewTombstone,
+        traversal::TypeReferences,
     },
 };
 
@@ -371,7 +372,7 @@ impl FunctionInfoWrite for SchemaFileContext {
             self.inner.catalog.function_tombstones.remove(&identity);
             self.inner
                 .catalog
-                .register_routine_types(identity, &candidate);
+                .register_routine_types(identity, &candidate)?;
             self.inner.catalog.functions.insert(name, &candidate);
         }
         for member in new_members {
@@ -382,19 +383,19 @@ impl FunctionInfoWrite for SchemaFileContext {
 }
 
 impl SchemaCatalog {
-    fn register_routine_types(&mut self, identity: OwnershipIdentity, routine: &CreateFunction) {
+    fn register_routine_types(
+        &mut self,
+        identity: OwnershipIdentity,
+        routine: &CreateFunction,
+    ) -> Result<(), AnalysisError> {
+        let mut references = TypeReferences::default();
+        routine.visit_declared_types(&mut references)?;
         let dependent = DependencyIdentity::Routine(identity.into());
         self.clear_dependency_sources(&dependent);
-        for overload in routine.overloads() {
-            for reference in overload.ret_type().iter().chain(
-                overload
-                    .params()
-                    .iter()
-                    .filter_map(|param| param.get_type()),
-            ) {
-                self.register_type_reference(&dependent, reference);
-            }
+        for reference in references.into_types() {
+            self.register_type_reference(&dependent, &reference);
         }
+        Ok(())
     }
 }
 

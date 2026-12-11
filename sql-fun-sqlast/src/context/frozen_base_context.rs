@@ -68,10 +68,7 @@ pub struct FrozenBaseContext(Arc<dyn BaseParseContext + Send + Sync>);
 impl FrozenBaseContext {
     /// Project a type reference to its nominal name in this frozen catalog.
     pub fn type_reference_name<'a>(&'a self, reference: &'a TypeReference) -> Option<&'a FullName> {
-        match reference {
-            TypeReference::Bound(bound) => self.catalog().type_name_impl(bound.id()),
-            _ => reference.full_name(),
-        }
+        reference.name_in_catalog(self)
     }
 
     #[cfg(test)]

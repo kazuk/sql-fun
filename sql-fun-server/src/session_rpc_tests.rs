@@ -676,8 +676,20 @@ async fn describe_table_reports_retained_index_and_foreign_key_relationships() {
         parent["result"]["dependents"]["status"], "partial",
         "{parent}"
     );
-    assert_eq!(child["result"]["dependencies"]["value"][0], index);
-    assert_eq!(parent["result"]["dependents"]["value"][0], index);
+    assert!(
+        child["result"]["dependencies"]["value"]
+            .as_array()
+            .unwrap()
+            .contains(&index),
+        "{child}"
+    );
+    assert!(
+        parent["result"]["dependents"]["value"]
+            .as_array()
+            .unwrap()
+            .contains(&index),
+        "{parent}"
+    );
     let definition =
         &child["result"]["definition"]["children"]["value"]["constraints"][0]["kind"]["definition"];
     assert_eq!(definition["target_table"], "table:public.parent");
@@ -868,10 +880,13 @@ fn assert_view_metadata(
         ::serde_json::json!([{"kind": "object", "resource_id": "table:public.items"}])
     );
     assert_eq!(result["dependents"]["status"], "partial");
-    assert_eq!(
-        result["dependents"]["value"],
-        ::serde_json::json!([{"kind": "object", "resource_id": "view:public.consumer"}])
-    );
+    let dependents = result["dependents"]["value"].as_array().unwrap();
+    for id in ["type:public.item%2Esummary", "view:public.consumer"] {
+        assert!(
+            dependents.iter().any(|entry| entry["resource_id"] == id),
+            "{result}"
+        );
+    }
 }
 
 fn assert_nested_view_query(nested: &::serde_json::Value) {

@@ -236,7 +236,7 @@ fn routine<'a>(
                     .overloads()
                     .iter()
                     .enumerate()
-                    .filter(|(_, overload)| signature.matches(overload))
+                    .filter(|(_, overload)| signature.matches(overload, catalog))
                     .map(move |(overload_index, _)| (definition_index, overload_index))
             }),
     )?;
@@ -264,19 +264,20 @@ fn operator<'a>(
     let operator = OperatorName::from_full_name(name);
     match catalog.get_operator_op(&operator, !left.is_absent(), !right.is_absent()) {
         Some(OperatorDefinition::Binary(overloads)) => unique(overloads.iter().filter(|entry| {
-            left.matches(entry.left_arg_type()) && right.matches(entry.right_arg_type())
+            left.matches(entry.left_arg_type(), catalog)
+                && right.matches(entry.right_arg_type(), catalog)
         }))
         .map(|entry| entry.map(|entry| ResolvedTarget::BinaryOperator(name, entry))),
         Some(OperatorDefinition::LeftUnary(overloads)) => unique(
             overloads
                 .iter()
-                .filter(|entry| left.matches(entry.arg_type())),
+                .filter(|entry| left.matches(entry.arg_type(), catalog)),
         )
         .map(|entry| entry.map(|entry| ResolvedTarget::LeftUnaryOperator(name, entry))),
         Some(OperatorDefinition::RightUnary(overloads)) => unique(
             overloads
                 .iter()
-                .filter(|entry| right.matches(entry.arg_type())),
+                .filter(|entry| right.matches(entry.arg_type(), catalog)),
         )
         .map(|entry| entry.map(|entry| ResolvedTarget::RightUnaryOperator(name, entry))),
         None => Ok(None),
@@ -288,16 +289,17 @@ fn cast<'a>(
     source: &TypeIdentity,
     target: &TypeIdentity,
 ) -> Result<Option<ResolvedTarget<'a>>, JsonRpcError> {
+    let catalog = layer;
     loop {
         let matches = layer
             .local_cast_sources()
             .into_iter()
-            .filter(|key| source.matches(key))
+            .filter(|key| source.matches(key, catalog))
             .flat_map(|source| {
                 layer
                     .local_cast_targets(&source)
                     .into_iter()
-                    .filter(|key| target.matches(key))
+                    .filter(|key| target.matches(key, catalog))
                     .filter_map(move |target| {
                         layer
                             .local_declared_cast(&source, &target)

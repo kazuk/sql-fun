@@ -1,6 +1,7 @@
 use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{Dialect, Name, TypeName},
+    context::TypeInfoRead,
     context::{ParseContext, TypeId},
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
@@ -129,6 +130,17 @@ impl TypeReference {
 
     pub(crate) fn same_catalog_type(&self, other: &Self, context: &impl ParseContext) -> bool {
         context.same_catalog_type(self, other)
+    }
+
+    /// Project the nominal name in a read-only catalog.
+    pub fn name_in_catalog<'a>(
+        &'a self,
+        catalog: &'a (impl TypeInfoRead + ?Sized),
+    ) -> Option<&'a FullName> {
+        match self {
+            Self::Bound(bound) => catalog.type_name_impl(bound.id()),
+            _ => self.full_name(),
+        }
     }
 
     /// Look up the current scalar name of a nominal reference.

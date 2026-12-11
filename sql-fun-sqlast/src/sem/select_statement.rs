@@ -9,6 +9,7 @@ pub use self::{
 };
 use crate::sem::definition::DefinitionRef;
 use crate::{
+    context::BaseParseContext,
     names::ColumnName,
     sem::{
         AccessKind, AnalysisError, CreateCompositeType, FromClause, InsertTarget, ParseContext,
@@ -426,6 +427,15 @@ impl SelectStatement {
     #[must_use]
     pub const fn definition(&self) -> impl ::serde::Serialize + '_ {
         DefinitionRef::new(self)
+    }
+
+    /// Serialize the retained definition with effective catalog names for bound identities.
+    #[must_use]
+    pub fn definition_in<'a>(
+        &'a self,
+        catalog: &'a dyn BaseParseContext,
+    ) -> impl ::serde::Serialize + 'a {
+        DefinitionRef::with_catalog(self, Some(catalog))
     }
 }
 

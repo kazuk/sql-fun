@@ -28,7 +28,11 @@ use ::sql_fun_server_api::{
 };
 use ::sql_fun_sqlast::{
     context::{BaseParseContext, GetSourcePathWithSpan, dependency::DependencyIdentity},
-    sem::{Kind, SourcePathWithSpan, TypeReference, WithTypmod},
+    names::ColumnName,
+    sem::{
+        Kind, OperatorIdentity, OwnershipIdentity, SourcePathWithSpan, TableId, TypeReference,
+        ViewId, WithTypmod,
+    },
 };
 
 use std::collections::HashSet;
@@ -318,49 +322,15 @@ fn reference(
             (kind, name)
         }
         DependencyIdentity::TableColumn(id, column) => {
-            let owner = resource_name(catalog.get_table_by_id(*id)?.0);
-            return Some(DescribeReference::Column(DescribeColumnReference::new(
-                &format!("table:{owner}"),
-                column.as_str(),
-            )));
+            return table_column_reference(catalog, *id, column);
         }
         DependencyIdentity::ViewColumn(id, column) => {
-            let (name, view) = catalog.get_view_by_id(*id)?;
-            let kind = if view.is_materialized() {
-                "materialized-view"
-            } else {
-                "view"
-            };
-            return Some(DescribeReference::Column(DescribeColumnReference::new(
-                &format!("{kind}:{}", resource_name(name)),
-                column.as_str(),
-            )));
+            return view_column_reference(catalog, *id, column);
         }
         DependencyIdentity::Sequence(id) => ("sequence", catalog.get_sequence_by_id(*id)?.0),
         DependencyIdentity::Type(ty) => ("type", ty.name_in_catalog(catalog)?),
-        DependencyIdentity::Operator(identity) => {
-            let operands = identity.operands();
-            let name = identity.name().full_name()?;
-            let left = resource_type(operands.left(), catalog);
-            let right = resource_type(Some(operands.right()), catalog);
-            return Some(DescribeReference::Object(DescribeObjectReference::from(
-                operator_id(&name, &left, &right).as_str(),
-            )));
-        }
-        DependencyIdentity::Routine(identity) => {
-            let function = catalog.find_exact_function(identity.name(), identity.arguments()?)?;
-            let overload = function.overload();
-            let id = routine_id(
-                ListObjectKind::Function,
-                identity.name(),
-                overload.params(),
-                overload.ret_type().as_ref(),
-                catalog,
-            );
-            return Some(DescribeReference::Object(DescribeObjectReference::from(
-                id.as_str(),
-            )));
-        }
+        DependencyIdentity::Operator(identity) => return operator_reference(catalog, identity),
+        DependencyIdentity::Routine(identity) => return routine_reference(catalog, identity),
         DependencyIdentity::Relation(name) | DependencyIdentity::Column(name, _) => {
             let kind = match catalog.object_kind(name)? {
                 Kind::Table => "table",
@@ -381,6 +351,67 @@ fn reference(
     };
     Some(DescribeReference::Object(DescribeObjectReference::from(
         format!("{kind}:{}", resource_name(name)).as_str(),
+    )))
+}
+
+fn table_column_reference(
+    catalog: &dyn BaseParseContext,
+    id: TableId,
+    column: &ColumnName,
+) -> Option<DescribeReference> {
+    let owner = resource_name(catalog.get_table_by_id(id)?.0);
+    Some(DescribeReference::Column(DescribeColumnReference::new(
+        &format!("table:{owner}"),
+        column.as_str(),
+    )))
+}
+
+fn view_column_reference(
+    catalog: &dyn BaseParseContext,
+    id: ViewId,
+    column: &ColumnName,
+) -> Option<DescribeReference> {
+    let (name, view) = catalog.get_view_by_id(id)?;
+    let kind = if view.is_materialized() {
+        "materialized-view"
+    } else {
+        "view"
+    };
+    Some(DescribeReference::Column(DescribeColumnReference::new(
+        &format!("{kind}:{}", resource_name(name)),
+        column.as_str(),
+    )))
+}
+
+fn operator_reference(
+    catalog: &dyn BaseParseContext,
+    identity: &OperatorIdentity,
+) -> Option<DescribeReference> {
+    let operands = identity.operands();
+    let name = identity.name().full_name()?;
+    let left = resource_type(operands.left(), catalog);
+    let right = resource_type(Some(operands.right()), catalog);
+    let id = operator_id(&name, &left, &right);
+    Some(DescribeReference::Object(DescribeObjectReference::from(
+        id.as_str(),
+    )))
+}
+
+fn routine_reference(
+    catalog: &dyn BaseParseContext,
+    identity: &OwnershipIdentity,
+) -> Option<DescribeReference> {
+    let function = catalog.find_exact_function(identity.name(), identity.arguments()?)?;
+    let overload = function.overload();
+    let id = routine_id(
+        ListObjectKind::Function,
+        identity.name(),
+        overload.params(),
+        overload.ret_type().as_ref(),
+        catalog,
+    );
+    Some(DescribeReference::Object(DescribeObjectReference::from(
+        id.as_str(),
     )))
 }
 

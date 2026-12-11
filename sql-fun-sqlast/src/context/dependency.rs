@@ -6,9 +6,10 @@ use crate::{
     context::{ParseContext, SchemaFileContext},
     names::{ColumnName, FullName},
     sem::{
-        AlterConstraint, AlterTable, AnalysisError, ColumnDrop, CreateTable, DropFunction, DropOperator,
-        DropSequence, DropTable, DropView, OperatorIdentity, OwnershipIdentity, RuleIdentity,
-        SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
+        AlterConstraint, AlterTable, AnalysisError, ColumnDrop, CreateTable, DropFunction,
+        DropOperator, DropSequence, DropTable, DropView, OperatorIdentity, OwnershipIdentity,
+        RuleIdentity, SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, ViewDropCause,
+        ViewId,
     },
 };
 use std::{
@@ -365,6 +366,10 @@ impl<'a> DependencyRemovalSource<'a> {
         }
     }
 
+    pub(crate) const fn is_operator_drop(self) -> bool {
+        matches!(self.statement, RemovalStatement::DropOperator(_))
+    }
+
     pub(crate) const fn is_type_drop(self) -> bool {
         matches!(self.statement, RemovalStatement::DropType(_))
     }
@@ -414,7 +419,6 @@ impl<'a> DependencyRemovalSource<'a> {
         let planned = match self.statement {
             RemovalStatement::DropView(drop) => drop.removals().contains(&id),
             RemovalStatement::DropFunction(drop) => drop.dependent_views().contains(&id),
-            RemovalStatement::DropOperator(drop) => drop.removes_view(id),
             _ => false,
         };
         planned
@@ -701,22 +705,6 @@ impl DependencyDropAnalysis {
                         .flat_map(|identity| context.registered_dependents(&identity)),
                 )
             }))
-    }
-
-    pub(crate) fn resolve_view_column_cascade(
-        context: &impl ParseContext,
-        views: &[ViewId],
-    ) -> Result<Vec<DependencyRegistration>, AnalysisError> {
-        let targets: Vec<_> = views
-            .iter()
-            .filter_map(|id| context.get_view_by_id(*id))
-            .flat_map(|(_, view)| view.column_dependencies())
-            .collect();
-        Self::default()
-            .resolve_all(context, &targets, true)?
-            .map_err(|_| {
-                AnalysisError::unexpected_input_error("cascading view column removal was blocked")
-            })
     }
 
     fn collect(

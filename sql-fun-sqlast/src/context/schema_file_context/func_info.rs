@@ -3,7 +3,6 @@ use crate::{
     ast::ObjectKind,
     context::{
         ExtensionInfoRead, FunctionInfoRead, FunctionInfoWrite, OwnershipInfoRead, ParseContext,
-        ViewInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -14,7 +13,7 @@ use crate::{
     sem::{
         AlterFunction, AnalysisError, CreateFunction, DropFunction, ExtensionMembershipChange,
         FunctionOverloadCollection, FunctionTombstone, OverloadVariant, OwnershipIdentity,
-        ViewTombstone, traversal::TypeReferences,
+        traversal::TypeReferences,
     },
 };
 
@@ -320,41 +319,12 @@ impl FunctionInfoWrite for SchemaFileContext {
                 Some(FunctionTombstone::new(definition, &cause)),
             ));
         }
-        let mut views = Vec::new();
-        for id in statement.dependent_views() {
-            let Some((name, definition)) = self.get_view_by_id(*id) else {
-                return AnalysisError::raise_unexpected_input(
-                    "DROP FUNCTION dependent view missing from catalog",
-                );
-            };
-            views.push((
-                name.clone(),
-                ViewTombstone::for_function_drop(definition.clone(), &cause),
-            ));
-        }
         self.apply_dependency_removals(
             statement.dependency_removals(),
             DependencyRemovalSource::from_function_drop(&cause),
         )?;
         for (identity, _) in &removals {
             self.clear_dependencies(&DependencyIdentity::Routine(identity.clone().into()));
-        }
-        // A cascade can remove both a view and other views using its row type.
-        // Clear every removed view's column edges before masking any row type.
-        for (_, tombstone) in &views {
-            let id = tombstone.definition().id();
-            self.inner
-                .catalog
-                .clear_dependency_sources(&DependencyIdentity::View(id));
-            self.inner
-                .catalog
-                .clear_dependency_sources(&DependencyIdentity::ViewDefault(id));
-            self.inner
-                .catalog
-                .clear_view_column_types(tombstone.definition().column_dependencies());
-        }
-        for (name, tombstone) in views {
-            self.inner.catalog.mask_view(name, tombstone)?;
         }
         self.inner.catalog.function_tombstones.extend(removals);
         Ok(self)

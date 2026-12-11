@@ -80,7 +80,7 @@ impl DropFunction {
             }
         }
         let cascade = ast.behavior() == ast::DropBehavior::Cascade;
-        let dependent_views = if applicable && !targets.is_empty() {
+        let dependent_views = if applicable && !cascade && !targets.is_empty() {
             dependent_views(context, &targets)?
         } else {
             Vec::new()
@@ -116,36 +116,35 @@ impl DropFunction {
             .iter()
             .cloned()
             .map(|identity| DependencyIdentity::Routine(identity.into()))
-            .chain(
-                self.dependent_views
-                    .iter()
-                    .copied()
-                    .map(DependencyIdentity::View),
-            )
             .collect();
-        match DependencyDropAnalysis::default().resolve_all(context, &roots, self.cascade) {
+        match DependencyDropAnalysis::default().resolve_all(context, &roots, self.cascade)? {
             Ok(removals) => {
                 let cause = Arc::new(self.clone());
                 let source =
                     DependencyRemovalSource::from_function_drop(&cause).with_dependents(&removals);
-                if removals.iter().any(|edge| {
-                    !edge.supports_removal(source)
+                for edge in &removals {
+                    if !edge.supports_removal_in(context, source)?
                         || edge.dependent().requires_extension_removal(context)
-                }) {
-                    return AnalysisError::raise_unexpected_input(
-                        "unsupported DROP FUNCTION dependent removal",
-                    );
+                    {
+                        return AnalysisError::raise_unexpected_input(
+                            "unsupported DROP FUNCTION dependent removal",
+                        );
+                    }
                 }
+                self.dependent_views.extend(removals.iter().filter_map(
+                    |edge| match edge.dependent() {
+                        DependencyIdentity::View(id) => Some(*id),
+                        _ => None,
+                    },
+                ));
                 self.dependency_removals = removals;
             }
             Err(blocker) => {
-                let Some(name) = blocker.diagnostic_name(context).cloned() else {
+                let Some(name) = blocker.diagnostic_name(context) else {
                     return AnalysisError::raise_unexpected_none("DROP FUNCTION dependent name");
                 };
                 self.applicable = false;
-                context.report_analysis_problem(AnalysisProblem::DropFunctionDependency(
-                    (&name).into(),
-                ))?;
+                context.report_analysis_problem(AnalysisProblem::DropFunctionDependency(name))?;
             }
         }
         Ok(())
@@ -259,13 +258,6 @@ pub struct ViewTombstone {
 }
 
 impl ViewTombstone {
-    pub(crate) fn for_function_drop(definition: ViewLike, cause: &Arc<DropFunction>) -> Self {
-        Self {
-            definition,
-            cause: ViewDropCause::Function(Arc::clone(cause)),
-        }
-    }
-
     pub(crate) const fn for_operator_drop(definition: ViewLike) -> Self {
         Self {
             definition,

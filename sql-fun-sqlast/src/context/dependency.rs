@@ -295,6 +295,7 @@ enum RemovalStatement<'a> {
     DropFunction(&'a Arc<DropFunction>),
     DropOperator(Option<&'a SourcePathWithSpan>),
     DropType(Option<&'a SourcePathWithSpan>),
+    DropCast(Option<&'a SourcePathWithSpan>),
     DropTable(&'a DropTable),
 }
 
@@ -336,6 +337,13 @@ impl<'a> DependencyRemovalSource<'a> {
         }
     }
 
+    pub(crate) const fn from_cast_drop(source: Option<&'a SourcePathWithSpan>) -> Self {
+        Self {
+            statement: RemovalStatement::DropCast(source),
+            dependents: &[],
+        }
+    }
+
     pub(crate) const fn from_type_drop(source: Option<&'a SourcePathWithSpan>) -> Self {
         Self {
             statement: RemovalStatement::DropType(source),
@@ -365,7 +373,9 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::DropView(statement) => statement.source().as_ref(),
             RemovalStatement::DropSequence(statement) => statement.source(),
             RemovalStatement::DropFunction(statement) => statement.source(),
-            RemovalStatement::DropOperator(source) | RemovalStatement::DropType(source) => source,
+            RemovalStatement::DropOperator(source)
+            | RemovalStatement::DropType(source)
+            | RemovalStatement::DropCast(source) => source,
             RemovalStatement::DropTable(statement) => statement.postgres_plan()?.source(),
         }
     }
@@ -413,6 +423,7 @@ impl<'a> DependencyRemovalSource<'a> {
             }
             RemovalStatement::DropOperator(_) => ViewDropCause::Operator,
             RemovalStatement::DropType(_) => ViewDropCause::Type,
+            RemovalStatement::DropCast(_) => ViewDropCause::Cast,
             RemovalStatement::DropTable(_) => ViewDropCause::Table(self.source_span().cloned()),
             RemovalStatement::DropSequence(statement) => {
                 ViewDropCause::Sequence(Arc::new(statement.clone()))

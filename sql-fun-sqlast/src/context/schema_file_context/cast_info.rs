@@ -1,7 +1,10 @@
 use crate::{
     context::{
         CastCatalogLayer, CastInfoRead, SchemaFileContext,
-        dependency::{CastIdentity, CatalogDependent, DependencyRemovalSource},
+        dependency::{
+            CastIdentity, CatalogDependent, DependencyIdentity, DependencyKind,
+            DependencyRegistration, DependencyRemovalSource,
+        },
         schema_file_context::SchemaCatalog,
     },
     sem::{AnalysisError, CastDefinition, TypeReference},
@@ -11,8 +14,12 @@ use crate::{
 pub(super) struct DependentCast(std::sync::Arc<CastIdentity>);
 
 impl DependentCast {
-    pub(super) const fn new(identity: std::sync::Arc<CastIdentity>) -> Self {
-        Self(identity)
+    pub(super) fn registration(identity: &std::sync::Arc<CastIdentity>) -> DependencyRegistration {
+        DependencyRegistration::new(
+            DependencyIdentity::Cast(identity.clone()),
+            DependencyKind::Normal,
+            std::sync::Arc::new(Self(identity.clone())),
+        )
     }
 }
 

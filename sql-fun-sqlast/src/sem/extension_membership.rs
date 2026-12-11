@@ -260,20 +260,16 @@ impl ExtensionMembershipChange {
     ) -> Result<OwnershipLookup, AnalysisError> {
         let (source, target) = ast.cast_types().expect("cast target");
         let mut missing = Vec::new();
-        let mut types = Vec::new();
-        for ty in [source, target] {
+        let mut types = [None, None];
+        for (slot, ty) in types.iter_mut().zip([source, target]) {
             let resolved = OwnershipIdentity::argument_type_from_ast(ty, context)?;
             if resolved.is_none() {
                 missing.push(FullName::from_ast_name(ty.name())?);
             }
-            types.push(resolved);
+            *slot = resolved;
         }
-        let identity = OwnershipIdentity::with_arguments(
-            ObjectKind::CAST,
-            &FullName::from_local_name("cast"),
-            &types,
-        );
-        Ok(match types.as_slice() {
+        let identity = OwnershipIdentity::cast(&types);
+        Ok(match &types {
             [Some(source), Some(target)] if context.has_bound_cast(source, target) => {
                 OwnershipLookup::resolved(&identity)
             }

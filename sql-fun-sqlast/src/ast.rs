@@ -22,6 +22,7 @@ pub(crate) mod deparse;
 mod do_statement;
 pub(crate) mod document;
 mod drop_behavior;
+pub(crate) mod drop_cast;
 pub(crate) mod extension_membership;
 mod foreign_data_wrapper;
 mod foreign_server;
@@ -340,6 +341,7 @@ pub(crate) enum StatementNode {
     CreateTextSearchDictionary(text_search_declaration::TextSearchDeclaration),
     AlterOperator(Box<AlterOperator>),
     DropOperator(DropOperator),
+    DropCast(Box<drop_cast::DropCast>),
     #[allow(dead_code, reason = "CREATE CAST interpretation is deferred to #1237")]
     CreateCast(Box<create_cast::CreateCast>),
     #[allow(

@@ -69,9 +69,11 @@ mod deprecated_lint;
 mod dml_target;
 pub(crate) mod drop_function;
 pub use dml_target::{DmlTarget, DmlViewTarget};
+mod drop_cast;
 mod drop_sequence;
 mod drop_type;
 pub use self::drop_sequence::{DropSequence, DropSequenceLookup, DropSequenceTarget};
+pub use drop_cast::DropCast;
 pub use drop_type::DropType;
 mod drop_view;
 pub use self::drop_view::{DropView, DropViewLookup, DropViewTarget};
@@ -526,6 +528,8 @@ pub enum SemAst {
     AlterFunction(AlterFunction),
     /// Analyzed PostgreSQL DROP OPERATOR.
     DropOperator(Box<DropOperator>),
+    /// An analyzed PostgreSQL DROP CAST statement.
+    DropCast(Box<DropCast>),
     /// Analyzed PostgreSQL DROP FUNCTION.
     DropFunction(DropFunction),
     /// PostgreSQL DROP VIEW.

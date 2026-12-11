@@ -209,6 +209,10 @@ impl OwnershipIdentity {
     pub fn access_method(&self) -> Option<&str> {
         self.access_method.as_ref().map(CanonicalIdentifier::as_str)
     }
+    pub(crate) fn cast(types: &[Option<TypeReference>; 2]) -> Self {
+        Self::with_arguments(ObjectKind::CAST, &FullName::from_local_name("cast"), types)
+    }
+
     pub(crate) fn with_name(&self, name: &FullName) -> Self {
         let mut value = self.clone();
         value.name = name.clone();

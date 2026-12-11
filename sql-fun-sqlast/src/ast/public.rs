@@ -181,6 +181,8 @@ pub enum StatementKind {
     CreateAggregate,
     /// A PostgreSQL DROP OPERATOR declaration.
     DropOperator,
+    /// A PostgreSQL DROP CAST statement.
+    DropCast,
     /// A PostgreSQL cast declaration.
     CreateCast,
     /// PostgreSQL procedural language declaration with a handler.
@@ -271,6 +273,7 @@ impl std::fmt::Display for StatementKind {
             Self::AlterOperator => "ALTER OPERATOR",
             Self::CreateAggregate => "CREATE AGGREGATE",
             Self::DropOperator => "DROP OPERATOR",
+            Self::DropCast => "DROP CAST",
             Self::CreateCast => "CREATE CAST",
             Self::CreateLanguage => "CREATE LANGUAGE",
             Self::CreateAccessMethod => "CREATE ACCESS METHOD",
@@ -513,6 +516,7 @@ impl StatementNode {
             Self::AlterOperator(_) => StatementKind::AlterOperator,
             Self::CreateAggregate(_) => StatementKind::CreateAggregate,
             Self::DropOperator(_) => StatementKind::DropOperator,
+            Self::DropCast(_) => StatementKind::DropCast,
             Self::CreateCast(_) => StatementKind::CreateCast,
             Self::CreateLanguage(_) => StatementKind::CreateLanguage,
             Self::CreateAccessMethod(_) => StatementKind::CreateAccessMethod,

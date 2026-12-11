@@ -23,6 +23,7 @@ use crate::{
         ddl::{Domain, Function, FunctionOption, Index as DdlIndex, Schema, TableAs},
         do_statement::DoStatement,
         document::DocumentExpr,
+        drop_cast::DropCast,
         operator_family::{AlterOperatorFamily, CreateOperatorFamily},
         text_search_declaration::TextSearchDeclaration,
     },
@@ -581,7 +582,10 @@ impl ObjectArgument {
 }
 
 impl CastTarget {
-    fn try_from_node(object: &syn::Node, tokens: &IVec<ScanToken>) -> Result<Self, AnalysisError> {
+    pub(super) fn try_from_node(
+        object: &syn::Node,
+        tokens: &IVec<ScanToken>,
+    ) -> Result<Self, AnalysisError> {
         let Some(items) = object.as_list().get_items().as_inner() else {
             return AnalysisError::raise_unexpected_input("COMMENT ON CAST target");
         };
@@ -926,6 +930,9 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
         }
         if let Some(drop) = value.as_drop_stmt().as_inner() {
             return match drop.get_remove_type().as_inner() {
+                Some(syn::ObjectType::ObjectCast) => Ok(Self::DropCast(Box::new(
+                    DropCast::try_from_with_tokens(&drop, tokens)?,
+                ))),
                 Some(syn::ObjectType::ObjectFunction) => Ok(Self::drop_function(
                     DropFunction::try_from_with_tokens(&drop, tokens)?,
                 )),

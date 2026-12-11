@@ -92,7 +92,7 @@ use crate::{
     sem::{
         AlterIndex, AlterOperator, AlterOwner, AnalysisError, AnalysisState, Comment,
         CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateFunction,
-        CreateIndex, CreateOperator, CreateSchema, CreateTable, CursorInfo, DropOperator,
+        CreateIndex, CreateOperator, CreateSchema, CreateTable, CursorInfo, DropCast, DropOperator,
         ExtensionMembershipChange, InputTypeConstraint, Kind, ObjectPrivilegeChange,
         OwnedObjectDefinition, ParameterConstraints, Role, RoleMembershipDeclaration,
         SamplingMethodLookup, SelectStatement, SemScalarExpr, VariableSet,
@@ -217,6 +217,17 @@ where
     /// Returns an error if this context has no writable cast catalog.
     fn apply_create_cast(self, _statement: &CreateCast) -> Result<Self, AnalysisError> {
         AnalysisError::raise_unexpected_input("catalog does not support CREATE CAST")
+    }
+
+    /// Apply a validated DROP CAST statement.
+    ///
+    /// # Errors
+    /// Returns an error when the context cannot apply an applicable statement.
+    fn apply_drop_cast(self, statement: &DropCast) -> Result<Self, AnalysisError> {
+        if statement.applicable() {
+            return AnalysisError::raise_unexpected_input("catalog does not support DROP CAST");
+        }
+        Ok(self)
     }
 
     /// Publish an analyzed operator declaration.

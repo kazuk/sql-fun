@@ -179,6 +179,8 @@ pub enum ViewDropCause {
     Sequence(Arc<DropSequence>),
     /// A registered removal propagated from ALTER TABLE.
     AlterTable(Arc<AlterTable>),
+    /// A DROP CAST cascade.
+    Cast,
     /// A DROP OPERATOR cascade.
     Operator,
     /// A registered removal propagated from DROP TYPE or DROP DOMAIN.

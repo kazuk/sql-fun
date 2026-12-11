@@ -11,7 +11,7 @@ use crate::{
         CreateFunction, CreateIndex, CreateLanguage, CreateOperator, CreateOperatorClass,
         CreateOperatorFamily, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
         CreateTextSearchDictionary, CreateTextSearchTemplate, CreateTrigger, CreateView,
-        DeleteStatement, DropFunction, DropOperator, DropRule, DropSequence, DropTable,
+        DeleteStatement, DropCast, DropFunction, DropOperator, DropRule, DropSequence, DropTable,
         DropTrigger, DropType, DropView, EngineFeatureValidation, ExtensionMembershipChange,
         InsertStatement, MergeStatement, ObjectPrivilegeChange, ParameterConstraints,
         RelationAlteration, RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance,
@@ -49,6 +49,9 @@ impl SemAst {
                 DropFunction::analyze(ast, context).map(Self::DropFunction)
             }
             AstStatementNode::DropType(ast) => DropType::analyze(ast, context).map(Self::DropType),
+            AstStatementNode::DropCast(ast) => {
+                DropCast::analyze(ast, context).map(|statement| Self::DropCast(Box::new(statement)))
+            }
             AstStatementNode::DropSequence(ast) => {
                 DropSequence::analyze(ast, context).map(Self::DropSequence)
             }
@@ -312,6 +315,7 @@ impl SemAst {
             }
             AstStatementNode::DropSequence(ast) => DropSequence::analyze_and_apply(ast, context),
             AstStatementNode::DropType(ast) => DropType::analyze_and_apply(ast, context),
+            AstStatementNode::DropCast(ast) => DropCast::analyze_and_apply(ast, context),
             AstStatementNode::DropView(ast) => {
                 let statement = DropView::analyze(ast, &mut context)?;
                 let context = context.apply_drop_view(&statement)?;

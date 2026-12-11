@@ -35,3 +35,7 @@ ALTER EXTENSION member_probe DROP SEQUENCE public.membership_sequence;
 CREATE VIEW public.membership_view AS SELECT 1 AS value;
 ALTER EXTENSION member_probe ADD VIEW public.membership_view;
 ALTER EXTENSION member_probe DROP VIEW public.membership_view;
+CREATE TYPE public.member_cast_source AS ENUM ('one');
+CREATE TYPE public.member_cast_target AS ENUM ('one');
+CREATE CAST (public.member_cast_source AS public.member_cast_target) WITH INOUT;
+ALTER EXTENSION member_probe ADD CAST (public.member_cast_source AS public.member_cast_target);

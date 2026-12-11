@@ -80,6 +80,23 @@ impl<'a> CastDeclarationLayer<'a> {
         self.0.local_cast_is_removed(source, target)
     }
 
+    pub(crate) fn is_builtin_declaration(
+        self,
+        source: &TypeReference,
+        target: &TypeReference,
+    ) -> bool {
+        if self.local_cast_is_removed(source, target) {
+            return false;
+        }
+        match self.parent() {
+            None => self.local_declared_cast(source, target).is_some(),
+            Some(parent) => {
+                self.local_declared_cast(source, target).is_none()
+                    && parent.is_builtin_declaration(source, target)
+            }
+        }
+    }
+
     pub(crate) fn local_cast_sources(self) -> Vec<TypeReference> {
         self.0.local_cast_sources()
     }

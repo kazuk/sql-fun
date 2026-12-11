@@ -27,6 +27,15 @@ nullable result metadata, even for a non-null operand. PostgreSQL skips a
 still return NULL for a non-null argument. When converting array elements
 individually, a non-null array can contain NULL elements.
 
-A migration containing PostgreSQL `DROP CAST` cannot remove the cast from
-the analysis catalog. Track statement support in
-[#1512](https://github.com/kazuk/sql-fun/issues/1512).
+## DROP CAST
+
+`DROP CAST (source_type AS target_type)` removes the declared conversion in
+that direction from the analysis catalog. The reverse conversion, when
+declared separately, is still available. Later statements use the updated cast
+catalog. A migration can declare the same conversion again after dropping it.
+
+Use `IF EXISTS` to allow a missing cast or a missing endpoint type. A cast
+required by the database system or registered as an extension member cannot be
+dropped directly. PostgreSQL uses `RESTRICT` when no drop behavior is specified.
+Dropping a cast leaves its implementation function and existing views that used
+the conversion available, including with `CASCADE`.

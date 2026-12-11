@@ -5,6 +5,7 @@ use crate::ast::{
     VariableSet, VariableSetKind, View, ViewCheckOption,
     create_cast::{CastContext, CastMethod, CreateCast},
     deparse::{DeparseError, SqlEmit, SqlWriter},
+    drop_cast::DropCast,
 };
 
 impl SqlEmit for CreateCast {
@@ -42,6 +43,34 @@ mod create_cast_tests {
     #[case("CREATE CAST (app.source AS text) WITH INOUT AS ASSIGNMENT")]
     fn preserves_cast_declaration(#[case] sql: &str) {
         assert_native_deparse_round_trip(sql);
+    }
+}
+
+impl SqlEmit for DropCast {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("DROP CAST")?;
+        writer.sql("DROP CAST ");
+        if self.if_exists() {
+            writer.sql("IF EXISTS ");
+        }
+        self.types().emit(writer)?;
+        writer.sql(match self.behavior() {
+            DropBehavior::Restrict => " RESTRICT",
+            DropBehavior::Cascade => " CASCADE",
+        });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod drop_cast_tests {
+    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+
+    #[test]
+    fn preserves_direction_array_and_drop_options() {
+        assert_native_deparse_round_trip(
+            r#"DROP CAST IF EXISTS ("App".source[] AS public.target) CASCADE"#,
+        );
     }
 }
 

@@ -625,5 +625,97 @@
         }
       ]
     }
+  },
+  {
+    "name": "drop-inherited-cast",
+    "sql": "DROP CAST (public.cast_source AS public.cast_implicit)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "dropped-cast-is-unavailable",
+    "sql": "SELECT 'one'::public.cast_source::public.cast_dropped AS result",
+    "expected": {
+      "diagnostics": [
+        "explicit_cast_not_defined"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cast_dropped",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "reverse-cast-survives",
+    "sql": "SELECT 'one'::public.cast_dropped::public.cast_source AS result",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cast_source",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "recreated-cast-is-available",
+    "sql": "SELECT 'one'::public.cast_source::public.cast_recreated AS result",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cast_recreated",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "drop-missing-cast",
+    "sql": "DROP CAST (public.cast_source AS public.cast_dropped)",
+    "expected": {
+      "diagnostics": [
+        "invalid_cast_declaration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-missing-endpoint-if-exists",
+    "sql": "DROP CAST IF EXISTS (public.cast_absent AS public.cast_dropped)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-system-required-cast",
+    "sql": "DROP CAST (smallint AS integer) CASCADE",
+    "expected": {
+      "diagnostics": [
+        "invalid_cast_declaration"
+      ],
+      "columns": []
+    }
   }
 ]

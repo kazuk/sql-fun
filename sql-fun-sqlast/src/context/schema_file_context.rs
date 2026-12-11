@@ -24,10 +24,10 @@ use crate::{
         AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
         CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
         CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
-        CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropOperator,
-        ExtensionMembershipChange, ForeignServerDefinition, FunctionTombstone, ImplicitChange,
-        InsertConflict, Kind, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
-        OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
+        CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropCast,
+        DropOperator, ExtensionMembershipChange, ForeignServerDefinition, FunctionTombstone,
+        ImplicitChange, InsertConflict, Kind, ObjectPrivilegeChange, OperatorClassDefinition,
+        OperatorDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
         OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
         ParameterConstraints, Role, RoleMembershipDeclaration, RuleEvent, RuleIdentity, SemAst,
         SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TextSearchDictionaryDefinition,
@@ -1677,14 +1677,22 @@ impl ParseContext for SchemaFileContext {
             let DependencyIdentity::Cast(identity) = &dependent else {
                 unreachable!("cast identity");
             };
-            let action = Arc::new(DependentCast::new(identity.clone()));
-            let edge = DependencyRegistration::new(dependent, DependencyKind::Normal, action);
+            let edge = DependentCast::registration(identity);
             for reference in [&source, &target] {
                 self.inner
                     .catalog
                     .register_type_action(reference, edge.clone());
             }
             self.insert_cast(source, target, definition.clone());
+        }
+        Ok(self)
+    }
+
+    fn apply_drop_cast(mut self, statement: &DropCast) -> Result<Self, AnalysisError> {
+        if let Some(identity) = statement.removal() {
+            let mut removals = statement.dependency_removals().to_vec();
+            removals.push(DependentCast::registration(identity));
+            self.apply_dependency_removals(&removals, statement.removal_source())?;
         }
         Ok(self)
     }

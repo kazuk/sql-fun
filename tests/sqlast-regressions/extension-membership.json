@@ -88,5 +88,10 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "extension-member-cast-cannot-be-dropped-directly",
+    "sql": "DROP CAST IF EXISTS (public.member_cast_source AS public.member_cast_target) CASCADE",
+    "expected": {"diagnostics": ["invalid_cast_declaration"], "columns": []}
   }
 ]

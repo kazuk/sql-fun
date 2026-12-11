@@ -47,3 +47,10 @@ CREATE VIEW public.column_consumer AS
     SELECT removed IS NULL AS absent FROM public.surviving_table;
 CREATE VIEW public.column_downstream AS SELECT * FROM public.column_consumer;
 DROP TYPE public.column_type CASCADE;
+
+CREATE TYPE public.cascade_cast_source AS ENUM ('old');
+CREATE TYPE public.cascade_cast_target AS ENUM ('new');
+CREATE CAST (public.cascade_cast_source AS public.cascade_cast_target)
+WITH INOUT AS IMPLICIT;
+DROP TYPE public.cascade_cast_source CASCADE;
+CREATE TYPE public.cascade_cast_source AS ENUM ('new');

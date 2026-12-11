@@ -120,3 +120,14 @@ CREATE FUNCTION public.consume_assignment_array(public.cast_assignment[]) RETURN
 LANGUAGE sql AS 'SELECT 1';
 CREATE TABLE public.cast_implicit_array_outputs (items public.cast_implicit[]);
 CREATE TABLE public.cast_assignment_array_outputs (items public.cast_assignment[]);
+
+CREATE TYPE public.cast_dropped AS ENUM ('one');
+CREATE TYPE public.cast_recreated AS ENUM ('one');
+CREATE CAST (public.cast_source AS public.cast_dropped) WITH INOUT AS IMPLICIT;
+CREATE CAST (public.cast_dropped AS public.cast_source) WITH INOUT;
+CREATE CAST (public.cast_source AS public.cast_recreated) WITH INOUT AS IMPLICIT;
+
+DROP CAST (public.cast_source AS public.cast_dropped) CASCADE;
+DROP CAST IF EXISTS (public.cast_source AS public.cast_dropped);
+DROP CAST (public.cast_source AS public.cast_recreated);
+CREATE CAST (public.cast_source AS public.cast_recreated) WITH INOUT;

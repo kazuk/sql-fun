@@ -117,5 +117,33 @@
         }
       ]
     }
+  },
+  {
+    "name": "cascade-removed-cast-does-not-reappear-after-type-recreation",
+    "sql": "SELECT 'new'::public.cascade_cast_source::public.cascade_cast_target AS result",
+    "expected": {
+      "diagnostics": [
+        "explicit_cast_not_defined"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cascade_cast_target",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "cascade-clears-the-surviving-endpoint-dependency",
+    "sql": "DROP TYPE public.cascade_cast_target RESTRICT",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

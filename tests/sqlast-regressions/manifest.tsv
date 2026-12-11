@@ -83,7 +83,7 @@ output-function-params	project	output-function-params.sql	15	17,18,19
 composite-domains	project	composite-domains.sql	19	17,18,19
 table-foreign-keys	project	table-foreign-keys.sql	9	17,18,19
 operator-names	builtin	-	21	17,18,19
-create-cast	project	create-cast.sql	40	17,18,19
+create-cast	project	create-cast.sql	47	17,18,19
 create-language	project	create-language.sql	9	17,18,19
 create-operator	project	create-operator.sql	38	17,18,19
 serial-original	project	serial-original.sql	2	17,18,19
@@ -113,7 +113,7 @@ drop-materialized-view	project	drop-materialized-view.sql	10	17,18,19
 drop-sequence	project	drop-sequence.sql	12	17,18,19
 drop-table	project	drop-table.sql	20	17,18,19
 drop-view	project	drop-view.sql	13	17,18,19
-extension-membership	project	extension-membership.sql	7	17,18,19
+extension-membership	project	extension-membership.sql	8	17,18,19
 alter-function-parallel	project	alter-function-parallel.sql	14	17,18,19
 schema-base-types	project	schema-base-types.sql	34	17,18,19
 schema-base-types-array-return-legacy	builtin	-	1	17,18
@@ -183,4 +183,4 @@ document-xml	builtin	-	14	17,18,19
 index-column-bindings	project	index-column-bindings.sql	20	17,18,19
 sequence-rename	project	sequence-rename.sql	6	17,18,19
 sequence-view-ownership	project	sequence-view-ownership.sql	4	17,18,19
-type-drops	project	type-drops.sql	15	17,18,19
+type-drops	project	type-drops.sql	17	17,18,19

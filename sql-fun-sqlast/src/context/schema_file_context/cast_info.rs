@@ -1,13 +1,15 @@
 use crate::{
     context::{
-        CastCatalogLayer, CastInfoRead, SchemaFileContext,
+        CastCatalogLayer, CastInfoRead, ExtensionInfoRead, SchemaFileContext,
         dependency::{
             CastIdentity, CatalogDependent, DependencyIdentity, DependencyKind,
             DependencyRegistration, DependencyRemovalSource,
         },
         schema_file_context::SchemaCatalog,
     },
-    sem::{AnalysisError, CastDefinition, TypeReference},
+    sem::{
+        AnalysisError, CastDefinition, ExtensionMembershipChange, OwnershipIdentity, TypeReference,
+    },
 };
 
 #[derive(Debug)]
@@ -15,9 +17,31 @@ pub(super) struct DependentCast(std::sync::Arc<CastIdentity>);
 
 impl DependentCast {
     pub(super) fn registration(identity: &std::sync::Arc<CastIdentity>) -> DependencyRegistration {
+        Self::registration_with_kind(identity, DependencyKind::Normal)
+    }
+
+    pub(super) fn extension_registration(
+        member: &OwnershipIdentity,
+    ) -> Option<DependencyRegistration> {
+        let [Some(source), Some(target)] = member.arguments()? else {
+            return None;
+        };
+        let DependencyIdentity::Cast(identity) = DependencyIdentity::cast(source, target) else {
+            unreachable!("cast identity");
+        };
+        Some(Self::registration_with_kind(
+            &identity,
+            DependencyKind::ExtensionMember,
+        ))
+    }
+
+    fn registration_with_kind(
+        identity: &std::sync::Arc<CastIdentity>,
+        kind: DependencyKind,
+    ) -> DependencyRegistration {
         DependencyRegistration::new(
             DependencyIdentity::Cast(identity.clone()),
-            DependencyKind::Normal,
+            kind,
             std::sync::Arc::new(Self(identity.clone())),
         )
     }
@@ -31,8 +55,17 @@ impl CatalogDependent for DependentCast {
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        _source: DependencyRemovalSource<'_>,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
+        let member = OwnershipIdentity::cast(&[
+            Some(self.0.source().clone()),
+            Some(self.0.target().clone()),
+        ]);
+        if let Some(extension) = context.extension_membership(&member) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &member, source.source_span());
+            context.inner.catalog.apply_extension_membership(&change);
+        }
         context
             .inner
             .catalog

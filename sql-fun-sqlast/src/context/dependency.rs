@@ -2,7 +2,6 @@
 
 use crate::sem::SequenceId;
 use crate::{
-    ast::ObjectKind,
     context::{ParseContext, SchemaFileContext},
     names::{ColumnName, FullName},
     sem::{
@@ -21,8 +20,6 @@ use std::{
 pub enum DependencyIdentity {
     /// An installed database extension.
     Extension(String),
-    /// A member whose catalog removal has no action.
-    UnsupportedExtensionMember(Arc<OwnershipIdentity>),
     /// A relation identified by its canonical name.
     Relation(FullName),
     /// A bound table.
@@ -124,64 +121,22 @@ impl DependencyIdentity {
         }
     }
 
-    fn extension_member(&self, context: &impl ParseContext) -> Option<OwnershipIdentity> {
-        Some(match self {
-            Self::Sequence(id) => {
-                OwnershipIdentity::named(ObjectKind::SEQUENCE, context.get_sequence_by_id(*id)?.0)
-            }
-            Self::View(id) => {
-                let (name, view) = context.get_view_by_id(*id)?;
-                let kind = if view.is_materialized() {
-                    ObjectKind::MATERIALIZED_VIEW
-                } else {
-                    ObjectKind::VIEW
-                };
-                OwnershipIdentity::named(kind, name)
-            }
-            Self::Table(id) => {
-                OwnershipIdentity::named(ObjectKind::TABLE, context.get_table_by_id(*id)?.0)
-            }
-            Self::Type(reference) if reference.is_array() == Some(false) => {
-                let name = reference.effective_name(context)?;
-                let kind = if context
-                    .extension_membership(&OwnershipIdentity::named(ObjectKind::DOMAIN, name))
-                    .is_some()
-                {
-                    ObjectKind::DOMAIN
-                } else {
-                    ObjectKind::TYPE
-                };
-                OwnershipIdentity::named(kind, name)
-            }
-            Self::Operator(identity) => identity.extension_member()?,
-            Self::OperatorClass(name, method) => {
-                OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_CLASS, name, method)
-            }
-            Self::Routine(identity) => identity.as_ref().clone(),
-            Self::Cast(identity) => OwnershipIdentity::with_arguments(
-                ObjectKind::CAST,
-                &FullName::from_local_name("cast"),
-                &[
-                    Some(identity.source().clone()),
-                    Some(identity.target().clone()),
-                ],
-            ),
-            _ => return None,
+    fn extension_owner<'a>(
+        &self,
+        context: &'a impl ParseContext,
+    ) -> Option<&'a DependencyRegistration> {
+        context.registered_dependents(self).iter().find(|edge| {
+            edge.kind() == DependencyKind::ExtensionOwner
+                && !edge.dependent().is_active_extension(context)
         })
     }
 
-    fn owning_extension<'a>(&self, context: &'a impl ParseContext) -> Option<&'a str> {
-        let extension = context.extension_membership(&self.extension_member(context)?)?;
-        if context.active_extension() == Some(extension) {
-            None
-        } else {
-            Some(extension)
-        }
+    fn is_active_extension(&self, context: &impl ParseContext) -> bool {
+        matches!(self, Self::Extension(name) if context.active_extension() == Some(name))
     }
 
-    pub(crate) fn requires_extension_removal(&self, context: &impl ParseContext) -> bool {
+    pub(crate) fn is_system_required(&self, context: &impl ParseContext) -> bool {
         matches!(self, Self::Operator(identity) if context.operator_is_system_required(identity))
-            || self.owning_extension(context).is_some()
     }
 
     pub(crate) fn diagnostic_name(
@@ -190,7 +145,6 @@ impl DependencyIdentity {
     ) -> Option<sql_fun_core::analysis_problem::FullName> {
         let name = match self {
             Self::Extension(name) => return Some((&FullName::from_local_name(name)).into()),
-            Self::UnsupportedExtensionMember(member) => Some(member.name()),
             Self::Operator(identity) => {
                 return identity.name().full_name().as_ref().map(Into::into);
             }
@@ -239,7 +193,6 @@ impl DependencyIdentity {
         match self {
             Self::Relation(name) | Self::Column(name, _) | Self::Index(name) => Some(name),
             Self::Extension(_)
-            | Self::UnsupportedExtensionMember(_)
             | Self::Sequence(_)
             | Self::Table(_)
             | Self::TableColumn(..)
@@ -270,6 +223,10 @@ pub enum DependencyKind {
     /// The dependent is an internal implementation object that belongs to the target.
     /// PostgreSQL does not allow removing it independently of its target.
     Internal,
+    /// Membership makes the object part of removal of its extension.
+    ExtensionMember,
+    /// A member reached by a cascade promotes the removal to its extension.
+    ExtensionOwner,
     /// The dependent object blocks RESTRICT and is removed by CASCADE.
     Normal,
 }
@@ -394,16 +351,13 @@ impl<'a> DependencyRemovalSource<'a> {
         identity: &DependencyIdentity,
         context: &impl ParseContext,
     ) -> bool {
-        if matches!(identity, DependencyIdentity::Operator(operator)
-            if context.operator_is_system_required(operator))
-        {
-            return true;
-        }
-        identity.owning_extension(context).is_some_and(|name| {
-            !self.dependents.iter().any(|edge| {
-                matches!(edge.dependent(), DependencyIdentity::Extension(extension) if extension == name)
+        identity.is_system_required(context)
+            || identity.extension_owner(context).is_some_and(|owner| {
+                !self
+                    .dependents
+                    .iter()
+                    .any(|edge| edge.dependent() == owner.dependent())
             })
-        })
     }
 
     pub(crate) const fn with_dependents(self, dependents: &'a [DependencyRegistration]) -> Self {
@@ -642,17 +596,9 @@ impl DependencyLayer {
 #[derive(Default)]
 pub(crate) struct DependencyDropAnalysis {
     removed: HashSet<DependencyIdentity>,
-    cascade_extensions: bool,
 }
 
 impl DependencyDropAnalysis {
-    pub(crate) fn with_extension_cascades() -> Self {
-        Self {
-            cascade_extensions: true,
-            ..Self::default()
-        }
-    }
-
     pub(crate) fn removes_index(&self, index: &FullName) -> bool {
         self.removed
             .contains(&DependencyIdentity::Index(index.clone()))
@@ -673,6 +619,13 @@ impl DependencyDropAnalysis {
         targets: &[DependencyIdentity],
         cascade: bool,
     ) -> Result<Result<Vec<DependencyRegistration>, DependencyIdentity>, AnalysisError> {
+        for target in targets {
+            if let Some(owner) = target.extension_owner(context)
+                && !targets.contains(owner.dependent())
+            {
+                return Ok(Err(owner.dependent().clone()));
+            }
+        }
         let mut visited: HashSet<_> = targets.iter().cloned().collect();
         let mut ordered = Vec::new();
         for target in targets {
@@ -684,6 +637,11 @@ impl DependencyDropAnalysis {
                 .chain(ordered.iter().map(DependencyRegistration::dependent))
             {
                 for edge in Self::removal_edges(context, identity) {
+                    if edge.kind() == DependencyKind::ExtensionOwner
+                        && edge.dependent().is_active_extension(context)
+                    {
+                        continue;
+                    }
                     if !self.is_scheduled_for_removal(edge.dependent(), &visited) {
                         return Ok(Err(edge.dependent().clone()));
                     }
@@ -769,25 +727,7 @@ impl DependencyDropAnalysis {
         visited: &mut HashSet<DependencyIdentity>,
         ordered: &mut Vec<DependencyRegistration>,
     ) -> Result<(), AnalysisError> {
-        // A member reached through another object promotes the cascade to its
-        // extension. The shared visited set also covers the member-to-owner cycle.
-        if cascade
-            && self.cascade_extensions
-            && let Some(extension) = target.owning_extension(context)
-        {
-            let identity = DependencyIdentity::Extension(extension.to_owned());
-            if !self.removed.contains(&identity) && visited.insert(identity.clone()) {
-                self.collect(context, &identity, cascade, visited, ordered)?;
-                ordered.push(SchemaFileContext::extension_removal(extension));
-            }
-        }
         let additional_edges = match target {
-            DependencyIdentity::Extension(extension) => {
-                SchemaFileContext::plan_extension_members(context, extension)
-            }
-            DependencyIdentity::Table(id) if self.cascade_extensions => {
-                SchemaFileContext::plan_table_indexes(context, *id)
-            }
             DependencyIdentity::Routine(_) if cascade => {
                 SchemaFileContext::plan_routine_dependents(context, target)?
             }
@@ -798,11 +738,18 @@ impl DependencyDropAnalysis {
             _ => Vec::new(),
         };
         for edge in Self::removal_edges(context, target).chain(&additional_edges) {
+            if edge.kind() == DependencyKind::ExtensionOwner
+                && edge.dependent().is_active_extension(context)
+            {
+                continue;
+            }
             let dependent = edge.removal_target();
             if (cascade
                 || matches!(
                     edge.kind(),
-                    DependencyKind::Owned | DependencyKind::Internal
+                    DependencyKind::Owned
+                        | DependencyKind::Internal
+                        | DependencyKind::ExtensionMember
                 ))
                 && !self.removed.contains(dependent)
                 && visited.insert(dependent.clone())

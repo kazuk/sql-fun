@@ -22,6 +22,15 @@ use crate::{
 pub(super) struct DependentRoutine(std::sync::Arc<OwnershipIdentity>);
 
 impl DependentRoutine {
+    pub(super) fn extension_registration(member: &OwnershipIdentity) -> DependencyRegistration {
+        let identity = std::sync::Arc::new(member.clone());
+        DependencyRegistration::new(
+            DependencyIdentity::Routine(identity.clone()),
+            DependencyKind::ExtensionMember,
+            std::sync::Arc::new(Self(identity)),
+        )
+    }
+
     pub(super) const fn new(identity: std::sync::Arc<OwnershipIdentity>) -> Self {
         Self(identity)
     }
@@ -437,7 +446,9 @@ impl SchemaCatalog {
             DependencyKind::Normal,
             std::sync::Arc::new(DependentRoutine::new(identity)),
         );
-        self.clear_dependency_sources(&dependent);
+        self.clear_dependency_sources_matching(&dependent, |kind| {
+            kind != DependencyKind::ExtensionMember
+        });
         for reference in references.into_types() {
             self.register_type_action(&reference, edge.clone());
         }

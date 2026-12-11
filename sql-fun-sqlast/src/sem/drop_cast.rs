@@ -156,7 +156,7 @@ impl DropCast {
         let removal_source = self.removal_source().with_dependents(&removals);
         for edge in &removals {
             if !edge.supports_removal_in(context, removal_source)?
-                || edge.dependent().requires_extension_removal(context)
+                || removal_source.blocks_extension_removal(edge.dependent(), context)
             {
                 return Self::report(
                     context,

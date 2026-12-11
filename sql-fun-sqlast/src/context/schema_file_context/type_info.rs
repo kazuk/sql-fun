@@ -2,7 +2,8 @@ use crate::sem::TableId;
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, GetSourcePathWithSpanOpt, TypeId, TypeInfoRead, TypeInfoWrite,
+        BaseParseContext, ExtensionInfoRead, GetSourcePathWithSpanOpt, TypeId, TypeInfoRead,
+        TypeInfoWrite,
         dependency::{CatalogDependent, DependencyIdentity, DependencyRemovalSource},
         schema_file_context::{SchemaCatalog, SchemaFileContext, table_rename::RenameUpdates},
         type_info::TypeDefinitionCollection,
@@ -10,8 +11,8 @@ use crate::{
     error::AnalysisError,
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
-        CreateCompositeType, CreateDomain, CreateEnum, DropType, Kind, TypeDefinition,
-        TypeReference,
+        CreateCompositeType, CreateDomain, CreateEnum, DropType, ExtensionMembershipChange, Kind,
+        OwnershipIdentity, TypeDefinition, TypeReference,
     },
 };
 
@@ -54,10 +55,21 @@ impl SchemaCatalog {
     }
 
     pub(super) fn remove_named_type(&mut self, id: TypeId) -> Result<(), AnalysisError> {
-        let Some((name, _)) = self.type_declaration_impl(id) else {
+        let Some((name, definition)) = self.type_declaration_impl(id) else {
             return AnalysisError::raise_unexpected_input("DROP TYPE definition missing");
         };
         let name = name.clone();
+        let kind = if matches!(definition, TypeDefinition::Domain(_)) {
+            ObjectKind::DOMAIN
+        } else {
+            ObjectKind::TYPE
+        };
+        let member = OwnershipIdentity::named(kind, &name);
+        if let Some(extension) = self.extension_membership(&member) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &member, self.source.as_ref());
+            self.apply_extension_membership(&change);
+        }
         let identity = DependencyIdentity::Type(TypeReference::bound(id, false));
         self.clear_dependencies(&identity);
         self.types.remove_definition(&name);

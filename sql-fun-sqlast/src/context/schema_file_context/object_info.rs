@@ -2,9 +2,18 @@ use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ExtensionInfoRead, ObjectInfoRead, TableInfoRead, TypeInfoRead,
-        ViewInfoRead,
-        schema_file_context::{SchemaCatalog, SchemaFileContext, view_info::ViewDependencies},
+        BaseParseContext, ExtensionInfoRead, ObjectInfoRead, SequenceInfoRead, TableInfoRead,
+        TypeInfoRead, ViewInfoRead,
+        dependency::DependencyRegistration,
+        schema_file_context::{
+            SchemaCatalog, SchemaFileContext,
+            cast_info::DependentCast,
+            dependency::{DependentNamedType, DependentOperator, DependentOperatorClass},
+            func_info::DependentRoutine,
+            sequence_info::OwnedSequence,
+            table_info::DependentTable,
+            view_info::{DependentView, ViewDependencies},
+        },
     },
     names::FullName,
     sem::{
@@ -56,18 +65,6 @@ impl ExtensionInfoRead for SchemaCatalog {
                 None => self.base.extension_schema(name),
             },
         }
-    }
-
-    fn extension_members(&self, name: &str) -> Vec<OwnershipIdentity> {
-        let mut members = self.base.extension_members(name);
-        members.retain(|member| !self.extension_memberships.contains_key(member));
-        members.extend(
-            self.extension_memberships
-                .keys()
-                .filter(|member| self.extension_membership(member) == Some(name))
-                .cloned(),
-        );
-        members
     }
 
     fn extension_membership_history(
@@ -201,6 +198,34 @@ impl SchemaCatalog {
 }
 
 impl SchemaFileContext {
+    pub(super) fn member_dependency(
+        &self,
+        member: &OwnershipIdentity,
+    ) -> Option<DependencyRegistration> {
+        let name = member.name();
+        match member.kind() {
+            ObjectKind::TABLE => Some(DependentTable::extension_registration(
+                self.get_table_impl(name)?.id(),
+            )),
+            ObjectKind::SEQUENCE => Some(OwnedSequence::extension_registration(
+                self.get_sequence_impl(name)?.id(),
+            )),
+            ObjectKind::VIEW | ObjectKind::MATERIALIZED_VIEW => Some(
+                DependentView::extension_registration(self.get_view_impl(name)?.id()),
+            ),
+            ObjectKind::TYPE | ObjectKind::DOMAIN => Some(
+                DependentNamedType::extension_registration(self.type_id_impl(name)?),
+            ),
+            ObjectKind::FUNCTION | ObjectKind::PROCEDURE | ObjectKind::AGGREGATE => {
+                Some(DependentRoutine::extension_registration(member))
+            }
+            ObjectKind::OPERATOR => DependentOperator::extension_registration(member),
+            ObjectKind::OPERATOR_CLASS => DependentOperatorClass::extension_registration(member),
+            ObjectKind::CAST => DependentCast::extension_registration(member),
+            _ => None,
+        }
+    }
+
     pub(crate) fn enter_extension_script(&mut self, name: &str, schema: Option<&str>) {
         self.inner.catalog.dropped_extensions.remove(name);
         self.inner
@@ -223,6 +248,7 @@ impl SchemaFileContext {
                 member,
                 self.inner.catalog.source.as_ref(),
             );
+            self.update_extension_dependencies(&change);
             self.inner.catalog.apply_extension_membership(&change);
         }
     }

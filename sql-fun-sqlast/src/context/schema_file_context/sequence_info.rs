@@ -640,8 +640,12 @@ impl SemanticVisitor for DefaultDependencies {
 pub(super) struct OwnedSequence(SequenceId);
 
 impl OwnedSequence {
-    pub(super) const fn new(id: SequenceId) -> Self {
-        Self(id)
+    pub(super) fn extension_registration(id: SequenceId) -> DependencyRegistration {
+        DependencyRegistration::new(
+            DependencyIdentity::Sequence(id),
+            DependencyKind::ExtensionMember,
+            std::sync::Arc::new(Self(id)),
+        )
     }
 }
 

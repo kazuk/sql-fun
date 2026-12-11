@@ -4,7 +4,10 @@ use crate::{
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
         ParseContext, RuleInfoWrite, TableInfoRead, TableInfoWrite,
-        dependency::{CatalogDependent, DependencyIdentity, DependencyRemovalSource},
+        dependency::{
+            CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
+            DependencyRemovalSource,
+        },
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{ColumnName, FullName, TableName},
@@ -15,6 +18,33 @@ use crate::{
         TriggerIdentity, problem::CreationProblem, search_path::expand_relation_search_path,
     },
 };
+
+#[derive(Debug)]
+pub(super) struct DependentTable(TableId);
+
+impl DependentTable {
+    pub(super) fn extension_registration(id: TableId) -> DependencyRegistration {
+        DependencyRegistration::new(
+            DependencyIdentity::Table(id),
+            DependencyKind::ExtensionMember,
+            std::sync::Arc::new(Self(id)),
+        )
+    }
+}
+
+impl CatalogDependent for DependentTable {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        context.remove_table_for_drop(self.0, source)
+    }
+}
 
 #[derive(Debug)]
 pub(super) struct DependentColumn(TableId, ColumnName);

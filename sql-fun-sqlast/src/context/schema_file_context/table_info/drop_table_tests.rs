@@ -1,8 +1,8 @@
 use crate::{
     ast::{Dialect, ObjectKind, StatementNode},
     context::{
-        BaseParseContext, ExtensionInfoRead, IndexInfoRead, ObjectInfoRead, OwnershipInfoRead,
-        ParseContext, SequenceInfoRead, TableInfoRead, TableInfoWrite, TypeInfoRead, ViewInfoRead,
+        BaseParseContext, ExtensionInfoRead, IndexInfoRead, ObjectInfoRead, ParseContext,
+        SequenceInfoRead, TableInfoRead, TableInfoWrite, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRemovalSource},
     },
     names::{ColumnName, FullName},
@@ -122,76 +122,6 @@ fn inherited_drop_clears_both_dependency_directions_and_reuses_names() -> testre
 }
 
 #[test]
-fn unsupported_cascade_preserves_supported_dependents_without_diagnostic_delivery()
--> testresult::TestResult {
-    let parent = apply(
-        serial::context(),
-        "CREATE EXTENSION ext;
-         CREATE SCHEMA unsupported;
-         CREATE TABLE public.items (id serial);
-         CREATE TABLE public.independent (id integer);
-         ALTER EXTENSION ext ADD SEQUENCE public.items_id_seq;
-         ALTER EXTENSION ext ADD SCHEMA unsupported;
-         CREATE FUNCTION public.items_reader(public.items[])
-             RETURNS integer LANGUAGE sql AS 'SELECT 1';
-         CREATE VIEW public.items_view AS SELECT id FROM public.items;",
-    )?;
-    assert!(parent.problems().is_empty(), "{:?}", parent.problems());
-    let mut context = child(parent.freeze());
-    let statement = public_analysis::statement(
-        "DROP TABLE public.independent, public.items CASCADE",
-        Dialect::postgres(),
-    );
-    let StatementNode::DropTable(ast) = statement.node() else {
-        panic!("expected DROP TABLE");
-    };
-    context.begin_parameter_type_analysis();
-    let statement = DropTable::analyze_postgres(ast, &mut context)?;
-    let diagnostics = context.analysis_state_mut().take_problems();
-    assert_eq!(diagnostics.len(), 1);
-    assert_eq!(diagnostics[0].code(), "drop_table_unsupported_cascade");
-    context.finish_analysis(Ok(()))?;
-    assert!(statement.postgres_plan().unwrap().application().is_none());
-    let context = context.apply_drop_table(&statement)?;
-    assert!(context.problems().is_empty());
-    assert!(context.extension_exists("ext"));
-    assert!(
-        context
-            .get_table_impl(&FullName::with_schema("public", "independent"))
-            .is_some()
-    );
-    let sequence = OwnershipIdentity::named(
-        ObjectKind::SEQUENCE,
-        &FullName::with_schema("public", "items_id_seq"),
-    );
-    assert_eq!(context.extension_membership(&sequence), Some("ext"));
-    assert!(
-        context
-            .get_table_impl(&FullName::with_schema("public", "items"))
-            .is_some()
-    );
-    assert!(
-        context
-            .get_view_impl(&FullName::with_schema("public", "items_view"))
-            .is_some()
-    );
-    assert!(
-        context
-            .get_sequence_impl(&FullName::with_schema("public", "items_id_seq"))
-            .is_some()
-    );
-    assert_eq!(
-        context
-            .routine_definitions(&FullName::with_schema("public", "items_reader"))
-            .len(),
-        1
-    );
-    let context = apply(context, "CREATE TABLE public.later (value public.items[])")?;
-    assert!(context.problems().is_empty(), "{:?}", context.problems());
-    Ok(())
-}
-
-#[test]
 fn multi_target_restrict_accounts_for_internal_foreign_keys_and_is_atomic() -> testresult::TestResult
 {
     let context = postgres(
@@ -230,8 +160,8 @@ fn extension_owned_sequence_cascades_to_members_and_surviving_table_columns()
          CREATE TABLE public.items (id serial);
          CREATE DOMAIN public.payload AS integer;
          CREATE TABLE public.consumer (keep integer, value public.payload);
-         CREATE TABLE public.member_table (id integer);
-         CREATE UNIQUE INDEX member_pk ON public.member_table (id);
+         CREATE TABLE public.member_table (id integer CONSTRAINT member_pk PRIMARY KEY);
+         CREATE INDEX member_idx ON public.member_table (id);
          CREATE TABLE public.member_ref (id integer REFERENCES public.member_table (id));
          CREATE VIEW public.member_view AS SELECT * FROM public.member_table;
          CREATE VIEW public.consumer_view AS SELECT value FROM public.consumer;
@@ -252,6 +182,37 @@ fn extension_owned_sequence_cascades_to_members_and_surviving_table_columns()
     let sequence = FullName::with_schema("public", "items_id_seq");
     let sequence_member = OwnershipIdentity::named(ObjectKind::SEQUENCE, &sequence);
 
+    let extension = DependencyIdentity::Extension("ext".to_owned());
+    let sequence_id =
+        DependencyIdentity::Sequence(parent.get_sequence_impl(&sequence).unwrap().id());
+    assert!(parent.direct_dependents(&extension).iter().any(|edge| {
+        edge.dependent() == &sequence_id && edge.kind() == DependencyKind::ExtensionMember
+    }));
+    assert!(parent.direct_dependents(&sequence_id).iter().any(|edge| {
+        edge.dependent() == &extension && edge.kind() == DependencyKind::ExtensionOwner
+    }));
+
+    let detached = apply(
+        child(parent.clone()),
+        "ALTER EXTENSION ext DROP SEQUENCE public.items_id_seq;",
+    )?;
+    assert!(detached.extension_membership(&sequence_member).is_none());
+    assert!(
+        !detached
+            .direct_dependents(&extension)
+            .iter()
+            .any(|edge| { edge.dependent() == &sequence_id })
+    );
+    assert!(
+        !detached
+            .direct_dependents(&sequence_id)
+            .iter()
+            .any(|edge| { edge.dependent() == &extension })
+    );
+    let detached = apply(detached, "DROP TABLE public.items CASCADE")?;
+    assert!(detached.problems().is_empty(), "{:?}", detached.problems());
+    assert!(detached.extension_exists("ext"));
+
     let restricted = apply(child(parent.clone()), "DROP TABLE public.items RESTRICT")?;
     assert_eq!(restricted.problems()[0].code(), "drop_table_dependency");
     assert!(restricted.get_table_impl(&table).is_some());
@@ -267,7 +228,6 @@ fn extension_owned_sequence_cascades_to_members_and_surviving_table_columns()
             .is_empty()
     );
     assert_eq!(dropped.extension_schema("ext"), None);
-    assert!(dropped.extension_members("ext").is_empty());
     assert_eq!(
         dropped.extension_membership_history(&sequence_member).len(),
         2
@@ -278,13 +238,21 @@ fn extension_owned_sequence_cascades_to_members_and_surviving_table_columns()
     assert!(dropped.get_table_impl(&member_table).is_none());
     assert!(
         dropped
+            .get_index_impl(&FullName::with_schema("public", "member_idx"))
+            .is_none()
+    );
+    assert!(
+        dropped
             .get_index_impl(&FullName::with_schema("public", "member_pk"))
             .is_none()
     );
     assert!(
         dropped
             .get_table_impl(&FullName::with_schema("public", "member_ref"))
-            .is_some()
+            .unwrap()
+            .catalog_inline_foreign_keys()
+            .next()
+            .is_none()
     );
     assert!(dropped.get_view_impl(&member_view).is_none());
     assert!(dropped.get_view_impl(&consumer_view).is_none());

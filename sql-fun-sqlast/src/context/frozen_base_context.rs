@@ -163,10 +163,6 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().extension_schema(name)
             }
 
-            fn extension_members(&self, name: &str) -> Vec<crate::sem::OwnershipIdentity> {
-                self.$catalog().extension_members(name)
-            }
-
             fn extension_membership_history(
                 &self,
                 member: &crate::sem::OwnershipIdentity,

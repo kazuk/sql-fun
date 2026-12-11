@@ -626,7 +626,11 @@ impl ColumnDefinition {
             .enumerate()
             .filter_map(|(index, constraint)| {
                 let check = constraint.as_check()?;
-                check.name().is_none().then_some(index)
+                if check.name().is_none() {
+                    Some(index)
+                } else {
+                    None
+                }
             })
             .nth(ordinal);
         if let Some(index) = index {
@@ -692,7 +696,8 @@ impl ColumnDefinition {
                 }
                 if !sqlite
                     && let Some(key) = constraint.as_foreign_key()
-                    && let Some(identity) = table_id.and_then(|id| key.dependency_identity(id))
+                    && let Some(id) = table_id
+                    && let Some(identity) = key.dependency_identity(id)
                 {
                     change.bound_constraint_dependency(owner.clone(), &anonymous, identity, true);
                 }
@@ -738,7 +743,9 @@ impl ColumnDefinition {
                     .primary_key_column()
                     .is_some_and(|column| change.matches_name(context, column))
             {
-                if let Some(identity) = table_id.and_then(|id| key.dependency_identity(id)) {
+                if let Some(id) = table_id
+                    && let Some(identity) = key.dependency_identity(id)
+                {
                     change.bound_constraint_dependency(owner.clone(), &anonymous, identity, owned);
                 } else {
                     change.dependency(

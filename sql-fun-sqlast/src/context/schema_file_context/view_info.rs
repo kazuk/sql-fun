@@ -30,7 +30,13 @@ pub struct ViewInformationCollection {
 }
 
 #[derive(Clone, Debug)]
-struct DependentView(ViewId);
+pub(super) struct DependentView(ViewId);
+
+impl DependentView {
+    pub(super) const fn new(id: ViewId) -> Self {
+        Self(id)
+    }
+}
 
 impl CascadeRemoval for DependentView {
     fn target(&self) -> CascadeTarget {
@@ -1351,6 +1357,27 @@ mod registered_view_drop_tests {
             .get_column_def(&column)
             .unwrap();
         assert!(default.default_expression().is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn type_drop_cascades_through_view_outputs_and_view_row_arrays() -> testresult::TestResult {
+        let parent = column_rename::schema(&[
+            "CREATE TYPE public.mood AS ENUM ('ok')",
+            "CREATE VIEW public.v AS SELECT NULL::public.mood AS first, NULL::public.mood[] AS second",
+            "CREATE VIEW public.consumer AS SELECT NULL::public.v[] AS payload",
+        ])?
+        .freeze();
+        let result = apply_ownership_sql(
+            column_rename::child(&parent),
+            "DROP TYPE public.mood CASCADE",
+        )?;
+        assert!(result.context().problems().is_empty());
+        for name in ["v", "consumer"] {
+            let name = column_rename::name(name);
+            assert!(result.context().get_view_impl(&name).is_none());
+            assert!(parent.get_view_impl(&name).is_some());
+        }
         Ok(())
     }
 

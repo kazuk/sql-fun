@@ -454,6 +454,7 @@ pub struct DependencyRegistration {
     dependent: DependencyIdentity,
     kind: DependencyKind,
     action: Arc<dyn CatalogDependent>,
+    removal_target: Option<DependencyIdentity>,
 }
 
 impl DependencyRegistration {
@@ -467,7 +468,17 @@ impl DependencyRegistration {
             dependent,
             kind,
             action,
+            removal_target: None,
         }
+    }
+
+    pub(crate) fn with_removal_target(mut self, target: DependencyIdentity) -> Self {
+        self.removal_target = Some(target);
+        self
+    }
+
+    fn removal_target(&self) -> &DependencyIdentity {
+        self.removal_target.as_ref().unwrap_or(&self.dependent)
     }
 
     pub(crate) fn with_dependent(mut self, dependent: DependencyIdentity) -> Self {
@@ -663,16 +674,17 @@ impl DependencyDropAnalysis {
         ordered: &mut Vec<DependencyRegistration>,
     ) {
         for edge in Self::removal_edges(context, target) {
+            let dependent = edge.removal_target();
             if (cascade
                 || matches!(
                     edge.kind(),
                     DependencyKind::Owned | DependencyKind::Internal
                 ))
-                && !self.removed.contains(edge.dependent())
-                && visited.insert(edge.dependent().clone())
+                && !self.removed.contains(dependent)
+                && visited.insert(dependent.clone())
             {
-                self.collect(context, edge.dependent(), cascade, visited, ordered);
-                ordered.push(edge.clone());
+                self.collect(context, dependent, cascade, visited, ordered);
+                ordered.push(edge.clone().with_dependent(dependent.clone()));
             }
         }
     }

@@ -488,6 +488,11 @@ impl MemberRef {
         Ok(())
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
+        if self.member_type.is_some()
+            && let Some(base) = self.base.get_type()
+        {
+            visitor.composite_member(&base, &self.member);
+        }
         self.base.visit(visitor)?;
         Ok(())
     }

@@ -151,5 +151,162 @@
         }
       ]
     }
+  },
+  {
+    "name": "cascade_preserves_composite_members_in_order",
+    "sql": "SELECT (NULL::public.drop_composite).*",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "first",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        },
+        {
+          "name": "last",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cascade_removes_composite_array_attribute",
+    "sql": "SELECT (NULL::public.drop_composite).removed_array AS value",
+    "expected": {
+      "diagnostics": [
+        "composite_type_field_not_found"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": null,
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cascade_preserves_empty_composite_array",
+    "sql": "SELECT NULL::public.drop_empty_composite[] AS value",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "public",
+            "local_name": "drop_empty_composite",
+            "is_array": true
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cascade_preserves_view_using_retained_attribute",
+    "sql": "SELECT value FROM public.keep_composite_member",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cascade_preserves_other_routine_overload",
+    "sql": "SELECT public.drop_signature(1) AS value",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cascade_removes_routine_returning_dependent_domain",
+    "sql": "DROP FUNCTION public.drop_array_result()",
+    "expected": {
+      "diagnostics": [
+        "function_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cascade_removes_routine_with_dependent_out_parameter",
+    "sql": "DROP FUNCTION public.drop_out_result()",
+    "expected": {
+      "diagnostics": [
+        "function_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cascade_removes_view_using_removed_attribute",
+    "sql": "SELECT 1 AS value FROM public.drop_composite_member",
+    "expected": {
+      "diagnostics": [
+        "relation_not_found"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cascade_removes_view_using_removed_overload",
+    "sql": "SELECT 1 AS value FROM public.drop_signature_view",
+    "expected": {
+      "diagnostics": [
+        "relation_not_found"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
   }
 ]

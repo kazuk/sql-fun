@@ -1,7 +1,7 @@
 use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{Dialect, Name, TypeName},
-    context::{ParseContext, TypeId},
+    context::{BaseParseContext, ParseContext, TypeId},
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, CastContext as SemCastContext,
@@ -524,10 +524,10 @@ impl TypeReference {
 
     pub(crate) fn definition_from_catalog<'a>(
         &'a self,
-        context: &'a impl ParseContext,
+        context: &'a impl BaseParseContext,
     ) -> Option<&'a TypeDefinition> {
         match self {
-            Self::Bound(BoundTypeReference { id, .. }) => context.catalog_type_definition(*id),
+            Self::Bound(BoundTypeReference { id, .. }) => context.type_definition_impl(*id),
             Self::Unresolved(name) => context.get_type(name.full_name()),
             Self::Failed(_) => None,
             Self::Dynamic(value) => Some(value.type_definition()),
@@ -549,7 +549,10 @@ impl TypeReference {
         self.type_definition()?.owned_row_columns()
     }
 
-    fn member_base<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a Self> {
+    pub(crate) fn member_base<'a>(
+        &'a self,
+        context: &'a impl BaseParseContext,
+    ) -> Option<&'a Self> {
         let mut base = self;
         let mut visited = std::collections::HashSet::new();
         loop {

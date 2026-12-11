@@ -1,8 +1,8 @@
 use crate::{
     ast::{Dialect, ObjectKind, StatementNode},
     context::{
-        BaseParseContext, ExtensionInfoRead, IndexInfoRead, ObjectInfoRead, ParseContext,
-        SequenceInfoRead, TableInfoRead, TableInfoWrite, TypeInfoRead, ViewInfoRead,
+        BaseParseContext, ExtensionInfoRead, IndexInfoRead, ObjectInfoRead, OwnershipInfoRead,
+        ParseContext, SequenceInfoRead, TableInfoRead, TableInfoWrite, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRemovalSource},
     },
     names::{ColumnName, FullName},
@@ -129,6 +129,8 @@ fn unsupported_cascade_preserves_supported_dependents_without_diagnostic_deliver
         "CREATE EXTENSION ext;
          CREATE TABLE public.items (id serial);
          ALTER EXTENSION ext ADD SEQUENCE public.items_id_seq;
+         CREATE FUNCTION public.items_reader(public.items[])
+             RETURNS integer LANGUAGE sql AS 'SELECT 1';
          CREATE VIEW public.items_view AS SELECT id FROM public.items;",
     )?;
     assert!(context.problems().is_empty(), "{:?}", context.problems());
@@ -160,6 +162,12 @@ fn unsupported_cascade_preserves_supported_dependents_without_diagnostic_deliver
         context
             .get_sequence_impl(&FullName::with_schema("public", "items_id_seq"))
             .is_some()
+    );
+    assert_eq!(
+        context
+            .routine_definitions(&FullName::with_schema("public", "items_reader"))
+            .len(),
+        1
     );
     let context = apply(context, "CREATE TABLE public.later (value public.items[])")?;
     assert!(context.problems().is_empty(), "{:?}", context.problems());

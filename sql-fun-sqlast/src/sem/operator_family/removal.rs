@@ -30,6 +30,10 @@ impl CascadeRemoval for FamilyRemoval {
             .map(|class| format!("operator class {class} depends on the operator"))
     }
 
+    fn operator_classes(&self) -> &[FullName] {
+        &self.classes
+    }
+
     fn clone_box(&self) -> Box<dyn CascadeRemoval> {
         Box::new(self.clone())
     }
@@ -55,6 +59,12 @@ impl FamilyRemoval {
 }
 
 impl OperatorFamily {
+    pub(crate) fn remove_class_members(&mut self, class: &FullName) {
+        self.members.retain(|_, member| {
+            !matches!(&member.owner, MemberOwner::Class(owner) if owner.as_ref() == class)
+        });
+    }
+
     pub(crate) fn removal_registrations(&self) -> Vec<FamilyRemoval> {
         let mut by_operator = HashMap::new();
         let mut by_class: HashMap<&FullName, Vec<&FamilySlot>> = HashMap::new();

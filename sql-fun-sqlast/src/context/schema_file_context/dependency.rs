@@ -1,8 +1,9 @@
 use crate::sem::TableId;
 use crate::{
-    ast::Dialect,
+    ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, IndexInfoRead, ParseContext, SchemaFileContext, TableInfoRead, TypeId,
+        BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
+        OperatorFamilyInfoRead, ParseContext, SchemaFileContext, TableInfoRead, TypeId,
         TypeInfoRead, ViewInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
@@ -19,9 +20,10 @@ use crate::{
     },
     names::{ColumnName, FullName},
     sem::{
-        AnalysisError, ColumnCollection, ColumnDrop, CreateIndex, CreateTable, DropDependencyKind,
-        DropFunction, ForeignKeyColumnConstraint, SemScalarExpr, TypeDefinition, TypeReference,
-        ViewId, traversal::TypeReferences,
+        AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop, CreateIndex, CreateTable,
+        DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
+        ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
+        SemScalarExpr, TypeDefinition, TypeReference, ViewId, traversal::TypeReferences,
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -238,6 +240,10 @@ impl SchemaCatalog {
             ))),
             DependencyIdentity::Constraint(id, name) => {
                 Arc::new(NamedCheck::new(*id, name.clone()))
+            }
+            DependencyIdentity::Operator(identity) => Arc::new(DependentOperator(identity.clone())),
+            DependencyIdentity::OperatorClass(name, method) => {
+                Arc::new(DependentOperatorClass(name.clone(), method.clone()))
             }
             DependencyIdentity::Cast(identity) => Arc::new(DependentCast::new(identity.clone())),
             DependencyIdentity::Routine(identity) => {
@@ -727,6 +733,58 @@ mod type_dependency_tests {
         );
         assert_edge(&child, &prefix, &scalar, DependencyKind::Normal);
         assert_edge(&parent, &binary, &array, DependencyKind::Normal);
+        Ok(())
+    }
+
+    #[test]
+    fn type_cascade_removes_exact_operator_class_and_dependent_view() -> testresult::TestResult {
+        use crate::{
+            context::ConflictInfoRead,
+            names::{OperatorName, SchemaName},
+            sem::{OperatorIdentity, PgBuiltInType},
+            test_helpers::conflict_masters::Masters,
+        };
+
+        let mut builtin = Masters::new().context();
+        builtin.setup_type(PgBuiltInType::bool());
+        builtin.setup_type(PgBuiltInType::int4());
+        let mut context = schema_creation::child(builtin.freeze());
+        context.set_search_path(&[SchemaName::from("public")]);
+        let parent = schema_creation::apply(
+            context,
+            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
+             CREATE TYPE mood AS ENUM ('ok');
+             CREATE FUNCTION matches(mood[], mood[]) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
+             CREATE FUNCTION matches(integer, integer) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
+             CREATE OPERATOR === (LEFTARG = mood[], RIGHTARG = mood[], FUNCTION = matches);
+             CREATE OPERATOR === (LEFTARG = integer, RIGHTARG = integer, FUNCTION = matches);
+             CREATE OPERATOR CLASS mood_ops FOR TYPE mood[] USING btree
+                 AS OPERATOR 3 === (mood[], mood[]);
+             CREATE VIEW consumer AS SELECT NULL::mood[] === NULL::mood[] AS matched;",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let operator = OperatorName::from_parts(Some("public"), "===");
+        let mood = parent
+            .resolve_bound_type(&TypeReference::concrete_type_ref(
+                &FullName::with_schema("public", "mood"),
+                true,
+            ))
+            .unwrap();
+        let integer = PgBuiltInType::int4().bind_if_known(&parent);
+        let parent = parent.freeze();
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP TYPE mood CASCADE",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        let class = FullName::with_schema("public", "mood_ops");
+        let view = FullName::with_schema("public", "consumer");
+        assert!(OperatorIdentity::resolve(&operator, Some(&mood), &mood, &child).is_none());
+        assert!(OperatorIdentity::resolve(&operator, Some(&integer), &integer, &child).is_some());
+        assert!(child.operator_class_definition(&class, "btree").is_none());
+        assert!(child.get_view_impl(&view).is_none());
+        assert!(parent.operator_class_definition(&class, "btree").is_some());
+        assert!(parent.get_view_impl(&view).is_some());
         Ok(())
     }
 
@@ -1379,7 +1437,97 @@ mod type_dependency_tests {
     }
 }
 
+#[derive(Debug)]
+struct DependentOperator(Arc<OperatorIdentity>);
+
+impl CatalogDependent for DependentOperator {
+    fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
+        source.is_type_drop()
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        if !self.supports_removal(source) {
+            todo!("remove dependent operator through its type dependency (#1506)");
+        }
+        // Planned views and classes have already been removed. Replay any
+        // remaining family registrations for operators added directly to a family.
+        for action in DropOperator::direct_dependent_removals(context, &self.0) {
+            if matches!(action.target(), CascadeTarget::OperatorFamily(..)) {
+                action.remove(context)?;
+            }
+        }
+        context.remove_operator(&self.0)
+    }
+}
+
+#[derive(Debug)]
+struct DependentOperatorClass(FullName, String);
+
+impl CatalogDependent for DependentOperatorClass {
+    fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
+        source.is_type_drop()
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        if !self.supports_removal(source) {
+            todo!("remove dependent operator class through its type dependency (#1506)");
+        }
+        let Some(class) = context.operator_class_definition(&self.0, &self.1) else {
+            return AnalysisError::raise_unexpected_input("dependent operator class is missing");
+        };
+        let key = OperatorFamilyKey::new(class.family().qualified_name(), &self.1);
+        let Some(mut family) = context.operator_family(&key).cloned() else {
+            return AnalysisError::raise_unexpected_input("dependent operator family is missing");
+        };
+        family.remove_class_members(&self.0);
+        let identity =
+            OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_CLASS, &self.0, &self.1);
+        if let Some(extension) = context.extension_membership(&identity) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &identity, source.source_span());
+            context.inner.catalog.apply_extension_membership(&change);
+        }
+        context.apply_operator_family_removal(&family, std::slice::from_ref(&self.0));
+        Ok(())
+    }
+}
+
 impl SchemaFileContext {
+    pub(crate) fn plan_operator_dependents(
+        context: &impl ParseContext,
+        identity: &OperatorIdentity,
+    ) -> Vec<DependencyRegistration> {
+        let mut edges = Vec::new();
+        for action in DropOperator::direct_dependent_removals(context, identity) {
+            match action.target() {
+                CascadeTarget::View(id) => edges.push(DependencyRegistration::new(
+                    DependencyIdentity::View(id),
+                    DependencyKind::Normal,
+                    Arc::new(DependentView::new(id)),
+                )),
+                CascadeTarget::OperatorFamily(key, _) => {
+                    for class in action.operator_classes() {
+                        let method = key.method().to_owned();
+                        edges.push(DependencyRegistration::new(
+                            DependencyIdentity::OperatorClass(class.clone(), method.clone()),
+                            DependencyKind::Normal,
+                            Arc::new(DependentOperatorClass(class.clone(), method)),
+                        ));
+                    }
+                }
+            }
+        }
+        edges
+    }
+
     pub(crate) fn plan_routine_dependents(
         context: &impl ParseContext,
         target: &DependencyIdentity,

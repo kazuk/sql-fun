@@ -460,7 +460,7 @@ impl TypeInfoWrite for SchemaFileContext {
         let dependent = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false));
         self.inner.catalog.clear_dependency_sources(&dependent);
         if let Some(base) = create_domain.base_type() {
-            self.inner.catalog.register_domain_base(name, base);
+            self.inner.catalog.register_named_type_base(name, base);
         }
         self.inner.catalog.register_array_dependency(name);
         self.record_named_extension_member(ObjectKind::DOMAIN, name);
@@ -475,8 +475,7 @@ impl TypeInfoWrite for SchemaFileContext {
         if let Some(options) = definition.base_type_options()
             && let Some(Some(reference)) = options.element()
         {
-            let dependent = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false));
-            catalog.register_type_reference(&dependent, reference);
+            catalog.register_named_type_base(name, reference);
         }
         if definition.is_shell() {
             self.record_named_extension_member(ObjectKind::TYPE, name);

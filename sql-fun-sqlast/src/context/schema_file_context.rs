@@ -1,3 +1,8 @@
+use self::{
+    cast_info::DependentCast,
+    dependency::{DependentOperator, DependentOperatorClass},
+};
+use crate::context::{rule_info::DependentRule, trigger_info::DependentTrigger};
 use crate::sem::TableId;
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
@@ -9,7 +14,7 @@ use crate::{
         ParameterTypeHints, ParseContext, RuleInfoRead, RuleInfoWrite, SearchPathRead,
         SourceAccessService, TableInfoRead, TriggerInfoRead, TriggerInventoryMember,
         TriggerInventoryScope, ViewInfoRead,
-        dependency::{DependencyIdentity, DependencyLayer, DependencyRegistration},
+        dependency::{DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration},
         ownership::{ConfiguredRoles, OwnershipCatalog},
         rule_info::rule_entry,
     },
@@ -888,9 +893,14 @@ impl crate::context::RuleInfoWrite for SchemaFileContext {
             let dependent = DependencyIdentity::Rule(Arc::new(identity.clone()));
             self.inner.catalog.clear_dependency_sources(&dependent);
             for reference in references.into_types() {
-                self.inner
-                    .catalog
-                    .register_type_reference(&dependent, &reference);
+                self.inner.catalog.register_type_action(
+                    &reference,
+                    DependencyRegistration::new(
+                        dependent.clone(),
+                        DependencyKind::Normal,
+                        Arc::new(DependentRule),
+                    ),
+                );
             }
         }
         self.store_rule(&identity, Some(rule));
@@ -1036,10 +1046,15 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
             FullName::with_schema(class.schema(), class.name()),
             class.access_method().to_owned(),
         );
+        let action = Arc::new(DependentOperatorClass::new(
+            class.qualified_name(),
+            class.access_method().to_owned(),
+        ));
+        let edge = DependencyRegistration::new(dependent, DependencyKind::Normal, action);
         for reference in class.declared_type_references() {
             self.inner
                 .catalog
-                .register_type_reference(&dependent, reference);
+                .register_type_action(reference, edge.clone());
         }
         self.inner.catalog.operator_classes.push(class.clone());
         self.publish_operator_family(family)
@@ -1389,9 +1404,14 @@ impl crate::context::TriggerInfoWrite for SchemaFileContext {
             let dependent = DependencyIdentity::Trigger(Arc::new(trigger.identity().clone()));
             self.inner.catalog.clear_dependency_sources(&dependent);
             for reference in references.into_types() {
-                self.inner
-                    .catalog
-                    .register_type_reference(&dependent, &reference);
+                self.inner.catalog.register_type_action(
+                    &reference,
+                    DependencyRegistration::new(
+                        dependent.clone(),
+                        DependencyKind::Normal,
+                        Arc::new(DependentTrigger),
+                    ),
+                );
             }
         }
         self.store_trigger(trigger);
@@ -1654,10 +1674,15 @@ impl ParseContext for SchemaFileContext {
         let target = target.bind_in(&self);
         if !source.binding_failed() && !target.binding_failed() {
             let dependent = DependencyIdentity::cast(&source, &target);
+            let DependencyIdentity::Cast(identity) = &dependent else {
+                unreachable!("cast identity");
+            };
+            let action = Arc::new(DependentCast::new(identity.clone()));
+            let edge = DependencyRegistration::new(dependent, DependencyKind::Normal, action);
             for reference in [&source, &target] {
                 self.inner
                     .catalog
-                    .register_type_reference(&dependent, reference);
+                    .register_type_action(reference, edge.clone());
             }
             self.insert_cast(source, target, definition.clone());
         }
@@ -1693,11 +1718,17 @@ impl ParseContext for SchemaFileContext {
                 .right_unary_operators
                 .insert(&name, definition);
         }
-        let dependent = DependencyIdentity::operator(identity);
+        let identity_arc = Arc::new(identity.clone());
+        let action = Arc::new(DependentOperator::new(identity_arc.clone()));
+        let edge = DependencyRegistration::new(
+            DependencyIdentity::Operator(identity_arc),
+            DependencyKind::Normal,
+            action,
+        );
         for reference in statement.declared_type_references() {
             self.inner
                 .catalog
-                .register_type_reference(&dependent, reference);
+                .register_type_action(reference, edge.clone());
         }
         let links = statement.links();
         self.inner

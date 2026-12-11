@@ -4,7 +4,10 @@ use crate::{
     context::{
         ExtensionInfoRead, FunctionInfoRead, FunctionInfoWrite, OwnershipInfoRead, ParseContext,
         ViewInfoRead,
-        dependency::{CatalogDependent, DependencyIdentity, DependencyRemovalSource},
+        dependency::{
+            CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
+            DependencyRemovalSource,
+        },
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::FullName,
@@ -430,10 +433,16 @@ impl SchemaCatalog {
     ) -> Result<(), AnalysisError> {
         let mut references = TypeReferences::default();
         routine.visit_declared_types(&mut references)?;
-        let dependent = DependencyIdentity::Routine(identity.into());
+        let identity = std::sync::Arc::new(identity);
+        let dependent = DependencyIdentity::Routine(identity.clone());
+        let edge = DependencyRegistration::new(
+            dependent.clone(),
+            DependencyKind::Normal,
+            std::sync::Arc::new(DependentRoutine::new(identity)),
+        );
         self.clear_dependency_sources(&dependent);
         for reference in references.into_types() {
-            self.register_type_reference(&dependent, &reference);
+            self.register_type_action(&reference, edge.clone());
         }
         Ok(())
     }

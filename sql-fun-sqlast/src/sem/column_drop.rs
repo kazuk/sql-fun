@@ -89,7 +89,7 @@ pub struct DropDependency {
     relation: FullName,
     object: Option<FullName>,
     member: String,
-    bound_constraint: Option<DependencyIdentity>,
+    bound_identity: Option<DependencyIdentity>,
     kind: DropDependencyKind,
     decision: DropDependencyDecision,
 }
@@ -120,9 +120,13 @@ impl DropDependency {
         &self.member
     }
     pub(crate) fn constraint_identity(&self, table: TableId) -> DependencyIdentity {
-        self.bound_constraint
+        self.bound_identity
             .clone()
             .unwrap_or_else(|| DependencyIdentity::Constraint(table, self.member.clone()))
+    }
+
+    pub(crate) fn bound_identity(&self) -> Option<&DependencyIdentity> {
+        self.bound_identity.as_ref()
     }
 
     /// Semantic object kind.

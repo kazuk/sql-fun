@@ -16,7 +16,13 @@ use crate::{
 };
 
 #[derive(Debug)]
-pub(super) struct CompositeAttribute(pub(super) FullName, pub(super) ColumnName);
+pub(super) struct CompositeAttribute(FullName, ColumnName);
+
+impl CompositeAttribute {
+    pub(super) const fn new(relation: FullName, name: ColumnName) -> Self {
+        Self(relation, name)
+    }
+}
 
 impl CatalogDependent for CompositeAttribute {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {

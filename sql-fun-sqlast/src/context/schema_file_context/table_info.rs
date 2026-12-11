@@ -349,7 +349,7 @@ impl SchemaFileContext {
                 continue;
             };
             if original == index.name() {
-                self.store_created_index(index);
+                self.store_created_index(index)?;
             } else {
                 if !self.permits_relation_creation(index.name(), Kind::index(), false, false)? {
                     return Err(AlterTableApplicationError::Rejected);
@@ -555,7 +555,7 @@ mod test_index_adoption {
         if incomplete {
             let mut index = context.get_index_impl(&original).unwrap().clone();
             index.record_alteration(None);
-            context.store_created_index(&index);
+            context.store_created_index(&index)?;
         }
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let parent = context.freeze();

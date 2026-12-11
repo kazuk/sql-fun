@@ -26,6 +26,15 @@ pub enum DropOperatorTarget {
     Rejected,
 }
 
+impl DropOperatorTarget {
+    fn identity(&self) -> Option<&OperatorIdentity> {
+        match self {
+            Self::Resolved(identity) => Some(identity),
+            Self::Skipped | Self::Rejected => None,
+        }
+    }
+}
+
 /// An analyzed PostgreSQL DROP OPERATOR statement.
 #[derive(Clone, Debug)]
 pub struct DropOperator {
@@ -33,7 +42,6 @@ pub struct DropOperator {
     targets: Vec<DropOperatorTarget>,
     behavior: DropBehavior,
     valid: bool,
-    dependent_removals: Vec<Box<dyn CascadeRemoval>>,
     dependency_removals: Vec<DependencyRegistration>,
 }
 
@@ -128,28 +136,18 @@ impl DropOperator {
             valid &= !matches!(target, DropOperatorTarget::Rejected);
             targets.push(target);
         }
-        let mut dependent_removals = Vec::new();
-        if valid {
-            dependent_removals = registered_operator_removals(context, &targets);
-            if ast.behavior() != DropBehavior::Cascade
-                && let Some(problem) = dependent_removals.iter().find_map(|action| {
-                    let name = match action.target() {
-                        CascadeTarget::View(id) => context.get_view_by_id(id).map(|(name, _)| name),
-                        CascadeTarget::OperatorFamily(..) => None,
-                    };
-                    action.restrict_problem(name)
-                })
-            {
-                Self::reject(context, problem)?;
-                valid = false;
-            }
+        if valid
+            && ast.behavior() != DropBehavior::Cascade
+            && let Some(problem) = Self::restrict_problem(context, &targets)
+        {
+            Self::reject(context, problem)?;
+            valid = false;
         }
         let mut statement = Self {
             source: context.get_source_path_with_span().cloned(),
             targets,
             behavior: ast.behavior(),
             valid,
-            dependent_removals,
             dependency_removals: Vec::new(),
         };
         if valid {
@@ -158,46 +156,54 @@ impl DropOperator {
         Ok(statement)
     }
 
+    fn restrict_problem(
+        context: &impl ParseContext,
+        targets: &[DropOperatorTarget],
+    ) -> Option<String> {
+        targets
+            .iter()
+            .filter_map(DropOperatorTarget::identity)
+            .flat_map(|identity| Self::direct_dependent_removals(context, identity))
+            .find_map(|action| {
+                let name = match action.target() {
+                    CascadeTarget::View(id) => context.get_view_by_id(id).map(|(name, _)| name),
+                    CascadeTarget::OperatorFamily(..) => None,
+                };
+                action.restrict_problem(name)
+            })
+    }
+
     fn plan_registered_removals(
         &mut self,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
-        let roots: Vec<_> =
-            self.targets
-                .iter()
-                .filter_map(|target| match target {
-                    DropOperatorTarget::Resolved(identity) => {
-                        Some(DependencyIdentity::operator(identity))
-                    }
-                    _ => None,
-                })
-                .chain(self.dependent_removals.iter().filter_map(
-                    |removal| match removal.target() {
-                        CascadeTarget::View(id) => Some(DependencyIdentity::View(id)),
-                        CascadeTarget::OperatorFamily(..) => None,
-                    },
-                ))
-                .collect();
+        let roots: Vec<_> = self
+            .targets
+            .iter()
+            .filter_map(DropOperatorTarget::identity)
+            .map(DependencyIdentity::operator)
+            .collect();
         match DependencyDropAnalysis::default().resolve_all(
             context,
             &roots,
             self.behavior == DropBehavior::Cascade,
-        ) {
+        )? {
             Ok(removals) => {
                 let source =
                     DependencyRemovalSource::from_operator_drop(self).with_dependents(&removals);
-                if removals.iter().any(|edge| {
-                    !edge.supports_removal(source)
+                for edge in &removals {
+                    if !edge.supports_removal_in(context, source)?
                         || edge.dependent().requires_extension_removal(context)
-                }) {
-                    Self::reject(
-                        context,
-                        "unsupported DROP OPERATOR dependent removal".to_owned(),
-                    )?;
-                    self.valid = false;
-                } else {
-                    self.dependency_removals = removals;
+                    {
+                        Self::reject(
+                            context,
+                            "unsupported DROP OPERATOR dependent removal".to_owned(),
+                        )?;
+                        self.valid = false;
+                        return Ok(());
+                    }
                 }
+                self.dependency_removals = removals;
             }
             Err(blocker) => {
                 let Some(name) = blocker.diagnostic_name(context) else {
@@ -215,12 +221,6 @@ impl DropOperator {
 
     pub(crate) const fn source(&self) -> Option<&SourcePathWithSpan> {
         self.source.as_ref()
-    }
-
-    pub(crate) fn removes_view(&self, id: ViewId) -> bool {
-        self.dependent_removals
-            .iter()
-            .any(|removal| removal.target() == CascadeTarget::View(id))
     }
 
     fn resolve_target(
@@ -310,46 +310,27 @@ impl DropOperator {
             &self.dependency_removals,
             DependencyRemovalSource::from_operator_drop(self),
         )?;
-        for target in &self.dependent_removals {
-            target.remove(context)?;
-        }
         let mut removed = std::collections::HashSet::new();
         for target in &self.targets {
             if let DropOperatorTarget::Resolved(identity) = target
                 && removed.insert(identity)
             {
-                context.remove_operator(identity)?;
+                Self::remove_with_family_members(context, identity)?;
             }
         }
         Ok(())
     }
-}
-
-fn registered_operator_removals(
-    context: &impl ParseContext,
-    targets: &[DropOperatorTarget],
-) -> Vec<Box<dyn CascadeRemoval>> {
-    let mut pending = std::collections::VecDeque::new();
-    for target in targets {
-        if let DropOperatorTarget::Resolved(identity) = target {
-            pending.extend(DropOperator::direct_dependent_removals(context, identity));
+    pub(crate) fn remove_with_family_members(
+        context: &mut SchemaFileContext,
+        identity: &OperatorIdentity,
+    ) -> Result<(), AnalysisError> {
+        for action in Self::direct_dependent_removals(context, identity) {
+            if matches!(action.target(), CascadeTarget::OperatorFamily(..)) {
+                action.remove(context)?;
+            }
         }
+        context.remove_operator(identity)
     }
-    let mut visited = std::collections::HashSet::new();
-    let mut removals = Vec::new();
-    while let Some(removal) = pending.pop_front() {
-        if visited.insert(removal.target()) {
-            let edges = match removal.target() {
-                CascadeTarget::View(id) => {
-                    context.registered_dependents(&DependencyIdentity::View(id))
-                }
-                CascadeTarget::OperatorFamily(..) => &[],
-            };
-            pending.extend(removal.dependents(edges));
-            removals.push(removal);
-        }
-    }
-    removals
 }
 
 #[cfg(test)]

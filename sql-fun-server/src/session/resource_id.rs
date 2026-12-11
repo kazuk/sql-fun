@@ -1,11 +1,11 @@
 //! Exact identities shared by schema browsing requests.
 
 use ::sql_fun_server_api::payloads::{
-    ListObjectKind as Kind, ResourceId, ResourceName, decode_resource_component,
-    decode_resource_id, decode_resource_name, encode_resource_component, encode_resource_name,
+    ListObjectKind as Kind, decode_resource_component, decode_resource_id, decode_resource_name,
+    encode_resource_component, encode_resource_name,
 };
 use ::sql_fun_sqlast::{
-    context::NamedCatalogKind,
+    context::{BaseParseContext, NamedCatalogKind},
     names::{CatalogName, FullName, SchemaName},
     sem::{FunctionParam, TypeReference},
 };
@@ -74,15 +74,19 @@ impl TypeIdentity {
         }
     }
 
-    pub(super) fn matches(&self, reference: &TypeReference) -> bool {
+    pub(super) fn matches(
+        &self,
+        reference: &TypeReference,
+        catalog: &dyn BaseParseContext,
+    ) -> bool {
         let array = reference.is_array() == Some(true);
         match self {
             Self::Absent => false,
             Self::Named(name, expected_array) => {
-                array == *expected_array && reference.full_name() == Some(name)
+                array == *expected_array && reference.name_in_catalog(catalog) == Some(name)
             }
             Self::AnonymousRecord(expected_array) => {
-                array == *expected_array && reference.full_name().is_none()
+                array == *expected_array && reference.name_in_catalog(catalog).is_none()
             }
         }
     }
@@ -90,9 +94,13 @@ impl TypeIdentity {
         matches!(self, Self::Absent)
     }
 
-    pub(super) fn matches_optional(&self, reference: Option<&TypeReference>) -> bool {
+    pub(super) fn matches_optional(
+        &self,
+        reference: Option<&TypeReference>,
+        catalog: &dyn BaseParseContext,
+    ) -> bool {
         match reference {
-            Some(reference) => self.matches(reference),
+            Some(reference) => self.matches(reference, catalog),
             None => self.is_absent(),
         }
     }
@@ -154,10 +162,10 @@ impl ParameterIdentity {
         })
     }
 
-    fn matches(&self, parameter: &FunctionParam) -> bool {
+    fn matches(&self, parameter: &FunctionParam, catalog: &dyn BaseParseContext) -> bool {
         self.mode == ParameterMode::of(parameter)
             && self.defaulted == parameter.default_expression().is_some()
-            && self.ty.matches_optional(parameter.get_type())
+            && self.ty.matches_optional(parameter.get_type(), catalog)
     }
 }
 
@@ -181,23 +189,29 @@ impl RoutineSignature {
         })
     }
 
-    pub(super) fn matches(&self, overload: &::sql_fun_sqlast::sem::OverloadVariant) -> bool {
+    pub(super) fn matches(
+        &self,
+        overload: &::sql_fun_sqlast::sem::OverloadVariant,
+        catalog: &dyn BaseParseContext,
+    ) -> bool {
         let params = overload.params();
         self.parameters.len() == params.len()
             && self
                 .parameters
                 .iter()
                 .zip(params)
-                .all(|(key, parameter)| key.matches(parameter))
-            && self.result.matches_optional(overload.ret_type().as_ref())
+                .all(|(key, parameter)| key.matches(parameter, catalog))
+            && self
+                .result
+                .matches_optional(overload.ret_type().as_ref(), catalog)
     }
 }
 
 impl ResourceKey {
     pub(super) fn parse(wire: &str) -> Option<Self> {
-        let ResourceId { kind, identity } = decode_resource_id(wire)?;
-        let fields: Vec<_> = identity.split(':').collect();
-        Some(match (kind, fields.as_slice()) {
+        let resource = decode_resource_id(wire)?;
+        let fields: Vec<_> = resource.identity().split(':').collect();
+        Some(match (resource.kind(), fields.as_slice()) {
             (Kind::Function, [name, count, rest @ ..]) => Self::Routine(
                 RoutineKind::Function,
                 full_name(name)?,
@@ -305,15 +319,13 @@ mod parse_tests {
 }
 
 fn full_name(value: &str) -> Option<FullName> {
-    let ResourceName {
-        catalog,
-        schema,
-        local,
-    } = decode_resource_name(value)?;
-    match (catalog, schema) {
-        (Some(catalog), Some(schema)) => Some(FullName::with_catalog(&catalog, &schema, &local)),
-        (None, Some(schema)) => Some(FullName::with_schema(&schema, &local)),
-        (None, None) => Some(FullName::from_local_name(&local)),
+    let name = decode_resource_name(value)?;
+    match (name.catalog(), name.schema()) {
+        (Some(catalog), Some(schema)) => {
+            Some(FullName::with_catalog(catalog, schema, name.local()))
+        }
+        (None, Some(schema)) => Some(FullName::with_schema(schema, name.local())),
+        (None, None) => Some(FullName::from_local_name(name.local())),
         (Some(_), None) => None,
     }
 }
@@ -336,33 +348,44 @@ pub(super) fn routine_id(
     name: &FullName,
     params: &[FunctionParam],
     result: Option<&TypeReference>,
+    catalog: &dyn BaseParseContext,
 ) -> String {
     let mut fields = vec![
         kind.resource_token().to_owned(),
         resource_name(name),
         params.len().to_string(),
     ];
-    fields.extend(params.iter().map(resource_parameter));
-    fields.push(resource_type(result));
+    fields.extend(
+        params
+            .iter()
+            .map(|parameter| resource_parameter(parameter, catalog)),
+    );
+    fields.push(resource_type(result, catalog));
     fields.join(":")
 }
 
-fn resource_parameter(parameter: &FunctionParam) -> String {
+fn resource_parameter(parameter: &FunctionParam, catalog: &dyn BaseParseContext) -> String {
     let mode = ParameterMode::of(parameter).token();
     let default = if parameter.default_expression().is_some() {
         "D+"
     } else {
         ""
     };
-    format!("{mode}{default}!{}", resource_type(parameter.get_type()))
+    format!(
+        "{mode}{default}!{}",
+        resource_type(parameter.get_type(), catalog)
+    )
 }
 
-pub(super) fn resource_type(reference: Option<&TypeReference>) -> String {
+pub(super) fn resource_type(
+    reference: Option<&TypeReference>,
+    catalog: &dyn BaseParseContext,
+) -> String {
     let Some(reference) = reference else {
         return "!".to_owned();
     };
     let mut name = reference
-        .full_name()
+        .name_in_catalog(catalog)
         .map_or_else(|| "!record".to_owned(), resource_name);
     if reference.is_array() == Some(true) {
         name.push_str("[]");

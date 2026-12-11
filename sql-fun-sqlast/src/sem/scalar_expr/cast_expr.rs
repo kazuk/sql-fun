@@ -4,6 +4,7 @@ use std::{hash::Hash, sync::Arc};
 
 use self::oid_alias::OidAliasBinding;
 use crate::sem::cast_resolution::CastResolution;
+use crate::sem::definition::Catalog;
 use crate::{
     ast::{Dialect, Expr},
     names::TableName,
@@ -739,20 +740,27 @@ impl TypeCastExpr {
 crate::sem::definition::definition_struct!(TypeCastExpr {
     plain: [target_type],
     nested: [arg],
-    analysis: [resolution, result_may_be_null, sequence_reference, element_result_may_be_null],
+    analysis: [
+        resolution,
+        result_may_be_null,
+        sequence_reference,
+        element_result_may_be_null
+    ],
 });
 
 impl crate::sem::definition::Definition for ImplicitCastExpr {
     fn serialize_definition<S: ::serde::Serializer>(
         &self,
         serializer: S,
+        catalog: Catalog<'_>,
     ) -> Result<S::Ok, S::Error> {
         let Self {
             value,
             cast_target: _,
+            sequence_reference: _,
             result_may_be_null: _,
             element_result_may_be_null: _,
         } = self;
-        value.serialize_definition(serializer)
+        value.serialize_definition(serializer, catalog)
     }
 }

@@ -157,7 +157,8 @@ impl IndexTargetBinding {
         }
     }
 
-    pub(crate) const fn view_id(&self) -> Option<ViewId> {
+    /// Bound index target when it is a view.
+    pub const fn view_id(&self) -> Option<ViewId> {
         if let IndexRelation::View(id) = self.relation {
             Some(id)
         } else {

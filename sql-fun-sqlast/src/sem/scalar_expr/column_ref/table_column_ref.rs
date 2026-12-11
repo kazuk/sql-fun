@@ -163,7 +163,8 @@ impl TableColumnRef {
 }
 
 crate::sem::definition::definition_struct!(TableColumnRef {
-    plain: [alias, column, table_name],
+    plain: [alias, column],
     nested: [derived_name, unqualified],
     analysis: [column_def, datasource_nullable],
+    relation: "table_name" = get_table_by_id(table_id),
 });

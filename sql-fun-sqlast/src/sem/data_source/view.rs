@@ -202,3 +202,10 @@ impl ViewDataSource {
         Ok(view.result_columns().names())
     }
 }
+
+crate::sem::definition::definition_struct!(ViewDataSource {
+    plain: [alias],
+    nested: [],
+    analysis: [],
+    relation: "name" = get_view_by_id(id),
+});

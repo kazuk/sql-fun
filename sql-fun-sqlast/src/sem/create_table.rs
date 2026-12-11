@@ -1679,7 +1679,7 @@ impl DropTable {
         }
     }
 
-    pub(crate) fn postgres_plan(&self) -> Option<&ddl::PostgresDropTable> {
+    pub(crate) const fn postgres_plan(&self) -> Option<&ddl::PostgresDropTable> {
         self.plan.as_ref()
     }
 

@@ -54,7 +54,7 @@ impl LookupFailure {
 }
 
 impl PostgresDropTable {
-    pub(crate) fn source(&self) -> Option<&SourcePathWithSpan> {
+    pub(crate) const fn source(&self) -> Option<&SourcePathWithSpan> {
         self.source.as_ref()
     }
 
@@ -64,11 +64,15 @@ impl PostgresDropTable {
             .enumerate()
             .filter_map(|(index, target)| {
                 let id = (*target).ok()?;
-                (!self.targets[..index].contains(&Ok(id))).then_some(id)
+                if self.targets[..index].contains(&Ok(id)) {
+                    None
+                } else {
+                    Some(id)
+                }
             })
     }
 
-    pub(crate) fn application(&self) -> Option<&TableDropApplication> {
+    pub(crate) const fn application(&self) -> Option<&TableDropApplication> {
         self.application.as_ref()
     }
 }

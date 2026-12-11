@@ -90,10 +90,10 @@ impl TableInfoRead for SchemaCatalog {
 
 impl SchemaFileContext {
     fn apply_postgres_table_drop(&mut self, statement: &DropTable) -> Result<(), AnalysisError> {
-        let Some(application) = statement
-            .postgres_plan()
-            .and_then(|plan| plan.application())
-        else {
+        let Some(plan) = statement.postgres_plan() else {
+            return Ok(());
+        };
+        let Some(application) = plan.application() else {
             return Ok(());
         };
         let source = DependencyRemovalSource::from_table_drop(statement);

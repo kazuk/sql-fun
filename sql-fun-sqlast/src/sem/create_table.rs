@@ -692,11 +692,6 @@ impl CreateTable {
         Ok(())
     }
 
-    /// Sequence definitions retained for serial columns.
-    pub fn serial_sequences(&self) -> &[CreateSequence] {
-        &self.serial_sequences
-    }
-
     /// Retained columns in catalog order.
     pub fn columns(&self) -> impl Iterator<Item = &ColumnDefinition> {
         self.columns.0.iter()

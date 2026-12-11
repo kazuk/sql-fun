@@ -1,4 +1,5 @@
 use crate::sem::cast_resolution::CastResolution;
+use crate::sem::definition::Catalog;
 use crate::{
     ast::{Dialect, Name, TypeName},
     context::TypeInfoRead,
@@ -1431,5 +1432,28 @@ impl TypeReference {
             return Ok(definition.get_type().cloned());
         }
         Ok(None)
+    }
+}
+
+impl crate::sem::definition::Definition for TypeReference {
+    fn serialize_definition<S: ::serde::Serializer>(
+        &self,
+        serializer: S,
+        catalog: Catalog<'_>,
+    ) -> Result<S::Ok, S::Error> {
+        use ::serde::Serialize as _;
+
+        match self {
+            Self::Bound(bound) => {
+                let Some(catalog) = catalog else {
+                    return serializer.serialize_none();
+                };
+                let Some(name) = catalog.type_name_impl(bound.id()) else {
+                    return serializer.serialize_none();
+                };
+                Self::concrete_type_ref(name, bound.is_array()).serialize(serializer)
+            }
+            _ => self.serialize(serializer),
+        }
     }
 }

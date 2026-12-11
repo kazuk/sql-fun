@@ -106,13 +106,17 @@
     }
   },
   {
-    "name": "unsupported_array_consumer",
-    "sql": "DROP TABLE public.drop_table_row CASCADE",
+    "name": "cascade_removes_array_consumer_column",
+    "sql": "SELECT * FROM public.drop_table_array_consumer",
     "expected": {
-      "diagnostics": [
-        "drop_table_unsupported_cascade"
-      ],
-      "columns": []
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "retained",
+          "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false},
+          "nullability": "nullable"
+        }
+      ]
     }
   }
 ]

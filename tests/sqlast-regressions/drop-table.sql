@@ -10,4 +10,5 @@ CREATE TABLE public.drop_table_retained(id integer);
 CREATE VIEW public.drop_table_retained_view AS SELECT id FROM public.drop_table_retained;
 
 CREATE TABLE public.drop_table_row(id integer);
-CREATE TABLE public.drop_table_array_consumer(value public.drop_table_row[]);
+CREATE TABLE public.drop_table_array_consumer(value public.drop_table_row[], retained integer);
+DROP TABLE public.drop_table_row CASCADE;

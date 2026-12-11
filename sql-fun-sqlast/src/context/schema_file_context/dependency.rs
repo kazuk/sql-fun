@@ -210,7 +210,7 @@ impl SchemaCatalog {
     ) {
         let action: Arc<dyn CatalogDependent> = match dependent {
             DependencyIdentity::Column(name, column) => {
-                Arc::new(CompositeAttribute(name.clone(), column.clone()))
+                Arc::new(CompositeAttribute::new(name.clone(), column.clone()))
             }
             DependencyIdentity::TableColumn(id, _)
             | DependencyIdentity::GeneratedColumn(id, _)

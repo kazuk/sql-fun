@@ -64,11 +64,11 @@ impl DescribeTarget for SequenceTarget<'_> {
     }
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        let owner = self
-            .sequence
-            .owning_table_id()
-            .map(DependencyIdentity::Table)
-            .or_else(|| self.sequence.owning_view_id().map(DependencyIdentity::View));
+        let owner = if let Some(id) = self.sequence.owning_table_id() {
+            Some(DependencyIdentity::Table(id))
+        } else {
+            self.sequence.owning_view_id().map(DependencyIdentity::View)
+        };
         if let Some(owner) = owner
             && let Some(reference) = reference(self.catalog, &owner)
         {

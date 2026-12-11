@@ -521,6 +521,33 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
             "{all}"
         );
     }
+    assert_listed_table_description(&mut connection, context, all_items).await;
+    let unfiltered = connection.rpc("list_object", &empty).await;
+    assert_eq!(unfiltered["result"]["items"], all["result"]["items"]);
+    let filtered = connection.rpc("list_object", &selected).await;
+    assert_eq!(filtered["result"]["total_length"], 3, "{filtered}");
+    for (reply, handle) in [
+        (&all, &all["result"]["handle"]),
+        (&unfiltered, &unfiltered["result"]["handle"]),
+        (&filtered, &filtered["result"]["handle"]),
+    ] {
+        assert_eq!(reply["result"]["require_release"], true);
+        let release = ::serde_json::json!({"collection_handle": handle});
+        let released = connection.rpc("release_collection", &release).await;
+        assert!(released.get("result").is_some(), "{released}");
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+// Removed list_object_includes_an_operator_recreated_in_the_project_layer after a CI timeout.
+// Deletion commit: faa7d9a874346c54a524759fdf4c32fc1712b5db. Recover from its parent.
+
+async fn assert_listed_table_description(
+    connection: &mut heavy::Connection,
+    context: &::serde_json::Value,
+    all_items: &[::serde_json::Value],
+) {
     let table_id = &all_items
         .iter()
         .find(|item| item["resource_id"] == "table:public.order%2Eitems")
@@ -559,26 +586,7 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
         primary["kind"]["definition"]["columns"],
         ::serde_json::json!(["id"])
     );
-    let unfiltered = connection.rpc("list_object", &empty).await;
-    assert_eq!(unfiltered["result"]["items"], all["result"]["items"]);
-    let filtered = connection.rpc("list_object", &selected).await;
-    assert_eq!(filtered["result"]["total_length"], 3, "{filtered}");
-    for (reply, handle) in [
-        (&all, &all["result"]["handle"]),
-        (&unfiltered, &unfiltered["result"]["handle"]),
-        (&filtered, &filtered["result"]["handle"]),
-    ] {
-        assert_eq!(reply["result"]["require_release"], true);
-        let release = ::serde_json::json!({"collection_handle": handle});
-        let released = connection.rpc("release_collection", &release).await;
-        assert!(released.get("result").is_some(), "{released}");
-    }
-    connection.end_requests().await;
-    connection.finish().await.unwrap();
 }
-
-// Removed list_object_includes_an_operator_recreated_in_the_project_layer after a CI timeout.
-// Deletion commit: faa7d9a874346c54a524759fdf4c32fc1712b5db. Recover from its parent.
 
 #[tokio::test(flavor = "multi_thread")]
 async fn describe_table_preserves_source_locations_across_catalog_layers() {

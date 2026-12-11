@@ -1,5 +1,6 @@
 //! Resolve catalog identities and dispatch to kind-specific description providers.
 
+mod index;
 mod privilege;
 mod sequence;
 mod table;
@@ -7,7 +8,8 @@ mod type_definition;
 mod view;
 
 use self::{
-    sequence::SequenceTarget, table::TableTarget, type_definition::TypeTarget, view::ViewTarget,
+    index::IndexTarget, sequence::SequenceTarget, table::TableTarget, type_definition::TypeTarget,
+    view::ViewTarget,
 };
 use crate::json_rpc::JsonRpcError;
 use crate::session::{
@@ -66,6 +68,9 @@ fn describe(
         (ResourceKey::View(name), ResolvedTarget::View(view)) => {
             ViewTarget::new(catalog, name, view).map(|target| assemble(wire, &target))
         }
+        (ResourceKey::Index(_), ResolvedTarget::Index(index)) => {
+            Some(assemble(wire, &IndexTarget::new(catalog, index)))
+        }
         (ResourceKey::Sequence(_), ResolvedTarget::Sequence(sequence)) => {
             Some(assemble(wire, &SequenceTarget::new(catalog, sequence)))
         }
@@ -114,6 +119,10 @@ mod test_sqlite_description {
                 trigger_id = Some(named_resource_id(kind, "trigger", name));
             }
         });
+        let Err(error) = describe(catalog, "index:main.item%2Eids") else {
+            panic!("a SQLite view must not resolve through an index ID");
+        };
+        assert_eq!(::serde_json::to_value(error).unwrap()["code"], -32054);
         let resource_id = resource_id.unwrap();
         assert_eq!(resource_id, "view:main.item%2Eids");
         let Ok(response) = describe(catalog, &resource_id) else {

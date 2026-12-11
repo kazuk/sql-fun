@@ -1,5 +1,6 @@
 //! Shared description envelope for schema catalog objects.
 
+mod index;
 mod privilege;
 mod sequence;
 mod table;
@@ -11,6 +12,11 @@ pub use self::privilege::{
     DescribePrivilegeRole, DescribeRevokeOptions,
 };
 
+pub use self::index::{
+    DescribeIndexAttributes, DescribeIndexChildren, DescribeIndexDefinition, DescribeIndexElement,
+    DescribeIndexEntry, DescribeIndexOrder, DescribeIndexSettings, DescribeIndexStatisticsTarget,
+    DescribeIndexStorageValue,
+};
 pub use self::sequence::{DescribeSequenceAttributes, DescribeSequenceDefinition};
 
 pub use self::table::{
@@ -303,6 +309,8 @@ pub enum DescribeDefinition {
     View(DescribeViewDefinition),
     /// A sequence.
     Sequence(DescribeSequenceDefinition),
+    /// Retained index definition.
+    Index(DescribeIndexDefinition),
     /// A catalog type.
     Type(DescribeTypeDefinition),
 }

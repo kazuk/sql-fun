@@ -64,12 +64,20 @@
     }
   },
   {
-    "name": "restrict_reports_bound_view",
-    "sql": "DROP SEQUENCE public.view_restrict_seq RESTRICT",
+    "name": "restrict_reports_view_after_sequence_rename_and_view_alter",
+    "sql": "DROP SEQUENCE public.renamed_view_restrict_seq RESTRICT",
     "expected": {
       "diagnostics": [
         "drop_sequence_dependency"
       ],
+      "columns": []
+    }
+  },
+  {
+    "name": "restrict_allows_reused_sequence_name",
+    "sql": "DROP SEQUENCE public.view_restrict_seq RESTRICT",
+    "expected": {
+      "diagnostics": [],
       "columns": []
     }
   },
@@ -95,7 +103,7 @@
   },
   {
     "name": "cascade_removes_sequence",
-    "sql": "DROP SEQUENCE public.view_cascade_seq",
+    "sql": "DROP SEQUENCE public.renamed_view_cascade_seq",
     "expected": {
       "diagnostics": [
         "sequence_not_found"

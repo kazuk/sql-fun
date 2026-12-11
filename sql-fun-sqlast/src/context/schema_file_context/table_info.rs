@@ -48,8 +48,9 @@ impl TableDefinitionCollection {
             }
         }
         self.names_by_id.insert(create_table.id(), name.clone());
-        self.definitions
-            .insert(&name.to_string(), create_table.clone());
+        let mut definition = create_table.clone();
+        definition.publish_serial_sequences();
+        self.definitions.insert(&name.to_string(), definition);
         if !self.names.contains(name) {
             self.names.push(name.clone());
         }

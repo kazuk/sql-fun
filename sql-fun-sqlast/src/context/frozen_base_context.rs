@@ -4,7 +4,7 @@ use crate::context::TypeId;
 use crate::{
     context::{BaseContext, BaseParseContext},
     names::FullName,
-    sem::{TypeDefinition, TypeReference},
+    sem::{CreateSequence, SequenceId, TypeDefinition, TypeReference},
 };
 use std::sync::Arc;
 
@@ -401,6 +401,10 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::SequenceInfoRead for $context {
+            fn get_sequence_by_id(&self, id: SequenceId) -> Option<(&FullName, &CreateSequence)> {
+                self.$catalog().get_sequence_by_id(id)
+            }
+
             fn sequence_names(&self) -> Vec<crate::names::FullName> {
                 self.$catalog().sequence_names()
             }

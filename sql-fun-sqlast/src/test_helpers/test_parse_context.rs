@@ -1,4 +1,4 @@
-use crate::sem::TableId;
+use crate::sem::{SequenceId, TableId};
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
@@ -483,6 +483,12 @@ impl<Constraints: std::fmt::Debug> TypeInfoRead for TestContext<Constraints> {
 }
 
 impl<Constraints: std::fmt::Debug> SequenceInfoRead for TestContext<Constraints> {
+    fn get_sequence_by_id(&self, id: SequenceId) -> Option<(&FullName, &CreateSequence)> {
+        self.sequence_definitions
+            .iter()
+            .find(|(_, sequence)| sequence.id() == id)
+    }
+
     fn get_sequence_impl(&self, key: &FullName) -> Option<&CreateSequence> {
         self.sequence_definitions.get(key)
     }

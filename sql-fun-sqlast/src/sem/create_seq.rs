@@ -55,10 +55,11 @@ impl SequenceOwnership {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct SequenceGeneration(u64);
+/// Identity of a sequence declaration within an in-memory catalog lineage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SequenceId(u64);
 
-impl SequenceGeneration {
+impl SequenceId {
     fn next() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         // This counter allocates identities only. Checked increments prevent reuse.
@@ -84,7 +85,7 @@ pub struct CreateSequence {
     name: FullName,
     // Catalog copies and renames retain this identity. A new declaration at
     // the same name gets a separate identity.
-    identity: SequenceGeneration,
+    identity: SequenceId,
     creation_location: Option<SourcePathWithSpan>,
     alter_statements: Vec<AlterSequence>,
     owner: Option<OwnerSpecification>,
@@ -211,7 +212,7 @@ impl CreateSequence {
             temporary: false,
             if_not_exists: false,
             name: name.clone(),
-            identity: SequenceGeneration::next(),
+            identity: SequenceId::next(),
             creation_location: None,
             alter_statements: Default::default(),
             owner: Default::default(),
@@ -221,6 +222,12 @@ impl CreateSequence {
         }
     }
 
+    /// Return this declaration’s catalog identity.
+    pub const fn id(&self) -> SequenceId {
+        self.identity
+    }
+
+    #[cfg(test)]
     pub(crate) fn same_catalog_identity(&self, other: &Self) -> bool {
         self.identity == other.identity
     }

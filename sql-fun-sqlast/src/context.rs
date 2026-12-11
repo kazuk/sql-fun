@@ -663,7 +663,7 @@ where
         if !create_table.permits_serial_creation(&mut self, &indexes)? {
             return Ok(self);
         }
-        for sequence in create_table.serial_sequences() {
+        for sequence in create_table.staged_serial_sequences() {
             self = self.apply_create_sequence(sequence)?;
         }
         self.insert_create_table(&name, create_table);

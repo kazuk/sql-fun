@@ -65,7 +65,8 @@ pub(crate) fn assert_view_sequence_cascade(
         parent.get_view_impl(view).unwrap().id(),
         ColumnName::from("n"),
     );
-    let sequence_id = DependencyIdentity::Sequence(sequence.clone());
+    let sequence_id =
+        DependencyIdentity::Sequence(parent.get_sequence_impl(&sequence).unwrap().id());
     let default_id = DependencyIdentity::ColumnDefault(
         TableInfoRead::get_table_impl(parent, &table).unwrap().id(),
         id.clone(),

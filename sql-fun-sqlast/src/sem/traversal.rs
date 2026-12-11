@@ -6,8 +6,8 @@ use crate::{
         AccessKind, AliasSpec, AnalysisError, ArraySubqueryExpr, ColumnCollection,
         ColumnDefinition, ColumnRename, InsertTarget, MembershipExpr, OverloadVariant, QueryName,
         QueryOrder, QueryWindow, ResolvedOperator, ResultColumnCollection, SemScalarExpr,
-        SetOperationQuery, TableId, TableSampleSource, TypeReference, ViewId, XmlOperand,
-        data_source::JoinExprDataSource,
+        SequenceId, SetOperationQuery, TableId, TableSampleSource, TypeReference, ViewId,
+        XmlOperand, data_source::JoinExprDataSource,
     },
 };
 
@@ -36,11 +36,12 @@ pub(crate) trait SemanticVisitor {
         false
     }
 
-    /// Canonical relation binding in the shared table/view namespace.
-    fn schema_sequence(&mut self, _name: &FullName) -> Result<(), AnalysisError> {
+    /// Sequence declaration bound by an expression.
+    fn schema_sequence(&mut self, _id: SequenceId) -> Result<(), AnalysisError> {
         Ok(())
     }
 
+    /// Canonical relation binding in the shared table/view namespace.
     fn schema_relation_identity(&mut self, _name: &FullName) -> Result<(), AnalysisError> {
         Ok(())
     }

@@ -1,4 +1,4 @@
-use crate::sem::TableId;
+use crate::sem::{SequenceId, TableId};
 use std::collections::HashMap;
 
 use crate::{
@@ -15,18 +15,21 @@ use crate::{
     },
     names::{ColumnName, FullName, TableName},
     sem::{
-        AlterSequence, AlterTable, AnalysisError, AnalysisProblem, ColumnDefinition,
-        CreateSequence, CreateTable, DropSequence, ExtensionMembershipChange, Kind,
-        OwnershipIdentity, search_path::expand_relation_search_path, traversal::TypeReferences,
+        AlterSequence, AlterTable, AnalysisError, CreateSequence, CreateTable, DropSequence,
+        ExtensionMembershipChange, Kind, OwnershipIdentity, TypeReference,
+        traversal::{SemanticVisitor, TypeReferences},
     },
 };
 
 #[derive(Clone, Debug, Default)]
-pub struct SequenceInfoCollection(TrieMap<CreateSequence>);
+pub struct SequenceInfoCollection {
+    definitions: TrieMap<CreateSequence>,
+    names_by_id: HashMap<SequenceId, FullName>,
+}
 
 impl SequenceInfoCollection {
     fn owned_by(&self, id: TableId) -> Vec<CreateSequence> {
-        self.0
+        self.definitions
             .iter()
             .filter(|(_, definition)| definition.owning_table_id() == Some(id))
             .map(|(_, definition)| definition.clone())
@@ -34,18 +37,39 @@ impl SequenceInfoCollection {
     }
 
     fn get(&self, key: &FullName) -> Option<&CreateSequence> {
-        self.0.get(&key.to_string())
+        self.definitions.get(&key.to_string())
     }
 
     pub(super) fn insert(&mut self, key: &FullName, definition: &CreateSequence) {
-        self.0.insert(&key.to_string(), definition.clone());
+        if let Some(previous) = self.get(key) {
+            let id = previous.id();
+            if self.names_by_id.get(&id) == Some(key) {
+                self.names_by_id.remove(&id);
+            }
+        }
+        self.names_by_id.insert(definition.id(), key.clone());
+        self.definitions
+            .insert(&key.to_string(), definition.clone());
     }
 }
 
 impl SequenceInfoRead for SchemaCatalog {
+    fn get_sequence_by_id(&self, id: SequenceId) -> Option<(&FullName, &CreateSequence)> {
+        let name = match self.sequences.names_by_id.get(&id) {
+            Some(name) => name,
+            None => self.base.get_sequence_by_id(id)?.0,
+        };
+        let definition = self.get_sequence_impl(name)?;
+        if definition.id() == id {
+            Some((name, definition))
+        } else {
+            None
+        }
+    }
+
     fn sequence_names(&self) -> Vec<FullName> {
         let mut names = self.base.sequence_names();
-        for (_, definition) in self.sequences.0.iter() {
+        for (_, definition) in self.sequences.definitions.iter() {
             if self.get_sequence_impl(definition.name()).is_some()
                 && !names.contains(definition.name())
             {
@@ -62,8 +86,8 @@ impl SequenceInfoRead for SchemaCatalog {
                 .column_dependencies()
                 .flat_map(|column| self.registered_dependents(&column))
                 .filter_map(|edge| match edge.dependent() {
-                    DependencyIdentity::Sequence(name) if edge.kind() == DependencyKind::Owned => {
-                        self.get_sequence_impl(name)
+                    DependencyIdentity::Sequence(id) if edge.kind() == DependencyKind::Owned => {
+                        self.get_sequence_by_id(*id).map(|(_, sequence)| sequence)
                     }
                     _ => None,
                 })
@@ -86,7 +110,10 @@ impl SequenceInfoRead for SchemaCatalog {
                 sequences.push(inherited);
             }
         }
-        sequences.retain(|definition| self.get_sequence_impl(definition.name()).is_some());
+        sequences.retain(|definition| {
+            self.get_sequence_by_id(definition.id())
+                .is_some_and(|(name, _)| name == definition.name())
+        });
         sequences
     }
 
@@ -116,28 +143,23 @@ impl SequenceInfoWrite for SchemaFileContext {
             return Ok(self);
         }
         if let Some(rename) = alter_seq.rename() {
-            let Some((old, new)) = rename.catalog_keys() else {
+            let Some((id, new)) = rename.catalog_keys() else {
                 return AnalysisError::raise_unexpected_input(
                     "applicable sequence rename without catalog keys",
                 );
             };
-            if !self.rekey_sequence_with_history(old, new, Some(alter_seq))? {
+            if !self.rename_sequence(id, new, alter_seq)? {
                 return AnalysisError::raise_unexpected_input(
                     "validated sequence rename could not be applied",
                 );
             }
             return Ok(self);
         }
-        let seq_name = alter_seq.seq_name();
-        let Some((key, seq)) = expand_relation_search_path(&self, seq_name, |key| {
-            self.get_sequence_impl(key)
-                .cloned()
-                .map(|sequence| (key.clone(), sequence))
-        }) else {
-            self.report_analysis_problem(AnalysisProblem::sequence_not_found(seq_name))?;
-            return Ok(self);
-        };
-        self.store_altered_sequence(&key, seq, alter_seq)?;
+        if let Some(id) = alter_seq.target()
+            && let Some((key, sequence)) = self.get_sequence_by_id(id)
+        {
+            self.store_altered_sequence(&key.clone(), sequence.clone(), alter_seq)?;
+        }
         Ok(self)
     }
 
@@ -147,9 +169,9 @@ impl SequenceInfoWrite for SchemaFileContext {
         }
         let source = DependencyRemovalSource::from_sequence_drop(statement);
         self.apply_dependency_removals(statement.dependency_removals(), source)?;
-        for name in statement.removals() {
-            self.remove_sequence(name, source);
-            self.clear_dependencies(&DependencyIdentity::Sequence(name.clone()));
+        for &id in statement.removals() {
+            self.remove_sequence(id, source);
+            self.clear_dependencies(&DependencyIdentity::Sequence(id));
         }
         Ok(self)
     }
@@ -313,7 +335,8 @@ mod drop_sequence_tests {
         let serial = FullName::with_schema("public", "items_id_seq");
         let owned = FullName::with_schema("public", "owned");
         let items = FullName::with_schema("public", "items");
-        let identity = DependencyIdentity::Sequence(serial.clone());
+        let id = initial.get_sequence_impl(&serial).unwrap().id();
+        let identity = DependencyIdentity::Sequence(id);
 
         let rejected = apply(
             child(initial.clone()),
@@ -322,7 +345,7 @@ mod drop_sequence_tests {
         )?;
         assert_eq!(rejected.problems().len(), 2);
         assert!(rejected.get_sequence_impl(&unused).is_some());
-        assert!(rejected.get_sequence_impl(&serial).is_some());
+        assert_eq!(rejected.get_sequence_by_id(id).unwrap().0, &serial);
 
         let dropped = apply(
             rejected,
@@ -360,6 +383,13 @@ mod drop_sequence_tests {
             "CREATE SEQUENCE public.items_id_seq; CREATE TABLE public.unused (id integer);",
         )?;
         assert_eq!(recreated.problems().len(), 2);
+        let replacement = recreated.get_sequence_impl(&serial).unwrap().id();
+        assert_ne!(id, replacement);
+        assert_eq!(
+            recreated.get_sequence_by_id(replacement).unwrap().0,
+            &serial
+        );
+        assert!(recreated.get_sequence_by_id(id).is_none());
         assert!(
             recreated
                 .get_sequence_impl(&serial)
@@ -384,8 +414,12 @@ mod drop_sequence_tests {
         )?
         .freeze();
         let table = FullName::with_schema("public", "items");
-        let sequence =
-            DependencyIdentity::Sequence(FullName::with_schema("public", "items_id_seq"));
+        let sequence = DependencyIdentity::Sequence(
+            parent
+                .get_sequence_impl(&FullName::with_schema("public", "items_id_seq"))
+                .unwrap()
+                .id(),
+        );
         assert!(parent.registered_dependents(&sequence).is_empty());
         assert!(parent.dependency_targets(&sequence).is_empty());
         assert_eq!(
@@ -413,15 +447,53 @@ mod drop_sequence_tests {
         );
         Ok(())
     }
+    #[test]
+    fn sequence_allocations_do_not_change_serialized_expressions_or_diagnostics()
+    -> testresult::TestResult {
+        let sql = "CREATE SEQUENCE public.counter;
+                   CREATE TABLE public.items (
+                       id bigint DEFAULT nextval('public.counter'::regclass)
+                   );
+                   DROP SEQUENCE public.counter RESTRICT;";
+        let left = apply(serial::context(), sql)?;
+        let right = apply(serial::context(), sql)?;
+        let sequence = FullName::with_schema("public", "counter");
+        assert_ne!(
+            left.get_sequence_impl(&sequence).unwrap().id(),
+            right.get_sequence_impl(&sequence).unwrap().id()
+        );
+        assert_eq!(left.sequence_names(), right.sequence_names());
+        assert_eq!(left.problems()[0].code(), "drop_sequence_dependency");
+        assert_eq!(
+            ::serde_json::to_value(left.problems())?,
+            ::serde_json::to_value(right.problems())?
+        );
+        let table = FullName::with_schema("public", "items");
+        let column = ColumnName::from("id");
+        let expression_json = |catalog: &dyn BaseParseContext| {
+            ::serde_json::to_value(
+                catalog
+                    .get_table_impl(&table)
+                    .unwrap()
+                    .find_column(&column, false)
+                    .unwrap()
+                    .default_expression()
+                    .unwrap(),
+            )
+        };
+        assert_eq!(expression_json(&left)?, expression_json(&right)?);
+        Ok(())
+    }
 }
 
 impl SchemaCatalog {
-    fn mask_sequence(&mut self, name: &FullName) {
+    fn mask_sequence(&mut self, id: SequenceId, name: &FullName) {
+        self.sequences.names_by_id.remove(&id);
         self.renamed_relations.insert(name.clone());
     }
 
-    pub(super) fn register_sequence_owner(&mut self, name: &FullName, definition: &CreateSequence) {
-        let sequence = DependencyIdentity::Sequence(name.clone());
+    pub(super) fn register_sequence_owner(&mut self, definition: &CreateSequence) {
+        let sequence = DependencyIdentity::Sequence(definition.id());
         let next = if let Some(column) = definition.owning_column() {
             if let Some(view) = definition.owning_view_id() {
                 Some(DependencyIdentity::ViewColumn(view, column.clone()))
@@ -451,7 +523,7 @@ impl SchemaCatalog {
                 DependencyRegistration::new(
                     sequence,
                     DependencyKind::Owned,
-                    std::sync::Arc::new(OwnedSequence(name.clone())),
+                    std::sync::Arc::new(OwnedSequence(definition.id())),
                 ),
             );
         }
@@ -485,20 +557,18 @@ impl SchemaCatalog {
         table: &CreateTable,
         column: &ColumnName,
     ) -> Result<(), AnalysisError> {
-        let definition = table.find_column(column, false);
-        let sequences = definition.map_or(&[][..], ColumnDefinition::default_sequence_references);
-        let mut types = TypeReferences::default();
-        if let Some(definition) = definition
+        let mut references = DefaultDependencies::default();
+        if let Some(definition) = table.find_column(column, false)
             && let Some(expression) = definition.default_expression()
         {
-            expression.visit(&mut types)?;
+            expression.visit(&mut references)?;
         }
-        let targets: Vec<_> = sequences
-            .iter()
-            .cloned()
-            .map(DependencyIdentity::Sequence)
+        let targets: Vec<_> = references
+            .sequences
+            .into_iter()
             .chain(
-                types
+                references
+                    .types
                     .into_types()
                     .into_iter()
                     .filter_map(|ty| self.catalog_type_dependency(&ty)),
@@ -546,8 +616,28 @@ impl SchemaCatalog {
     }
 }
 
+#[derive(Default)]
+struct DefaultDependencies {
+    sequences: Vec<DependencyIdentity>,
+    types: TypeReferences,
+}
+
+impl SemanticVisitor for DefaultDependencies {
+    fn schema_sequence(&mut self, id: SequenceId) -> Result<(), AnalysisError> {
+        let target = DependencyIdentity::Sequence(id);
+        if !self.sequences.contains(&target) {
+            self.sequences.push(target);
+        }
+        Ok(())
+    }
+
+    fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
+        self.types.schema_type(reference)
+    }
+}
+
 #[derive(Debug)]
-struct OwnedSequence(FullName);
+struct OwnedSequence(SequenceId);
 
 impl CatalogDependent for OwnedSequence {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
@@ -560,11 +650,11 @@ impl CatalogDependent for OwnedSequence {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         if source.is_table_drop()
-            && DependencyIdentity::Sequence(self.0.clone()).requires_extension_removal(context)
+            && DependencyIdentity::Sequence(self.0).requires_extension_removal(context)
         {
             todo!("remove the extension owning a dependent sequence (#1510)");
         }
-        context.remove_sequence(&self.0, source);
+        context.remove_sequence(self.0, source);
         Ok(())
     }
 }
@@ -610,93 +700,42 @@ impl SchemaFileContext {
         Ok(())
     }
 
-    fn remove_sequence(&mut self, name: &FullName, source: DependencyRemovalSource<'_>) {
-        let member = OwnershipIdentity::named(ObjectKind::SEQUENCE, name);
+    fn remove_sequence(&mut self, id: SequenceId, source: DependencyRemovalSource<'_>) {
+        let Some((name, _)) = self.get_sequence_by_id(id) else {
+            return;
+        };
+        let name = name.clone();
+        let member = OwnershipIdentity::named(ObjectKind::SEQUENCE, &name);
         if let Some(extension) = self.extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             self.inner.catalog.apply_extension_membership(&change);
         }
-        self.inner.catalog.mask_sequence(name);
+        self.inner.catalog.mask_sequence(id, &name);
     }
 }
 
 impl SchemaFileContext {
-    /// Move a sequence between exact catalog keys and update its bound defaults.
-    ///
-    /// Returns false if the source is missing or the destination is occupied.
-    /// Callers supply a canonical destination after validating their DDL.
-    ///
-    /// # Errors
-    /// Returns an error when a retained default cannot be updated.
-    pub fn rekey_sequence(
+    fn rename_sequence(
         &mut self,
-        old: &FullName,
+        id: SequenceId,
         new: &FullName,
+        statement: &AlterSequence,
     ) -> Result<bool, AnalysisError> {
-        self.rekey_sequence_with_history(old, new, None)
-    }
-
-    fn rekey_sequence_with_history(
-        &mut self,
-        old: &FullName,
-        new: &FullName,
-        statement: Option<&AlterSequence>,
-    ) -> Result<bool, AnalysisError> {
-        let Some(sequence) = self.get_sequence_impl(old) else {
+        let Some((old, sequence)) = self.get_sequence_by_id(id) else {
             return Ok(false);
         };
+        let old = old.clone();
         if self.object_kind(new).is_some() {
             return Ok(false);
         }
         let mut renamed = sequence.with_catalog_name(new);
-        if let Some(statement) = statement {
-            renamed.apply_alter(statement)?;
-        }
-        let from = DependencyIdentity::Sequence(old.clone());
-        let to = DependencyIdentity::Sequence(new.clone());
-        let tables = self.prepare_sequence_table_rekey(&from, sequence, new)?;
+        renamed.apply_alter(statement)?;
         let catalog = &mut self.inner.catalog;
-        for (name, table) in tables {
-            catalog.store_table(&name, &table);
-        }
-        catalog.rekey_dependency_target(&from, &to);
-        catalog.clear_dependencies(&from);
-        catalog.mask_sequence(old);
+        catalog.mask_sequence(id, &old);
         catalog.store_sequence(new, &renamed);
-        catalog.rename_extension_member(ObjectKind::SEQUENCE, old, new);
+        catalog.rename_extension_member(ObjectKind::SEQUENCE, &old, new);
         Ok(true)
-    }
-    fn prepare_sequence_table_rekey(
-        &self,
-        from: &DependencyIdentity,
-        old: &CreateSequence,
-        new: &FullName,
-    ) -> Result<HashMap<FullName, CreateTable>, AnalysisError> {
-        let mut tables = HashMap::new();
-        for edge in self.registered_dependents(from) {
-            let DependencyIdentity::ColumnDefault(table, column) = edge.dependent() else {
-                continue;
-            };
-            let Some((name, definition)) = self.get_table_by_id(*table) else {
-                return AnalysisError::raise_unexpected_none("sequence default table");
-            };
-            tables
-                .entry(name.clone())
-                .or_insert_with(|| definition.clone())
-                .rekey_default_sequence(column, old.name(), new)?;
-        }
-        for name in self.relation_names() {
-            if let Some(table) = self.get_table_impl(&name)
-                && table.has_serial_sequence(old)
-            {
-                tables
-                    .entry(name)
-                    .or_insert_with(|| table.clone())
-                    .rekey_serial_sequence(old, new);
-            }
-        }
-        Ok(tables)
     }
 }
 
@@ -713,12 +752,12 @@ mod sequence_dependency_lifecycle_tests {
             },
         },
         names::{ColumnName, FullName, TableName},
-        sem::{AlterTable, AnalysisError, traversal::SemanticVisitor},
+        sem::{AlterTable, AnalysisError, SequenceId, traversal::SemanticVisitor},
         test_helpers::{ownership::apply_ownership_sql, schema_layer, serial, source_span},
     };
 
     #[test]
-    fn catalog_rekeys_and_removes_a_sequence_target() -> testresult::TestResult {
+    fn catalog_preserves_and_removes_a_sequence_target() -> testresult::TestResult {
         let context = serial::context();
         let context =
             apply_ownership_sql(context, "CREATE TABLE items (id serial)")?.into_context();
@@ -729,8 +768,8 @@ mod sequence_dependency_lifecycle_tests {
         .into_context();
         let initial_name = FullName::with_schema("public", "items_id_seq");
         let replacement = FullName::with_schema("public", "counter");
-        let initial = DependencyIdentity::Sequence(initial_name.clone());
-        let destination = DependencyIdentity::Sequence(replacement.clone());
+        let id = context.get_sequence_impl(&initial_name).unwrap().id();
+        let target = DependencyIdentity::Sequence(id);
         let column = ColumnName::from("id");
         let table_name = FullName::with_schema("public", "items");
         let default = DependencyIdentity::ColumnDefault(
@@ -741,34 +780,30 @@ mod sequence_dependency_lifecycle_tests {
         let base = context.freeze();
         let mut child = schema_layer(Path::new("rename.sql"), &base);
         child.set_source_path_with_span(&source_span());
-        assert!(child.rekey_sequence(&initial_name, &replacement)?);
+        child = apply_ownership_sql(
+            child,
+            "ALTER SEQUENCE public.items_id_seq RENAME TO counter",
+        )?
+        .into_context();
         let renamed_base = child.freeze();
         let mut child = schema_layer(Path::new("alter.sql"), &renamed_base);
         child.set_source_path_with_span(&source_span());
         child = apply_ownership_sql(child, "ALTER TABLE items ADD COLUMN unrelated integer")?
             .into_context();
         assert!(std::ptr::eq(
-            child.registered_dependents(&destination),
-            renamed_base.registered_dependents(&destination),
+            child.registered_dependents(&target),
+            renamed_base.registered_dependents(&target),
         ));
         assert!(child.problems().is_empty(), "{:?}", child.problems());
-        assert!(child.registered_dependents(&initial).is_empty());
-        assert_eq!(
-            child
-                .get_table_impl(&table_name)
-                .unwrap()
-                .find_column(&column, false)
-                .unwrap()
-                .default_sequence_references(),
-            std::slice::from_ref(&replacement)
-        );
+        assert_eq!(child.get_sequence_by_id(id).unwrap().0, &replacement);
+        assert_eq!(base.get_sequence_by_id(id).unwrap().0, &initial_name);
         assert!(child.get_sequence_impl(&initial_name).is_none());
         assert_eq!(
             child.dependency_targets(&default),
-            std::slice::from_ref(&destination)
+            std::slice::from_ref(&target)
         );
         assert_eq!(
-            child.registered_dependents(&destination)[0].dependent(),
+            child.registered_dependents(&target)[0].dependent(),
             &default
         );
 
@@ -783,25 +818,22 @@ mod sequence_dependency_lifecycle_tests {
         let extra = consumers
             .find_column(&ColumnName::from("extra"), false)
             .unwrap();
-        assert_eq!(
-            extra.default_sequence_references(),
-            std::slice::from_ref(&replacement)
-        );
         let mut references = SequenceReferences::default();
         extra.default_expression().unwrap().visit(&mut references)?;
-        assert_eq!(references.0.as_slice(), std::slice::from_ref(&replacement));
+        assert_eq!(references.0, [id]);
 
         let edges = DependencyDropAnalysis::default()
-            .resolve(&child, destination.clone(), true)
+            .resolve(&child, target.clone(), true)
             .unwrap();
         let source = AlterTable::new(&TableName::from(table_name.clone()), &[], &source_span());
         child.apply_dependency_removals(
             &edges,
             DependencyRemovalSource::from_alter_table(&source),
         )?;
-        child.inner.catalog.clear_dependencies(&destination);
-        child.inner.catalog.mask_sequence(&replacement);
+        child.inner.catalog.clear_dependencies(&target);
+        child.inner.catalog.mask_sequence(id, &replacement);
         assert!(child.get_sequence_impl(&replacement).is_none());
+        assert!(child.get_sequence_by_id(id).is_none());
         assert!(child.dependency_targets(&default).is_empty());
         assert!(
             child
@@ -814,17 +846,17 @@ mod sequence_dependency_lifecycle_tests {
         );
         assert_eq!(
             base.dependency_targets(&default),
-            std::slice::from_ref(&initial)
+            std::slice::from_ref(&target)
         );
         Ok(())
     }
 
     #[derive(Default)]
-    struct SequenceReferences(Vec<FullName>);
+    struct SequenceReferences(Vec<SequenceId>);
 
     impl SemanticVisitor for SequenceReferences {
-        fn schema_sequence(&mut self, name: &FullName) -> Result<(), AnalysisError> {
-            self.0.push(name.clone());
+        fn schema_sequence(&mut self, id: SequenceId) -> Result<(), AnalysisError> {
+            self.0.push(id);
             Ok(())
         }
     }
@@ -846,7 +878,7 @@ mod sequence_dependency_lifecycle_tests {
         let items = FullName::with_schema("public", "items");
         let consumers = FullName::with_schema("public", "consumers");
         let sequence_name = FullName::with_schema("public", "items_id_seq");
-        let sequence = Sequence(sequence_name.clone());
+        let sequence = Sequence(context.get_sequence_impl(&sequence_name).unwrap().id());
         let id = ColumnName::from("id");
         let items_id = context.get_table_impl(&items).unwrap().id();
         let consumers_id = context.get_table_impl(&consumers).unwrap().id();

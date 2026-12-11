@@ -269,7 +269,12 @@ mod owning_column_tests {
             context = apply_ownership_sql(context, statement)?.into_context();
         }
         assert!(context.problems().is_empty());
-        let sequence = DependencyIdentity::Sequence(FullName::with_schema("public", "counter"));
+        let sequence = DependencyIdentity::Sequence(
+            context
+                .get_sequence_impl(&FullName::with_schema("public", "counter"))
+                .unwrap()
+                .id(),
+        );
         let owner = FullName::with_schema("public", "owner_view");
         let id = ViewInfoRead::get_view_impl(&context, &owner).unwrap().id();
         let view_column = DependencyIdentity::ViewColumn(id, ColumnName::from("output"));

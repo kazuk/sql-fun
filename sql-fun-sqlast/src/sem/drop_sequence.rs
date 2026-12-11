@@ -9,7 +9,7 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, DropDependencyBehavior, Kind,
-        OwnershipIdentity, SemAst, SequenceLookup, SourcePathWithSpan,
+        OwnershipIdentity, SemAst, SequenceId, SequenceLookup, SourcePathWithSpan,
     },
 };
 
@@ -17,7 +17,7 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DropSequenceLookup {
     /// The exact sequence selected for removal.
-    Resolved(FullName),
+    Resolved(SequenceId),
     /// No visible relation has the requested name.
     Missing,
     /// The visible relation has a different kind.
@@ -45,21 +45,24 @@ impl DropSequenceTarget {
 
     fn lookup_target(target: &FullName, context: &impl ParseContext) -> DropSequenceLookup {
         match SequenceLookup::resolve(target, context) {
-            SequenceLookup::Resolved(name) => Self::validate_sequence(name, context),
+            SequenceLookup::Resolved(id) => Self::validate_sequence(id, context),
             SequenceLookup::WrongKind(name, kind) => DropSequenceLookup::WrongKind(name, kind),
             SequenceLookup::Missing => DropSequenceLookup::Missing,
             SequenceLookup::CrossDatabase => DropSequenceLookup::CrossDatabase,
         }
     }
 
-    fn validate_sequence(name: FullName, context: &impl ParseContext) -> DropSequenceLookup {
-        let member = OwnershipIdentity::named(ObjectKind::SEQUENCE, &name);
+    fn validate_sequence(id: SequenceId, context: &impl ParseContext) -> DropSequenceLookup {
+        let Some((name, _)) = context.get_sequence_by_id(id) else {
+            return DropSequenceLookup::Missing;
+        };
+        let member = OwnershipIdentity::named(ObjectKind::SEQUENCE, name);
         if let Some(extension) = context.extension_membership(&member)
             && context.active_extension() != Some(extension)
         {
-            return DropSequenceLookup::ExtensionMember(name);
+            return DropSequenceLookup::ExtensionMember(name.clone());
         }
-        DropSequenceLookup::Resolved(name)
+        DropSequenceLookup::Resolved(id)
     }
 
     fn problem(&self, if_exists: bool) -> Option<AnalysisProblem> {
@@ -88,7 +91,7 @@ pub struct DropSequence {
     if_exists: bool,
     behavior: DropDependencyBehavior,
     dependency_blocker: Option<DependencyIdentity>,
-    removals: Vec<FullName>,
+    removals: Vec<SequenceId>,
     applicable: bool,
     dependency_removals: Vec<DependencyRegistration>,
 }
@@ -136,10 +139,10 @@ impl DropSequence {
     ) -> Result<(), AnalysisError> {
         let target = DropSequenceTarget::resolve(name, context);
         let problem = target.problem(self.if_exists);
-        if let DropSequenceLookup::Resolved(name) = target.lookup()
-            && !self.removals.contains(name)
+        if let DropSequenceLookup::Resolved(id) = target.lookup()
+            && !self.removals.contains(id)
         {
-            self.removals.push(name.clone());
+            self.removals.push(*id);
         }
         self.targets.push(target);
         if let Some(problem) = problem {
@@ -213,7 +216,7 @@ impl DropSequence {
         self.source.as_ref()
     }
 
-    pub(crate) fn removals(&self) -> &[FullName] {
+    pub(crate) fn removals(&self) -> &[SequenceId] {
         &self.removals
     }
 
@@ -261,7 +264,7 @@ mod tests {
         assert_eq!(targets[0].requested(), &sequence);
         assert_eq!(
             targets[0].lookup(),
-            &DropSequenceLookup::Resolved(sequence.clone())
+            &DropSequenceLookup::Resolved(context.get_sequence_impl(&sequence).unwrap().id())
         );
         assert_eq!(
             targets[1].requested(),

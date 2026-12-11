@@ -19,9 +19,8 @@ CASCADE also removes supported dependents, including dependent views, foreign
 keys on surviving tables, and defaults on surviving tables that reference a
 removed owned sequence. A failed multi-table drop leaves all targets and
 dependents in place.
-If analysis loses the link between a view and a renamed owned sequence, the
-view can survive the cascade. See the
-[sequence rename limitation](sequences.md#rename-sequences) ([#1504][sequence-id]).
+Views with bound references to removed owned sequences remain subject to
+CASCADE after a [sequence rename](sequences.md#rename-sequences).
 
 When CASCADE requires a removal that analysis does not support, it reports
 `drop_table_unsupported_cascade` and leaves the catalog unchanged. This includes
@@ -57,5 +56,4 @@ visible. An absent target produces a diagnostic even with IF EXISTS.
 [columns]: https://github.com/kazuk/sql-fun/issues/1505
 [types]: https://github.com/kazuk/sql-fun/issues/1506
 [views]: https://github.com/kazuk/sql-fun/issues/1197
-[sequence-id]: https://github.com/kazuk/sql-fun/issues/1504
 [extension-sequence]: https://github.com/kazuk/sql-fun/issues/1510

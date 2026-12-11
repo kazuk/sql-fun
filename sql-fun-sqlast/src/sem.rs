@@ -276,7 +276,7 @@ pub use {
             IndexTargetBinding, SortOrder,
         },
         create_schema::CreateSchema,
-        create_seq::CreateSequence,
+        create_seq::{CreateSequence, SequenceId},
         create_table::{
             ColumnCollation, ColumnCollection, ColumnDefinition, CreateTable, DropTable, TableId,
         },

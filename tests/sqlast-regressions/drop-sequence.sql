@@ -7,11 +7,16 @@ DROP SEQUENCE public.sequence_owner_id_seq CASCADE;
 CREATE SEQUENCE public.view_restrict_seq;
 CREATE VIEW public.view_restrict AS
   SELECT nextval('public.view_restrict_seq'::regclass) AS id;
+ALTER SEQUENCE public.view_restrict_seq RENAME TO renamed_view_restrict_seq;
+ALTER VIEW public.view_restrict ALTER COLUMN id SET DEFAULT 1;
+CREATE SEQUENCE public.view_restrict_seq;
 
 CREATE SEQUENCE public.view_cascade_seq;
 CREATE VIEW public.view_cascade AS
   SELECT nextval('public.view_cascade_seq'::regclass) AS id;
-DROP SEQUENCE public.view_cascade_seq CASCADE;
+ALTER SEQUENCE public.view_cascade_seq RENAME TO renamed_view_cascade_seq;
+ALTER VIEW public.view_cascade ALTER COLUMN id SET DEFAULT 1;
+DROP SEQUENCE public.renamed_view_cascade_seq CASCADE;
 
 CREATE SEQUENCE public.view_runtime_seq;
 CREATE VIEW public.view_runtime AS

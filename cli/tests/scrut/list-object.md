@@ -216,7 +216,8 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 > printf '%s\n' \
 >   'CREATE TABLE public.index_origins (id int4, other int4,' \
 >   '  CONSTRAINT index_origin_create UNIQUE (id));' \
->   'ALTER TABLE public.index_origins ADD CONSTRAINT index_origin_alter UNIQUE (other);' \
+>   'ALTER TABLE public.index_origins' \
+>   '  ADD CONSTRAINT index_origin_alter UNIQUE (other);' \
 >   'CREATE INDEX index_origin_explicit ON public.index_origins(id);' \
 >   'ALTER INDEX public.index_origin_explicit SET (fillfactor = 80);' \
 >   'ALTER INDEX public.index_origin_explicit RENAME TO index_origin_renamed;' \
@@ -225,17 +226,35 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >   resource_id=$("$SQL_FUN_BIN" list-object --kind index \
 >     --name-prefix "index_origin_$name" --json | jq -r '.[0].resource_id')
 >   "$SQL_FUN_BIN" describe-object "$resource_id" |
->     jq -c --rawfile sql sqlfun.develop.sql '
+>     jq -r --rawfile sql sqlfun.develop.sql '
 >       def statement:
->         [(.path | endswith("/sqlfun.develop.sql")),
->          ($sql[.start:.end] | gsub("[[:space:]]+"; " ") | sub("^ "; "") |
->           sub(";? $|;$"; ""))];
->       [.creation.status, (.creation.value | statement), .alterations.status,
->        [.alterations.value[] | statement]]'
+>         (.path | endswith("/sqlfun.develop.sql")),
+>         ($sql[.start:.end] | sub("^[[:space:]]+"; "") |
+>           sub(";?[[:space:]]*$"; ""));
+>       .creation.status, (.creation.value | statement), .alterations.status,
+>       (.alterations.value | length), (.alterations.value[] | statement)'
 > done
-["present",[true,"CREATE TABLE public.index_origins (id int4, other int4, CONSTRAINT index_origin_create UNIQUE (id))"],"present",[]]
-["present",[true,"ALTER TABLE public.index_origins ADD CONSTRAINT index_origin_alter UNIQUE (other)"],"present",[]]
-["present",[true,"CREATE INDEX index_origin_explicit ON public.index_origins(id)"],"present",[[true,"ALTER INDEX public.index_origin_explicit SET (fillfactor = 80)"],[true,"ALTER INDEX public.index_origin_explicit RENAME TO index_origin_renamed"]]]
+present
+true
+CREATE TABLE public.index_origins (id int4, other int4,
+  CONSTRAINT index_origin_create UNIQUE (id))
+present
+0
+present
+true
+ALTER TABLE public.index_origins
+  ADD CONSTRAINT index_origin_alter UNIQUE (other)
+present
+0
+present
+true
+CREATE INDEX index_origin_explicit ON public.index_origins(id)
+present
+2
+true
+ALTER INDEX public.index_origin_explicit SET (fillfactor = 80)
+true
+ALTER INDEX public.index_origin_explicit RENAME TO index_origin_renamed
 ```
 
 ## Describe a registered dependent of an index

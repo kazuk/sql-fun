@@ -618,6 +618,21 @@ impl ColumnDefinition {
         })
     }
 
+    pub(super) fn remove_unnamed_check(&mut self, ordinal: usize) {
+        let index = self
+            .constraints
+            .iter()
+            .enumerate()
+            .filter_map(|(index, constraint)| {
+                let check = constraint.as_check()?;
+                check.name().is_none().then_some(index)
+            })
+            .nth(ordinal);
+        if let Some(index) = index {
+            self.constraints.remove(index);
+        }
+    }
+
     pub(super) fn remove_named_check(&mut self, name: &str) {
         self.constraints.retain(|constraint| {
             !constraint
@@ -656,6 +671,7 @@ impl ColumnDefinition {
                 .name()
                 .as_ref()
                 .is_some_and(|name| change.matches_name(context, name));
+        let mut unnamed = 0;
         for (index, constraint) in self.constraints.iter().enumerate() {
             let anonymous = format!(
                 "{}#{index}",
@@ -672,16 +688,28 @@ impl ColumnDefinition {
                 }
                 continue;
             }
-            if let Some(check) = constraint.as_check()
-                && owned
-                && change.expression_dependency(context, check.expr())?
-            {
-                change.dependency(
-                    owner.clone(),
-                    check.name().unwrap_or(&anonymous),
-                    DropDependencyKind::constraint(),
-                    !sqlite,
-                );
+            if let Some(check) = constraint.as_check() {
+                if owned && change.expression_dependency(context, check.expr())? {
+                    if let Some(name) = check.name() {
+                        change.dependency(
+                            owner.clone(),
+                            name,
+                            DropDependencyKind::constraint(),
+                            !sqlite,
+                        );
+                    } else if let Some(column) = self.name() {
+                        change.unnamed_check_dependency(
+                            owner.clone(),
+                            &anonymous,
+                            &column,
+                            unnamed,
+                            !sqlite,
+                        );
+                    }
+                }
+                if check.name().is_none() {
+                    unnamed += 1;
+                }
             }
             if let Some(generated) = constraint.as_generated()
                 && owned

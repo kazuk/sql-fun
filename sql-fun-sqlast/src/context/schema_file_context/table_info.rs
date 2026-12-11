@@ -68,6 +68,42 @@ impl SchemaFileContext {
 }
 
 #[derive(Debug)]
+pub(super) struct UnnamedCheck(TableId, ColumnName, usize);
+
+impl UnnamedCheck {
+    pub(super) const fn new(table: TableId, column: ColumnName, ordinal: usize) -> Self {
+        Self(table, column, ordinal)
+    }
+}
+
+impl CatalogDependent for UnnamedCheck {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        if source.removes_table(self.0) {
+            return Ok(());
+        }
+        let Some((name, previous)) = context.get_table_by_id(self.0) else {
+            return AnalysisError::raise_unexpected_input("dependent CHECK table is missing");
+        };
+        let (name, previous) = (name.clone(), previous.clone());
+        let mut table = previous.clone();
+        table.remove_unnamed_check(&self.1, self.2);
+        source.record_table_history(&mut table);
+        let catalog = &mut context.inner.catalog;
+        catalog.sync_table_expression_types(&table, Some(&previous))?;
+        catalog.store_table(&name, &table);
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
 pub(super) struct NamedCheck(TableId, String);
 
 impl NamedCheck {

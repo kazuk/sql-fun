@@ -3,7 +3,7 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
-        ParseContext, RuleInfoWrite, TableInfoRead, TableInfoWrite, TypeId,
+        ParseContext, RuleInfoWrite, TableInfoRead, TableInfoWrite,
         dependency::{CatalogDependent, DependencyIdentity, DependencyRemovalSource},
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
@@ -12,8 +12,7 @@ use crate::{
         ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
         ConstraintAction, ConstraintChangeOutcome, CreateIndex, CreateTable, DropTable,
         ExtensionMembershipChange, ImplicitChange, Kind, OwnershipIdentity, TableId,
-        TriggerIdentity, TypeReference, problem::CreationProblem,
-        search_path::expand_relation_search_path,
+        TriggerIdentity, problem::CreationProblem, search_path::expand_relation_search_path,
     },
 };
 
@@ -27,8 +26,8 @@ impl DependentColumn {
 }
 
 impl CatalogDependent for DependentColumn {
-    fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
-        source.is_type_drop() || source.removes_table(self.0)
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
     }
 
     fn remove(
@@ -226,8 +225,8 @@ impl SchemaFileContext {
             std::sync::Arc::make_mut(&mut context.inner.catalog.dropped_indexes)
                 .insert(index.clone());
         }
-        for &(id, row) in application.tables() {
-            context.remove_table_for_drop(id, row, source)?;
+        for &(id, _) in application.tables() {
+            context.remove_table_for_drop(id, source)?;
         }
         staged.commit();
         Ok(())
@@ -236,7 +235,6 @@ impl SchemaFileContext {
     fn remove_table_for_drop(
         &mut self,
         id: TableId,
-        row: TypeId,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let Some((name, table)) = self.get_table_by_id(id) else {
@@ -258,9 +256,6 @@ impl SchemaFileContext {
             self.inner.catalog.apply_extension_membership(&change);
         }
         self.inner.catalog.clear_dropped_table_dependencies(&table);
-        self.clear_dependencies(&DependencyIdentity::Type(TypeReference::bound(row, true)));
-        self.inner.catalog.generated_arrays.remove(row);
-        self.inner.catalog.remove_named_type(row)?;
         self.inner.catalog.tables.names_by_id.remove(&id);
         self.inner.catalog.renamed_tables.insert(name.clone());
         self.inner.catalog.renamed_relations.insert(name);

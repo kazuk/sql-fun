@@ -823,7 +823,7 @@ mod sequence_dependency_lifecycle_tests {
         assert_eq!(references.0, [id]);
 
         let edges = DependencyDropAnalysis::default()
-            .resolve(&child, target.clone(), true)
+            .resolve(&child, target.clone(), true)?
             .unwrap();
         let source = AlterTable::new(&TableName::from(table_name.clone()), &[], &source_span());
         child.apply_dependency_removals(
@@ -911,7 +911,7 @@ mod sequence_dependency_lifecycle_tests {
         );
         assert!(
             DependencyDropAnalysis::default()
-                .resolve(&context, sequence.clone(), false)
+                .resolve(&context, sequence.clone(), false)?
                 .is_none()
         );
 
@@ -966,12 +966,12 @@ mod sequence_dependency_lifecycle_tests {
         let targets = [reassigned, renamed_default];
         assert!(
             DependencyDropAnalysis::default()
-                .resolve_all(&child, &targets, false)
+                .resolve_all(&child, &targets, false)?
                 .is_err()
         );
         assert!(child.get_sequence_impl(&sequence_name).is_some());
         let edges = DependencyDropAnalysis::default()
-            .resolve_all(&child, &targets, true)
+            .resolve_all(&child, &targets, true)?
             .unwrap();
         let source = AlterTable::new(&TableName::from(renamed), &[], &source_span());
         child.apply_dependency_removals(

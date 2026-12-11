@@ -411,7 +411,7 @@ impl AlterConstraint {
             && let Some(id) = definition.as_ref().map(CreateTable::id)
         {
             let identity = DependencyIdentity::Constraint(id, change.name.clone());
-            let Some(removals) = drops.resolve(context, identity, options.cascade()) else {
+            let Some(removals) = drops.resolve(context, identity, options.cascade())? else {
                 context.report_analysis_problem(AnalysisProblem::AlterConstraintInvalid(
                     change.name.clone(),
                     AlterConstraintReason::DependentObjects,

@@ -163,7 +163,7 @@ impl DropSequence {
             context,
             &targets,
             self.behavior.is_cascade(),
-        ) {
+        )? {
             Ok(removals) => self.dependency_removals = removals,
             Err(dependent) => self.reject_dependency(dependent, context)?,
         }

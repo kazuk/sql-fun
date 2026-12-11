@@ -3,7 +3,7 @@ use crate::{
     context::{
         BaseParseContext, ExtensionInfoRead, IndexInfoRead, ObjectInfoRead, ParseContext,
         SequenceInfoRead, TableInfoRead, TableInfoWrite, TypeInfoRead, ViewInfoRead,
-        dependency::DependencyIdentity,
+        dependency::{DependencyIdentity, DependencyKind, DependencyRemovalSource},
     },
     names::{ColumnName, FullName},
     sem::{DropTable, OwnershipIdentity, TypeReference},
@@ -21,6 +21,7 @@ fn inherited_drop_clears_both_dependency_directions_and_reuses_names() -> testre
         "CREATE TABLE public.items (id serial PRIMARY KEY);
          CREATE INDEX items_id_idx ON public.items(id);
          CREATE TABLE public.uses_items (id integer REFERENCES public.items,
+                                         payload public.items[],
                                          value bigint DEFAULT pg_catalog.nextval('public.items_id_seq'::regclass));
          CREATE VIEW public.items_view AS SELECT id FROM public.items;",
     )?;
@@ -43,7 +44,42 @@ fn inherited_drop_clears_both_dependency_directions_and_reuses_names() -> testre
     assert!(parent.dependency_targets(&array_type).contains(&row_type));
     assert!(parent.dependency_targets(&sequence).contains(&column));
 
-    let dropped = apply(child(parent.clone()), "DROP TABLE public.items CASCADE")?;
+    let mut context = child(parent.clone());
+    let statement =
+        public_analysis::statement("DROP TABLE public.items CASCADE", Dialect::postgres());
+    let StatementNode::DropTable(ast) = statement.node() else {
+        panic!("expected DROP TABLE");
+    };
+    context.begin_parameter_type_analysis();
+    let drop = DropTable::analyze_postgres(ast, &mut context)?;
+    context.finish_analysis(Ok(()))?;
+    let plan = drop.postgres_plan().unwrap().application().unwrap();
+    let dependent_types: Vec<_> = plan
+        .dependents()
+        .iter()
+        .filter(|edge| edge.dependent() == &row_type || edge.dependent() == &array_type)
+        .map(|edge| (edge.dependent(), edge.kind()))
+        .collect();
+    assert_eq!(
+        dependent_types,
+        vec![
+            (&array_type, DependencyKind::Internal),
+            (&row_type, DependencyKind::Internal)
+        ]
+    );
+    let mut dependency_stage = child(parent.clone());
+    dependency_stage.apply_dependency_removals(
+        plan.dependents(),
+        DependencyRemovalSource::from_table_drop(&drop),
+    )?;
+    assert!(dependency_stage.get_table_by_id(id).is_some());
+    assert!(dependency_stage.type_id_impl(&name).is_none());
+    assert!(
+        dependency_stage
+            .array_type_by_catalog_name(&array_name)
+            .is_none()
+    );
+    let dropped = context.apply_drop_table(&drop)?;
     assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
     assert!(dropped.object_kind(&name).is_none());
     assert!(!dropped.relation_names().contains(&name));
@@ -59,6 +95,7 @@ fn inherited_drop_clears_both_dependency_directions_and_reuses_names() -> testre
     }
     let consumer = FullName::with_schema("public", "uses_items");
     let consumer = dropped.get_table_impl(&consumer).unwrap();
+    assert!(!consumer.has_column(&ColumnName::from("payload")));
     assert_eq!(consumer.catalog_inline_foreign_keys().count(), 0);
     assert!(
         dropped
@@ -89,9 +126,10 @@ fn unsupported_cascade_preserves_supported_dependents_without_diagnostic_deliver
 -> testresult::TestResult {
     let mut context = apply(
         serial::context(),
-        "CREATE TABLE public.items (id serial);
-         CREATE VIEW public.items_view AS SELECT id FROM public.items;
-         CREATE TABLE public.consumer (row_array public.items[]);",
+        "CREATE EXTENSION ext;
+         CREATE TABLE public.items (id serial);
+         ALTER EXTENSION ext ADD SEQUENCE public.items_id_seq;
+         CREATE VIEW public.items_view AS SELECT id FROM public.items;",
     )?;
     assert!(context.problems().is_empty(), "{:?}", context.problems());
     let statement =

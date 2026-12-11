@@ -127,7 +127,7 @@ impl DropTable {
         let mut application = TableDropApplication::for_tables(plan.roots(), context)?;
         let roots = application.dependency_roots();
         let removals =
-            match DependencyDropAnalysis::default().resolve_all(context, &roots, self.cascade) {
+            match DependencyDropAnalysis::default().resolve_all(context, &roots, self.cascade)? {
                 Ok(removals) => removals,
                 Err(blocker) => {
                     let name = diagnostic_name(&blocker, context)?;
@@ -141,7 +141,7 @@ impl DropTable {
         for edge in &removals {
             let dependent = edge.dependent();
             let requires_extension = dependent.requires_extension_removal(context);
-            if requires_extension || !edge.supports_removal(source) {
+            if requires_extension || !edge.supports_removal_in(context, source)? {
                 let name = diagnostic_name(dependent, context)?;
                 let problem = if requires_extension && !self.cascade {
                     DropTableProblem::Dependency(name)

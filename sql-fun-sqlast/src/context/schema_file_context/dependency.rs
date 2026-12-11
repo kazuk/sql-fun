@@ -30,7 +30,7 @@ use crate::{
 use std::{collections::HashMap, sync::Arc};
 
 #[derive(Debug)]
-struct GeneratedTableType(TableId);
+struct GeneratedTableType(TableId, TypeId);
 
 impl CatalogDependent for GeneratedTableType {
     fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
@@ -42,8 +42,8 @@ impl CatalogDependent for GeneratedTableType {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        if context.get_table_by_id(self.0).is_none() || source.removes_table(self.0) {
-            return Ok(());
+        if source.removes_table(self.0) {
+            return context.inner.catalog.remove_named_type(self.1);
         }
         todo!(
             "remove generated type through its owning table when the owner must also be removed (#1506)"
@@ -487,14 +487,22 @@ impl SchemaCatalog {
         self.ensure_generated_array(name);
         let row = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, false));
         let array = DependencyIdentity::Type(TypeReference::concrete_type_ref(name, true));
-        let action = Arc::new(GeneratedTableType(id));
+        let row_id = self.type_id_impl(name).expect("registered table row type");
         self.register_dependency(
             DependencyIdentity::Table(id),
-            DependencyRegistration::new(row.clone(), DependencyKind::Internal, action.clone()),
+            DependencyRegistration::new(
+                row.clone(),
+                DependencyKind::Internal,
+                Arc::new(GeneratedTableType(id, row_id)),
+            ),
         );
         self.register_dependency(
             row,
-            DependencyRegistration::new(array, DependencyKind::Internal, action),
+            DependencyRegistration::new(
+                array,
+                DependencyKind::Internal,
+                Arc::new(GeneratedNamedArray(row_id)),
+            ),
         );
     }
 
@@ -1357,14 +1365,19 @@ mod type_dependency_tests {
     }
 
     #[test]
-    #[should_panic(expected = "remove dependent catalog object through its type dependency")]
-    fn cascade_reaches_the_unimplemented_routine_removal() {
-        schema_creation::postgres(
+    fn view_cascade_rejects_unsupported_routine_removal() -> testresult::TestResult {
+        let context = schema_creation::postgres(
             "CREATE VIEW v AS SELECT 1 AS x;
              CREATE FUNCTION f(v[]) RETURNS integer LANGUAGE SQL AS 'SELECT 1';
              DROP VIEW v CASCADE;",
-        )
-        .expect("applicable fixture");
+        )?;
+        assert!(context.problems().last().is_some());
+        assert!(
+            context
+                .get_view_impl(&FullName::with_schema("public", "v"))
+                .is_some()
+        );
+        Ok(())
     }
 
     #[test]
@@ -1418,7 +1431,10 @@ mod type_dependency_tests {
         let scheduled = [DependencyRegistration::new(
             relation.clone(),
             DependencyKind::Internal,
-            std::sync::Arc::new(GeneratedTableType(id)),
+            std::sync::Arc::new(GeneratedTableType(
+                id,
+                context.catalog_type_id(&name).expect("row type"),
+            )),
         )];
         let source = DependencyRemovalSource::from_alter_table(
             statement.alter_table_statement().expect("ALTER TABLE"),
@@ -1427,8 +1443,8 @@ mod type_dependency_tests {
         let column = DependencyIdentity::TableColumn(id, "value".into());
         for (target, dependent) in [
             (named_type("mood", false), column),
-            (relation, named_type("renamed", false)),
             (named_type("renamed", false), named_type("renamed", true)),
+            (relation, named_type("renamed", false)),
         ] {
             let dependent = context.bind_type_dependency(&dependent);
             let edge = context
@@ -2055,13 +2071,14 @@ impl SchemaFileContext {
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let source = source.with_dependents(removals);
-        if removals
-            .iter()
-            .any(|edge| edge.is_unplanned_column_removal(source))
-        {
-            return AnalysisError::raise_unexpected_input(
-                "cascading column removal requires a validated dependency plan (#1505, #1197)",
-            );
+        for edge in removals {
+            if !edge.supports_removal_in(self, source)?
+                || edge.dependent().requires_extension_removal(self)
+            {
+                return AnalysisError::raise_unexpected_input(
+                    "cascade requires an unsupported catalog removal",
+                );
+            }
         }
         let mut removed_inline_checks = std::collections::HashSet::new();
         for edge in removals {

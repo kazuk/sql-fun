@@ -107,13 +107,26 @@ impl From<&SemScalarExpr> for IndexElement {
 #[derive(Debug, Clone)]
 pub struct IndexElementWithOrder {
     element: IndexElement,
-    #[cfg_attr(not(test), expect(dead_code))]
     col_name: Option<String>,
-    #[cfg_attr(not(test), expect(dead_code))]
     order: SortOrder,
 }
 
 impl IndexElementWithOrder {
+    /// Retained column or expression definition.
+    pub const fn element(&self) -> &IndexElement {
+        &self.element
+    }
+
+    /// Retained name declared on the entry.
+    pub fn declared_name(&self) -> Option<&str> {
+        self.col_name.as_deref()
+    }
+
+    /// Effective sort order in the semantic definition.
+    pub const fn order(&self) -> SortOrder {
+        self.order
+    }
+
     /// create instance
     #[must_use]
     pub fn new(element: &IndexElement, order: SortOrder, col_name: &Option<String>) -> Self {
@@ -342,7 +355,8 @@ impl CreateIndex {
             })
     }
 
-    pub(crate) const fn is_unique(&self) -> bool {
+    /// Whether this index enforces uniqueness.
+    pub const fn is_unique(&self) -> bool {
         self.unique
     }
 
@@ -410,6 +424,40 @@ impl CreateIndex {
                 !columns[..position].contains(column)
                     && self.key_column_names().any(|name| name == column)
             })
+    }
+
+    /// Whether the catalog index is deferrable.
+    pub const fn is_deferrable(&self) -> bool {
+        self.deferrable
+    }
+
+    /// Retained key entries in index order.
+    pub fn keys(&self) -> impl Iterator<Item = &IndexElementWithOrder> {
+        self.key_columns.0.iter()
+    }
+
+    /// Retained INCLUDE entries in index order.
+    pub fn includes(&self) -> impl Iterator<Item = &IndexElementWithOrder> {
+        self.include_columns.0.iter()
+    }
+
+    /// Predicate of a partial index.
+    pub const fn predicate(&self) -> Option<&SemScalarExpr> {
+        self.predicate.as_ref()
+    }
+
+    /// Effective storage settings stored in the catalog.
+    pub fn storage_parameters(&self) -> impl Iterator<Item = (&str, &IndexStorageValue)> {
+        self.storage_parameters
+            .iter()
+            .map(|(name, value)| (name.as_str(), value))
+    }
+
+    /// Retained statistics settings keyed by one-based index column number.
+    pub fn statistics_targets(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
+        self.statistics
+            .iter()
+            .map(|(&column, &target)| (column, target))
     }
 
     /// Name of the constraint that owns this index.

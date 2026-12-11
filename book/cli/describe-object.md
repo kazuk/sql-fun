@@ -101,3 +101,31 @@ reverse type dependencies are currently `not_retained`. Follow the work in
 A builtin entry can include the recorded catalog name of its corresponding
 array. An array catalog name is a SQL name and may have no separately listed
 resource ID.
+
+## Indexes
+
+For an `index:` resource ID, attributes report the indexed relation,
+uniqueness, deferrability, owning constraint, retained predicate, and effective
+catalog settings. The relation uses the same resource ID as `list-object`.
+Settings include the retained access method, typed storage overrides, and
+statistics targets with their index column numbers. An empty settings
+collection means no overrides are recorded for that category.
+
+The children contain ordered `keys` and `includes` lists. Entries distinguish
+column names supplied by a constraint, bound column references, and expression
+keys. Predicates and expression keys use the retained structured expression
+representation. Attributes and children are marked `partial` because some
+modifiers, including tablespaces, key collations, and operator classes, are
+outside the retained catalog definition. See
+[CREATE INDEX](../sql-analysis/statements/create-index.md#dialect-and-engine-specific-behavior).
+
+Creation and ALTER locations are `not_retained`
+([#1507](https://github.com/kazuk/sql-fun/issues/1507)). Dependencies include
+the indexed relation and any recorded ownership or dependency references.
+Reverse references are reported where registered. A dependency list can be
+`partial`, and an unrecorded list is `not_retained`
+([#1508](https://github.com/kazuk/sql-fun/issues/1508)).
+
+SQLite CREATE INDEX analysis is tracked in
+[#552](https://github.com/kazuk/sql-fun/issues/552). See the
+[SQLite schema initialization issue][sqlite-initialization] for CLI availability.

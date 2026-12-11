@@ -62,6 +62,14 @@ owning column and role owner, and bound column defaults follow the new name.
 Defaults that look up a sequence name at runtime still use their original
 expression.
 
+A bound sequence reference in a view query still retains the old sequence
+name after a rename. A subsequent `ALTER VIEW`, such as setting a column
+default, can register the dependency under that old name again. When this
+happens, `DROP SEQUENCE ... RESTRICT` can allow the renamed sequence to be
+dropped, and `CASCADE` can leave the dependent view in the catalog.
+[#1504](https://github.com/kazuk/sql-fun/issues/1504) tracks the move to stable
+sequence identities for bindings and dependency registrations.
+
 ## Drop sequences
 
 `DROP SEQUENCE [IF EXISTS] name [, ...] [CASCADE | RESTRICT]` removes the
@@ -85,7 +93,8 @@ A view query that binds a sequence reference, such as
 `nextval('public.item_ids'::regclass)`, also prevents removal under
 `RESTRICT`. With `CASCADE`, the dependent view is removed along with the
 sequence. A query that looks up a sequence name at runtime does not establish
-this dependency.
+this dependency. See [Rename sequences](#rename-sequences) for the current
+limitation after a sequence rename.
 
 ## Dialect and engine-specific behavior
 

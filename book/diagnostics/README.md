@@ -69,6 +69,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [drop_table_wrong_kind](drop_table_wrong_kind.md)
 - [drop_type_cross_database](drop_type_cross_database.md)
 - [drop_type_dependency](drop_type_dependency.md)
+- [drop_type_unsupported_cascade](drop_type_unsupported_cascade.md)
 - [drop_type_missing](drop_type_missing.md)
 - [drop_type_wrong_kind](drop_type_wrong_kind.md)
 - [drop_view_dependency](drop_view_dependency.md)

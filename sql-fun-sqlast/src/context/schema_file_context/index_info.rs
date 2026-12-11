@@ -28,6 +28,27 @@ impl SchemaFileContext {
         Ok(())
     }
 
+    pub(super) fn rename_index_dependencies(
+        &mut self,
+        original: &DependencyIdentity,
+        destination: &DependencyIdentity,
+        replacement: &CreateIndex,
+    ) {
+        let action = Arc::new(DependentIndex(replacement.name().clone()));
+        for edge in self.direct_dependencies(original) {
+            let target = match (edge.target(), replacement.owning_constraint()) {
+                (DependencyIdentity::Constraint(id, _), Some(constraint)) => {
+                    DependencyIdentity::Constraint(*id, constraint.to_owned())
+                }
+                (target, _) => target.clone(),
+            };
+            self.register_dependency(
+                target,
+                DependencyRegistration::new(destination.clone(), edge.kind(), action.clone()),
+            );
+        }
+    }
+
     fn register_index_dependencies(&mut self, index: &CreateIndex) -> Result<(), AnalysisError> {
         let mut references = IndexReferences {
             context: self,
@@ -238,7 +259,7 @@ impl SemanticVisitor for IndexReferences<'_> {
 }
 
 #[derive(Debug)]
-pub(super) struct DependentIndex(pub(super) FullName);
+struct DependentIndex(FullName);
 
 impl CatalogDependent for DependentIndex {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {

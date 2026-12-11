@@ -53,8 +53,7 @@ impl CastInfoRead for SchemaCatalog {
     fn local_cast_is_removed(&self, source: &TypeReference, target: &TypeReference) -> bool {
         self.casts
             .get(source)
-            .and_then(|targets| targets.get(target))
-            .is_some_and(Option::is_none)
+            .is_some_and(|targets| matches!(targets.get(target), Some(None)))
     }
 
     fn local_cast_sources(&self) -> Vec<TypeReference> {

@@ -239,10 +239,13 @@ impl DropOperator {
         context: &impl ParseContext,
         identity: &OperatorIdentity,
     ) -> Vec<Box<dyn CascadeRemoval>> {
-        context
-            .get_operator_op(identity.name(), identity.binary(), true)
-            .and_then(|definition| identity.dependents(definition))
-            .map_or_else(Vec::new, |dependents| dependents.entries().to_vec())
+        if let Some(definition) = context.get_operator_op(identity.name(), identity.binary(), true)
+            && let Some(dependents) = identity.dependents(definition)
+        {
+            dependents.entries().to_vec()
+        } else {
+            Vec::new()
+        }
     }
 
     pub(crate) fn apply(&self, context: &mut SchemaFileContext) -> Result<(), AnalysisError> {

@@ -40,8 +40,9 @@ column available only through that inheritance reports
 ## Dependencies
 
 PostgreSQL index analysis records automatic dependencies on columns used by
-ordinary index keys, INCLUDE entries, and predicates. An index with no plain key or
-INCLUDE column also records an automatic dependency on the indexed relation.
+ordinary index keys, INCLUDE entries, and predicates. An index with no
+plain key or INCLUDE column also records an automatic dependency on the
+indexed relation.
 Constraint-backed indexes retain their owning constraint relationship.
 Bound expression references can also establish direct dependencies on other
 catalog objects. A `regclass` literal that binds a sequence can contribute a

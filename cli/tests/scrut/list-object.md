@@ -153,7 +153,8 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >   '  WHERE id IS NOT NULL;' \
 >   'CREATE FUNCTION public.entry_index_key(int4) RETURNS int4' \
 >   "  LANGUAGE sql IMMUTABLE AS 'SELECT \$1';" \
->   'CREATE INDEX entry_expression ON public.entries (public.entry_index_key(id));' \
+>   'CREATE INDEX entry_expression ON public.entries' \
+>   '  (public.entry_index_key(id));' \
 >   'ALTER INDEX postgres.index_sample."entry.keys"' \
 >   '  ALTER COLUMN 1 SET STATISTICS 12;' \
 >   'CREATE INDEX "entry.keys" ON public.entries(id);' \

@@ -45,10 +45,10 @@ impl DescribeTarget for IndexTarget<'_> {
     type Children = DescribeIndexChildren;
 
     fn creation(&self) -> DescribeMetadata<DescribeLocation> {
-        self.index
-            .creation_location()
-            .and_then(retained_location)
-            .map_or(DescribeMetadata::NotRetained, DescribeMetadata::Present)
+        let Some(source) = self.index.creation_location() else {
+            return DescribeMetadata::NotRetained;
+        };
+        retained_location(source).map_or(DescribeMetadata::NotRetained, DescribeMetadata::Present)
     }
 
     fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {

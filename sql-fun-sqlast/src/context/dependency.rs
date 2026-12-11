@@ -6,9 +6,9 @@ use crate::{
     context::{ParseContext, SchemaFileContext},
     names::{ColumnName, FullName},
     sem::{
-        AlterConstraint, AlterTable, AnalysisError, CreateTable, DropFunction, DropSequence,
-        DropTable, DropView, OperatorIdentity, OwnershipIdentity, RuleIdentity, SourcePathWithSpan,
-        TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
+        AlterConstraint, AlterTable, AnalysisError, ColumnDrop, CreateTable, DropFunction,
+        DropSequence, DropTable, DropView, OperatorIdentity, OwnershipIdentity, RuleIdentity,
+        SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
     },
 };
 use std::{
@@ -407,6 +407,12 @@ impl<'a> DependencyRemovalSource<'a> {
         }
     }
 
+    pub(crate) fn removes(&self, identity: &DependencyIdentity) -> bool {
+        self.dependents
+            .iter()
+            .any(|edge| edge.dependent() == identity)
+    }
+
     pub(crate) fn record_table_history(self, table: &mut CreateTable) {
         if let RemovalStatement::AlterTable(statement) = self.statement
             && statement.table_id() != Some(table.id())
@@ -496,6 +502,20 @@ impl DependencyRegistration {
 
     pub(crate) fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
         self.action.supports_removal(source)
+    }
+
+    pub(crate) fn supports_removal_in(
+        &self,
+        context: &impl ParseContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<bool, AnalysisError> {
+        if !self.supports_removal(source) {
+            return Ok(false);
+        }
+        let DependencyIdentity::TableColumn(id, column) = &self.dependent else {
+            return Ok(true);
+        };
+        ColumnDrop::supports_catalog_removal(context, *id, column, source)
     }
 
     pub(crate) fn change_constraint(

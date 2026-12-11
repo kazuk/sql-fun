@@ -118,9 +118,12 @@ impl DropType {
         };
         let source =
             DependencyRemovalSource::from_type_drop(self.source()).with_dependents(&removals);
-        if let Some(edge) = removals.iter().find(|edge| {
-            !edge.supports_removal(source) || edge.dependent().requires_extension_removal(context)
-        }) {
+        for edge in &removals {
+            if edge.supports_removal_in(context, source)?
+                && !edge.dependent().requires_extension_removal(context)
+            {
+                continue;
+            }
             let name = edge.dependent().diagnostic_name(context).ok_or_else(|| {
                 AnalysisError::unexpected_input_error("unnamed dependency on dropped type")
             })?;

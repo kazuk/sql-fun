@@ -9,7 +9,9 @@ use crate::{
             DependencyRemovalSource,
         },
         schema_file_context::{
-            SchemaCatalog, table_info::NamedCheck, type_info::CompositeAttribute,
+            SchemaCatalog,
+            table_info::{DependentColumn, NamedCheck},
+            type_info::CompositeAttribute,
             view_info::DependentView,
         },
     },
@@ -224,11 +226,13 @@ impl SchemaCatalog {
                 debug_assert_ne!(reference.is_array(), Some(true));
                 Arc::new(DependentNamedType(bound.id()))
             }
-            DependencyIdentity::TableColumn(id, _)
-            | DependencyIdentity::GeneratedColumn(id, _)
-            | DependencyIdentity::InlineCheck(id, _, _) => Arc::new(UnimplementedTypeRemoval(
-                Some(DependencyIdentity::Table(*id)),
-            )),
+            DependencyIdentity::TableColumn(id, column)
+            | DependencyIdentity::GeneratedColumn(id, column) => {
+                Arc::new(DependentColumn::new(*id, column.clone()))
+            }
+            DependencyIdentity::InlineCheck(id, _, _) => Arc::new(UnimplementedTypeRemoval(Some(
+                DependencyIdentity::Table(*id),
+            ))),
             DependencyIdentity::Constraint(id, name) => {
                 Arc::new(NamedCheck::new(*id, name.clone()))
             }
@@ -237,9 +241,15 @@ impl SchemaCatalog {
         };
         let mut edge =
             DependencyRegistration::new(dependent.clone(), DependencyKind::Normal, action);
-        if let DependencyIdentity::ViewColumn(id, _) = dependent {
-            edge = edge.with_removal_target(DependencyIdentity::View(*id));
-        }
+        edge = match dependent {
+            DependencyIdentity::ViewColumn(id, _) => {
+                edge.with_removal_target(DependencyIdentity::View(*id))
+            }
+            DependencyIdentity::GeneratedColumn(id, column) => {
+                edge.with_removal_target(DependencyIdentity::TableColumn(*id, column.clone()))
+            }
+            _ => edge,
+        };
         self.register_dependency(target, edge);
     }
 
@@ -581,7 +591,7 @@ mod type_dependency_tests {
             },
             schema_file_context::dependency::{GeneratedTableType, UnimplementedTypeRemoval},
         },
-        names::FullName,
+        names::{ColumnName, FullName},
         sem::TypeReference,
         test_helpers::{checks, schema_creation},
     };
@@ -765,6 +775,37 @@ mod type_dependency_tests {
         );
         assert_edge(&parent, &class, &target, DependencyKind::Normal);
         assert_edge(&child, &storage_class, &target, DependencyKind::Normal);
+        Ok(())
+    }
+
+    #[test]
+    fn type_cascade_removes_ordinary_and_generated_columns_from_inherited_table()
+    -> testresult::TestResult {
+        let parent = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE TABLE t (
+                 x integer,
+                 reasons mood[],
+                 g integer GENERATED ALWAYS AS (CASE WHEN NULL::mood[] IS NULL THEN 1 ELSE 0 END) STORED,
+                 y integer
+             );",
+        )?
+        .freeze();
+        let name = FullName::with_schema("public", "t");
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP TYPE mood CASCADE",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        let table = child.get_table_impl(&name).unwrap();
+        assert_eq!(
+            table.column_names(),
+            vec![ColumnName::from("x"), ColumnName::from("y")]
+        );
+        assert_eq!(
+            parent.get_table_impl(&name).unwrap().column_names().len(),
+            4
+        );
         Ok(())
     }
 
@@ -2197,7 +2238,8 @@ mod tests {
         let mut context = schema_creation::postgres(
             "CREATE TYPE public.free AS ENUM ('value');
              CREATE TYPE public.used AS ENUM ('value');
-             CREATE TABLE public.consumer (items public.used[])",
+             CREATE TABLE public.consumer (items public.used[]);
+             CREATE INDEX consumer_items ON public.consumer (items);",
         )?;
         let free = FullName::with_schema("public", "free");
         let used = FullName::with_schema("public", "used");

@@ -7,7 +7,7 @@ use crate::{
         dependency::{CatalogDependent, DependencyIdentity, DependencyRemovalSource},
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
-    names::{FullName, TableName},
+    names::{ColumnName, FullName, TableName},
     sem::{
         ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
         ConstraintAction, ConstraintChangeOutcome, CreateIndex, CreateTable, DropTable,
@@ -16,6 +16,56 @@ use crate::{
         search_path::expand_relation_search_path,
     },
 };
+
+#[derive(Debug)]
+pub(super) struct DependentColumn(TableId, ColumnName);
+
+impl DependentColumn {
+    pub(super) const fn new(table: TableId, column: ColumnName) -> Self {
+        Self(table, column)
+    }
+}
+
+impl CatalogDependent for DependentColumn {
+    fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
+        !source.is_table_drop() || source.removes_table(self.0)
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        if source.removes_table(self.0) {
+            return Ok(());
+        }
+        context.remove_table_column(self.0, &self.1, source)
+    }
+}
+
+impl SchemaFileContext {
+    pub(super) fn remove_table_column(
+        &mut self,
+        id: TableId,
+        column: &ColumnName,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        let Some((name, previous)) = self.get_table_by_id(id) else {
+            return AnalysisError::raise_unexpected_input("dependent column table is missing");
+        };
+        let (name, previous) = (name.clone(), previous.clone());
+        let mut table = previous.clone();
+        table.stage_column_removal(column);
+        source.record_table_history(&mut table);
+        let catalog = &mut self.inner.catalog;
+        catalog.sync_table_expression_types(&table, Some(&previous))?;
+        catalog.clear_dependencies(&DependencyIdentity::ColumnDefault(id, column.clone()));
+        catalog.clear_dependencies(&DependencyIdentity::GeneratedColumn(id, column.clone()));
+        catalog.clear_dependencies(&DependencyIdentity::TableColumn(id, column.clone()));
+        catalog.store_table(&name, &table);
+        Ok(())
+    }
+}
 
 #[derive(Debug)]
 pub(super) struct NamedCheck(TableId, String);

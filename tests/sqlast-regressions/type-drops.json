@@ -84,5 +84,24 @@
       "diagnostics": ["composite_type_field_not_found"],
       "columns": [{"name": "removed", "type": null, "nullability": "nullable"}]
     }
+  },
+  {
+    "name": "cascade_retains_surviving_table_columns_in_order",
+    "sql": "SELECT * FROM public.surviving_table",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "first",
+          "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false},
+          "nullability": "nullable"
+        },
+        {
+          "name": "last",
+          "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false},
+          "nullability": "nullable"
+        }
+      ]
+    }
   }
 ]

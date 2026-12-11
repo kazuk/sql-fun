@@ -318,7 +318,7 @@ impl ColumnDefinition {
             return Ok(column);
         }
         let owner = TableName::from(context.creation_name(table.full_name(), temporary)?);
-        let sequence_name = sequences.stage(context, &owner, ast.name(), temporary);
+        let (sequence_name, sequence_id) = sequences.stage(context, &owner, ast.name(), temporary);
         let name = ColumnName::from(ast.name().as_str());
         let not_null = AstColumnConstraint::serial_not_null();
         column.push_constraint(ColumnConstraint::from_ast(
@@ -328,7 +328,7 @@ impl ColumnDefinition {
         let default = AstColumnConstraint::serial_default(&sequence_name);
         let mut default = ColumnConstraint::from_ast(&default, context, table, &name)?;
         if let ColumnConstraint::Default(default) = &mut default {
-            default.bind_serial_sequence(sequence_name);
+            default.bind_serial_sequence(sequence_id)?;
         }
         column.push_constraint(default);
         Ok(column)

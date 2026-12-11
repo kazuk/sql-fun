@@ -1,4 +1,4 @@
-use crate::sem::TableId;
+use crate::sem::{SequenceId, TableId};
 use crate::{
     names::{FullName, TableName},
     sem::{AlterSequence, AnalysisError, CreateSequence, CreateTable, DropSequence},
@@ -6,6 +6,11 @@ use crate::{
 
 /// get sequence definition
 pub trait SequenceInfoRead {
+    /// Resolve a sequence identity in the effective catalog.
+    fn get_sequence_by_id(&self, _id: SequenceId) -> Option<(&FullName, &CreateSequence)> {
+        None
+    }
+
     /// Exact names of sequences in the selected catalog.
     fn sequence_names(&self) -> Vec<FullName> {
         Vec::new()
@@ -24,11 +29,10 @@ pub trait SequenceInfoRead {
     /// Resolve a table's retained serial sequence references in table order.
     fn serial_sequences_for_table(&self, table: &CreateTable) -> Vec<&CreateSequence> {
         table
-            .serial_sequences()
-            .iter()
-            .filter_map(|sequence| {
-                self.get_sequence_impl(sequence.name())
-                    .filter(|visible| visible.same_catalog_identity(sequence))
+            .serial_sequence_ids()
+            .filter_map(|id| {
+                self.get_sequence_by_id(id)
+                    .map(|(_, definition)| definition)
             })
             .collect()
     }

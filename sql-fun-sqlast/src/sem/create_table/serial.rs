@@ -1,6 +1,6 @@
 //! Analysis owned by the semantic definitions in this module.
 
-use crate::sem::TableId;
+use crate::sem::{SequenceId, TableId};
 use crate::{
     ast::{
         Column as AstColumn, ColumnConstraint as AstColumnConstraint, Dialect as AstDialect,
@@ -40,12 +40,13 @@ impl SerialSequences {
         table: &TableName,
         column: &str,
         temporary: bool,
-    ) -> FullName {
+    ) -> (FullName, SequenceId) {
         let name = self.next_name(context, table, column);
         let mut sequence = CreateSequence::new(&name).with_temporary(temporary);
         sequence.stage_serial_owner(ColumnName::from(column));
+        let id = sequence.id();
         self.0.push(sequence);
-        name
+        (name, id)
     }
 
     fn next_name(&self, context: &impl ParseContext, table: &TableName, column: &str) -> FullName {

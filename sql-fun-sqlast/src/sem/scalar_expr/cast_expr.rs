@@ -3,8 +3,9 @@ use crate::{
     ast::{Dialect, Expr},
     names::{FullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, InputTypeConstraint, ParseContext, QueryNameResolution,
-        ResolvedCast, SemScalarExpr, TypeReference, WildcardQualifiers, WildcardRewriteError,
+        AnalysisError, AnalysisProblem, CreateSequence, InputTypeConstraint, ParseContext,
+        QueryNameResolution, ResolvedCast, SemScalarExpr, SequenceId, TypeReference,
+        WildcardQualifiers, WildcardRewriteError,
         parameter_resolution::ParameterResolution,
         scalar_expr::SemScalarExprNode,
         search_path::expand_relation_search_path,
@@ -19,8 +20,8 @@ pub struct ImplicitCastExpr {
     cast_target: TypeReference,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     result_may_be_null: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    sequence_reference: Option<FullName>,
+    #[serde(skip)]
+    sequence_reference: Option<SequenceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     element_result_may_be_null: Option<bool>,
 }
@@ -92,8 +93,8 @@ pub struct TypeCastExpr {
     arg: Box<SemScalarExpr>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     result_may_be_null: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    sequence_reference: Option<FullName>,
+    #[serde(skip)]
+    sequence_reference: Option<SequenceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     element_result_may_be_null: Option<bool>,
 }
@@ -283,10 +284,8 @@ fn cast_nullability(result_may_be_null: bool, operand: &SemScalarExpr) -> Option
 }
 
 impl TypeCastExpr {
-    pub(crate) fn rekey_sequence_reference(&mut self, old: &FullName, new: &FullName) {
-        if self.sequence_reference.as_ref() == Some(old) {
-            self.sequence_reference = Some(new.clone());
-        }
+    pub(crate) const fn bind_sequence(&mut self, id: SequenceId) {
+        self.sequence_reference = Some(id);
     }
 
     pub(crate) fn walk<V: SemanticVisitorMut>(
@@ -298,7 +297,7 @@ impl TypeCastExpr {
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
         if let Some(sequence) = &self.sequence_reference {
-            visitor.schema_sequence(sequence)?;
+            visitor.schema_sequence(*sequence)?;
         }
         self.resolution.visit_type(visitor)?;
         self.arg.visit(visitor)?;
@@ -307,12 +306,6 @@ impl TypeCastExpr {
 }
 
 impl ImplicitCastExpr {
-    pub(crate) fn rekey_sequence_reference(&mut self, old: &FullName, new: &FullName) {
-        if self.sequence_reference.as_ref() == Some(old) {
-            self.sequence_reference = Some(new.clone());
-        }
-    }
-
     pub(crate) fn walk<V: SemanticVisitorMut>(
         &mut self,
         visitor: &mut V,
@@ -322,7 +315,7 @@ impl ImplicitCastExpr {
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
         if let Some(sequence) = &self.sequence_reference {
-            visitor.schema_sequence(sequence)?;
+            visitor.schema_sequence(*sequence)?;
         }
         visitor.schema_type(&self.cast_target)?;
         self.value.visit(visitor)?;
@@ -437,7 +430,7 @@ fn bound_sequence(
     context: &impl ParseContext,
     target: &TypeReference,
     value: &SemScalarExpr,
-) -> Option<FullName> {
+) -> Option<SequenceId> {
     if context.dialect() != Dialect::postgres()
         || !target.same_catalog_type(&TypeReference::from_master_type_name("regclass"), context)
     {
@@ -448,7 +441,7 @@ fn bound_sequence(
     expand_relation_search_path(context, &name, |key| {
         context
             .object_kind(key)
-            .map(|_| context.get_sequence_impl(key).map(|_| key.clone()))
+            .map(|_| context.get_sequence_impl(key).map(CreateSequence::id))
     })
     .flatten()
 }

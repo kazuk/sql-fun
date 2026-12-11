@@ -1,5 +1,6 @@
 //! Direct, target-side catalog dependency registrations.
 
+use crate::sem::SequenceId;
 use crate::{
     ast::ObjectKind,
     context::{ParseContext, SchemaFileContext},
@@ -24,8 +25,8 @@ pub enum DependencyIdentity {
     Table(TableId),
     /// A bound ordinary or materialized view.
     View(ViewId),
-    /// A sequence identified by its canonical catalog name.
-    Sequence(FullName),
+    /// A bound sequence.
+    Sequence(SequenceId),
     /// A column qualified by its relation, including a composite backing relation.
     Column(FullName, ColumnName),
     /// A named column belonging to a bound table.
@@ -121,7 +122,12 @@ impl DependencyIdentity {
 
     pub(crate) fn requires_extension_removal(&self, context: &impl ParseContext) -> bool {
         let member = match self {
-            Self::Sequence(name) => OwnershipIdentity::named(ObjectKind::SEQUENCE, name),
+            Self::Sequence(id) => {
+                let Some((name, _)) = context.get_sequence_by_id(*id) else {
+                    return false;
+                };
+                OwnershipIdentity::named(ObjectKind::SEQUENCE, name)
+            }
             Self::View(id) => {
                 let Some((name, view)) = context.get_view_by_id(*id) else {
                     return false;
@@ -157,6 +163,7 @@ impl DependencyIdentity {
             | Self::InlineCheck(id, _, _)
             | Self::Constraint(id, _)
             | Self::InlineForeignKey(id, _) => Some(context.get_table_by_id(*id)?.0),
+            Self::Sequence(id) => Some(context.get_sequence_by_id(*id)?.0),
             Self::Type(reference) => reference.effective_name(context),
             Self::Cast(identity) => {
                 if let Some(name) = identity.source().effective_name(context) {
@@ -192,11 +199,9 @@ impl DependencyIdentity {
 
     pub(crate) const fn relation_name(&self) -> Option<&FullName> {
         match self {
-            Self::Relation(name)
-            | Self::Sequence(name)
-            | Self::Column(name, _)
-            | Self::Index(name) => Some(name),
-            Self::Table(_)
+            Self::Relation(name) | Self::Column(name, _) | Self::Index(name) => Some(name),
+            Self::Sequence(_)
+            | Self::Table(_)
             | Self::TableColumn(..)
             | Self::ColumnDefault(..)
             | Self::GeneratedColumn(..)

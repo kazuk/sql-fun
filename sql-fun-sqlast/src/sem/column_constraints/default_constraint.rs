@@ -1,10 +1,10 @@
 use crate::{
     ast::Expr as AstExpr,
-    names::{ColumnName, FullName, TableName},
+    names::{ColumnName, TableName},
     sem::{
         AnalysisError, ColumnConstraint, ColumnConstraintKind, ColumnConstraintTrait, ColumnRename,
-        ParseContext, ScalarAnalysisContext, SemScalarExpr,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        ParseContext, ScalarAnalysisContext, SemScalarExpr, SequenceId,
+        traversal::SemanticVisitorMut,
     },
 };
 
@@ -14,8 +14,6 @@ pub struct DefaultColumnConstraint {
     table_name: TableName,
     column_name: ColumnName,
     expr: SemScalarExpr,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    sequence_references: Vec<FullName>,
 }
 
 impl DefaultColumnConstraint {
@@ -36,28 +34,6 @@ impl DefaultColumnConstraint {
         self.table_name.rename_reference(old, new);
     }
 
-    /// Canonical sequence references bound during default expression analysis.
-    pub fn sequence_references(&self) -> &[FullName] {
-        &self.sequence_references
-    }
-
-    pub(crate) fn bind_serial_sequence(&mut self, sequence: FullName) {
-        self.sequence_references = vec![sequence];
-    }
-
-    pub(crate) fn rekey_sequence_reference(
-        &mut self,
-        old: &FullName,
-        new: &FullName,
-    ) -> Result<(), AnalysisError> {
-        for reference in &mut self.sequence_references {
-            if reference == old {
-                reference.clone_from(new);
-            }
-        }
-        self.expr.walk(&mut DefaultSequenceRekey { old, new })
-    }
-
     /// get default value expression
     pub const fn expr(&self) -> &SemScalarExpr {
         &self.expr
@@ -71,7 +47,6 @@ impl DefaultColumnConstraint {
             table_name: table_name.clone(),
             column_name: column_name.clone(),
             expr,
-            sequence_references: Vec::new(),
         }
     }
 }
@@ -117,45 +92,20 @@ impl DefaultColumnConstraint {
     ) -> Result<Self, AnalysisError> {
         let expr =
             SemScalarExpr::from_ast_in(expression, context, &ScalarAnalysisContext::default())?;
-        Self::from_analyzed_expression(table, column, expr)
+        Ok(Self::new(table, column, expr))
     }
 
-    fn from_analyzed_expression(
-        table: &TableName,
-        column: &ColumnName,
-        expr: SemScalarExpr,
-    ) -> Result<Self, AnalysisError> {
-        let mut references = DefaultReferences::default();
-        expr.visit(&mut references)?;
-        let mut default = Self::new(table, column, expr);
-        default.sequence_references = references.0;
-        Ok(default)
+    pub(crate) fn bind_serial_sequence(&mut self, id: SequenceId) -> Result<(), AnalysisError> {
+        self.expr.walk(&mut BindSerialSequence(id))
     }
 }
 
-#[derive(Default)]
-struct DefaultReferences(Vec<FullName>);
+struct BindSerialSequence(SequenceId);
 
-impl SemanticVisitor for DefaultReferences {
-    fn schema_sequence(&mut self, name: &FullName) -> Result<(), AnalysisError> {
-        if !self.0.contains(name) {
-            self.0.push(name.clone());
-        }
-        Ok(())
-    }
-}
-
-struct DefaultSequenceRekey<'a> {
-    old: &'a FullName,
-    new: &'a FullName,
-}
-
-impl SemanticVisitorMut for DefaultSequenceRekey<'_> {
+impl SemanticVisitorMut for BindSerialSequence {
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
-        match expression {
-            SemScalarExpr::TypeCast(cast) => cast.rekey_sequence_reference(self.old, self.new),
-            SemScalarExpr::ImplicitCast(cast) => cast.rekey_sequence_reference(self.old, self.new),
-            _ => {}
+        if let SemScalarExpr::TypeCast(cast) = expression {
+            cast.bind_sequence(self.0);
         }
         Ok(())
     }

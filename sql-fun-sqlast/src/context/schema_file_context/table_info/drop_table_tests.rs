@@ -37,7 +37,8 @@ fn inherited_drop_clears_both_dependency_directions_and_reuses_names() -> testre
     let row_type = DependencyIdentity::Type(TypeReference::bound(row, false));
     let array_type = DependencyIdentity::Type(TypeReference::bound(row, true));
     let column = DependencyIdentity::TableColumn(id, ColumnName::from("id"));
-    let sequence = DependencyIdentity::Sequence(sequence_name.clone());
+    let sequence =
+        DependencyIdentity::Sequence(parent.get_sequence_impl(&sequence_name).unwrap().id());
     assert!(parent.dependency_targets(&row_type).contains(&table));
     assert!(parent.dependency_targets(&array_type).contains(&row_type));
     assert!(parent.dependency_targets(&sequence).contains(&column));

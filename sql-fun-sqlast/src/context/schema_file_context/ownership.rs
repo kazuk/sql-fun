@@ -369,7 +369,8 @@ impl SchemaFileContext {
         let Some(definition) = self.get_sequence_impl(name).cloned() else {
             return Ok(());
         };
-        let alteration = AlterSequence::change_owner(name, owner, self.get_source_path_with_span());
+        let alteration =
+            AlterSequence::change_owner(&definition, owner, self.get_source_path_with_span());
         self.store_altered_sequence(name, definition, &alteration)
     }
 

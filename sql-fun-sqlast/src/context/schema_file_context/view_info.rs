@@ -15,7 +15,7 @@ use crate::{
     sem::{
         AlterView, AnalysisError, AnalysisProblem, CascadeRemoval, CascadeTarget, CreateTableAs,
         CreateView, DropView, ExtensionMembershipChange, Kind, OperatorIdentity, OwnershipIdentity,
-        TriggerIdentity, TypeReference, ViewId, ViewLike, ViewTombstone,
+        SequenceId, TriggerIdentity, TypeReference, ViewId, ViewLike, ViewTombstone,
         problem::CreationProblem,
         traversal::{SemanticVisitor, TypeReferences},
     },
@@ -178,8 +178,8 @@ impl SemanticVisitor for RelationReferences {
         }
     }
 
-    fn schema_sequence(&mut self, name: &FullName) -> Result<(), AnalysisError> {
-        let target = DependencyIdentity::Sequence(name.clone());
+    fn schema_sequence(&mut self, id: SequenceId) -> Result<(), AnalysisError> {
+        let target = DependencyIdentity::Sequence(id);
         if !self.sequences.contains(&target) {
             self.sequences.push(target);
         }
@@ -441,11 +441,13 @@ mod test_query_sequence_dependencies {
         let sibling = schema_creation::child(base.clone());
         let view_name = FullName::with_schema("public", "v");
         let view = DependencyIdentity::View(base.get_view_impl(&view_name).unwrap().id());
-        let sequence = |name| DependencyIdentity::Sequence(FullName::with_schema("public", name));
         let original_name = FullName::with_schema("public", "original");
-        let original = DependencyIdentity::Sequence(original_name.clone());
-        let replacement = sequence("replacement");
-        let renamed = sequence("renamed");
+        let id = base.get_sequence_impl(&original_name).unwrap().id();
+        let original = DependencyIdentity::Sequence(id);
+        let replacement_name = FullName::with_schema("public", "replacement");
+        let replacement =
+            DependencyIdentity::Sequence(base.get_sequence_impl(&replacement_name).unwrap().id());
+        let renamed_name = FullName::with_schema("public", "renamed");
 
         let assert_edge = |catalog: &dyn BaseParseContext, target: &DependencyIdentity| {
             let edges = catalog.direct_dependents(target);
@@ -469,11 +471,40 @@ mod test_query_sequence_dependencies {
         let child = schema_creation::apply(
             schema_creation::child(base.clone()),
             "ALTER SEQUENCE public.original RENAME TO renamed;
+             ALTER VIEW public.v ALTER COLUMN a SET DEFAULT 1;
              CREATE SEQUENCE public.original;",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
-        assert!(child.direct_dependents(&original).is_empty());
-        assert_edge(&child, &renamed);
+        let decoy = child.get_sequence_impl(&original_name).unwrap().id();
+        assert_ne!(id, decoy);
+        assert_eq!(child.get_sequence_by_id(id).unwrap().0, &renamed_name);
+        assert_eq!(sibling.get_sequence_by_id(id).unwrap().0, &original_name);
+        assert!(
+            child
+                .direct_dependents(&DependencyIdentity::Sequence(decoy))
+                .is_empty()
+        );
+        assert_edge(&child, &original);
+
+        let renamed_layer = child.freeze();
+        let dropped_decoy = schema_creation::apply(
+            schema_creation::child(renamed_layer.clone()),
+            "DROP SEQUENCE public.original RESTRICT;",
+        )?;
+        assert!(dropped_decoy.problems().is_empty());
+        assert!(dropped_decoy.get_sequence_by_id(decoy).is_none());
+        assert_edge(&dropped_decoy, &original);
+        let restricted =
+            schema_creation::apply(dropped_decoy, "DROP SEQUENCE public.renamed RESTRICT;")?;
+        assert_eq!(restricted.problems()[0].code(), "drop_sequence_dependency");
+        assert_edge(&restricted, &original);
+        let cascaded = schema_creation::apply(restricted, "DROP SEQUENCE public.renamed CASCADE;")?;
+        assert_eq!(cascaded.problems().len(), 1);
+        assert!(cascaded.get_sequence_by_id(id).is_none());
+        assert!(cascaded.get_view_impl(&view_name).is_none());
+        assert!(cascaded.direct_dependents(&original).is_empty());
+
+        let child = schema_creation::child(renamed_layer);
 
         let child = schema_creation::apply(
             child,
@@ -482,7 +513,7 @@ mod test_query_sequence_dependencies {
                        nextval('public.replacement'::regclass) AS b;",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
-        assert!(child.direct_dependents(&renamed).is_empty());
+        assert!(child.direct_dependents(&original).is_empty());
         assert_edge(&child, &replacement);
 
         let child = schema_creation::apply(child, "DROP VIEW public.v;")?;
@@ -1242,7 +1273,8 @@ mod registered_view_drop_tests {
         let counter = column_rename::name("counter");
         let consumer = column_rename::name("consumer");
         let column = ColumnName::from("id");
-        let sequence_id = DependencyIdentity::Sequence(counter.clone());
+        let sequence_id =
+            DependencyIdentity::Sequence(base.get_sequence_impl(&counter).unwrap().id());
         let owner_id = DependencyIdentity::ViewColumn(
             base.get_view_impl(&owner).unwrap().id(),
             ColumnName::from("output"),

@@ -499,15 +499,21 @@ impl RelationAlteration {
                 AlterSequence::resolve_rename(context, name, destination, if_exists, source)?;
             return Ok(SemAst::alter_sequence(&statement));
         }
-        if context.get_sequence(name).is_none() {
+        let sequence = context.get_sequence(name).cloned();
+        if sequence.is_none() {
             context.report_analysis_problem(AnalysisProblem::sequence_not_found(name))?;
         }
         let commands = syntax_commands
             .iter()
             .map(|command| AlterObjSubCommand::from_ast_owner(command, context))
             .collect::<Result<Vec<_>, _>>()?;
-        let mut statement = AlterSequence::new(name, &commands).with_source_location(source);
-        statement.validate_role_owner(context)?;
+        let mut statement = AlterSequence::new(
+            name,
+            sequence.as_ref().map(|definition| definition.id()),
+            &commands,
+        )
+        .with_source_location(source);
+        statement.validate_role_owner(context, sequence.as_ref())?;
         Ok(SemAst::alter_sequence(&statement))
     }
 }

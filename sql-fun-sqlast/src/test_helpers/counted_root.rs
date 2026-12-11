@@ -1,6 +1,6 @@
 use crate::context::{FrozenBaseContext, ParseContext, TypeInfoRead};
 use crate::names::FullName;
-use crate::sem::{TypeDefinition, TypeReference};
+use crate::sem::{CreateSequence, SequenceId, TypeDefinition, TypeReference};
 use crate::test_helpers::TestParseContext;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;

@@ -62,13 +62,9 @@ owning column and role owner, and bound column defaults follow the new name.
 Defaults that look up a sequence name at runtime still use their original
 expression.
 
-A bound sequence reference in a view query still retains the old sequence
-name after a rename. A subsequent `ALTER VIEW`, such as setting a column
-default, can register the dependency under that old name again. When this
-happens, `DROP SEQUENCE ... RESTRICT` can allow the renamed sequence to be
-dropped, and `CASCADE` can leave the dependent view in the catalog.
-[#1504](https://github.com/kazuk/sql-fun/issues/1504) tracks the move to stable
-sequence identities for bindings and dependency registrations.
+A view query that binds a sequence reference keeps its dependency on that
+sequence after a rename and after subsequent alterations to the view. Reusing
+the former name creates a separate sequence with its own dependencies.
 
 ## Drop sequences
 
@@ -93,10 +89,18 @@ A view query that binds a sequence reference, such as
 `nextval('public.item_ids'::regclass)`, also prevents removal under
 `RESTRICT`. With `CASCADE`, the dependent view is removed along with the
 sequence. A query that looks up a sequence name at runtime does not establish
-this dependency. See [Rename sequences](#rename-sequences) for the current
-limitation after a sequence rename.
+this dependency.
+
+A sequence reference in a view column default set by `ALTER VIEW` does not
+currently block `RESTRICT`. `CASCADE` can remove the sequence while leaving
+the view's default in place. [#1516](https://github.com/kazuk/sql-fun/issues/1516)
+tracks this behavior.
 
 ## Dialect and engine-specific behavior
+
+`ALTER SEQUENCE ... SET SCHEMA` is valid PostgreSQL SQL. Schema analysis does
+not currently move the sequence to the destination schema
+([#1518](https://github.com/kazuk/sql-fun/issues/1518)).
 
 The current metadata application is narrower than PostgreSQL's full sequence
 command behavior: increment/start/minimum/maximum/cache/cycle options and

@@ -16,8 +16,8 @@ use crate::{
         ConstraintChangeOutcome, ConstraintNames, ConstraintTarget, CreateIndex, CreateSequence,
         DefaultColumnConstraint, ForeignKeyColumnConstraint, ForeignKeyConstraint, ImplicitChange,
         IndirectionExpr, InsertArbiter, Kind, ObjectPrivilegeDeclaration, OwnerSpecification,
-        ReplicaIdentity, RuleIdentity, RuleReferences, SemScalarExpr, SourcePathWithSpan,
-        TriggerReferences, TypeReference,
+        ReplicaIdentity, RuleIdentity, RuleReferences, SemScalarExpr, SequenceId,
+        SourcePathWithSpan, TriggerReferences, TypeReference,
         alter_table::AlterObjSubCommand,
         problem::{AlterColumnProblem, CreationProblem},
         traversal::{RelationRenamer, SemanticVisitor, SemanticVisitorMut},
@@ -389,11 +389,26 @@ impl TableId {
     }
 }
 
+#[derive(Debug, Clone)]
+enum SerialSequence {
+    Staged(Box<CreateSequence>),
+    Published(SequenceId),
+}
+
+impl SerialSequence {
+    fn id(&self) -> SequenceId {
+        match self {
+            Self::Staged(sequence) => sequence.id(),
+            Self::Published(id) => *id,
+        }
+    }
+}
+
 /// `create table` SQL statement
 #[derive(Debug, Clone)]
 pub struct CreateTable {
     id: TableId,
-    serial_sequences: Vec<CreateSequence>,
+    serial_sequences: Vec<SerialSequence>,
     name: TableName,
     columns: ColumnCollection,
     triggers: TriggerReferences,
@@ -499,7 +514,11 @@ impl CreateTable {
     }
 
     pub(crate) fn record_added_sequences(&mut self, sequences: &[CreateSequence]) {
-        self.serial_sequences.extend_from_slice(sequences);
+        self.serial_sequences.extend(
+            sequences
+                .iter()
+                .map(|sequence| SerialSequence::Published(sequence.id())),
+        );
     }
 
     pub(crate) fn apply_added_column(
@@ -581,7 +600,10 @@ impl CreateTable {
     }
 
     pub(crate) fn retain_serial_sequences(&mut self, sequences: Vec<CreateSequence>) {
-        self.serial_sequences = sequences;
+        self.serial_sequences = sequences
+            .into_iter()
+            .map(|sequence| SerialSequence::Staged(Box::new(sequence)))
+            .collect();
     }
 
     pub(crate) fn permits_serial_creation(
@@ -589,7 +611,7 @@ impl CreateTable {
         context: &mut impl ParseContext,
         indexes: &[CreateIndex],
     ) -> Result<bool, AnalysisError> {
-        for sequence in &self.serial_sequences {
+        for sequence in self.staged_serial_sequences() {
             if !context.permits_relation_creation(
                 sequence.name(),
                 Kind::sequence(),
@@ -611,22 +633,23 @@ impl CreateTable {
         Ok(true)
     }
 
-    pub(crate) fn has_serial_sequence(&self, definition: &CreateSequence) -> bool {
+    pub(crate) fn staged_serial_sequences(&self) -> impl Iterator<Item = &CreateSequence> {
         self.serial_sequences
             .iter()
-            .any(|sequence| sequence.same_catalog_identity(definition))
+            .filter_map(|sequence| match sequence {
+                SerialSequence::Staged(definition) => Some(definition.as_ref()),
+                SerialSequence::Published(_) => None,
+            })
     }
 
-    pub(crate) fn rekey_serial_sequence(&mut self, old: &CreateSequence, new: &FullName) {
+    pub(crate) fn serial_sequence_ids(&self) -> impl Iterator<Item = SequenceId> + '_ {
+        self.serial_sequences.iter().map(SerialSequence::id)
+    }
+
+    pub(crate) fn publish_serial_sequences(&mut self) {
         for sequence in &mut self.serial_sequences {
-            if sequence.same_catalog_identity(old) {
-                *sequence = sequence.with_catalog_name(new);
-            }
+            *sequence = SerialSequence::Published(sequence.id());
         }
-    }
-
-    pub(crate) fn serial_sequences(&self) -> &[CreateSequence] {
-        &self.serial_sequences
     }
 
     /// Whether analyzed column and foreign-key declarations permit catalog application.
@@ -826,18 +849,6 @@ impl CreateTable {
         if let Some(column) = self.columns.get_column_mut(default.column_name()) {
             column.replace_default(Some(default.clone()));
         }
-    }
-
-    pub(crate) fn rekey_default_sequence(
-        &mut self,
-        column: &ColumnName,
-        old: &FullName,
-        new: &FullName,
-    ) -> Result<(), AnalysisError> {
-        let Some(definition) = self.columns.get_column_mut(column) else {
-            return AnalysisError::raise_unexpected_none("sequence default column");
-        };
-        definition.rekey_default_sequence(old, new)
     }
 
     pub(crate) fn clear_column_default(&mut self, column: &ColumnName) {

@@ -3,7 +3,7 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
-        ParseContext, RuleInfoWrite, TableInfoRead, TableInfoWrite,
+        GetSourcePathWithSpan, ParseContext, RuleInfoWrite, TableInfoRead, TableInfoWrite,
         dependency::{CatalogDependent, DependencyIdentity, DependencyRemovalSource},
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
@@ -447,7 +447,8 @@ impl SchemaFileContext {
         if let Some(owner) = alter_table.applied_owner() {
             self.change_dependent_sequence_owners(&TableName::from(key.clone()), owner);
         }
-        for index in indexes {
+        for mut index in indexes {
+            index.record_creation(Some(alter_table.get_source_path_with_span()));
             self.store_created_index(&index);
         }
         for sequence in alter_table.addition_sequences() {

@@ -172,8 +172,8 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >           (. // {}) | keys[0])),
 >       .dependencies.status]'
 > done
-["index:postgres.index_sample.entry%2Ekeys","Index","not_retained","not_retained","table:postgres.index_sample.entries",true,"NullTest",{"Integer":80},{"column":1,"target":12},["Expression","Asc","BoundColumn","Desc","Expression","Asc"],1,"Concrete","partial"]
-["index:public.entry%2Ekeys","Index","not_retained","not_retained","table:public.entries",false,null,null,null,["BoundColumn","Asc"],0,null,"partial"]
+["index:postgres.index_sample.entry%2Ekeys","Index","present","present","table:postgres.index_sample.entries",true,"NullTest",{"Integer":80},{"column":1,"target":12},["Expression","Asc","BoundColumn","Desc","Expression","Asc"],1,"Concrete","partial"]
+["index:public.entry%2Ekeys","Index","present","present","table:public.entries",false,null,null,null,["BoundColumn","Asc"],0,null,"partial"]
 ```
 
 ```scrut
@@ -207,6 +207,35 @@ true
 constraint
 owned_key
 id
+```
+
+## Index locations identify the statements that establish and alter the index
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> printf '%s\n' \
+>   'CREATE TABLE public.index_origins (id int4, other int4,' \
+>   '  CONSTRAINT index_origin_create UNIQUE (id));' \
+>   'ALTER TABLE public.index_origins ADD CONSTRAINT index_origin_alter UNIQUE (other);' \
+>   'CREATE INDEX index_origin_explicit ON public.index_origins(id);' \
+>   'ALTER INDEX public.index_origin_explicit SET (fillfactor = 80);' \
+>   'ALTER INDEX public.index_origin_explicit RENAME TO index_origin_renamed;' \
+>   >> sqlfun.develop.sql
+> for name in create alter renamed; do
+>   resource_id=$("$SQL_FUN_BIN" list-object --kind index \
+>     --name-prefix "index_origin_$name" --json | jq -r '.[0].resource_id')
+>   "$SQL_FUN_BIN" describe-object "$resource_id" |
+>     jq -c --rawfile sql sqlfun.develop.sql '
+>       def statement:
+>         [(.path | endswith("/sqlfun.develop.sql")),
+>          ($sql[.start:.end] | gsub("[[:space:]]+"; " ") | sub("^ "; "") |
+>           sub(";? $|;$"; ""))];
+>       [.creation.status, (.creation.value | statement), .alterations.status,
+>        [.alterations.value[] | statement]]'
+> done
+["present",[true,"CREATE TABLE public.index_origins (id int4, other int4, CONSTRAINT index_origin_create UNIQUE (id))"],"present",[]]
+["present",[true,"ALTER TABLE public.index_origins ADD CONSTRAINT index_origin_alter UNIQUE (other)"],"present",[]]
+["present",[true,"CREATE INDEX index_origin_explicit ON public.index_origins(id)"],"present",[[true,"ALTER INDEX public.index_origin_explicit SET (fillfactor = 80)"],[true,"ALTER INDEX public.index_origin_explicit RENAME TO index_origin_renamed"]]]
 ```
 
 ## Describe a registered dependent of an index

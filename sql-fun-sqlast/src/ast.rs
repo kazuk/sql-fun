@@ -524,6 +524,10 @@ impl StatementNode {
         Self::DropTable(value)
     }
 
+    fn drop_cast(value: drop_cast::DropCast) -> Self {
+        Self::DropCast(Box::new(value))
+    }
+
     const fn drop_operator(value: DropOperator) -> Self {
         Self::DropOperator(value)
     }

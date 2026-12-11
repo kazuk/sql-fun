@@ -1553,14 +1553,7 @@ impl CatalogDependent for DependentOperator {
         if !self.supports_removal(source) {
             todo!("remove dependent operator through its type dependency (#1506)");
         }
-        // Planned views and classes have already been removed. Replay any
-        // remaining family registrations for operators added directly to a family.
-        for action in DropOperator::direct_dependent_removals(context, &self.0) {
-            if matches!(action.target(), CascadeTarget::OperatorFamily(..)) {
-                action.remove(context)?;
-            }
-        }
-        context.remove_operator(&self.0)
+        DropOperator::remove_with_family_members(context, &self.0)
     }
 }
 
@@ -1575,7 +1568,7 @@ impl DependentOperatorClass {
 
 impl CatalogDependent for DependentOperatorClass {
     fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
-        source.is_type_drop()
+        source.is_type_drop() || source.is_operator_drop()
     }
 
     fn remove(
@@ -1681,7 +1674,7 @@ impl SchemaFileContext {
                     };
                     (
                         DependencyIdentity::Index(name.clone()),
-                        Arc::new(OwnedIndex(name.clone())),
+                        Arc::new(OwnedIndex::new(name.clone())),
                     )
                 }
                 DropDependencyKind::GeneratedColumn => {
@@ -1793,7 +1786,13 @@ impl CatalogDependent for DependentTableConstraint {
 }
 
 #[derive(Debug)]
-struct OwnedIndex(FullName);
+pub(super) struct OwnedIndex(FullName);
+
+impl OwnedIndex {
+    pub(super) const fn new(name: FullName) -> Self {
+        Self(name)
+    }
+}
 
 impl CatalogDependent for OwnedIndex {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {

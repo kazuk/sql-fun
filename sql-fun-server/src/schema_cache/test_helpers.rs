@@ -5,7 +5,6 @@ use crate::{
 use ::sql_fun_core::{Hasher, SqlFunArgs, SqlFunMetadata, SqlFunMetadataCollection};
 use std::{
     collections::HashMap,
-    fmt::Write,
     path::{Path, PathBuf},
 };
 
@@ -130,14 +129,6 @@ connector = 'orders-connector'
         let mut request = request;
         request["environments"]["SQL_FUN_EXTENSIONS"] = ::serde_json::json!("second@2.0,first@1.0");
         request
-    }
-
-    pub(crate) fn diagnostic_request(&self, count: usize) -> ::serde_json::Value {
-        let mut sql = String::new();
-        for index in 0..count {
-            ::std::writeln!(&mut sql, "DROP TABLE missing_{index};").unwrap();
-        }
-        self.rpc_request(&sql)
     }
 
     pub(crate) fn home(&self) -> &Path {

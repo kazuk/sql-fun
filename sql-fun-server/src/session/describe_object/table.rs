@@ -393,10 +393,9 @@ impl TableTarget<'_> {
             .collect();
         indexes.sort_unstable();
         let sequences = self
-            .table
-            .serial_sequences()
-            .iter()
-            .filter(|sequence| self.catalog.get_sequence_impl(sequence.name()).is_some())
+            .catalog
+            .serial_sequences_for_table(self.table)
+            .into_iter()
             .map(|sequence| format!("sequence:{}", resource_name(sequence.name())))
             .collect();
         let sqlite = Dialect::from(self.catalog.metadata()) == Dialect::sqlite();

@@ -608,7 +608,8 @@ mod test_analyze_drop_table {
             panic!("expect DropTable")
         };
         let (ast, result_context) =
-            DropTable::from_ast_and_apply(&node, test_context)?.into_parts();
+            DropTable::from_ast_and_apply(&node, test_context.with_dialect(Dialect::sqlite()))?
+                .into_parts();
         let Some(drop_table) = ast.as_drop_table() else {
             panic!("{ast:?} is not DropTable")
         };

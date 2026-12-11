@@ -1458,6 +1458,20 @@ impl CreateTable {
         self.constraints.values().filter_map(Constraint::as_check)
     }
 
+    pub(crate) fn remove_named_check(&mut self, name: &str) {
+        if self
+            .constraints
+            .get(name)
+            .is_some_and(|item| matches!(item, Constraint::Check(_)))
+        {
+            self.constraints.remove(name);
+            return;
+        }
+        for column in &mut self.columns.0 {
+            column.remove_named_check(name);
+        }
+    }
+
     pub(crate) fn table_check_expressions(&self) -> impl Iterator<Item = (&str, &SemScalarExpr)> {
         self.constraints.iter().filter_map(|(name, constraint)| {
             let check = constraint.as_check().filter(|check| check.can_apply())?;

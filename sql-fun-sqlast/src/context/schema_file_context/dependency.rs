@@ -8,7 +8,9 @@ use crate::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
         },
-        schema_file_context::{SchemaCatalog, type_info::CompositeAttribute},
+        schema_file_context::{
+            SchemaCatalog, table_info::NamedCheck, type_info::CompositeAttribute,
+        },
     },
     names::FullName,
     sem::{
@@ -223,10 +225,12 @@ impl SchemaCatalog {
             }
             DependencyIdentity::TableColumn(id, _)
             | DependencyIdentity::GeneratedColumn(id, _)
-            | DependencyIdentity::InlineCheck(id, _, _)
-            | DependencyIdentity::Constraint(id, _) => Arc::new(UnimplementedTypeRemoval(Some(
-                DependencyIdentity::Table(*id),
-            ))),
+            | DependencyIdentity::InlineCheck(id, _, _) => Arc::new(UnimplementedTypeRemoval(
+                Some(DependencyIdentity::Table(*id)),
+            )),
+            DependencyIdentity::Constraint(id, name) => {
+                Arc::new(NamedCheck::new(*id, name.clone()))
+            }
             DependencyIdentity::ViewColumn(id, _) => Arc::new(UnimplementedTypeRemoval(Some(
                 DependencyIdentity::View(*id),
             ))),
@@ -760,6 +764,43 @@ mod type_dependency_tests {
         );
         assert_edge(&parent, &class, &target, DependencyKind::Normal);
         assert_edge(&child, &storage_class, &target, DependencyKind::Normal);
+        Ok(())
+    }
+
+    #[test]
+    fn type_cascade_removes_named_checks_from_inherited_table() -> testresult::TestResult {
+        let parent = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE TABLE t (
+                 x integer CONSTRAINT inline_mood CHECK (NULL::mood[] IS NULL),
+                 CONSTRAINT table_mood CHECK (NULL::mood[] IS NULL),
+                 CONSTRAINT retained CHECK (x IS NOT NULL)
+             );",
+        )?
+        .freeze();
+        let name = FullName::with_schema("public", "t");
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP TYPE mood CASCADE",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        let table = child.get_table_impl(&name).unwrap();
+        assert!(table.constraint("table_mood").is_none());
+        assert!(
+            table
+                .named_inline_constraints("inline_mood")
+                .next()
+                .is_none()
+        );
+        assert!(table.constraint("retained").is_some());
+        let inherited = parent.get_table_impl(&name).unwrap();
+        assert!(inherited.constraint("table_mood").is_some());
+        assert!(
+            inherited
+                .named_inline_constraints("inline_mood")
+                .next()
+                .is_some()
+        );
         Ok(())
     }
 

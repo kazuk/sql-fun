@@ -3,17 +3,14 @@
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, IndexInfoRead, OperatorInfoRead, OwnershipInfoRead, ParseContext,
-        SchemaFileContext, TableInfoRead,
-        dependency::{
-            CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
-            DependencyRemovalSource,
-        },
+        BaseParseContext, OperatorInfoRead, OwnershipInfoRead, ParseContext, SchemaFileContext,
+        dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
+        schema_file_context::dependency::OwnedIndex,
     },
-    names::{ColumnName, FullName, OperatorName},
+    names::{ColumnName, OperatorName},
     sem::{
         AnalysisError, CreateIndex, IndexElement, MembershipExpr, OperatorIdentity,
-        OwnershipIdentity, SemScalarExpr, TableId, TypeCastExpr, TypeReference, ViewId,
+        OwnershipIdentity, SemScalarExpr, SequenceId, TableId, TypeCastExpr, TypeReference, ViewId,
         cast_resolution::CastResolution, traversal::SemanticVisitor,
     },
 };
@@ -34,7 +31,7 @@ impl SchemaFileContext {
         destination: &DependencyIdentity,
         replacement: &CreateIndex,
     ) {
-        let action = Arc::new(DependentIndex(replacement.name().clone()));
+        let action = Arc::new(OwnedIndex::new(replacement.name().clone()));
         for edge in self.direct_dependencies(original) {
             let target = match (edge.target(), replacement.owning_constraint()) {
                 (DependencyIdentity::Constraint(id, _), Some(constraint)) => {
@@ -67,7 +64,7 @@ impl SchemaFileContext {
             index.target().view_id().map(DependencyIdentity::View)
         };
         let index_identity = DependencyIdentity::Index(index.name().clone());
-        let action = Arc::new(DependentIndex(index.name().clone()));
+        let action = Arc::new(OwnedIndex::new(index.name().clone()));
         let types: Vec<_> = references
             .types
             .iter()
@@ -185,9 +182,8 @@ impl SemanticVisitor for IndexReferences<'_> {
         Ok(())
     }
 
-    fn schema_sequence(&mut self, name: &FullName) -> Result<(), AnalysisError> {
-        self.external
-            .push(DependencyIdentity::Sequence(name.clone()));
+    fn schema_sequence(&mut self, id: SequenceId) -> Result<(), AnalysisError> {
+        self.external.push(DependencyIdentity::Sequence(id));
         Ok(())
     }
 
@@ -258,40 +254,12 @@ impl SemanticVisitor for IndexReferences<'_> {
     }
 }
 
-#[derive(Debug)]
-struct DependentIndex(FullName);
-
-impl CatalogDependent for DependentIndex {
-    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
-        true
-    }
-
-    fn remove(
-        &self,
-        context: &mut SchemaFileContext,
-        _source: DependencyRemovalSource<'_>,
-    ) -> Result<(), AnalysisError> {
-        if let Some(index) = context.get_index_impl(&self.0)
-            && let Some(id) = index.target().table_id()
-            && let Some((name, table)) = context.get_table_by_id(id)
-        {
-            let name = name.clone();
-            let mut table = table.clone();
-            if table.clear_replica_identity_index(&self.0) {
-                context.inner.catalog.store_table(&name, &table);
-            }
-        }
-        Arc::make_mut(&mut context.inner.catalog.dropped_indexes).insert(self.0.clone());
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod test_index_dependencies {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, IndexInfoRead, ParseContext, TableInfoRead,
+            BaseParseContext, IndexInfoRead, ParseContext, SequenceInfoRead, TableInfoRead,
             dependency::{DependencyIdentity, DependencyKind},
         },
         names::{ColumnName, FullName},
@@ -379,6 +347,42 @@ mod test_index_dependencies {
         assert!(child.get_index_impl(&index).is_none());
         assert!(child.dependency_targets(&identity).is_empty());
         assert!(child.registered_dependents(&routine).is_empty());
+        assert!(parent.get_index_impl(&index).is_some());
+        Ok(())
+    }
+    #[test]
+    fn sequence_reference_survives_rename_and_name_reuse() -> testresult::TestResult {
+        use crate::test_helpers::{schema_creation, serial};
+
+        let original = FullName::with_schema("public", "original");
+        let renamed = FullName::with_schema("public", "renamed");
+        let index = FullName::with_schema("public", "seq_idx");
+        let identity = DependencyIdentity::Index(index.clone());
+        let parent = schema_creation::apply(
+            serial::context(),
+            "CREATE TABLE public.items (id integer);
+             CREATE SEQUENCE public.original;
+             CREATE INDEX seq_idx ON public.items (('public.original'::regclass));",
+        )?
+        .freeze();
+        let id = parent.get_sequence_impl(&original).unwrap().id();
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "ALTER SEQUENCE public.original RENAME TO renamed;
+             CREATE SEQUENCE public.original;
+             DROP SEQUENCE public.original RESTRICT;",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert_eq!(child.get_sequence_by_id(id).unwrap().0, &renamed);
+        assert!(
+            child
+                .dependency_targets(&identity)
+                .contains(&DependencyIdentity::Sequence(id))
+        );
+
+        let child = schema_creation::apply(child, "DROP SEQUENCE public.renamed CASCADE;")?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(child.get_index_impl(&index).is_none());
         assert!(parent.get_index_impl(&index).is_some());
         Ok(())
     }

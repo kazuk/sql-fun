@@ -449,7 +449,7 @@ impl SchemaFileContext {
         }
         for mut index in indexes {
             index.record_creation(Some(alter_table.get_source_path_with_span()));
-            self.store_created_index(&index);
+            self.store_created_index(&index)?;
         }
         for sequence in alter_table.addition_sequences() {
             self.inner.catalog.store_sequence(sequence.name(), sequence);

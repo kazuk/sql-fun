@@ -80,7 +80,8 @@ targets remain in the analysis catalog.
 
 For prefix and binary operator expressions in views, including `ANY` and
 `ALL` comparisons with arrays, `RESTRICT` rejects the drop and `CASCADE`
-removes dependent views. A dependent operator
+removes dependent views. This also applies to indexes with the resolved
+operator in an expression key or partial predicate. A dependent operator
 class also blocks `RESTRICT` and is removed by `CASCADE`. A family entry
 that can be removed independently is removed with its operator.
 

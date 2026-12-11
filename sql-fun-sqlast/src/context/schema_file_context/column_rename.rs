@@ -40,6 +40,10 @@ impl SchemaFileContext {
                 &DependencyIdentity::TableColumn(table.id(), column.clone()),
                 &DependencyIdentity::TableColumn(table.id(), destination.clone()),
             );
+            self.inner.catalog.rekey_dependency_target(
+                &DependencyIdentity::TableColumn(table.id(), column.clone()),
+                &DependencyIdentity::TableColumn(table.id(), destination.clone()),
+            );
             self.inner
                 .catalog
                 .move_column_default(&table, column, &destination)?;

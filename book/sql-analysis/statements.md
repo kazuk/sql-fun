@@ -257,11 +257,11 @@ overload, or omit the signature when the name identifies a unique function.
 `IF EXISTS` skips a missing target. An ambiguous name still produces a
 diagnostic.
 
-The default `RESTRICT` rejects removal when a view or materialized view
-depends on the function. `CASCADE` removes those dependent views, including
-views that query them or reference their composite row types. Analysis does
-not yet check or remove other
-dependents, such as triggers, rules and expression indexes. See
+The default `RESTRICT` rejects removal when a view, materialized view, or
+index has a recorded dependency on the function overload. `CASCADE` removes
+those dependents, including views that query removed views or reference
+their composite row types. Other dependents, such as triggers and rules,
+remain tracked in
 [#1185](https://github.com/kazuk/sql-fun/issues/1185).
 
 PostgreSQL `ALTER EXTENSION ... ADD` and `ALTER EXTENSION ... DROP` resolve

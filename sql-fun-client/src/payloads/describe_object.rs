@@ -141,6 +141,8 @@ impl DescribeLocation {
 pub enum DescribeReference {
     /// An independently identifiable catalog object.
     Object(DescribeObjectReference),
+    /// A column within its owning relation.
+    Column(DescribeColumnReference),
     /// A constraint with a retained name.
     Constraint(DescribeConstraintReference),
     /// An unnamed inline foreign key with a retained declaration position.
@@ -168,6 +170,39 @@ impl DescribeObjectReference {
     #[must_use]
     pub fn resource_id(&self) -> &str {
         &self.resource_id
+    }
+}
+
+/// A named column within its owning relation.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeColumnReference {
+    /// Canonical identity of the owning relation.
+    owner_resource_id: String,
+    /// Stored column name.
+    name: String,
+}
+
+impl DescribeColumnReference {
+    /// Construct a named column reference.
+    #[must_use]
+    pub fn new(owner_resource_id: &str, name: &str) -> Self {
+        Self {
+            owner_resource_id: owner_resource_id.to_owned(),
+            name: name.to_owned(),
+        }
+    }
+
+    /// Return the owning relation’s resource ID.
+    #[must_use]
+    pub fn owner_resource_id(&self) -> &str {
+        &self.owner_resource_id
+    }
+
+    /// Read the name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
     }
 }
 

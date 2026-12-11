@@ -211,7 +211,7 @@ impl TypeCastExpr {
         self.set_conversion(context, conversion.as_ref());
     }
 
-    pub(super) fn resolved_conversion(
+    pub(crate) fn resolved_conversion(
         context: &impl ParseContext,
         arg: &SemScalarExpr,
         target: &TypeReference,

@@ -1447,8 +1447,9 @@ mod registered_view_drop_tests {
         let materialized = column_rename::name("mv");
         let index = column_rename::name("mv_idx");
         let view_id = DependencyIdentity::View(catalog.get_view_impl(&view).unwrap().id());
-        let materialized_id =
-            DependencyIdentity::View(catalog.get_view_impl(&materialized).unwrap().id());
+        let id = catalog.get_view_impl(&materialized).unwrap().id();
+        let materialized_id = DependencyIdentity::View(id);
+        let index_column = DependencyIdentity::ViewColumn(id, ColumnName::from("n"));
         let index_id = DependencyIdentity::Index(index.clone());
         assert_eq!(
             catalog.dependency_targets(&materialized_id),
@@ -1456,7 +1457,7 @@ mod registered_view_drop_tests {
         );
         assert_eq!(
             catalog.dependency_targets(&index_id),
-            std::slice::from_ref(&materialized_id)
+            std::slice::from_ref(&index_column)
         );
 
         let result =
@@ -1469,7 +1470,7 @@ mod registered_view_drop_tests {
         for name in [&view, &materialized, &index] {
             assert!(applied.object_kind(name).is_none());
         }
-        for identity in [view_id, materialized_id, index_id] {
+        for identity in [view_id, materialized_id, index_column, index_id] {
             assert!(applied.registered_dependents(&identity).is_empty());
             assert!(applied.dependency_targets(&identity).is_empty());
         }
@@ -1572,7 +1573,10 @@ mod registered_view_drop_tests {
         let idx = column_rename::name("mv_key");
         let old = column_rename::name("mv_idx");
         let dependent = column_rename::name("dependent");
-        let identity = DependencyIdentity::View(catalog.get_view_impl(&mv).unwrap().id());
+        let identity = DependencyIdentity::ViewColumn(
+            catalog.get_view_impl(&mv).unwrap().id(),
+            ColumnName::from("n"),
+        );
         let edges = catalog.registered_dependents(&identity);
         assert!(
             edges

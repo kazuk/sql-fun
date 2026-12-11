@@ -151,6 +151,9 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >   '  (COALESCE(id, 0), id DESC, (CAST(id AS int4)))' \
 >   '  INCLUDE (extra) WITH (fillfactor = 80)' \
 >   '  WHERE id IS NOT NULL;' \
+>   'CREATE FUNCTION public.entry_index_key(int4) RETURNS int4' \
+>   "  LANGUAGE sql IMMUTABLE AS 'SELECT \$1';" \
+>   'CREATE INDEX entry_expression ON public.entries (public.entry_index_key(id));' \
 >   'ALTER INDEX postgres.index_sample."entry.keys"' \
 >   '  ALTER COLUMN 1 SET STATISTICS 12;' \
 >   'CREATE INDEX "entry.keys" ON public.entries(id);' \
@@ -170,10 +173,11 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >         [.keys[] | (.element | keys[0]), .order], (.includes | length),
 >         (.keys[2].element.Expression.TypeCast.target_type |
 >           (. // {}) | keys[0])),
->       .dependencies.status]'
+>       .dependencies.status,
+>       [.dependencies.value[] | [.kind, .owner_resource_id, .name]]]'
 > done
-["index:postgres.index_sample.entry%2Ekeys","Index","present","present","table:postgres.index_sample.entries",true,"NullTest",{"Integer":80},{"column":1,"target":12},["Expression","Asc","BoundColumn","Desc","Expression","Asc"],1,"Concrete","partial"]
-["index:public.entry%2Ekeys","Index","present","present","table:public.entries",false,null,null,null,["BoundColumn","Asc"],0,null,"partial"]
+["index:postgres.index_sample.entry%2Ekeys","Index","present","present","table:postgres.index_sample.entries",true,"NullTest",{"Integer":80},{"column":1,"target":12},["Expression","Asc","BoundColumn","Desc","Expression","Asc"],1,"Concrete","partial",[["column","table:postgres.index_sample.entries","id"],["column","table:postgres.index_sample.entries","extra"]]]
+["index:public.entry%2Ekeys","Index","present","present","table:public.entries",false,null,null,null,["BoundColumn","Asc"],0,null,"partial",[["column","table:public.entries","id"]]]
 ```
 
 ```scrut
@@ -181,6 +185,23 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 > "$SQL_FUN_BIN" describe-object index:public.old_index 2>&1 |
 > grep -o 'code: -32054, message: resource not found'
 code: -32054, message: resource not found
+```
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> function_id=$("$SQL_FUN_BIN" list-object --kind function \
+>   --name-prefix entry_index_key --json | jq -r '.[0].resource_id')
+> index_id=$("$SQL_FUN_BIN" list-object --kind index \
+>   --name-prefix entry_expression --json | jq -r '.[0].resource_id')
+> "$SQL_FUN_BIN" describe-object "$index_id" |
+>   jq -r --arg function_id "$function_id" '
+>     .dependencies.value |
+>     any(.resource_id == $function_id),
+>     any(.resource_id == "table:public.entries"),
+>     any(.kind == "column" and .name == "id")'
+true
+true
+true
 ```
 
 ## Describe a constraint-owned index
@@ -290,12 +311,16 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >     "$SQL_FUN_BIN" describe-object "$resource_id" |
 >       jq -r '.resource_id,
 >         .definition.attributes.value.relation.value.resource_id,
->         .dependencies.value[].resource_id'
+>         (.dependencies.value[] | .kind, .owner_resource_id, .name)'
 >   done
 index:public.bound_target
 table:public.renamed_target
+column
 table:public.renamed_target
+id
 index:public.bound_view
 materialized-view:public.indexed_view
+column
 materialized-view:public.indexed_view
+id
 ```

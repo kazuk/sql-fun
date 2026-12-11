@@ -2,7 +2,10 @@ use crate::{
     ast::{self, ObjectKind},
     context::{
         ParseContext,
-        dependency::{DependencyDropAnalysis, DependencyRegistration},
+        dependency::{
+            DependencyDropAnalysis, DependencyIdentity, DependencyRegistration,
+            DependencyRemovalSource,
+        },
     },
     names::FullName,
     sem::{
@@ -90,21 +93,63 @@ impl DropFunction {
             context
                 .report_analysis_problem(AnalysisProblem::DropFunctionDependency(name.into()))?;
         }
-        let dependency_removals = if applicable {
-            DependencyDropAnalysis::resolve_view_column_cascade(context, &dependent_views)?
-        } else {
-            Vec::new()
-        };
-        Ok(Self {
+        let mut statement = Self {
             targets,
             dependent_views,
-            dependency_removals,
+            dependency_removals: Vec::new(),
             source: context.get_source_path_with_span().cloned(),
             cascade,
             applicable,
-        })
+        };
+        if applicable {
+            statement.plan_registered_removals(context)?;
+        }
+        Ok(statement)
     }
 
+    fn plan_registered_removals(
+        &mut self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        let roots: Vec<_> = self
+            .targets
+            .iter()
+            .cloned()
+            .map(|identity| DependencyIdentity::Routine(identity.into()))
+            .chain(
+                self.dependent_views
+                    .iter()
+                    .copied()
+                    .map(DependencyIdentity::View),
+            )
+            .collect();
+        match DependencyDropAnalysis::default().resolve_all(context, &roots, self.cascade) {
+            Ok(removals) => {
+                let cause = Arc::new(self.clone());
+                let source =
+                    DependencyRemovalSource::from_function_drop(&cause).with_dependents(&removals);
+                if removals.iter().any(|edge| {
+                    !edge.supports_removal(source)
+                        || edge.dependent().requires_extension_removal(context)
+                }) {
+                    return AnalysisError::raise_unexpected_input(
+                        "unsupported DROP FUNCTION dependent removal",
+                    );
+                }
+                self.dependency_removals = removals;
+            }
+            Err(blocker) => {
+                let Some(name) = blocker.diagnostic_name(context).cloned() else {
+                    return AnalysisError::raise_unexpected_none("DROP FUNCTION dependent name");
+                };
+                self.applicable = false;
+                context.report_analysis_problem(AnalysisProblem::DropFunctionDependency(
+                    (&name).into(),
+                ))?;
+            }
+        }
+        Ok(())
+    }
     pub(crate) fn dependency_removals(&self) -> &[DependencyRegistration] {
         &self.dependency_removals
     }

@@ -144,29 +144,83 @@ impl DropOperator {
                 valid = false;
             }
         }
-        let dependency_removals = if valid {
-            let views: Vec<_> = dependent_removals
-                .iter()
-                .filter_map(|removal| {
-                    if let CascadeTarget::View(id) = removal.target() {
-                        Some(id)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            DependencyDropAnalysis::resolve_view_column_cascade(context, &views)?
-        } else {
-            Vec::new()
-        };
-        Ok(Self {
+        let mut statement = Self {
             source: context.get_source_path_with_span().cloned(),
             targets,
             behavior: ast.behavior(),
             valid,
             dependent_removals,
-            dependency_removals,
-        })
+            dependency_removals: Vec::new(),
+        };
+        if valid {
+            statement.plan_registered_removals(context)?;
+        }
+        Ok(statement)
+    }
+
+    fn plan_registered_removals(
+        &mut self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        let roots: Vec<_> =
+            self.targets
+                .iter()
+                .filter_map(|target| match target {
+                    DropOperatorTarget::Resolved(identity) => {
+                        Some(DependencyIdentity::operator(identity))
+                    }
+                    _ => None,
+                })
+                .chain(self.dependent_removals.iter().filter_map(
+                    |removal| match removal.target() {
+                        CascadeTarget::View(id) => Some(DependencyIdentity::View(id)),
+                        CascadeTarget::OperatorFamily(..) => None,
+                    },
+                ))
+                .collect();
+        match DependencyDropAnalysis::default().resolve_all(
+            context,
+            &roots,
+            self.behavior == DropBehavior::Cascade,
+        ) {
+            Ok(removals) => {
+                let source =
+                    DependencyRemovalSource::from_operator_drop(self).with_dependents(&removals);
+                if removals.iter().any(|edge| {
+                    !edge.supports_removal(source)
+                        || edge.dependent().requires_extension_removal(context)
+                }) {
+                    Self::reject(
+                        context,
+                        "unsupported DROP OPERATOR dependent removal".to_owned(),
+                    )?;
+                    self.valid = false;
+                } else {
+                    self.dependency_removals = removals;
+                }
+            }
+            Err(blocker) => {
+                let Some(name) = blocker.diagnostic_name(context) else {
+                    return AnalysisError::raise_unexpected_none("DROP OPERATOR dependent name");
+                };
+                Self::reject(
+                    context,
+                    format!("cannot drop operator because {name} depends on it"),
+                )?;
+                self.valid = false;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) const fn source(&self) -> Option<&SourcePathWithSpan> {
+        self.source.as_ref()
+    }
+
+    pub(crate) fn removes_view(&self, id: ViewId) -> bool {
+        self.dependent_removals
+            .iter()
+            .any(|removal| removal.target() == CascadeTarget::View(id))
     }
 
     fn resolve_target(
@@ -254,7 +308,7 @@ impl DropOperator {
         }
         context.apply_dependency_removals(
             &self.dependency_removals,
-            DependencyRemovalSource::from_operator_drop(self.source.as_ref()),
+            DependencyRemovalSource::from_operator_drop(self),
         )?;
         for target in &self.dependent_removals {
             target.remove(context)?;
@@ -376,6 +430,8 @@ mod tests {
 
     #[test]
     fn rejects_group_then_removes_one_overload_and_dependent_view() -> testresult::TestResult {
+        use crate::context::IndexInfoRead;
+
         let mut inventory = TestParseContext::default();
         inventory.set_get_search_path_result(&[SchemaName::from("public")]);
         for name in ["int4", "bool"] {
@@ -390,6 +446,8 @@ mod tests {
             "CREATE FUNCTION op(integer) RETURNS boolean LANGUAGE sql AS 'SELECT true'",
             "CREATE OPERATOR %% (LEFTARG=integer, RIGHTARG=integer, FUNCTION=op)",
             "CREATE OPERATOR %% (RIGHTARG=integer, FUNCTION=op)",
+            "CREATE TABLE indexed_values (n integer)",
+            "CREATE INDEX predicate_index ON indexed_values (n) WHERE n %% 1",
             "CREATE VIEW v AS SELECT 1 %% 1 AS n",
             "CREATE VIEW child_v AS SELECT n FROM v",
             "CREATE SEQUENCE counter OWNED BY child_v.n",
@@ -405,6 +463,7 @@ mod tests {
         let operator = OperatorName::from_parts(Some("public"), "%%");
         let view = FullName::with_schema("public", "v");
         let dependent = FullName::with_schema("public", "child_v");
+        let index = FullName::with_schema("public", "predicate_index");
         let replaced = FullName::with_schema("public", "replaced_v");
         let restricted = apply_ownership_sql(
             schema_layer(Path::new("restrict.sql"), &parent),
@@ -445,6 +504,8 @@ mod tests {
             assert!(child.get_view_impl(&view).is_none());
         }
         assert!(child.get_view_impl(&replaced).is_some());
+        assert!(child.get_index_impl(&index).is_none());
+        assert!(parent.get_index_impl(&index).is_some());
         assert!(parent.get_view_impl(&view).is_some());
         assert!(parent.get_view_impl(&dependent).is_some());
         assert!(parent.get_operator_op(&operator, true, true).is_some());

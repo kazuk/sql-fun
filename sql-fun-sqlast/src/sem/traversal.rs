@@ -113,6 +113,9 @@ pub(crate) trait SemanticVisitor {
     fn walk_source_column_values(&self) -> bool {
         true
     }
+    fn walk_whole_row_fields(&self) -> bool {
+        true
+    }
     fn enter_join(&mut self) {}
     fn join_right(&mut self) {}
     fn leave_join(&mut self, _using: &[ColumnName], _natural: bool, _alias: Option<&AliasSpec>) {}

@@ -20,3 +20,8 @@ CREATE FUNCTION public.drop_bound(anyelement) RETURNS anyelement LANGUAGE sql AS
 CREATE VIEW public.drop_bound_view AS SELECT public.drop_bound(1) AS value;
 CREATE FUNCTION public.drop_bound(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1';
 DROP FUNCTION public.drop_bound(anyelement) CASCADE;
+
+CREATE TABLE public.drop_index_probe (value integer);
+CREATE FUNCTION public.drop_index_key(integer) RETURNS integer
+    LANGUAGE sql IMMUTABLE AS 'SELECT $1';
+CREATE INDEX drop_index_expr ON public.drop_index_probe (public.drop_index_key(value));

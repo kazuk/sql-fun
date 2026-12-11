@@ -15,14 +15,15 @@ use crate::json_rpc::JsonRpcError;
 use crate::session::{
     describe_resolution::{ResolvedTarget, resolve},
     facade::Session,
-    resource_id::{ResourceKey, operator_id, resource_name, resource_type},
+    resource_id::{ResourceKey, operator_id, resource_name, resource_type, routine_id},
 };
 use ::sql_fun_server_api::{
     SqlFunServerApiError,
     payloads::{
-        DescribeConstraintReference, DescribeDefinition, DescribeInlineForeignKeyReference,
-        DescribeLocation, DescribeMetadata, DescribeObjectArgs, DescribeObjectReference,
-        DescribeObjectResponse, DescribeReference, DescribeTypeReference,
+        DescribeColumnReference, DescribeConstraintReference, DescribeDefinition,
+        DescribeInlineForeignKeyReference, DescribeLocation, DescribeMetadata, DescribeObjectArgs,
+        DescribeObjectReference, DescribeObjectResponse, DescribeReference, DescribeTypeReference,
+        ListObjectKind,
     },
 };
 use ::sql_fun_sqlast::{
@@ -304,10 +305,10 @@ fn reference(
             ));
         }
         DependencyIdentity::Index(name) => ("index", name),
-        DependencyIdentity::Table(id) => ("table", catalog.get_table_by_id(*id)?.0),
-        DependencyIdentity::View(id)
-        | DependencyIdentity::ViewDefault(id)
-        | DependencyIdentity::ViewColumn(id, _) => {
+        DependencyIdentity::Table(id) | DependencyIdentity::ColumnDefault(id, _) => {
+            ("table", catalog.get_table_by_id(*id)?.0)
+        }
+        DependencyIdentity::View(id) | DependencyIdentity::ViewDefault(id) => {
             let (name, view) = catalog.get_view_by_id(*id)?;
             let kind = if view.is_materialized() {
                 "materialized-view"
@@ -316,8 +317,24 @@ fn reference(
             };
             (kind, name)
         }
-        DependencyIdentity::TableColumn(id, _) | DependencyIdentity::ColumnDefault(id, _) => {
-            ("table", catalog.get_table_by_id(*id)?.0)
+        DependencyIdentity::TableColumn(id, column) => {
+            let owner = resource_name(catalog.get_table_by_id(*id)?.0);
+            return Some(DescribeReference::Column(DescribeColumnReference::new(
+                &format!("table:{owner}"),
+                column.as_str(),
+            )));
+        }
+        DependencyIdentity::ViewColumn(id, column) => {
+            let (name, view) = catalog.get_view_by_id(*id)?;
+            let kind = if view.is_materialized() {
+                "materialized-view"
+            } else {
+                "view"
+            };
+            return Some(DescribeReference::Column(DescribeColumnReference::new(
+                &format!("{kind}:{}", resource_name(name)),
+                column.as_str(),
+            )));
         }
         DependencyIdentity::Sequence(id) => ("sequence", catalog.get_sequence_by_id(*id)?.0),
         DependencyIdentity::Type(ty) => ("type", ty.name_in_catalog(catalog)?),
@@ -330,7 +347,20 @@ fn reference(
                 operator_id(&name, &left, &right).as_str(),
             )));
         }
-        DependencyIdentity::Routine(_) => return None,
+        DependencyIdentity::Routine(identity) => {
+            let function = catalog.find_exact_function(identity.name(), identity.arguments()?)?;
+            let overload = function.overload();
+            let id = routine_id(
+                ListObjectKind::Function,
+                identity.name(),
+                overload.params(),
+                overload.ret_type().as_ref(),
+                catalog,
+            );
+            return Some(DescribeReference::Object(DescribeObjectReference::from(
+                id.as_str(),
+            )));
+        }
         DependencyIdentity::Relation(name) | DependencyIdentity::Column(name, _) => {
             let kind = match catalog.object_kind(name)? {
                 Kind::Table => "table",

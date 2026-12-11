@@ -7,18 +7,18 @@ Code: `drop_function_dependency`. Severity: Error.
 ## When it is reported
 
 A PostgreSQL `DROP FUNCTION` with default or explicit `RESTRICT` targets a
-function used by a view or materialized view.
+function overload used by a view, materialized view, or index.
 
 ## What analysis knows and does not know
 
-The diagnostic identifies a dependent view in the selected catalog. The
+The diagnostic identifies a dependent schema object in the selected catalog. The
 statement leaves the function and its dependents available to later statements.
 For the scope of dependencies checked, see [DROP FUNCTION in the SQL Analysis
 Reference](../sql-analysis/statements.md#other-postgresql-utility-statements).
 
 ## How to address it
 
-Use `CASCADE` if the dependent views should also be removed.
+Use `CASCADE` if the dependent objects should also be removed.
 
 ## Example
 

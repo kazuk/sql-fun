@@ -131,12 +131,12 @@ application order, including renames. A complete history with no alterations
 is an empty list. An incomplete history is marked `partial` when some locations
 are available and `not_retained` when none are available.
 
-The dependency list reports direct catalog registrations. A column dependency
-identifies the owning relation and the column name. An ordinary index lists its referenced columns. An index with no plain key
-or INCLUDE column also lists its relation, even when expressions reference
-columns. A constraint-backed index lists the
-owning constraint. Reverse references include registered foreign keys that
-use the index. A `partial` list shows the retained references, and
+The dependency list reports direct catalog registrations. An ordinary index
+lists referenced columns by owning relation and column name. An index with no
+plain key or INCLUDE column also lists its relation, even when expressions
+reference columns. A constraint-backed index lists the owning constraint.
+Reverse references include registered foreign keys that use the index.
+A `partial` list shows the retained references, and
 `not_retained` indicates that there are no reportable registrations.
 Neither status establishes that all relationships are known.
 

@@ -1,5 +1,6 @@
 use crate::sem::TableId;
 use crate::{
+    context::BaseParseContext,
     error::AnalysisError,
     names::{FullName, TableName},
     sem::{CreateCompositeType, CreateDomain, CreateEnum, DropType, TypeDefinition, TypeReference},
@@ -244,5 +245,38 @@ impl GeneratedArrayNames {
             self.by_name.remove(&previous);
         }
         self.by_name.insert(name, element);
+    }
+}
+
+pub(super) fn type_reference_definition<'a>(
+    context: &'a impl BaseParseContext,
+    reference: &'a TypeReference,
+) -> Option<&'a TypeDefinition> {
+    match reference {
+        TypeReference::Bound(bound) => context.type_definition_impl(bound.id()),
+        TypeReference::Unresolved(_) => context.get_type(reference.full_name()?),
+        TypeReference::Failed(_) => None,
+        TypeReference::Dynamic(_) => reference.type_definition(),
+    }
+}
+
+pub(super) fn composite_member_base<'a>(
+    context: &'a impl BaseParseContext,
+    reference: &'a TypeReference,
+) -> Option<&'a TypeReference> {
+    let mut base = reference;
+    let mut visited = std::collections::HashSet::new();
+    loop {
+        if base.is_array() == Some(true) {
+            return Some(base);
+        }
+        if !visited.insert(base) {
+            return None;
+        }
+        let definition = type_reference_definition(context, base)?;
+        if !definition.is_domain() {
+            return Some(base);
+        }
+        base = definition.domain_base()?;
     }
 }

@@ -148,6 +148,22 @@ where
         self.type_definition_impl(id)
     }
 
+    /// Resolve the definition of a nominal or structural type reference.
+    fn type_reference_definition<'a>(
+        &'a self,
+        reference: &'a TypeReference,
+    ) -> Option<&'a TypeDefinition> {
+        type_info::type_reference_definition(self, reference)
+    }
+
+    /// Follow domains to the type that determines member projection.
+    fn composite_member_base<'a>(
+        &'a self,
+        reference: &'a TypeReference,
+    ) -> Option<&'a TypeReference> {
+        type_info::composite_member_base(self, reference)
+    }
+
     /// Resolve a written type with the existing dialect and search-path rules.
     fn resolve_bound_type(&self, written: &TypeReference) -> Option<TypeReference> {
         self.canonicalize_type_ref(written)

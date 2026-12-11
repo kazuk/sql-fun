@@ -1,7 +1,7 @@
 use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{Dialect, Name, TypeName},
-    context::{BaseParseContext, ParseContext, TypeId},
+    context::{ParseContext, TypeId},
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
         AnalysisError, AnalysisProblem, CastContext as SemCastContext,
@@ -524,18 +524,13 @@ impl TypeReference {
 
     pub(crate) fn definition_from_catalog<'a>(
         &'a self,
-        context: &'a impl BaseParseContext,
+        context: &'a impl ParseContext,
     ) -> Option<&'a TypeDefinition> {
-        match self {
-            Self::Bound(BoundTypeReference { id, .. }) => context.type_definition_impl(*id),
-            Self::Unresolved(name) => context.get_type(name.full_name()),
-            Self::Failed(_) => None,
-            Self::Dynamic(value) => Some(value.type_definition()),
-        }
+        context.type_reference_definition(self)
     }
 
     pub(crate) fn row_columns(&self, context: &impl ParseContext) -> Option<SemColumnCollection> {
-        let base = self.member_base(context)?;
+        let base = context.composite_member_base(self)?;
         if base.is_array() == Some(true) {
             return None;
         }
@@ -549,34 +544,13 @@ impl TypeReference {
         self.type_definition()?.owned_row_columns()
     }
 
-    pub(crate) fn member_base<'a>(
-        &'a self,
-        context: &'a impl BaseParseContext,
-    ) -> Option<&'a Self> {
-        let mut base = self;
-        let mut visited = std::collections::HashSet::new();
-        loop {
-            if base.is_array() == Some(true) {
-                return Some(base);
-            }
-            if !visited.insert(base.clone()) {
-                return None;
-            }
-            let definition = base.definition_from_catalog(context)?;
-            if !definition.is_domain() {
-                return Some(base);
-            }
-            base = definition.domain_base()?;
-        }
-    }
-
     /// Classify an invalid member access without replacing the original type.
     pub(crate) fn member_access_problem(
         &self,
         context: &impl ParseContext,
         member: &str,
     ) -> Option<AnalysisProblem> {
-        let base = self.member_base(context)?;
+        let base = context.composite_member_base(self)?;
         if self.row_columns(context).is_some()
             || (base.is_array() != Some(true) && base.is_record())
         {

@@ -738,8 +738,8 @@ impl TypeCastExpr {
 
 
 crate::sem::definition::definition_struct!(TypeCastExpr {
-    plain: [target_type],
-    nested: [arg],
+    plain: [],
+    nested: [target_type, arg],
     analysis: [
         resolution,
         result_may_be_null,

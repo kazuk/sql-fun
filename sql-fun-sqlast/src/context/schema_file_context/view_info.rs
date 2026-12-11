@@ -11,11 +11,12 @@ use crate::{
         },
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
-    names::{FullName, OperatorName, TableName},
+    names::{ColumnName, FullName, OperatorName, TableName},
     sem::{
         AlterView, AnalysisError, AnalysisProblem, CascadeRemoval, CascadeTarget, CreateTableAs,
         CreateView, DropView, ExtensionMembershipChange, Kind, OperatorIdentity, OwnershipIdentity,
-        SequenceId, TriggerIdentity, TypeReference, ViewId, ViewLike, ViewTombstone,
+        SequenceId, TriggerIdentity, TypeDefinition, TypeReference, ViewId, ViewLike,
+        ViewTombstone,
         problem::CreationProblem,
         traversal::{SemanticVisitor, TypeReferences},
     },
@@ -121,6 +122,8 @@ pub(super) struct ViewDependencies {
     defaults: Vec<DependencyIdentity>,
     query_types: Vec<TypeReference>,
     default_types: Vec<TypeReference>,
+    query_members: Vec<(TypeReference, ColumnName)>,
+    default_members: Vec<(TypeReference, ColumnName)>,
     operators: Vec<OperatorIdentity>,
 }
 
@@ -137,6 +140,8 @@ impl ViewDependencies {
             defaults: defaults.relations,
             query_types: query.types.into_types(),
             default_types: defaults.types.into_types(),
+            query_members: query.members,
+            default_members: defaults.members,
             operators: query.operators,
         })
     }
@@ -148,6 +153,7 @@ struct RelationReferences {
     sequences: Vec<DependencyIdentity>,
     operators: Vec<OperatorIdentity>,
     types: TypeReferences,
+    members: Vec<(TypeReference, ColumnName)>,
 }
 
 impl SemanticVisitor for RelationReferences {
@@ -190,6 +196,15 @@ impl SemanticVisitor for RelationReferences {
             self.sequences.push(target);
         }
         Ok(())
+    }
+
+    fn composite_member(&mut self, base: &TypeReference, member: &str) {
+        if !base.is_dynamic() {
+            let binding = (base.clone(), ColumnName::from(member));
+            if !self.members.contains(&binding) {
+                self.members.push(binding);
+            }
+        }
     }
 
     fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
@@ -323,6 +338,31 @@ impl SchemaCatalog {
         Ok(())
     }
 
+    fn composite_attribute_dependency(
+        &self,
+        base: &TypeReference,
+        member: &ColumnName,
+    ) -> Option<DependencyIdentity> {
+        let base = base.member_base(self)?;
+        if base.is_array() == Some(true) {
+            return None;
+        }
+        let DependencyIdentity::Type(TypeReference::Bound(bound)) =
+            self.catalog_type_dependency(base)?
+        else {
+            return None;
+        };
+        let (name, TypeDefinition::CompositeType(composite)) =
+            self.type_declaration_impl(bound.id())?
+        else {
+            return None;
+        };
+        if self.get_view_impl(name).is_some() || composite.get_member(member.as_str()).is_none() {
+            return None;
+        }
+        Some(DependencyIdentity::Column(name.clone(), member.clone()))
+    }
+
     fn register_view_dependencies(&mut self, id: ViewId, dependencies: &ViewDependencies) {
         let relation = DependencyIdentity::view(id);
         let default = DependencyIdentity::ViewDefault(id);
@@ -344,6 +384,12 @@ impl SchemaCatalog {
                     .iter()
                     .filter_map(|ty| self.catalog_type_dependency(ty)),
             )
+            .chain(
+                dependencies
+                    .query_members
+                    .iter()
+                    .filter_map(|(base, member)| self.composite_attribute_dependency(base, member)),
+            )
             .collect::<Vec<_>>();
         let removal = Arc::new(DependentView(id));
         for target in targets {
@@ -356,7 +402,10 @@ impl SchemaCatalog {
                 ),
             );
         }
-        if !dependencies.defaults.is_empty() || !dependencies.default_types.is_empty() {
+        if !dependencies.defaults.is_empty()
+            || !dependencies.default_types.is_empty()
+            || !dependencies.default_members.is_empty()
+        {
             let removal = Arc::new(DependentViewDefault(id));
             self.register_dependency(
                 relation.clone(),
@@ -376,6 +425,14 @@ impl SchemaCatalog {
                         .default_types
                         .iter()
                         .filter_map(|ty| self.catalog_type_dependency(ty)),
+                )
+                .chain(
+                    dependencies
+                        .default_members
+                        .iter()
+                        .filter_map(|(base, member)| {
+                            self.composite_attribute_dependency(base, member)
+                        }),
                 )
                 .collect();
             for target in targets {

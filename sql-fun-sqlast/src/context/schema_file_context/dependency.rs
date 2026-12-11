@@ -705,12 +705,17 @@ mod type_dependency_tests {
         Ok(())
     }
 
-    #[test]
-    fn type_cascade_removes_exact_operator_class_and_dependent_view() -> testresult::TestResult {
+    #[rstest::rstest]
+    #[case("CREATE TYPE mood AS ENUM ('ok');", "DROP TYPE mood CASCADE")]
+    #[case("CREATE TABLE mood (value integer);", "DROP TABLE mood CASCADE")]
+    fn type_cascade_removes_exact_operator_class_and_dependent_view(
+        #[case] declaration: &str,
+        #[case] drop: &str,
+    ) -> testresult::TestResult {
         use crate::{
-            context::ConflictInfoRead,
+            context::{ConflictInfoRead, OperatorFamilyInfoRead},
             names::{OperatorName, SchemaName},
-            sem::{OperatorIdentity, PgBuiltInType},
+            sem::{OperatorFamilyKey, OperatorIdentity, PgBuiltInType},
             test_helpers::conflict_masters::Masters,
         };
 
@@ -721,15 +726,15 @@ mod type_dependency_tests {
         context.set_search_path(&[SchemaName::from("public")]);
         let parent = schema_creation::apply(
             context,
-            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
-             CREATE TYPE mood AS ENUM ('ok');
+            &format!("CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
+             {declaration}
              CREATE FUNCTION matches(mood[], mood[]) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
              CREATE FUNCTION matches(integer, integer) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
              CREATE OPERATOR === (LEFTARG = mood[], RIGHTARG = mood[], FUNCTION = matches);
              CREATE OPERATOR === (LEFTARG = integer, RIGHTARG = integer, FUNCTION = matches);
              CREATE OPERATOR CLASS mood_ops FOR TYPE mood[] USING btree
                  AS OPERATOR 3 === (mood[], mood[]);
-             CREATE VIEW consumer AS SELECT NULL::mood[] === NULL::mood[] AS matched;",
+             CREATE VIEW consumer AS SELECT NULL::mood[] === NULL::mood[] AS matched;"),
         )?;
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());
         let operator = OperatorName::from_parts(Some("public"), "===");
@@ -741,10 +746,7 @@ mod type_dependency_tests {
             .unwrap();
         let integer = PgBuiltInType::int4().bind_if_known(&parent);
         let parent = parent.freeze();
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
-            "DROP TYPE mood CASCADE",
-        )?;
+        let child = schema_creation::apply(schema_creation::child(parent.clone()), drop)?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
         let class = FullName::with_schema("public", "mood_ops");
         let view = FullName::with_schema("public", "consumer");
@@ -752,6 +754,8 @@ mod type_dependency_tests {
         assert!(OperatorIdentity::resolve(&operator, Some(&integer), &integer, &child).is_some());
         assert!(child.operator_class_definition(&class, "btree").is_none());
         assert!(child.get_view_impl(&view).is_none());
+        let family = OperatorFamilyKey::new(class.clone(), "btree");
+        assert!(child.operator_family(&family).is_some());
         assert!(parent.operator_class_definition(&class, "btree").is_some());
         assert!(parent.get_view_impl(&view).is_some());
         Ok(())
@@ -1277,24 +1281,36 @@ mod type_dependency_tests {
         Ok(())
     }
 
-    #[test]
-    fn type_cascade_removes_exact_routine_and_its_view_consumers() -> testresult::TestResult {
+    #[rstest::rstest]
+    #[case("CREATE TYPE mood AS ENUM ('ok');", "DROP TYPE mood")]
+    #[case("CREATE TABLE mood (value integer);", "DROP TABLE mood")]
+    fn type_cascade_removes_exact_routine_and_its_view_consumers(
+        #[case] declaration: &str,
+        #[case] drop: &str,
+    ) -> testresult::TestResult {
         use crate::context::OwnershipInfoRead;
 
-        let parent = schema_creation::postgres(
-            "CREATE TYPE mood AS ENUM ('ok');
+        let parent = schema_creation::postgres(&format!(
+            "{declaration}
              CREATE FUNCTION f(integer DEFAULT CASE WHEN NULL::mood[] IS NULL THEN 1 ELSE 0 END)
                  RETURNS integer LANGUAGE SQL AS 'SELECT $1';
              CREATE FUNCTION f(text) RETURNS integer LANGUAGE SQL AS 'SELECT 2';
-             CREATE VIEW v AS SELECT f(42) AS value;",
-        )?;
+             CREATE VIEW v AS SELECT f(42) AS value;"
+        ))?;
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());
         let parent = parent.freeze();
         let name = FullName::with_schema("public", "f");
         let view = FullName::with_schema("public", "v");
+        let restricted = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            &format!("{drop} RESTRICT"),
+        )?;
+        assert!(!restricted.problems().is_empty());
+        assert_eq!(restricted.routine_definitions(&name).len(), 2);
+        assert!(restricted.get_view_impl(&view).is_some());
         let child = schema_creation::apply(
             schema_creation::child(parent.clone()),
-            "DROP TYPE mood CASCADE",
+            &format!("{drop} CASCADE"),
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
         let surviving = child.routine_definitions(&name);
@@ -1365,17 +1381,24 @@ mod type_dependency_tests {
     }
 
     #[test]
-    fn view_cascade_rejects_unsupported_routine_removal() -> testresult::TestResult {
+    fn view_cascade_removes_routine_using_its_array_type() -> testresult::TestResult {
+        use crate::context::OwnershipInfoRead;
+
         let context = schema_creation::postgres(
             "CREATE VIEW v AS SELECT 1 AS x;
              CREATE FUNCTION f(v[]) RETURNS integer LANGUAGE SQL AS 'SELECT 1';
              DROP VIEW v CASCADE;",
         )?;
-        assert!(context.problems().last().is_some());
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
         assert!(
             context
                 .get_view_impl(&FullName::with_schema("public", "v"))
-                .is_some()
+                .is_none()
+        );
+        assert!(
+            context
+                .routine_definitions(&FullName::with_schema("public", "f"))
+                .is_empty()
         );
         Ok(())
     }
@@ -1541,18 +1564,15 @@ impl DependentOperator {
 }
 
 impl CatalogDependent for DependentOperator {
-    fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
-        source.is_type_drop()
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
     }
 
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        source: DependencyRemovalSource<'_>,
+        _source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        if !self.supports_removal(source) {
-            todo!("remove dependent operator through its type dependency (#1506)");
-        }
         // Planned views and classes have already been removed. Replay any
         // remaining family registrations for operators added directly to a family.
         for action in DropOperator::direct_dependent_removals(context, &self.0) {
@@ -1574,8 +1594,8 @@ impl DependentOperatorClass {
 }
 
 impl CatalogDependent for DependentOperatorClass {
-    fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
-        source.is_type_drop()
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
     }
 
     fn remove(
@@ -1583,9 +1603,6 @@ impl CatalogDependent for DependentOperatorClass {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        if !self.supports_removal(source) {
-            todo!("remove dependent operator class through its type dependency (#1506)");
-        }
         let Some(class) = context.operator_class_definition(&self.0, &self.1) else {
             return AnalysisError::raise_unexpected_input("dependent operator class is missing");
         };

@@ -23,12 +23,18 @@ supported dependents, such as views that reference the removed column. The
 surviving table keeps its other columns in order, and its row type reflects
 the remaining columns. A failed multi-table drop leaves all targets and
 dependents in place.
+
+When a table's row or array type is used by a standalone composite type,
+CASCADE removes the affected attributes and keeps the composite and its array
+type. Views that use removed attributes are removed as well. CASCADE also
+removes dependent routine overloads, operators, and operator classes. Other
+overloads with the same name remain callable.
+
 Views with bound references to removed owned sequences remain subject to
 CASCADE after a [sequence rename](sequences.md#rename-sequences).
 
 When CASCADE requires a removal that analysis does not support, it reports
 `drop_table_unsupported_cascade` and leaves the catalog unchanged. This includes
-[unsupported consumers of generated types][types] and
 [unsupported view dependencies such as surviving view defaults][views].
 
 An owned sequence that belongs to an extension blocks RESTRICT outside that
@@ -56,6 +62,5 @@ visible. An absent target produces a diagnostic even with IF EXISTS.
   reports a required catalog removal that
   analysis cannot apply.
 
-[types]: https://github.com/kazuk/sql-fun/issues/1506
 [views]: https://github.com/kazuk/sql-fun/issues/1197
 [extension-sequence]: https://github.com/kazuk/sql-fun/issues/1510

@@ -28,8 +28,8 @@ impl DependentRoutine {
 }
 
 impl CatalogDependent for DependentRoutine {
-    fn supports_removal(&self, source: DependencyRemovalSource<'_>) -> bool {
-        source.is_type_drop()
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
     }
 
     fn remove(
@@ -37,9 +37,6 @@ impl CatalogDependent for DependentRoutine {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        if !self.supports_removal(source) {
-            todo!("remove dependent catalog object through its type dependency (#1197, #1506)");
-        }
         if let Some(extension) = context.extension_membership(&self.0) {
             let change =
                 ExtensionMembershipChange::removed(extension, &self.0, source.source_span());

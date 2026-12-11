@@ -84,6 +84,7 @@ pub(crate) trait SemanticVisitor {
     fn schema_function(&mut self, _name: &FullName) -> Result<(), AnalysisError> {
         Ok(())
     }
+    fn composite_member(&mut self, _base: &TypeReference, _member: &str) {}
     fn schema_type(&mut self, _reference: &TypeReference) -> Result<(), AnalysisError> {
         Ok(())
     }

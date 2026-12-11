@@ -77,8 +77,9 @@ that script is rejected while the extension still owns the view.
 A column default on a surviving view or a declaration that uses the view's
 row or array type can also block `RESTRICT`. `CASCADE` can remove a dependent
 column from a surviving table and remove its dependent constraints, indexes,
-and views. If a required removal is unsupported, schema analysis rejects the
-cascade before changing the schema. Dependencies inside
+and views. It also removes routine overloads whose signatures use the removed
+view's row or array type. If a required removal is unsupported, schema analysis
+rejects the cascade before changing the schema. Dependencies inside
 SQL-standard routine bodies still need separate catalog support.
 Further dependency coverage is tracked in
 [#1197](https://github.com/kazuk/sql-fun/issues/1197).

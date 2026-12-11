@@ -94,7 +94,7 @@
         {
           "name": "first",
           "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false},
-          "nullability": "nullable"
+          "nullability": "not_null"
         },
         {
           "name": "last",

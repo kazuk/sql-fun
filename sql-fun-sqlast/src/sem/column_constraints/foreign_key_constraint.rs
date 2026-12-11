@@ -3,7 +3,7 @@ use crate::{
         ColumnConstraint as AstColumnConstraint, Deferrability, ForeignKeyAction,
         ForeignKeyMatchType, TableConstraint as AstTableConstraint, Validity,
     },
-    context::ParseContext,
+    context::{ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnConstraint, ColumnConstraintKind, ColumnConstraintTrait, ColumnRename,
@@ -149,6 +149,15 @@ impl ForeignKeyColumnConstraint {
     pub(crate) const fn retain_catalog_binding(&mut self, slot: usize, omitted: bool) {
         self.catalog_slot = Some(slot);
         self.target_columns_omitted = omitted;
+    }
+
+    pub(crate) fn dependency_identity(&self, table: TableId) -> Option<DependencyIdentity> {
+        match self.name() {
+            Some(name) => Some(DependencyIdentity::Constraint(table, name.to_owned())),
+            None => self
+                .catalog_slot()
+                .map(|slot| DependencyIdentity::InlineForeignKey(table, slot)),
+        }
     }
 
     pub(crate) const fn catalog_slot(&self) -> Option<usize> {

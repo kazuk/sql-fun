@@ -24,7 +24,9 @@ CREATE TYPE public.cast_target AS ENUM ('item');
 CREATE CAST (public.cast_source[] AS public.cast_target) WITH INOUT;
 
 CREATE TYPE public.blocked_type AS ENUM ('item');
-CREATE TABLE public.blocked_type_consumer (value public.blocked_type PRIMARY KEY);
+CREATE TABLE public.blocked_type_consumer (value integer);
+CREATE RULE blocked_type_guard AS ON UPDATE TO public.blocked_type_consumer
+    DO ALSO SELECT NULL::public.blocked_type;
 
 CREATE TYPE public.attribute_type AS ENUM ('item');
 CREATE TYPE public.surviving_composite AS (removed public.attribute_type, retained integer);
@@ -37,7 +39,8 @@ CREATE TABLE public.surviving_table (
     generated integer GENERATED ALWAYS AS (
         CASE WHEN NULL::public.column_type[] IS NULL THEN 1 ELSE 0 END
     ) STORED,
-    last integer
+    last integer,
+    CONSTRAINT surviving_table_pk PRIMARY KEY (first, removed)
 );
 CREATE INDEX surviving_table_removed ON public.surviving_table (removed);
 CREATE VIEW public.column_consumer AS

@@ -62,7 +62,7 @@ impl ColumnDrop {
                         .get_table_impl(dependency.relation())
                         .is_some_and(|table| {
                             source.removes_table(table.id())
-                                || source.removes(&dependency.check_identity(table.id()))
+                                || source.removes(&dependency.constraint_identity(table.id()))
                         }),
                     DropDependencyKind::GeneratedColumn => source.removes(
                         &DependencyIdentity::TableColumn(id, dependency.member().into()),
@@ -122,7 +122,7 @@ impl ColumnDrop {
                     relation: name.clone(),
                     object: Some(name.clone()),
                     member: String::new(),
-                    inline_check: None,
+                    bound_constraint: None,
                     kind: DropDependencyKind::view(),
                     decision: DropDependencyDecision::Revalidate,
                 });
@@ -201,12 +201,11 @@ impl ColumnDrop {
             .expect("inserted dependency")
             .object = Some(object.clone());
     }
-    pub(crate) fn unnamed_check_dependency(
+    pub(crate) fn bound_constraint_dependency(
         &mut self,
         relation: FullName,
         member: &str,
-        column: &ColumnName,
-        ordinal: usize,
+        identity: DependencyIdentity,
         automatic: bool,
     ) {
         self.dependency(
@@ -217,8 +216,8 @@ impl ColumnDrop {
         );
         self.dependencies
             .last_mut()
-            .expect("inserted CHECK dependency")
-            .inline_check = Some((column.clone(), ordinal));
+            .expect("inserted constraint dependency")
+            .bound_constraint = Some(identity);
     }
 
     pub(crate) fn dependency(
@@ -239,7 +238,7 @@ impl ColumnDrop {
             relation,
             object: None,
             member: member.to_owned(),
-            inline_check: None,
+            bound_constraint: None,
             kind,
             decision,
         });

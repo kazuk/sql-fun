@@ -1494,6 +1494,10 @@ impl CreateTable {
             .filter_map(Constraint::as_foreign_key)
     }
 
+    pub(crate) fn catalog_constraint(&self, identity: &str) -> Option<&Constraint> {
+        self.constraints.get(identity)
+    }
+
     pub(crate) fn catalog_foreign_keys(
         &self,
     ) -> impl Iterator<Item = (&str, &ForeignKeyConstraint)> {

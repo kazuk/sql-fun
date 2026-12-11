@@ -143,9 +143,9 @@ impl CatalogDependent for CompositeTypeRelation {
 }
 
 #[derive(Debug)]
-struct DependentDomain(TypeId);
+struct DependentNamedType(TypeId);
 
-impl CatalogDependent for DependentDomain {
+impl CatalogDependent for DependentNamedType {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
         true
     }
@@ -198,7 +198,7 @@ impl SchemaCatalog {
             DependencyRegistration::new(
                 DependencyIdentity::Type(TypeReference::bound(id, false)),
                 DependencyKind::Normal,
-                Arc::new(DependentDomain(id)),
+                Arc::new(DependentNamedType(id)),
             ),
         );
     }
@@ -211,6 +211,15 @@ impl SchemaCatalog {
         let action: Arc<dyn CatalogDependent> = match dependent {
             DependencyIdentity::Column(name, column) => {
                 Arc::new(CompositeAttribute::new(name.clone(), column.clone()))
+            }
+            DependencyIdentity::Type(reference) => {
+                let DependencyIdentity::Type(TypeReference::Bound(bound)) =
+                    self.bind_type_dependency(dependent)
+                else {
+                    unreachable!("registered named type must have a catalog identity");
+                };
+                debug_assert_ne!(reference.is_array(), Some(true));
+                Arc::new(DependentNamedType(bound.id()))
             }
             DependencyIdentity::TableColumn(id, _)
             | DependencyIdentity::GeneratedColumn(id, _)
@@ -931,6 +940,31 @@ mod type_dependency_tests {
                 .iter()
                 .any(|edge| edge.dependent() == routine.dependent())
         );
+        Ok(())
+    }
+
+    #[test]
+    fn element_cascade_masks_the_inherited_base_type_and_array() -> testresult::TestResult {
+        use crate::context::TypeInfoRead;
+
+        let parent = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE TYPE wrapped;
+             CREATE TYPE wrapped (INPUT = input_fn, OUTPUT = output_fn, INTERNALLENGTH = 4, ELEMENT = mood);",
+        )?
+        .freeze();
+        let name = FullName::with_schema("public", "wrapped");
+        let array = FullName::with_schema("public", "_wrapped");
+        let id = parent.type_id_impl(&name).unwrap();
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP TYPE mood CASCADE",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(child.type_declaration_impl(id).is_none());
+        assert!(child.array_type_by_catalog_name(&array).is_none());
+        assert_eq!(parent.type_id_impl(&name), Some(id));
+        assert!(parent.array_type_by_catalog_name(&array).is_some());
         Ok(())
     }
 

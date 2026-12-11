@@ -187,12 +187,14 @@ impl WholeRowExpr {
         } else if let Some(id) = self.view_id() {
             visitor.schema_view(id)?;
         }
+        if visitor.walk_whole_row_fields() {
         let kind = if self.is_nominal_relation() {
             ColumnReferenceKind::WholeRowField
         } else {
             ColumnReferenceKind::Expression
         };
         self.fields.visit(visitor, kind)?;
+        }
         Ok(())
     }
 }

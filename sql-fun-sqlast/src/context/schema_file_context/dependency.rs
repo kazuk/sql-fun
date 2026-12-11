@@ -1,3 +1,4 @@
+use super::index_info::DependentIndex;
 use crate::sem::TableId;
 use crate::{
     ast::{Dialect, ObjectKind},
@@ -4465,51 +4466,32 @@ impl SchemaFileContext {
         self.inner
             .catalog
             .rekey_dependency_target(&original, &destination);
+        self.rename_index_dependencies(&original, &destination, replacement);
         self.clear_dependencies(&original);
         Arc::make_mut(&mut self.inner.catalog.dropped_indexes).insert(old.clone());
-        self.store_created_index(replacement);
+        self.inner.catalog.store_index(replacement);
         Ok(())
     }
 
-    pub(super) fn store_created_index(&mut self, index: &CreateIndex) {
-        self.inner.catalog.store_index(index);
-        self.register_index_owner(index);
-    }
-
-    pub(super) fn register_index_owner(&mut self, index: &CreateIndex) {
-        if self.dialect() != Dialect::postgres() {
-            return;
-        }
-        let target = index.target();
-        let identity = DependencyIdentity::Index(index.name().clone());
-        let removal = Arc::new(OwnedIndex(index.name().clone()));
-        // PostgreSQL can reach the index through its operator class. The
-        // stored index definition retains the method for all index kinds.
-        if let Some(method) = self.access_method(index.access_method())
-            && method.kind() == AccessMethodKind::Index
-        {
+    fn rename_index_dependencies(
+        &mut self,
+        original: &DependencyIdentity,
+        destination: &DependencyIdentity,
+        replacement: &CreateIndex,
+    ) {
+        let action = Arc::new(DependentIndex(replacement.name().clone()));
+        for edge in self.direct_dependencies(original) {
+            let target = match (edge.target(), replacement.owning_constraint()) {
+                (DependencyIdentity::Constraint(id, _), Some(constraint)) => {
+                    DependencyIdentity::Constraint(*id, constraint.to_owned())
+                }
+                (target, _) => target.clone(),
+            };
             self.register_dependency(
-                DependencyIdentity::AccessMethod(method.name().to_owned()),
-                DependencyRegistration::new(
-                    identity.clone(),
-                    DependencyKind::Normal,
-                    removal.clone(),
-                ),
+                target,
+                DependencyRegistration::new(destination.clone(), edge.kind(), action.clone()),
             );
         }
-        let action = DependencyRegistration::new(identity, DependencyKind::Owned, removal);
-        if let Some(id) = target.table_id() {
-            if let Some(constraint) = index.owning_constraint() {
-                self.register_dependency(
-                    DependencyIdentity::Constraint(id, constraint.to_owned()),
-                    action.clone(),
-                );
-            }
-            self.register_dependency(DependencyIdentity::Table(id), action);
-        } else if let Some(id) = target.view_id() {
-            self.register_dependency(DependencyIdentity::View(id), action);
-        }
-    }
 
     pub(super) fn register_new_foreign_keys(
         &mut self,

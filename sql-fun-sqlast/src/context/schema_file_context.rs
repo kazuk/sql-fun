@@ -68,6 +68,7 @@ mod dependency;
 mod event_trigger_info;
 mod foreign_data_info;
 mod func_info;
+mod index_info;
 mod language_info;
 #[cfg(test)]
 mod name_identity_tests;
@@ -2165,7 +2166,7 @@ impl ParseContext for SchemaFileContext {
             return AnalysisError::raise_unexpected_none("index target table");
         }
         index.record_creation(self.get_source_path_with_span());
-        self.store_created_index(&index);
+        self.store_created_index(&index)?;
         Ok(self)
     }
 }

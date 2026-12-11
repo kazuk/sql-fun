@@ -25,6 +25,11 @@ pub trait CastInfoRead {
         target: &TypeReference,
     ) -> Option<&CastDefinition>;
 
+    /// Whether this layer masks an inherited declaration for this pair.
+    fn local_cast_is_removed(&self, _source: &TypeReference, _target: &TypeReference) -> bool {
+        false
+    }
+
     /// Source keys of declarations in this layer.
     fn local_cast_sources(&self) -> Vec<TypeReference>;
 
@@ -33,11 +38,12 @@ pub trait CastInfoRead {
 
     /// Whether an exact declaration exists in the current or inherited layers.
     fn has_declared_cast(&self, source: &TypeReference, target: &TypeReference) -> bool {
-        self.local_declared_cast(source, target).is_some()
-            || matches!(
-                self.cast_catalog_layer(),
-                CastCatalogLayer::Schema(parent) if parent.has_declared_cast(source, target)
-            )
+        !self.local_cast_is_removed(source, target)
+            && (self.local_declared_cast(source, target).is_some()
+                || matches!(
+                    self.cast_catalog_layer(),
+                    CastCatalogLayer::Schema(parent) if parent.has_declared_cast(source, target)
+                ))
     }
 }
 
@@ -64,6 +70,14 @@ impl<'a> CastDeclarationLayer<'a> {
         target: &TypeReference,
     ) -> Option<&'a CastDefinition> {
         self.0.local_declared_cast(source, target)
+    }
+
+    pub(crate) fn local_cast_is_removed(
+        self,
+        source: &TypeReference,
+        target: &TypeReference,
+    ) -> bool {
+        self.0.local_cast_is_removed(source, target)
     }
 
     pub(crate) fn local_cast_sources(self) -> Vec<TypeReference> {

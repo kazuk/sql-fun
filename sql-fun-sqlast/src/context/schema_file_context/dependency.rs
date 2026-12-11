@@ -10,6 +10,7 @@ use crate::{
         },
         schema_file_context::{
             SchemaCatalog,
+            cast_info::DependentCast,
             func_info::DependentRoutine,
             table_info::{DependentColumn, NamedCheck},
             type_info::CompositeAttribute,
@@ -238,6 +239,7 @@ impl SchemaCatalog {
             DependencyIdentity::Constraint(id, name) => {
                 Arc::new(NamedCheck::new(*id, name.clone()))
             }
+            DependencyIdentity::Cast(identity) => Arc::new(DependentCast::new(identity.clone())),
             DependencyIdentity::Routine(identity) => {
                 Arc::new(DependentRoutine::new(identity.clone()))
             }
@@ -1095,6 +1097,39 @@ mod type_dependency_tests {
         assert!(child.array_type_by_catalog_name(&array).is_none());
         assert_eq!(parent.type_id_impl(&name), Some(id));
         assert!(parent.array_type_by_catalog_name(&array).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn type_cascade_masks_an_inherited_cast_without_masking_other_targets() -> testresult::TestResult
+    {
+        use crate::context::{CastInfoRead, TypeInfoRead};
+
+        let parent = schema_creation::postgres(
+            "CREATE TYPE source AS ENUM ('ok');
+             CREATE TYPE target AS ENUM ('ok');
+             CREATE CAST (source[] AS target) WITH INOUT;
+             CREATE CAST (source[] AS integer) WITH INOUT;",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let source_id = parent
+            .type_id_impl(&FullName::with_schema("public", "source"))
+            .unwrap();
+        let target_id = parent
+            .type_id_impl(&FullName::with_schema("public", "target"))
+            .unwrap();
+        let source = TypeReference::bound(source_id, true);
+        let target = TypeReference::bound(target_id, false);
+        let integer = crate::sem::PgBuiltInType::int4().bind_if_known(&parent);
+        let parent = parent.freeze();
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP TYPE target CASCADE",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(!child.has_declared_cast(&source, &target));
+        assert!(child.has_declared_cast(&source, &integer));
+        assert!(parent.has_declared_cast(&source, &target));
         Ok(())
     }
 
@@ -2417,8 +2452,7 @@ mod tests {
         let mut context = schema_creation::postgres(
             "CREATE TYPE public.free AS ENUM ('value');
              CREATE TYPE public.used AS ENUM ('value');
-             CREATE TABLE public.consumer (items public.used[]);
-             CREATE CAST (public.used[] AS public.free) WITH INOUT;",
+             CREATE TABLE public.consumer (items public.used[] PRIMARY KEY);",
         )?;
         let free = FullName::with_schema("public", "free");
         let used = FullName::with_schema("public", "used");

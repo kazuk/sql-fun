@@ -338,6 +338,10 @@ impl<'a> DependencyRemovalSource<'a> {
         }
     }
 
+    pub(crate) const fn is_type_drop(self) -> bool {
+        matches!(self.statement, RemovalStatement::DropType(_))
+    }
+
     pub(crate) const fn is_table_drop(self) -> bool {
         matches!(self.statement, RemovalStatement::DropTable(_))
     }

@@ -229,6 +229,14 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().local_declared_cast(source, target)
             }
 
+            fn local_cast_is_removed(
+                &self,
+                source: &TypeReference,
+                target: &TypeReference,
+            ) -> bool {
+                self.$catalog().local_cast_is_removed(source, target)
+            }
+
             fn local_cast_sources(&self) -> Vec<TypeReference> {
                 self.$catalog().local_cast_sources()
             }

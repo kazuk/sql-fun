@@ -148,7 +148,8 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >   'CREATE SCHEMA index_sample;' \
 >   'CREATE TABLE postgres.index_sample.entries(id int4, extra int4);' \
 >   'CREATE UNIQUE INDEX "entry.keys" ON postgres.index_sample.entries' \
->   '  (COALESCE(id, 0), id DESC) INCLUDE (extra) WITH (fillfactor = 80)' \
+>   '  (COALESCE(id, 0), id DESC, (CAST(id AS int4)))' \
+>   '  INCLUDE (extra) WITH (fillfactor = 80)' \
 >   '  WHERE id IS NOT NULL;' \
 >   'ALTER INDEX postgres.index_sample."entry.keys"' \
 >   '  ALTER COLUMN 1 SET STATISTICS 12;' \
@@ -166,11 +167,13 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >         .unique, (.predicate | (. // {}) | keys[0]), .settings.storage_parameters.fillfactor,
 >         .settings.statistics_targets[0]),
 >       (.definition.children.value |
->         [.keys[] | (.element | keys[0]), .order], (.includes | length)),
+>         [.keys[] | (.element | keys[0]), .order], (.includes | length),
+>         (.keys[2].element.Expression.TypeCast.target_type |
+>           (. // {}) | keys[0])),
 >       .dependencies.status]'
 > done
-["index:postgres.index_sample.entry%2Ekeys","Index","not_retained","not_retained","table:postgres.index_sample.entries",true,"NullTest",{"Integer":80},{"column":1,"target":12},["Expression","Asc","BoundColumn","Desc"],1,"partial"]
-["index:public.entry%2Ekeys","Index","not_retained","not_retained","table:public.entries",false,null,null,null,["BoundColumn","Asc"],0,"partial"]
+["index:postgres.index_sample.entry%2Ekeys","Index","not_retained","not_retained","table:postgres.index_sample.entries",true,"NullTest",{"Integer":80},{"column":1,"target":12},["Expression","Asc","BoundColumn","Desc","Expression","Asc"],1,"Concrete","partial"]
+["index:public.entry%2Ekeys","Index","not_retained","not_retained","table:public.entries",false,null,null,null,["BoundColumn","Asc"],0,null,"partial"]
 ```
 
 ```scrut

@@ -19,7 +19,9 @@ CASCADE also removes supported dependents, including dependent views, foreign
 keys on surviving tables, and defaults on surviving tables that reference a
 removed owned sequence. It can also remove a column on a surviving table
 that uses the dropped table's row or array type, along with that column's
-supported dependents. A failed multi-table drop leaves all targets and
+supported dependents, such as views that reference the removed column. The
+surviving table keeps its other columns in order, and its row type reflects
+the remaining columns. A failed multi-table drop leaves all targets and
 dependents in place.
 Views with bound references to removed owned sequences remain subject to
 CASCADE after a [sequence rename](sequences.md#rename-sequences).

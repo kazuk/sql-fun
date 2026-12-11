@@ -140,14 +140,18 @@ const fn foreign_key_action(action: &ForeignKeyAction) -> DescribeForeignKeyActi
     }
 }
 
-fn expression(value: &SemScalarExpr) -> Result<::serde_json::Value, JsonRpcError> {
-    ::serde_json::to_value(value).map_err(|error| {
+fn expression(
+    catalog: &dyn BaseParseContext,
+    value: &SemScalarExpr,
+) -> Result<::serde_json::Value, JsonRpcError> {
+    ::serde_json::to_value(value.definition_in(catalog)).map_err(|error| {
         tracing::error!(%error, "could not serialize retained expression");
         JsonRpcError::describe_error(-32603, "could not serialize retained expression")
     })
 }
 
 fn column_declaration(
+    catalog: &dyn BaseParseContext,
     column: &ColumnDefinition,
 ) -> Result<DescribeColumnDeclaration, JsonRpcError> {
     let mut identity_always = None;
@@ -163,7 +167,7 @@ fn column_declaration(
             ColumnConstraint::Identity(identity) => identity_always = Some(identity.is_always()),
             ColumnConstraint::Generated(definition) => {
                 generated = Some(DescribeGeneratedColumn::new(
-                    expression(definition.expression())?,
+                    expression(catalog, definition.expression())?,
                     definition
                         .mode()
                         .map(|mode| *mode == GeneratedColumnMode::Stored),
@@ -176,7 +180,10 @@ fn column_declaration(
         }
     }
     Ok(DescribeColumnDeclaration::new(
-        column.default_expression().map(expression).transpose()?,
+        column
+            .default_expression()
+            .map(|value| expression(catalog, value))
+            .transpose()?,
         identity_always,
         generated,
         collation,
@@ -207,7 +214,7 @@ fn inline_constraints(
             ColumnConstraint::Check(check) => (
                 check.name(),
                 Wire::Check(DescribeCheckConstraint::new(
-                    expression(check.expr())?,
+                    expression(catalog, check.expr())?,
                     check.no_inherit(),
                     check.enforced(),
                     None,
@@ -300,7 +307,7 @@ impl TableTarget<'_> {
                 .get_type()
                 .map(|data_type| type_reference(self.catalog, data_type, column.requested_type())),
             column.is_not_null(),
-            column_declaration(column)?,
+            column_declaration(self.catalog, column)?,
             inline_constraints(self.catalog, column)?,
         ))
     }
@@ -313,7 +320,7 @@ impl TableTarget<'_> {
         use DescribeTableConstraintKind as Wire;
         let kind = match constraint {
             Constraint::Check(check) => Wire::Check(DescribeCheckConstraint::new(
-                expression(check.expression())?,
+                expression(self.catalog, check.expression())?,
                 check.no_inherit(),
                 check.enforced(),
                 Some(check.validated()),

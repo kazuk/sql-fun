@@ -768,6 +768,7 @@ impl<C: ParseContext> SchemaCasts<'_, C> {
         } else if !self.local_cast_is_removed(source_type, target_type)
             && let Some(cast) = self.parent.get_explicit_cast(source_type, target_type)
             && (cast.element_conversion().is_none()
+                || !self.is_array_pair(source_type, target_type)
                 || !self.local_cast_is_removed(
                     &source_type.element_type(),
                     &target_type.element_type(),

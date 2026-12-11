@@ -54,6 +54,11 @@ pub trait CascadeRemoval: std::fmt::Debug + Send + Sync {
     /// Dependency diagnostic for RESTRICT, or absence for automatic removal.
     fn restrict_problem(&self, name: Option<&FullName>) -> Option<String>;
 
+    /// Operator classes removed by this action, when it represents family changes.
+    fn operator_classes(&self) -> &[FullName] {
+        &[]
+    }
+
     /// Clone the registered action.
     fn clone_box(&self) -> Box<dyn CascadeRemoval>;
 
@@ -230,6 +235,16 @@ impl DropOperator {
         Ok(DropOperatorTarget::Rejected)
     }
 
+    pub(crate) fn direct_dependent_removals(
+        context: &impl ParseContext,
+        identity: &OperatorIdentity,
+    ) -> Vec<Box<dyn CascadeRemoval>> {
+        context
+            .get_operator_op(identity.name(), identity.binary(), true)
+            .and_then(|definition| identity.dependents(definition))
+            .map_or_else(Vec::new, |dependents| dependents.entries().to_vec())
+    }
+
     pub(crate) fn apply(&self, context: &mut SchemaFileContext) -> Result<(), AnalysisError> {
         if !self.applicable() {
             return Ok(());
@@ -259,12 +274,8 @@ fn registered_operator_removals(
 ) -> Vec<Box<dyn CascadeRemoval>> {
     let mut pending = std::collections::VecDeque::new();
     for target in targets {
-        if let DropOperatorTarget::Resolved(identity) = target
-            && let Some(definition) =
-                context.get_operator_op(identity.name(), identity.binary(), true)
-            && let Some(dependents) = identity.dependents(definition)
-        {
-            pending.extend(dependents.entries().iter().cloned());
+        if let DropOperatorTarget::Resolved(identity) = target {
+            pending.extend(DropOperator::direct_dependent_removals(context, identity));
         }
     }
     let mut visited = std::collections::HashSet::new();

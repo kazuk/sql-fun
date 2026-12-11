@@ -139,6 +139,18 @@ impl DependencyIdentity {
                 };
                 OwnershipIdentity::named(kind, name)
             }
+            Self::Operator(identity) => {
+                if context.operator_is_system_required(identity) {
+                    return true;
+                }
+                let Some(member) = identity.extension_member() else {
+                    return false;
+                };
+                member
+            }
+            Self::OperatorClass(name, method) => {
+                OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_CLASS, name, method)
+            }
             Self::Routine(identity) => identity.as_ref().clone(),
             _ => return false,
         };
@@ -633,6 +645,9 @@ impl DependencyDropAnalysis {
                 DependencyIdentity::Routine(_) => {
                     SchemaFileContext::plan_routine_dependents(context, target)
                 }
+                DependencyIdentity::Operator(identity) => Ok(
+                    SchemaFileContext::plan_operator_dependents(context, identity),
+                ),
                 _ => SchemaFileContext::plan_column_dependents(context, target),
             })?;
         Ok(ordered)

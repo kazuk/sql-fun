@@ -3398,6 +3398,19 @@
                     "Dependency"
                   ],
                   "additionalProperties": false
+                },
+                {
+                  "description": "Analysis cannot apply a required cascading removal.",
+                  "type": "object",
+                  "properties": {
+                    "UnsupportedCascade": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "UnsupportedCascade"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             },
@@ -10114,6 +10127,19 @@
                     "Dependency"
                   ],
                   "additionalProperties": false
+                },
+                {
+                  "description": "Analysis cannot apply a required cascading removal.",
+                  "type": "object",
+                  "properties": {
+                    "UnsupportedCascade": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "UnsupportedCascade"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             },
@@ -16469,6 +16495,19 @@
                   },
                   "required": [
                     "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Analysis cannot apply a required cascading removal.",
+                  "type": "object",
+                  "properties": {
+                    "UnsupportedCascade": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "UnsupportedCascade"
                   ],
                   "additionalProperties": false
                 }

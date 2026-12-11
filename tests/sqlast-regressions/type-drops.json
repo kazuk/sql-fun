@@ -57,5 +57,32 @@
     "name": "restrict_sees_named_array_used_only_as_a_cast_source",
     "sql": "DROP TYPE public.cast_source",
     "expected": {"diagnostics": ["drop_type_dependency"], "columns": []}
+  },
+  {
+    "name": "unsupported_cascade_is_diagnosed",
+    "sql": "DROP TYPE public.cast_source CASCADE",
+    "expected": {"diagnostics": ["drop_type_unsupported_cascade"], "columns": []}
+  },
+  {
+    "name": "cascade_retains_unaffected_composite_attributes",
+    "sql": "SELECT (NULL::public.surviving_composite).retained AS retained",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "retained",
+          "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false},
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cascade_removes_dependent_composite_attribute",
+    "sql": "SELECT (NULL::public.surviving_composite).removed AS removed",
+    "expected": {
+      "diagnostics": ["composite_type_field_not_found"],
+      "columns": [{"name": "removed", "type": null, "nullability": "nullable"}]
+    }
   }
 ]

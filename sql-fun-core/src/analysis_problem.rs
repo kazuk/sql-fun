@@ -1630,6 +1630,11 @@ impl AnalysisProblem {
         Self::DropType(DropTypeProblem::Dependency(name.into()))
     }
 
+    /// Report a required cascading removal that type drop analysis cannot apply.
+    pub fn drop_type_unsupported_cascade(name: impl Into<FullName>) -> Self {
+        Self::DropType(DropTypeProblem::UnsupportedCascade(name.into()))
+    }
+
     /// extension not found
     #[must_use]
     pub fn extension_not_found(name: &str) -> Self {

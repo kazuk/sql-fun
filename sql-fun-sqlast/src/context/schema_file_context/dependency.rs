@@ -8,7 +8,7 @@ use crate::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
         },
-        schema_file_context::SchemaCatalog,
+        schema_file_context::{SchemaCatalog, type_info::CompositeAttribute},
     },
     names::FullName,
     sem::{
@@ -208,22 +208,24 @@ impl SchemaCatalog {
         target: DependencyIdentity,
         dependent: &DependencyIdentity,
     ) {
-        let owner = match dependent {
-            DependencyIdentity::Column(name, _) => Some(DependencyIdentity::Relation(name.clone())),
+        let action: Arc<dyn CatalogDependent> = match dependent {
+            DependencyIdentity::Column(name, column) => {
+                Arc::new(CompositeAttribute(name.clone(), column.clone()))
+            }
             DependencyIdentity::TableColumn(id, _)
             | DependencyIdentity::GeneratedColumn(id, _)
             | DependencyIdentity::InlineCheck(id, _, _)
-            | DependencyIdentity::Constraint(id, _) => Some(DependencyIdentity::Table(*id)),
-            DependencyIdentity::ViewColumn(id, _) => Some(DependencyIdentity::View(*id)),
-            _ => dependent.rule_or_trigger_owner(),
+            | DependencyIdentity::Constraint(id, _) => Arc::new(UnimplementedTypeRemoval(Some(
+                DependencyIdentity::Table(*id),
+            ))),
+            DependencyIdentity::ViewColumn(id, _) => Arc::new(UnimplementedTypeRemoval(Some(
+                DependencyIdentity::View(*id),
+            ))),
+            _ => Arc::new(UnimplementedTypeRemoval(dependent.rule_or_trigger_owner())),
         };
         self.register_dependency(
             target,
-            DependencyRegistration::new(
-                dependent.clone(),
-                DependencyKind::Normal,
-                Arc::new(UnimplementedTypeRemoval(owner)),
-            ),
+            DependencyRegistration::new(dependent.clone(), DependencyKind::Normal, action),
         );
     }
 
@@ -1496,14 +1498,15 @@ mod tests {
         ast::{Dialect, StatementNode, TryFromWithTokens},
         context::{
             BaseParseContext, IndexInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
+            TypeInfoRead,
             dependency::{
                 CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
                 DependencyRemovalSource,
             },
         },
         names::{ColumnName, FullName, TableName},
-        sem::{AnalysisError, CreateTable},
-        test_helpers::{SynBuilder, checks, schema_layer, source_span},
+        sem::{AnalysisError, CreateTable, TypeReference},
+        test_helpers::{SynBuilder, checks, schema_creation, schema_layer, source_span},
     };
 
     #[rstest::rstest]
@@ -2111,6 +2114,41 @@ mod tests {
             self.0.fetch_add(1, Ordering::Relaxed);
             Ok(())
         }
+    }
+
+    #[test]
+    fn preflight_rejects_a_mixed_cascade_before_any_removal_callback() -> testresult::TestResult {
+        let mut context = schema_creation::postgres(
+            "CREATE TYPE public.free AS ENUM ('value');
+             CREATE TYPE public.used AS ENUM ('value');
+             CREATE TABLE public.consumer (items public.used[])",
+        )?;
+        let free = FullName::with_schema("public", "free");
+        let used = FullName::with_schema("public", "used");
+        let free_id = context.type_id_impl(&free).unwrap();
+        let used_id = context.type_id_impl(&used).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        context.register_dependency(
+            DependencyIdentity::named_type(TypeReference::bound(free_id, false)),
+            DependencyRegistration::new(
+                DependencyIdentity::Relation(FullName::with_schema("public", "dependent")),
+                DependencyKind::Normal,
+                Arc::new(CountRemoval(calls.clone())),
+            ),
+        );
+        let context = checks::apply(
+            schema_creation::child(context.freeze()),
+            "DROP TYPE public.free, public.used CASCADE",
+        )?
+        .into_context();
+        assert_eq!(
+            context.problems().last().unwrap().code(),
+            "drop_type_unsupported_cascade"
+        );
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        assert_eq!(context.type_id_impl(&free), Some(free_id));
+        assert_eq!(context.type_id_impl(&used), Some(used_id));
+        Ok(())
     }
 
     #[test]

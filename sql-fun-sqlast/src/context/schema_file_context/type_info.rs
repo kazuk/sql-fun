@@ -3,17 +3,44 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         BaseParseContext, GetSourcePathWithSpanOpt, TypeId, TypeInfoRead, TypeInfoWrite,
-        dependency::{DependencyIdentity, DependencyRemovalSource},
+        dependency::{CatalogDependent, DependencyIdentity, DependencyRemovalSource},
         schema_file_context::{SchemaCatalog, SchemaFileContext, table_rename::RenameUpdates},
         type_info::TypeDefinitionCollection,
     },
     error::AnalysisError,
-    names::{FullName, LocalName, TableName},
+    names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         CreateCompositeType, CreateDomain, CreateEnum, DropType, Kind, TypeDefinition,
         TypeReference,
     },
 };
+
+#[derive(Debug)]
+pub(super) struct CompositeAttribute(pub(super) FullName, pub(super) ColumnName);
+
+impl CatalogDependent for CompositeAttribute {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        if source.removes_relation(&self.0) {
+            return Ok(());
+        }
+        let catalog = &mut context.inner.catalog;
+        let Some(TypeDefinition::CompositeType(definition)) = catalog.get_type_impl(&self.0) else {
+            return AnalysisError::raise_unexpected_input("dependent composite type is missing");
+        };
+        let mut definition = definition.clone();
+        definition.remove_attribute(&self.1);
+        catalog.store_type_definition(&self.0, TypeDefinition::CompositeType(definition));
+        Ok(())
+    }
+}
 
 impl SchemaCatalog {
     pub(super) fn type_name_is_masked(&self, name: &FullName) -> bool {

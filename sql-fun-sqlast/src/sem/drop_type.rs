@@ -2,7 +2,10 @@ use crate::{
     ast,
     context::{
         ParseContext, TypeId,
-        dependency::{DependencyDropAnalysis, DependencyIdentity, DependencyRegistration},
+        dependency::{
+            DependencyDropAnalysis, DependencyIdentity, DependencyRegistration,
+            DependencyRemovalSource,
+        },
     },
     names::{CatalogName, FullName},
     sem::{
@@ -100,16 +103,33 @@ impl DropType {
         behavior: DropDependencyBehavior,
     ) -> Result<(), AnalysisError> {
         let roots = self.roots.dependency_identities();
-        match DependencyDropAnalysis::default().resolve_all(context, &roots, behavior.is_cascade())
-        {
-            Ok(removals) => self.dependency_removals = removals,
+        let removals = match DependencyDropAnalysis::default().resolve_all(
+            context,
+            &roots,
+            behavior.is_cascade(),
+        ) {
+            Ok(removals) => removals,
             Err(dependent) => {
                 let name = dependent.diagnostic_name(context).ok_or_else(|| {
                     AnalysisError::unexpected_input_error("unnamed dependency on dropped type")
                 })?;
-                self.reject(context, AnalysisProblem::drop_type_dependency(name))?;
+                return self.reject(context, AnalysisProblem::drop_type_dependency(name));
             }
+        };
+        let source =
+            DependencyRemovalSource::from_type_drop(self.source()).with_dependents(&removals);
+        if let Some(edge) = removals.iter().find(|edge| {
+            !edge.supports_removal(source) || edge.dependent().requires_extension_removal(context)
+        }) {
+            let name = edge.dependent().diagnostic_name(context).ok_or_else(|| {
+                AnalysisError::unexpected_input_error("unnamed dependency on dropped type")
+            })?;
+            return self.reject(
+                context,
+                AnalysisProblem::drop_type_unsupported_cascade(name),
+            );
         }
+        self.dependency_removals = removals;
         Ok(())
     }
 }

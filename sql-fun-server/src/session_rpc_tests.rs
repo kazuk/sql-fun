@@ -69,6 +69,8 @@ async fn initialization_reuses_cache_across_connections_with_local_handles() {
 // Timed-out first, empty, last, past_end, and oversized cases were removed in
 // b3128f415989527c0fd1540cb33ef63f0a67aa20.
 // Timed-out reverse case was removed in 667db4f9b61b722222a5e9fa35708fb889071934.
+// Timed-out exhausted case was removed in ce6e74c25368d71ac24f5938a580cc63b278151d.
+
 #[rstest::rstest]
 #[case::missing_hash("expected_hash", ::serde_json::Value::Null, "project requires")]
 #[case::unknown_level("schema_level", ::serde_json::json!("invalid"), "unexpected params")]

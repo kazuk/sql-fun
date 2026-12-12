@@ -861,6 +861,9 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                 &cast, tokens,
             )?));
         }
+        if let Some(conversion) = value.as_create_conversion_stmt().as_inner() {
+            return Ok(Self::CreateConversion((&conversion).try_into()?));
+        }
         if let Some(method) = value.as_create_am_stmt().as_inner() {
             return Ok(Self::create_access_method(
                 CreateAccessMethod::try_from_with_tokens(&method, tokens)?,

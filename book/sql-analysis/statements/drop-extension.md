@@ -43,6 +43,10 @@ system-required collations such as `pg_catalog."C"` block extension removal.
 An index with an explicit index-key collation may remain visible because
 analysis does not fully bind those index modifiers ([#547][index-modifiers]).
 
+An extension drop also removes its [encoding conversion members](create-conversion.md).
+Detaching a conversion before dropping the extension preserves the conversion
+and its default encoding pair.
+
 Schemas created by extension scripts can remain visible after the drop
 ([#1539][schemas]). A drop that would need to remove a dependent default on a
 surviving view can be rejected ([#1197][views]).

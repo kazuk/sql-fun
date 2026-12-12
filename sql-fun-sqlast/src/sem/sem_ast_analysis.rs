@@ -7,7 +7,7 @@ use crate::{
     sem::{
         AlterFunction, AlterOperator, AlterOperatorFamily, AlterOwner, AlterSequence,
         AnalysisError, AnalysisProblem, Comment, CreateAccessMethod, CreateCompositeType,
-        CreateDomain, CreateEnum, CreateEventTrigger, CreateExtension, CreateForeignDataWrapper,
+        CreateConversion, CreateDomain, CreateEnum, CreateEventTrigger, CreateExtension, CreateForeignDataWrapper,
         CreateForeignServer, CreateFunction, CreateIndex, CreateLanguage, CreateOperator,
         CreateOperatorClass, CreateOperatorFamily, CreateRule, CreateSchema, CreateSequence,
         CreateTable, CreateTableAs, CreateTextSearchDictionary, CreateTextSearchTemplate,
@@ -67,6 +67,8 @@ impl SemAst {
             )),
             AstStatementNode::DropOperator(ast) => DropOperator::analyze(ast, context)
                 .map(|statement| Self::DropOperator(Box::new(statement))),
+            AstStatementNode::CreateConversion(ast) => CreateConversion::analyze(ast, context)
+                .map(|statement| Self::CreateConversion(Box::new(statement))),
             AstStatementNode::CreateTextSearchTemplate(ast) => {
                 CreateTextSearchTemplate::analyze(ast, context)
                     .map(|statement| Self::CreateTextSearchTemplate(Box::new(statement)))
@@ -356,6 +358,9 @@ impl SemAst {
                 RelationAlteration::from_ast_and_apply(statement, context)
             }
             AstStatementNode::Domain(domain) => CreateDomain::from_ast_and_apply(domain, context),
+            AstStatementNode::CreateConversion(ast) => {
+                CreateConversion::analyze_and_apply(ast, context)
+            }
             AstStatementNode::CreateTextSearchTemplate(ast) => {
                 CreateTextSearchTemplate::analyze_and_apply(ast, context)
             }

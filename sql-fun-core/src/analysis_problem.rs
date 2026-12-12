@@ -565,6 +565,8 @@ pub enum AnalysisProblem {
     InvalidOperatorDeclaration(String, Option<StringSpan>),
     /// Invalid PostgreSQL text search template declaration.
     InvalidTextSearchTemplate(String, Option<StringSpan>),
+    /// Invalid PostgreSQL encoding conversion declaration.
+    InvalidConversionDeclaration(String, Option<StringSpan>),
     /// Invalid PostgreSQL text search dictionary declaration.
     InvalidTextSearchDictionary(String, Option<StringSpan>),
     /// A CREATE CAST declaration cannot be applied.
@@ -1087,6 +1089,7 @@ impl AnalysisProblem {
             Self::ForeignDataWrapper(_) => "foreign_data_wrapper_invalid_definition",
             Self::InvalidForeignServer(_) => "invalid_foreign_server",
             Self::InvalidFunctionSignature(_) => "invalid_function_signature",
+            Self::InvalidConversionDeclaration(..) => "invalid_conversion_declaration",
             Self::InvalidTextSearchTemplate(..) => "invalid_text_search_template",
             Self::InvalidTextSearchDictionary(..) => "invalid_text_search_dictionary",
             Self::InvalidOperatorDeclaration(..) => "invalid_operator_declaration",
@@ -1163,7 +1166,8 @@ impl AnalysisProblem {
     pub fn statement_relative_span(&self) -> Option<StringSpan> {
         match self {
             Self::Lint(problem) => problem.span(),
-            Self::InvalidTextSearchTemplate(_, span)
+            Self::InvalidConversionDeclaration(_, span)
+            | Self::InvalidTextSearchTemplate(_, span)
             | Self::InvalidTextSearchDictionary(_, span)
             | Self::InvalidOperatorDeclaration(_, span)
             | Self::InvalidLanguageDeclaration(_, span)
@@ -1212,6 +1216,7 @@ impl AnalysisProblem {
             | Self::ForeignDataWrapper(_)
             | Self::InvalidForeignServer(_)
             | Self::InvalidFunctionSignature(_)
+            | Self::InvalidConversionDeclaration(..)
             | Self::InvalidTextSearchTemplate(..)
             | Self::InvalidTextSearchDictionary(..)
             | Self::InvalidOperatorDeclaration(..)
@@ -1412,7 +1417,8 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::ForeignDataWrapper(problem) => problem.diagnostic_message(),
             Self::InvalidFunctionSignature(problem) => problem.diagnostic_message(),
             Self::InvalidForeignServer(problem) => problem.diagnostic_message(),
-            Self::InvalidTextSearchTemplate(message, _)
+            Self::InvalidConversionDeclaration(message, _)
+            | Self::InvalidTextSearchTemplate(message, _)
             | Self::InvalidTextSearchDictionary(message, _)
             | Self::InvalidOperatorDeclaration(message, _)
             | Self::InvalidLanguageDeclaration(message, _)

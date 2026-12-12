@@ -298,6 +298,7 @@ impl RetainSqliteTypes for StatementNode {
             | Self::VariableSet(_)
             | Self::EnumType(_)
             | Self::CreateOperator(_)
+            | Self::CreateConversion(_)
             | Self::CreateTextSearchTemplate(_)
             | Self::CreateTextSearchDictionary(_)
             | Self::AlterOperator(_)

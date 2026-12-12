@@ -41,8 +41,8 @@ Outside an extension's script, an owned sequence belonging to that extension
 blocks RESTRICT. CASCADE removes the extension and follows registered
 dependencies for its members, including tables, sequences, views, materialized
 views, types, domains, routines, operators, operator classes, operator families
-and casts. It drops dependent columns that use extension-member types while
-preserving their tables.
+casts and [encoding conversions](create-conversion.md). It drops dependent
+columns that use extension-member types while preserving their tables.
 
 ## SQLite and Turso
 

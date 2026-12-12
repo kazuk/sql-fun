@@ -63,6 +63,8 @@ pub enum DependencyIdentity {
     AccessMethod(String),
     /// A database-wide PostgreSQL event trigger.
     EventTrigger(String),
+    /// A PostgreSQL encoding conversion by qualified name.
+    Conversion(FullName),
     /// A PostgreSQL operator class qualified by name and index access method.
     OperatorClass(FullName, String),
     /// A PostgreSQL operator family qualified by name and index access method.
@@ -238,7 +240,9 @@ impl DependencyIdentity {
                 }
             }
             Self::Routine(identity) => Some(identity.name()),
-            Self::OperatorClass(name, _) | Self::Collation(name) => Some(name),
+            Self::OperatorClass(name, _) | Self::Collation(name) | Self::Conversion(name) => {
+                Some(name)
+            }
             Self::OperatorFamily(key) => Some(key.name()),
             Self::OperatorFamilySortMembers(identity) => Some(identity.referencing_family().name()),
             Self::Rule(identity) => Some(identity.name()),
@@ -281,6 +285,7 @@ impl DependencyIdentity {
             | Self::InlineForeignKey(..)
             | Self::Operator(_)
             | Self::Collation(_)
+            | Self::Conversion(_)
             | Self::OperatorClass(..)
             | Self::OperatorFamily(_)
             | Self::OperatorFamilySortMembers(_)

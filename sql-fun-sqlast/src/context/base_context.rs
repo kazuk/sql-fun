@@ -694,6 +694,7 @@ mod test_access_method_capabilities {
         Ok(())
     }
 }
+impl crate::context::ConversionInfoRead for BaseContext {}
 
 impl crate::context::TextSearchTemplateInfoRead for BaseContext {}
 impl crate::context::TextSearchDictionaryInfoRead for BaseContext {}

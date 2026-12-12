@@ -640,6 +640,9 @@ impl<Constraints> crate::context::AccessMethodInfoRead for TestContext<Constrain
     }
 }
 
+impl<Constraints> crate::context::ConversionInfoRead for TestContext<Constraints> {}
+impl<Constraints> crate::context::ConversionInfoWrite for TestContext<Constraints> {}
+
 impl<Constraints> crate::context::TextSearchTemplateInfoRead for TestContext<Constraints> {
     fn text_search_template(&self, name: &FullName) -> Option<&TextSearchTemplateDefinition> {
         self.text_search_templates.get(name)

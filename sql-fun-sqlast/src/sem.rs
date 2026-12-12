@@ -14,7 +14,10 @@ mod ast;
 pub(crate) mod cast;
 pub(crate) mod cast_resolution;
 pub use cast::CreateCast;
+mod conversion_encoding;
+mod create_conversion;
 mod create_language;
+pub use create_conversion::{ConversionDefinition, ConversionFailure, CreateConversion};
 pub use create_language::CreateLanguage;
 mod client_type;
 mod column_addition;
@@ -441,6 +444,8 @@ pub enum SemAst {
     CreateAccessMethod(Box<CreateAccessMethod>),
     /// PostgreSQL text search template declaration.
     CreateTextSearchTemplate(Box<CreateTextSearchTemplate>),
+    /// An encoding conversion declaration and its catalog outcome.
+    CreateConversion(Box<CreateConversion>),
     /// PostgreSQL CREATE TEXT SEARCH DICTIONARY declaration.
     CreateTextSearchDictionary(Box<CreateTextSearchDictionary>),
     /// PostgreSQL operator class declaration.

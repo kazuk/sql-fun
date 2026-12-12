@@ -9,6 +9,7 @@
 #![allow(dead_code)]
 
 pub(crate) mod client_type;
+pub(crate) mod conversion;
 pub(crate) mod create_access_method;
 pub(crate) mod create_aggregate;
 pub(crate) mod create_cast;
@@ -342,6 +343,7 @@ pub(crate) enum StatementNode {
     CreateAggregate(Box<create_aggregate::CreateAggregate>),
     CreateOperator(CreateOperator),
     CreateTextSearchTemplate(text_search_declaration::TextSearchDeclaration),
+    CreateConversion(conversion::CreateConversion),
     CreateTextSearchDictionary(text_search_declaration::TextSearchDeclaration),
     AlterOperator(Box<AlterOperator>),
     DropOperator(DropOperator),

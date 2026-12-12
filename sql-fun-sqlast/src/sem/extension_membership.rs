@@ -4,8 +4,9 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, CatalogNameLookup, Kind, OperatorFamilyKey,
-        OwnershipIdentity, OwnershipLookup, SourcePathWithSpan, ownership::RequestedIdentity,
-        search_path::expand_relation_search_path,
+        OwnershipIdentity, OwnershipLookup, SourcePathWithSpan,
+        ownership::RequestedIdentity,
+        search_path::{expand_relation_search_path, expand_search_path_inst, postgres_local_name},
     },
 };
 use ::sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -196,6 +197,7 @@ impl ExtensionMembershipChange {
                     OwnershipLookup::not_found(&identity)
                 });
             }
+            ObjectKind::CONVERSION => return Ok(Self::resolve_conversion(ast, context)),
             ObjectKind::COLLATION => {
                 let target = ast.object_target().expect("collation target");
                 let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;
@@ -225,6 +227,25 @@ impl ExtensionMembershipChange {
             | ObjectKind::ROUTINE => requested.resolve_routine(context),
             _ => requested.resolve(context),
         })
+    }
+
+    fn resolve_conversion(ast: &AstMembership, context: &impl ParseContext) -> OwnershipLookup {
+        let target = ast.object_target().expect("conversion target");
+        let kind = ast.kind();
+        let Ok(name) = postgres_local_name(target.name(), context) else {
+            return OwnershipLookup::not_found(&OwnershipIdentity::named(
+                kind,
+                &FullName::from_local_name(&target.name().join(".")),
+            ));
+        };
+        match expand_search_path_inst(context, &name, |key| {
+            context
+                .conversion(key)
+                .map(|conversion| conversion.name().clone())
+        }) {
+            Some(resolved) => OwnershipLookup::resolved(&OwnershipIdentity::named(kind, &resolved)),
+            None => OwnershipLookup::not_found(&OwnershipIdentity::named(kind, &name)),
+        }
     }
 
     fn from_name_lookup(

@@ -1,0 +1,74 @@
+[
+  {
+    "name": "default-alias-collision",
+    "sql": "CREATE DEFAULT CONVERSION public.alias FOR 'KOI8-R' TO 'WINDOWS-1251' FROM public.callback",
+    "expected": {
+      "diagnostics": [
+        "invalid_conversion_declaration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "ordinary-pair-reuse",
+    "sql": "CREATE CONVERSION public.ordinary FOR 'KOI8R' TO 'WIN1251' FROM public.callback",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "default-in-another-schema",
+    "sql": "CREATE DEFAULT CONVERSION conversion_other.other FOR 'KOI8R' TO 'WIN1251' FROM public.callback",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "default-slot-released-by-extension-drop",
+    "sql": "CREATE DEFAULT CONVERSION public.reuse FOR 'WIN1251' TO 'KOI8R' FROM public.callback",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "wrong-callback-return",
+    "sql": "CREATE CONVERSION public.bad FOR 'KOI8R' TO 'WIN1251' FROM public.wrong_return",
+    "expected": {
+      "diagnostics": [
+        "invalid_conversion_declaration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-exact-callback",
+    "sql": "CREATE CONVERSION public.bad FOR 'KOI8R' TO 'WIN1251' FROM public.absent",
+    "expected": {
+      "diagnostics": [
+        "invalid_conversion_declaration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "unrelated-overload-extension-can-be-dropped",
+    "sql": "DROP EXTENSION sibling_probe RESTRICT",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "conversion-blocks-drop-of-exact-overload-extension",
+    "sql": "DROP EXTENSION callback_probe RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "drop_extension_dependency"
+      ],
+      "columns": []
+    }
+  }
+]

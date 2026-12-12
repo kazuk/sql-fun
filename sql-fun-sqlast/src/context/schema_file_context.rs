@@ -51,6 +51,7 @@ use crate::{
     },
 };
 mod cast_info;
+mod conversion_info;
 
 #[cfg(test)]
 mod check_tests;
@@ -137,6 +138,7 @@ pub(super) struct SchemaCatalog {
     configured_roles: ConfiguredRoles,
     base: FrozenBaseContext,
     access_methods: std::collections::HashMap<String, Option<AccessMethodDefinition>>,
+    conversions: conversion_info::ConversionLayer,
     text_search_templates: std::collections::HashMap<FullName, TextSearchTemplateDefinition>,
     text_search_dictionaries: std::collections::HashMap<FullName, TextSearchDictionaryDefinition>,
     operator_classes: Vec<OperatorClassDefinition>,
@@ -258,6 +260,7 @@ impl SchemaCatalog {
             configured_roles: metadata.into(),
             base: base.clone(),
             access_methods: Default::default(),
+            conversions: conversion_info::ConversionLayer::default(),
             text_search_templates: Default::default(),
             text_search_dictionaries: Default::default(),
             operator_classes: Default::default(),

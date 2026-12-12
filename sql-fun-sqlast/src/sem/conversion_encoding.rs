@@ -188,7 +188,7 @@ mod test_encoding {
         for (input, expected) in [
             (" ISO-8859_1 ", Some("LATIN1")),
             ("KOI8-R", Some("KOI8R")),
-            ("win.dows-1251", Some("WIN1251")),
+            ("WINDOWS - 1251", Some("WIN1251")),
             ("unknown_encoding", None),
             ("", None),
             ("----", None),

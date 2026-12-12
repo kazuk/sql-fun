@@ -396,6 +396,11 @@ callback or checking files it may load. References to builtin templates
 omitted from the shipped catalog still fail to resolve
 ([#1241](https://github.com/kazuk/sql-fun/issues/1241)).
 
+The shipped catalog also omits builtin dictionary definitions, including
+`pg_catalog.simple`. Membership statements can resolve dictionaries declared
+by analyzed schemas or extension scripts. See
+[#1189](https://github.com/kazuk/sql-fun/issues/1189) for catalog lookup coverage.
+
 Use `ALTER EXTENSION ... ADD TEXT SEARCH DICTIONARY` to attach an existing
 dictionary in the analysis catalog, or
 `ALTER EXTENSION ... DROP TEXT SEARCH DICTIONARY` to detach it

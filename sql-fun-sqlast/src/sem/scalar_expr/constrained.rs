@@ -2,7 +2,11 @@ use crate::sem::{
     AnalysisError, FuncCallExpr, IndirectionExpr, InputTypeConstraint, OperatorIdentity,
     ParameterConstraints, ParseContext, QueryNameResolution, ResolvedOperator, ResolvedTypes,
     SemScalarExpr, TypeReference,
-    scalar_expr::{TypeCastExpr, cast_expr::ConversionNullability, func_call::FunctionBinding},
+    scalar_expr::{
+        TypeCastExpr,
+        cast_expr::{ConversionNullability, ConversionRoutine},
+        func_call::FunctionBinding,
+    },
     traversal::{SemanticVisitor, SemanticVisitorMut},
 };
 
@@ -19,6 +23,8 @@ pub struct ConstrainedExpr {
     binding_validation_pending: bool,
     #[serde(default)]
     cast_binding: Option<QueryNameResolution>,
+    #[serde(skip)]
+    conversion_routine: ConversionRoutine,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cast_element_result_may_be_null: Option<bool>,
     #[serde(default)]
@@ -49,6 +55,7 @@ impl ConstrainedExpr {
             operator_declaration: None,
             binding_validation_pending: false,
             cast_binding: None,
+            conversion_routine: ConversionRoutine::default(),
             cast_element_result_may_be_null: None,
             semantic_call: None,
             indirection: None,
@@ -74,8 +81,9 @@ impl ConstrainedExpr {
     pub fn function_binding(&self) -> Option<&FunctionBinding> {
         self.semantic_call.as_deref()
     }
-    pub(crate) fn retain_cast_binding(&mut self, binding: &QueryNameResolution) {
-        self.cast_binding = Some(binding.clone());
+    pub(super) fn retain_cast_binding(&mut self, cast: &TypeCastExpr) {
+        self.cast_binding = Some(cast.resolution().clone());
+        self.conversion_routine = cast.conversion_routine().clone();
     }
     /// Target-name resolution for a parameter-dependent cast.
     pub const fn cast_binding(&self) -> Option<&QueryNameResolution> {
@@ -142,6 +150,7 @@ impl ConstrainedExpr {
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
         if let Some(binding) = &self.cast_binding {
             binding.visit_type(visitor)?;
+            self.conversion_routine.visit(visitor)?;
         }
         if let Some(indirection) = &self.indirection {
             indirection.visit(visitor)?;
@@ -189,6 +198,7 @@ impl ConstrainedExpr {
             && let [argument] = self.arguments.as_slice()
         {
             let conversion = TypeCastExpr::resolved_conversion(context, argument, target);
+            self.conversion_routine.retain(conversion.as_ref());
             let nullability = ConversionNullability::analyze(context, conversion.as_ref());
             self.cast_element_result_may_be_null = nullability.element();
             self.not_null = if nullability.result() {

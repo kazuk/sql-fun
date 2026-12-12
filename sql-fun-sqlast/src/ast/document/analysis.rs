@@ -100,16 +100,23 @@ fn convert_explicit(
     target: &TypeReference,
     context: &mut impl ParseContext,
 ) -> Result<SemScalarExpr, AnalysisError> {
+    let mut conversion = None;
     if let Some(source) = value.get_type()
         && !source.same_catalog_type(target, context)
-        && context.get_explicit_cast(&source, target).is_none()
     {
-        context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
-            source.diagnostic_type(context),
-            target.diagnostic_type(context),
-        ))?;
+        conversion = context.get_explicit_cast(&source, target);
+        if conversion.is_none() {
+            context.report_analysis_problem(AnalysisProblem::explicit_cast_not_defined(
+                source.diagnostic_type(context),
+                target.diagnostic_type(context),
+            ))?;
+        }
     }
-    Ok(SemScalarExpr::explicit_cast(&value, target))
+    Ok(SemScalarExpr::explicit_cast_with_conversion_routine(
+        &value,
+        target,
+        conversion.as_ref(),
+    ))
 }
 
 fn resolve_type(

@@ -2,7 +2,7 @@ use crate::{
     context::ParseContext,
     sem::{
         AnalysisError, FuncCallExpr, IndirectionExpr, ParseContext as SemParseContext,
-        SelectStatement, SqlValueExpr, TypeReference,
+        ResolvedCast, SelectStatement, SqlValueExpr, TypeReference,
         scalar_expr::{
             ArrayExpr, ArraySubqueryExpr, BooleanExpr, CaseExpr, CoalesceExpr, DistinctExpr,
             ExistsExpr, ListExpr, NullTestExpr, RowExpr, ScalarConstExpr, SemScalarExpr,
@@ -98,8 +98,19 @@ impl SemScalarExpr {
         Self::NullTest(NullTestExpr::new(kind, value.clone()))
     }
     pub(crate) fn explicit_cast(value: &Self, target: &TypeReference) -> Self {
-        Self::TypeCast(TypeCastExpr::from_resolved(target, value))
+        Self::explicit_cast_with_conversion_routine(value, target, None)
     }
+
+    pub(crate) fn explicit_cast_with_conversion_routine(
+        value: &Self,
+        target: &TypeReference,
+        conversion: Option<&ResolvedCast>,
+    ) -> Self {
+        Self::TypeCast(
+            TypeCastExpr::from_resolved(target, value).with_conversion_routine(conversion),
+        )
+    }
+
     pub(crate) fn array_subquery(
         context: &mut impl ParseContext,
         query: &SelectStatement,

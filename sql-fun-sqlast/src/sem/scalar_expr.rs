@@ -705,6 +705,7 @@ impl SemScalarExpr {
     ) -> Option<Self> {
         let mut value = self.clone();
         let row_cast = value.coerce_row_cast(context, target);
+        let mut conversion = None;
         if let Some(source) = value.get_type() {
             if source == *target {
                 return Some(value);
@@ -712,13 +713,18 @@ impl SemScalarExpr {
             let convertible = if source.is_dynamic() {
                 source.implicit_match_context(target, context).is_some()
             } else {
-                context.get_explicit_cast(&source, target).is_some()
+                conversion = context.get_explicit_cast(&source, target);
+                conversion.is_some()
             };
             if !row_cast && !convertible {
                 return None;
             }
         }
-        Some(Self::explicit_cast(&value, target))
+        Some(Self::explicit_cast_with_conversion_routine(
+            &value,
+            target,
+            conversion.as_ref(),
+        ))
     }
 
     const fn is_row_constructor(&self) -> bool {
@@ -812,9 +818,9 @@ impl SemScalarExpr {
     pub(crate) const fn column_reference(reference: ColumnReferenceExpr) -> Self {
         Self::ColumnRef(reference)
     }
-    fn retain_cast_binding(&mut self, binding: &QueryNameResolution) {
+    fn retain_cast_binding(&mut self, cast: &TypeCastExpr) {
         if let Self::Constrained(value) = self {
-            value.retain_cast_binding(binding);
+            value.retain_cast_binding(cast);
         }
     }
     fn retain_operator_binding(&mut self, binding: &ResolvedOperator) {
@@ -1877,7 +1883,7 @@ impl SemScalarExpr {
         };
         if let Some(mut replacement) = replacement {
             if let Self::TypeCast(cast) = self {
-                replacement.retain_cast_binding(cast.resolution());
+                replacement.retain_cast_binding(cast);
             }
             if let Self::Arith(operator) = self
                 && let Some(binding) = operator.binding()

@@ -5,7 +5,9 @@ Schema analysis supports PostgreSQL casts declared with `WITH FUNCTION`,
 any referenced function before declaring the cast. Subsequent statements can use
 the cast in the same direction. The catalog records a direct dependency from
 the cast to each named source or target type. For an array endpoint, the
-dependency points to the generated array type.
+dependency points to the generated array type. A cast declared with
+`WITH FUNCTION` also records a direct dependency on the specified function
+signature.
 
 - A cast with no context clause is available in explicit cast expressions.
 - `AS ASSIGNMENT` also permits conversion when assigning a value to a column.
@@ -39,3 +41,24 @@ required by the database system or registered as an extension member cannot be
 dropped directly. PostgreSQL uses `RESTRICT` when no drop behavior is specified.
 Dropping a cast leaves its implementation function and existing views that used
 the conversion available, including with `CASCADE`.
+
+An analyzed expression that uses a function-backed conversion retains the
+selected function signature. Dropping and recreating the cast with a different
+function affects newly analyzed expressions. Existing expressions keep the
+original signature. Shared dependency registration, view adoption, and
+`DROP FUNCTION` handling are tracked in [#1547][routine-edges],
+[#1546][view-adoption], and [#1185][drop-routine], respectively. References use
+the function name and argument types. Tracking references across function
+renames or reuse of the same signature across catalog layers is tracked in
+[#1557][stable-identity].
+
+For a cast to the same user-defined type with a type modifier, sql-fun treats
+the conversion as identity. It does not retain the size conversion function
+that PostgreSQL may invoke for the modifier. This case is tracked in
+[#1562][size-coercion].
+
+[routine-edges]: https://github.com/kazuk/sql-fun/issues/1547
+[view-adoption]: https://github.com/kazuk/sql-fun/issues/1546
+[drop-routine]: https://github.com/kazuk/sql-fun/issues/1185
+[stable-identity]: https://github.com/kazuk/sql-fun/issues/1557
+[size-coercion]: https://github.com/kazuk/sql-fun/issues/1562

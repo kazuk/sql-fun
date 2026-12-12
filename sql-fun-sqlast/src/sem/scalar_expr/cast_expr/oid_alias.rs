@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use crate::{
     PostgresDialect,
-    ast::{Dialect, DropFunction, ObjectKind, StatementNode, TryFromWithTokens},
+    ast::{Dialect, ObjectKind, StatementNode, TryFromWithTokens, TypeName},
     names::FullName,
     sem::{
-        AnalysisError, Kind, OwnershipIdentity, ParseContext, SemScalarExpr, SequenceId, TableId,
-        TypeReference, ViewId, WithTypmod,
+        AnalysisError, AnalysisProblem, Kind, OwnershipIdentity, ParseContext, SemScalarExpr,
+        SequenceId, TableId, TypeReference, ViewId, WithTypmod,
         ownership::RequestedIdentity,
         search_path::{expand_relation_search_path, postgres_database},
         traversal::SemanticVisitor,
@@ -20,6 +20,7 @@ pub(super) enum OidAliasBinding {
     NotApplicable,
     Unresolved,
     InvalidLiteral,
+    InternalFailure(Arc<str>),
     Bound(CatalogReference),
 }
 
@@ -32,24 +33,122 @@ pub(super) enum CatalogReference {
     Routine(Arc<OwnershipIdentity>),
 }
 
-fn parse_signature(signature: &str) -> Option<DropFunction> {
-    // Reuse PostgreSQL's signature grammar with a fixed routine name.
-    let sql = format!("DROP FUNCTION sql_fun_oid_alias{signature}");
-    let tokens = PostgresDialect::scan(&sql).ok()?;
-    let last = tokens.last()?;
-    if !matches!(last.get_token().as_inner(), Some(Token::Ascii41))
-        || last.get_end() as usize != sql.len()
-    {
-        return None;
+#[derive(Debug, thiserror::Error)]
+enum SignatureError {
+    #[error("malformed routine signature")]
+    Malformed,
+    #[error(transparent)]
+    Postgres(#[from] ::pg_query::Error),
+    #[error(transparent)]
+    Internal(AnalysisError),
+}
+
+struct RoutineSignature {
+    name: FullName,
+    arguments: Vec<TypeName>,
+}
+
+impl RoutineSignature {
+    fn parse(literal: &str) -> Result<Self, SignatureError> {
+        // Split before the first unquoted parenthesis. PostgreSQL's OID
+        // input accepts relation-style names, including unquoted punctuation.
+        let mut quoted = false;
+        let Some(open) = literal.find(|character| {
+            if character == '"' {
+                quoted = !quoted;
+            }
+            character == '(' && !quoted
+        }) else {
+            return Err(SignatureError::Malformed);
+        };
+        let Some(name) = FullName::parse_regclass(&literal[..open]) else {
+            return Err(SignatureError::Malformed);
+        };
+        let signature = literal[open..].trim_end();
+        // Reuse PostgreSQL's type grammar within a synthetic routine target.
+        let sql = format!("DROP FUNCTION sql_fun_oid_alias{signature}");
+        let tokens = PostgresDialect::scan(&sql)?;
+        let last = tokens.last().ok_or(SignatureError::Malformed)?;
+        if !matches!(last.get_token().as_inner(), Some(Token::Ascii41))
+            || last.get_end() as usize != sql.len()
+        {
+            return Err(SignatureError::Malformed);
+        }
+        let statements = PostgresDialect::parse(&sql)?
+            .get_stmts()
+            .as_inner()
+            .ok_or_else(|| {
+                SignatureError::Internal(AnalysisError::unexpected_input_error(
+                    "routine signature parser returned no statement list",
+                ))
+            })?;
+        let [statement] = statements.as_slice() else {
+            return Err(SignatureError::Malformed);
+        };
+        let node = statement.get_stmt().as_inner().ok_or_else(|| {
+            SignatureError::Internal(AnalysisError::unexpected_input_error(
+                "routine signature parser returned an empty statement",
+            ))
+        })?;
+        let StatementNode::DropFunction(drop) = StatementNode::try_from_with_tokens(&node, &tokens)
+            .map_err(SignatureError::Internal)?
+        else {
+            return Err(SignatureError::Malformed);
+        };
+        let [target] = drop.targets().as_slice() else {
+            return Err(SignatureError::Malformed);
+        };
+        let arguments = target
+            .argument_types()
+            .as_ref()
+            .ok_or(SignatureError::Malformed)?;
+        let types = arguments
+            .iter()
+            .map(|argument| {
+                let ty = argument
+                    .type_name()
+                    .as_ref()
+                    .ok_or(SignatureError::Malformed)?;
+                if !argument.is_type_only() || ty.set_of() || ty.percent_type() {
+                    return Err(SignatureError::Malformed);
+                }
+                Ok(ty.clone())
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            name,
+            arguments: types,
+        })
     }
-    let statements = PostgresDialect::parse(&sql).ok()?.get_stmts().as_inner()?;
-    let [statement] = statements.as_slice() else {
-        return None;
-    };
-    let node = statement.get_stmt().as_inner()?;
-    match StatementNode::try_from_with_tokens(&node, &tokens).ok()? {
-        StatementNode::DropFunction(drop) => Some(drop),
-        _ => None,
+
+    fn resolve(
+        &self,
+        context: &impl ParseContext,
+    ) -> Result<Vec<Option<TypeReference>>, OidAliasBinding> {
+        self.arguments
+            .iter()
+            .map(|ty| Self::resolve_argument(ty, context).map(Some))
+            .collect()
+    }
+
+    fn resolve_argument(
+        ty: &TypeName,
+        context: &impl ParseContext,
+    ) -> Result<TypeReference, OidAliasBinding> {
+        let bound = OwnershipIdentity::argument_type_from_ast(ty, context)
+            .map_err(|error| OidAliasBinding::internal_failure(&error))?
+            .ok_or(OidAliasBinding::Unresolved)?;
+        if !ty.modifiers().is_empty() {
+            let declaration = WithTypmod::from_ast_declaration(ty, Some(&bound), context)
+                .map_err(|error| OidAliasBinding::internal_failure(&error))?;
+            if declaration.validation_error().is_some() {
+                return Err(OidAliasBinding::InvalidLiteral);
+            }
+            if !declaration.is_validated() {
+                return Err(OidAliasBinding::Unresolved);
+            }
+        }
+        Ok(bound)
     }
 }
 
@@ -130,60 +229,25 @@ impl OidAliasBinding {
     }
 
     fn resolve_routine(context: &impl ParseContext, literal: &str) -> Self {
-        // Split before the first unquoted parenthesis. PostgreSQL's OID
-        // input accepts relation-style names, including unquoted punctuation.
-        let mut quoted = false;
-        let Some(open) = literal.find(|character| {
-            if character == '"' {
-                quoted = !quoted;
-            }
-            character == '(' && !quoted
-        }) else {
-            return Self::InvalidLiteral;
+        let signature = match RoutineSignature::parse(literal) {
+            Ok(signature) => signature,
+            Err(
+                SignatureError::Malformed
+                | SignatureError::Postgres(
+                    ::pg_query::Error::Scan(_)
+                    | ::pg_query::Error::Parse(_)
+                    | ::pg_query::Error::Conversion(_),
+                ),
+            ) => return Self::InvalidLiteral,
+            Err(error) => return Self::InternalFailure(Arc::from(error.to_string())),
         };
-        let Some(name) = FullName::parse_regclass(&literal[..open]) else {
-            return Self::InvalidLiteral;
-        };
-        let Some(name) = local_name(context, name) else {
+        let Some(name) = local_name(context, signature.name.clone()) else {
             return Self::Unresolved;
         };
-        let Some(drop) = parse_signature(literal[open..].trim_end()) else {
-            return Self::InvalidLiteral;
+        let types = match signature.resolve(context) {
+            Ok(types) => types,
+            Err(outcome) => return outcome,
         };
-        let [target] = drop.targets().as_slice() else {
-            return Self::InvalidLiteral;
-        };
-        let Some(arguments) = target.argument_types() else {
-            return Self::InvalidLiteral;
-        };
-        if arguments.iter().any(|arg| !arg.is_type_only()) {
-            return Self::InvalidLiteral;
-        }
-        let mut types = Vec::with_capacity(arguments.len());
-        for argument in arguments {
-            let Some(ty) = argument.type_name() else {
-                return Self::InvalidLiteral;
-            };
-            if ty.set_of() || ty.percent_type() {
-                return Self::InvalidLiteral;
-            }
-            let Ok(Some(bound)) = OwnershipIdentity::argument_type_from_ast(ty, context) else {
-                return Self::Unresolved;
-            };
-            if !ty.modifiers().is_empty() {
-                let Ok(declaration) = WithTypmod::from_ast_declaration(ty, Some(&bound), context)
-                else {
-                    return Self::Unresolved;
-                };
-                if declaration.validation_error().is_some() {
-                    return Self::InvalidLiteral;
-                }
-                if !declaration.is_validated() {
-                    return Self::Unresolved;
-                }
-            }
-            types.push(Some(bound));
-        }
         let identity = OwnershipIdentity::with_arguments(ObjectKind::ROUTINE, &name, &types);
         RequestedIdentity::new(&identity, &[])
             .resolve_routine(context)
@@ -193,6 +257,31 @@ impl OidAliasBinding {
             })
     }
 
+    fn internal_failure(error: &AnalysisError) -> Self {
+        Self::InternalFailure(Arc::from(error.to_string()))
+    }
+
+    pub(super) fn report_problem(
+        &self,
+        context: &mut impl ParseContext,
+        target: &TypeReference,
+        operand: &SemScalarExpr,
+    ) -> Result<(), AnalysisError> {
+        if let Self::InternalFailure(message) = self {
+            return Err(AnalysisError::unexpected_input_error(message));
+        }
+        if *self == Self::InvalidLiteral
+            && let Some(constant) = operand.as_const()
+            && let Some(literal) = constant.as_string()
+        {
+            context.report_analysis_problem(AnalysisProblem::invalid_oid_alias_literal(
+                target.diagnostic_type(context).to_string(),
+                literal,
+            ))?;
+        }
+        Ok(())
+    }
+
     pub(super) fn visit(&self, visitor: &mut impl SemanticVisitor) -> Result<(), AnalysisError> {
         match self {
             Self::Bound(CatalogReference::Table(id)) => visitor.schema_table(*id),
@@ -200,6 +289,7 @@ impl OidAliasBinding {
             Self::Bound(CatalogReference::Sequence(id)) => visitor.schema_sequence(*id),
             Self::Bound(CatalogReference::Relation(name)) => visitor.schema_relation_identity(name),
             Self::Bound(CatalogReference::Routine(identity)) => visitor.schema_routine(identity),
+            Self::InternalFailure(message) => Err(AnalysisError::unexpected_input_error(message)),
             Self::NotApplicable | Self::Unresolved | Self::InvalidLiteral => Ok(()),
         }
     }
@@ -207,15 +297,21 @@ impl OidAliasBinding {
 
 #[cfg(test)]
 mod test_oid_alias_binding {
+    use std::{path::Path, sync::Arc};
+
     use crate::{
-        context::{MutSourcePathWithSpan, ParseContext, SchemaFileContext, TableInfoRead},
+        ast::ObjectKind,
+        context::{
+            IndexInfoRead, MutSourcePathWithSpan, ParseContext, SequenceInfoRead, TableInfoRead,
+            ViewInfoRead,
+        },
         names::{FullName, SchemaName},
         sem::{
-            AnalysisError, CastContext, CastDefinition, OwnershipIdentity, PgBuiltInType,
-            ScalarConstExpr, SemScalarExpr, TableId, TypeReference, traversal::SemanticVisitor,
+            AnalysisError, AnalysisProblem, OwnershipIdentity, PgBuiltInType, ScalarConstExpr,
+            SemScalarExpr, SequenceId, TableId, TypeReference, traversal::SemanticVisitor,
         },
         test_helpers::{
-            TestParseContext, ownership::apply_ownership_sql, schema_layer, source_span,
+            oid_alias::catalog, ownership::apply_ownership_sql, schema_layer, source_span,
         },
     };
 
@@ -290,6 +386,20 @@ mod test_oid_alias_binding {
             identity.arguments(),
             Some([context.resolve_bound_type(&PgBuiltInType::int4())].as_slice()),
         );
+        let context = apply_ownership_sql(
+            context,
+            r#"CREATE FUNCTION app."f(name)"(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1'"#,
+        )?
+        .into_context();
+        let binding = OidAliasBinding::resolve(
+            &context,
+            &TypeReference::from_master_type_name("regprocedure"),
+            &SemScalarExpr::Const(ScalarConstExpr::string(r#""f(name)"(integer)"#)),
+        );
+        let OidAliasBinding::Bound(CatalogReference::Routine(identity)) = binding else {
+            panic!("expected shadowing routine binding, got {binding:?}");
+        };
+        assert_eq!(identity.name(), &FullName::with_schema("app", "f(name)"));
         Ok(())
     }
 
@@ -340,10 +450,199 @@ mod test_oid_alias_binding {
         Ok(())
     }
 
+    #[rstest::rstest]
+    #[case::array_and_typmod(
+        "CREATE FUNCTION signature_test(character varying, integer[]) RETURNS integer LANGUAGE sql AS 'SELECT 1'",
+        "signature_test(character varying(5), integer ARRAY)",
+        ObjectKind::FUNCTION
+    )]
+    #[case::procedure(
+        "CREATE PROCEDURE signature_test() LANGUAGE sql AS 'SELECT 1'",
+        "signature_test()",
+        ObjectKind::PROCEDURE
+    )]
+    fn binds_postgres_routine_signature_forms(
+        #[case] definition: &str,
+        #[case] literal: &str,
+        #[case] kind: ObjectKind,
+    ) -> testresult::TestResult {
+        let context = apply_ownership_sql(catalog(), definition)?.into_context();
+        let binding = OidAliasBinding::resolve(
+            &context,
+            &TypeReference::from_master_type_name("regprocedure"),
+            &SemScalarExpr::Const(ScalarConstExpr::string(literal)),
+        );
+        let OidAliasBinding::Bound(CatalogReference::Routine(identity)) = binding else {
+            panic!("expected routine binding, got {binding:?}");
+        };
+        assert_eq!(identity.kind(), kind);
+        assert_eq!(
+            identity.name(),
+            &FullName::with_schema("public", "signature_test")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn binds_all_catalog_relation_kinds() -> testresult::TestResult {
+        let mut context = catalog();
+        for sql in [
+            "CREATE TABLE items (id integer)",
+            "CREATE VIEW v AS SELECT 1 AS id",
+            "CREATE MATERIALIZED VIEW mv AS SELECT 1 AS id",
+            "CREATE INDEX ix ON items (id)",
+            "CREATE TYPE c AS (id integer)",
+            "CREATE SEQUENCE s",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        let target = TypeReference::from_master_type_name("regclass");
+        let v = context
+            .get_view_impl(&FullName::with_schema("public", "v"))
+            .unwrap();
+        let mv = context
+            .get_view_impl(&FullName::with_schema("public", "mv"))
+            .unwrap();
+        let sequence = context
+            .get_sequence_impl(&FullName::with_schema("public", "s"))
+            .unwrap();
+        for (name, reference) in [
+            ("v", CatalogReference::View(v.id())),
+            ("mv", CatalogReference::View(mv.id())),
+            (
+                "ix",
+                CatalogReference::Relation(Arc::new(FullName::with_schema("public", "ix"))),
+            ),
+            (
+                "c",
+                CatalogReference::Relation(Arc::new(FullName::with_schema("public", "c"))),
+            ),
+            ("s", CatalogReference::Sequence(sequence.id())),
+        ] {
+            let value = SemScalarExpr::Const(ScalarConstExpr::string(name));
+            assert_eq!(
+                OidAliasBinding::resolve(&context, &target, &value),
+                OidAliasBinding::Bound(reference)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn retains_selected_relation_after_rename_and_name_reuse() -> testresult::TestResult {
+        let mut context = catalog();
+        for sql in [
+            "CREATE SCHEMA app",
+            "CREATE TABLE app.target (id integer)",
+            "CREATE TABLE public.target (id integer)",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        context.set_search_path(&[SchemaName::from("app"), SchemaName::from("public")]);
+        let name = FullName::with_schema("app", "target");
+        let original = context.get_table_impl(&name).unwrap().id();
+        let result = apply_ownership_sql(context, "SELECT 'target'::regclass")?;
+        let (retained, context) = result.into_parts();
+        let frozen = context.freeze();
+        let mut child = schema_layer(Path::new("oid_alias_child.sql"), &frozen);
+        child.set_source_path_with_span(&source_span());
+        child.set_search_path(&[SchemaName::from("app"), SchemaName::from("public")]);
+        let child =
+            apply_ownership_sql(child, "ALTER TABLE app.target RENAME TO renamed")?.into_context();
+        let child =
+            apply_ownership_sql(child, "CREATE TABLE app.target (id integer)")?.into_context();
+        assert_eq!(frozen.get_table_impl(&name).unwrap().id(), original);
+        let renamed = FullName::with_schema("app", "renamed");
+        assert_eq!(child.get_table_impl(&renamed).unwrap().id(), original);
+        let replacement = child.get_table_impl(&name).unwrap().id();
+        assert_ne!(replacement, original);
+        let mut references = References::default();
+        retained.visit_references(&mut references)?;
+        assert_eq!(references.tables, [original]);
+        let mut references = References::default();
+        apply_ownership_sql(child, "SELECT 'target'::regclass")?
+            .ast()
+            .visit_references(&mut references)?;
+        assert_eq!(references.tables, [replacement]);
+        Ok(())
+    }
+
+    #[test]
+    fn visits_predicate_binding() -> testresult::TestResult {
+        let context =
+            apply_ownership_sql(catalog(), "CREATE TABLE items (id integer)")?.into_context();
+        let context =
+            apply_ownership_sql(context, "CREATE TABLE target (id integer)")?.into_context();
+        let table = context
+            .get_table_impl(&FullName::with_schema("public", "target"))
+            .unwrap()
+            .id();
+        let result = apply_ownership_sql(
+            context,
+            "CREATE INDEX partial_items ON items (id) WHERE 'target'::regclass IS NOT NULL",
+        )?;
+        assert!(
+            result
+                .context()
+                .get_index_impl(&FullName::with_schema("public", "partial_items"))
+                .is_some()
+        );
+        let mut references = References::default();
+        result.ast().visit_references(&mut references)?;
+        assert!(references.tables.contains(&table));
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::explicit("SELECT NULL::regclass, 'public.missing'::regclass, p::regclass FROM inputs")]
+    #[case::implicit("SELECT nextval(NULL), nextval('public.missing'), nextval(p) FROM inputs")]
+    fn absent_and_runtime_operands_have_no_references(#[case] sql: &str) -> testresult::TestResult {
+        let context =
+            apply_ownership_sql(catalog(), "CREATE TABLE inputs (p text)")?.into_context();
+        let result = apply_ownership_sql(context, sql)?;
+        let mut references = References::default();
+        result.ast().visit_references(&mut references)?;
+        let source = result
+            .context()
+            .get_table_impl(&FullName::with_schema("public", "inputs"))
+            .unwrap()
+            .id();
+        assert!(references.tables.iter().all(|id| *id == source));
+        assert!(
+            result.context().problems().is_empty(),
+            "{:?}",
+            result.context().problems()
+        );
+        assert!(references.routines.is_empty());
+        assert!(references.sequences.is_empty());
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::explicit("SELECT 'public.'::regclass")]
+    #[case::implicit("SELECT nextval('public.')")]
+    fn reports_malformed_explicit_and_implicit_casts(#[case] sql: &str) -> testresult::TestResult {
+        let result = apply_ownership_sql(catalog(), sql)?;
+        assert_eq!(
+            result
+                .context()
+                .problems()
+                .iter()
+                .filter(|problem| matches!(problem, AnalysisProblem::InvalidOidAliasLiteral(_)))
+                .count(),
+            1,
+        );
+        let mut references = References::default();
+        result.ast().visit_references(&mut references)?;
+        assert!(references.sequences.is_empty());
+        Ok(())
+    }
+
     #[derive(Default)]
     struct References {
         tables: Vec<TableId>,
         routines: Vec<OwnershipIdentity>,
+        sequences: Vec<SequenceId>,
     }
 
     impl SemanticVisitor for References {
@@ -352,27 +651,14 @@ mod test_oid_alias_binding {
             Ok(())
         }
 
+        fn schema_sequence(&mut self, id: SequenceId) -> Result<(), AnalysisError> {
+            self.sequences.push(id);
+            Ok(())
+        }
+
         fn schema_routine(&mut self, identity: &OwnershipIdentity) -> Result<(), AnalysisError> {
             self.routines.push(identity.clone());
             Ok(())
         }
-    }
-
-    fn catalog() -> SchemaFileContext {
-        let mut base = TestParseContext::default();
-        base.set_search_path(&[SchemaName::from("public")]);
-        for name in ["int4", "text", "regclass", "regprocedure"] {
-            base.setup_type(TypeReference::from_master_type_name(name));
-        }
-        for name in ["regclass", "regprocedure"] {
-            base.set_get_implicit_cast_result(
-                &PgBuiltInType::text(),
-                &TypeReference::from_master_type_name(name),
-                Some(CastDefinition::new(CastContext::implicit())),
-            );
-        }
-        let mut context = schema_layer(std::path::Path::new("oid_alias.sql"), &base.freeze());
-        context.set_source_path_with_span(&source_span());
-        context
     }
 }

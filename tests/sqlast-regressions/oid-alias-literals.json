@@ -19,7 +19,9 @@
     "name": "malformed-oid-alias-literal",
     "sql": "SELECT 'public.oid_alias_ref'::regprocedure AS target",
     "expected": {
-      "diagnostics": ["invalid_oid_alias_literal"],
+      "diagnostics": [
+        "invalid_oid_alias_literal"
+      ],
       "columns": [
         {
           "name": "target",
@@ -29,6 +31,26 @@
             "is_array": false
           },
           "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "malformed-implicit-oid-alias-literal",
+    "sql": "SELECT nextval('public.') AS target",
+    "expected": {
+      "diagnostics": [
+        "invalid_oid_alias_literal"
+      ],
+      "columns": [
+        {
+          "name": "target",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int8",
+            "is_array": false
+          },
+          "nullability": "nullable"
         }
       ]
     }

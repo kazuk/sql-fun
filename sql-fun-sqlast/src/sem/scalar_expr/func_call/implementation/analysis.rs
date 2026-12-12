@@ -562,18 +562,21 @@ impl FuncCallExpr {
                         .map(|cast| !cast.is_no_conversion() && arg_val_type != arg_def_type)
                 };
             if needs_cast == Some(true) {
-                arg = if let Some(named) = arg.as_named_argument() {
+                let named = arg.as_named_argument();
+                let operand = named.map_or(&arg, |named| named.value());
+                let cast =
+                    SemScalarExpr::wrap_resolved_implicit_cast(context, &arg_def_type, operand);
+                if let SemScalarExpr::ImplicitCast(cast) = &cast {
+                    cast.report_oid_alias_problem(context)?;
+                }
+                arg = if let Some(named) = named {
                     SemScalarExpr::named_argument(
                         named.name(),
-                        &SemScalarExpr::wrap_resolved_implicit_cast(
-                            context,
-                            &arg_def_type,
-                            named.value(),
-                        ),
+                        &cast,
                         &named.source_span().copied(),
                     )
                 } else {
-                    SemScalarExpr::wrap_resolved_implicit_cast(context, &arg_def_type, &arg)
+                    cast
                 };
             } else if needs_cast.is_none() {
                 context.report_analysis_problem(

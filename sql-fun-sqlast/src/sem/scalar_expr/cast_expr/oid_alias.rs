@@ -65,7 +65,7 @@ fn local_name(context: &impl ParseContext, name: FullName) -> Option<FullName> {
 }
 
 impl OidAliasBinding {
-    pub(super) fn sequence(id: SequenceId) -> Self {
+    pub(super) const fn sequence(id: SequenceId) -> Self {
         Self::Bound(CatalogReference::Sequence(id))
     }
 
@@ -77,7 +77,10 @@ impl OidAliasBinding {
         if context.dialect() != Dialect::postgres() {
             return Self::NotApplicable;
         }
-        let Some(literal) = operand.as_const().and_then(|value| value.as_string()) else {
+        let Some(constant) = operand.as_const() else {
+            return Self::NotApplicable;
+        };
+        let Some(literal) = constant.as_string() else {
             return Self::NotApplicable;
         };
         let is_target =

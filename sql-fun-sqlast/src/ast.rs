@@ -2287,7 +2287,7 @@ impl ConstraintExtras {
 }
 
 impl ObjectArgument {
-    pub(crate) fn is_type_only(&self) -> bool {
+    pub(crate) const fn is_type_only(&self) -> bool {
         self.mode.is_none() && self.name.is_none()
     }
 

@@ -140,7 +140,6 @@ def has_import(ts, path):
 # Evidence and reasons: docs/internal-rules/diagnostic-reference-inventory.md.
 UNEMITTED = {
     'AnalysisProblem': {
-        'ExtensionNotFound': 'extension_not_found',
         'NullabilityUnknown': 'nullability_unknown',
         'ArgumentTypeMismatch': 'argument_type_mismatch',
         'CaseWhenExprTypeUnknown': 'case_when_type_unknown',
@@ -186,13 +185,11 @@ SOURCE_WITNESS = {
     "sql-fun-core/src/analysis_problem.rs": {
         "ArgumentTypeMismatch": 5,
         "CaseWhenExprTypeUnknown": 4,
-        "ExtensionNotFound": 4,
         "NullabilityUnknown": 4,
         "OwnershipLookup": 2,
         "OwnershipProblem": 5,
         "argument_type_mismatch": 1,
         "case_when_type_unknown": 1,
-        "extension_not_found": 1,
         "nullability_unknown": 1,
         "ownership_target": 1
     },
@@ -215,10 +212,6 @@ SOURCE_WITNESS = {
     },
     "sql-fun-core/src/analysis_problem/values.rs": {
         "OwnershipLookup": 3
-    },
-    "sql-fun-core/src/extensions/config_error.rs": {
-        "ExtensionNotFound": 2,
-        "extension_not_found": 1
     },
     "sql-fun-sqlast/src/sem/alter_owner/ddl.rs": {
         "ownership_target": 1

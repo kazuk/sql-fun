@@ -62,6 +62,7 @@ impl SqlEmit for StatementNode {
             Self::CreateType(_) => writer.unsupported("CREATE TYPE"),
             Self::Sequence(v) => v.emit(writer),
             Self::DropSequence(v) => v.emit(writer),
+            Self::DropExtension(v) => v.emit(writer),
             Self::DropType(v) => v.emit(writer),
             Self::DropTable(v) => v.emit(writer),
             Self::DropView(value) => value.emit(writer),

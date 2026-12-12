@@ -1,0 +1,55 @@
+[
+  {
+    "name": "cascade_keeps_other_columns_of_surviving_table",
+    "sql": "SELECT * FROM public.drop_extension_survivor",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "keep",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "removed_extension_name_can_be_reused",
+    "sql": "CREATE EXTENSION lo",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "missing_extension_blocks_multi_target_statement",
+    "sql": "DROP EXTENSION earthdistance, lo CASCADE",
+    "expected": {"diagnostics": ["extension_not_found"], "columns": []}
+  },
+  {
+    "name": "default_restrict_blocks_external_column",
+    "sql": "DROP EXTENSION hstore",
+    "expected": {"diagnostics": ["drop_extension_dependency"], "columns": []}
+  },
+  {
+    "name": "cascade_removes_external_column",
+    "sql": "DROP EXTENSION hstore CASCADE",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "restrict_blocks_requiring_extension",
+    "sql": "DROP EXTENSION cube RESTRICT",
+    "expected": {"diagnostics": ["drop_extension_dependency"], "columns": []}
+  },
+  {
+    "name": "restrict_accepts_requiring_extension_in_same_list",
+    "sql": "DROP EXTENSION cube, earthdistance RESTRICT",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "restrict_drops_members_without_external_dependents",
+    "sql": "DROP EXTENSION earthdistance",
+    "expected": {"diagnostics": [], "columns": []}
+  }
+]

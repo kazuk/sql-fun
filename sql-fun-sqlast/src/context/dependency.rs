@@ -5,9 +5,10 @@ use crate::{
     context::{ParseContext, SchemaFileContext},
     names::{ColumnName, FullName},
     sem::{
-        AlterConstraint, AlterTable, AnalysisError, ColumnDrop, CreateTable, DropFunction,
-        DropSequence, DropTable, DropView, OperatorIdentity, OwnershipIdentity, RuleIdentity,
-        SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
+        AlterConstraint, AlterTable, AnalysisError, ColumnDrop, CreateTable, DropExtension,
+        DropFunction, DropSequence, DropTable, DropView, OperatorIdentity, OwnershipIdentity,
+        RuleIdentity, SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, ViewDropCause,
+        ViewId,
     },
 };
 use std::{
@@ -285,6 +286,7 @@ enum RemovalStatement<'a> {
     DropType(Option<&'a SourcePathWithSpan>),
     DropCast(Option<&'a SourcePathWithSpan>),
     DropTable(&'a DropTable),
+    DropExtension(&'a DropExtension),
 }
 
 impl<'a> DependencyRemovalSource<'a> {
@@ -346,6 +348,13 @@ impl<'a> DependencyRemovalSource<'a> {
         }
     }
 
+    pub(crate) const fn from_extension_drop(statement: &'a DropExtension) -> Self {
+        Self {
+            statement: RemovalStatement::DropExtension(statement),
+            dependents: &[],
+        }
+    }
+
     pub(crate) const fn is_table_drop(self) -> bool {
         matches!(self.statement, RemovalStatement::DropTable(_))
     }
@@ -364,6 +373,22 @@ impl<'a> DependencyRemovalSource<'a> {
             })
     }
 
+    pub(crate) fn blocking_removal<'b>(
+        self,
+        context: &impl ParseContext,
+        removals: &'b [DependencyRegistration],
+    ) -> Result<Option<&'b DependencyIdentity>, AnalysisError> {
+        let source = self.with_dependents(removals);
+        for edge in removals {
+            if !edge.supports_removal_in(context, source)?
+                || source.blocks_extension_removal(edge.dependent(), context)
+            {
+                return Ok(Some(edge.dependent()));
+            }
+        }
+        Ok(None)
+    }
+
     pub(crate) const fn with_dependents(self, dependents: &'a [DependencyRegistration]) -> Self {
         Self { dependents, ..self }
     }
@@ -379,6 +404,7 @@ impl<'a> DependencyRemovalSource<'a> {
             | RemovalStatement::DropType(source)
             | RemovalStatement::DropCast(source) => source,
             RemovalStatement::DropTable(statement) => statement.postgres_plan()?.source(),
+            RemovalStatement::DropExtension(statement) => statement.source(),
         }
     }
 
@@ -427,6 +453,9 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::DropType(_) => ViewDropCause::Type,
             RemovalStatement::DropCast(_) => ViewDropCause::Cast,
             RemovalStatement::DropTable(_) => ViewDropCause::Table(self.source_span().cloned()),
+            RemovalStatement::DropExtension(_) => {
+                ViewDropCause::Extension(self.source_span().cloned())
+            }
             RemovalStatement::DropSequence(statement) => {
                 ViewDropCause::Sequence(Arc::new(statement.clone()))
             }
@@ -596,6 +625,35 @@ impl DependencyLayer {
     }
 }
 
+#[derive(Clone, Copy)]
+enum DropTraversal {
+    Restrict,
+    Cascade,
+    OrderRegisteredActions,
+}
+
+impl DropTraversal {
+    const fn visits(self, kind: DependencyKind, registered_action: bool) -> bool {
+        match self {
+            Self::Restrict => {
+                registered_action
+                    || matches!(
+                        kind,
+                        DependencyKind::Owned
+                            | DependencyKind::Internal
+                            | DependencyKind::ExtensionMember
+                    )
+            }
+            Self::Cascade => true,
+            Self::OrderRegisteredActions => registered_action,
+        }
+    }
+
+    const fn uses_additional_edges(self) -> bool {
+        !matches!(self, Self::Restrict)
+    }
+}
+
 /// Catalog identities scheduled for removal in the current statement.
 #[derive(Default)]
 pub(crate) struct DependencyDropAnalysis {
@@ -623,6 +681,28 @@ impl DependencyDropAnalysis {
         targets: &[DependencyIdentity],
         cascade: bool,
     ) -> Result<Result<Vec<DependencyRegistration>, DependencyIdentity>, AnalysisError> {
+        self.resolve_plan(context, targets, &HashMap::new(), cascade)
+    }
+
+    // Include root actions in the same postorder plan and preflight as their dependents.
+    pub(crate) fn resolve_registered_roots(
+        &mut self,
+        context: &impl ParseContext,
+        roots: Vec<DependencyRegistration>,
+        cascade: bool,
+    ) -> Result<Result<Vec<DependencyRegistration>, DependencyIdentity>, AnalysisError> {
+        let targets: Vec<_> = roots.iter().map(|root| root.dependent().clone()).collect();
+        let root_actions = targets.iter().cloned().zip(roots).collect();
+        self.resolve_plan(context, &targets, &root_actions, cascade)
+    }
+
+    fn resolve_plan(
+        &mut self,
+        context: &impl ParseContext,
+        targets: &[DependencyIdentity],
+        root_actions: &HashMap<DependencyIdentity, DependencyRegistration>,
+        cascade: bool,
+    ) -> Result<Result<Vec<DependencyRegistration>, DependencyIdentity>, AnalysisError> {
         for target in targets {
             if let Some(owner) = target.extension_owner(context)
                 && !targets.contains(owner.dependent())
@@ -630,11 +710,13 @@ impl DependencyDropAnalysis {
                 return Ok(Err(owner.dependent().clone()));
             }
         }
-        let mut visited: HashSet<_> = targets.iter().cloned().collect();
-        let mut ordered = Vec::new();
-        for target in targets {
-            self.collect(context, target, cascade, &mut visited, &mut ordered)?;
-        }
+        let traversal = if cascade {
+            DropTraversal::Cascade
+        } else {
+            DropTraversal::Restrict
+        };
+        let (visited, mut ordered) =
+            self.collect_plan(context, targets, root_actions, traversal)?;
         if !cascade {
             for identity in targets
                 .iter()
@@ -652,8 +734,53 @@ impl DependencyDropAnalysis {
                 }
             }
         }
+        if !cascade && !root_actions.is_empty() {
+            // Order the accepted removals along registered dependencies that can be
+            // discovered through the shared action inventory. The set stays fixed.
+            let actions = ordered
+                .into_iter()
+                .map(|action| (action.dependent().clone(), action))
+                .collect();
+            (_, ordered) = self.collect_plan(
+                context,
+                targets,
+                &actions,
+                DropTraversal::OrderRegisteredActions,
+            )?;
+        }
         self.removed.extend(visited);
         Ok(Ok(ordered))
+    }
+
+    fn collect_plan(
+        &self,
+        context: &impl ParseContext,
+        targets: &[DependencyIdentity],
+        root_actions: &HashMap<DependencyIdentity, DependencyRegistration>,
+        traversal: DropTraversal,
+    ) -> Result<(HashSet<DependencyIdentity>, Vec<DependencyRegistration>), AnalysisError> {
+        let mut visited: HashSet<_> = targets
+            .iter()
+            .filter(|target| !root_actions.contains_key(*target))
+            .cloned()
+            .collect();
+        let mut ordered = Vec::new();
+        for target in targets {
+            let root = root_actions.get(target);
+            if root.is_some() && !visited.insert(target.clone()) {
+                continue;
+            }
+            self.collect(
+                context,
+                target,
+                traversal,
+                root_actions,
+                &mut visited,
+                &mut ordered,
+            )?;
+            ordered.extend(root.cloned());
+        }
+        Ok((visited, ordered))
     }
 
     fn is_scheduled_for_removal(
@@ -723,19 +850,23 @@ impl DependencyDropAnalysis {
         &self,
         context: &impl ParseContext,
         target: &DependencyIdentity,
-        cascade: bool,
+        traversal: DropTraversal,
+        root_actions: &HashMap<DependencyIdentity, DependencyRegistration>,
         visited: &mut HashSet<DependencyIdentity>,
         ordered: &mut Vec<DependencyRegistration>,
     ) -> Result<(), AnalysisError> {
-        let additional_edges = match target {
-            DependencyIdentity::Routine(_) if cascade => {
-                SchemaFileContext::plan_routine_dependents(context, target)?
+        let additional_edges = if traversal.uses_additional_edges() {
+            match target {
+                DependencyIdentity::Routine(_) => {
+                    SchemaFileContext::plan_routine_dependents(context, target)?
+                }
+                DependencyIdentity::Operator(identity) => {
+                    SchemaFileContext::plan_operator_dependents(context, identity)
+                }
+                _ => SchemaFileContext::plan_column_dependents(context, target)?,
             }
-            DependencyIdentity::Operator(identity) if cascade => {
-                SchemaFileContext::plan_operator_dependents(context, identity)
-            }
-            _ if cascade => SchemaFileContext::plan_column_dependents(context, target)?,
-            _ => Vec::new(),
+        } else {
+            Vec::new()
         };
         for edge in Self::removal_edges(context, target).chain(&additional_edges) {
             if edge.kind() == DependencyKind::ExtensionOwner
@@ -744,18 +875,23 @@ impl DependencyDropAnalysis {
                 continue;
             }
             let dependent = edge.removal_target();
-            if (cascade
-                || matches!(
-                    edge.kind(),
-                    DependencyKind::Owned
-                        | DependencyKind::Internal
-                        | DependencyKind::ExtensionMember
-                ))
+            if traversal.visits(edge.kind(), root_actions.contains_key(dependent))
                 && !self.removed.contains(dependent)
                 && visited.insert(dependent.clone())
             {
-                self.collect(context, dependent, cascade, visited, ordered)?;
-                ordered.push(edge.clone().with_dependent(dependent.clone()));
+                self.collect(
+                    context,
+                    dependent,
+                    traversal,
+                    root_actions,
+                    visited,
+                    ordered,
+                )?;
+                let action = root_actions
+                    .get(dependent)
+                    .cloned()
+                    .unwrap_or_else(|| edge.clone().with_dependent(dependent.clone()));
+                ordered.push(action);
             }
         }
         Ok(())

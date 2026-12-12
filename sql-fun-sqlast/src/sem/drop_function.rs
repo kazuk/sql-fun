@@ -187,6 +187,8 @@ pub enum ViewDropCause {
     Type,
     /// A registered removal propagated from DROP TABLE.
     Table(Option<SourcePathWithSpan>),
+    /// A registered removal propagated from DROP EXTENSION.
+    Extension(Option<SourcePathWithSpan>),
 }
 
 impl ViewDropCause {

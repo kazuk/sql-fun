@@ -83,6 +83,13 @@ Schema analysis does not yet track configurations that use a removed parser.
 It cannot account for those configurations when applying RESTRICT or CASCADE
 ([#1541](https://github.com/kazuk/sql-fun/issues/1541)).
 
+An extension drop removes its text search templates. RESTRICT rejects the
+drop if a dictionary outside the removal uses one of those templates.
+CASCADE removes dependent dictionaries and their owning extensions, if any.
+Template callbacks survive when they are outside the removal. Detach a
+template with `ALTER EXTENSION ... DROP TEXT SEARCH TEMPLATE` before dropping
+the extension to preserve the template and the dictionaries that use it.
+
 ### Diagnostics
 
 - [extension_not_found](../../diagnostics/extension_not_found.md) reports an absent required target.

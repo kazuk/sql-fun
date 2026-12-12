@@ -377,6 +377,12 @@ callbacks such as `pg_catalog.dsimple_lexize`. Analysis cannot resolve an
 omitted callback or detect a collision with an omitted builtin template
 ([#1241](https://github.com/kazuk/sql-fun/issues/1241)).
 
+Use `ALTER EXTENSION ... ADD TEXT SEARCH TEMPLATE` to attach an existing
+template to an extension. `ALTER EXTENSION ... DROP TEXT SEARCH TEMPLATE`
+detaches it and preserves the template, its callbacks, and the dictionaries
+that use it. See [DROP EXTENSION](statements/drop-extension.md) for the effects
+of dropping the owning extension.
+
 Query SQL rendering for template declarations is unsupported.
 
 ## PostgreSQL text search parsers

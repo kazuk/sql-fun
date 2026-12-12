@@ -264,6 +264,13 @@ Operator-family membership (#1528) adds one resolved and one missing lookup
 constructor. The existing membership reporter emits the missing-target outcome
 when the exact family cannot be resolved.
 
+Procedural-language membership (#1538) adds a resolved lookup for pinned
+languages. Other language names use the existing exact ownership lookup, and
+the existing membership reporter handles failures. Language declarations
+use `OwnershipLookup::identity` to register dependencies on resolved routines.
+The witness gains one use in each analyzer. The diagnostic codes and
+classification rules remain the same.
+
 Production entry points come from the root/workspace Cargo manifests, including
 explicit binary paths and nested workspace members. The scanner follows ordinary
 modules and explicit path attributes, excluding test-only modules. Unsupported

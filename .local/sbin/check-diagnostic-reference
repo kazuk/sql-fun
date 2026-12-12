@@ -172,7 +172,7 @@ def match_arms(body):
 # and constructor calls require a source review; unrelated edits do not.
 SOURCE_WITNESS = {
     "sql-fun-sqlast/src/sem/create_language.rs": {
-        "OwnershipLookup": 8
+        "OwnershipLookup": 9
     },
     "sql-fun-sqlast/src/sem/alter_function.rs": {
         "OwnershipLookup": 7,
@@ -217,7 +217,7 @@ SOURCE_WITNESS = {
         "ownership_target": 1
     },
     "sql-fun-sqlast/src/sem/extension_membership.rs": {
-        "OwnershipLookup": 32,
+        "OwnershipLookup": 33,
         "ownership_target": 1
     },
     "sql-fun-sqlast/src/sem/ownership/ddl.rs": {

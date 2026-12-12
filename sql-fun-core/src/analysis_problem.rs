@@ -1050,6 +1050,10 @@ impl AnalysisProblem {
 
     /// Stable diagnostic classification, independent of formatted debug output.
     #[must_use]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "exhaustive dispatch for diagnostic variants"
+    )]
     pub fn code(&self) -> &str {
         match self {
             Self::RowSecurityRequiresTable => "row_security_requires_table",

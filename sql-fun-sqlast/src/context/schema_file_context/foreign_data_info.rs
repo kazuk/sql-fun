@@ -145,7 +145,7 @@ mod test_foreign_data_removal {
         context::{
             BaseParseContext, ExtensionInfoRead, ForeignDataWrapperInfoRead, ForeignServerInfoRead,
             NamedCatalogKind, OwnershipInfoRead, ParseContext,
-            dependency::{DependencyIdentity, DependencyKind},
+            dependency::{DependencyEdge, DependencyIdentity, DependencyKind},
         },
         names::FullName,
         sem::OwnershipIdentity,
@@ -441,7 +441,7 @@ mod test_foreign_data_removal {
         ] {
             let detached = schema_postgres(sql, child(parent.clone()))?;
             for id in [&wrapper, &server, &wrappers, &servers] {
-                let retained = |edge: &crate::context::dependency::DependencyEdge| {
+                let retained = |edge: &DependencyEdge| {
                     !((edge.target() == extension
                         && edge.dependent() == member
                         && edge.kind() == DependencyKind::ExtensionMember)

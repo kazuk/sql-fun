@@ -281,8 +281,8 @@ Subsequent statements see the revised membership.
 
 Analysis stops on TRANSFORM targets
 ([#1187](https://github.com/kazuk/sql-fun/issues/1187)) and on foreign tables,
-text search objects, and array types whose PostgreSQL
-catalog identities are unavailable
+text search configurations, parsers, and templates, and array types whose
+PostgreSQL catalog identities are unavailable
 ([#1189](https://github.com/kazuk/sql-fun/issues/1189)).
 `sql-fun test` can analyze standalone membership statements against the
 configured catalog and report membership diagnostics for supported targets.
@@ -395,6 +395,15 @@ Offline analysis records the dictionary and its template without running the
 callback or checking files it may load. References to builtin templates
 omitted from the shipped catalog still fail to resolve
 ([#1241](https://github.com/kazuk/sql-fun/issues/1241)).
+
+Use `ALTER EXTENSION ... ADD TEXT SEARCH DICTIONARY` to attach an existing
+dictionary in the analysis catalog, or
+`ALTER EXTENSION ... DROP TEXT SEARCH DICTIONARY` to detach it
+while keeping its definition and template. A successful cascade that removes the
+owning extension also removes the dictionary from subsequent schema analysis.
+Other dictionaries using the same template remain available unless the cascade
+also reaches them. Analysis does not yet follow configuration mappings that use a
+removed dictionary. See [#1541](https://github.com/kazuk/sql-fun/issues/1541).
 
 Query SQL rendering for dictionary declarations is unsupported.
 

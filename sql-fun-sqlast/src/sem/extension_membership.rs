@@ -202,7 +202,16 @@ impl ExtensionMembershipChange {
                 let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;
                 return Ok(LanguageDefinition::resolve(&name, context));
             }
-            ObjectKind::CONVERSION => return Ok(Self::resolve_conversion(ast, context)),
+            ObjectKind::CONVERSION => {
+                return Ok(Self::resolve_catalog_name(ast, context, |name| {
+                    context.conversion(name).map(|item| item.name())
+                }));
+            }
+            ObjectKind::TEXT_SEARCH_DICTIONARY => {
+                return Ok(Self::resolve_catalog_name(ast, context, |name| {
+                    context.text_search_dictionary(name).map(|item| item.name())
+                }));
+            }
             ObjectKind::COLLATION => {
                 let target = ast.object_target().expect("collation target");
                 let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;
@@ -235,8 +244,12 @@ impl ExtensionMembershipChange {
         })
     }
 
-    fn resolve_conversion(ast: &AstMembership, context: &impl ParseContext) -> OwnershipLookup {
-        let target = ast.object_target().expect("conversion target");
+    fn resolve_catalog_name<'a>(
+        ast: &AstMembership,
+        context: &impl ParseContext,
+        lookup: impl Fn(&FullName) -> Option<&'a FullName>,
+    ) -> OwnershipLookup {
+        let target = ast.object_target().expect("named catalog target");
         let kind = ast.kind();
         let Ok(name) = postgres_local_name(target.name(), context) else {
             return OwnershipLookup::not_found(&OwnershipIdentity::named(
@@ -244,12 +257,8 @@ impl ExtensionMembershipChange {
                 &FullName::from_local_name(&target.name().join(".")),
             ));
         };
-        match expand_search_path_inst(context, &name, |key| {
-            context
-                .conversion(key)
-                .map(|conversion| conversion.name().clone())
-        }) {
-            Some(resolved) => OwnershipLookup::resolved(&OwnershipIdentity::named(kind, &resolved)),
+        match expand_search_path_inst(context, &name, lookup) {
+            Some(resolved) => OwnershipLookup::resolved(&OwnershipIdentity::named(kind, resolved)),
             None => OwnershipLookup::not_found(&OwnershipIdentity::named(kind, &name)),
         }
     }

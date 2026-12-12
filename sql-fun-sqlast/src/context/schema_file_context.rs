@@ -81,6 +81,7 @@ mod table_info;
 mod table_rename;
 #[cfg(test)]
 mod table_rename_tests;
+mod text_search_dictionary_info;
 mod type_info;
 mod view_info;
 
@@ -144,7 +145,8 @@ pub(super) struct SchemaCatalog {
     access_methods: std::collections::HashMap<String, Option<AccessMethodDefinition>>,
     conversions: conversion_info::ConversionLayer,
     text_search_templates: std::collections::HashMap<FullName, TextSearchTemplateDefinition>,
-    text_search_dictionaries: std::collections::HashMap<FullName, TextSearchDictionaryDefinition>,
+    text_search_dictionaries:
+        std::collections::HashMap<FullName, Option<TextSearchDictionaryDefinition>>,
     operator_classes: Vec<OperatorClassDefinition>,
     removed_operator_classes: std::collections::HashSet<(FullName, String)>,
     operator_families: std::collections::HashMap<OperatorFamilyKey, Option<OperatorFamily>>,
@@ -1103,16 +1105,6 @@ impl crate::context::TextSearchTemplateInfoRead for SchemaCatalog {
     }
 }
 
-impl crate::context::TextSearchDictionaryInfoRead for SchemaCatalog {
-    fn text_search_dictionary(&self, name: &FullName) -> Option<&TextSearchDictionaryDefinition> {
-        if let Some(definition) = self.text_search_dictionaries.get(name) {
-            Some(definition)
-        } else {
-            self.base.text_search_dictionary(name)
-        }
-    }
-}
-
 impl SchemaFileContext {
     // The PostgreSQL 15–19 extractor selects the seven methods with OIDs
     // below 16384. Each of those methods is system-required on these versions.
@@ -1144,19 +1136,6 @@ impl crate::context::TextSearchTemplateInfoWrite for SchemaFileContext {
         self.inner
             .catalog
             .text_search_templates
-            .insert(definition.name().to_owned(), definition.clone());
-        self
-    }
-}
-
-impl crate::context::TextSearchDictionaryInfoWrite for SchemaFileContext {
-    fn register_text_search_dictionary(
-        mut self,
-        definition: &TextSearchDictionaryDefinition,
-    ) -> Self {
-        self.inner
-            .catalog
-            .text_search_dictionaries
             .insert(definition.name().to_owned(), definition.clone());
         self
     }
@@ -1302,8 +1281,10 @@ impl BaseParseContext for SchemaCatalog {
         for name in self.text_search_templates.keys() {
             visit(NamedCatalogKind::TextSearchTemplate, name);
         }
-        for name in self.text_search_dictionaries.keys() {
-            visit(NamedCatalogKind::TextSearchDictionary, name);
+        for (name, definition) in &self.text_search_dictionaries {
+            if definition.is_some() {
+                visit(NamedCatalogKind::TextSearchDictionary, name);
+            }
         }
         for (identity, definition) in &self.rules {
             if definition.is_some()

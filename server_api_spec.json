@@ -1041,7 +1041,7 @@
                       "type": "array",
                       "prefixItems": [
                         {
-                          "type": "string"
+                          "$ref": "#/$defs/ConversionProblem"
                         },
                         {
                           "anyOf": [
@@ -4022,6 +4022,152 @@
               "required": [
                 "name",
                 "reason"
+              ]
+            },
+            "ConversionProblem": {
+              "description": "Catalog validation failure for a PostgreSQL conversion declaration.",
+              "oneOf": [
+                {
+                  "description": "The written conversion name cannot identify a local object.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target namespace is unavailable.",
+                  "type": "object",
+                  "properties": {
+                    "MissingSchema": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "MissingSchema"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "PostgreSQL does not recognize the source encoding.",
+                  "type": "object",
+                  "properties": {
+                    "UnknownSourceEncoding": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnknownSourceEncoding"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "PostgreSQL does not recognize the destination encoding.",
+                  "type": "object",
+                  "properties": {
+                    "UnknownDestinationEncoding": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnknownDestinationEncoding"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "SQL_ASCII cannot be either endpoint of a conversion.",
+                  "type": "string",
+                  "const": "SqlAscii"
+                },
+                {
+                  "description": "The written routine name cannot identify a local object.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidRoutineName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidRoutineName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "No routine matches the fixed conversion function signature.",
+                  "type": "object",
+                  "properties": {
+                    "MissingRoutine": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "MissingRoutine"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The routine exists but does not return integer.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidReturnType": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "InvalidReturnType"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The conversion name is occupied.",
+                  "type": "object",
+                  "properties": {
+                    "DuplicateName": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "DuplicateName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A default already exists for the ordered encoding pair in this schema.",
+                  "type": "object",
+                  "properties": {
+                    "DuplicateDefault": {
+                      "type": "object",
+                      "properties": {
+                        "schema_name": {
+                          "description": "Schema containing the existing default.",
+                          "type": "string"
+                        },
+                        "source_encoding": {
+                          "description": "Canonical source encoding.",
+                          "type": "string"
+                        },
+                        "destination_encoding": {
+                          "description": "Canonical destination encoding.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "schema_name",
+                        "source_encoding",
+                        "destination_encoding"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "DuplicateDefault"
+                  ],
+                  "additionalProperties": false
+                }
               ]
             },
             "OwnershipProblem": {
@@ -7929,7 +8075,7 @@
                       "type": "array",
                       "prefixItems": [
                         {
-                          "type": "string"
+                          "$ref": "#/$defs/ConversionProblem"
                         },
                         {
                           "anyOf": [
@@ -10910,6 +11056,152 @@
               "required": [
                 "name",
                 "reason"
+              ]
+            },
+            "ConversionProblem": {
+              "description": "Catalog validation failure for a PostgreSQL conversion declaration.",
+              "oneOf": [
+                {
+                  "description": "The written conversion name cannot identify a local object.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target namespace is unavailable.",
+                  "type": "object",
+                  "properties": {
+                    "MissingSchema": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "MissingSchema"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "PostgreSQL does not recognize the source encoding.",
+                  "type": "object",
+                  "properties": {
+                    "UnknownSourceEncoding": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnknownSourceEncoding"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "PostgreSQL does not recognize the destination encoding.",
+                  "type": "object",
+                  "properties": {
+                    "UnknownDestinationEncoding": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnknownDestinationEncoding"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "SQL_ASCII cannot be either endpoint of a conversion.",
+                  "type": "string",
+                  "const": "SqlAscii"
+                },
+                {
+                  "description": "The written routine name cannot identify a local object.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidRoutineName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidRoutineName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "No routine matches the fixed conversion function signature.",
+                  "type": "object",
+                  "properties": {
+                    "MissingRoutine": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "MissingRoutine"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The routine exists but does not return integer.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidReturnType": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "InvalidReturnType"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The conversion name is occupied.",
+                  "type": "object",
+                  "properties": {
+                    "DuplicateName": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "DuplicateName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A default already exists for the ordered encoding pair in this schema.",
+                  "type": "object",
+                  "properties": {
+                    "DuplicateDefault": {
+                      "type": "object",
+                      "properties": {
+                        "schema_name": {
+                          "description": "Schema containing the existing default.",
+                          "type": "string"
+                        },
+                        "source_encoding": {
+                          "description": "Canonical source encoding.",
+                          "type": "string"
+                        },
+                        "destination_encoding": {
+                          "description": "Canonical destination encoding.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "schema_name",
+                        "source_encoding",
+                        "destination_encoding"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "DuplicateDefault"
+                  ],
+                  "additionalProperties": false
+                }
               ]
             },
             "OwnershipProblem": {
@@ -14458,7 +14750,7 @@
                       "type": "array",
                       "prefixItems": [
                         {
-                          "type": "string"
+                          "$ref": "#/$defs/ConversionProblem"
                         },
                         {
                           "anyOf": [
@@ -17439,6 +17731,152 @@
               "required": [
                 "name",
                 "reason"
+              ]
+            },
+            "ConversionProblem": {
+              "description": "Catalog validation failure for a PostgreSQL conversion declaration.",
+              "oneOf": [
+                {
+                  "description": "The written conversion name cannot identify a local object.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The target namespace is unavailable.",
+                  "type": "object",
+                  "properties": {
+                    "MissingSchema": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "MissingSchema"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "PostgreSQL does not recognize the source encoding.",
+                  "type": "object",
+                  "properties": {
+                    "UnknownSourceEncoding": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnknownSourceEncoding"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "PostgreSQL does not recognize the destination encoding.",
+                  "type": "object",
+                  "properties": {
+                    "UnknownDestinationEncoding": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnknownDestinationEncoding"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "SQL_ASCII cannot be either endpoint of a conversion.",
+                  "type": "string",
+                  "const": "SqlAscii"
+                },
+                {
+                  "description": "The written routine name cannot identify a local object.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidRoutineName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidRoutineName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "No routine matches the fixed conversion function signature.",
+                  "type": "object",
+                  "properties": {
+                    "MissingRoutine": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "MissingRoutine"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The routine exists but does not return integer.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidReturnType": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "InvalidReturnType"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The conversion name is occupied.",
+                  "type": "object",
+                  "properties": {
+                    "DuplicateName": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "DuplicateName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A default already exists for the ordered encoding pair in this schema.",
+                  "type": "object",
+                  "properties": {
+                    "DuplicateDefault": {
+                      "type": "object",
+                      "properties": {
+                        "schema_name": {
+                          "description": "Schema containing the existing default.",
+                          "type": "string"
+                        },
+                        "source_encoding": {
+                          "description": "Canonical source encoding.",
+                          "type": "string"
+                        },
+                        "destination_encoding": {
+                          "description": "Canonical destination encoding.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "schema_name",
+                        "source_encoding",
+                        "destination_encoding"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "DuplicateDefault"
+                  ],
+                  "additionalProperties": false
+                }
               ]
             },
             "OwnershipProblem": {

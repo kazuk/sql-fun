@@ -627,10 +627,9 @@ macro_rules! forward_catalog_reads {
 
             fn default_conversion(
                 &self,
-                schema: &crate::names::SchemaName,
-                encodings: (&'static str, &'static str),
+                key: &crate::sem::DefaultConversionKey,
             ) -> Option<&crate::names::FullName> {
-                self.$catalog().default_conversion(schema, encodings)
+                self.$catalog().default_conversion(key)
             }
         }
 

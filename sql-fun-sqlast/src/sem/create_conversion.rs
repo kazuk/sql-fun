@@ -1,13 +1,15 @@
 //! Analyze PostgreSQL encoding conversion declarations before publishing them.
 
+use ::sql_fun_core::analysis_problem::ConversionProblem;
+
 use crate::{
     AstAndContextPair,
     ast::{ObjectKind, conversion::CreateConversion as Syntax},
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, OwnershipIdentity, SemAst, TypeReference,
-        conversion_encoding::canonical_encoding,
+        AnalysisError, AnalysisProblem, DefaultConversionKey, EncodingPair, OwnershipIdentity,
+        SemAst, TypeReference,
         search_path::{postgres_creation_schema, postgres_local_name},
     },
 };
@@ -16,7 +18,7 @@ use crate::{
 #[derive(Clone, Debug)]
 pub struct ConversionDefinition {
     name: FullName,
-    encodings: (&'static str, &'static str),
+    encodings: EncodingPair,
     routine: OwnershipIdentity,
     default: bool,
 }
@@ -28,13 +30,24 @@ impl ConversionDefinition {
     }
 
     /// Canonical source and destination encoding names, in that order.
-    pub const fn encodings(&self) -> (&'static str, &'static str) {
+    pub const fn encodings(&self) -> EncodingPair {
         self.encodings
     }
 
     /// The exact routine overload that implements the conversion.
     pub const fn routine(&self) -> &OwnershipIdentity {
         &self.routine
+    }
+
+    pub(crate) fn default_key(&self) -> Option<DefaultConversionKey> {
+        if self.is_default() {
+            Some(DefaultConversionKey::new(
+                self.name.schema().expect("qualified conversion"),
+                self.encodings,
+            ))
+        } else {
+            None
+        }
     }
 
     /// Whether the conversion occupies its schema's default slot.
@@ -44,41 +57,62 @@ impl ConversionDefinition {
 }
 
 /// Catalog validation failure for a PostgreSQL conversion declaration.
-#[derive(Clone, Debug, thiserror::Error)]
+#[derive(Clone, Debug)]
 pub enum ConversionFailure {
     /// The written conversion name cannot identify a local object.
-    #[error("invalid conversion name {0}")]
     InvalidName(String),
     /// The target namespace is unavailable.
-    #[error("no creation schema for conversion {0}")]
     MissingSchema(FullName),
     /// PostgreSQL does not recognize the source encoding.
-    #[error("source encoding {0:?} does not exist")]
     UnknownSourceEncoding(String),
     /// PostgreSQL does not recognize the destination encoding.
-    #[error("destination encoding {0:?} does not exist")]
     UnknownDestinationEncoding(String),
     /// SQL_ASCII cannot be either endpoint of a conversion.
-    #[error("encoding conversion to or from SQL_ASCII is not supported")]
     SqlAscii,
     /// The written routine name cannot identify a local object.
-    #[error("invalid conversion function name {0}")]
     InvalidRoutineName(String),
     /// No routine matches the fixed conversion function signature.
-    #[error(
-        "conversion function {0}(integer, integer, cstring, internal, integer, boolean) does not exist"
-    )]
     MissingRoutine(FullName),
     /// The routine exists but does not return integer.
-    #[error("encoding conversion function {0} must return integer")]
     InvalidReturnType(FullName),
     /// The conversion name is occupied.
-    #[error("conversion {0} already exists")]
     DuplicateName(FullName),
     /// A default already exists for the ordered encoding pair in this schema.
-    #[error("default conversion for {0} to {1} already exists")]
-    DuplicateDefault(&'static str, &'static str),
+    DuplicateDefault(DefaultConversionKey),
 }
+
+impl From<&ConversionFailure> for ConversionProblem {
+    fn from(failure: &ConversionFailure) -> Self {
+        match failure {
+            ConversionFailure::InvalidName(value) => Self::InvalidName(value.clone()),
+            ConversionFailure::MissingSchema(value) => Self::MissingSchema(value.into()),
+            ConversionFailure::UnknownSourceEncoding(value) => {
+                Self::UnknownSourceEncoding(value.clone())
+            }
+            ConversionFailure::UnknownDestinationEncoding(value) => {
+                Self::UnknownDestinationEncoding(value.clone())
+            }
+            ConversionFailure::InvalidRoutineName(value) => Self::InvalidRoutineName(value.clone()),
+            ConversionFailure::MissingRoutine(value) => Self::MissingRoutine(value.into()),
+            ConversionFailure::InvalidReturnType(value) => Self::InvalidReturnType(value.into()),
+            ConversionFailure::DuplicateName(value) => Self::DuplicateName(value.into()),
+            ConversionFailure::SqlAscii => Self::SqlAscii,
+            ConversionFailure::DuplicateDefault(key) => Self::DuplicateDefault {
+                schema_name: key.schema().as_str().to_owned(),
+                source_encoding: key.encodings().source().name().to_owned(),
+                destination_encoding: key.encodings().destination().name().to_owned(),
+            },
+        }
+    }
+}
+
+impl std::fmt::Display for ConversionFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        ConversionProblem::from(self).fmt(formatter)
+    }
+}
+
+impl std::error::Error for ConversionFailure {}
 
 /// Analyzed conversion declaration, including its bound routine and applicability.
 #[derive(Clone, Debug)]
@@ -122,9 +156,9 @@ impl CreateConversion {
                     default: syntax.is_default(),
                 })
             });
-        if let Err(message) = &applicability {
+        if let Err(failure) = &applicability {
             context.report_analysis_problem(AnalysisProblem::InvalidConversionDeclaration(
-                message.to_string(),
+                ConversionProblem::from(failure),
                 None,
             ))?;
         }
@@ -164,17 +198,10 @@ fn resolve_target(
 fn conversion_encodings(
     syntax: &Syntax,
     context: &impl ParseContext,
-) -> Result<(&'static str, &'static str), ConversionFailure> {
+) -> Result<EncodingPair, ConversionFailure> {
     let major = context.postgres_version().map(|version| version.major());
     let (source, destination) = syntax.encodings();
-    let source = canonical_encoding(source, major)
-        .ok_or_else(|| ConversionFailure::UnknownSourceEncoding(source.to_owned()))?;
-    let destination = canonical_encoding(destination, major)
-        .ok_or_else(|| ConversionFailure::UnknownDestinationEncoding(destination.to_owned()))?;
-    if source == "SQL_ASCII" || destination == "SQL_ASCII" {
-        return Err(ConversionFailure::SqlAscii);
-    }
-    Ok((source, destination))
+    EncodingPair::parse(source, destination, major)
 }
 
 fn resolve_routine(
@@ -206,21 +233,18 @@ fn resolve_routine(
 
 fn check_duplicate(
     name: &FullName,
-    encodings: (&'static str, &'static str),
+    encodings: EncodingPair,
     default: bool,
     context: &impl ParseContext,
 ) -> Result<(), ConversionFailure> {
     if context.conversion(name).is_some() {
         return Err(ConversionFailure::DuplicateName(name.clone()));
     }
-    if default
-        && let Some(schema) = name.schema()
-        && context.default_conversion(schema, encodings).is_some()
-    {
-        return Err(ConversionFailure::DuplicateDefault(
-            encodings.0,
-            encodings.1,
-        ));
+    if default && let Some(schema) = name.schema() {
+        let key = DefaultConversionKey::new(schema, encodings);
+        if context.default_conversion(&key).is_some() {
+            return Err(ConversionFailure::DuplicateDefault(key));
+        }
     }
     Ok(())
 }

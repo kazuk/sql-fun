@@ -427,16 +427,18 @@ mod test_foreign_data_removal {
 
         let wrappers = DependencyIdentity::Extension("wrappers".into());
         let servers = DependencyIdentity::Extension("servers".into());
-        for (sql, member, extension) in [
+        for (sql, member, extension, expected_membership) in [
             (
                 "ALTER EXTENSION wrappers DROP FOREIGN DATA WRAPPER wrapper",
                 &wrapper,
                 &wrappers,
+                (None, Some("servers")),
             ),
             (
                 "ALTER EXTENSION servers DROP SERVER server",
                 &server,
                 &servers,
+                (Some("wrappers"), None),
             ),
         ] {
             let detached = schema_postgres(sql, child(parent.clone()))?;
@@ -479,12 +481,11 @@ mod test_foreign_data_removal {
                 &FullName::from_local_name("server"),
             );
             assert_eq!(
-                detached.extension_membership(&wrapper_member),
-                (member != &wrapper).then_some("wrappers")
-            );
-            assert_eq!(
-                detached.extension_membership(&server_member),
-                (member != &server).then_some("servers")
+                (
+                    detached.extension_membership(&wrapper_member),
+                    detached.extension_membership(&server_member)
+                ),
+                expected_membership
             );
             assert!(
                 detached

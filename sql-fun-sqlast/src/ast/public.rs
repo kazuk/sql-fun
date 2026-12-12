@@ -173,6 +173,8 @@ pub enum StatementKind {
     CreateOperator,
     /// PostgreSQL CREATE TEXT SEARCH TEMPLATE.
     CreateTextSearchTemplate,
+    /// A PostgreSQL CREATE TEXT SEARCH PARSER statement.
+    CreateTextSearchParser,
     /// PostgreSQL encoding conversion declaration.
     CreateConversion,
     /// PostgreSQL CREATE TEXT SEARCH DICTIONARY declaration.
@@ -276,6 +278,7 @@ impl std::fmt::Display for StatementKind {
             Self::CreateOperator => "CREATE OPERATOR",
             Self::CreateConversion => "CREATE CONVERSION",
             Self::CreateTextSearchTemplate => "CREATE TEXT SEARCH TEMPLATE",
+            Self::CreateTextSearchParser => "CREATE TEXT SEARCH PARSER",
             Self::CreateTextSearchDictionary => "CREATE TEXT SEARCH DICTIONARY",
             Self::AlterOperator => "ALTER OPERATOR",
             Self::CreateAggregate => "CREATE AGGREGATE",
@@ -522,6 +525,7 @@ impl StatementNode {
             Self::CreateOperator(_) => StatementKind::CreateOperator,
             Self::CreateConversion(_) => StatementKind::CreateConversion,
             Self::CreateTextSearchTemplate(_) => StatementKind::CreateTextSearchTemplate,
+            Self::CreateTextSearchParser(_) => StatementKind::CreateTextSearchParser,
             Self::CreateTextSearchDictionary(_) => StatementKind::CreateTextSearchDictionary,
             Self::AlterOperator(_) => StatementKind::AlterOperator,
             Self::CreateAggregate(_) => StatementKind::CreateAggregate,

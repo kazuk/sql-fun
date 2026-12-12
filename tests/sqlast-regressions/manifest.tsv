@@ -132,6 +132,7 @@ schema-base-types-array-return	builtin	-	2	19
 operator-classes	project	operator-classes.sql	13	17,18,19
 text-search-templates	project	text-search-templates.sql	9	17,18,19
 text-search-dictionaries	project	text-search-dictionaries.sql	9	17,18,19
+text-search-parsers	project	text-search-parsers.sql	6	17,18,19
 do-statements	project	do-statements.sql	5	17,18,19
 
 # Bundled PostgreSQL extension references

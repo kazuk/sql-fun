@@ -642,6 +642,15 @@ macro_rules! forward_catalog_reads {
             }
         }
 
+        impl crate::context::TextSearchParserInfoRead for $context {
+            fn text_search_parser(
+                &self,
+                name: &crate::names::FullName,
+            ) -> Option<&crate::sem::TextSearchParserDefinition> {
+                self.$catalog().text_search_parser(name)
+            }
+        }
+
         impl crate::context::TextSearchDictionaryInfoRead for $context {
             fn text_search_dictionary(
                 &self,

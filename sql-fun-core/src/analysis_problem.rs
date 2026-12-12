@@ -567,6 +567,8 @@ pub enum AnalysisProblem {
     InvalidOperatorDeclaration(String, Option<StringSpan>),
     /// Invalid PostgreSQL text search template declaration.
     InvalidTextSearchTemplate(String, Option<StringSpan>),
+    /// Invalid PostgreSQL text search parser declaration.
+    InvalidTextSearchParser(String, Option<StringSpan>),
     /// Invalid PostgreSQL encoding conversion declaration.
     InvalidConversionDeclaration(ConversionProblem, Option<StringSpan>),
     /// Invalid PostgreSQL text search dictionary declaration.
@@ -1093,6 +1095,7 @@ impl AnalysisProblem {
             Self::InvalidFunctionSignature(_) => "invalid_function_signature",
             Self::InvalidConversionDeclaration(..) => "invalid_conversion_declaration",
             Self::InvalidTextSearchTemplate(..) => "invalid_text_search_template",
+            Self::InvalidTextSearchParser(..) => "invalid_text_search_parser",
             Self::InvalidTextSearchDictionary(..) => "invalid_text_search_dictionary",
             Self::InvalidOperatorDeclaration(..) => "invalid_operator_declaration",
             Self::InvalidCastDeclaration(..) => "invalid_cast_declaration",
@@ -1170,6 +1173,7 @@ impl AnalysisProblem {
             Self::Lint(problem) => problem.span(),
             Self::InvalidConversionDeclaration(_, span)
             | Self::InvalidTextSearchTemplate(_, span)
+            | Self::InvalidTextSearchParser(_, span)
             | Self::InvalidTextSearchDictionary(_, span)
             | Self::InvalidOperatorDeclaration(_, span)
             | Self::InvalidLanguageDeclaration(_, span)
@@ -1220,6 +1224,7 @@ impl AnalysisProblem {
             | Self::InvalidFunctionSignature(_)
             | Self::InvalidConversionDeclaration(..)
             | Self::InvalidTextSearchTemplate(..)
+            | Self::InvalidTextSearchParser(..)
             | Self::InvalidTextSearchDictionary(..)
             | Self::InvalidOperatorDeclaration(..)
             | Self::InvalidLanguageDeclaration(..)
@@ -1421,6 +1426,7 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::InvalidForeignServer(problem) => problem.diagnostic_message(),
             Self::InvalidConversionDeclaration(problem, _) => problem.to_string(),
             Self::InvalidTextSearchTemplate(message, _)
+            | Self::InvalidTextSearchParser(message, _)
             | Self::InvalidTextSearchDictionary(message, _)
             | Self::InvalidOperatorDeclaration(message, _)
             | Self::InvalidLanguageDeclaration(message, _)

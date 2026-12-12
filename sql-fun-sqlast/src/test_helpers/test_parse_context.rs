@@ -24,9 +24,9 @@ use crate::{
         InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
         OperatorFamily, OverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
         ParameterConstraints, Role, RuleIdentity, SamplingMethodLookup, SourcePathWithSpan,
-        TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
-        TypeDefinition, TypeReference, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
-        ViewLike, ViewMergeSupport, ViewUpdateSupport, WithClause,
+        TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
+        TriggerIdentity, TypeDefinition, TypeReference, VariableSet, ViewDeleteSupport, ViewId,
+        ViewInsertSupport, ViewLike, ViewMergeSupport, ViewUpdateSupport, WithClause,
         ownership::model_definitions,
         problem::TriggerProblem,
         search_path::{expand_search_path_inst, search_schemas},
@@ -49,6 +49,7 @@ pub struct TestContext<Constraints> {
     extension_memberships: HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
     access_methods: HashMap<String, AccessMethodDefinition>,
     text_search_templates: HashMap<FullName, TextSearchTemplateDefinition>,
+    text_search_parsers: HashMap<FullName, TextSearchParserDefinition>,
     text_search_dictionaries: HashMap<FullName, TextSearchDictionaryDefinition>,
     event_triggers: HashMap<String, EventTriggerDefinition>,
     foreign_data_wrappers: HashMap<String, CreateForeignDataWrapper>,
@@ -649,6 +650,12 @@ impl<Constraints> crate::context::TextSearchTemplateInfoRead for TestContext<Con
     }
 }
 
+impl<Constraints> crate::context::TextSearchParserInfoRead for TestContext<Constraints> {
+    fn text_search_parser(&self, name: &FullName) -> Option<&TextSearchParserDefinition> {
+        self.text_search_parsers.get(name)
+    }
+}
+
 impl<Constraints> crate::context::TextSearchDictionaryInfoRead for TestContext<Constraints> {
     fn text_search_dictionary(&self, name: &FullName) -> Option<&TextSearchDictionaryDefinition> {
         self.text_search_dictionaries.get(name)
@@ -666,6 +673,14 @@ impl crate::context::AccessMethodInfoWrite for TestParseContext {
 impl crate::context::TextSearchTemplateInfoWrite for TestParseContext {
     fn register_text_search_template(mut self, definition: &TextSearchTemplateDefinition) -> Self {
         self.text_search_templates
+            .insert(definition.name().to_owned(), definition.clone());
+        self
+    }
+}
+
+impl crate::context::TextSearchParserInfoWrite for TestParseContext {
+    fn register_text_search_parser(mut self, definition: &TextSearchParserDefinition) -> Self {
+        self.text_search_parsers
             .insert(definition.name().to_owned(), definition.clone());
         self
     }
@@ -1099,6 +1114,7 @@ impl ParseContext for TestParseContext {
             partition_trigger_clones: self.partition_trigger_clones,
             access_methods: self.access_methods,
             text_search_templates: self.text_search_templates,
+            text_search_parsers: self.text_search_parsers,
             text_search_dictionaries: self.text_search_dictionaries,
             event_triggers: self.event_triggers,
             foreign_data_wrappers: self.foreign_data_wrappers,

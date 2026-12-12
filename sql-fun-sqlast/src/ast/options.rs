@@ -420,6 +420,7 @@ impl ObjectKind {
     pub(crate) const TABLESPACE: Self = Self(43);
     pub(crate) const TEXT_SEARCH_CONFIGURATION: Self = Self(46);
     pub(crate) const TEXT_SEARCH_DICTIONARY: Self = Self(47);
+    pub(crate) const TEXT_SEARCH_PARSER: Self = Self(48);
     pub(crate) const TYPE: Self = Self(50);
     pub(crate) const VIEW: Self = Self(52);
 

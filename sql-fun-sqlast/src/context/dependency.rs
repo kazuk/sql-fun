@@ -71,6 +71,8 @@ pub enum DependencyIdentity {
     TextSearchDictionary(FullName),
     /// A PostgreSQL text search template.
     TextSearchTemplate(FullName),
+    /// A PostgreSQL text search parser with a qualified name.
+    TextSearchParser(FullName),
     /// A foreign-data wrapper identified by its exact database-wide name.
     ForeignDataWrapper(String),
     /// A foreign server identified by its exact database-wide name.
@@ -268,7 +270,8 @@ impl DependencyIdentity {
             | Self::Collation(name)
             | Self::Conversion(name)
             | Self::TextSearchDictionary(name)
-            | Self::TextSearchTemplate(name) => Some(name),
+            | Self::TextSearchTemplate(name)
+            | Self::TextSearchParser(name) => Some(name),
             Self::OperatorFamily(key) => Some(key.name()),
             Self::OperatorFamilySortMembers(identity) => Some(identity.referencing_family().name()),
             Self::Rule(identity) => Some(identity.name()),
@@ -317,6 +320,7 @@ impl DependencyIdentity {
             | Self::Conversion(_)
             | Self::TextSearchDictionary(_)
             | Self::TextSearchTemplate(_)
+            | Self::TextSearchParser(_)
             | Self::OperatorClass(..)
             | Self::OperatorFamily(_)
             | Self::OperatorFamilySortMembers(_)

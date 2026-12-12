@@ -212,6 +212,11 @@ impl ExtensionMembershipChange {
                     context.text_search_dictionary(name).map(|item| item.name())
                 }));
             }
+            ObjectKind::TEXT_SEARCH_PARSER => {
+                return Ok(Self::resolve_catalog_name(ast, context, |name| {
+                    context.text_search_parser(name).map(|item| item.name())
+                }));
+            }
             ObjectKind::COLLATION => {
                 let target = ast.object_target().expect("collation target");
                 let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;

@@ -204,6 +204,7 @@ const fn named_kind(kind: NamedCatalogKind<'_>) -> ListObjectKind {
         NamedCatalogKind::ForeignServer => Wire::ForeignServer,
         NamedCatalogKind::AccessMethod => Wire::AccessMethod,
         NamedCatalogKind::TextSearchTemplate => Wire::TextSearchTemplate,
+        NamedCatalogKind::TextSearchParser => Wire::TextSearchParser,
         NamedCatalogKind::TextSearchDictionary => Wire::TextSearchDictionary,
         NamedCatalogKind::Rule(..) => Wire::Rule,
         NamedCatalogKind::Trigger(..) => Wire::Trigger,

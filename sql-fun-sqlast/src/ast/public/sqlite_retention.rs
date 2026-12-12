@@ -300,6 +300,7 @@ impl RetainSqliteTypes for StatementNode {
             | Self::CreateOperator(_)
             | Self::CreateConversion(_)
             | Self::CreateTextSearchTemplate(_)
+            | Self::CreateTextSearchParser(_)
             | Self::CreateTextSearchDictionary(_)
             | Self::AlterOperator(_)
             | Self::CreateAggregate(_)

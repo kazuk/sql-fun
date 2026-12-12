@@ -38,9 +38,9 @@ use crate::{
         OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
         ParameterConstraints, Role, RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr,
         SourceFileHandle, SourcePathWithSpan, TextSearchDictionaryDefinition,
-        TextSearchTemplateDefinition, TriggerIdentity, TypeReference, VariableSet,
-        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone,
-        ViewUpdateSupport,
+        TextSearchParserDefinition, TextSearchTemplateDefinition, TriggerIdentity, TypeReference,
+        VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
+        ViewTombstone, ViewUpdateSupport,
         cast::CreateCast,
         conflict_info::infer_from_catalog,
         conflict_masters::{
@@ -53,6 +53,7 @@ use crate::{
 };
 mod cast_info;
 mod conversion_info;
+mod text_search_parser_info;
 
 #[cfg(test)]
 mod check_tests;
@@ -144,6 +145,7 @@ pub(super) struct SchemaCatalog {
     base: FrozenBaseContext,
     access_methods: std::collections::HashMap<String, Option<AccessMethodDefinition>>,
     conversions: conversion_info::ConversionLayer,
+    text_search_parsers: std::collections::HashMap<FullName, Option<TextSearchParserDefinition>>,
     text_search_templates: std::collections::HashMap<FullName, TextSearchTemplateDefinition>,
     text_search_dictionaries:
         std::collections::HashMap<FullName, Option<TextSearchDictionaryDefinition>>,
@@ -269,6 +271,7 @@ impl SchemaCatalog {
             access_methods: Default::default(),
             conversions: conversion_info::ConversionLayer::default(),
             text_search_templates: Default::default(),
+            text_search_parsers: Default::default(),
             text_search_dictionaries: Default::default(),
             operator_classes: Default::default(),
             removed_operator_classes: Default::default(),
@@ -1276,6 +1279,11 @@ impl BaseParseContext for SchemaCatalog {
                     NamedCatalogKind::AccessMethod,
                     &FullName::from_local_name(name),
                 );
+            }
+        }
+        for (name, definition) in &self.text_search_parsers {
+            if definition.is_some() {
+                visit(NamedCatalogKind::TextSearchParser, name);
             }
         }
         for name in self.text_search_templates.keys() {

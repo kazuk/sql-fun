@@ -148,29 +148,17 @@ impl CatalogDependent for DependentNamedType {
     }
 }
 
-#[derive(Debug)]
-struct DependentExtension(String);
-
-impl CatalogDependent for DependentExtension {
-    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
-        true
-    }
-
-    fn remove(
-        &self,
-        context: &mut SchemaFileContext,
-        _source: DependencyRemovalSource<'_>,
-    ) -> Result<(), AnalysisError> {
-        let catalog = &mut context.inner.catalog;
-        catalog.dropped_extensions.insert(self.0.clone());
-        catalog.installed_extensions.remove(&self.0);
-        Ok(())
-    }
-}
-
 impl SchemaFileContext {
+    pub(crate) fn remove_extension(&mut self, name: &str) {
+        self.inner
+            .catalog
+            .dropped_extensions
+            .insert(name.to_owned());
+        self.inner.catalog.installed_extensions.remove(name);
+    }
+
     pub(crate) fn register_extension_requirements(&mut self, name: &str, requires: &[String]) {
-        let action = Self::extension_removal(name, DependencyKind::Normal);
+        let action = DependencyRegistration::extension_removal(name, DependencyKind::Normal);
         self.inner
             .catalog
             .clear_dependency_sources_matching(action.dependent(), |kind| {
@@ -182,18 +170,6 @@ impl SchemaFileContext {
                 action.clone(),
             );
         }
-    }
-
-    pub(crate) fn extension_drop_root(name: &str) -> DependencyRegistration {
-        Self::extension_removal(name, DependencyKind::Normal)
-    }
-
-    fn extension_removal(name: &str, kind: DependencyKind) -> DependencyRegistration {
-        DependencyRegistration::new(
-            DependencyIdentity::Extension(name.to_owned()),
-            kind,
-            Arc::new(DependentExtension(name.to_owned())),
-        )
     }
 
     pub(super) fn update_extension_dependencies(&mut self, change: &ExtensionMembershipChange) {
@@ -209,7 +185,10 @@ impl SchemaFileContext {
             self.register_dependency(owner, action);
             self.register_dependency(
                 dependent,
-                Self::extension_removal(change.extension(), DependencyKind::ExtensionOwner),
+                DependencyRegistration::extension_removal(
+                    change.extension(),
+                    DependencyKind::ExtensionOwner,
+                ),
             );
         } else {
             self.unregister_dependency(&owner, &dependent);

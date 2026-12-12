@@ -1,1 +1,1 @@
-extensions = [{ name = "hstore" }, { name = "lo" }, { name = "earthdistance" }]
+extensions = [{ name = "hstore" }, { name = "lo" }, { name = "earthdistance" }, { name = "pg_trgm" }]

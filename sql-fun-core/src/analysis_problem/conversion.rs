@@ -34,46 +34,69 @@ pub enum ConversionProblem {
     #[error("conversion {0} already exists")]
     DuplicateName(FullName),
     /// A default already exists for the ordered encoding pair in this schema.
-    #[error("default conversion for {source_encoding} to {destination_encoding} already exists")]
-    DuplicateDefault {
-        /// Schema containing the existing default.
-        schema_name: String,
-        /// Canonical source encoding.
-        source_encoding: String,
-        /// Canonical destination encoding.
-        destination_encoding: String,
-    },
+    #[error("{0}")]
+    DuplicateDefault(DuplicateDefaultConversion),
+}
+
+/// Schema and ordered encoding pair of an occupied default conversion slot.
+#[derive(Clone, Debug, thiserror::Error, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[error("default conversion for {source_encoding} to {destination_encoding} already exists")]
+pub struct DuplicateDefaultConversion {
+    schema_name: String,
+    source_encoding: String,
+    destination_encoding: String,
+}
+
+impl DuplicateDefaultConversion {
+    /// Describe a conflict using the schema and canonical encoding names.
+    pub fn new(schema_name: &str, source_encoding: &str, destination_encoding: &str) -> Self {
+        Self {
+            schema_name: schema_name.to_owned(),
+            source_encoding: source_encoding.to_owned(),
+            destination_encoding: destination_encoding.to_owned(),
+        }
+    }
+
+    /// Schema containing the existing default.
+    pub fn schema_name(&self) -> &str {
+        &self.schema_name
+    }
+
+    /// Canonical source encoding.
+    pub fn source_encoding(&self) -> &str {
+        &self.source_encoding
+    }
+
+    /// Canonical destination encoding.
+    pub fn destination_encoding(&self) -> &str {
+        &self.destination_encoding
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::analysis_problem::{AnalysisProblem, ConversionProblem};
+    use crate::analysis_problem::{AnalysisProblem, ConversionProblem, DuplicateDefaultConversion};
 
     #[test]
     fn default_conflict_retains_both_endpoints_after_transport() {
         let problem = AnalysisProblem::InvalidConversionDeclaration(
-            ConversionProblem::DuplicateDefault {
-                schema_name: "public".into(),
-                source_encoding: "KOI8R".into(),
-                destination_encoding: "WIN1251".into(),
-            },
+            ConversionProblem::DuplicateDefault(DuplicateDefaultConversion::new(
+                "public", "KOI8R", "WIN1251",
+            )),
             None,
         );
         let encoded = ::serde_json::to_string(&problem).unwrap();
         let decoded = ::serde_json::from_str::<AnalysisProblem>(&encoded).unwrap();
         let AnalysisProblem::InvalidConversionDeclaration(
-            ConversionProblem::DuplicateDefault {
-                schema_name,
-                source_encoding,
-                destination_encoding,
-            },
+            ConversionProblem::DuplicateDefault(conflict),
             _,
         ) = decoded
         else {
             panic!("expected a structured default conversion conflict");
         };
-        assert_eq!(schema_name, "public");
-        assert_eq!(source_encoding, "KOI8R");
-        assert_eq!(destination_encoding, "WIN1251");
+        assert_eq!(conflict.schema_name(), "public");
+        assert_eq!(conflict.source_encoding(), "KOI8R");
+        assert_eq!(conflict.destination_encoding(), "WIN1251");
     }
 }

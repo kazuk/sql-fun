@@ -238,7 +238,7 @@ mod tests {
         assert!(matches!(
             child.problems().last(),
             Some(AnalysisProblem::InvalidConversionDeclaration(
-                ::sql_fun_core::analysis_problem::ConversionProblem::DuplicateDefault { .. },
+                ::sql_fun_core::analysis_problem::ConversionProblem::DuplicateDefault(_),
                 _
             ))
         ));

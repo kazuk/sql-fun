@@ -43,5 +43,50 @@
     "name": "rewrite-rejects-create-table-tag",
     "sql": "CREATE EVENT TRIGGER invalid_rewrite ON table_rewrite WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION public.event_trigger_callback()",
     "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  },
+  {
+    "name": "unknown-event",
+    "sql": "CREATE EVENT TRIGGER tag_probe_0 ON never_an_event EXECUTE FUNCTION public.event_trigger_callback()",
+    "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  },
+  {
+    "name": "unknown-filter-variable",
+    "sql": "CREATE EVENT TRIGGER tag_probe_1 ON ddl_command_end WHEN command IN ('CREATE TABLE') EXECUTE FUNCTION public.event_trigger_callback()",
+    "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  },
+  {
+    "name": "quoted-upper-filter-variable",
+    "sql": "CREATE EVENT TRIGGER tag_probe_2 ON ddl_command_end WHEN \"TAG\" IN ('CREATE TABLE') EXECUTE FUNCTION public.event_trigger_callback()",
+    "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  },
+  {
+    "name": "repeated-tag-clause",
+    "sql": "CREATE EVENT TRIGGER tag_probe_3 ON ddl_command_end WHEN TAG IN ('CREATE TABLE') AND tag IN ('ALTER TABLE') EXECUTE FUNCTION public.event_trigger_callback()",
+    "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  },
+  {
+    "name": "unknown-command-tag",
+    "sql": "CREATE EVENT TRIGGER tag_probe_4 ON ddl_command_end WHEN TAG IN ('NOT A COMMAND') EXECUTE FUNCTION public.event_trigger_callback()",
+    "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  },
+  {
+    "name": "known-ineligible-command-tag",
+    "sql": "CREATE EVENT TRIGGER tag_probe_5 ON ddl_command_end WHEN TAG IN ('SELECT') EXECUTE FUNCTION public.event_trigger_callback()",
+    "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  },
+  {
+    "name": "mixed-case-and-repeated-tag-values",
+    "sql": "CREATE EVENT TRIGGER tag_probe_6 ON DDL_COMMAND_END WHEN \"tag\" IN ('cReAtE tAbLe', 'CREATE TABLE') EXECUTE PROCEDURE public.event_trigger_callback()",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "rewrite-eligible-tags",
+    "sql": "CREATE EVENT TRIGGER tag_probe_7 ON table_rewrite WHEN TAG IN ('ALTER MATERIALIZED VIEW', 'ALTER TABLE', 'ALTER TYPE') EXECUTE FUNCTION public.event_trigger_callback()",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "ddl-tags-added-in-postgres-17",
+    "sql": "CREATE EVENT TRIGGER tag_probe_8 ON sql_drop WHEN TAG IN ('REINDEX', 'LOGIN') EXECUTE FUNCTION public.event_trigger_callback()",
+    "expected": {"diagnostics": [], "columns": []}
   }
 ]

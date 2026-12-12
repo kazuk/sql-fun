@@ -561,7 +561,7 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::EventTriggerInfoRead for $context {
-            fn event_trigger(&self, name: &str) -> Option<&crate::sem::CreateEventTrigger> {
+            fn event_trigger(&self, name: &str) -> Option<&crate::sem::EventTriggerDefinition> {
                 self.$catalog().event_trigger(name)
             }
         }

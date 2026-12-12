@@ -12,7 +12,7 @@ use crate::{
 pub(crate) struct EventTrigger {
     name: String,
     event: String,
-    filters: Vec<(String, Vec<String>)>,
+    filters: Vec<EventTriggerFilter>,
     function: Name,
 }
 
@@ -25,12 +25,48 @@ impl EventTrigger {
         &self.event
     }
 
-    pub(crate) fn filters(&self) -> &[(String, Vec<String>)] {
+    pub(crate) fn filters(&self) -> &[EventTriggerFilter] {
         &self.filters
     }
 
     pub(crate) const fn function(&self) -> &Name {
         &self.function
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct EventTriggerFilter {
+    variable: String,
+    values: Vec<String>,
+}
+
+impl EventTriggerFilter {
+    pub(crate) fn variable(&self) -> &str {
+        &self.variable
+    }
+
+    pub(crate) fn values(&self) -> &[String] {
+        &self.values
+    }
+}
+
+impl TryFrom<&syn::Node> for EventTriggerFilter {
+    type Error = AnalysisError;
+
+    fn try_from(node: &syn::Node) -> Result<Self, Self::Error> {
+        let filter = required(node.as_def_elem().as_inner(), "event trigger filter")?;
+        let list = required(filter.get_arg().as_list().as_inner(), "event trigger tags")?;
+        let values = list
+            .get_items()
+            .as_inner()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|tag| required(tag.as_string().get_sval(), "event trigger tag"))
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            variable: filter.get_defname(),
+            values,
+        })
     }
 }
 
@@ -42,20 +78,9 @@ impl TryFrom<&syn::CreateEventTrigStmt> for EventTrigger {
             .get_whenclause()
             .as_inner()
             .unwrap_or_default()
-            .into_iter()
-            .map(|node| {
-                let filter = required(node.as_def_elem().as_inner(), "event trigger filter")?;
-                let list = required(filter.get_arg().as_list().as_inner(), "event trigger tags")?;
-                let tags = list
-                    .get_items()
-                    .as_inner()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|tag| required(tag.as_string().get_sval(), "event trigger tag"))
-                    .collect::<Result<_, _>>()?;
-                Ok((filter.get_defname(), tags))
-            })
-            .collect::<Result<_, AnalysisError>>()?;
+            .iter()
+            .map(EventTriggerFilter::try_from)
+            .collect::<Result<_, _>>()?;
         Ok(Self {
             name: value.get_trigname(),
             event: value.get_eventname(),
@@ -71,11 +96,11 @@ impl SqlEmit for EventTrigger {
         writer.ident(&self.name)?;
         writer.sql(" ON ");
         writer.ident(&self.event)?;
-        for (index, (variable, tags)) in self.filters.iter().enumerate() {
+        for (index, filter) in self.filters.iter().enumerate() {
             writer.sql(if index == 0 { " WHEN " } else { " AND " });
-            writer.ident(variable)?;
+            writer.ident(filter.variable())?;
             writer.sql(" IN (");
-            for (index, tag) in tags.iter().enumerate() {
+            for (index, tag) in filter.values().iter().enumerate() {
                 if index != 0 {
                     writer.sql(", ");
                 }

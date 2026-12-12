@@ -28,8 +28,8 @@ statement.
 ### Catalog coverage
 
 Schema analysis applies the removal of members such as sequences, tables,
-views, types, routines, casts, operators, operator classes, operator families
-and collations.
+views, types, routines, casts, operators, operator classes, operator families,
+collations and [event triggers](create-event-trigger.md).
 
 When an extension owns a collation, later statements can no longer resolve it
 after a successful drop. RESTRICT rejects a drop if an external table column,

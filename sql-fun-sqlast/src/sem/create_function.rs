@@ -301,6 +301,10 @@ impl CreateFunction {
         self.builtin_properties = Some((aggregate, returns_set));
     }
 
+    pub(crate) const fn is_builtin_catalog_routine(&self) -> bool {
+        self.builtin_properties.is_some()
+    }
+
     pub(crate) const fn catalog_aggregate(&self) -> bool {
         matches!(self.builtin_properties, Some((true, _)))
     }

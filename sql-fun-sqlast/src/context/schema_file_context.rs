@@ -83,6 +83,7 @@ mod table_rename;
 #[cfg(test)]
 mod table_rename_tests;
 mod text_search_dictionary_info;
+mod text_search_template_info;
 mod type_info;
 mod view_info;
 
@@ -146,7 +147,8 @@ pub(super) struct SchemaCatalog {
     access_methods: std::collections::HashMap<String, Option<AccessMethodDefinition>>,
     conversions: conversion_info::ConversionLayer,
     text_search_parsers: std::collections::HashMap<FullName, Option<TextSearchParserDefinition>>,
-    text_search_templates: std::collections::HashMap<FullName, TextSearchTemplateDefinition>,
+    text_search_templates:
+        std::collections::HashMap<FullName, Option<TextSearchTemplateDefinition>>,
     text_search_dictionaries:
         std::collections::HashMap<FullName, Option<TextSearchDictionaryDefinition>>,
     operator_classes: Vec<OperatorClassDefinition>,
@@ -1098,16 +1100,6 @@ impl crate::context::AccessMethodInfoRead for SchemaCatalog {
     }
 }
 
-impl crate::context::TextSearchTemplateInfoRead for SchemaCatalog {
-    fn text_search_template(&self, name: &FullName) -> Option<&TextSearchTemplateDefinition> {
-        if let Some(definition) = self.text_search_templates.get(name) {
-            Some(definition)
-        } else {
-            self.base.text_search_template(name)
-        }
-    }
-}
-
 impl SchemaFileContext {
     // The PostgreSQL 15–19 extractor selects the seven methods with OIDs
     // below 16384. Each of those methods is system-required on these versions.
@@ -1130,16 +1122,6 @@ impl crate::context::AccessMethodInfoWrite for SchemaFileContext {
             ObjectKind::ACCESS_METHOD,
             &FullName::from_local_name(definition.name()),
         );
-        self
-    }
-}
-
-impl crate::context::TextSearchTemplateInfoWrite for SchemaFileContext {
-    fn register_text_search_template(mut self, definition: &TextSearchTemplateDefinition) -> Self {
-        self.inner
-            .catalog
-            .text_search_templates
-            .insert(definition.name().to_owned(), definition.clone());
         self
     }
 }
@@ -1286,8 +1268,10 @@ impl BaseParseContext for SchemaCatalog {
                 visit(NamedCatalogKind::TextSearchParser, name);
             }
         }
-        for name in self.text_search_templates.keys() {
-            visit(NamedCatalogKind::TextSearchTemplate, name);
+        for (name, definition) in &self.text_search_templates {
+            if definition.is_some() {
+                visit(NamedCatalogKind::TextSearchTemplate, name);
+            }
         }
         for (name, definition) in &self.text_search_dictionaries {
             if definition.is_some() {

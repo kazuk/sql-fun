@@ -1,0 +1,1 @@
+extensions = [{ name = "hstore" }, { name = "cube" }, { name = "lo" }]

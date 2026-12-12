@@ -4,7 +4,7 @@ use crate::{
     context::{
         AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
         ExtensionInfoRead, ObjectInfoRead, SequenceInfoRead, TableInfoRead,
-        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TypeInfoRead, ViewInfoRead,
+        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
@@ -22,6 +22,7 @@ use crate::{
             table_info::DependentTable,
             text_search_dictionary_info::DependentTextSearchDictionary,
             text_search_parser_info::DependentTextSearchParser,
+            text_search_template_info::DependentTextSearchTemplate,
             view_info::{DependentView, ViewDependencies},
         },
     },
@@ -261,6 +262,10 @@ impl SchemaFileContext {
             )),
             ObjectKind::CONVERSION => Some(DependentConversion::registration(
                 self.conversion(name)?.name(),
+                DependencyKind::ExtensionMember,
+            )),
+            ObjectKind::TEXT_SEARCH_TEMPLATE => Some(DependentTextSearchTemplate::registration(
+                self.text_search_template(name)?.name(),
                 DependencyKind::ExtensionMember,
             )),
             ObjectKind::TEXT_SEARCH_DICTIONARY => {

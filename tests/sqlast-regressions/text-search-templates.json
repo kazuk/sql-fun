@@ -95,5 +95,56 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "removed_template_is_unavailable_to_dictionary_creation",
+    "sql": "CREATE TEXT SEARCH DICTIONARY public.new_dictionary (TEMPLATE = public.removed_template)",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_dictionary",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "removed_dictionary_is_unavailable_to_extension_membership",
+    "sql": "ALTER EXTENSION lo ADD TEXT SEARCH DICTIONARY public.removed_dictionary",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cascade_removes_dictionary_owner",
+    "sql": "DROP EXTENSION cube",
+    "expected": {
+      "diagnostics": [
+        "extension_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "external_dictionary_blocks_restricted_owner_removal",
+    "sql": "DROP EXTENSION lo RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "drop_extension_dependency"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "removed_template_is_unavailable_to_extension_membership",
+    "sql": "ALTER EXTENSION lo ADD TEXT SEARCH TEMPLATE public.removed_template",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_not_found"
+      ],
+      "columns": []
+    }
   }
 ]

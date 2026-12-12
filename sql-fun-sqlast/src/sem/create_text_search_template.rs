@@ -3,7 +3,7 @@
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{
-        Literal, Name,
+        Literal, Name, ObjectKind,
         text_search_declaration::{
             TextSearchDeclaration as Syntax, TextSearchOption, TextSearchOptionValue,
         },
@@ -11,7 +11,7 @@ use crate::{
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, SemAst, TypeReference,
+        AnalysisError, AnalysisProblem, OwnershipIdentity, SemAst, TypeReference,
         search_path::{DatabaseNameError, postgres_creation_schema, postgres_local_name},
     },
 };
@@ -20,8 +20,8 @@ use crate::{
 #[derive(Clone, Debug)]
 pub struct TextSearchTemplateDefinition {
     name: FullName,
-    init: Option<FullName>,
-    lexize: FullName,
+    init: Option<OwnershipIdentity>,
+    lexize: OwnershipIdentity,
 }
 
 impl TextSearchTemplateDefinition {
@@ -32,12 +32,19 @@ impl TextSearchTemplateDefinition {
 
     /// Qualified initializer name, if specified. Its signature is fixed.
     pub const fn init(&self) -> Option<&FullName> {
-        self.init.as_ref()
+        match &self.init {
+            Some(identity) => Some(identity.name()),
+            None => None,
+        }
     }
 
     /// Qualified lexizer name. Its signature is fixed.
     pub const fn lexize(&self) -> &FullName {
-        &self.lexize
+        self.lexize.name()
+    }
+
+    pub(crate) fn callbacks(&self) -> impl Iterator<Item = &OwnershipIdentity> {
+        self.init.iter().chain(std::iter::once(&self.lexize))
     }
 }
 
@@ -71,7 +78,7 @@ pub enum TextSearchTemplateFailure {
 pub struct TextSearchTemplateOption {
     key: String,
     requested: Option<Vec<String>>,
-    resolved: Option<FullName>,
+    resolved: Option<OwnershipIdentity>,
     failure: Option<TextSearchTemplateFailure>,
 }
 
@@ -86,9 +93,12 @@ impl TextSearchTemplateOption {
         self.requested.as_deref()
     }
 
-    /// Exact routine identity, including when its return type is invalid.
+    /// Qualified routine name, including when its return type is invalid.
     pub const fn resolved(&self) -> Option<&FullName> {
-        self.resolved.as_ref()
+        match &self.resolved {
+            Some(identity) => Some(identity.name()),
+            None => None,
+        }
     }
 
     /// Validation outcome for this option.
@@ -153,8 +163,8 @@ impl CreateTextSearchTemplate {
             }
             if outcome.failure().is_none() {
                 match outcome.key() {
-                    "init" => init = outcome.resolved().cloned(),
-                    "lexize" => lexize = outcome.resolved().cloned(),
+                    "init" => init = outcome.resolved.clone(),
+                    "lexize" => lexize = outcome.resolved.clone(),
                     _ => {}
                 }
             }
@@ -313,8 +323,8 @@ struct ValidationError {
 
 fn finish_definition(
     name: FullName,
-    init: Option<FullName>,
-    lexize: Option<FullName>,
+    init: Option<OwnershipIdentity>,
+    lexize: Option<OwnershipIdentity>,
     context: &impl ParseContext,
 ) -> Result<TextSearchTemplateDefinition, ValidationError> {
     let lexize = lexize.ok_or_else(|| ValidationError {
@@ -415,7 +425,11 @@ fn bind_callback(
             format!("{key} function {callback} must return internal"),
         ))
     };
-    option.resolved = Some(function.name().clone());
+    option.resolved = Some(OwnershipIdentity::with_arguments(
+        ObjectKind::FUNCTION,
+        function.name(),
+        &function.overload().identity_arguments(),
+    ));
     failure
 }
 

@@ -1,0 +1,12 @@
+[
+  {
+    "name": "wrapper_removed_by_extension_cascade_is_unavailable_to_new_servers",
+    "sql": "CREATE SERVER new_server FOREIGN DATA WRAPPER \"Project.Wrapper\"",
+    "expected": {"diagnostics": ["invalid_foreign_server"], "columns": []}
+  },
+  {
+    "name": "server_removed_by_cross_extension_cascade_is_unavailable_to_membership_lookup",
+    "sql": "ALTER EXTENSION cube ADD SERVER \"Project.Server\"",
+    "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  }
+]

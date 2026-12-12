@@ -65,6 +65,10 @@ pub enum DependencyIdentity {
     EventTrigger(String),
     /// A PostgreSQL encoding conversion by qualified name.
     Conversion(FullName),
+    /// A foreign-data wrapper identified by its exact database-wide name.
+    ForeignDataWrapper(String),
+    /// A foreign server identified by its exact database-wide name.
+    ForeignServer(String),
     /// A PostgreSQL operator class qualified by name and index access method.
     OperatorClass(FullName, String),
     /// A PostgreSQL operator family qualified by name and index access method.
@@ -217,7 +221,11 @@ impl DependencyIdentity {
         context: &impl ParseContext,
     ) -> Option<sql_fun_core::analysis_problem::FullName> {
         let name = match self {
-            Self::Extension(name) | Self::AccessMethod(name) | Self::EventTrigger(name) => {
+            Self::Extension(name)
+            | Self::AccessMethod(name)
+            | Self::EventTrigger(name)
+            | Self::ForeignDataWrapper(name)
+            | Self::ForeignServer(name) => {
                 return Some((&FullName::from_local_name(name)).into());
             }
             Self::Operator(identity) => {
@@ -275,6 +283,8 @@ impl DependencyIdentity {
             Self::Extension(_)
             | Self::AccessMethod(_)
             | Self::EventTrigger(_)
+            | Self::ForeignDataWrapper(_)
+            | Self::ForeignServer(_)
             | Self::Sequence(_)
             | Self::Table(_)
             | Self::TableColumn(..)

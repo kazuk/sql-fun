@@ -281,7 +281,7 @@ Subsequent statements see the revised membership.
 
 Analysis stops on TRANSFORM targets
 ([#1187](https://github.com/kazuk/sql-fun/issues/1187)) and on access methods,
-conversions, foreign tables and servers, operator families,
+conversions, foreign tables, operator families,
 procedural languages, text search objects, and array types whose PostgreSQL
 catalog identities are unavailable
 ([#1189](https://github.com/kazuk/sql-fun/issues/1189)).
@@ -292,6 +292,19 @@ Event trigger membership uses the exact database-wide name. Detaching an event
 trigger preserves its definition. Removing the owning extension also removes
 the event trigger, including when a table drop cascades through an
 extension-owned sequence. See [CREATE EVENT TRIGGER](statements/create-event-trigger.md).
+
+Foreign-data wrappers and foreign servers use exact database-wide names in
+separate namespaces. Detaching either object from its extension preserves the
+server's dependency on its wrapper. When an extension owns a wrapper,
+`DROP EXTENSION ... RESTRICT` rejects removal if a server outside the extension
+uses the wrapper. `CASCADE` removes dependent servers and also removes their
+owning extensions when they belong to other extensions. Subsequent statements
+can reuse the removed names.
+
+Extension removal analysis does not yet follow dependencies from foreign tables
+to their servers ([#956](https://github.com/kazuk/sql-fun/issues/956)). Dropping
+a handler or validator function does not yet account for wrappers that use it
+([#1574](https://github.com/kazuk/sql-fun/issues/1574)).
 
 See [PostgreSQL view removal](#postgresql-view-removal) for `DROP VIEW` behavior.
 

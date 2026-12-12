@@ -843,7 +843,7 @@ impl AdditionAnalysis {
     }
 }
 
-fn adoption_rejection_message(reason: IndexAdoptionRejection) -> &'static str {
+const fn adoption_rejection_message(reason: IndexAdoptionRejection) -> &'static str {
     match reason {
         IndexAdoptionRejection::PartitionedTable => "the target is a partitioned table",
         IndexAdoptionRejection::AlreadyOwned => "the index already backs a constraint",

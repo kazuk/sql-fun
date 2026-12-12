@@ -1,10 +1,10 @@
 use crate::{
     ast::{Name, ObjectKind, extension_membership::ExtensionMembership as AstMembership},
-    context::{ParseContext, dependency::DependencyIdentity},
+    context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, CatalogNameLookup, Kind, OperatorFamilyKey,
-        OwnershipIdentity, OwnershipLookup, SourcePathWithSpan,
+        AnalysisError, AnalysisProblem, CatalogNameLookup, Kind, LanguageDefinition,
+        OperatorFamilyKey, OwnershipIdentity, OwnershipLookup, SourcePathWithSpan,
         ownership::RequestedIdentity,
         search_path::{expand_relation_search_path, expand_search_path_inst, postgres_local_name},
     },
@@ -200,12 +200,7 @@ impl ExtensionMembershipChange {
             ObjectKind::LANGUAGE => {
                 let target = ast.object_target().expect("language target");
                 let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;
-                let identity = OwnershipIdentity::named(kind, &name);
-                return Ok(if DependencyIdentity::is_pinned_language(&name) {
-                    OwnershipLookup::resolved(&identity)
-                } else {
-                    identity.resolve(context)
-                });
+                return Ok(LanguageDefinition::resolve(&name, context));
             }
             ObjectKind::CONVERSION => return Ok(Self::resolve_conversion(ast, context)),
             ObjectKind::COLLATION => {

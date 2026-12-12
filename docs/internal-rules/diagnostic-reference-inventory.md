@@ -264,12 +264,13 @@ Operator-family membership (#1528) adds one resolved and one missing lookup
 constructor. The existing membership reporter emits the missing-target outcome
 when the exact family cannot be resolved.
 
-Procedural-language membership (#1538) adds a resolved lookup for pinned
-languages. Other language names use the existing exact ownership lookup, and
-the existing membership reporter handles failures. Language declarations
-use `OwnershipLookup::identity` to register dependencies on resolved routines.
-The witness gains one use in each analyzer. The diagnostic codes and
-classification rules remain the same.
+Procedural-language membership (#1538) shares language lookup with routine
+analysis. The pinned-language resolved lookup now lives in the language domain.
+Validated language definitions use the identity returned by each handler
+lookup, and routine declarations retain their explicit language lookup. An
+unresolved replacement of a routine with a tracked language dependency reports
+the existing invalid routine signature diagnostic. Membership lookup failures
+still use the existing guarded ownership reporter.
 
 Production entry points come from the root/workspace Cargo manifests, including
 explicit binary paths and nested workspace members. The scanner follows ordinary

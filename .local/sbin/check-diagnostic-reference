@@ -171,8 +171,11 @@ def match_arms(body):
 # boundary, not code strings. New imports, aliases, Self::variant references
 # and constructor calls require a source review; unrelated edits do not.
 SOURCE_WITNESS = {
+    "sql-fun-sqlast/src/sem/create_function.rs": {
+        "OwnershipLookup": 3
+    },
     "sql-fun-sqlast/src/sem/create_language.rs": {
-        "OwnershipLookup": 9
+        "OwnershipLookup": 11
     },
     "sql-fun-sqlast/src/sem/alter_function.rs": {
         "OwnershipLookup": 7,
@@ -217,7 +220,7 @@ SOURCE_WITNESS = {
         "ownership_target": 1
     },
     "sql-fun-sqlast/src/sem/extension_membership.rs": {
-        "OwnershipLookup": 33,
+        "OwnershipLookup": 32,
         "ownership_target": 1
     },
     "sql-fun-sqlast/src/sem/ownership/ddl.rs": {

@@ -1,5 +1,10 @@
 [
   {
+    "name": "configured_extension_script_registers_its_language",
+    "sql": "ALTER EXTENSION plpgsql DROP LANGUAGE plpgsql",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
     "name": "cross_extension_cascade_removes_the_language",
     "sql": "ALTER LANGUAGE \"Cross Language\" OWNER TO postgres",
     "expected": {

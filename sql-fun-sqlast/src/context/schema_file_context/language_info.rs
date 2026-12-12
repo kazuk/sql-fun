@@ -10,7 +10,7 @@ use crate::{
         },
     },
     names::FullName,
-    sem::{AnalysisError, CreateLanguage, ExtensionMembershipChange, OwnershipIdentity},
+    sem::{AnalysisError, ExtensionMembershipChange, LanguageDefinition, OwnershipIdentity},
 };
 
 #[derive(Debug)]
@@ -43,14 +43,23 @@ impl CatalogDependent for DependentLanguage {
             context.inner.catalog.apply_extension_membership(&change);
         }
         context.inner.catalog.ownership.remove(&identity);
+        context.inner.catalog.languages.insert(self.0.clone(), None);
         Ok(())
     }
 }
 
 impl SchemaFileContext {
-    pub(super) fn refresh_language_dependencies(&mut self, language: &CreateLanguage) {
+    pub(super) fn store_language_definition(
+        &mut self,
+        language: &LanguageDefinition,
+        is_new: bool,
+    ) {
         let name = language.name();
-        if language.is_new() {
+        self.inner
+            .catalog
+            .languages
+            .insert(name.clone(), Some(language.clone()));
+        if is_new {
             self.record_named_extension_member(ObjectKind::LANGUAGE, name);
         }
         let action = DependentLanguage::registration(name, DependencyKind::Normal);
@@ -70,183 +79,369 @@ impl SchemaFileContext {
 #[cfg(test)]
 mod tests {
     use crate::{
-        ast::ObjectKind,
+        ast::{ObjectKind, StatementNode},
         context::{
             BaseParseContext, ExtensionInfoRead, MutSourcePathWithSpan, OwnershipInfoRead,
             ParseContext,
-            dependency::{DependencyIdentity, DependencyKind},
+            dependency::{DependencyEdge, DependencyIdentity, DependencyKind},
         },
         names::FullName,
-        sem::{OwnershipIdentity, PgBuiltInType, TypeReference},
+        sem::{CreateFunction, CreateLanguage, OwnershipIdentity, PgBuiltInType},
         test_helpers::{
-            TestParseContext, ownership::apply_ownership_sql, schema_layer, source_span,
+            language::{catalog, graph, routine},
+            ownership::{apply_ownership_sql, ownership_statement},
+            schema_layer, source_span,
         },
     };
 
     #[test]
-    fn replacement_updates_only_the_child_dependency_graph() -> testresult::TestResult {
-        let mut inventory = TestParseContext::default();
-        inventory.setup_type(TypeReference::from_full_name(FullName::with_schema(
-            "pg_catalog",
-            "language_handler",
-        )));
-        inventory.setup_type(PgBuiltInType::int4());
-        let mut context = schema_layer(std::path::Path::new("language.sql"), &inventory.freeze());
-        context.set_source_path_with_span(&source_span());
+    fn replaces_handler_bindings_and_preserves_rejected_replacements() -> testresult::TestResult {
+        let parent = catalog()?.freeze();
+        let mut child = schema_layer(std::path::Path::new("replacement.sql"), &parent);
+        child.set_source_path_with_span(&source_span());
+        let name = FullName::from_local_name("sample");
+        let other = FullName::from_local_name("another");
+        let member = OwnershipIdentity::named(ObjectKind::LANGUAGE, &name);
+        let run = routine(ObjectKind::FUNCTION, "run", &[]);
+        let invoke = routine(ObjectKind::PROCEDURE, "invoke", &[]);
+        let definition = parent.language_definition(&name).unwrap();
+        let original_handlers: Vec<_> = definition
+            .routine_dependencies()
+            .cloned()
+            .map(|id| DependencyIdentity::Routine(id.into()))
+            .collect();
+        let language = DependencyIdentity::Language(name.clone());
+        let outgoing = graph(&parent, &original_handlers);
+        let parent_ownership = parent.ownership_definitions(ObjectKind::LANGUAGE, &name);
 
-        for sql in [
-            "CREATE EXTENSION lang_owner",
-            "CREATE EXTENSION routine_owner",
-            "CREATE FUNCTION public.first() RETURNS language_handler LANGUAGE c AS 'symbol'",
-            "CREATE FUNCTION public.second() RETURNS language_handler LANGUAGE c AS 'symbol'",
-            "CREATE LANGUAGE sample HANDLER public.first",
-            "CREATE LANGUAGE another HANDLER public.first",
-            "ALTER EXTENSION lang_owner ADD LANGUAGE sample",
-            "CREATE FUNCTION public.run() RETURNS integer LANGUAGE sample AS 'body'",
-            "ALTER EXTENSION routine_owner ADD FUNCTION public.run()",
-            "CREATE PROCEDURE public.invoke() LANGUAGE sample AS 'body'",
-            "ALTER EXTENSION routine_owner ADD PROCEDURE public.invoke()",
-        ] {
-            context = apply_ownership_sql(context, sql)?.into_context();
+        let mut child = apply_ownership_sql(child, "CREATE OR REPLACE LANGUAGE sample HANDLER public.second INLINE public.inline_b VALIDATOR public.validator_b")?.into_context();
+        let changed = child.language_definition(&name).unwrap();
+        assert!(!changed.is_trusted());
+        assert_eq!(
+            changed.handler().name(),
+            &FullName::with_schema("public", "second")
+        );
+        assert_eq!(
+            changed.inline().unwrap().name(),
+            &FullName::with_schema("public", "inline_b")
+        );
+        assert_eq!(
+            changed.validator().unwrap().name(),
+            &FullName::with_schema("public", "validator_b")
+        );
+        let new_handler_nodes: Vec<_> = changed
+            .routine_dependencies()
+            .cloned()
+            .map(|id| DependencyIdentity::Routine(id.into()))
+            .collect();
+        for target in &new_handler_nodes {
+            assert!(child.dependency_targets(&language).contains(target));
+            assert!(
+                child
+                    .registered_dependents(target)
+                    .iter()
+                    .any(|edge| edge.dependent() == &language)
+            );
         }
-
-        let parent = context.freeze();
-        let mut context = schema_layer(std::path::Path::new("replacement.sql"), &parent);
-        context.set_source_path_with_span(&source_span());
-        let language_name = FullName::from_local_name("sample");
-        let member = OwnershipIdentity::named(ObjectKind::LANGUAGE, &language_name);
-        let language = DependencyIdentity::Language(language_name.clone());
-        let another = DependencyIdentity::Language(FullName::from_local_name("another"));
-        let [first, second, run] = ["first", "second", "run"].map(|name| {
-            DependencyIdentity::Routine(
-                OwnershipIdentity::with_arguments(
-                    ObjectKind::FUNCTION,
-                    &FullName::with_schema("public", name),
-                    &[],
-                )
-                .into(),
-            )
-        });
-
-        let procedure = OwnershipIdentity::with_arguments(
-            ObjectKind::PROCEDURE,
-            &FullName::with_schema("public", "invoke"),
-            &[],
-        );
-        let invoke = DependencyIdentity::Routine(procedure.clone().into());
-
-        let rejected = apply_ownership_sql(context, "DROP EXTENSION lang_owner RESTRICT")?;
-        assert_eq!(rejected.context().problems().len(), 1);
-        assert!(rejected.context().extension_exists("lang_owner"));
-        assert!(rejected.context().extension_exists("routine_owner"));
+        for target in &original_handlers {
+            assert!(!child.dependency_targets(&language).contains(target));
+            assert!(
+                !child
+                    .registered_dependents(target)
+                    .iter()
+                    .any(|edge| edge.dependent() == &language)
+            );
+        }
         assert_eq!(
-            rejected.context().extension_membership(&member),
-            Some("lang_owner")
+            child.language_definition(&other),
+            parent.language_definition(&other)
         );
-        assert!(
-            rejected
-                .context()
-                .dependency_targets(&run)
-                .contains(&language)
-        );
-        assert!(
-            rejected
-                .context()
-                .registered_dependents(&language)
-                .iter()
-                .any(|edge| { edge.dependent() == &run && edge.kind() == DependencyKind::Normal })
-        );
-        let detached = apply_ownership_sql(
-            rejected.into_context(),
-            "ALTER EXTENSION lang_owner DROP LANGUAGE sample",
-        )?
-        .into_context();
-        assert_eq!(detached.extension_membership(&member), None);
-        assert_eq!(
-            detached.dependency_targets(&language),
-            std::slice::from_ref(&first)
-        );
-        assert!(detached.dependency_targets(&run).contains(&language));
-        assert_eq!(detached.registered_dependents(&language).len(), 2);
-        let mut context =
-            apply_ownership_sql(detached, "ALTER EXTENSION lang_owner ADD LANGUAGE sample")?
-                .into_context();
 
         for sql in [
-            "CREATE OR REPLACE LANGUAGE sample HANDLER public.second",
+            "CREATE OR REPLACE TRUSTED LANGUAGE sample HANDLER public.second",
             "CREATE OR REPLACE FUNCTION public.run() RETURNS integer LANGUAGE another AS 'body'",
             "CREATE OR REPLACE PROCEDURE public.invoke() LANGUAGE another AS 'body'",
-            "CREATE OR REPLACE LANGUAGE sample HANDLER public.missing",
-            "CREATE OR REPLACE FUNCTION public.run() RETURNS bigint LANGUAGE sample AS 'body'",
         ] {
-            context = apply_ownership_sql(context, sql)?.into_context();
+            child = apply_ownership_sql(child, sql)?.into_context();
         }
-
-        assert!(context.dependency_targets(&language).contains(&second));
-        assert!(!context.dependency_targets(&language).contains(&first));
-        assert!(context.registered_dependents(&second).iter().any(|edge| {
-            edge.dependent() == &language && edge.kind() == DependencyKind::Normal
-        }));
+        let cleared = child.language_definition(&name).unwrap().clone();
+        assert!(cleared.is_trusted());
+        assert!(cleared.inline().is_none());
+        assert!(cleared.validator().is_none());
         assert!(
-            !context
-                .registered_dependents(&first)
-                .iter()
-                .any(|edge| { edge.dependent() == &language })
+            !child
+                .dependency_targets(&language)
+                .contains(&new_handler_nodes[1])
         );
-        assert!(context.dependency_targets(&invoke).contains(&another));
-        assert!(!context.dependency_targets(&invoke).contains(&language));
+        assert!(
+            !child
+                .dependency_targets(&language)
+                .contains(&new_handler_nodes[2])
+        );
+        for target in &new_handler_nodes[1..] {
+            assert!(
+                !child
+                    .registered_dependents(target)
+                    .iter()
+                    .any(|edge| edge.dependent() == &language)
+            );
+        }
+        let another = DependencyIdentity::Language(other);
+        let run_node = DependencyIdentity::Routine(run.clone().into());
+        let invoke_node = DependencyIdentity::Routine(invoke.clone().into());
+        for routine in [&run_node, &invoke_node] {
+            assert!(child.dependency_targets(routine).contains(&another));
+            assert!(!child.dependency_targets(routine).contains(&language));
+            assert!(
+                child
+                    .registered_dependents(&another)
+                    .iter()
+                    .any(|edge| edge.dependent() == routine)
+            );
+            assert!(
+                !child
+                    .registered_dependents(&language)
+                    .iter()
+                    .any(|edge| edge.dependent() == routine)
+            );
+        }
+        let nodes: Vec<_> = [language, another, run_node, invoke_node]
+            .into_iter()
+            .chain(original_handlers.iter().cloned())
+            .chain(new_handler_nodes)
+            .collect();
+        let before = graph(&child, &nodes);
+        let before_routine = child.exact_routine_definition(&run).unwrap();
+        let before_owner = before_routine.owner().cloned();
         assert_eq!(
-            context.extension_membership(&procedure),
-            Some("routine_owner")
+            before_routine.owner(),
+            parent.exact_routine_definition(&run).unwrap().owner()
         );
-        assert!(parent.dependency_targets(&invoke).contains(&language));
-        assert!(context.dependency_targets(&run).contains(&another));
-        assert!(!context.dependency_targets(&run).contains(&language));
-        assert!(
-            context
-                .registered_dependents(&another)
-                .iter()
-                .any(|edge| { edge.dependent() == &run && edge.kind() == DependencyKind::Normal })
-        );
-        assert!(
-            !context
-                .registered_dependents(&language)
-                .iter()
-                .any(|edge| { edge.dependent() == &run })
-        );
-        assert_eq!(context.extension_membership(&member), Some("lang_owner"));
-        let definitions = context.ownership_definitions(ObjectKind::LANGUAGE, &language_name);
-        assert_eq!(
-            definitions[0].owner(),
-            parent.ownership_definitions(ObjectKind::LANGUAGE, &language_name)[0].owner()
-        );
-        assert!(parent.dependency_targets(&language).contains(&first));
-        assert!(parent.dependency_targets(&run).contains(&language));
-        assert!(
-            parent
-                .registered_dependents(&first)
-                .iter()
-                .any(|edge| { edge.dependent() == &language })
-        );
-        assert!(
-            parent
-                .registered_dependents(&language)
-                .iter()
-                .any(|edge| { edge.dependent() == &run })
-        );
+        let before_lookup = before_routine.language().cloned();
+        let before_return = before_routine
+            .overloads()
+            .get_at(0)
+            .unwrap()
+            .ret_type()
+            .clone();
 
-        let dropped = apply_ownership_sql(context, "DROP EXTENSION lang_owner")?.into_context();
+        let StatementNode::CreateLanguage(ast) = ownership_statement(
+            "CREATE OR REPLACE LANGUAGE sample HANDLER public.first INLINE public.missing",
+        )?
+        else {
+            panic!("expected a language declaration");
+        };
+        child.begin_parameter_type_analysis();
+        let rejected = CreateLanguage::analyze(&ast, &mut child)?;
+        assert!(!rejected.is_applicable());
+        assert_eq!(child.analysis_state_mut().take_problems().len(), 1);
+        child.finish_analysis(Ok(()))?;
+        rejected.publish(&mut child);
+        assert_eq!(child.language_definition(&name), Some(&cleared));
+        assert_eq!(graph(&child, &nodes), before);
+
+        let StatementNode::Function(ast) = ownership_statement(
+            "CREATE OR REPLACE FUNCTION public.run() RETURNS integer LANGUAGE missing AS 'body'",
+        )?
+        else {
+            panic!("expected a routine declaration");
+        };
+        child.begin_parameter_type_analysis();
+        let rejected = CreateFunction::analyze_declaration(&ast, &mut child)?;
+        assert!(!rejected.is_applicable());
+        assert!(
+            rejected
+                .language()
+                .is_some_and(|lookup| lookup.identity().is_none())
+        );
+        assert_eq!(child.analysis_state_mut().take_problems().len(), 1);
+        child.finish_analysis(Ok(()))?;
+        let mut child = child.apply_create_function(&rejected, false)?;
+        assert!(child.problems().is_empty());
+        for sql in [
+            "CREATE OR REPLACE LANGUAGE sample HANDLER public.first INLINE public.missing",
+            "CREATE OR REPLACE FUNCTION public.run() RETURNS integer LANGUAGE missing AS 'body'",
+        ] {
+            let count = child.problems().len();
+            child = apply_ownership_sql(child, sql)?.into_context();
+            assert_eq!(child.problems().len(), count + 1);
+            assert_eq!(child.language_definition(&name), Some(&cleared));
+            assert_eq!(graph(&child, &nodes), before);
+        }
+        let surviving = child.exact_routine_definition(&run).unwrap();
+        assert_eq!(surviving.owner(), before_owner.as_ref());
+        assert_eq!(surviving.language(), before_lookup.as_ref());
+        assert_eq!(
+            surviving.overloads().get_at(0).unwrap().ret_type(),
+            &before_return
+        );
+        assert_eq!(child.language_definition(&name), Some(&cleared));
+        assert_eq!(graph(&child, &nodes), before);
+        assert_eq!(graph(&parent, &original_handlers), outgoing);
+        assert_eq!(parent.language_definition(&name), Some(definition));
+        assert_eq!(
+            child.ownership_definitions(ObjectKind::LANGUAGE, &name)[0].owner(),
+            parent_ownership[0].owner()
+        );
+        assert_eq!(child.extension_membership(&member), Some("lang_owner"));
+        assert_eq!(child.extension_membership(&run), Some("routine_owner"));
+        assert_eq!(child.extension_membership(&invoke), Some("routine_owner"));
+        Ok(())
+    }
+
+    #[test]
+    fn extension_drop_is_atomic_and_removal_cleans_both_indexes() -> testresult::TestResult {
+        let parent = catalog()?.freeze();
+        let mut child = schema_layer(std::path::Path::new("drop.sql"), &parent);
+        child.set_source_path_with_span(&source_span());
+        let name = FullName::from_local_name("sample");
+        let member = OwnershipIdentity::named(ObjectKind::LANGUAGE, &name);
+        let language = DependencyIdentity::Language(name.clone());
+        let run = routine(ObjectKind::FUNCTION, "run", &[]);
+        let invoke = routine(ObjectKind::PROCEDURE, "invoke", &[]);
+        let run_node = DependencyIdentity::Routine(run.clone().into());
+        let invoke_node = DependencyIdentity::Routine(invoke.clone().into());
+        let lang_owner = DependencyIdentity::Extension("lang_owner".into());
+        let routine_owner = DependencyIdentity::Extension("routine_owner".into());
+        let handler = routine(ObjectKind::FUNCTION, "first", &[]);
+        let handler_node = DependencyIdentity::Routine(handler.clone().into());
+        let nodes = [
+            language.clone(),
+            run_node.clone(),
+            invoke_node.clone(),
+            lang_owner,
+            routine_owner,
+            handler_node.clone(),
+        ];
+        let before = graph(&child, &nodes);
+        let rejected =
+            apply_ownership_sql(child, "DROP EXTENSION lang_owner RESTRICT")?.into_context();
+        assert_eq!(rejected.problems().len(), 1);
+        assert!(rejected.extension_exists("lang_owner"));
+        assert!(rejected.extension_exists("routine_owner"));
+        assert_eq!(
+            rejected.language_definition(&name),
+            parent.language_definition(&name)
+        );
+        assert_eq!(rejected.extension_membership(&member), Some("lang_owner"));
+        assert_eq!(rejected.extension_membership(&run), Some("routine_owner"));
+        assert!(rejected.exact_routine_definition(&run).is_some());
+        assert!(rejected.exact_routine_definition(&invoke).is_some());
+        assert_eq!(graph(&rejected, &nodes), before);
+
+        let detached =
+            apply_ownership_sql(rejected, "ALTER EXTENSION lang_owner DROP LANGUAGE sample")?
+                .into_context();
+        assert_eq!(detached.extension_membership(&member), None);
+        assert_eq!(
+            detached.language_definition(&name),
+            parent.language_definition(&name)
+        );
+        let mut expected = before.clone();
+        for (dependencies, dependents) in &mut expected {
+            let keep = |edge: &DependencyEdge| {
+                !(edge.kind() == DependencyKind::ExtensionMember && edge.dependent() == &language
+                    || edge.kind() == DependencyKind::ExtensionOwner && edge.target() == &language)
+            };
+            dependencies.retain(keep);
+            dependents.retain(keep);
+        }
+        assert_eq!(graph(&detached, &nodes), expected);
+        let attached =
+            apply_ownership_sql(detached, "ALTER EXTENSION lang_owner ADD LANGUAGE sample")?
+                .into_context();
+        let dropped =
+            apply_ownership_sql(attached, "DROP EXTENSION lang_owner CASCADE")?.into_context();
         assert!(!dropped.extension_exists("lang_owner"));
-        assert!(dropped.extension_exists("routine_owner"));
-        assert!(dropped.dependency_targets(&language).is_empty());
-        assert!(dropped.registered_dependents(&language).is_empty());
+        assert!(!dropped.extension_exists("routine_owner"));
+        assert!(dropped.language_definition(&name).is_none());
         assert!(
             dropped
-                .ownership_definitions(ObjectKind::LANGUAGE, &language_name)
+                .ownership_definitions(ObjectKind::LANGUAGE, &name)
                 .is_empty()
         );
         assert_eq!(dropped.extension_membership(&member), None);
-        assert_eq!(parent.extension_membership(&member), Some("lang_owner"));
+        assert_eq!(dropped.extension_membership(&run), None);
+        assert_eq!(dropped.extension_membership(&invoke), None);
+        assert!(dropped.exact_routine_definition(&run).is_none());
+        assert!(dropped.exact_routine_definition(&invoke).is_none());
+        assert!(dropped.exact_routine_definition(&handler).is_some());
+        let overload = routine(ObjectKind::FUNCTION, "run", &[Some(PgBuiltInType::int4())]);
+        assert!(dropped.exact_routine_definition(&overload).is_some());
+        for node in &nodes[..5] {
+            assert!(dropped.direct_dependencies(node).is_empty());
+            assert!(dropped.direct_dependents(node).is_empty());
+        }
+        assert_eq!(dropped.registered_dependents(&handler_node).len(), 1);
+        assert_eq!(graph(&parent, &nodes), before);
+
+        let recreated =
+            apply_ownership_sql(dropped, "CREATE LANGUAGE sample HANDLER public.second")?
+                .into_context();
+        assert_eq!(
+            recreated
+                .language_definition(&name)
+                .unwrap()
+                .handler()
+                .name(),
+            &FullName::with_schema("public", "second")
+        );
+        assert_eq!(recreated.extension_membership(&member), None);
+        let second =
+            DependencyIdentity::Routine(routine(ObjectKind::FUNCTION, "second", &[]).into());
+        assert_eq!(
+            recreated.dependency_targets(&language),
+            std::slice::from_ref(&second)
+        );
+        assert!(recreated.registered_dependents(&second).iter().any(|edge| {
+            edge.dependent() == &language && edge.kind() == DependencyKind::Normal
+        }));
+        assert!(
+            !recreated
+                .registered_dependents(&handler_node)
+                .iter()
+                .any(|edge| { edge.dependent() == &language })
+        );
+        assert!(recreated.registered_dependents(&language).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn pinned_member_leaves_removable_peer_untouched() -> testresult::TestResult {
+        let mut context = catalog()?;
+        for sql in [
+            "CREATE EXTENSION mixed",
+            "CREATE LANGUAGE pinned_peer HANDLER public.second",
+            "ALTER EXTENSION mixed ADD LANGUAGE pinned_peer",
+            "ALTER EXTENSION mixed ADD LANGUAGE sql",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        let name = FullName::from_local_name("pinned_peer");
+        let member = OwnershipIdentity::named(ObjectKind::LANGUAGE, &name);
+        let pinned = FullName::from_local_name("sql");
+        let pinned_member = OwnershipIdentity::named(ObjectKind::LANGUAGE, &pinned);
+        let parent = context.freeze();
+        let mut child = schema_layer(std::path::Path::new("pinned.sql"), &parent);
+        child.set_source_path_with_span(&source_span());
+        let nodes = [
+            DependencyIdentity::Extension("mixed".into()),
+            DependencyIdentity::Language(name.clone()),
+            DependencyIdentity::Language(pinned),
+            DependencyIdentity::Routine(routine(ObjectKind::FUNCTION, "second", &[]).into()),
+        ];
+        let before = graph(&parent, &nodes);
+        let child = apply_ownership_sql(child, "DROP EXTENSION mixed CASCADE")?.into_context();
+        assert_eq!(child.problems().len(), 1);
+        assert!(child.extension_exists("mixed"));
+        assert_eq!(child.extension_membership(&member), Some("mixed"));
+        assert_eq!(child.extension_membership(&pinned_member), Some("mixed"));
+        assert_eq!(
+            child.language_definition(&name),
+            parent.language_definition(&name)
+        );
+        assert!(child.language_definition(&name).is_some());
+        assert_eq!(graph(&child, &nodes), before);
         Ok(())
     }
 }

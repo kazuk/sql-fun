@@ -20,8 +20,8 @@ use crate::{
     names::{FullName, OperatorName, TableName, ViewName},
     sem::{
         CreateFunction, CreateIndex, CreateSequence, CreateTable, ExactFunction,
-        FunctionOverloadCollection, Kind, OperatorDefinition, SourcePathWithSpan, TypeDefinition,
-        TypeReference, ViewLike,
+        FunctionOverloadCollection, Kind, LanguageDefinition, OperatorDefinition,
+        SourcePathWithSpan, TypeDefinition, TypeReference, ViewLike,
         search_path::{
             expand_operator_search_path, expand_relation_search_path, expand_search_path_inst,
             expand_type_search_path,
@@ -111,6 +111,11 @@ pub trait BaseParseContext:
 
     /// Enumerate objects identified by name that belong to this catalog layer.
     fn local_named_objects(&self, _visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {}
+
+    /// Return the validated declaration for a visible procedural language.
+    fn language_definition(&self, _name: &FullName) -> Option<&LanguageDefinition> {
+        None
+    }
 
     /// Direct dependency registrations for a canonical target.
     fn registered_dependents(&self, _target: &DependencyIdentity) -> &[DependencyRegistration] {

@@ -281,11 +281,15 @@ Subsequent statements see the revised membership.
 
 Analysis stops on TRANSFORM targets
 ([#1187](https://github.com/kazuk/sql-fun/issues/1187)) and on foreign tables,
-procedural languages, text search objects, and array types whose PostgreSQL
+text search objects, and array types whose PostgreSQL
 catalog identities are unavailable
 ([#1189](https://github.com/kazuk/sql-fun/issues/1189)).
 `sql-fun test` can analyze standalone membership statements against the
 configured catalog and report membership diagnostics for supported targets.
+
+Procedural-language membership uses the exact database-wide name.
+See [CREATE LANGUAGE](statements/create-language.md) and
+[DROP EXTENSION](statements/drop-extension.md) for detachment and removal behavior.
 
 Event trigger membership uses the exact database-wide name. Detaching an event
 trigger preserves its definition. Removing the owning extension also removes

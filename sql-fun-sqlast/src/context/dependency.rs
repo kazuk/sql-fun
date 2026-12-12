@@ -7,8 +7,8 @@ use crate::{
     sem::{
         AccessMethodDefinition, AlterConstraint, AlterTable, AnalysisError, ColumnDrop,
         CreateTable, DropExtension, DropFunction, DropSequence, DropTable, DropView,
-        OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RuleIdentity, SourcePathWithSpan,
-        TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
+        LanguageDefinition, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RuleIdentity,
+        SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
     },
 };
 use std::{
@@ -213,14 +213,10 @@ impl DependencyIdentity {
         matches!(self, Self::Extension(name) if context.active_extension() == Some(name))
     }
 
-    pub(crate) fn is_pinned_language(name: &FullName) -> bool {
-        name.schema().is_none() && matches!(name.name().as_str(), "internal" | "c" | "sql")
-    }
-
     pub(crate) fn is_system_required(&self, context: &impl ParseContext) -> bool {
         match self {
             Self::Operator(identity) => context.operator_is_system_required(identity),
-            Self::Language(name) => Self::is_pinned_language(name),
+            Self::Language(name) => LanguageDefinition::is_system_required(name),
             Self::Collation(name) => context
                 .collation_definition(name)
                 .is_some_and(|definition| definition.is_system_required(context)),

@@ -5,10 +5,10 @@ use std::collections::HashSet;
 use crate::{
     ast,
     context::{
-        ParseContext, SchemaFileContext,
+        ParseContext,
         dependency::{
-            DependencyDropAnalysis, DependencyIdentity, DependencyRegistration,
-            DependencyRemovalSource,
+            DependencyDropAnalysis, DependencyIdentity, DependencyKind, DependencyRegistration,
+            DependencyRemovalPlan, DependencyRemovalSource,
         },
     },
     sem::{
@@ -24,7 +24,7 @@ pub struct DropExtension {
     if_exists: bool,
     behavior: DropDependencyBehavior,
     source: Option<SourcePathWithSpan>,
-    removals: Option<Vec<DependencyRegistration>>,
+    removals: Option<DependencyRemovalPlan>,
 }
 
 impl DropExtension {
@@ -53,8 +53,8 @@ impl DropExtension {
         self.source.as_ref()
     }
 
-    pub(crate) fn removals(&self) -> Option<&[DependencyRegistration]> {
-        self.removals.as_deref()
+    pub(crate) const fn removals(&self) -> Option<&DependencyRemovalPlan> {
+        self.removals.as_ref()
     }
 
     pub(crate) fn analyze_and_apply<C: ParseContext>(
@@ -99,7 +99,10 @@ impl DropExtension {
                 continue;
             }
             if context.extension_exists(name) {
-                roots.push(SchemaFileContext::extension_drop_root(name));
+                roots.push(DependencyRegistration::extension_removal(
+                    name,
+                    DependencyKind::Normal,
+                ));
             } else if !self.if_exists {
                 applicable = false;
                 context.report_analysis_problem(AnalysisProblem::extension_not_found(name))?;
@@ -117,7 +120,7 @@ impl DropExtension {
         roots: Vec<DependencyRegistration>,
         cascade: bool,
         context: &mut impl ParseContext,
-    ) -> Result<Option<Vec<DependencyRegistration>>, AnalysisError> {
+    ) -> Result<Option<DependencyRemovalPlan>, AnalysisError> {
         let removals = match DependencyDropAnalysis::default()
             .resolve_registered_roots(context, roots, cascade)?
         {
@@ -130,7 +133,7 @@ impl DropExtension {
             }
         };
         let source = DependencyRemovalSource::from_extension_drop(self);
-        if let Some(blocker) = source.blocking_removal(context, &removals)? {
+        if let Some(blocker) = removals.blocking_removal(context, source)? {
             let name = diagnostic_name(blocker, context);
             context.report_analysis_problem(
                 AnalysisProblem::drop_extension_unsupported_removal(name),

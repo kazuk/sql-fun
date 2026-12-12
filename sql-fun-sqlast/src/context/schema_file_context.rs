@@ -1669,8 +1669,8 @@ mod test_parameter_type_hint_write {
 impl ParseContext for SchemaFileContext {
     fn apply_drop_extension(mut self, statement: &DropExtension) -> Result<Self, AnalysisError> {
         if let Some(removals) = statement.removals() {
-            self.apply_dependency_removals(
-                removals,
+            removals.apply(
+                &mut self,
                 DependencyRemovalSource::from_extension_drop(statement),
             )?;
         }

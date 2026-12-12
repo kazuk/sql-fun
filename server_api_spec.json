@@ -4080,7 +4080,7 @@
                   "additionalProperties": false
                 },
                 {
-                  "description": "SQL_ASCII cannot be either endpoint of a conversion.",
+                  "description": "`SQL_ASCII` cannot be either endpoint of a conversion.",
                   "type": "string",
                   "const": "SqlAscii"
                 },
@@ -11114,7 +11114,7 @@
                   "additionalProperties": false
                 },
                 {
-                  "description": "SQL_ASCII cannot be either endpoint of a conversion.",
+                  "description": "`SQL_ASCII` cannot be either endpoint of a conversion.",
                   "type": "string",
                   "const": "SqlAscii"
                 },
@@ -17789,7 +17789,7 @@
                   "additionalProperties": false
                 },
                 {
-                  "description": "SQL_ASCII cannot be either endpoint of a conversion.",
+                  "description": "`SQL_ASCII` cannot be either endpoint of a conversion.",
                   "type": "string",
                   "const": "SqlAscii"
                 },

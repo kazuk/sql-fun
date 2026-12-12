@@ -16,7 +16,7 @@ pub enum ConversionProblem {
     /// PostgreSQL does not recognize the destination encoding.
     #[error("destination encoding {0:?} does not exist")]
     UnknownDestinationEncoding(String),
-    /// SQL_ASCII cannot be either endpoint of a conversion.
+    /// `SQL_ASCII` cannot be either endpoint of a conversion.
     #[error("encoding conversion to or from SQL_ASCII is not supported")]
     SqlAscii,
     /// The written routine name cannot identify a local object.

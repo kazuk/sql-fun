@@ -67,7 +67,7 @@ pub enum ConversionFailure {
     UnknownSourceEncoding(String),
     /// PostgreSQL does not recognize the destination encoding.
     UnknownDestinationEncoding(String),
-    /// SQL_ASCII cannot be either endpoint of a conversion.
+    /// `SQL_ASCII` cannot be either endpoint of a conversion.
     SqlAscii,
     /// The written routine name cannot identify a local object.
     InvalidRoutineName(String),

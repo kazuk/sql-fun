@@ -124,12 +124,33 @@ impl CatalogDependent for DependentViewDefault {
     }
 }
 
+#[derive(Debug)]
+struct DependentViewColumnDefault(ViewId, ColumnName);
+
+impl CatalogDependent for DependentViewColumnDefault {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        _source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        let Some((name, view)) = context.get_view_by_id(self.0) else {
+            return Ok(());
+        };
+        let (name, mut view) = (name.clone(), view.clone());
+        view.remove_column_default(&self.1);
+        context.inner.catalog.store_view(&name, &view)
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct ViewDependencies {
     query: Vec<DependencyIdentity>,
     defaults: Vec<DependencyIdentity>,
     query_types: Vec<TypeReference>,
-    default_types: Vec<TypeReference>,
     query_members: Vec<(TypeReference, ColumnName)>,
     default_members: Vec<(TypeReference, ColumnName)>,
     operators: Vec<OperatorIdentity>,
@@ -141,13 +162,14 @@ impl ViewDependencies {
         view.query().visit(&mut query)?;
         let mut defaults = RelationReferences::default();
         if let Some(view) = view.ordinary_definition() {
-            view.visit_defaults(&mut defaults)?;
+            for (_, expression) in view.column_defaults() {
+                expression.visit(&mut defaults)?;
+            }
         }
         Ok(Self {
             query: query.relations.into_iter().chain(query.sequences).collect(),
             defaults: defaults.relations,
             query_types: query.types.into_types(),
-            default_types: defaults.types.into_types(),
             query_members: query.members,
             default_members: defaults.members,
             operators: query.operators,
@@ -313,6 +335,10 @@ impl SchemaCatalog {
         let target = CascadeTarget::View(view.id());
         if let Some(previous) = self.get_view_impl(name) {
             let old = ViewDependencies::collect(previous)?;
+            let previous_defaults: Vec<_> = Self::view_default_identities(previous).collect();
+            for default in previous_defaults {
+                self.clear_dependency_sources(&default);
+            }
             for identity in old.operators {
                 if !dependencies.operators.contains(&identity) {
                     self.update_operator_dependent(&identity, &target, None);
@@ -324,6 +350,7 @@ impl SchemaCatalog {
             self.update_operator_dependent(identity, &target, Some(&removal));
         }
         self.register_view_dependencies(view.id(), &dependencies);
+        self.register_view_column_defaults(view)?;
         self.views.insert(name, view);
         Ok(())
     }
@@ -392,10 +419,7 @@ impl SchemaCatalog {
                 ),
             );
         }
-        if !dependencies.defaults.is_empty()
-            || !dependencies.default_types.is_empty()
-            || !dependencies.default_members.is_empty()
-        {
+        if !dependencies.defaults.is_empty() || !dependencies.default_members.is_empty() {
             let removal = Arc::new(DependentViewDefault(id));
             self.register_dependency(
                 relation.clone(),
@@ -410,12 +434,6 @@ impl SchemaCatalog {
                 .iter()
                 .filter(|referenced| **referenced != relation)
                 .cloned()
-                .chain(
-                    dependencies
-                        .default_types
-                        .iter()
-                        .filter_map(|ty| self.catalog_type_dependency(ty)),
-                )
                 .chain(
                     dependencies
                         .default_members
@@ -438,6 +456,46 @@ impl SchemaCatalog {
         }
     }
 
+    fn register_view_column_defaults(&mut self, view: &ViewLike) -> Result<(), AnalysisError> {
+        let Some(definition) = view.ordinary_definition() else {
+            return Ok(());
+        };
+        let id = view.id();
+        for (column, expression) in definition.column_defaults() {
+            let dependent = DependencyIdentity::ViewColumnDefault(id, column.clone());
+            let action = Arc::new(DependentViewColumnDefault(id, column.clone()));
+            self.refresh_semantic_dependencies(
+                DependencyRegistration::new(
+                    dependent.clone(),
+                    DependencyKind::Normal,
+                    action.clone(),
+                ),
+                |visitor| expression.visit(visitor),
+            )?;
+            self.register_dependency(
+                DependencyIdentity::View(id),
+                DependencyRegistration::new(dependent, DependencyKind::Owned, action),
+            );
+        }
+        Ok(())
+    }
+
+    fn view_default_identities(view: &ViewLike) -> impl Iterator<Item = DependencyIdentity> + '_ {
+        let id = view.id();
+        std::iter::once(DependencyIdentity::ViewDefault(id)).chain(
+            view.ordinary_definition()
+                .into_iter()
+                .flat_map(CreateView::column_defaults)
+                .map(move |(column, _)| DependencyIdentity::ViewColumnDefault(id, column.clone())),
+        )
+    }
+
+    pub(super) fn clear_view_default_dependencies(&mut self, view: &ViewLike) {
+        for default in Self::view_default_identities(view) {
+            self.clear_dependency_sources(&default);
+        }
+    }
+
     pub(super) fn clear_view_column_types(
         &mut self,
         columns: impl IntoIterator<Item = DependencyIdentity>,
@@ -455,7 +513,7 @@ impl SchemaCatalog {
         self.clear_dependencies(&DependencyIdentity::Relation(name.clone()));
         let id = tombstone.definition().id();
         self.clear_dependencies(&DependencyIdentity::View(id));
-        self.clear_dependencies(&DependencyIdentity::ViewDefault(id));
+        self.clear_view_default_dependencies(tombstone.definition());
         let target = CascadeTarget::View(id);
         for identity in ViewDependencies::collect(tombstone.definition())?.operators {
             self.update_operator_dependent(&identity, &target, None);
@@ -824,10 +882,13 @@ impl ViewInfoRead for SchemaCatalog {
         for edge in self.registered_dependents(&target) {
             let (id, names) = match edge.dependent() {
                 DependencyIdentity::View(id) => (id, &mut queries),
-                DependencyIdentity::ViewDefault(id) => (id, &mut defaults),
+                DependencyIdentity::ViewDefault(id)
+                | DependencyIdentity::ViewColumnDefault(id, _) => (id, &mut defaults),
                 _ => continue,
             };
-            if let Some((name, _)) = self.get_view_by_id(*id) {
+            if let Some((name, _)) = self.get_view_by_id(*id)
+                && !names.contains(name)
+            {
                 names.push(name.clone());
             }
         }
@@ -837,7 +898,8 @@ impl ViewInfoRead for SchemaCatalog {
                 for edge in self.registered_dependents(&target) {
                     let (id, names) = match edge.dependent() {
                         DependencyIdentity::View(id) => (id, &mut queries),
-                        DependencyIdentity::ViewDefault(id) => (id, &mut defaults),
+                        DependencyIdentity::ViewDefault(id)
+                        | DependencyIdentity::ViewColumnDefault(id, _) => (id, &mut defaults),
                         _ => continue,
                     };
                     if let Some((name, _)) = self.get_view_by_id(*id)
@@ -1653,31 +1715,237 @@ mod registered_view_drop_tests {
     }
 
     #[test]
-    fn unsupported_registered_default_preserves_the_inherited_catalog() -> testresult::TestResult {
+    fn cascade_removes_only_registered_defaults_from_a_surviving_view() -> testresult::TestResult {
+        use crate::{context::TypeInfoRead, sem::TypeReference};
+
         let catalog = column_rename::schema(&[
             "CREATE MATERIALIZED VIEW public.mv AS SELECT 1::integer AS n",
             "CREATE INDEX mv_idx ON public.mv (n)",
-            "CREATE VIEW public.defaults AS SELECT true AS v",
-            "ALTER VIEW public.defaults ALTER COLUMN v SET DEFAULT ((NULL::public.mv) IS NULL)",
-        ])?
-        .freeze();
+            "CREATE TYPE public.mood AS ENUM ('ok')",
+            "CREATE VIEW public.defaults AS SELECT true AS a, true AS b, true AS c",
+            "ALTER VIEW public.defaults ALTER COLUMN a SET DEFAULT (NULL::public.mv IS NULL)",
+            "ALTER VIEW public.defaults ALTER COLUMN b SET DEFAULT (NULL::public.mv IS NULL AND NULL::public.mood IS NULL)",
+            "ALTER VIEW public.defaults ALTER COLUMN c SET DEFAULT (NULL::public.mood IS NULL)",
+        ])?;
+        assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
+        let owner = column_rename::name("defaults");
+        let mv = column_rename::name("mv");
+        let mood = column_rename::name("mood");
+        let id = catalog.get_view_impl(&owner).unwrap().id();
+        let defaults =
+            ["a", "b", "c"].map(|name| DependencyIdentity::ViewColumnDefault(id, name.into()));
+        let target = |name| {
+            DependencyIdentity::Type(TypeReference::bound(
+                catalog.type_id_impl(name).unwrap(),
+                false,
+            ))
+        };
+        let mv_type = target(&mv);
+        let mood_type = target(&mood);
+        let catalog = catalog.freeze();
+
+        let blocked = apply_ownership_sql(
+            column_rename::child(&catalog),
+            "DROP MATERIALIZED VIEW public.mv RESTRICT",
+        )?;
+        assert!(!blocked.ast().as_drop_view().unwrap().applicable());
+        assert!(blocked.context().get_view_impl(&mv).is_some());
+        for default in &defaults[..2] {
+            assert!(catalog.dependency_targets(default).contains(&mv_type));
+            assert!(
+                catalog
+                    .registered_dependents(&mv_type)
+                    .iter()
+                    .any(|edge| edge.dependent() == default)
+            );
+        }
+
         let result = apply_ownership_sql(
             column_rename::child(&catalog),
             "DROP MATERIALIZED VIEW public.mv CASCADE",
         )?;
-        assert!(!result.ast().as_drop_view().unwrap().applicable());
+        assert!(result.ast().as_drop_view().unwrap().applicable());
+        let child = result.context();
+        assert!(child.get_view_impl(&mv).is_none());
         assert!(
-            result
-                .context()
-                .get_view_impl(&column_rename::name("mv"))
-                .is_some()
+            child
+                .get_index_impl(&column_rename::name("mv_idx"))
+                .is_none()
         );
-        assert!(catalog.get_view_impl(&column_rename::name("mv")).is_some());
+        assert_eq!(child.get_view_impl(&owner).unwrap().id(), id);
+        let columns = child
+            .get_view_impl(&owner)
+            .unwrap()
+            .ordinary_definition()
+            .unwrap()
+            .column_defaults();
+        assert_eq!(columns.len(), 1);
+        assert_eq!(columns[0].0.as_str(), "c");
+        for default in &defaults[..2] {
+            assert!(child.dependency_targets(default).is_empty());
+            assert!(
+                !child
+                    .registered_dependents(&mood_type)
+                    .iter()
+                    .any(|edge| edge.dependent() == default)
+            );
+        }
+        assert!(child.dependency_targets(&defaults[2]).contains(&mood_type));
+        assert_eq!(
+            catalog
+                .get_view_impl(&owner)
+                .unwrap()
+                .ordinary_definition()
+                .unwrap()
+                .column_defaults()
+                .len(),
+            3
+        );
+        assert!(
+            catalog
+                .dependency_targets(&defaults[1])
+                .contains(&mood_type)
+        );
         assert!(
             catalog
                 .get_index_impl(&column_rename::name("mv_idx"))
                 .is_some()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn view_default_removal_action_accepts_a_sequence_registration() -> testresult::TestResult {
+        use crate::{context::TypeInfoRead, sem::TypeReference};
+
+        let mut catalog = column_rename::schema(&[
+            "CREATE TYPE public.mood AS ENUM ('ok')",
+            "CREATE SEQUENCE public.counter",
+            "CREATE VIEW public.defaults AS SELECT true AS a",
+            "ALTER VIEW public.defaults ALTER COLUMN a SET DEFAULT (NULL::public.mood IS NULL)",
+        ])?;
+        assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
+        let owner = column_rename::name("defaults");
+        let sequence = column_rename::name("counter");
+        let id = catalog.get_view_impl(&owner).unwrap().id();
+        let default = DependencyIdentity::ViewColumnDefault(id, "a".into());
+        let sequence_id =
+            DependencyIdentity::Sequence(catalog.get_sequence_impl(&sequence).unwrap().id());
+        let mood_id = DependencyIdentity::Type(TypeReference::bound(
+            catalog.type_id_impl(&column_rename::name("mood")).unwrap(),
+            false,
+        ));
+        // Register the production removal action on a second target without
+        // relying on sequence-expression registration in the shared visitor.
+        let action = catalog
+            .registered_dependents(&mood_id)
+            .iter()
+            .find(|edge| edge.dependent() == &default)
+            .unwrap()
+            .clone();
+        catalog
+            .inner
+            .catalog
+            .register_dependency(sequence_id.clone(), action);
+        let child =
+            apply_ownership_sql(catalog, "DROP SEQUENCE public.counter CASCADE")?.into_context();
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(child.get_sequence_impl(&sequence).is_none());
+        assert!(
+            child
+                .get_view_impl(&owner)
+                .unwrap()
+                .ordinary_definition()
+                .unwrap()
+                .column_defaults()
+                .is_empty()
+        );
+        assert!(child.dependency_targets(&default).is_empty());
+        assert!(
+            !child
+                .registered_dependents(&mood_id)
+                .iter()
+                .any(|edge| edge.dependent() == &default)
+        );
+        assert!(child.registered_dependents(&sequence_id).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn view_default_registration_follows_definition_changes() -> testresult::TestResult {
+        use crate::{context::TypeInfoRead, sem::TypeReference};
+
+        let catalog = column_rename::schema(&[
+            "CREATE TYPE public.mood AS ENUM ('ok')",
+            "CREATE TYPE public.tone AS ENUM ('ok')",
+            "CREATE VIEW public.defaults AS SELECT true AS a",
+            "ALTER VIEW public.defaults ALTER COLUMN a SET DEFAULT (NULL::public.mood IS NULL)",
+        ])?;
+        assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
+        let name = column_rename::name("defaults");
+        let id = catalog.get_view_impl(&name).unwrap().id();
+        let dependent = DependencyIdentity::ViewColumnDefault(id, "a".into());
+        let target = |name| {
+            DependencyIdentity::Type(TypeReference::bound(
+                catalog.type_id_impl(&column_rename::name(name)).unwrap(),
+                false,
+            ))
+        };
+        let mood = target("mood");
+        let tone = target("tone");
+        let catalog = catalog.freeze();
+
+        let child = apply_ownership_sql(
+            column_rename::child(&catalog),
+            "CREATE OR REPLACE VIEW public.defaults AS SELECT false AS a",
+        )?
+        .into_context();
+        assert!(child.problems().is_empty());
+        assert_eq!(child.get_view_impl(&name).unwrap().id(), id);
+        assert!(child.dependency_targets(&dependent).contains(&mood));
+
+        let rejected = apply_ownership_sql(
+            child,
+            "ALTER VIEW public.defaults ALTER COLUMN absent SET DEFAULT (NULL::public.tone IS NULL)",
+        )?.into_context();
+        assert!(!rejected.problems().is_empty());
+        assert!(rejected.dependency_targets(&dependent).contains(&mood));
+        assert!(
+            !rejected
+                .registered_dependents(&tone)
+                .iter()
+                .any(|edge| edge.dependent() == &dependent)
+        );
+
+        let replaced = apply_ownership_sql(
+            rejected,
+            "ALTER VIEW public.defaults ALTER COLUMN a SET DEFAULT (NULL::public.tone IS NULL)",
+        )?
+        .into_context();
+        assert!(
+            !replaced
+                .registered_dependents(&mood)
+                .iter()
+                .any(|edge| edge.dependent() == &dependent)
+        );
+        assert!(replaced.dependency_targets(&dependent).contains(&tone));
+        let replaced = replaced.freeze();
+        for sql in [
+            "ALTER VIEW public.defaults ALTER COLUMN a DROP DEFAULT",
+            "DROP VIEW public.defaults RESTRICT",
+        ] {
+            let child = apply_ownership_sql(column_rename::child(&replaced), sql)?.into_context();
+            assert!(child.problems().is_empty(), "{:?}", child.problems());
+            assert!(child.dependency_targets(&dependent).is_empty());
+            assert!(
+                !child
+                    .registered_dependents(&tone)
+                    .iter()
+                    .any(|edge| edge.dependent() == &dependent)
+            );
+        }
+        assert!(replaced.dependency_targets(&dependent).contains(&tone));
+        assert!(catalog.dependency_targets(&dependent).contains(&mood));
         Ok(())
     }
 }

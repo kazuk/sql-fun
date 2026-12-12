@@ -354,7 +354,7 @@ impl FunctionInfoWrite for SchemaFileContext {
                 .clear_dependency_sources(&DependencyIdentity::View(id));
             self.inner
                 .catalog
-                .clear_dependency_sources(&DependencyIdentity::ViewDefault(id));
+                .clear_view_default_dependencies(tombstone.definition());
             self.inner
                 .catalog
                 .clear_view_column_types(tombstone.definition().column_dependencies());

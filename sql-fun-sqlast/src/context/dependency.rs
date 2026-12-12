@@ -67,6 +67,10 @@ pub enum DependencyIdentity {
     EventTrigger(String),
     /// A PostgreSQL encoding conversion by qualified name.
     Conversion(FullName),
+    /// A PostgreSQL text search dictionary.
+    TextSearchDictionary(FullName),
+    /// A PostgreSQL text search template.
+    TextSearchTemplate(FullName),
     /// A foreign-data wrapper identified by its exact database-wide name.
     ForeignDataWrapper(String),
     /// A foreign server identified by its exact database-wide name.
@@ -260,9 +264,11 @@ impl DependencyIdentity {
                 }
             }
             Self::Routine(identity) => Some(identity.name()),
-            Self::OperatorClass(name, _) | Self::Collation(name) | Self::Conversion(name) => {
-                Some(name)
-            }
+            Self::OperatorClass(name, _)
+            | Self::Collation(name)
+            | Self::Conversion(name)
+            | Self::TextSearchDictionary(name)
+            | Self::TextSearchTemplate(name) => Some(name),
             Self::OperatorFamily(key) => Some(key.name()),
             Self::OperatorFamilySortMembers(identity) => Some(identity.referencing_family().name()),
             Self::Rule(identity) => Some(identity.name()),
@@ -309,6 +315,8 @@ impl DependencyIdentity {
             | Self::Operator(_)
             | Self::Collation(_)
             | Self::Conversion(_)
+            | Self::TextSearchDictionary(_)
+            | Self::TextSearchTemplate(_)
             | Self::OperatorClass(..)
             | Self::OperatorFamily(_)
             | Self::OperatorFamilySortMembers(_)

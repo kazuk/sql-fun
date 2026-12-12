@@ -3,8 +3,8 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
-        ExtensionInfoRead, ObjectInfoRead, SequenceInfoRead, TableInfoRead, TypeInfoRead,
-        ViewInfoRead,
+        ExtensionInfoRead, ObjectInfoRead, SequenceInfoRead, TableInfoRead,
+        TextSearchDictionaryInfoRead, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
@@ -20,6 +20,7 @@ use crate::{
             language_info::DependentLanguage,
             sequence_info::OwnedSequence,
             table_info::DependentTable,
+            text_search_dictionary_info::DependentTextSearchDictionary,
             view_info::{DependentView, ViewDependencies},
         },
     },
@@ -257,6 +258,12 @@ impl SchemaFileContext {
                 self.conversion(name)?.name(),
                 DependencyKind::ExtensionMember,
             )),
+            ObjectKind::TEXT_SEARCH_DICTIONARY => {
+                Some(DependentTextSearchDictionary::registration(
+                    self.text_search_dictionary(name)?.name(),
+                    DependencyKind::ExtensionMember,
+                ))
+            }
             ObjectKind::LANGUAGE => Some(DependentLanguage::registration(
                 name,
                 DependencyKind::ExtensionMember,

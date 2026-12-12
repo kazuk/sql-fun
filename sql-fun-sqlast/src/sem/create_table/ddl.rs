@@ -17,6 +17,7 @@ use crate::{
         SourcePathWithSpan, create_table::serial::SerialSequences, problem::CreationProblem,
     },
 };
+use sql_fun_core::analysis_problem::QueryAnalysisStage;
 
 impl CreateTable {
     pub(crate) fn from_ast_and_apply<TContext: ParseContext>(
@@ -82,7 +83,22 @@ impl CreateTable {
                 context,
             ));
         }
+        let method =
+            match AccessMethodDefinition::resolve_table_method(ast.access_method(), &context) {
+                Ok(method) => method,
+                Err(message) => {
+                    context.report_analysis_problem(AnalysisProblem::query_analysis(
+                        QueryAnalysisStage::Analysis,
+                        &message,
+                    ))?;
+                    return Ok(AstAndContextPair::new(
+                        SemAst::unresolved_statement(),
+                        context,
+                    ));
+                }
+            };
         let mut table = Self::from_ast_with_names(ast, &mut context, source, &mut names)?;
+        table.retain_access_method(method);
         table.name_explicit_not_null_constraints(&context, &name);
         table.retain_primary_key_not_null_names(&context, &name)?;
         let context = context.apply_create_table(&table)?;
@@ -219,10 +235,6 @@ impl CreateTable {
             )?);
         }
         let mut table = Self::new(&name, columns, ast.mode(), ast.temporary(), source);
-        table.retain_access_method(AccessMethodDefinition::resolve_table_method(
-            ast.access_method(),
-            context,
-        ));
         table.partitioned = ast.is_partitioned();
         table.partition = ast.is_partition();
         table.retain_serial_sequences(serials.into_sequences_at(source, table.id()));

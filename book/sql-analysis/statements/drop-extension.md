@@ -28,7 +28,9 @@ statement.
 ### Catalog coverage
 
 Schema analysis applies the removal of members such as sequences, tables,
-views, types, routines, casts, operators, operator classes and collations.
+views, types, routines, casts, operators, operator classes, operator families
+and collations.
+
 When an extension owns a collation, later statements can no longer resolve it
 after a successful drop. RESTRICT rejects a drop if an external table column,
 composite field, domain or stored view expression depends on the collation.
@@ -55,6 +57,8 @@ drop if an external table, materialized view, or index uses one of those
 methods. CASCADE removes those dependent objects. Removing a dependent index
 preserves its table unless the table is also scheduled for removal. The
 drop is rejected if it would remove a system-required builtin access method.
+Indexes backing exclusion constraints are outside this coverage while
+`EXCLUDE` analysis is pending ([#526](https://github.com/kazuk/sql-fun/issues/526)).
 
 ### Diagnostics
 

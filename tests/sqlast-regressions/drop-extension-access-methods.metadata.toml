@@ -1,1 +1,2 @@
 extensions = [{ name = "lo" }, { name = "cube" }]
+roles = ["postgres"]

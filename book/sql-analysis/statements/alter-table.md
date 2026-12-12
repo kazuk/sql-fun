@@ -192,8 +192,8 @@ counterpart.
 PostgreSQL schema analysis supports `ADD [CONSTRAINT name] UNIQUE USING INDEX
 index_name` and `ADD [CONSTRAINT name] PRIMARY KEY USING INDEX index_name`.
 The index is resolved in the target table's schema and must belong to that
-table. It must be an unowned, unique B-tree index with simple column keys,
-default key sorting, collation and operator class, and no predicate.
+table. It must be an unowned, unique B-tree index with distinct simple column
+keys, default key sorting, collation and operator class, and no predicate.
 PostgreSQL prohibits adoption on a partitioned table. PostgreSQL 16 and later
 also reject `NULLS NOT DISTINCT` indexes for primary keys.
 

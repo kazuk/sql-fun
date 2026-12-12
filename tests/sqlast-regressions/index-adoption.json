@@ -279,5 +279,25 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "repeated-column-primary-key",
+    "sql": "ALTER TABLE adopt_candidates ADD PRIMARY KEY USING INDEX adopt_repeated",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "repeated-column-unique",
+    "sql": "ALTER TABLE adopt_candidates ADD UNIQUE USING INDEX adopt_repeated",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
   }
 ]

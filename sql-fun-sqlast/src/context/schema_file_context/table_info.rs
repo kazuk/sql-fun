@@ -522,7 +522,7 @@ mod test_index_adoption {
 
     use crate::{
         context::{BaseParseContext, IndexInfoRead, ParseContext},
-        names::{FullName, TableName},
+        names::{ColumnName, FullName, TableName},
         sem::ReplicaIdentity,
         test_helpers::{
             ownership::{apply_located_ownership_sql, apply_ownership_sql, ownership_context},
@@ -652,15 +652,23 @@ mod test_index_adoption {
         Ok(())
     }
 
-    #[test]
-    fn rejected_sibling_action_leaves_index_unowned() -> testresult::TestResult {
+    #[rstest::rstest]
+    #[case::rejected_sibling(
+        "CREATE UNIQUE INDEX original ON items(id)",
+        "ALTER TABLE items ADD CONSTRAINT adopted PRIMARY KEY USING INDEX original, ADD COLUMN id int4"
+    )]
+    #[case::repeated_key(
+        "CREATE UNIQUE INDEX original ON items(id, id)",
+        "ALTER TABLE items ADD CONSTRAINT adopted PRIMARY KEY USING INDEX original"
+    )]
+    fn rejected_adoption_leaves_index_unowned(
+        #[case] create_index: &str,
+        #[case] alter_table: &str,
+    ) -> testresult::TestResult {
         let context =
             apply_ownership_sql(ownership_context(), "CREATE TABLE items(id int4)")?.into_context();
-        let context = apply_ownership_sql(context, "CREATE UNIQUE INDEX original ON items(id)")?
-            .into_context();
-        let context = apply_ownership_sql(context,
-            "ALTER TABLE items ADD CONSTRAINT adopted PRIMARY KEY USING INDEX original, ADD COLUMN id int4"
-        )?.into_context();
+        let context = apply_ownership_sql(context, create_index)?.into_context();
+        let context = apply_ownership_sql(context, alter_table)?.into_context();
         assert_eq!(context.problems().len(), 1, "{:?}", context.problems());
         let original = FullName::with_schema("public", "original");
         let adopted = FullName::with_schema("public", "adopted");
@@ -673,12 +681,14 @@ mod test_index_adoption {
             None
         );
         assert!(context.get_index_impl(&adopted).is_none());
-        assert!(
-            context
-                .get_table(&table)
+        let table = context.get_table(&table).unwrap();
+        assert!(table.primary_key_columns().is_empty());
+        assert_ne!(
+            table
+                .get_column_def(&ColumnName::from("id"))
                 .unwrap()
-                .primary_key_columns()
-                .is_empty()
+                .is_not_null(),
+            Some(true)
         );
         Ok(())
     }

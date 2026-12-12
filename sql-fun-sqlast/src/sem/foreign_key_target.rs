@@ -6,7 +6,7 @@ use crate::{
     names::{ColumnName, FullName as NamesFullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CreateIndex, CreateTable, TableId, TypeReference,
-        alter_table::IndexAdoption, search_path::expand_relation_search_path,
+        alter_table::IndexAdoptions, search_path::expand_relation_search_path,
     },
 };
 
@@ -74,7 +74,7 @@ pub(crate) struct ForeignKeyIndexScope<'a> {
     definition: Option<&'a CreateTable>,
     indexes: &'a [CreateIndex],
     drops: Option<&'a DependencyDropAnalysis>,
-    adoptions: &'a [IndexAdoption],
+    adoptions: Option<&'a IndexAdoptions>,
 }
 
 impl<'a> ForeignKeyIndexScope<'a> {
@@ -89,12 +89,12 @@ impl<'a> ForeignKeyIndexScope<'a> {
             definition,
             indexes,
             drops,
-            adoptions: &[],
+            adoptions: None,
         }
     }
 
-    pub(crate) const fn with_adoptions(mut self, adoptions: &'a [IndexAdoption]) -> Self {
-        self.adoptions = adoptions;
+    pub(crate) const fn with_adoptions(mut self, adoptions: &'a IndexAdoptions) -> Self {
+        self.adoptions = Some(adoptions);
         self
     }
 
@@ -102,8 +102,7 @@ impl<'a> ForeignKeyIndexScope<'a> {
         CreateIndex::contains_name(self.indexes, index)
             || self
                 .adoptions
-                .iter()
-                .any(|adoption| adoption.uses_source(index))
+                .is_some_and(|adoptions| adoptions.contains_source(index))
     }
 }
 

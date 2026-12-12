@@ -43,7 +43,9 @@ pub use self::pg_type::{BaseTypeOptions, PhysicalTypeLayout, ShellTypeDefinition
 mod create_comp_type;
 mod create_domain;
 mod create_enum_type;
+mod create_event_trigger;
 mod create_foreign_data_wrapper;
+pub use create_event_trigger::CreateEventTrigger;
 mod create_foreign_server;
 mod create_function;
 mod create_operator;
@@ -447,6 +449,8 @@ pub enum SemAst {
     CreateOperatorFamily(Box<CreateOperatorFamily>),
     /// PostgreSQL operator family membership change.
     AlterOperatorFamily(Box<AlterOperatorFamily>),
+    /// An analyzed PostgreSQL event trigger declaration.
+    CreateEventTrigger(Box<CreateEventTrigger>),
     /// An analyzed PostgreSQL foreign-data wrapper declaration.
     CreateForeignDataWrapper(Box<CreateForeignDataWrapper>),
     /// PostgreSQL foreign server declaration.
@@ -635,6 +639,12 @@ impl SemAst {
             Self::CreateRule(rule) => rule.visit_references(visitor),
             Self::CreateTrigger(trigger) => trigger.visit_references(visitor),
             Self::CreateLanguage(language) => language.visit_references(visitor),
+            Self::CreateEventTrigger(trigger) => {
+                if let Some(function) = trigger.function() {
+                    visitor.schema_function(function.name())?;
+                }
+                Ok(())
+            }
             Self::CreateForeignDataWrapper(wrapper) => wrapper.visit_references(visitor),
             Self::CreateTable(table) => table.visit_references(visitor),
             Self::CreateCompType(composite) => composite.visit_references(visitor),

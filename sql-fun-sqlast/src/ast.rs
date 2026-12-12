@@ -23,6 +23,7 @@ mod do_statement;
 pub(crate) mod document;
 mod drop_behavior;
 pub(crate) mod drop_cast;
+pub(crate) mod event_trigger;
 pub(crate) mod extension_membership;
 mod foreign_data_wrapper;
 mod foreign_server;
@@ -383,6 +384,7 @@ pub(crate) enum StatementNode {
     DefaultPrivileges(DefaultPrivileges),
     ObjectPrivileges(ObjectPrivileges),
     RoleMembership(RoleMembership),
+    CreateEventTrigger(event_trigger::EventTrigger),
     ForeignDataWrapper(ForeignDataWrapper),
     ForeignServer(ForeignServer),
     ForeignTable(ForeignTable),

@@ -172,6 +172,20 @@ impl ExtensionMembershipChange {
                     OwnershipIdentity::with_access_method(kind, name, method)
                 }));
             }
+            ObjectKind::EVENT_TRIGGER => {
+                let target = ast.object_target().expect("event trigger target");
+                let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;
+                let identity = OwnershipIdentity::named(kind, &name);
+                return Ok(
+                    if name.schema().is_none()
+                        && context.event_trigger(name.name().as_str()).is_some()
+                    {
+                        OwnershipLookup::resolved(&identity)
+                    } else {
+                        OwnershipLookup::not_found(&identity)
+                    },
+                );
+            }
             ObjectKind::ACCESS_METHOD => {
                 let target = ast.object_target().expect("access method target");
                 let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;

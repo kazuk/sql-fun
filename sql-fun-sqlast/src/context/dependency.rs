@@ -61,6 +61,8 @@ pub enum DependencyIdentity {
     Collation(FullName),
     /// A database-wide PostgreSQL access method.
     AccessMethod(String),
+    /// A database-wide PostgreSQL event trigger.
+    EventTrigger(String),
     /// A PostgreSQL operator class qualified by name and index access method.
     OperatorClass(FullName, String),
     /// A PostgreSQL operator family qualified by name and index access method.
@@ -213,7 +215,7 @@ impl DependencyIdentity {
         context: &impl ParseContext,
     ) -> Option<sql_fun_core::analysis_problem::FullName> {
         let name = match self {
-            Self::Extension(name) | Self::AccessMethod(name) => {
+            Self::Extension(name) | Self::AccessMethod(name) | Self::EventTrigger(name) => {
                 return Some((&FullName::from_local_name(name)).into());
             }
             Self::Operator(identity) => {
@@ -268,6 +270,7 @@ impl DependencyIdentity {
             Self::Relation(name) | Self::Column(name, _) | Self::Index(name) => Some(name),
             Self::Extension(_)
             | Self::AccessMethod(_)
+            | Self::EventTrigger(_)
             | Self::Sequence(_)
             | Self::Table(_)
             | Self::TableColumn(..)

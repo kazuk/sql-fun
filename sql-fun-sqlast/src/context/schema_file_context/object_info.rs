@@ -2,9 +2,9 @@ use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
     context::{
-        AccessMethodInfoRead, BaseParseContext, ExtensionInfoRead, ObjectInfoRead,
-        SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
-        dependency::DependencyRegistration,
+        AccessMethodInfoRead, BaseParseContext, EventTriggerInfoRead, ExtensionInfoRead,
+        ObjectInfoRead, SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
+        dependency::{DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
             cast_info::DependentCast,
@@ -12,6 +12,7 @@ use crate::{
                 DependentAccessMethod, DependentCollation, DependentNamedType, DependentOperator,
                 DependentOperatorClass, DependentOperatorFamily,
             },
+            event_trigger_info::DependentEventTrigger,
             func_info::DependentRoutine,
             sequence_info::OwnedSequence,
             table_info::DependentTable,
@@ -232,6 +233,13 @@ impl SchemaFileContext {
                 Some(DependentRoutine::extension_registration(member))
             }
             ObjectKind::OPERATOR => DependentOperator::extension_registration(member),
+            ObjectKind::EVENT_TRIGGER => {
+                let trigger = self.event_trigger(name.name().as_str())?;
+                Some(DependentEventTrigger::registration(
+                    trigger.name(),
+                    DependencyKind::ExtensionMember,
+                ))
+            }
             ObjectKind::ACCESS_METHOD => {
                 let method = self.access_method(name.name().as_str())?;
                 Some(DependentAccessMethod::extension_registration(method.name()))

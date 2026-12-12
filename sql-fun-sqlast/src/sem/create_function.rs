@@ -346,6 +346,21 @@ impl CreateFunction {
         }
         definitions
     }
+    pub(crate) fn append_bound_overloads(
+        &self,
+        key: &FullName,
+        overloads: &mut FunctionOverloadCollection,
+    ) {
+        for overload in &self.overloads {
+            let identity = OwnershipIdentity::with_arguments(
+                self.object_kind,
+                key,
+                &overload.identity_arguments(),
+            );
+            overloads.push(&overload.clone().with_routine_identity(identity));
+        }
+    }
+
     pub(crate) fn ownership_identity(&self, key: &FullName) -> OwnershipIdentity {
         let arguments = self
             .overloads

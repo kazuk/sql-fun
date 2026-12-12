@@ -183,7 +183,7 @@ impl FunctionInfoRead for SchemaCatalog {
         let mut overloads = FunctionOverloadCollection::default();
         for definition in definitions {
             if definition.object_kind().code() == 20 {
-                overloads.append(definition.overloads());
+                definition.append_bound_overloads(name, &mut overloads);
             }
         }
         if overloads.is_empty() {

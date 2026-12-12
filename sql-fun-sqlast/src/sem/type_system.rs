@@ -29,8 +29,8 @@ use crate::{
     context::ParseContext,
     names::ColumnName,
     sem::{
-        ColumnCollection, ColumnDefinition, CommonType, CreateCompositeType, SemScalarExpr,
-        TypeDefinition, TypeReference, create_comp_type::CompositeFieldCollection,
+        ColumnCollection, ColumnDefinition, CommonType, CreateCompositeType, OwnershipIdentity,
+        SemScalarExpr, TypeDefinition, TypeReference, create_comp_type::CompositeFieldCollection,
     },
 };
 
@@ -113,6 +113,8 @@ pub struct OverloadVariant {
     returns_not_null: bool,
     #[serde(skip)]
     declaration_arguments: Option<Vec<Option<TypeReference>>>,
+    #[serde(skip)]
+    routine_identity: Option<std::sync::Arc<OwnershipIdentity>>,
 }
 
 // The selected declaration is local analysis provenance. The overload's
@@ -184,6 +186,27 @@ impl OverloadVariant {
         }
     }
 
+    pub(crate) fn with_routine_identity(mut self, identity: OwnershipIdentity) -> Self {
+        if identity.arguments().is_some_and(|arguments| {
+            arguments
+                .iter()
+                .all(|argument| argument.as_ref().is_some_and(|ty| !ty.binding_failed()))
+        }) {
+            self.routine_identity = Some(identity.into());
+        }
+        self
+    }
+
+    pub(crate) fn visit_routine_call<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
+        if let Some(identity) = &self.routine_identity {
+            visitor.routine_call(identity)?;
+        }
+        Ok(())
+    }
+
     fn retain_declaration(&mut self, declaration: &Self) {
         if self.params != declaration.params {
             self.declaration_arguments = Some(declaration.declaration_arguments().into_owned());
@@ -239,6 +262,7 @@ impl OverloadVariant {
             is_strict,
             returns_not_null,
             declaration_arguments: None,
+            routine_identity: None,
         }
     }
 

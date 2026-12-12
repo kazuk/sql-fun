@@ -10,6 +10,7 @@ use crate::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
         },
+        schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::FullName,
     sem::{
@@ -17,8 +18,6 @@ use crate::{
         ForeignServerDefinition, OwnershipIdentity,
     },
 };
-
-use super::{SchemaCatalog, SchemaFileContext};
 
 impl crate::context::ForeignServerInfoRead for SchemaCatalog {
     fn foreign_server(&self, name: &str) -> Option<&ForeignServerDefinition> {

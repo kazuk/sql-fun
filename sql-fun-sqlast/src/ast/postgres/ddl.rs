@@ -151,7 +151,8 @@ impl AstAlterCommand {
                         return Ok(None);
                     },
                 ),
-                syn::AlterTableType::AtAddConstraint => {
+                syn::AlterTableType::AtAddConstraint
+                | syn::AlterTableType::AtAddIndexConstraint => {
                     Self::Constraint(TableConstraint::try_from_with_tokens(
                         &required(
                             value.get_def().as_constraint().as_inner(),
@@ -684,7 +685,7 @@ impl TryFrom<syn::AlterTableType> for AlterOperation {
             Source::AtSetStorage => Self::SetStorage,
             Source::AtSetCompression => Self::SetCompression,
             Source::AtDropColumn => Self::DropColumn,
-            Source::AtAddConstraint => Self::AddConstraint,
+            Source::AtAddConstraint | Source::AtAddIndexConstraint => Self::AddConstraint,
             Source::AtAlterConstraint => Self::AlterConstraint,
             Source::AtValidateConstraint => Self::ValidateConstraint,
             Source::AtDropConstraint => Self::DropConstraint,

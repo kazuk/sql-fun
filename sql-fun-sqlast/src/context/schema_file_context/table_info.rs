@@ -296,8 +296,12 @@ impl SchemaFileContext {
         table: &FullName,
         changes: Vec<ImplicitChange>,
     ) -> Result<Vec<CreateIndex>, AlterTableApplicationError> {
-        let candidates = if let Some(indexes) = statement.addition_indexes() {
-            indexes.to_vec()
+        let candidates: Vec<_> = if let Some(indexes) = statement.addition_indexes() {
+            indexes
+                .iter()
+                .filter(|index| statement.adoption_source(index.name()).is_none())
+                .cloned()
+                .collect()
         } else {
             changes
                 .into_iter()
@@ -327,6 +331,31 @@ impl SchemaFileContext {
             indexes.push(index);
         }
         Ok(indexes)
+    }
+
+    fn apply_index_adoptions(
+        &mut self,
+        statement: &AlterTable,
+    ) -> Result<bool, AlterTableApplicationError> {
+        let Some(indexes) = statement.addition_indexes() else {
+            return Ok(false);
+        };
+        let mut applied = false;
+        for index in indexes {
+            let Some(original) = statement.adoption_source(index.name()) else {
+                continue;
+            };
+            if original == index.name() {
+                self.store_created_index(index);
+            } else {
+                if !self.permits_relation_creation(index.name(), Kind::index(), false, false)? {
+                    return Err(AlterTableApplicationError::Rejected);
+                }
+                self.apply_index_rename(original, index)?;
+            }
+            applied = true;
+        }
+        Ok(applied)
     }
 
     fn apply_registered_constraint_removals(
@@ -433,6 +462,13 @@ impl SchemaFileContext {
             )))?;
             return Err(AlterTableApplicationError::Rejected);
         }
+        if self.apply_index_adoptions(alter_table)? {
+            // Rekey references on existing rows of the catalog before staging
+            // new constraints, which may use a name freed by an adoption.
+            table = self.get_table_impl(&key).cloned().ok_or_else(|| {
+                AnalysisError::unexpected_input_error("adopted index target table")
+            })?;
+        }
         let mut previous_table = table.clone();
         for command in alter_table.commands() {
             if let AlterObjSubCommand::ChangeConstraint(change) = command
@@ -476,6 +512,174 @@ impl SchemaFileContext {
         self.inner
             .catalog
             .sync_altered_defaults(&table, alter_table)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_index_adoption {
+    use std::path::Path;
+
+    use crate::{
+        context::{BaseParseContext, IndexInfoRead, ParseContext},
+        names::{FullName, TableName},
+        sem::ReplicaIdentity,
+        test_helpers::{
+            ownership::{apply_located_ownership_sql, apply_ownership_sql, ownership_context},
+            schema_layer,
+        },
+    };
+
+    #[rstest::rstest]
+    #[case::complete_empty(false, false)]
+    #[case::complete_history(true, false)]
+    #[case::incomplete_history(true, true)]
+    fn adoption_preserves_index_definition_and_history(
+        #[case] alter: bool,
+        #[case] incomplete: bool,
+    ) -> testresult::TestResult {
+        let base = ownership_context().freeze();
+        let mut context = schema_layer(Path::new("index.sql"), &base);
+        let create = "CREATE UNIQUE INDEX original ON items(id) INCLUDE(payload)";
+        let set = "ALTER INDEX original SET (fillfactor = 85)";
+        let reset = "ALTER INDEX original SET (deduplicate_items = off)";
+        let table = "CREATE TABLE items(id int4, payload int4)";
+        context = apply_located_ownership_sql(context, table, table)?;
+        let sql = format!("-- café\n{create};\n{set};\n{reset};");
+        context = apply_located_ownership_sql(context, &sql, create)?;
+        if alter {
+            context = apply_located_ownership_sql(context, &sql, set)?;
+            context = apply_located_ownership_sql(context, &sql, reset)?;
+        }
+        let original = FullName::with_schema("public", "original");
+        if incomplete {
+            let mut index = context.get_index_impl(&original).unwrap().clone();
+            index.record_alteration(None);
+            context.store_created_index(&index);
+        }
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let parent = context.freeze();
+        let child = schema_layer(Path::new("adopt.sql"), &parent);
+        let adoption =
+            "ALTER TABLE items ADD CONSTRAINT adopted PRIMARY KEY USING INDEX original DEFERRABLE";
+        let context = apply_located_ownership_sql(child, adoption, adoption)?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+
+        let adopted = FullName::with_schema("public", "adopted");
+        let table = TableName::from(FullName::with_schema("public", "items"));
+        let original_index = parent.get_index_impl(&original).unwrap();
+        let adopted_index = context.get_index_impl(&adopted).unwrap();
+        assert!(context.get_index_impl(&original).is_none());
+        assert_eq!(context.indexes_for_table(&table).len(), 1);
+        assert_eq!(original_index.owning_constraint(), None);
+        assert_eq!(adopted_index.owning_constraint(), Some("adopted"));
+        assert!(!adopted_index.is_immediate());
+        assert_eq!(
+            adopted_index.storage_parameter("fillfactor"),
+            original_index.storage_parameter("fillfactor")
+        );
+        let location = adopted_index.creation_location().unwrap();
+        assert_eq!(location.source_path(), Path::new("index.sql"));
+        assert_eq!(location.span().offset(), "-- café\n".len());
+        assert_eq!(location.span().len(), create.len());
+        assert_eq!(adopted_index.alter_history_complete(), !incomplete);
+        let history = adopted_index.applied_alter_locations();
+        assert_eq!(history.len(), if alter { 2 } else { 0 });
+        for (location, statement) in history.iter().zip([set, reset]) {
+            assert_eq!(location.source_path(), Path::new("index.sql"));
+            assert_eq!(location.span().offset(), sql.find(statement).unwrap());
+            assert_eq!(location.span().len(), statement.len());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn adoption_moves_dependents_and_drop_follows_ownership() -> testresult::TestResult {
+        let mut context = ownership_context();
+        for sql in [
+            "CREATE TABLE items(id int4 NOT NULL, payload int4)",
+            "CREATE UNIQUE INDEX original ON items(id)",
+            "CREATE UNIQUE INDEX second ON items(payload)",
+            "CREATE TABLE child(item_id int4 CONSTRAINT child_fk REFERENCES items(id))",
+            "ALTER TABLE items REPLICA IDENTITY USING INDEX original",
+            "ALTER TABLE items ADD CONSTRAINT adopted UNIQUE USING INDEX original,
+                               ADD CONSTRAINT original UNIQUE USING INDEX second",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+            assert!(
+                context.problems().is_empty(),
+                "{sql}: {:?}",
+                context.problems()
+            );
+        }
+        let adopted = FullName::with_schema("public", "adopted");
+        let table = TableName::from(FullName::with_schema("public", "items"));
+        let child = TableName::from(FullName::with_schema("public", "child"));
+        assert_eq!(
+            context.get_table(&table).unwrap().replica_identity(),
+            &ReplicaIdentity::using_index(Some(&adopted))
+        );
+        assert_eq!(
+            context
+                .get_table(&child)
+                .unwrap()
+                .catalog_inline_foreign_keys()
+                .next()
+                .unwrap()
+                .supporting_index(),
+            Some(&adopted)
+        );
+        let context =
+            apply_ownership_sql(context, "ALTER TABLE items DROP CONSTRAINT adopted CASCADE")?
+                .into_context();
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        assert!(context.get_index_impl(&adopted).is_none());
+        let reused = context
+            .get_index_impl(&FullName::with_schema("public", "original"))
+            .unwrap();
+        assert_eq!(
+            reused.key_column_names().next().unwrap().as_str(),
+            "payload"
+        );
+        assert!(
+            context
+                .get_table(&child)
+                .unwrap()
+                .catalog_inline_foreign_keys()
+                .next()
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_sibling_action_leaves_index_unowned() -> testresult::TestResult {
+        let context =
+            apply_ownership_sql(ownership_context(), "CREATE TABLE items(id int4)")?.into_context();
+        let context = apply_ownership_sql(context, "CREATE UNIQUE INDEX original ON items(id)")?
+            .into_context();
+        let context = apply_ownership_sql(context,
+            "ALTER TABLE items ADD CONSTRAINT adopted PRIMARY KEY USING INDEX original, ADD COLUMN id int4"
+        )?.into_context();
+        assert_eq!(context.problems().len(), 1, "{:?}", context.problems());
+        let original = FullName::with_schema("public", "original");
+        let adopted = FullName::with_schema("public", "adopted");
+        let table = TableName::from(FullName::with_schema("public", "items"));
+        assert_eq!(
+            context
+                .get_index_impl(&original)
+                .unwrap()
+                .owning_constraint(),
+            None
+        );
+        assert!(context.get_index_impl(&adopted).is_none());
+        assert!(
+            context
+                .get_table(&table)
+                .unwrap()
+                .primary_key_columns()
+                .is_empty()
+        );
         Ok(())
     }
 }

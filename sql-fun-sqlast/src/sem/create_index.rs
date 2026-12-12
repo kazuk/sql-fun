@@ -12,8 +12,8 @@ pub use self::settings::IndexStorageValue;
 use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, ColumnDrop, ColumnReferenceExpr, ColumnRename, ParseContext, SemScalarExpr,
-        SourcePathWithSpan,
+        AnalysisError, ColumnDrop, ColumnReferenceExpr, ColumnRename, CreateTable, ParseContext,
+        SemScalarExpr, SourcePathWithSpan,
         problem::IndexProblemKind,
         traversal::{
             ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut, optional,
@@ -90,6 +90,14 @@ impl IndexElement {
 
     const fn is_expression(&self) -> bool {
         matches!(self, Self::Expr(_))
+    }
+
+    fn column_name(&self) -> Option<&ColumnName> {
+        match self {
+            Self::ColumnName(name) => Some(name),
+            Self::BoundColumn(binding) => binding.index_column_name(),
+            Self::Expr(expr) => expr.index_column_name(),
+        }
     }
 }
 impl From<&ColumnName> for IndexElement {
@@ -234,6 +242,8 @@ pub struct CreateIndex {
     deferrable: bool,
     applicable: bool,
     predicate: Option<SemScalarExpr>,
+    nondefault_key_modifiers: bool,
+    nulls_not_distinct: bool,
     creation_location: Option<SourcePathWithSpan>,
     applied_alter_locations: Vec<SourcePathWithSpan>,
     alter_history_complete: bool,
@@ -413,11 +423,7 @@ impl CreateIndex {
         self.key_columns
             .0
             .iter()
-            .filter_map(|key| match &key.element {
-                IndexElement::ColumnName(name) => Some(name),
-                IndexElement::BoundColumn(binding) => binding.index_column_name(),
-                IndexElement::Expr(expr) => expr.index_column_name(),
-            })
+            .filter_map(|key| key.element.column_name())
     }
 
     pub(crate) const fn is_unique(&self) -> bool {
@@ -426,6 +432,40 @@ impl CreateIndex {
 
     pub(crate) const fn is_partial(&self) -> bool {
         self.predicate.is_some()
+    }
+
+    pub(crate) fn adoption_rejection(
+        &self,
+        table: &CreateTable,
+        primary_key: bool,
+        context: &impl ParseContext,
+    ) -> Option<&'static str> {
+        if table.is_partitioned() {
+            Some("the target is a partitioned table")
+        } else if self.owning_constraint().is_some() {
+            Some("the index already backs a constraint")
+        } else if self.target().table_id() != Some(table.id()) {
+            Some("the index belongs to a different relation")
+        } else if !self.is_unique() {
+            Some("the index is not unique")
+        } else if self.has_expression_keys() {
+            Some("the index has expression keys")
+        } else if self.is_partial() {
+            Some("the index is partial")
+        } else if self.access_method() != "btree" {
+            Some("the index does not use B-tree")
+        } else if self.nondefault_key_modifiers {
+            Some("the index uses nondefault key ordering, collation, or operator class")
+        } else if primary_key
+            && self.nulls_not_distinct
+            && context
+                .postgres_version()
+                .is_some_and(|version| version.major() >= 16)
+        {
+            Some("primary keys cannot use NULLS NOT DISTINCT indexes")
+        } else {
+            None
+        }
     }
 
     pub(crate) fn has_expression_keys(&self) -> bool {
@@ -573,6 +613,8 @@ impl CreateIndex {
             deferrable: false,
             applicable: target.is_resolved(),
             predicate: None,
+            nondefault_key_modifiers: false,
+            nulls_not_distinct: false,
             creation_location: None,
             applied_alter_locations: Vec::new(),
             alter_history_complete: false,
@@ -595,6 +637,8 @@ impl CreateIndex {
             deferrable: false,
             applicable: true,
             predicate: None,
+            nondefault_key_modifiers: false,
+            nulls_not_distinct: false,
             creation_location: None,
             applied_alter_locations: Vec::new(),
             alter_history_complete: false,
@@ -652,6 +696,8 @@ impl CreateIndex {
             deferrable: false,
             applicable: true,
             predicate: None,
+            nondefault_key_modifiers: false,
+            nulls_not_distinct: false,
             creation_location: None,
             applied_alter_locations: Vec::new(),
             alter_history_complete: false,

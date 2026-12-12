@@ -3,7 +3,7 @@ mod ddl;
 
 use crate::{
     AstAndContextPair,
-    ast::{Statement, StatementNode},
+    ast::{AlterRelation as AstAlterRelation, Statement, StatementNode},
     context::{AlterTableApplicationError, GetSourcePathWithSpan},
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -34,6 +34,50 @@ pub struct AlterTable {
     addition_indexes: Option<Vec<CreateIndex>>,
     #[getter(skip)]
     addition_sequences: Vec<CreateSequence>,
+    #[getter(skip)]
+    adopted_indexes: Vec<IndexAdoption>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct IndexAdoption {
+    original: FullName,
+    destination: FullName,
+}
+
+impl IndexAdoption {
+    pub(crate) fn new(original: &FullName, destination: &FullName) -> Self {
+        Self {
+            original: original.clone(),
+            destination: destination.clone(),
+        }
+    }
+
+    pub(crate) fn uses_source(&self, name: &FullName) -> bool {
+        &self.original == name
+    }
+
+    pub(crate) fn constraint_name(&self) -> &str {
+        self.destination.name().as_str()
+    }
+
+    pub(crate) fn is_ast_relation(ast: &AstAlterRelation) -> bool {
+        ast.commands()
+            .iter()
+            .filter_map(Constraint::added_ast_constraint)
+            .any(|constraint| constraint.extras().index_name().is_some())
+    }
+
+    pub(crate) fn reuses_index_name(adoptions: &[Self], name: &FullName) -> bool {
+        for adoption in adoptions {
+            if &adoption.original == name {
+                return true;
+            }
+            if &adoption.destination == name {
+                break;
+            }
+        }
+        false
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -71,18 +115,27 @@ impl AlterTable {
         applicable: bool,
         indexes: &[CreateIndex],
         sequences: &[CreateSequence],
+        adopted_indexes: Vec<IndexAdoption>,
     ) -> Self {
         let mut statement = Self::new(requested, commands, source);
         statement.resolved_target = target.cloned().map(AlterTableTarget::Pending);
         statement.analysis_rejected |= target.is_none() || !applicable;
         statement.addition_indexes = Some(indexes.to_vec());
         statement.addition_sequences = sequences.to_vec();
+        statement.adopted_indexes = adopted_indexes;
         statement
     }
 
     pub(crate) fn addition_indexes(&self) -> Option<&[CreateIndex]> {
         self.addition_indexes.as_deref()
     }
+    pub(crate) fn adoption_source(&self, destination: &FullName) -> Option<&FullName> {
+        self.adopted_indexes
+            .iter()
+            .find(|adoption| &adoption.destination == destination)
+            .map(|adoption| &adoption.original)
+    }
+
     pub(crate) fn addition_sequences(&self) -> &[CreateSequence] {
         &self.addition_sequences
     }
@@ -404,6 +457,7 @@ impl AlterTable {
             resolved_target: None,
             addition_indexes: None,
             addition_sequences: Vec::new(),
+            adopted_indexes: Vec::new(),
         }
     }
 }
@@ -808,7 +862,7 @@ impl AlterObjSubCommand {
             Ok(Vec::new())
         }
     }
-    const fn added_constraint(&self) -> Option<&Constraint> {
+    pub(crate) const fn added_constraint(&self) -> Option<&Constraint> {
         if let Self::AddConstraint(constraint) = self {
             Some(constraint)
         } else {

@@ -2850,6 +2850,11 @@
                   "const": "ClusterOnWrongTable"
                 },
                 {
+                  "description": "ADD CONSTRAINT USING INDEX cannot adopt the specified index.",
+                  "type": "string",
+                  "const": "IneligibleConstraintIndex"
+                },
+                {
                   "description": "A RESET parameter supplies a value.",
                   "type": "string",
                   "const": "ResetValue"
@@ -9628,6 +9633,11 @@
                   "const": "ClusterOnWrongTable"
                 },
                 {
+                  "description": "ADD CONSTRAINT USING INDEX cannot adopt the specified index.",
+                  "type": "string",
+                  "const": "IneligibleConstraintIndex"
+                },
+                {
                   "description": "A RESET parameter supplies a value.",
                   "type": "string",
                   "const": "ResetValue"
@@ -16045,6 +16055,11 @@
                   "description": "The index named by CLUSTER ON belongs to a different relation.",
                   "type": "string",
                   "const": "ClusterOnWrongTable"
+                },
+                {
+                  "description": "ADD CONSTRAINT USING INDEX cannot adopt the specified index.",
+                  "type": "string",
+                  "const": "IneligibleConstraintIndex"
                 },
                 {
                   "description": "A RESET parameter supplies a value.",

@@ -1,0 +1,283 @@
+[
+  {
+    "name": "primary-key-nullability",
+    "sql": "SELECT id, payload FROM adopt_items",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "payload",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "unique-keeps-nullability",
+    "sql": "SELECT id FROM adopt_unique",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "renamed-primary-key-index",
+    "sql": "ALTER INDEX adopt_pk SET (fillfactor = 85)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "old-name-is-gone",
+    "sql": "ALTER INDEX public.adopt_original SET (fillfactor = 85)",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "same-name-in-another-schema",
+    "sql": "ALTER INDEX adopt_other.adopt_original SET (fillfactor = 85)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "unnamed-adoption-owns-index",
+    "sql": "ALTER TABLE adopt_unique DROP CONSTRAINT adopt_unowned",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "owned",
+    "sql": "ALTER TABLE adopt_unique ADD UNIQUE USING INDEX adopt_unowned",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "wrong-table",
+    "sql": "ALTER TABLE adopt_candidates ADD UNIQUE USING INDEX adopt_second",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing",
+    "sql": "ALTER TABLE adopt_candidates ADD UNIQUE USING INDEX adopt_absent",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "wrong-kind",
+    "sql": "ALTER TABLE adopt_candidates ADD UNIQUE USING INDEX adopt_items",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "nonunique",
+    "sql": "ALTER TABLE adopt_candidates ADD UNIQUE USING INDEX adopt_nonunique",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "expression",
+    "sql": "ALTER TABLE adopt_candidates ADD UNIQUE USING INDEX adopt_expr",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "partial",
+    "sql": "ALTER TABLE adopt_candidates ADD UNIQUE USING INDEX adopt_partial",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "nondefault-order",
+    "sql": "ALTER TABLE adopt_candidates ADD UNIQUE USING INDEX adopt_sort",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "nondefault-opclass",
+    "sql": "ALTER TABLE adopt_candidates ADD UNIQUE USING INDEX adopt_pattern",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "nondefault-collation",
+    "sql": "ALTER TABLE adopt_candidates ADD UNIQUE USING INDEX adopt_collation",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "partitioned-table",
+    "sql": "ALTER TABLE adopt_partitioned ADD UNIQUE USING INDEX adopt_partitioned_idx",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "nulls-not-distinct-primary-key",
+    "sql": "ALTER TABLE adopt_candidates ADD PRIMARY KEY USING INDEX adopt_nd",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "nulls-not-distinct-unique",
+    "sql": "ALTER TABLE adopt_candidates ADD UNIQUE USING INDEX adopt_nd",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "constraint-name-collision",
+    "sql": "ALTER TABLE adopt_candidates ADD CONSTRAINT adopt_taken UNIQUE USING INDEX adopt_candidate",
+    "expected": {
+      "diagnostics": [
+        "conflicting_creation"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "index-name-collision",
+    "sql": "ALTER TABLE adopt_candidates ADD CONSTRAINT adopt_nonunique UNIQUE USING INDEX adopt_candidate",
+    "expected": {
+      "diagnostics": [
+        "conflicting_creation"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "explicit-default-modifiers",
+    "sql": "ALTER TABLE adopt_candidates ADD UNIQUE USING INDEX adopt_default",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "duplicate-primary-key",
+    "sql": "ALTER TABLE adopt_items ADD PRIMARY KEY USING INDEX adopt_second",
+    "expected": {
+      "diagnostics": [
+        "add_column_primary_key"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "unsupported-mixed-cluster",
+    "sql": "ALTER TABLE adopt_candidates ADD CONSTRAINT adopt_clustered UNIQUE USING INDEX adopt_candidate, CLUSTER ON adopt_clustered",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "domain-default-collation",
+    "sql": "ALTER TABLE adopt_domains ADD UNIQUE USING INDEX adopt_domain_default",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "domain-collation-override",
+    "sql": "ALTER TABLE adopt_domains ADD UNIQUE USING INDEX adopt_domain_override",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "parenthesized-column-with-default-opclass",
+    "sql": "ALTER TABLE adopt_candidates ADD UNIQUE USING INDEX adopt_parenthesized",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  }
+]

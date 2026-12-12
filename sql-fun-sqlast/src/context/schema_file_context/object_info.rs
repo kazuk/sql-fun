@@ -2,8 +2,9 @@ use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
     context::{
-        AccessMethodInfoRead, ConversionInfoRead, BaseParseContext, EventTriggerInfoRead, ExtensionInfoRead,
-        ObjectInfoRead, SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
+        AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
+        ExtensionInfoRead, ObjectInfoRead, SequenceInfoRead, TableInfoRead, TypeInfoRead,
+        ViewInfoRead,
         dependency::{DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,

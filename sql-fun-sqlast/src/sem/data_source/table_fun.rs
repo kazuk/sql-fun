@@ -107,6 +107,7 @@ impl TableFunctionDataSource {
         {
             visitor.function_binding(name, &self.alias, &self.output.names());
             visitor.function_overload(name, &self.function);
+            self.function.visit_routine_call(visitor)?;
         }
         for argument in self.args.iter() {
             argument.visit(visitor)?;

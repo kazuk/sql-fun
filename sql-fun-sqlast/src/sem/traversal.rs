@@ -49,6 +49,11 @@ pub(crate) trait SemanticVisitor {
         Ok(())
     }
 
+    /// Exact declaration selected for a routine invocation.
+    fn routine_call(&mut self, _identity: &OwnershipIdentity) -> Result<(), AnalysisError> {
+        Ok(())
+    }
+
     /// Canonical relation binding in the shared table/view namespace.
     fn schema_relation_identity(&mut self, _name: &FullName) -> Result<(), AnalysisError> {
         Ok(())

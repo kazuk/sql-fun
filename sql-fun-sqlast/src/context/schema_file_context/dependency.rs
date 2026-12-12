@@ -203,6 +203,18 @@ pub(super) struct DependencyRegistrationVisitor<'a> {
 }
 
 impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
+    fn schema_routine(&mut self, identity: &OwnershipIdentity) -> Result<(), AnalysisError> {
+        let target = DependencyIdentity::Routine(identity.clone().into());
+        if !self.targets.contains(&target) {
+            self.targets.push(target);
+        }
+        Ok(())
+    }
+
+    fn routine_call(&mut self, identity: &OwnershipIdentity) -> Result<(), AnalysisError> {
+        self.schema_routine(identity)
+    }
+
     fn schema_collation(&mut self, name: &FullName) {
         DependencyIdentity::collect_collation(&mut self.targets, name);
     }
@@ -236,7 +248,169 @@ impl SchemaCatalog {
         }
         Ok(())
     }
+}
 
+#[cfg(test)]
+mod test_routine_reference_registration {
+    use crate::{
+        context::{
+            BaseParseContext, OwnershipInfoRead, ParseContext, RuleInfoRead, ViewInfoRead,
+            dependency::{DependencyIdentity, DependencyKind},
+        },
+        names::{FullName, SchemaName},
+        sem::{
+            CreateFunction, FunctionOverloadCollection, FunctionParam, OverloadVariant,
+            PgBuiltInType, RuleIdentity, TypeReference,
+        },
+        test_helpers::schema_creation,
+    };
+
+    #[test]
+    fn view_default_keeps_builtin_and_schema_routine_edges() -> testresult::TestResult {
+        let int4 = PgBuiltInType::int4();
+        let abs = FullName::with_schema("pg_catalog", "abs");
+        let arg = FunctionParam::new_input_param(&None, &Some(int4.clone()), &None);
+        let overload = OverloadVariant::new(&Some(int4), &vec![arg], true, false);
+        let mut builtin =
+            CreateFunction::new(&abs, &FunctionOverloadCollection::new(&[overload]), &None);
+        builtin.set_builtin_properties(false, false);
+        let builtin_target = DependencyIdentity::Routine(builtin.ownership_identity(&abs).into());
+
+        let mut catalog = schema_creation::postgres(
+            "CREATE FUNCTION public.probe(x integer) RETURNS integer LANGUAGE sql AS 'SELECT x';
+             CREATE FUNCTION public.probe(x text) RETURNS integer LANGUAGE sql AS 'SELECT 0';
+             CREATE VIEW public.v AS SELECT 1::integer AS n;",
+        )?;
+        catalog.inner.catalog.functions.insert(&abs, &builtin);
+        let catalog = schema_creation::apply(
+            catalog,
+            "ALTER VIEW public.v ALTER COLUMN n SET DEFAULT pg_catalog.abs(public.probe(1::integer));",
+        )?;
+        assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
+
+        let view = FullName::with_schema("public", "v");
+        let id = catalog.get_view_impl(&view).unwrap().id();
+        let default = DependencyIdentity::ViewColumnDefault(id, "n".into());
+        let probe = FullName::with_schema("public", "probe");
+        let [selected, sibling]: [CreateFunction; 2] =
+            catalog.routine_definitions(&probe).try_into().unwrap();
+        let selected = DependencyIdentity::Routine(selected.ownership_identity(&probe).into());
+        let sibling = DependencyIdentity::Routine(sibling.ownership_identity(&probe).into());
+
+        for target in [&builtin_target, &selected] {
+            let edges = catalog.direct_dependents(target);
+            assert_eq!(edges.len(), 1);
+            assert_eq!(edges[0].dependent(), &default);
+            assert_eq!(edges[0].kind(), DependencyKind::Normal);
+            assert!(catalog.direct_dependencies(&default).contains(&edges[0]));
+        }
+        assert!(catalog.direct_dependents(&sibling).is_empty());
+
+        let parent = catalog.freeze();
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "ALTER VIEW public.v ALTER COLUMN n SET DEFAULT public.probe(NULL::text);",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        for target in [&builtin_target, &selected] {
+            assert!(child.direct_dependents(target).is_empty());
+            assert!(!child.dependency_targets(&default).contains(target));
+            assert_eq!(parent.direct_dependents(target)[0].dependent(), &default);
+            assert!(parent.dependency_targets(&default).contains(target));
+        }
+        assert_eq!(child.direct_dependents(&sibling)[0].dependent(), &default);
+        assert!(child.dependency_targets(&default).contains(&sibling));
+
+        let removed =
+            schema_creation::apply(child, "ALTER VIEW public.v ALTER COLUMN n DROP DEFAULT;")?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        assert!(removed.direct_dependents(&sibling).is_empty());
+        assert!(removed.direct_dependencies(&default).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn rule_refresh_keeps_selected_declaration_after_search_path_changes() -> testresult::TestResult
+    {
+        let name = FullName::with_schema("public", "identity");
+        let anyelement = Some(TypeReference::from_master_type_name("anyelement"));
+        let arg = FunctionParam::new_input_param(&None, &anyelement, &None);
+        let overload = OverloadVariant::new(&anyelement, &vec![arg], true, false);
+        let routine =
+            CreateFunction::new(&name, &FunctionOverloadCollection::new(&[overload]), &None);
+        let target = DependencyIdentity::Routine(routine.ownership_identity(&name).into());
+
+        let mut catalog = schema_creation::postgres(
+            "CREATE SCHEMA alternate;
+             CREATE FUNCTION alternate.identity(x integer) RETURNS integer LANGUAGE sql AS 'SELECT x';
+             CREATE FUNCTION public.rows_fn(x integer) RETURNS SETOF integer LANGUAGE sql AS 'SELECT x';
+             CREATE TABLE public.source (n integer);",
+        )?;
+        catalog.inner.catalog.functions.insert(&name, &routine);
+        let catalog = schema_creation::apply(
+            catalog,
+            "CREATE RULE capture AS ON INSERT TO public.source
+               DO ALSO SELECT identity(NEW.n), identity(NEW.n)
+                   FROM ROWS FROM (public.rows_fn(NEW.n));",
+        )?;
+        assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
+
+        let identity =
+            RuleIdentity::new(&FullName::with_schema("public", "source"), "capture").bind(&catalog);
+        let rule = catalog.rule(&identity).unwrap().clone();
+        let dependent = DependencyIdentity::Rule(identity.clone().into());
+        let edges = catalog.direct_dependents(&target);
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].dependent(), &dependent);
+        assert_eq!(edges[0].kind(), DependencyKind::Normal);
+        assert!(catalog.direct_dependencies(&dependent).contains(&edges[0]));
+        let rows = FullName::with_schema("public", "rows_fn");
+        let rows = DependencyIdentity::Routine(
+            catalog.routine_definitions(&rows)[0]
+                .ownership_identity(&rows)
+                .into(),
+        );
+        let rows_edges = catalog.direct_dependents(&rows);
+        assert_eq!(rows_edges.len(), 1);
+        assert_eq!(rows_edges[0].dependent(), &dependent);
+        assert!(
+            catalog
+                .direct_dependencies(&dependent)
+                .contains(&rows_edges[0])
+        );
+
+        let mut catalog = catalog;
+        catalog.set_search_path(&[SchemaName::from("alternate"), SchemaName::from("public")]);
+        let alternate = FullName::with_schema("alternate", "identity");
+        assert_eq!(
+            catalog.resolve_function_name_with_search_path(&FullName::from_local_name("identity")),
+            alternate,
+        );
+        catalog
+            .inner
+            .catalog
+            .register_rule_dependencies(&identity, &rule)?;
+        assert_eq!(catalog.direct_dependents(&target), edges);
+        assert!(catalog.direct_dependencies(&dependent).contains(&edges[0]));
+        let alternate = DependencyIdentity::Routine(
+            catalog.routine_definitions(&alternate)[0]
+                .ownership_identity(&alternate)
+                .into(),
+        );
+        assert!(catalog.direct_dependents(&alternate).is_empty());
+
+        let rejected = schema_creation::apply(
+            catalog,
+            "CREATE OR REPLACE RULE capture AS ON SELECT TO public.source DO ALSO SELECT 1;",
+        )?;
+        assert!(!rejected.problems().is_empty());
+        assert_eq!(rejected.direct_dependents(&target), edges);
+        assert!(rejected.direct_dependencies(&dependent).contains(&edges[0]));
+        Ok(())
+    }
+}
+
+impl SchemaCatalog {
     pub(super) fn register_rule_dependencies(
         &mut self,
         identity: &RuleIdentity,

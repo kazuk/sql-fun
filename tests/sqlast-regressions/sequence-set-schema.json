@@ -1,0 +1,108 @@
+[
+  {
+    "name": "new_name_resolves",
+    "sql": "ALTER SEQUENCE \"Move.Destination\".\"Item.Sequence\" SET SCHEMA \"Move.Destination\"",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "old_name_is_missing",
+    "sql": "ALTER SEQUENCE move_source.\"Item.Sequence\" SET SCHEMA \"Move.Destination\"",
+    "expected": {
+      "diagnostics": [
+        "sequence_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "if_exists_skips_missing_source_before_destination_lookup",
+    "sql": "ALTER SEQUENCE IF EXISTS move_source.\"Item.Sequence\" SET SCHEMA absent",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "if_exists_reports_wrong_kind",
+    "sql": "ALTER SEQUENCE IF EXISTS move_source.items SET SCHEMA \"Move.Destination\"",
+    "expected": {
+      "diagnostics": [
+        "alter_sequence_wrong_kind"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing_destination",
+    "sql": "ALTER SEQUENCE move_source.occupied SET SCHEMA absent",
+    "expected": {
+      "diagnostics": [
+        "alter_sequence_move_schema_missing"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "destination_relation_collision",
+    "sql": "ALTER SEQUENCE move_source.occupied SET SCHEMA \"Move.Destination\"",
+    "expected": {
+      "diagnostics": [
+        "conflicting_creation"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "owned_sequence_cannot_move",
+    "sql": "ALTER SEQUENCE move_source.items_id_seq SET SCHEMA \"Move.Destination\"",
+    "expected": {
+      "diagnostics": [
+        "alter_sequence_move_owned"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "explicitly_owned_sequence_cannot_move",
+    "sql": "ALTER SEQUENCE move_source.explicit_owner SET SCHEMA \"Move.Destination\"",
+    "expected": {
+      "diagnostics": [
+        "alter_sequence_move_owned"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "owned_sequence_cannot_move_to_current_schema",
+    "sql": "ALTER SEQUENCE move_source.items_id_seq SET SCHEMA move_source",
+    "expected": {
+      "diagnostics": [
+        "alter_sequence_move_owned"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "restricted_destination",
+    "sql": "ALTER SEQUENCE move_source.occupied SET SCHEMA pg_temp",
+    "expected": {
+      "diagnostics": [
+        "alter_sequence_move_restricted_schema"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "bound_default_follows_move",
+    "sql": "DROP SEQUENCE \"Move.Destination\".\"Item.Sequence\" RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "drop_sequence_dependency"
+      ],
+      "columns": []
+    }
+  }
+]

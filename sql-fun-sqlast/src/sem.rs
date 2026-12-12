@@ -248,7 +248,9 @@ pub use {
             IndexStorageParameter, IndexTarget,
         },
         alter_owner::{AlterOwner, OwnershipArgumentFailure, OwnershipLookup},
-        alter_seq::{AlterSequence, SequenceDependency, SequenceLookup, SequenceRename},
+        alter_seq::{
+            AlterSequence, SequenceDependency, SequenceLookup, SequenceRename, SequenceSchemaMove,
+        },
         alter_table::{AlterTable, AlterView},
         analysis_state::AnalysisState,
         cast::{CastContext, CastDefinition, ResolvedCast},

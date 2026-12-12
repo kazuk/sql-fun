@@ -96,11 +96,24 @@ currently block `RESTRICT`. `CASCADE` can remove the sequence while leaving
 the view's default in place. [#1516](https://github.com/kazuk/sql-fun/issues/1516)
 tracks this behavior.
 
-## Dialect and engine-specific behavior
+## Moving a sequence to another schema
 
-`ALTER SEQUENCE ... SET SCHEMA` is valid PostgreSQL SQL. Schema analysis does
-not currently move the sequence to the destination schema
-([#1518](https://github.com/kazuk/sql-fun/issues/1518)).
+`ALTER SEQUENCE [IF EXISTS] name SET SCHEMA destination` moves a PostgreSQL
+sequence to an existing schema. Later statements resolve the new qualified
+name. Defaults already bound to the sequence continue to reference it.
+
+The destination must be free of relations with the same name. A sequence
+owned by a column cannot move independently. Moves into or out of temporary
+or TOAST schemas are rejected. For an unowned sequence in an ordinary schema,
+specifying its current schema succeeds without changing the catalog.
+`IF EXISTS` skips a missing source sequence. A source that resolves to a
+different relation kind still produces a diagnostic.
+
+Schema analysis reports a missing sequence if the source was created implicitly
+by a `CREATE TABLE` identity column. Registration of those sequences is tracked
+in [#1552](https://github.com/kazuk/sql-fun/issues/1552).
+
+## Dialect and engine-specific behavior
 
 The current metadata application is narrower than PostgreSQL's full sequence
 command behavior: increment/start/minimum/maximum/cache/cycle options and
@@ -128,7 +141,7 @@ These paths do not acquire PostgreSQL semantics from similarly named commands.
 ## Diagnostics
 
 - [conflicting_creation](../../diagnostics/conflicting_creation.md): CREATE
-  SEQUENCE conflicts with an existing relation identity.
+  SEQUENCE or a sequence name change conflicts with an existing relation.
 - [table_not_found](../../diagnostics/table_not_found.md): an OWNED BY relation
   cannot be resolved.
 - [sequence_not_found](../../diagnostics/sequence_not_found.md): ALTER SEQUENCE
@@ -138,9 +151,15 @@ These paths do not acquire PostgreSQL semantics from similarly named commands.
 - [sequence_ownership_mismatch](../../diagnostics/sequence_ownership_mismatch.md):
   the sequence and owning relation have different schemas or known role owners.
 - [alter_sequence_wrong_kind](../../diagnostics/alter_sequence_wrong_kind.md)
-  reports a rename target that resolves to a different relation kind.
+  reports a source name that resolves to a different relation kind.
 - [cross_database_alter_sequence](../../diagnostics/cross_database_alter_sequence.md)
-  reports a rename target in another database.
+  reports a source name in another database.
+- [alter_sequence_move_owned](../../diagnostics/alter_sequence_move_owned.md)
+  reports an attempt to move an owned sequence independently.
+- [alter_sequence_move_restricted_schema](../../diagnostics/alter_sequence_move_restricted_schema.md)
+  reports a move into or out of a temporary or TOAST schema.
+- [alter_sequence_move_schema_missing](../../diagnostics/alter_sequence_move_schema_missing.md)
+  reports a missing destination schema.
 - [drop_sequence_wrong_kind](../../diagnostics/drop_sequence_wrong_kind.md):
   the visible relation is a different kind.
 - [drop_sequence_dependency](../../diagnostics/drop_sequence_dependency.md):

@@ -144,7 +144,8 @@ mod test_foreign_data_removal {
         ast::ObjectKind,
         context::{
             BaseParseContext, ExtensionInfoRead, ForeignDataWrapperInfoRead, ForeignServerInfoRead,
-            OwnershipInfoRead, ParseContext, dependency::DependencyIdentity,
+            NamedCatalogKind, OwnershipInfoRead, ParseContext,
+            dependency::{DependencyIdentity, DependencyKind},
         },
         names::FullName,
         sem::OwnershipIdentity,
@@ -154,6 +155,80 @@ mod test_foreign_data_removal {
             statements::schema_postgres,
         },
     };
+
+    fn assert_removed_from_graph(
+        context: &impl BaseParseContext,
+        identities: &[DependencyIdentity],
+    ) {
+        for identity in identities {
+            assert!(
+                context.direct_dependents(identity).is_empty(),
+                "{identity:?}"
+            );
+            assert!(
+                context.dependency_targets(identity).is_empty(),
+                "{identity:?}"
+            );
+        }
+    }
+
+    fn assert_normal_dependency(
+        context: &impl BaseParseContext,
+        wrapper: &DependencyIdentity,
+        server: &DependencyIdentity,
+    ) {
+        let incoming = context.direct_dependents(wrapper);
+        let outgoing = context.direct_dependencies(server);
+        assert_eq!(incoming.len(), 1);
+        assert_eq!(incoming, outgoing);
+        assert_eq!(incoming[0].target(), wrapper);
+        assert_eq!(incoming[0].dependent(), server);
+        assert_eq!(incoming[0].kind(), DependencyKind::Normal);
+        assert_eq!(
+            context.dependency_targets(server),
+            std::slice::from_ref(wrapper)
+        );
+    }
+
+    // Enumerate each layer's declarations and retain only the definitions
+    // selected by the effective lookup at the top of the catalog.
+    fn assert_visible_foreign_objects(
+        catalog: &impl BaseParseContext,
+        layers: &[&dyn BaseParseContext],
+        wrappers: &[&str],
+        servers: &[&str],
+    ) {
+        let mut visible_wrappers = Vec::new();
+        let mut visible_servers = Vec::new();
+        for layer in layers {
+            layer.local_named_objects(&mut |kind, name| {
+                let name = name.name().as_str();
+                match kind {
+                    NamedCatalogKind::ForeignDataWrapper
+                        if catalog
+                            .foreign_data_wrapper(name)
+                            .zip(layer.foreign_data_wrapper(name))
+                            .is_some_and(|(effective, local)| std::ptr::eq(effective, local)) =>
+                    {
+                        visible_wrappers.push(name.to_owned());
+                    }
+                    NamedCatalogKind::ForeignServer
+                        if catalog
+                            .foreign_server(name)
+                            .zip(layer.foreign_server(name))
+                            .is_some_and(|(effective, local)| std::ptr::eq(effective, local)) =>
+                    {
+                        visible_servers.push(name.to_owned());
+                    }
+                    _ => {}
+                }
+            });
+        }
+        visible_wrappers.sort_unstable();
+        visible_servers.sort_unstable();
+        assert_eq!(visible_wrappers, wrappers);
+        assert_eq!(visible_servers, servers);
+    }
 
     #[test]
     fn cross_extension_removal_masks_frozen_definitions_and_dependencies() -> testresult::TestResult
@@ -182,6 +257,79 @@ mod test_foreign_data_removal {
         let server_member = OwnershipIdentity::named(ObjectKind::FOREIGN_SERVER, &name);
         let parent = parent.freeze();
 
+        let other_wrapper = DependencyIdentity::foreign_data_wrapper("exact.name");
+        let installed = DependencyIdentity::foreign_data_wrapper("installed_wrapper");
+        let wrappers = DependencyIdentity::Extension("wrappers".into());
+        let servers = DependencyIdentity::Extension("servers".into());
+        let removed_identities = [
+            wrapper.clone(),
+            server.clone(),
+            installed,
+            wrappers,
+            servers,
+        ];
+        let installed_member = OwnershipIdentity::named(
+            ObjectKind::FOREIGN_DATA_WRAPPER,
+            &FullName::from_local_name("installed_wrapper"),
+        );
+        let members = [&wrapper_member, &server_member, &installed_member];
+        let snapshots = removed_identities.each_ref().map(|id| {
+            (
+                parent.direct_dependents(id),
+                parent.direct_dependencies(id),
+                parent.dependency_targets(id).to_vec(),
+            )
+        });
+        let membership =
+            members.map(|member| parent.extension_membership(member).map(str::to_owned));
+        assert_eq!(
+            membership.each_ref().map(|owner| owner.as_deref()),
+            [Some("wrappers"), Some("servers"), Some("wrappers")]
+        );
+        let definitions = ["Exact.Name", "exact.name", "installed_wrapper"]
+            .map(|name| std::ptr::from_ref(parent.foreign_data_wrapper(name).unwrap()));
+        let server_definition = std::ptr::from_ref(parent.foreign_server("Exact.Name").unwrap());
+        let assert_original_state = |catalog: &dyn BaseParseContext| {
+            for (name, definition) in ["Exact.Name", "exact.name", "installed_wrapper"]
+                .into_iter()
+                .zip(definitions)
+            {
+                assert_eq!(
+                    catalog.foreign_data_wrapper(name).map(std::ptr::from_ref),
+                    Some(definition)
+                );
+            }
+            assert_eq!(
+                catalog.foreign_server("Exact.Name").map(std::ptr::from_ref),
+                Some(server_definition)
+            );
+            assert!(catalog.extension_exists("wrappers"));
+            assert!(catalog.extension_exists("servers"));
+            assert_eq!(
+                members.map(|member| catalog.extension_membership(member).map(str::to_owned)),
+                membership
+            );
+            for (identity, (dependents, dependencies, targets)) in
+                removed_identities.iter().zip(&snapshots)
+            {
+                assert_eq!(
+                    &catalog.direct_dependents(identity),
+                    dependents,
+                    "{identity:?}"
+                );
+                assert_eq!(
+                    &catalog.direct_dependencies(identity),
+                    dependencies,
+                    "{identity:?}"
+                );
+                assert_eq!(
+                    catalog.dependency_targets(identity),
+                    targets,
+                    "{identity:?}"
+                );
+            }
+        };
+
         let restricted =
             apply_ownership_sql(child(parent.clone()), "DROP EXTENSION wrappers RESTRICT")?
                 .into_context();
@@ -191,24 +339,7 @@ mod test_foreign_data_removal {
             "{:?}",
             restricted.problems()
         );
-        assert!(restricted.extension_exists("wrappers"));
-        assert!(restricted.extension_exists("servers"));
-        assert!(restricted.foreign_data_wrapper("Exact.Name").is_some());
-        assert!(restricted.foreign_server("Exact.Name").is_some());
-        assert_eq!(
-            restricted.extension_membership(&wrapper_member),
-            Some("wrappers")
-        );
-        assert_eq!(
-            restricted.extension_membership(&server_member),
-            Some("servers")
-        );
-        assert!(
-            restricted
-                .direct_dependents(&wrapper)
-                .iter()
-                .any(|edge| edge.dependent() == &server)
-        );
+        assert_original_state(&restricted);
 
         let removed = schema_postgres("DROP EXTENSION wrappers CASCADE", child(parent.clone()))?;
         assert!(!removed.extension_exists("wrappers"));
@@ -229,17 +360,18 @@ mod test_foreign_data_removal {
         );
         assert_eq!(removed.extension_membership(&wrapper_member), None);
         assert_eq!(removed.extension_membership(&server_member), None);
-        assert!(removed.direct_dependents(&wrapper).is_empty());
-        assert!(removed.direct_dependents(&server).is_empty());
-        assert!(parent.foreign_server("Exact.Name").is_some());
-        assert_eq!(parent.extension_membership(&server_member), Some("servers"));
+        assert_eq!(removed.extension_membership(&installed_member), None);
+        assert_removed_from_graph(&removed, &removed_identities);
+        assert_visible_foreign_objects(&removed, &[&removed, &parent], &["exact.name"], &[]);
 
+        assert_original_state(&parent);
+        let removed = removed.freeze();
         let recreated = schema_postgres(
             r#"
             CREATE FOREIGN DATA WRAPPER "Exact.Name";
             CREATE SERVER "Exact.Name" FOREIGN DATA WRAPPER "exact.name";
         "#,
-            child(removed.freeze()),
+            child(removed.clone()),
         )?;
         assert_eq!(
             recreated.foreign_server("Exact.Name").unwrap().wrapper(),
@@ -247,11 +379,17 @@ mod test_foreign_data_removal {
         );
         assert_eq!(recreated.extension_membership(&wrapper_member), None);
         assert_eq!(recreated.extension_membership(&server_member), None);
-        assert!(recreated.direct_dependents(&wrapper).is_empty());
+        assert_removed_from_graph(&recreated, &removed_identities[..1]);
+        assert_removed_from_graph(&recreated, &removed_identities[2..]);
+        assert_normal_dependency(&recreated, &other_wrapper, &server);
         assert!(recreated.direct_dependents(&server).is_empty());
-        let mut names = Vec::new();
-        recreated.local_named_objects(&mut |_, name| names.push(name.clone()));
-        assert_eq!(names.iter().filter(|listed| *listed == &name).count(), 2);
+        assert_visible_foreign_objects(
+            &recreated,
+            &[&recreated, &removed, &parent],
+            &["Exact.Name", "exact.name"],
+            &["Exact.Name"],
+        );
+        assert_original_state(&parent);
 
         let duplicate =
             apply_ownership_sql(recreated, r#"CREATE FOREIGN DATA WRAPPER "Exact.Name""#)?
@@ -287,32 +425,87 @@ mod test_foreign_data_removal {
         let wrapper = DependencyIdentity::foreign_data_wrapper("wrapper");
         let server = DependencyIdentity::foreign_server("server");
 
-        let detached_wrapper = schema_postgres(
-            "
-            ALTER EXTENSION wrappers DROP FOREIGN DATA WRAPPER wrapper;
-            DROP EXTENSION wrappers;
-        ",
-            child(parent.clone()),
-        )?;
-        assert!(detached_wrapper.foreign_data_wrapper("wrapper").is_some());
-        assert!(
-            detached_wrapper
-                .direct_dependents(&wrapper)
-                .iter()
-                .any(|edge| edge.dependent() == &server)
-        );
-
-        let detached_server =
-            schema_postgres("ALTER EXTENSION servers DROP SERVER server", child(parent))?;
-        assert!(
-            detached_server
-                .direct_dependents(&wrapper)
-                .iter()
-                .any(|edge| edge.dependent() == &server)
-        );
-        let removed = schema_postgres("DROP EXTENSION wrappers CASCADE", detached_server)?;
-        assert!(removed.extension_exists("servers"));
-        assert!(removed.foreign_server("server").is_none());
+        let wrappers = DependencyIdentity::Extension("wrappers".into());
+        let servers = DependencyIdentity::Extension("servers".into());
+        for (sql, member, extension) in [
+            (
+                "ALTER EXTENSION wrappers DROP FOREIGN DATA WRAPPER wrapper",
+                &wrapper,
+                &wrappers,
+            ),
+            (
+                "ALTER EXTENSION servers DROP SERVER server",
+                &server,
+                &servers,
+            ),
+        ] {
+            let detached = schema_postgres(sql, child(parent.clone()))?;
+            for id in [&wrapper, &server, &wrappers, &servers] {
+                let retained = |edge: &crate::context::dependency::DependencyEdge| {
+                    !((edge.target() == extension
+                        && edge.dependent() == member
+                        && edge.kind() == DependencyKind::ExtensionMember)
+                        || (edge.target() == member
+                            && edge.dependent() == extension
+                            && edge.kind() == DependencyKind::ExtensionOwner))
+                };
+                let dependents: Vec<_> = parent
+                    .direct_dependents(id)
+                    .into_iter()
+                    .filter(retained)
+                    .collect();
+                let dependencies: Vec<_> = parent
+                    .direct_dependencies(id)
+                    .into_iter()
+                    .filter(retained)
+                    .collect();
+                assert_eq!(detached.direct_dependents(id), dependents, "{id:?}");
+                assert_eq!(detached.direct_dependencies(id), dependencies, "{id:?}");
+                assert_eq!(
+                    detached.dependency_targets(id),
+                    dependencies
+                        .iter()
+                        .map(|edge| edge.target().clone())
+                        .collect::<Vec<_>>(),
+                    "{id:?}"
+                );
+            }
+            let wrapper_member = OwnershipIdentity::named(
+                ObjectKind::FOREIGN_DATA_WRAPPER,
+                &FullName::from_local_name("wrapper"),
+            );
+            let server_member = OwnershipIdentity::named(
+                ObjectKind::FOREIGN_SERVER,
+                &FullName::from_local_name("server"),
+            );
+            assert_eq!(
+                detached.extension_membership(&wrapper_member),
+                (member != &wrapper).then_some("wrappers")
+            );
+            assert_eq!(
+                detached.extension_membership(&server_member),
+                (member != &server).then_some("servers")
+            );
+            assert!(
+                detached
+                    .direct_dependencies(&server)
+                    .iter()
+                    .any(|edge| edge.target() == &wrapper && edge.kind() == DependencyKind::Normal)
+            );
+            assert!(
+                detached.direct_dependents(&wrapper).iter().any(
+                    |edge| edge.dependent() == &server && edge.kind() == DependencyKind::Normal
+                )
+            );
+            assert!(detached.foreign_data_wrapper("wrapper").is_some());
+            assert!(detached.foreign_server("server").is_some());
+            let removed = schema_postgres("DROP EXTENSION wrappers CASCADE", detached)?;
+            assert!(removed.extension_exists("servers"));
+            assert_eq!(
+                removed.foreign_server("server").is_some(),
+                member == &wrapper
+            );
+        }
         Ok(())
     }
 }

@@ -3,9 +3,10 @@ use crate::{
     ast::{CreateTableMode, TableAs},
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
-        AlterView, AnalysisError, AnalysisProblem, AstAndContextPair, ColumnRename, CreateTable,
-        Kind, ObjectPrivilegeDeclaration, OwnerSpecification, ParseContext, ReplicaIdentity,
-        ResultColumnCollection, SelectStatement, SemAst, SourcePathWithSpan,
+        AccessMethodDefinition, AlterView, AnalysisError, AnalysisProblem, AstAndContextPair,
+        ColumnRename, CreateTable, Kind, ObjectPrivilegeDeclaration, OwnerSpecification,
+        ParseContext, ReplicaIdentity, ResultColumnCollection, SelectStatement, SemAst,
+        SourcePathWithSpan,
         alter_table::AlterObjSubCommand,
         create_table::ColumnDefinition,
         problem::CreationProblem,
@@ -21,6 +22,7 @@ pub struct CreateTableAs {
     name: FullName,
     query: Box<SemAst>,
     obj_type: Kind,
+    access_method: Option<String>,
     creation_location: Option<SourcePathWithSpan>,
     owner: Option<OwnerSpecification>,
     replica_identity: ReplicaIdentity,
@@ -29,6 +31,10 @@ pub struct CreateTableAs {
 }
 
 impl CreateTableAs {
+    pub(crate) fn access_method(&self) -> Option<&str> {
+        self.access_method.as_deref()
+    }
+
     pub(super) const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
         self.creation_location.as_ref()
     }
@@ -110,6 +116,7 @@ impl CreateTableAs {
             } else {
                 Kind::Table
             },
+            access_method: None,
             creation_location: None,
             owner: None,
             replica_identity: ReplicaIdentity::default(),
@@ -216,7 +223,7 @@ impl CreateTableAs {
             }
             names.push(column.name());
         }
-        let table = CreateTable::new(
+        let mut table = CreateTable::new(
             &TableName::from(name.clone()),
             columns,
             CreateTableMode::from_if_not_exists(ast.if_not_exists()),
@@ -226,9 +233,14 @@ impl CreateTableAs {
         let mut table_as = Self::new(&name, &SemAst::select(&query), ast.materialized())
             .with_if_not_exists(ast.if_not_exists());
         table_as.creation_location = Some(source.clone());
+        table_as.access_method = AccessMethodDefinition::resolve_table_method(
+            ast.into().access_method().as_deref(),
+            &context,
+        );
         let context = if ast.materialized() {
             context.apply_create_table_as(&table_as)?
         } else {
+            table.retain_access_method(table_as.access_method.clone());
             context.apply_create_table(&table)?
         };
         Ok(AstAndContextPair::new(

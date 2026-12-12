@@ -148,6 +148,10 @@ settings also lack complete semantic application
 ([#546](https://github.com/kazuk/sql-fun/issues/546)). Declared columns alone do
 not model inherited/typed-table columns or partition relationships.
 
+When `CREATE TABLE` or `CREATE TABLE AS` explicitly names a registered table
+access method with `USING`, schema analysis tracks the dependency for
+[DROP EXTENSION](drop-extension.md).
+
 Constraint modifier analysis is incomplete
 ([#563](https://github.com/kazuk/sql-fun/issues/563)): initial deferral,
 validation/NO INHERIT flags, NULLS NOT DISTINCT, included columns and constraint

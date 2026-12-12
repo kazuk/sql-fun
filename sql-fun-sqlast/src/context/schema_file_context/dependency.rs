@@ -2,7 +2,7 @@ use crate::sem::TableId;
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
+        AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
         OperatorFamilyInfoRead, ParseContext, SchemaFileContext, TableInfoRead, TypeId,
         TypeInfoRead, ViewInfoRead,
         dependency::{
@@ -20,6 +20,7 @@ use crate::{
     },
     names::{ColumnName, FullName, OperatorName},
     sem::{
+        AccessMethodKind,
         AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop, Constraint, ConstraintTarget,
         CreateCompositeType, CreateIndex, CreateRule, CreateTable, DropDependencyKind,
         DropFunction, DropOperator, ExtensionMembershipChange, ForeignKeyColumnConstraint,
@@ -2452,6 +2453,186 @@ mod test_collation_removal {
 }
 
 #[derive(Debug)]
+pub(super) struct DependentAccessMethod(String);
+
+impl DependentAccessMethod {
+    pub(super) fn extension_registration(name: &str) -> DependencyRegistration {
+        DependencyRegistration::new(
+            DependencyIdentity::AccessMethod(name.to_owned()),
+            DependencyKind::ExtensionMember,
+            Arc::new(Self(name.to_owned())),
+        )
+    }
+}
+
+impl CatalogDependent for DependentAccessMethod {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        let member = OwnershipIdentity::named(
+            ObjectKind::ACCESS_METHOD,
+            &FullName::from_local_name(&self.0),
+        );
+        if let Some(extension) = context.extension_membership(&member) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &member, source.source_span());
+            context.inner.catalog.apply_extension_membership(&change);
+        }
+        context
+            .inner
+            .catalog
+            .access_methods
+            .insert(self.0.clone(), None);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_access_method_removal {
+    use crate::{
+        ast::ObjectKind,
+        context::{
+            AccessMethodInfoRead, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
+            OperatorFamilyInfoRead, ParseContext, TableInfoRead,
+        },
+        names::{FullName, SchemaName},
+        sem::{AccessMethodKind, OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
+        test_helpers::{
+            conflict_masters::Masters,
+            schema_creation::{apply, child, postgres},
+        },
+    };
+
+    #[test]
+    fn cascade_removes_inherited_method_and_users_after_restrict_rejects() -> testresult::TestResult
+    {
+        let mut builtin = Masters::new().context();
+        builtin.setup_type(PgBuiltInType::bool());
+        builtin.setup_type(PgBuiltInType::int4());
+        let mut catalog = child(builtin.freeze());
+        catalog.set_search_path(&[SchemaName::from("public")]);
+        let mut catalog = apply(
+            catalog,
+            "CREATE ACCESS METHOD \"Table Method\" TYPE TABLE HANDLER heap_tableam_handler;",
+        )?;
+        catalog.enter_extension_script("method_probe", Some("public"));
+        let installed = apply(
+            catalog,
+            "CREATE ACCESS METHOD index_method TYPE INDEX HANDLER hashhandler;",
+        )?
+        .freeze();
+        let parent = apply(
+            child(installed),
+            "ALTER EXTENSION method_probe ADD ACCESS METHOD \"Table Method\";
+             CREATE TABLE public.method_table (id integer) USING \"Table Method\";
+             CREATE TABLE public.kept_table (id integer);
+             CREATE FUNCTION method_matches(integer, integer) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
+             CREATE OPERATOR === (LEFTARG = integer, RIGHTARG = integer, FUNCTION = method_matches);
+             CREATE OPERATOR FAMILY public.method_family USING index_method;
+             CREATE OPERATOR CLASS public.method_class DEFAULT FOR TYPE integer USING index_method
+                 FAMILY public.method_family AS OPERATOR 1 === (integer, integer);
+             CREATE INDEX method_index ON public.kept_table USING index_method (id);",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let table = FullName::with_schema("public", "method_table");
+        let kept = FullName::with_schema("public", "kept_table");
+        let index = FullName::with_schema("public", "method_index");
+        let family = OperatorFamilyKey::new(
+            FullName::with_schema("public", "method_family"),
+            "index_method",
+        );
+        let class = FullName::with_schema("public", "method_class");
+        let member = OwnershipIdentity::named(
+            ObjectKind::ACCESS_METHOD,
+            &FullName::from_local_name("Table Method"),
+        );
+
+        let rejected = apply(
+            child(parent.clone()),
+            "DROP EXTENSION method_probe RESTRICT",
+        )?;
+        assert_eq!(rejected.problems()[0].code(), "drop_extension_dependency");
+        assert_eq!(rejected.extension_membership(&member), Some("method_probe"));
+        assert!(rejected.get_table_impl(&table).is_some());
+        assert!(rejected.get_index_impl(&index).is_some());
+
+        let removed = apply(child(parent.clone()), "DROP EXTENSION method_probe CASCADE")?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        assert!(removed.access_method("Table Method").is_none());
+        assert!(removed.access_method("index_method").is_none());
+        assert!(removed.get_table_impl(&table).is_none());
+        assert!(removed.get_table_impl(&kept).is_some());
+        assert!(removed.get_index_impl(&index).is_none());
+        assert!(removed.operator_family(&family).is_none());
+        assert!(
+            removed
+                .operator_class_definition(&class, "index_method")
+                .is_none()
+        );
+        assert_eq!(removed.extension_membership(&member), None);
+        assert_eq!(parent.extension_membership(&member), Some("method_probe"));
+        assert!(parent.get_index_impl(&index).is_some());
+
+        let recreated = apply(
+            child(removed.freeze()),
+            "CREATE ACCESS METHOD \"Table Method\" TYPE INDEX HANDLER bthandler;",
+        )?;
+        assert!(
+            recreated.problems().is_empty(),
+            "{:?}",
+            recreated.problems()
+        );
+        assert_eq!(
+            recreated.access_method("Table Method").unwrap().kind(),
+            AccessMethodKind::Index
+        );
+        assert_eq!(recreated.extension_membership(&member), None);
+        Ok(())
+    }
+
+    #[test]
+    fn detaching_method_preserves_its_users_in_indirect_extension_drop() -> testresult::TestResult {
+        let mut catalog = postgres("CREATE TABLE public.extension_root (id serial)")?;
+        catalog.enter_extension_script("method_probe", Some("public"));
+        let installed = apply(
+            catalog,
+            "CREATE ACCESS METHOD kept_method TYPE TABLE HANDLER heap_tableam_handler;
+            CREATE ACCESS METHOD removed_method TYPE TABLE HANDLER heap_tableam_handler;",
+        )?
+        .freeze();
+        let result = apply(
+            child(installed),
+            "ALTER EXTENSION method_probe ADD SEQUENCE public.extension_root_id_seq;
+             ALTER EXTENSION method_probe DROP ACCESS METHOD kept_method;
+             CREATE TABLE public.kept_method_user (id integer) USING kept_method;
+             CREATE TABLE public.removed_method_user (id integer) USING removed_method;
+             DROP TABLE public.extension_root CASCADE;",
+        )?;
+        assert!(result.problems().is_empty(), "{:?}", result.problems());
+        assert!(result.access_method("kept_method").is_some());
+        assert!(result.access_method("removed_method").is_none());
+        assert!(
+            result
+                .get_table_impl(&FullName::with_schema("public", "kept_method_user"))
+                .is_some()
+        );
+        assert!(
+            result
+                .get_table_impl(&FullName::with_schema("public", "removed_method_user"))
+                .is_none()
+        );
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
 pub(super) struct DependentOperatorFamily(OperatorFamilyKey);
 
 impl DependentOperatorFamily {
@@ -2459,11 +2640,18 @@ impl DependentOperatorFamily {
         member: &OwnershipIdentity,
     ) -> Option<DependencyRegistration> {
         let key = OperatorFamilyKey::new(member.name().clone(), member.access_method()?);
-        Some(DependencyRegistration::new(
+        Some(Self::registration(&key, DependencyKind::ExtensionMember))
+    }
+
+    pub(super) fn registration(
+        key: &OperatorFamilyKey,
+        kind: DependencyKind,
+    ) -> DependencyRegistration {
+        DependencyRegistration::new(
             DependencyIdentity::OperatorFamily(key.clone()),
-            DependencyKind::ExtensionMember,
-            Arc::new(Self(key)),
-        ))
+            kind,
+            Arc::new(Self(key.clone())),
+        )
     }
 }
 
@@ -2663,10 +2851,12 @@ mod test_operator_family_removal {
                 recreated.registered_dependents(identity).is_empty(),
                 "{identity:?}"
             );
-            assert!(
-                recreated.dependency_targets(identity).is_empty(),
-                "{identity:?}"
-            );
+            let targets = recreated.dependency_targets(identity);
+            if identity == &family {
+                assert_eq!(targets, &[DependencyIdentity::AccessMethod("btree".into())]);
+            } else {
+                assert!(targets.is_empty(), "{identity:?}");
+            }
             assert_eq!(
                 parent.direct_dependents(identity),
                 dependents,
@@ -3154,11 +3344,23 @@ impl SchemaFileContext {
             return;
         }
         let target = index.target();
-        let action = DependencyRegistration::new(
-            DependencyIdentity::Index(index.name().clone()),
-            DependencyKind::Owned,
-            Arc::new(OwnedIndex(index.name().clone())),
-        );
+        let identity = DependencyIdentity::Index(index.name().clone());
+        let removal = Arc::new(OwnedIndex(index.name().clone()));
+        // PostgreSQL can reach the index through its operator class. The
+        // stored index definition retains the method for all index kinds.
+        if let Some(method) = self.access_method(index.access_method())
+            && method.kind() == AccessMethodKind::Index
+        {
+            self.register_dependency(
+                DependencyIdentity::AccessMethod(method.name().to_owned()),
+                DependencyRegistration::new(
+                    identity.clone(),
+                    DependencyKind::Normal,
+                    removal.clone(),
+                ),
+            );
+        }
+        let action = DependencyRegistration::new(identity, DependencyKind::Owned, removal);
         if let Some(id) = target.table_id() {
             if let Some(constraint) = index.owning_constraint() {
                 self.register_dependency(

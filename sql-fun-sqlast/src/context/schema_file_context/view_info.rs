@@ -1035,9 +1035,18 @@ impl ViewInfoWrite for SchemaFileContext {
                 )? {
                     return Ok(self);
                 }
-                self.inner
-                    .catalog
-                    .store_view(&name, &ViewLike::from(create_table_as))?;
+                let view = ViewLike::from(create_table_as);
+                self.inner.catalog.store_view(&name, &view)?;
+                if let Some(method) = create_table_as.access_method() {
+                    self.register_dependency(
+                        DependencyIdentity::AccessMethod(method.to_owned()),
+                        DependencyRegistration::new(
+                            DependencyIdentity::View(view.id()),
+                            DependencyKind::Normal,
+                            Arc::new(DependentView::new(view.id())),
+                        ),
+                    );
+                }
                 self.record_named_extension_member(ObjectKind::MATERIALIZED_VIEW, &name);
                 Ok(self)
             }

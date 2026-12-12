@@ -10,11 +10,11 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CheckColumnConstraint, CheckConstraint, ColumnConstraint,
-        ColumnDefinition, Constraint, ConstraintNames, CreateTable, DropTable,
-        EngineFeatureValidation, ForeignKeyColumnConstraint, ForeignKeyIndexScope,
-        ForeignKeyTarget, Kind, ScalarAnalysisContext, SemAst, SourcePathWithSpan,
-        create_table::serial::SerialSequences, problem::CreationProblem,
+        AccessMethodDefinition, AnalysisError, AnalysisProblem, CheckColumnConstraint,
+        CheckConstraint, ColumnConstraint, ColumnDefinition, Constraint, ConstraintNames,
+        CreateTable, DropTable, EngineFeatureValidation, ForeignKeyColumnConstraint,
+        ForeignKeyIndexScope, ForeignKeyTarget, Kind, ScalarAnalysisContext, SemAst,
+        SourcePathWithSpan, create_table::serial::SerialSequences, problem::CreationProblem,
     },
 };
 
@@ -219,6 +219,10 @@ impl CreateTable {
             )?);
         }
         let mut table = Self::new(&name, columns, ast.mode(), ast.temporary(), source);
+        table.retain_access_method(AccessMethodDefinition::resolve_table_method(
+            ast.access_method(),
+            context,
+        ));
         table.partitioned = ast.is_partitioned();
         table.partition = ast.is_partition();
         table.retain_serial_sequences(serials.into_sequences_at(source, table.id()));

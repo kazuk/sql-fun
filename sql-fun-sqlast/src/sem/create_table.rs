@@ -447,6 +447,7 @@ pub struct CreateTable {
     drop_statements: Vec<DropTable>,
     owner: Option<OwnerSpecification>,
     cluster_on: Option<String>,
+    access_method: Option<String>,
     partitioned: bool,
     partition: bool,
     row_security_enabled: bool,
@@ -487,6 +488,16 @@ mod test_create_table_clone {
         let inserted = context.get_table(cloned.name()).expect("inserted table");
         assert_eq!(inserted.primary_key_columns(), vec![&id]);
         Ok(())
+    }
+}
+
+impl CreateTable {
+    pub(crate) fn access_method(&self) -> Option<&str> {
+        self.access_method.as_deref()
+    }
+
+    pub(super) fn retain_access_method(&mut self, method: Option<String>) {
+        self.access_method = method;
     }
 }
 
@@ -778,6 +789,7 @@ impl CreateTable {
             privilege_declarations: Vec::new(),
             row_type_privilege_declarations: Vec::new(),
             cluster_on: Default::default(),
+            access_method: None,
             partitioned: false,
             partition: false,
             row_security_enabled: false,

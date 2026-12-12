@@ -1,0 +1,50 @@
+[
+  {
+    "name": "cascade_removes_table_using_extension_access_method",
+    "sql": "SELECT * FROM public.method_table",
+    "expected": {"diagnostics": ["relation_not_found", "query_reference_not_found"], "columns": []}
+  },
+  {
+    "name": "cascade_preserves_table_from_which_index_was_removed",
+    "sql": "SELECT * FROM public.indexed_table",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "removed_access_method_name_can_be_reused",
+    "sql": "CREATE ACCESS METHOD \"Project Table\" TYPE TABLE HANDLER heap_tableam_handler",
+    "expected": {"diagnostics": ["query_deparse"], "columns": []}
+  },
+  {
+    "name": "cascade_removes_create_table_as_using_extension_method",
+    "sql": "SELECT * FROM public.method_ctas",
+    "expected": {"diagnostics": ["relation_not_found", "query_reference_not_found"], "columns": []}
+  },
+  {
+    "name": "cascade_removes_materialized_view_using_extension_method",
+    "sql": "SELECT * FROM public.method_view",
+    "expected": {"diagnostics": ["relation_not_found", "query_reference_not_found"], "columns": []}
+  },
+  {
+    "name": "cascade_rejects_removal_of_a_builtin_method",
+    "sql": "DROP EXTENSION cube CASCADE",
+    "expected": {"diagnostics": ["drop_extension_unsupported_removal"], "columns": []}
+  },
+  {
+    "name": "membership_requires_the_exact_access_method_name",
+    "sql": "ALTER EXTENSION cube ADD ACCESS METHOD \"preserved table\"",
+    "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  }
+]

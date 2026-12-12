@@ -111,6 +111,12 @@ where
 /// dialect for PostgreSQL
 pub struct PostgresDialect;
 
+enum SnapshotKind<'a> {
+    Builtin,
+    Extension(ExtensionSnapshot<'a>),
+    Project(Option<&'a ::sql_fun_core::LintConfigurations>),
+}
+
 struct ExtensionSnapshot<'a> {
     search_path: &'a [names::SchemaName],
     name: &'a str,
@@ -252,8 +258,7 @@ impl PostgresDialect {
             input_context,
             args,
             metadata,
-            None,
-            None,
+            SnapshotKind::Project(None),
         )
     }
 
@@ -274,8 +279,7 @@ impl PostgresDialect {
             input_context,
             args,
             metadata,
-            None,
-            Some(configuration),
+            SnapshotKind::Project(Some(configuration)),
         )
     }
 
@@ -298,8 +302,7 @@ impl PostgresDialect {
             input_context,
             args,
             metadata,
-            None,
-            None,
+            SnapshotKind::Builtin,
         )
     }
 
@@ -323,13 +326,12 @@ impl PostgresDialect {
             input_context,
             args,
             metadata,
-            Some(ExtensionSnapshot {
+            SnapshotKind::Extension(ExtensionSnapshot {
                 search_path,
                 name: extension,
                 schema,
                 requires,
             }),
-            None,
         )
     }
 
@@ -339,22 +341,30 @@ impl PostgresDialect {
         input_context: &FrozenBaseContext,
         args: &::sql_fun_core::SqlFunArgs,
         metadata: &::sql_fun_core::SqlFunMetadata,
-        extension_script: Option<ExtensionSnapshot<'_>>,
-        lint_configuration: Option<&::sql_fun_core::LintConfigurations>,
+        kind: SnapshotKind<'_>,
     ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
         let statements = split_postgres_statements(&sql_statements)?;
         let mut context = SchemaFileContext::new(dump_file, input_context, args, metadata);
-        if let Some(configuration) = lint_configuration {
-            context.set_lint_configuration(configuration);
-        }
         AnalysisError::check_dialect(Dialect::postgres(), context.dialect())?;
-        let previous_search_path = extension_script.map(|extension| {
-            context.enter_extension_script(extension.name, extension.schema);
-            context.register_extension_requirements(extension.name, extension.requires);
-            let previous = context.get_search_path().to_vec();
-            context.set_search_path(extension.search_path);
-            previous
-        });
+        let previous_search_path = match kind {
+            SnapshotKind::Builtin => {
+                context.enter_builtin_snapshot();
+                None
+            }
+            SnapshotKind::Extension(extension) => {
+                context.enter_extension_script(extension.name, extension.schema);
+                context.register_extension_requirements(extension.name, extension.requires);
+                let previous = context.get_search_path().to_vec();
+                context.set_search_path(extension.search_path);
+                Some(previous)
+            }
+            SnapshotKind::Project(configuration) => {
+                if let Some(configuration) = configuration {
+                    context.set_lint_configuration(configuration);
+                }
+                None
+            }
+        };
         let mut sem_results = Vec::new();
         for statement in statements {
             context.set_statement_span(StringSpan::from_str_in_str(&sql_statements, statement));

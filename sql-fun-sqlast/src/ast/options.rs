@@ -392,6 +392,7 @@ impl CreateTableMode {
 pub struct ObjectKind(u32);
 
 impl ObjectKind {
+    pub(crate) const ACCESS_METHOD: Self = Self(ObjectType::ObjectAccessMethod as u32);
     pub(crate) const AGGREGATE: Self = Self(2);
     pub(crate) const CAST: Self = Self(ObjectType::ObjectCast as u32);
     pub(crate) const COLLATION: Self = Self(8);

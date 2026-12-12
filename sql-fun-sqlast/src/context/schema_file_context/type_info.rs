@@ -553,6 +553,62 @@ impl TypeInfoWrite for SchemaFileContext {
 }
 
 #[cfg(test)]
+mod drop_type_extension_tests {
+    use crate::{
+        context::{CastInfoRead, ExtensionInfoRead, ParseContext, TypeInfoRead},
+        names::FullName,
+        sem::{OwnershipIdentity, TypeReference},
+        test_helpers::schema_creation,
+    };
+
+    #[test]
+    fn type_drop_follows_cast_membership_across_catalog_layers() -> testresult::TestResult {
+        let parent = schema_creation::postgres(
+            "CREATE EXTENSION ext;
+             CREATE TYPE public.src AS ENUM ('ok');
+             CREATE TYPE public.dst AS ENUM ('ok');
+             CREATE CAST (public.src AS public.dst) WITH INOUT;
+             ALTER EXTENSION ext ADD CAST (public.src AS public.dst);",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let src_name = FullName::with_schema("public", "src");
+        let dst_name = FullName::with_schema("public", "dst");
+        let src = TypeReference::bind_catalog_name(&parent, &src_name, false).unwrap();
+        let dst = TypeReference::bind_catalog_name(&parent, &dst_name, false).unwrap();
+        let member = OwnershipIdentity::cast(&[Some(src.clone()), Some(dst.clone())]);
+        let parent = parent.freeze();
+
+        let restricted = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP TYPE public.dst RESTRICT;",
+        )?;
+        assert_eq!(restricted.problems()[0].code(), "drop_type_dependency");
+        assert!(restricted.get_type_impl(&dst_name).is_some());
+        assert!(restricted.has_declared_cast(&src, &dst));
+        assert_eq!(restricted.extension_membership(&member), Some("ext"));
+        assert!(restricted.extension_exists("ext"));
+
+        let cascaded = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP TYPE public.dst CASCADE;",
+        )?;
+        assert!(cascaded.problems().is_empty(), "{:?}", cascaded.problems());
+        let cascaded = cascaded.freeze();
+        assert!(cascaded.get_type_impl(&src_name).is_some());
+        assert!(cascaded.get_type_impl(&dst_name).is_none());
+        assert!(!cascaded.has_declared_cast(&src, &dst));
+        assert_eq!(cascaded.extension_membership(&member), None);
+        assert!(!cascaded.extension_exists("ext"));
+
+        assert!(parent.get_type_impl(&dst_name).is_some());
+        assert!(parent.has_declared_cast(&src, &dst));
+        assert_eq!(parent.extension_membership(&member), Some("ext"));
+        assert!(parent.extension_exists("ext"));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
 mod type_rename_tests {
     use crate::context::TableInfoRead;
     use crate::{

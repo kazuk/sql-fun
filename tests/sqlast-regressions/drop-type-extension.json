@@ -1,0 +1,58 @@
+[
+  {
+    "name": "default_restrict_blocks_extension_cascade",
+    "sql": "DROP TYPE public.restrict_source",
+    "expected": {
+      "diagnostics": [
+        "drop_type_dependency"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "explicit_restrict_blocks_extension_cascade",
+    "sql": "DROP TYPE public.restrict_source RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "drop_type_dependency"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "extension_name_available_after_cascade",
+    "sql": "CREATE EXTENSION lo",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "extension_routine_absent_after_cascade",
+    "sql": "DROP FUNCTION public.lo_manage()",
+    "expected": {
+      "diagnostics": [
+        "function_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "other_endpoint_survives_cascade",
+    "sql": "SELECT 'ok'::public.cascade_target AS surviving_endpoint",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "surviving_endpoint",
+          "type": {
+            "schema_name": "public",
+            "local_name": "cascade_target",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  }
+]

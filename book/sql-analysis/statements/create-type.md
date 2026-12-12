@@ -100,10 +100,11 @@ required removal is unsupported, the drop is rejected before the schema changes.
 A dependent routine overload is removed along with views that use it. Other
 objects that reference the routine, such as column defaults, may remain in
 the analyzed schema ([#1185](https://github.com/kazuk/sql-fun/issues/1185)).
-A cast is removed when either endpoint is a dropped type. If the cast belongs
-to an extension, PostgreSQL can also remove the extension. Schema analysis
-currently leaves that extension in the catalog
-([#1527](https://github.com/kazuk/sql-fun/issues/1527)).
+When a cast depends on the type being dropped, `RESTRICT` rejects the drop
+and `CASCADE` removes the cast. If the cast belongs to an extension,
+`CASCADE` also removes the owning extension and its registered members from
+the analyzed schema. The cast's other endpoint remains available unless it
+is also removed by the cascade.
 A cascade also removes dependent operator overloads and operator classes.
 Unnamed inline CHECK constraints are also removed when they depend on a
 dropped type or column. A cascade also removes triggers and ordinary rules

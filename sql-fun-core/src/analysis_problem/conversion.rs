@@ -50,6 +50,7 @@ pub struct DuplicateDefaultConversion {
 
 impl DuplicateDefaultConversion {
     /// Describe a conflict using the schema and canonical encoding names.
+    #[must_use]
     pub fn new(schema_name: &str, source_encoding: &str, destination_encoding: &str) -> Self {
         Self {
             schema_name: schema_name.to_owned(),
@@ -59,16 +60,19 @@ impl DuplicateDefaultConversion {
     }
 
     /// Schema containing the existing default.
+    #[must_use]
     pub fn schema_name(&self) -> &str {
         &self.schema_name
     }
 
     /// Canonical source encoding.
+    #[must_use]
     pub fn source_encoding(&self) -> &str {
         &self.source_encoding
     }
 
     /// Canonical destination encoding.
+    #[must_use]
     pub fn destination_encoding(&self) -> &str {
         &self.destination_encoding
     }

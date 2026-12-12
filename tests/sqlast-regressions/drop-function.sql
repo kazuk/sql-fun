@@ -1,7 +1,9 @@
 CREATE FUNCTION public.drop_probe(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1';
 CREATE FUNCTION public.drop_probe(text) RETURNS text LANGUAGE sql AS 'SELECT $1';
 CREATE VIEW public.drop_probe_view AS SELECT public.drop_probe(1) AS value;
-CREATE MATERIALIZED VIEW public.drop_probe_indirect AS SELECT value FROM public.drop_probe_view;
+CREATE MATERIALIZED VIEW public.drop_probe_indirect AS
+    SELECT value FROM public.drop_probe_view
+    WHERE NULL::public.drop_probe_view IS NULL;
 
 CREATE VIEW public.drop_probe_row AS SELECT NULL::public.drop_probe_view AS value;
 

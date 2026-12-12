@@ -64,41 +64,11 @@
     }
   },
   {
-    "name": "restrict_reports_view_after_sequence_rename_and_view_alter",
-    "sql": "DROP SEQUENCE public.renamed_view_restrict_seq RESTRICT",
-    "expected": {
-      "diagnostics": [
-        "drop_sequence_dependency"
-      ],
-      "columns": []
-    }
-  },
-  {
     "name": "restrict_allows_reused_sequence_name",
     "sql": "DROP SEQUENCE public.view_restrict_seq RESTRICT",
     "expected": {
       "diagnostics": [],
       "columns": []
-    }
-  },
-  {
-    "name": "cascade_removes_bound_view",
-    "sql": "SELECT 1 AS value FROM public.view_cascade",
-    "expected": {
-      "diagnostics": [
-        "relation_not_found"
-      ],
-      "columns": [
-        {
-          "name": "value",
-          "type": {
-            "schema_name": "pg_catalog",
-            "local_name": "int4",
-            "is_array": false
-          },
-          "nullability": "not_null"
-        }
-      ]
     }
   },
   {

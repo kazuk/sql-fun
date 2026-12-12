@@ -78,11 +78,12 @@ uses the first schema on the search path with the specified signature.
 `IF EXISTS` skips missing targets. When any target fails validation, all
 targets remain in the analysis catalog.
 
-For prefix and binary operator expressions in views, including `ANY` and
-`ALL` comparisons with arrays, `RESTRICT` rejects the drop and `CASCADE`
-removes dependent views. A dependent operator
-class also blocks `RESTRICT` and is removed by `CASCADE`. A family entry
-that can be removed independently is removed with its operator.
+A dependent operator class blocks `RESTRICT` and is removed by `CASCADE`.
+A family entry that can be removed independently is removed with its operator.
+An operator used only in a view query or column default does not block
+`RESTRICT`. `CASCADE` can remove the operator while leaving the view or its
+default in the catalog. [#1548](https://github.com/kazuk/sql-fun/issues/1548)
+tracks this behavior.
 
 An index using a removed operator class remains in the analysis catalog.
 Index operator-class binding is tracked in

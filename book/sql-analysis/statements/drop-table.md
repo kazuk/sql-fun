@@ -19,23 +19,23 @@ CASCADE also removes supported dependents, including dependent views, foreign
 keys on surviving tables, and defaults on surviving tables that reference a
 removed owned sequence. It can also remove a column on a surviving table
 that uses the dropped table's row or array type, along with that column's
-supported dependents, such as views that reference the removed column. The
-surviving table keeps its other columns in order, and its row type reflects
-the remaining columns. A failed multi-table drop leaves all targets and
-dependents in place.
+supported dependents. The surviving table keeps its other columns in order,
+and its row type reflects the remaining columns. A failed multi-table drop
+leaves all targets and dependents in place.
 
 When a table's row or array type is used by a standalone composite type,
 CASCADE removes the affected attributes and keeps the composite and its array
-type. Views that use removed attributes are removed as well. CASCADE also
-removes dependent routine overloads, operators, and operator classes. Other
-overloads with the same name remain callable.
+type. CASCADE also removes dependent routine overloads, operators, and
+operator classes. Other overloads with the same name remain callable.
 
-Views with bound references to removed owned sequences remain subject to
-CASCADE after a [sequence rename](sequences.md#rename-sequences).
+A view can remain in the catalog if its only dependency is a query reference
+to the removed table, column, or composite attribute
+([#1549](https://github.com/kazuk/sql-fun/issues/1549)), or an owned sequence
+that was removed along with the table
+([#1550](https://github.com/kazuk/sql-fun/issues/1550)).
 
 When CASCADE requires a removal that analysis does not support, it reports
-`drop_table_unsupported_cascade` and leaves the catalog unchanged. This includes
-[unsupported view dependencies such as surviving view defaults][views].
+`drop_table_unsupported_cascade` and leaves the catalog unchanged.
 
 Outside an extension's script, an owned sequence belonging to that extension
 blocks RESTRICT. CASCADE removes the extension and follows registered
@@ -64,5 +64,3 @@ visible. An absent target produces a diagnostic even with IF EXISTS.
 - [drop_table_unsupported_cascade](../../diagnostics/drop_table_unsupported_cascade.md)
   reports a required catalog removal that
   analysis cannot apply.
-
-[views]: https://github.com/kazuk/sql-fun/issues/1197

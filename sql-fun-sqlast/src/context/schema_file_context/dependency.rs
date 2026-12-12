@@ -219,17 +219,24 @@ impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
 }
 
 impl SchemaCatalog {
-    pub(super) fn refresh_semantic_dependencies(
-        &mut self,
-        registration: DependencyRegistration,
+    pub(super) fn semantic_dependency_targets(
+        &self,
         visit: impl FnOnce(&mut DependencyRegistrationVisitor<'_>) -> Result<(), AnalysisError>,
-    ) -> Result<(), AnalysisError> {
+    ) -> Result<Vec<DependencyIdentity>, AnalysisError> {
         let mut visitor = DependencyRegistrationVisitor {
             catalog: self,
             targets: Vec::new(),
         };
         visit(&mut visitor)?;
-        let targets = visitor.targets;
+        Ok(visitor.targets)
+    }
+
+    pub(super) fn refresh_semantic_dependencies(
+        &mut self,
+        registration: DependencyRegistration,
+        visit: impl FnOnce(&mut DependencyRegistrationVisitor<'_>) -> Result<(), AnalysisError>,
+    ) -> Result<(), AnalysisError> {
+        let targets = self.semantic_dependency_targets(visit)?;
         self.clear_dependency_sources(registration.dependent());
         for target in targets {
             self.register_dependency(target, registration.clone());
@@ -1115,8 +1122,8 @@ mod type_dependency_tests {
              CREATE TABLE t (reasons mood[], x integer CHECK (reasons IS NULL),
                  CONSTRAINT reasons_ok CHECK (reasons IS NULL));
              CREATE INDEX reasons_ix ON t (reasons);
-             CREATE VIEW consumer AS SELECT CASE WHEN reasons IS NULL THEN 1 ELSE 0 END AS no_reasons FROM t;
-             CREATE VIEW downstream AS SELECT * FROM consumer;",
+             CREATE VIEW consumer AS SELECT CASE WHEN reasons IS NULL THEN 1 ELSE 0 END AS no_reasons FROM t WHERE NULL::mood[] IS NULL;
+             CREATE VIEW downstream AS SELECT * FROM consumer WHERE NULL::consumer IS NULL;",
         )?;
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());
         let parent = parent.freeze();

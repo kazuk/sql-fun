@@ -291,7 +291,8 @@ impl TypeCastExpr {
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         if self.invalid_oid_alias()
-            && let Some(literal) = self.arg.as_const().and_then(|value| value.as_string())
+            && let Some(constant) = self.arg.as_const()
+            && let Some(literal) = constant.as_string()
         {
             context.report_analysis_problem(AnalysisProblem::invalid_oid_alias_literal(
                 self.target_type.diagnostic_type(context).to_string(),

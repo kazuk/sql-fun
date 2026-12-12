@@ -32,10 +32,69 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 > "$SQL_FUN_BIN" list-object --schema-level builtin --kind type --json |
 > jq -r '.[].resource_id'
 type:pg_catalog.int4
+type:pg_catalog.internal
+type:pg_catalog.void
 ```
 
 ```scrut
 $ cd "$SQL_FUN_API_FIXTURE/list-project"
 > "$SQL_FUN_BIN" list-object --name-prefix Entries --json
 []
+```
+
+## Browse text search parsers after extension changes
+
+The project dump progresses through three catalog states. The filter returns
+the exact qualified resource IDs for the parsers visible in each state.
+
+```scrut
+$ project="$SQL_FUN_API_FIXTURE/parser-list-project"
+> mkdir "$project"
+> sed 's/database.products/database.default/' \
+>   "$SQL_FUN_API_FIXTURE/Cargo.toml" > "$project/Cargo.toml"
+> cat > "$project/sqlfun.develop.sql" <<'SQL'
+> CREATE FUNCTION public.parser_start(internal, int4)
+>   RETURNS internal AS 'prsd_start' LANGUAGE internal;
+> CREATE FUNCTION public.parser_token(internal, internal, internal)
+>   RETURNS internal AS 'prsd_nexttoken' LANGUAGE internal;
+> CREATE FUNCTION public.parser_end(internal)
+>   RETURNS void AS 'prsd_end' LANGUAGE internal;
+> CREATE FUNCTION public.parser_types(internal)
+>   RETURNS internal AS 'prsd_lextype' LANGUAGE internal;
+> CREATE SCHEMA other;
+> CREATE TEXT SEARCH PARSER other.example
+>   (START = parser_start, GETTOKEN = parser_token,
+>    END = parser_end, LEXTYPES = parser_types);
+> CREATE TEXT SEARCH PARSER public.example
+>   (START = parser_start, GETTOKEN = parser_token,
+>    END = parser_end, LEXTYPES = parser_types);
+> CREATE EXTENSION parsers;
+> ALTER EXTENSION parsers ADD TEXT SEARCH PARSER public.example;
+> SQL
+> cd "$project"
+> unset SQL_FUN_DATASOURCE SQL_FUN_SCHEMA SQL_FUN_SCHEMA_FILE
+> export SQL_FUN_HOME="$SQL_FUN_API_FIXTURE/home"
+> set -o pipefail
+> "$SQL_FUN_BIN" list-object --kind text-search-parser --json | jq -r '.[].resource_id'
+text-search-parser:other.example
+text-search-parser:public.example
+```
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/parser-list-project"
+> printf '%s\n' 'DROP EXTENSION parsers RESTRICT;' >> sqlfun.develop.sql
+> "$SQL_FUN_BIN" list-object --kind text-search-parser --json | jq -r '.[].resource_id'
+text-search-parser:other.example
+```
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/parser-list-project"
+> cat >> sqlfun.develop.sql <<'SQL'
+> CREATE TEXT SEARCH PARSER public.example
+>   (START = parser_start, GETTOKEN = parser_token,
+>    END = parser_end, LEXTYPES = parser_types);
+> SQL
+> "$SQL_FUN_BIN" list-object --kind text-search-parser --schema public --json |
+>   jq -r '.[].resource_id'
+text-search-parser:public.example
 ```

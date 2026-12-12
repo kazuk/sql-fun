@@ -4,7 +4,8 @@ use crate::{
     context::{
         AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
         ExtensionInfoRead, ObjectInfoRead, SequenceInfoRead, TableInfoRead,
-        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead, TypeInfoRead, ViewInfoRead,
+        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
+        TypeInfoRead, ViewInfoRead,
         dependency::{DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,

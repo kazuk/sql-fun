@@ -37,7 +37,8 @@ impl FullName {
                     if character == '.' || (postgres && character.is_ascii_whitespace()) {
                         break;
                     }
-                    if !(character.is_alphanumeric() || matches!(character, '_' | '$')) {
+                    if !postgres && !(character.is_alphanumeric() || matches!(character, '_' | '$'))
+                    {
                         return None;
                     }
                     part.push(if postgres {
@@ -55,6 +56,8 @@ impl FullName {
                 while chars.peek().is_some_and(|c| c.is_ascii_whitespace()) {
                     chars.next();
                 }
+                // PostgreSQL's standard NAMEDATALEN includes the terminating byte.
+                part.truncate(part.floor_char_boundary(63));
             }
             parts.push(part);
             match chars.next() {

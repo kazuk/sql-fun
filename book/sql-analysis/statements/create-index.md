@@ -27,6 +27,12 @@ inform supported INSERT conflict inference. See the
 [INSERT catalog-service boundary](insert.md). Index construction, data
 uniqueness checks and runtime access-method validation occur in PostgreSQL.
 
+A string literal cast to `regclass` or `regprocedure` in an index key or
+predicate can bind to a relation or an exact routine signature in the
+analysis catalog. See [OID alias literals](../expressions/types-and-casts.md#oid-alias-literals)
+for the supported forms. Index dependency registration for these references
+is tracked in [#1508](https://github.com/kazuk/sql-fun/issues/1508).
+
 A declaration on a partitioned parent records the index on that parent.
 A declaration on a leaf table records a separate index on the leaf. Parent
 declarations do not generate child index entries in the analysis catalog.

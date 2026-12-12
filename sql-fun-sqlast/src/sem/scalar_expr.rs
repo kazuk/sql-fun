@@ -605,7 +605,8 @@ impl SemScalarExpr {
             Self::ColumnRef(value) => value.grouping_reference_resolved(),
             Self::Grouping(value) => value.is_valid(),
             Self::FuncCall(value) => value.name_resolution().is_resolved(),
-            Self::TypeCast(value) => value.resolution().is_resolved(),
+            Self::TypeCast(value) => value.resolution().is_resolved() && !value.invalid_oid_alias(),
+            Self::ImplicitCast(value) => !value.invalid_oid_alias(),
             Self::Arith(value) => value
                 .binding()
                 .is_none_or(|binding| binding.resolution().is_resolved()),

@@ -1,14 +1,16 @@
+mod oid_alias;
+
+use self::oid_alias::OidAliasBinding;
 use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{Dialect, Expr},
-    names::{FullName, TableName},
+    names::TableName,
     sem::{
-        AnalysisError, AnalysisProblem, CreateSequence, InputTypeConstraint, ParseContext,
-        QueryNameResolution, ResolvedCast, SemScalarExpr, SequenceId, TypeReference,
-        WildcardQualifiers, WildcardRewriteError,
+        AnalysisError, AnalysisProblem, InputTypeConstraint, ParseContext, QueryNameResolution,
+        ResolvedCast, SemScalarExpr, SequenceId, TypeReference, WildcardQualifiers,
+        WildcardRewriteError,
         parameter_resolution::ParameterResolution,
         scalar_expr::SemScalarExprNode,
-        search_path::expand_relation_search_path,
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
@@ -21,7 +23,7 @@ pub struct ImplicitCastExpr {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     result_may_be_null: bool,
     #[serde(skip)]
-    sequence_reference: Option<SequenceId>,
+    oid_alias: OidAliasBinding,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     element_result_may_be_null: Option<bool>,
 }
@@ -42,7 +44,7 @@ impl ImplicitCastExpr {
             value: Box::new(value.clone()),
             cast_target: cast_target.clone(),
             result_may_be_null: false,
-            sequence_reference: None,
+            oid_alias: OidAliasBinding::default(),
             element_result_may_be_null: None,
         }
     }
@@ -52,7 +54,7 @@ impl ImplicitCastExpr {
         context: &impl ParseContext,
         conversion: Option<&ResolvedCast>,
     ) -> Self {
-        self.sequence_reference = bound_sequence(context, &self.cast_target, &self.value);
+        self.oid_alias = OidAliasBinding::resolve(context, &self.cast_target, &self.value);
         if let Some(conversion) = conversion {
             self.set_conversion(context, conversion);
         }
@@ -94,7 +96,7 @@ pub struct TypeCastExpr {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     result_may_be_null: bool,
     #[serde(skip)]
-    sequence_reference: Option<SequenceId>,
+    oid_alias: OidAliasBinding,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     element_result_may_be_null: Option<bool>,
 }
@@ -164,7 +166,7 @@ impl TypeCastExpr {
             resolution: QueryNameResolution::type_reference(target_type),
             arg: Box::new(arg.clone()),
             result_may_be_null: false,
-            sequence_reference: None,
+            oid_alias: OidAliasBinding::default(),
             element_result_may_be_null: None,
         }
     }
@@ -174,7 +176,7 @@ impl TypeCastExpr {
         context: &impl ParseContext,
         conversion: Option<&ResolvedCast>,
     ) -> Self {
-        self.sequence_reference = bound_sequence(context, &self.target_type, &self.arg);
+        self.oid_alias = OidAliasBinding::resolve(context, &self.target_type, &self.arg);
         self.set_conversion(context, conversion);
         self
     }
@@ -284,8 +286,27 @@ fn cast_nullability(result_may_be_null: bool, operand: &SemScalarExpr) -> Option
 }
 
 impl TypeCastExpr {
-    pub(crate) const fn bind_sequence(&mut self, id: SequenceId) {
-        self.sequence_reference = Some(id);
+    pub(super) fn report_oid_alias_problem(
+        &self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if self.invalid_oid_alias()
+            && let Some(literal) = self.arg.as_const().and_then(|value| value.as_string())
+        {
+            context.report_analysis_problem(AnalysisProblem::invalid_oid_alias_literal(
+                self.target_type.diagnostic_type(context).to_string(),
+                literal,
+            ))?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn invalid_oid_alias(&self) -> bool {
+        self.oid_alias == OidAliasBinding::InvalidLiteral
+    }
+
+    pub(crate) fn bind_sequence(&mut self, id: SequenceId) {
+        self.oid_alias = OidAliasBinding::sequence(id);
     }
 
     pub(crate) fn walk<V: SemanticVisitorMut>(
@@ -296,9 +317,7 @@ impl TypeCastExpr {
         Ok(())
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
-        if let Some(sequence) = &self.sequence_reference {
-            visitor.schema_sequence(*sequence)?;
-        }
+        self.oid_alias.visit(visitor)?;
         self.resolution.visit_type(visitor)?;
         self.arg.visit(visitor)?;
         Ok(())
@@ -306,6 +325,10 @@ impl TypeCastExpr {
 }
 
 impl ImplicitCastExpr {
+    pub(super) fn invalid_oid_alias(&self) -> bool {
+        self.oid_alias == OidAliasBinding::InvalidLiteral
+    }
+
     pub(crate) fn walk<V: SemanticVisitorMut>(
         &mut self,
         visitor: &mut V,
@@ -314,9 +337,7 @@ impl ImplicitCastExpr {
         Ok(())
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
-        if let Some(sequence) = &self.sequence_reference {
-            visitor.schema_sequence(*sequence)?;
-        }
+        self.oid_alias.visit(visitor)?;
         visitor.schema_type(&self.cast_target)?;
         self.value.visit(visitor)?;
         Ok(())
@@ -424,24 +445,4 @@ impl TypeCastExpr {
         let (argument, target) = self.projection_operand();
         argument.projection_cast(target, bindings, context)
     }
-}
-
-fn bound_sequence(
-    context: &impl ParseContext,
-    target: &TypeReference,
-    value: &SemScalarExpr,
-) -> Option<SequenceId> {
-    if context.dialect() != Dialect::postgres()
-        || !target.same_catalog_type(&TypeReference::from_master_type_name("regclass"), context)
-    {
-        return None;
-    }
-    let literal = value.as_const()?.as_string()?;
-    let name = FullName::parse_regclass(literal)?;
-    expand_relation_search_path(context, &name, |key| {
-        context
-            .object_kind(key)
-            .map(|_| context.get_sequence_impl(key).map(CreateSequence::id))
-    })
-    .flatten()
 }

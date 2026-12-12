@@ -815,6 +815,7 @@ impl SemScalarExpr {
         let cast = TypeCastExpr::from_resolved(&target, &argument)
             .with_conversion(context, conversion.as_ref())
             .with_resolution(resolution);
+        cast.report_oid_alias_problem(context)?;
         Ok(Self::TypeCast(cast))
     }
 

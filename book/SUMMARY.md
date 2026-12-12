@@ -297,6 +297,7 @@
   - [index_invalid_expression](diagnostics/index_invalid_expression.md)
   - [index_not_found](diagnostics/index_not_found.md)
   - [index_statistics_clamped](diagnostics/index_statistics_clamped.md)
+  - [invalid_oid_alias_literal](diagnostics/invalid_oid_alias_literal.md)
   - [inference_candidate_space_unsupported](diagnostics/inference_candidate_space_unsupported.md)
   - [insert_semantics](diagnostics/insert_semantics.md)
   - [invalid_parameter_hint](diagnostics/invalid_parameter_hint.md)

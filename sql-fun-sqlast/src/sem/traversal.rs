@@ -4,10 +4,10 @@ use crate::{
     names::{ColumnName, FullName, OperatorName, TableName},
     sem::{
         AccessKind, AliasSpec, AnalysisError, ArraySubqueryExpr, ColumnCollection,
-        ColumnDefinition, ColumnRename, InsertTarget, MembershipExpr, OverloadVariant, QueryName,
-        QueryOrder, QueryWindow, ResolvedOperator, ResultColumnCollection, SemScalarExpr,
-        SequenceId, SetOperationQuery, TableId, TableSampleSource, TypeReference, ViewId,
-        XmlOperand, data_source::JoinExprDataSource,
+        ColumnDefinition, ColumnRename, InsertTarget, MembershipExpr, OverloadVariant,
+        OwnershipIdentity, QueryName, QueryOrder, QueryWindow, ResolvedOperator,
+        ResultColumnCollection, SemScalarExpr, SequenceId, SetOperationQuery, TableId,
+        TableSampleSource, TypeReference, ViewId, XmlOperand, data_source::JoinExprDataSource,
     },
 };
 
@@ -38,6 +38,11 @@ pub(crate) trait SemanticVisitor {
 
     /// Sequence declaration bound by an expression.
     fn schema_sequence(&mut self, _id: SequenceId) -> Result<(), AnalysisError> {
+        Ok(())
+    }
+
+    /// Exact routine identity retained by a catalog-object reference.
+    fn schema_routine(&mut self, _identity: &OwnershipIdentity) -> Result<(), AnalysisError> {
         Ok(())
     }
 

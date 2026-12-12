@@ -1,0 +1,36 @@
+[
+  {
+    "name": "qualified-relation-in-index-key",
+    "sql": "CREATE INDEX oid_alias_relation ON public.oid_alias_source (('public.\"OID Reference\"'::regclass))",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "exact-routine-in-index-key",
+    "sql": "CREATE INDEX oid_alias_routine ON public.oid_alias_source (('public.oid_alias_ref(int)'::regprocedure))",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "malformed-oid-alias-literal",
+    "sql": "SELECT 'public.oid_alias_ref'::regprocedure AS target",
+    "expected": {
+      "diagnostics": ["invalid_oid_alias_literal"],
+      "columns": [
+        {
+          "name": "target",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "regprocedure",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  }
+]

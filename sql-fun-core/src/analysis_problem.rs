@@ -464,6 +464,16 @@ impl ReplicaIdentityProblem {
     }
 }
 
+/// A malformed constant PostgreSQL OID alias input.
+#[derive(Debug, Clone, ::serde::Serialize, ::serde::Deserialize)]
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+pub struct OidAliasLiteralProblem {
+    /// SQL cast target.
+    target: String,
+    /// Literal contents.
+    literal: String,
+}
+
 /// Semantic analysis problems
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, ::serde::Serialize, ::serde::Deserialize)]
@@ -509,6 +519,8 @@ pub enum AnalysisProblem {
     SqliteVacuumDestinationNotText,
     /// Invalid ARRAY constructor typing.
     Array(ArrayProblem),
+    /// A constant PostgreSQL OID alias input is syntactically invalid.
+    InvalidOidAliasLiteral(OidAliasLiteralProblem),
     /// Invalid boolean input to a truth predicate.
     TruthTest(TruthTestProblem),
     /// Explicit COLLATE binding or operand applicability failed.
@@ -1002,6 +1014,15 @@ impl AnalysisProblem {
         Self::TruthTest(problem)
     }
 
+    /// A constant PostgreSQL OID alias input is syntactically invalid.
+    #[must_use]
+    pub fn invalid_oid_alias_literal(target: String, literal: &str) -> Self {
+        Self::InvalidOidAliasLiteral(OidAliasLiteralProblem {
+            target,
+            literal: literal.to_owned(),
+        })
+    }
+
     /// An ARRAY constructor typing failure.
     #[must_use]
     pub const fn array(problem: ArrayProblem) -> Self {
@@ -1081,6 +1102,7 @@ impl AnalysisProblem {
             Self::CallArgument(problem) => problem.code(),
             Self::MinMax(problem) => problem.code(),
             Self::Array(problem) => problem.code(),
+            Self::InvalidOidAliasLiteral(_) => "invalid_oid_alias_literal",
             Self::TruthTest(problem) => problem.code(),
             Self::Check(problem) => problem.code(),
             Self::Collate(problem) => problem.code(),
@@ -1357,6 +1379,10 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::SqliteMaintenanceDatabaseMissing(name) => format!("unknown SQLite database {name}"),
             Self::SqliteVacuumDestinationNotText => "VACUUM INTO requires a text filename".to_owned(),
             Self::Array(problem) => problem.diagnostic_message(),
+            Self::InvalidOidAliasLiteral(problem) => format!(
+                "invalid input for PostgreSQL type {}: {:?}",
+                problem.target, problem.literal
+            ),
             Self::TruthTest(problem) => problem.diagnostic_message(),
             Self::Check(problem) => problem.diagnostic_message(),
             Self::Collate(problem) => problem.diagnostic_message(),

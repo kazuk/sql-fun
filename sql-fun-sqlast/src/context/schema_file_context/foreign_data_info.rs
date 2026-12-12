@@ -409,6 +409,101 @@ mod test_foreign_data_removal {
     }
 
     #[test]
+    fn dropping_server_owner_removes_inherited_server_and_preserves_wrapper()
+    -> testresult::TestResult {
+        let parent = schema_postgres(
+            "
+            CREATE EXTENSION wrappers;
+            CREATE EXTENSION servers;
+            CREATE FOREIGN DATA WRAPPER wrapper;
+            ALTER EXTENSION wrappers ADD FOREIGN DATA WRAPPER wrapper;
+            CREATE SERVER server FOREIGN DATA WRAPPER wrapper;
+            ALTER EXTENSION servers ADD SERVER server;
+        ",
+            ownership_context(),
+        )?
+        .freeze();
+        let wrapper = DependencyIdentity::foreign_data_wrapper("wrapper");
+        let server = DependencyIdentity::foreign_server("server");
+        let owner = DependencyIdentity::Extension("servers".into());
+        let member = OwnershipIdentity::named(
+            ObjectKind::FOREIGN_SERVER,
+            &FullName::from_local_name("server"),
+        );
+
+        for sql in [
+            "DROP EXTENSION servers RESTRICT",
+            "DROP EXTENSION servers CASCADE",
+        ] {
+            let removed = schema_postgres(sql, child(parent.clone()))?;
+            assert!(!removed.extension_exists("servers"));
+            assert!(removed.extension_exists("wrappers"));
+            assert!(removed.foreign_server("server").is_none());
+            assert_eq!(removed.extension_membership(&member), None);
+            assert_removed_from_graph(&removed, &[server.clone(), owner.clone()]);
+            assert!(removed.direct_dependencies(&server).is_empty());
+            assert!(removed.direct_dependencies(&owner).is_empty());
+            assert!(
+                removed
+                    .direct_dependents(&wrapper)
+                    .iter()
+                    .all(|edge| { edge.dependent() != &server })
+            );
+            assert_visible_foreign_objects(&removed, &[&parent, &removed], &["wrapper"], &[]);
+
+            let recreated = schema_postgres(
+                "CREATE FOREIGN DATA WRAPPER replacement;
+                 CREATE SERVER server FOREIGN DATA WRAPPER replacement",
+                removed,
+            )?;
+            assert_eq!(
+                recreated.foreign_server("server").unwrap().wrapper(),
+                "replacement"
+            );
+            assert_eq!(recreated.extension_membership(&member), None);
+            assert!(recreated.direct_dependents(&server).is_empty());
+            assert_normal_dependency(
+                &recreated,
+                &DependencyIdentity::foreign_data_wrapper("replacement"),
+                &server,
+            );
+            assert_visible_foreign_objects(
+                &recreated,
+                &[&parent, &recreated],
+                &["replacement", "wrapper"],
+                &["server"],
+            );
+            assert_eq!(
+                parent.foreign_server("server").unwrap().wrapper(),
+                "wrapper"
+            );
+            assert_eq!(parent.extension_membership(&member), Some("servers"));
+        }
+
+        let detached = schema_postgres(
+            "ALTER EXTENSION servers DROP SERVER server;
+             DROP EXTENSION servers RESTRICT",
+            child(parent.clone()),
+        )?;
+        assert!(!detached.extension_exists("servers"));
+        assert_eq!(detached.extension_membership(&member), None);
+        assert!(detached.direct_dependents(&server).is_empty());
+        assert_removed_from_graph(&detached, std::slice::from_ref(&owner));
+        assert!(detached.direct_dependencies(&owner).is_empty());
+        let dependencies = detached.direct_dependencies(&server);
+        assert_eq!(dependencies.len(), 1);
+        assert_eq!(dependencies[0].kind(), DependencyKind::Normal);
+        assert_eq!(dependencies[0].target(), &wrapper);
+        assert!(
+            detached
+                .direct_dependents(&wrapper)
+                .contains(&dependencies[0])
+        );
+        assert_visible_foreign_objects(&detached, &[&parent, &detached], &["wrapper"], &["server"]);
+        Ok(())
+    }
+
+    #[test]
     fn membership_detachment_keeps_the_server_dependency() -> testresult::TestResult {
         let parent = schema_postgres(
             "

@@ -1,0 +1,7 @@
+CREATE FOREIGN DATA WRAPPER "Project.Wrapper";
+CREATE SERVER "Project.Removed" FOREIGN DATA WRAPPER "Project.Wrapper";
+CREATE SERVER "Project.Detached" FOREIGN DATA WRAPPER "Project.Wrapper";
+ALTER EXTENSION lo ADD SERVER "Project.Removed";
+ALTER EXTENSION lo ADD SERVER "Project.Detached";
+ALTER EXTENSION lo DROP SERVER "Project.Detached";
+DROP EXTENSION lo RESTRICT;

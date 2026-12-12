@@ -11,12 +11,12 @@ use crate::{
         CreateForeignDataWrapper, CreateForeignServer, CreateFunction, CreateIndex, CreateLanguage,
         CreateOperator, CreateOperatorClass, CreateOperatorFamily, CreateRule, CreateSchema,
         CreateSequence, CreateTable, CreateTableAs, CreateTextSearchDictionary,
-        CreateTextSearchTemplate, CreateTrigger, CreateView, DeleteStatement, DropCast,
-        DropExtension, DropFunction, DropOperator, DropRule, DropSequence, DropTable, DropTrigger,
-        DropType, DropView, EngineFeatureValidation, ExtensionMembershipChange, InsertStatement,
-        MergeStatement, ObjectPrivilegeChange, ParameterConstraints, RelationAlteration,
-        RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance, UpdateStatement,
-        VariableSet, cast::CreateCast,
+        CreateTextSearchParser, CreateTextSearchTemplate, CreateTrigger, CreateView,
+        DeleteStatement, DropCast, DropExtension, DropFunction, DropOperator, DropRule,
+        DropSequence, DropTable, DropTrigger, DropType, DropView, EngineFeatureValidation,
+        ExtensionMembershipChange, InsertStatement, MergeStatement, ObjectPrivilegeChange,
+        ParameterConstraints, RelationAlteration, RoleMembershipDeclaration, SelectStatement,
+        SemAst, SqliteMaintenance, UpdateStatement, VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -73,6 +73,10 @@ impl SemAst {
             AstStatementNode::CreateTextSearchTemplate(ast) => {
                 CreateTextSearchTemplate::analyze(ast, context)
                     .map(|statement| Self::CreateTextSearchTemplate(Box::new(statement)))
+            }
+            AstStatementNode::CreateTextSearchParser(ast) => {
+                CreateTextSearchParser::analyze(ast, context)
+                    .map(|statement| Self::CreateTextSearchParser(Box::new(statement)))
             }
             AstStatementNode::CreateTextSearchDictionary(ast) => {
                 CreateTextSearchDictionary::analyze(ast, context)
@@ -364,6 +368,9 @@ impl SemAst {
             }
             AstStatementNode::CreateTextSearchTemplate(ast) => {
                 CreateTextSearchTemplate::analyze_and_apply(ast, context)
+            }
+            AstStatementNode::CreateTextSearchParser(ast) => {
+                CreateTextSearchParser::analyze_and_apply(ast, context)
             }
             AstStatementNode::CreateTextSearchDictionary(ast) => {
                 CreateTextSearchDictionary::analyze_and_apply(ast, context)

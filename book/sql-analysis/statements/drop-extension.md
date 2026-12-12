@@ -75,6 +75,14 @@ preserve the language and the routines that use it. System-required languages
 such as `internal`, `c`, and `sql` can be extension members and prevent their
 extension from being dropped.
 
+An extension drop removes its [text search parser members](../statements.md#postgresql-text-search-parsers).
+A callback survives if it is outside the removal. Use
+`ALTER EXTENSION ... DROP TEXT SEARCH PARSER` before dropping the extension
+to preserve the parser and its callback dependencies.
+Schema analysis does not yet track configurations that use a removed parser.
+It cannot account for those configurations when applying RESTRICT or CASCADE
+([#1541](https://github.com/kazuk/sql-fun/issues/1541)).
+
 ### Diagnostics
 
 - [extension_not_found](../../diagnostics/extension_not_found.md) reports an absent required target.

@@ -281,8 +281,8 @@ Subsequent statements see the revised membership.
 
 Analysis stops on TRANSFORM targets
 ([#1187](https://github.com/kazuk/sql-fun/issues/1187)) and on foreign tables,
-text search configurations, parsers, and templates, and array types whose
-PostgreSQL catalog identities are unavailable
+text search configurations and templates, and array types whose PostgreSQL
+catalog identities are unavailable
 ([#1189](https://github.com/kazuk/sql-fun/issues/1189)).
 `sql-fun test` can analyze standalone membership statements against the
 configured catalog and report membership diagnostics for supported targets.
@@ -378,6 +378,40 @@ omitted callback or detect a collision with an omitted builtin template
 ([#1241](https://github.com/kazuk/sql-fun/issues/1241)).
 
 Query SQL rendering for template declarations is unsupported.
+
+## PostgreSQL text search parsers
+
+Schema analysis registers valid `CREATE TEXT SEARCH PARSER` declarations from
+project schemas and extension scripts. An unqualified declaration uses the
+first existing schema in the active search path. Unqualified callback names
+and parser membership targets use the active search path, excluding temporary
+schemas. A qualified name selects the named schema.
+
+| Option | Exact argument types | Result type |
+| --- | --- | --- |
+| `START` | `internal, integer` | `internal` |
+| `GETTOKEN` | `internal, internal, internal` | `internal` |
+| `END` | `internal` | `void` |
+| `LEXTYPES` | `internal` | `internal` |
+| `HEADLINE` (optional) | `internal, internal, tsquery` | `internal` |
+
+Every occurrence of a repeated option must resolve with the required signature.
+The last occurrence supplies the callback. Analysis resolves callbacks from
+their declarations without executing them. A rejected declaration leaves the
+catalog unchanged and reports
+[invalid_text_search_parser](../diagnostics/invalid_text_search_parser.md).
+
+`ALTER EXTENSION ... ADD TEXT SEARCH PARSER` attaches an existing parser.
+`ALTER EXTENSION ... DROP TEXT SEARCH PARSER` detaches it while preserving
+its definition and callback dependencies. See
+[DROP EXTENSION](statements/drop-extension.md) for removal behavior.
+
+The shipped catalog omits builtin parser definitions and callbacks such as
+`pg_catalog.prsd_start`. These objects are unavailable to lookup in the
+shipped catalog ([#1541](https://github.com/kazuk/sql-fun/issues/1541)).
+`DROP FUNCTION` analysis does not yet check parser dependents
+([#1185](https://github.com/kazuk/sql-fun/issues/1185)).
+Query SQL rendering for parser declarations is unsupported.
 
 ## PostgreSQL text search dictionaries
 

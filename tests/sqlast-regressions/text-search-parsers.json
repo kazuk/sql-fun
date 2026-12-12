@@ -1,0 +1,67 @@
+[
+  {
+    "name": "exact-overload-with-optional-headline",
+    "sql": "CREATE TEXT SEARCH PARSER candidate (START = parser_start, GETTOKEN = parser_token, END = parser_end, LEXTYPES = parser_types, HEADLINE = parser_headline)",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-required-callback",
+    "sql": "CREATE TEXT SEARCH PARSER candidate (START = parser_start, GETTOKEN = parser_token, END = parser_end)",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_parser",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "wrong-return-type",
+    "sql": "CREATE TEXT SEARCH PARSER candidate (START = parser_start, GETTOKEN = parser_token, END = parser_types, LEXTYPES = parser_types)",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_parser",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "wrong-argument-types",
+    "sql": "CREATE TEXT SEARCH PARSER candidate (START = parser_types, GETTOKEN = parser_token, END = parser_end, LEXTYPES = parser_types)",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_parser",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "invalid-earlier-duplicate",
+    "sql": "CREATE TEXT SEARCH PARSER candidate (START = missing, START = parser_start, GETTOKEN = parser_token, END = parser_end, LEXTYPES = parser_types)",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_parser",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "duplicate-qualified-parser",
+    "sql": "CREATE TEXT SEARCH PARSER public.existing (START = parser_start, GETTOKEN = parser_token, END = parser_end, LEXTYPES = parser_types)",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_parser",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  }
+]

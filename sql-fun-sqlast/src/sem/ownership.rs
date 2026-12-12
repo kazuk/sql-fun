@@ -406,6 +406,7 @@ impl OwnershipIdentity {
             ObjectKind::TABLESPACE => "tablespace",
             ObjectKind::TEXT_SEARCH_CONFIGURATION => "text search configuration",
             ObjectKind::TEXT_SEARCH_DICTIONARY => "text search dictionary",
+            ObjectKind::TEXT_SEARCH_PARSER => "text search parser",
             ObjectKind::TYPE => "type",
             ObjectKind::VIEW => "view",
             _ => "object",

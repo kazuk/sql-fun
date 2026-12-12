@@ -29,6 +29,7 @@ mod sequence_info;
 mod source;
 mod table_info;
 mod text_search_dictionary_info;
+mod text_search_parser_info;
 mod text_search_template_info;
 pub use conversion_info::{ConversionInfoRead, ConversionInfoWrite};
 mod transformation_info;
@@ -71,6 +72,7 @@ pub use self::{
         AlterTableApplication, AlterTableApplicationError, TableInfoRead, TableInfoWrite,
     },
     text_search_dictionary_info::{TextSearchDictionaryInfoRead, TextSearchDictionaryInfoWrite},
+    text_search_parser_info::{TextSearchParserInfoRead, TextSearchParserInfoWrite},
     text_search_template_info::{TextSearchTemplateInfoRead, TextSearchTemplateInfoWrite},
     transformation_info::{TransformationInfoRead, TransformationInfoWrite},
     trigger_info::{
@@ -123,6 +125,7 @@ pub trait ParseContext:
     + TransformationInfoWrite
     + AccessMethodInfoWrite
     + TextSearchTemplateInfoWrite
+    + TextSearchParserInfoWrite
     + ConversionInfoWrite
     + TextSearchDictionaryInfoWrite
     + OperatorFamilyInfoWrite

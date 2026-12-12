@@ -291,6 +291,7 @@
   - [opaque_do_body](diagnostics/opaque_do_body.md)
   - [invalid_text_search_dictionary](diagnostics/invalid_text_search_dictionary.md)
   - [invalid_conversion_declaration](diagnostics/invalid_conversion_declaration.md)
+  - [invalid_text_search_parser](diagnostics/invalid_text_search_parser.md)
   - [invalid_text_search_template](diagnostics/invalid_text_search_template.md)
   - [implicit_cast_not_found](diagnostics/implicit_cast_not_found.md)
   - [incompatible_case_values](diagnostics/incompatible_case_values.md)

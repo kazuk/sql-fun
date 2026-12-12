@@ -343,6 +343,8 @@ pub(crate) enum StatementNode {
     CreateAggregate(Box<create_aggregate::CreateAggregate>),
     CreateOperator(CreateOperator),
     CreateTextSearchTemplate(text_search_declaration::TextSearchDeclaration),
+    /// PostgreSQL text search parser declaration.
+    CreateTextSearchParser(text_search_declaration::TextSearchDeclaration),
     CreateConversion(conversion::CreateConversion),
     CreateTextSearchDictionary(text_search_declaration::TextSearchDeclaration),
     AlterOperator(Box<AlterOperator>),

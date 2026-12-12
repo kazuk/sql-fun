@@ -22,6 +22,9 @@ supported kinds. `--name-prefix`, `--name-contains`, and `--schema` are literal,
 case-sensitive filters that must all match when supplied. An explicit
 datasource or schema file overrides the ordinary project selection.
 
+Use `--kind text-search-parser` to list PostgreSQL text search parsers
+declared in the selected schema layer.
+
 Each result includes a SQL-qualified name and a resource ID. An overload may
 also include a display hint. `--json` writes an array of records with
 `qualified_name`, `display_hint`, and `resource_id`.

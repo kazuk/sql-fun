@@ -107,6 +107,8 @@ pub enum ListObjectKind {
     AccessMethod,
     /// A text search template definition.
     TextSearchTemplate,
+    /// A text search parser definition.
+    TextSearchParser,
     /// A text search dictionary definition.
     TextSearchDictionary,
     /// A cast definition.
@@ -161,6 +163,7 @@ resource_kind_tokens! {
     ForeignServer => "foreign-server",
     AccessMethod => "access-method",
     TextSearchTemplate => "text-search-template",
+    TextSearchParser => "text-search-parser",
     TextSearchDictionary => "text-search-dictionary",
     Cast => "cast",
     Rule => "rule",

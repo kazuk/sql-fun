@@ -911,6 +911,10 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                     let template = TextSearchDeclaration::try_from_with_tokens(&define, tokens)?;
                     return Ok(Self::CreateTextSearchTemplate(template));
                 }
+                Some(syn::ObjectType::ObjectTsparser) => {
+                    let parser = TextSearchDeclaration::try_from_with_tokens(&define, tokens)?;
+                    return Ok(Self::CreateTextSearchParser(parser));
+                }
                 Some(syn::ObjectType::ObjectTsdictionary) => {
                     let dictionary = TextSearchDeclaration::try_from_with_tokens(&define, tokens)?;
                     return Ok(Self::CreateTextSearchDictionary(dictionary));

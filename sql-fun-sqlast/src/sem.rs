@@ -32,6 +32,7 @@ mod constraint;
 mod create_access_method;
 mod create_operator_class;
 mod create_text_search_dictionary;
+mod create_text_search_parser;
 mod create_text_search_template;
 pub use create_operator_class::{ClassFailure, CreateOperatorClass};
 pub(crate) mod operator_family;
@@ -171,6 +172,10 @@ pub use self::{
     create_rule::{CreateRule, RuleDependencies, RuleEvent, RuleIdentity, RuleReferences},
     create_text_search_dictionary::{
         CreateTextSearchDictionary, TextSearchDictionaryDefinition, TextSearchDictionaryFailure,
+    },
+    create_text_search_parser::{
+        CreateTextSearchParser, TextSearchParserDefinition, TextSearchParserFailure,
+        TextSearchParserOption,
     },
     create_text_search_template::{
         CreateTextSearchTemplate, TextSearchTemplateDefinition, TextSearchTemplateFailure,
@@ -445,6 +450,8 @@ pub enum SemAst {
     CreateAccessMethod(Box<CreateAccessMethod>),
     /// PostgreSQL text search template declaration.
     CreateTextSearchTemplate(Box<CreateTextSearchTemplate>),
+    /// PostgreSQL text search parser declaration.
+    CreateTextSearchParser(Box<CreateTextSearchParser>),
     /// An encoding conversion declaration and its catalog outcome.
     CreateConversion(Box<CreateConversion>),
     /// PostgreSQL CREATE TEXT SEARCH DICTIONARY declaration.

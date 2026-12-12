@@ -13,9 +13,29 @@ pub struct AccessMethodDefinition {
     name: String,
     kind: AccessMethodKind,
     handler: Vec<String>,
+    builtin: bool,
 }
 
 impl AccessMethodDefinition {
+    pub(super) fn resolve_table_method(
+        name: Option<&str>,
+        context: &impl ParseContext,
+    ) -> Option<String> {
+        context
+            .access_method(name?)
+            .filter(|method| method.kind() == AccessMethodKind::Table)
+            .map(|method| method.name().to_owned())
+    }
+
+    pub(crate) const fn with_builtin_snapshot(mut self, builtin: bool) -> Self {
+        self.builtin = builtin;
+        self
+    }
+
+    pub(crate) const fn is_builtin(&self) -> bool {
+        self.builtin
+    }
+
     /// Normalized SQL identifier and catalog key.
     #[must_use]
     pub fn name(&self) -> &str {
@@ -63,6 +83,7 @@ impl CreateAccessMethod {
             name: syntax.name().to_owned(),
             kind: syntax.kind(),
             handler: syntax.handler().to_vec(),
+            builtin: false,
         };
         let applicable = context.access_method(definition.name()).is_none();
         if !applicable {

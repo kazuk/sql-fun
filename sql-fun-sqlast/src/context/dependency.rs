@@ -5,10 +5,10 @@ use crate::{
     context::{ParseContext, SchemaFileContext},
     names::{ColumnName, FullName},
     sem::{
-        AlterConstraint, AlterTable, AnalysisError, ColumnDrop, CreateTable, DropExtension,
-        DropFunction, DropSequence, DropTable, DropView, OperatorFamilyKey, OperatorIdentity,
-        OwnershipIdentity, RuleIdentity, SourcePathWithSpan, TableId, TriggerIdentity,
-        TypeReference, ViewDropCause, ViewId,
+        AccessMethodDefinition, AlterConstraint, AlterTable, AnalysisError, ColumnDrop,
+        CreateTable, DropExtension, DropFunction, DropSequence, DropTable, DropView,
+        OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RuleIdentity, SourcePathWithSpan,
+        TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
     },
 };
 use std::{
@@ -59,6 +59,8 @@ pub enum DependencyIdentity {
     Cast(Arc<CastIdentity>),
     /// A PostgreSQL collation identified by its canonical name.
     Collation(FullName),
+    /// A database-wide PostgreSQL access method.
+    AccessMethod(String),
     /// A PostgreSQL operator class qualified by name and index access method.
     OperatorClass(FullName, String),
     /// A PostgreSQL operator family qualified by name and index access method.
@@ -199,6 +201,9 @@ impl DependencyIdentity {
             Self::Collation(name) => context
                 .collation_definition(name)
                 .is_some_and(|definition| definition.is_system_required(context)),
+            Self::AccessMethod(name) => context
+                .access_method(name)
+                .is_some_and(AccessMethodDefinition::is_builtin),
             _ => false,
         }
     }
@@ -208,7 +213,9 @@ impl DependencyIdentity {
         context: &impl ParseContext,
     ) -> Option<sql_fun_core::analysis_problem::FullName> {
         let name = match self {
-            Self::Extension(name) => return Some((&FullName::from_local_name(name)).into()),
+            Self::Extension(name) | Self::AccessMethod(name) => {
+                return Some((&FullName::from_local_name(name)).into());
+            }
             Self::Operator(identity) => {
                 return identity.name().full_name().as_ref().map(Into::into);
             }
@@ -260,6 +267,7 @@ impl DependencyIdentity {
         match self {
             Self::Relation(name) | Self::Column(name, _) | Self::Index(name) => Some(name),
             Self::Extension(_)
+            | Self::AccessMethod(_)
             | Self::Sequence(_)
             | Self::Table(_)
             | Self::TableColumn(..)

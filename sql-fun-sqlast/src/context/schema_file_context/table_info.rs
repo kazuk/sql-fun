@@ -24,9 +24,13 @@ pub(super) struct DependentTable(TableId);
 
 impl DependentTable {
     pub(super) fn extension_registration(id: TableId) -> DependencyRegistration {
+        Self::registration(id, DependencyKind::ExtensionMember)
+    }
+
+    fn registration(id: TableId, kind: DependencyKind) -> DependencyRegistration {
         DependencyRegistration::new(
             DependencyIdentity::Table(id),
-            DependencyKind::ExtensionMember,
+            kind,
             std::sync::Arc::new(Self(id)),
         )
     }
@@ -766,6 +770,12 @@ impl TableInfoWrite for SchemaFileContext {
         self.register_new_foreign_keys(table, None);
         self.inner.catalog.register_table_defaults(table)?;
         if self.dialect() == Dialect::postgres() {
+            if let Some(method) = table.access_method() {
+                self.register_dependency(
+                    DependencyIdentity::AccessMethod(method.to_owned()),
+                    DependentTable::registration(table.id(), DependencyKind::Normal),
+                );
+            }
             self.inner.catalog.register_table_column_types(table);
             self.inner
                 .catalog

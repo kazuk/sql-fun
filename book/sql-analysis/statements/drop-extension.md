@@ -49,6 +49,13 @@ Membership lookup uses collations available in the loaded PostgreSQL catalog.
 Standalone `CREATE COLLATION` in a schema file does not yet make a new collation
 available to subsequent statements ([#1567][collation-ddl]).
 
+The drop also removes access methods that belong to the extension and the
+operator families and classes that use those methods. RESTRICT rejects the
+drop if an external table, materialized view, or index uses one of those
+methods. CASCADE removes those dependent objects. Removing a dependent index
+preserves its table unless the table is also scheduled for removal. The
+drop is rejected if it would remove a system-required builtin access method.
+
 ### Diagnostics
 
 - [extension_not_found](../../diagnostics/extension_not_found.md) reports an absent required target.

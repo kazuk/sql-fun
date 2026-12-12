@@ -190,6 +190,10 @@ pub(crate) struct Table {
 }
 
 impl Table {
+    pub(crate) fn access_method(&self) -> Option<&str> {
+        self.extras.access_method.as_deref()
+    }
+
     pub(crate) const fn is_partitioned(&self) -> bool {
         self.extras.partition_spec.is_some()
     }
@@ -1917,7 +1921,6 @@ pub(crate) struct Into {
     relation: Relation,
 
     columns: Vec<String>,
-    #[getter(skip)]
     access_method: Option<String>,
     #[getter(skip)]
     options: Vec<SyntaxOption>,

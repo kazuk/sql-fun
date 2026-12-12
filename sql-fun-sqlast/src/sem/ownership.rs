@@ -379,6 +379,7 @@ impl OwnedObjectDefinition {
 impl OwnershipIdentity {
     const fn owner_kind_label(kind: ObjectKind) -> &'static str {
         match kind {
+            ObjectKind::ACCESS_METHOD => "access method",
             ObjectKind::AGGREGATE => "aggregate",
             ObjectKind::COLLATION => "collation",
             ObjectKind::CONVERSION => "conversion",

@@ -1,6 +1,9 @@
 use self::{
     cast_info::DependentCast,
-    dependency::{DependentOperator, DependentOperatorClass, DependentOperatorFamilySortMembers},
+    dependency::{
+        DependentOperator, DependentOperatorClass, DependentOperatorFamily,
+        DependentOperatorFamilySortMembers,
+    },
 };
 use crate::context::trigger_info::DependentTrigger;
 use crate::sem::TableId;
@@ -102,6 +105,7 @@ struct SchemaFileContextInner {
     lint_configuration: ::sql_fun_core::LintConfigurations,
     catalog: Box<SchemaCatalog>,
     active_extension: Option<String>,
+    builtin_snapshot: bool,
     statement_span: StringSpan,
     source_access_service: Option<Box<dyn SourceAccessService>>,
     diagnostic_source: Option<String>,
@@ -130,7 +134,7 @@ pub(super) struct SchemaCatalog {
     foreign_servers: std::collections::HashMap<String, ForeignServerDefinition>,
     configured_roles: ConfiguredRoles,
     base: FrozenBaseContext,
-    access_methods: std::collections::HashMap<String, AccessMethodDefinition>,
+    access_methods: std::collections::HashMap<String, Option<AccessMethodDefinition>>,
     text_search_templates: std::collections::HashMap<FullName, TextSearchTemplateDefinition>,
     text_search_dictionaries: std::collections::HashMap<FullName, TextSearchDictionaryDefinition>,
     operator_classes: Vec<OperatorClassDefinition>,
@@ -214,6 +218,7 @@ impl SchemaFileContext {
                 lint_configuration: Default::default(),
                 statement_span: StringSpan::default(),
                 active_extension: None,
+                builtin_snapshot: false,
                 source_access_service: None,
                 diagnostic_source: None,
                 presentations: Vec::new(),
@@ -1092,6 +1097,10 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
         let creating = self.operator_family(key).is_none();
         self.inner.catalog.store_operator_family(family);
         if creating {
+            self.register_dependency(
+                DependencyIdentity::AccessMethod(key.method().to_owned()),
+                DependentOperatorFamily::registration(key, DependencyKind::Owned),
+            );
             self.record_extension_member(&OwnershipIdentity::with_access_method(
                 ObjectKind::OPERATOR_FAMILY,
                 key.name(),
@@ -1104,12 +1113,16 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
 
 impl crate::context::AccessMethodInfoRead for SchemaCatalog {
     fn access_method_can_exclude(&self, name: &str) -> Option<bool> {
-        self.base.access_method_can_exclude(name)
+        if matches!(self.access_methods.get(name), Some(None)) {
+            None
+        } else {
+            self.base.access_method_can_exclude(name)
+        }
     }
 
     fn access_method(&self, name: &str) -> Option<&AccessMethodDefinition> {
         if let Some(definition) = self.access_methods.get(name) {
-            Some(definition)
+            definition.as_ref()
         } else {
             self.base.access_method(name)
         }
@@ -1136,12 +1149,26 @@ impl crate::context::TextSearchDictionaryInfoRead for SchemaCatalog {
     }
 }
 
+impl SchemaFileContext {
+    pub(crate) fn enter_builtin_snapshot(&mut self) {
+        self.inner.builtin_snapshot = true;
+    }
+}
+
 impl crate::context::AccessMethodInfoWrite for SchemaFileContext {
     fn register_access_method(mut self, definition: &AccessMethodDefinition) -> Self {
-        self.inner
-            .catalog
-            .access_methods
-            .insert(definition.name().to_owned(), definition.clone());
+        self.inner.catalog.access_methods.insert(
+            definition.name().to_owned(),
+            Some(
+                definition
+                    .clone()
+                    .with_builtin_snapshot(self.inner.builtin_snapshot),
+            ),
+        );
+        self.record_named_extension_member(
+            ObjectKind::ACCESS_METHOD,
+            &FullName::from_local_name(definition.name()),
+        );
         self
     }
 }
@@ -1294,11 +1321,13 @@ impl BaseParseContext for SchemaCatalog {
                 &FullName::from_local_name(name),
             );
         }
-        for name in self.access_methods.keys() {
-            visit(
-                NamedCatalogKind::AccessMethod,
-                &FullName::from_local_name(name),
-            );
+        for (name, definition) in &self.access_methods {
+            if definition.is_some() {
+                visit(
+                    NamedCatalogKind::AccessMethod,
+                    &FullName::from_local_name(name),
+                );
+            }
         }
         for name in self.text_search_templates.keys() {
             visit(NamedCatalogKind::TextSearchTemplate, name);

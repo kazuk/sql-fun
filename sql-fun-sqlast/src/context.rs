@@ -96,9 +96,9 @@ use crate::{
     sem::{
         AlterIndex, AlterOperator, AlterOwner, AnalysisError, AnalysisState, Comment,
         CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateFunction,
-        CreateIndex, CreateOperator, CreateSchema, CreateTable, CursorInfo, DropCast,
-        DropExtension, DropOperator, ExtensionMembershipChange, InputTypeConstraint, Kind,
-        ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints, Role,
+        CreateIndex, CreateLanguage, CreateOperator, CreateSchema, CreateTable, CursorInfo,
+        DropCast, DropExtension, DropOperator, ExtensionMembershipChange, InputTypeConstraint,
+        Kind, ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints, Role,
         RoleMembershipDeclaration, SamplingMethodLookup, SelectStatement, SemScalarExpr,
         VariableSet, parameter_resolution::ParameterResolution, problem::CreationProblem,
     },
@@ -607,6 +607,9 @@ where
     /// Register an existing object of a class without a richer retained DDL model.
     /// This establishes existence, never an implicit consequence of ALTER OWNER.
     fn insert_owned_object(&mut self, definition: &OwnedObjectDefinition);
+
+    /// Register dependency and extension membership changes for a published language.
+    fn register_language_dependencies(&mut self, _language: &CreateLanguage) {}
 
     /// Publish a validated membership declaration.
     fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange);

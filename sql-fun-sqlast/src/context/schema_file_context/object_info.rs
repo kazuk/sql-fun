@@ -17,6 +17,7 @@ use crate::{
             event_trigger_info::DependentEventTrigger,
             foreign_data_info::DependentForeignData,
             func_info::DependentRoutine,
+            language_info::DependentLanguage,
             sequence_info::OwnedSequence,
             table_info::DependentTable,
             view_info::{DependentView, ViewDependencies},
@@ -254,6 +255,10 @@ impl SchemaFileContext {
             ObjectKind::OPERATOR_FAMILY => DependentOperatorFamily::extension_registration(member),
             ObjectKind::CONVERSION => Some(DependentConversion::registration(
                 self.conversion(name)?.name(),
+                DependencyKind::ExtensionMember,
+            )),
+            ObjectKind::LANGUAGE => Some(DependentLanguage::registration(
+                name,
                 DependencyKind::ExtensionMember,
             )),
             ObjectKind::COLLATION => Some(DependentCollation::extension_registration(name)),

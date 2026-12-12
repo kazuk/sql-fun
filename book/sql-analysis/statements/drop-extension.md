@@ -64,6 +64,17 @@ drop is rejected if it would remove a system-required builtin access method.
 Indexes backing exclusion constraints are outside this coverage while
 `EXCLUDE` analysis is pending ([#526](https://github.com/kazuk/sql-fun/issues/526)).
 
+An extension drop removes its [procedural language members](create-language.md).
+RESTRICT rejects the drop if a function or procedure outside the removal
+requires one of those languages. CASCADE removes the dependent routines. If
+such a routine belongs to another extension, CASCADE removes that extension
+as well. The language's handler routines survive unless they are scheduled
+for removal through another dependency.
+Use `ALTER EXTENSION … DROP LANGUAGE` before dropping the extension to
+preserve the language and the routines that use it. System-required languages
+such as `internal`, `c`, and `sql` can be extension members and prevent their
+extension from being dropped.
+
 ### Diagnostics
 
 - [extension_not_found](../../diagnostics/extension_not_found.md) reports an absent required target.

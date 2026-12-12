@@ -6,15 +6,16 @@ use crate::sem::create_function::ImplicitShell;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{
-        Dialect, TypeName,
+        Dialect, ObjectKind, TypeName,
         ddl::{Function as AstFunction, FunctionOption as AstFunctionOption},
     },
-    context::ParseContext,
+    context::{ParseContext, dependency::DependencyIdentity},
     names::{FullName, SchemaName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, CreateFunction,
         FunctionOverloadCollection, FunctionParam, FunctionVolatility, OverloadVariant,
-        ParallelSafety, SemAst, TypeDefinition, TypeReference, problem::CreationProblem,
+        OwnershipIdentity, ParallelSafety, SemAst, TypeDefinition, TypeReference,
+        problem::CreationProblem,
     },
 };
 
@@ -73,7 +74,7 @@ impl CreateFunction {
         let mut outcome = FunctionDeclarationOutcome::default();
         let mut function =
             Self::from_ast_inner(ast, context, &mut outcome)?.with_replace(ast.replace());
-        function.record_declared_attributes(ast)?;
+        function.record_declared_attributes(ast, context)?;
         if outcome.shell().is_some() && context.analysis_state().has_errors() {
             outcome = FunctionDeclarationOutcome::Rejected("invalid routine signature".to_owned());
         }
@@ -89,9 +90,23 @@ impl CreateFunction {
         Ok(function)
     }
 
-    fn record_declared_attributes(&mut self, ast: &AstFunction) -> Result<(), AnalysisError> {
+    fn record_declared_attributes(
+        &mut self,
+        ast: &AstFunction,
+        context: &impl ParseContext,
+    ) -> Result<(), AnalysisError> {
         for option in ast.options() {
             match option {
+                AstFunctionOption::Language(name) => {
+                    let name = FullName::from_local_name(name);
+                    if !DependencyIdentity::is_pinned_language(&name) {
+                        let requested = OwnershipIdentity::named(ObjectKind::LANGUAGE, &name);
+                        self.language_dependency = requested
+                            .resolve(context)
+                            .identity()
+                            .map(|identity| identity.name().clone());
+                    }
+                }
                 AstFunctionOption::Parallel(_) => {
                     self.parallel_safety = Some(ParallelSafety::try_from(option)?);
                 }

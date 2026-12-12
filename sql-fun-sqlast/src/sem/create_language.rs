@@ -66,6 +66,17 @@ impl CreateLanguage {
         !matches!(self.effect, CatalogEffect::Reject)
     }
 
+    pub(crate) const fn is_new(&self) -> bool {
+        matches!(self.effect, CatalogEffect::Insert)
+    }
+
+    pub(crate) fn routine_dependencies(&self) -> impl Iterator<Item = &OwnershipIdentity> {
+        std::iter::once(&self.handler)
+            .chain(&self.inline)
+            .chain(&self.validator)
+            .filter_map(OwnershipLookup::identity)
+    }
+
     pub(crate) fn analyze(
         syntax: &Syntax,
         context: &mut impl ParseContext,
@@ -168,12 +179,15 @@ impl CreateLanguage {
         mut context: C,
     ) -> Result<AstAndContextPair<C>, AnalysisError> {
         let statement = Self::analyze(syntax, &mut context)?;
-        if matches!(statement.effect, CatalogEffect::Insert) {
+        if statement.is_new() {
             let identity = OwnershipIdentity::named(ObjectKind::LANGUAGE, statement.name());
             context.insert_owned_object(&OwnedObjectDefinition::new(
                 &identity,
                 Some(&OwnerSpecification::current_user()),
             ));
+        }
+        if statement.is_applicable() {
+            context.register_language_dependencies(&statement);
         }
         Ok(AstAndContextPair::new(
             SemAst::CreateLanguage(Box::new(statement)),
@@ -185,13 +199,8 @@ impl CreateLanguage {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        for binding in std::iter::once(&self.handler)
-            .chain(&self.inline)
-            .chain(&self.validator)
-        {
-            if let Some(identity) = binding.identity() {
-                visitor.schema_function(identity.name())?;
-            }
+        for identity in self.routine_dependencies() {
+            visitor.schema_function(identity.name())?;
         }
         Ok(())
     }

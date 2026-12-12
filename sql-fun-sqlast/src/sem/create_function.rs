@@ -17,6 +17,7 @@ use crate::{
 #[derive(Debug, Clone)]
 pub struct CreateFunction {
     replace: bool,
+    language_dependency: Option<FullName>,
     outcome: FunctionDeclarationOutcome,
     parallel_safety: Option<ParallelSafety>,
     volatility: Option<FunctionVolatility>,
@@ -174,6 +175,7 @@ impl CreateFunction {
     ) -> Self {
         Self {
             replace: false,
+            language_dependency: None,
             outcome: FunctionDeclarationOutcome::default(),
             parallel_safety: None,
             volatility: None,
@@ -318,6 +320,10 @@ impl CreateFunction {
             });
         }
         true
+    }
+
+    pub(crate) const fn language_dependency(&self) -> Option<&FullName> {
+        self.language_dependency.as_ref()
     }
 
     pub(crate) fn split_definitions(&self) -> Vec<Self> {

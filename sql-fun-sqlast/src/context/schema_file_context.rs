@@ -29,9 +29,9 @@ use crate::{
         AccessMethodDefinition, ActivationIdentity, ActivationMode, AlterIndex, AlterOperator,
         AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
         CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
-        CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
-        CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropCast,
-        DropExtension, DropOperator, EventTriggerDefinition, ExtensionMembershipChange,
+        CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateLanguage,
+        CreateOperator, CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation,
+        DropCast, DropExtension, DropOperator, EventTriggerDefinition, ExtensionMembershipChange,
         ForeignServerDefinition, FunctionTombstone, ImplicitChange, InsertConflict, Kind,
         ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition, OperatorFamily,
         OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant as SemOverloadVariant,
@@ -66,6 +66,7 @@ mod dependency;
 mod event_trigger_info;
 mod foreign_data_info;
 mod func_info;
+mod language_info;
 #[cfg(test)]
 mod name_identity_tests;
 mod object_info;
@@ -1923,6 +1924,10 @@ impl ParseContext for SchemaFileContext {
     fn apply_extension_membership(&mut self, change: &ExtensionMembershipChange) {
         self.update_extension_dependencies(change);
         self.inner.catalog.apply_extension_membership(change);
+    }
+
+    fn register_language_dependencies(&mut self, language: &CreateLanguage) {
+        self.refresh_language_dependencies(language);
     }
 
     fn insert_owned_object(&mut self, definition: &OwnedObjectDefinition) {

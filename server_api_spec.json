@@ -709,6 +709,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A constant PostgreSQL OID alias input is syntactically invalid.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidOidAliasLiteral": {
+                      "$ref": "#/$defs/OidAliasLiteralProblem"
+                    }
+                  },
+                  "required": [
+                    "InvalidOidAliasLiteral"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Invalid boolean input to a truth predicate.",
                   "type": "object",
                   "properties": {
@@ -2470,6 +2483,24 @@
                   ],
                   "additionalProperties": false
                 }
+              ]
+            },
+            "OidAliasLiteralProblem": {
+              "description": "A malformed constant PostgreSQL OID alias input.",
+              "type": "object",
+              "properties": {
+                "target": {
+                  "description": "SQL cast target.",
+                  "type": "string"
+                },
+                "literal": {
+                  "description": "Literal contents.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "target",
+                "literal"
               ]
             },
             "TruthTestProblem": {
@@ -7536,6 +7567,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A constant PostgreSQL OID alias input is syntactically invalid.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidOidAliasLiteral": {
+                      "$ref": "#/$defs/OidAliasLiteralProblem"
+                    }
+                  },
+                  "required": [
+                    "InvalidOidAliasLiteral"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Invalid boolean input to a truth predicate.",
                   "type": "object",
                   "properties": {
@@ -9297,6 +9341,24 @@
                   ],
                   "additionalProperties": false
                 }
+              ]
+            },
+            "OidAliasLiteralProblem": {
+              "description": "A malformed constant PostgreSQL OID alias input.",
+              "type": "object",
+              "properties": {
+                "target": {
+                  "description": "SQL cast target.",
+                  "type": "string"
+                },
+                "literal": {
+                  "description": "Literal contents.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "target",
+                "literal"
               ]
             },
             "TruthTestProblem": {
@@ -14004,6 +14066,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A constant PostgreSQL OID alias input is syntactically invalid.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidOidAliasLiteral": {
+                      "$ref": "#/$defs/OidAliasLiteralProblem"
+                    }
+                  },
+                  "required": [
+                    "InvalidOidAliasLiteral"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Invalid boolean input to a truth predicate.",
                   "type": "object",
                   "properties": {
@@ -15765,6 +15840,24 @@
                   ],
                   "additionalProperties": false
                 }
+              ]
+            },
+            "OidAliasLiteralProblem": {
+              "description": "A malformed constant PostgreSQL OID alias input.",
+              "type": "object",
+              "properties": {
+                "target": {
+                  "description": "SQL cast target.",
+                  "type": "string"
+                },
+                "literal": {
+                  "description": "Literal contents.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "target",
+                "literal"
               ]
             },
             "TruthTestProblem": {

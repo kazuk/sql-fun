@@ -17,7 +17,7 @@ use crate::{
 impl OwnershipIdentity {
     pub(crate) fn argument_type_from_ast(
         ast: &AstTypeName,
-        context: &mut impl ParseContext,
+        context: &impl ParseContext,
     ) -> Result<Option<TypeReference>, AnalysisError> {
         let requested = FullName::from_ast_name(ast.name())?;
         Ok(context

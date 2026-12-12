@@ -57,6 +57,25 @@ arguments, clamping and unvalidated extension modifiers. Declaration modifiers
 are not accepted in [client input
 hints](parameters.md).
 
+## OID alias literals
+
+A PostgreSQL string literal cast to `regclass` resolves a relation name in
+the selected analysis catalog. A literal cast to `regprocedure` resolves an exact
+routine signature using the input types written in the literal. Both forms
+accept schema qualification and quoted identifiers. Unqualified names follow
+the selected search path.
+
+```sql
+SELECT 'public."Item List"'::regclass, 'public.lookup(integer)'::regprocedure;
+```
+
+SQL NULL, numeric OIDs, and runtime expression values have no name-based
+binding. A name absent from the selected catalog has no bound reference.
+Routine argument type modifiers that sql-fun cannot validate do not produce a
+bound routine reference. Other PostgreSQL OID alias types and remaining binding
+coverage are tracked
+in [#1557](https://github.com/kazuk/sql-fun/issues/1557).
+
 ## Dialect and engine-specific behavior
 
 SQLite CAST interprets the declared name using SQLite affinity rules, without
@@ -72,6 +91,8 @@ context; analysis does not query a live database for missing types.
 required explicit conversion.
 - [implicit_cast_not_found]: a known expression cannot satisfy an implicit
 target conversion.
+- [invalid_oid_alias_literal]: a PostgreSQL OID alias cast contains a malformed
+literal or an out-of-range numeric OID.
 - [parameter_constraint]: an unresolved cast target or incompatible joint
 parameter requirements prevent analysis.
 - [table_function_invalid_typmod]: a builtin modifier in a table-function output
@@ -79,6 +100,7 @@ declaration is invalid.
 
 [explicit_cast_not_defined]: ../../diagnostics/explicit_cast_not_defined.md
 [implicit_cast_not_found]: ../../diagnostics/implicit_cast_not_found.md
+[invalid_oid_alias_literal]: ../../diagnostics/invalid_oid_alias_literal.md
 [parameter_constraint]: ../../diagnostics/parameter_constraint.md
 [table_function_invalid_typmod]: ../../diagnostics/table_function_invalid_typmod.md
 

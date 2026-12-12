@@ -2287,6 +2287,10 @@ impl ConstraintExtras {
 }
 
 impl ObjectArgument {
+    pub(crate) fn is_type_only(&self) -> bool {
+        self.mode.is_none() && self.name.is_none()
+    }
+
     pub(crate) fn is_output_only(&self) -> bool {
         self.mode.as_deref() == Some("OUT") || self.mode.as_deref() == Some("TABLE")
     }

@@ -1,41 +1,62 @@
 use crate::analysis_problem::FullName;
 
 /// Catalog validation failure for a PostgreSQL conversion declaration.
-#[derive(Clone, Debug, thiserror::Error, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 pub enum ConversionProblem {
     /// The written conversion name cannot identify a local object.
-    #[error("invalid conversion name {0}")]
     InvalidName(String),
     /// The target namespace is unavailable.
-    #[error("no creation schema for conversion {0}")]
     MissingSchema(FullName),
     /// PostgreSQL does not recognize the source encoding.
-    #[error("source encoding {0:?} does not exist")]
     UnknownSourceEncoding(String),
     /// PostgreSQL does not recognize the destination encoding.
-    #[error("destination encoding {0:?} does not exist")]
     UnknownDestinationEncoding(String),
     /// `SQL_ASCII` cannot be either endpoint of a conversion.
-    #[error("encoding conversion to or from SQL_ASCII is not supported")]
     SqlAscii,
     /// The written routine name cannot identify a local object.
-    #[error("invalid conversion function name {0}")]
     InvalidRoutineName(String),
     /// No routine matches the fixed conversion function signature.
-    #[error(
-        "conversion function {0}(integer, integer, cstring, internal, integer, boolean) does not exist"
-    )]
     MissingRoutine(FullName),
     /// The routine exists but does not return integer.
-    #[error("encoding conversion function {0} must return integer")]
     InvalidReturnType(FullName),
     /// The conversion name is occupied.
-    #[error("conversion {0} already exists")]
     DuplicateName(FullName),
     /// A default already exists for the ordered encoding pair in this schema.
-    #[error("{0}")]
     DuplicateDefault(DuplicateDefaultConversion),
+}
+
+impl std::fmt::Display for ConversionProblem {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidName(name) => write!(formatter, "invalid conversion name {name}"),
+            Self::MissingSchema(name) => {
+                write!(formatter, "no creation schema for conversion {name}")
+            }
+            Self::UnknownSourceEncoding(name) => {
+                write!(formatter, "source encoding {name:?} does not exist")
+            }
+            Self::UnknownDestinationEncoding(name) => {
+                write!(formatter, "destination encoding {name:?} does not exist")
+            }
+            Self::SqlAscii => {
+                formatter.write_str("encoding conversion to or from SQL_ASCII is not supported")
+            }
+            Self::InvalidRoutineName(name) => {
+                write!(formatter, "invalid conversion function name {name}")
+            }
+            Self::MissingRoutine(name) => write!(
+                formatter,
+                "conversion function {name}(integer, integer, cstring, internal, integer, boolean) does not exist"
+            ),
+            Self::InvalidReturnType(name) => write!(
+                formatter,
+                "encoding conversion function {name} must return integer"
+            ),
+            Self::DuplicateName(name) => write!(formatter, "conversion {name} already exists"),
+            Self::DuplicateDefault(conflict) => std::fmt::Display::fmt(conflict, formatter),
+        }
+    }
 }
 
 /// Schema and ordered encoding pair of an occupied default conversion slot.

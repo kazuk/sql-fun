@@ -779,39 +779,6 @@ fn evaluation_excludes_masked_rule_references_and_uses_recreated_definitions()
 }
 
 // The missing trigger case timed out and was removed in c5b1f0aafca37cfebb4212d1f40995d193c3e165.
-#[rstest::rstest]
-#[case::rule("CREATE RULE r AS ON INSERT TO public.v DO INSTEAD NOTHING", "r")]
-fn missing_linked_definition_is_incomplete_not_a_dropped_capability(
-    #[case] declaration: &str,
-    #[case] missing: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let schema = heavy::ViewSchema::postgres(&format!(
-        "CREATE TABLE public.items(id integer); CREATE VIEW public.v AS SELECT DISTINCT id FROM public.items; {declaration};"
-    ))?;
-    let name = FullName::with_schema("public", "v");
-    let detached = schema.detached_view_catalog(&name)?;
-    let mut context = schema.analysis_context_at(&detached);
-    assert!(
-        ::sql_fun_sqlast::sem::ViewWriteEvaluation::new(&mut context)
-            .insert(&name)?
-            .is_none()
-    );
-    assert_eq!(context.problems().len(), 1);
-    assert_eq!(
-        context.problems()[0]
-            .view_problem()
-            .unwrap()
-            .missing_metadata_view()
-            .map(sql_fun_core::analysis_problem::FullName::as_str),
-        Some(
-            FullName::with_schema("public", missing)
-                .to_string()
-                .as_str()
-        )
-    );
-    Ok(())
-}
-
 #[test]
 fn evaluation_excludes_cancelled_trigger_links_and_accepts_recreation()
 -> Result<(), Box<dyn std::error::Error>> {

@@ -112,6 +112,20 @@ impl OwnershipInfoRead for SchemaCatalog {
         {
             return Vec::new();
         }
+        let local_name = name.name().as_str();
+        if (kind == ObjectKind::FOREIGN_DATA_WRAPPER
+            && self
+                .foreign_data_wrappers
+                .get(local_name)
+                .is_some_and(Option::is_none))
+            || (kind == ObjectKind::FOREIGN_SERVER
+                && self
+                    .foreign_servers
+                    .get(local_name)
+                    .is_some_and(Option::is_none))
+        {
+            return Vec::new();
+        }
         let mut definitions = self.effective_ownership_definitions(kind, name);
         definitions
             .retain(|definition| !self.function_tombstones.contains_key(definition.identity()));

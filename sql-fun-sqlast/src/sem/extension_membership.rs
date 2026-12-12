@@ -208,6 +208,7 @@ impl ExtensionMembershipChange {
             }
             ObjectKind::AGGREGATE
             | ObjectKind::FOREIGN_DATA_WRAPPER
+            | ObjectKind::FOREIGN_SERVER
             | ObjectKind::FUNCTION
             | ObjectKind::OPERATOR
             | ObjectKind::PROCEDURE

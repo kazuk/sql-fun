@@ -15,6 +15,7 @@ use crate::{
                 DependentOperatorClass, DependentOperatorFamily,
             },
             event_trigger_info::DependentEventTrigger,
+            foreign_data_info::DependentForeignData,
             func_info::DependentRoutine,
             sequence_info::OwnedSequence,
             table_info::DependentTable,
@@ -241,6 +242,9 @@ impl SchemaFileContext {
                     trigger.name(),
                     DependencyKind::ExtensionMember,
                 ))
+            }
+            ObjectKind::FOREIGN_DATA_WRAPPER | ObjectKind::FOREIGN_SERVER => {
+                DependentForeignData::extension_registration(self, member)
             }
             ObjectKind::ACCESS_METHOD => {
                 let method = self.access_method(name.name().as_str())?;

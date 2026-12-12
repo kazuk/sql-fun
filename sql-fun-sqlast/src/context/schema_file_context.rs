@@ -64,6 +64,7 @@ mod column_rename_tests;
 mod creation_tests;
 mod dependency;
 mod event_trigger_info;
+mod foreign_data_info;
 mod func_info;
 #[cfg(test)]
 mod name_identity_tests;
@@ -133,8 +134,8 @@ pub(super) struct SchemaCatalog {
     ownership: OwnershipCatalog,
     large_objects: std::collections::HashMap<u32, LargeObjectDeclarations>,
     event_triggers: std::collections::HashMap<String, Option<EventTriggerDefinition>>,
-    foreign_data_wrappers: std::collections::HashMap<String, CreateForeignDataWrapper>,
-    foreign_servers: std::collections::HashMap<String, ForeignServerDefinition>,
+    foreign_data_wrappers: std::collections::HashMap<String, Option<CreateForeignDataWrapper>>,
+    foreign_servers: std::collections::HashMap<String, Option<ForeignServerDefinition>>,
     configured_roles: ConfiguredRoles,
     base: FrozenBaseContext,
     access_methods: std::collections::HashMap<String, Option<AccessMethodDefinition>>,
@@ -903,53 +904,6 @@ impl crate::context::RuleInfoWrite for SchemaFileContext {
     }
 }
 
-impl crate::context::ForeignServerInfoRead for SchemaCatalog {
-    fn foreign_server(&self, name: &str) -> Option<&ForeignServerDefinition> {
-        if let Some(definition) = self.foreign_servers.get(name) {
-            Some(definition)
-        } else {
-            self.base.foreign_server(name)
-        }
-    }
-}
-
-impl crate::context::ForeignServerInfoWrite for SchemaFileContext {
-    fn register_foreign_server(&mut self, definition: &ForeignServerDefinition) {
-        self.inner
-            .catalog
-            .foreign_servers
-            .insert(definition.name().to_owned(), definition.clone());
-        self.record_named_extension_member(
-            ObjectKind::FOREIGN_SERVER,
-            &FullName::from_local_name(definition.name()),
-        );
-    }
-}
-
-impl crate::context::ForeignDataWrapperInfoRead for SchemaCatalog {
-    fn foreign_data_wrapper(&self, name: &str) -> Option<&CreateForeignDataWrapper> {
-        if let Some(definition) = self.foreign_data_wrappers.get(name) {
-            Some(definition)
-        } else {
-            self.base.foreign_data_wrapper(name)
-        }
-    }
-}
-
-impl crate::context::ForeignDataWrapperInfoWrite for SchemaFileContext {
-    fn register_foreign_data_wrapper(mut self, definition: &CreateForeignDataWrapper) -> Self {
-        self.inner
-            .catalog
-            .foreign_data_wrappers
-            .insert(definition.name().to_owned(), definition.clone());
-        self.record_named_extension_member(
-            ObjectKind::FOREIGN_DATA_WRAPPER,
-            &FullName::from_local_name(definition.name()),
-        );
-        self
-    }
-}
-
 impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
     fn operator_families(&self) -> Vec<&OperatorFamily> {
         self.operator_families
@@ -1317,17 +1271,21 @@ impl BaseParseContext for SchemaCatalog {
                 );
             }
         }
-        for name in self.foreign_data_wrappers.keys() {
-            visit(
-                NamedCatalogKind::ForeignDataWrapper,
-                &FullName::from_local_name(name),
-            );
+        for (name, definition) in &self.foreign_data_wrappers {
+            if definition.is_some() {
+                visit(
+                    NamedCatalogKind::ForeignDataWrapper,
+                    &FullName::from_local_name(name),
+                );
+            }
         }
-        for name in self.foreign_servers.keys() {
-            visit(
-                NamedCatalogKind::ForeignServer,
-                &FullName::from_local_name(name),
-            );
+        for (name, definition) in &self.foreign_servers {
+            if definition.is_some() {
+                visit(
+                    NamedCatalogKind::ForeignServer,
+                    &FullName::from_local_name(name),
+                );
+            }
         }
         for (name, definition) in &self.access_methods {
             if definition.is_some() {

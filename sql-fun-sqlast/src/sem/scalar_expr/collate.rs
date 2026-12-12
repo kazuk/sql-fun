@@ -352,6 +352,9 @@ impl CollateExpr {
         self.argument.walk(visitor)
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
+        if let Some(name) = self.collation.resolved_name() {
+            visitor.schema_collation(name);
+        }
         self.argument.visit(visitor)
     }
 }

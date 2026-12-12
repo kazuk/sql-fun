@@ -28,12 +28,27 @@ statement.
 ### Catalog coverage
 
 Schema analysis applies the removal of members such as sequences, tables,
-views, types, routines, casts, operators and operator classes. Members whose
-removals are still unimplemented can remain visible. For example, hstore's
-operator families remain in the analysis catalog after the drop
+views, types, routines, casts, operators, operator classes and collations.
+When an extension owns a collation, later statements can no longer resolve it
+after a successful drop. RESTRICT rejects a drop if an external table column,
+composite field, domain or stored view expression depends on the collation.
+CASCADE removes those dependents, preserving unrelated columns of surviving
+tables. It can also remove a column default that references the collation.
+Use `ALTER EXTENSION … DROP COLLATION` to detach a collation before dropping
+its extension if the collation and its dependents should remain. PostgreSQL
+system-required collations such as `pg_catalog."C"` block extension removal.
+An index with an explicit index-key collation may remain visible because
+analysis does not fully bind those index modifiers ([#547][index-modifiers]).
+
+Members whose removals are still unimplemented can remain visible. For example,
+hstore's operator families remain in the analysis catalog after the drop
 ([#1528][operator-families]), as can schemas created by extension scripts
 ([#1539][schemas]). A drop that would need to remove a dependent default on a
 surviving view can be rejected ([#1197][views]).
+
+Membership lookup uses collations available in the loaded PostgreSQL catalog.
+Standalone `CREATE COLLATION` in a schema file does not yet make a new collation
+available to subsequent statements ([#1567][collation-ddl]).
 
 ### Diagnostics
 
@@ -42,6 +57,8 @@ surviving view can be rejected ([#1197][views]).
 - [drop_extension_unsupported_removal](../../diagnostics/drop_extension_unsupported_removal.md) reports a required catalog removal
   that analysis cannot apply.
 
+[collation-ddl]: https://github.com/kazuk/sql-fun/issues/1567
+[index-modifiers]: https://github.com/kazuk/sql-fun/issues/547
 [operator-families]: https://github.com/kazuk/sql-fun/issues/1528
 [schemas]: https://github.com/kazuk/sql-fun/issues/1539
 [views]: https://github.com/kazuk/sql-fun/issues/1197

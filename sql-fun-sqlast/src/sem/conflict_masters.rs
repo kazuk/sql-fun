@@ -142,6 +142,21 @@ pub struct CollationDefinition {
 }
 
 impl CollationDefinition {
+    pub(crate) fn is_system_required(&self) -> bool {
+        // PostgreSQL bootstraps these pinned collations in pg_collation.dat.
+        self.schema == "pg_catalog"
+            && matches!(
+                self.name.as_str(),
+                "default"
+                    | "C"
+                    | "POSIX"
+                    | "ucs_basic"
+                    | "unicode"
+                    | "pg_c_utf8"
+                    | "pg_unicode_fast"
+            )
+    }
+
     pub(crate) fn matches_name(&self, name: &FullName) -> bool {
         name.catalog().is_none()
             && name

@@ -214,6 +214,17 @@ impl ColumnCollection {
         self.0.is_empty()
     }
 
+    pub(crate) fn explicit_postgres_collations(
+        &self,
+    ) -> impl Iterator<Item = (&ColumnName, &FullName)> {
+        self.0.iter().filter_map(|column| {
+            Some((
+                column.name().as_ref()?,
+                column.declaration_collation().lookup()?.resolved_name()?,
+            ))
+        })
+    }
+
     pub(crate) fn named_types(&self) -> impl Iterator<Item = (&ColumnName, &TypeReference)> {
         self.0
             .iter()

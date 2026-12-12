@@ -566,7 +566,7 @@ impl SchemaCatalog {
             expression.visit(&mut references)?;
         }
         let targets: Vec<_> = references
-            .sequences
+            .objects
             .into_iter()
             .chain(
                 references
@@ -580,7 +580,9 @@ impl SchemaCatalog {
         for target in self.dependency_targets(&dependent).to_vec() {
             if matches!(
                 target,
-                DependencyIdentity::Sequence(_) | DependencyIdentity::Type(_)
+                DependencyIdentity::Sequence(_)
+                    | DependencyIdentity::Type(_)
+                    | DependencyIdentity::Collation(_)
             ) && !targets.contains(&target)
             {
                 self.unregister_dependency(&target, &dependent);
@@ -620,15 +622,22 @@ impl SchemaCatalog {
 
 #[derive(Default)]
 struct DefaultDependencies {
-    sequences: Vec<DependencyIdentity>,
+    objects: Vec<DependencyIdentity>,
     types: TypeReferences,
 }
 
 impl SemanticVisitor for DefaultDependencies {
+    fn schema_collation(&mut self, name: &FullName) {
+        let target = DependencyIdentity::Collation(name.clone());
+        if !self.objects.contains(&target) {
+            self.objects.push(target);
+        }
+    }
+
     fn schema_sequence(&mut self, id: SequenceId) -> Result<(), AnalysisError> {
         let target = DependencyIdentity::Sequence(id);
-        if !self.sequences.contains(&target) {
-            self.sequences.push(target);
+        if !self.objects.contains(&target) {
+            self.objects.push(target);
         }
         Ok(())
     }

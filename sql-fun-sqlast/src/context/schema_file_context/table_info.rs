@@ -87,7 +87,7 @@ impl SchemaFileContext {
         table.stage_column_removal(column);
         source.record_table_history(&mut table);
         let catalog = &mut self.inner.catalog;
-        catalog.sync_table_expression_types(&table, Some(&previous))?;
+        catalog.sync_table_expression_dependencies(&table, Some(&previous))?;
         catalog.clear_dependencies(&DependencyIdentity::ColumnDefault(id, column.clone()));
         catalog.clear_dependencies(&DependencyIdentity::GeneratedColumn(id, column.clone()));
         catalog.clear_dependencies(&DependencyIdentity::TableColumn(id, column.clone()));
@@ -126,7 +126,7 @@ impl CatalogDependent for UnnamedCheck {
         table.remove_unnamed_check(&self.1, self.2);
         source.record_table_history(&mut table);
         let catalog = &mut context.inner.catalog;
-        catalog.sync_table_expression_types(&table, Some(&previous))?;
+        catalog.sync_table_expression_dependencies(&table, Some(&previous))?;
         catalog.store_table(&name, &table);
         Ok(())
     }
@@ -494,7 +494,7 @@ impl SchemaFileContext {
             );
             self.inner
                 .catalog
-                .sync_table_expression_types(&table, Some(&previous_table))?;
+                .sync_table_expression_dependencies(&table, Some(&previous_table))?;
         }
         self.inner.catalog.store_table(&key, &table);
         if let Some(owner) = alter_table.applied_owner() {
@@ -769,7 +769,7 @@ impl TableInfoWrite for SchemaFileContext {
             self.inner.catalog.register_table_column_types(table);
             self.inner
                 .catalog
-                .sync_table_expression_types(table, None)?;
+                .sync_table_expression_dependencies(table, None)?;
         }
         Ok(())
     }

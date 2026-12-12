@@ -459,6 +459,9 @@ impl TypeInfoWrite for SchemaFileContext {
             .catalog
             .register_column_types(name, &create_comp_type.get_column_collection());
         self.inner.catalog.register_array_dependency(name);
+        self.inner
+            .catalog
+            .register_composite_collations(name, create_comp_type);
         self.record_named_extension_member(ObjectKind::TYPE, name);
     }
 
@@ -473,6 +476,13 @@ impl TypeInfoWrite for SchemaFileContext {
         self.inner.catalog.clear_dependency_sources(&dependent);
         if let Some(base) = create_domain.base_type() {
             self.inner.catalog.register_named_type_base(name, base);
+        }
+        if let Some(lookup) = create_domain.declaration_collation().lookup()
+            && let Some(collation) = lookup.resolved_name()
+        {
+            self.inner
+                .catalog
+                .register_domain_collation(name, collation);
         }
         self.inner.catalog.register_array_dependency(name);
         self.record_named_extension_member(ObjectKind::DOMAIN, name);

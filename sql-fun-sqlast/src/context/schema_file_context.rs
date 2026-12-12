@@ -146,6 +146,7 @@ pub(super) struct SchemaCatalog {
     functions: FunctionDefinitionCollection,
     function_view_rows: std::collections::HashMap<(FullName, SemOverloadVariant), bool>,
     extensions: TrieMap<CreateExtension>,
+    dropped_collations: std::collections::HashSet<FullName>,
     dropped_extensions: std::collections::HashSet<String>,
     installed_extensions: std::collections::HashMap<String, Option<String>>,
     extension_memberships:
@@ -265,6 +266,7 @@ impl SchemaCatalog {
             functions: FunctionDefinitionCollection::default(),
             function_view_rows: std::collections::HashMap::default(),
             extensions: TrieMap::default(),
+            dropped_collations: std::collections::HashSet::new(),
             dropped_extensions: std::collections::HashSet::new(),
             installed_extensions: std::collections::HashMap::new(),
             extension_memberships: std::collections::HashMap::new(),
@@ -2382,6 +2384,9 @@ impl crate::context::ConflictInfoRead for SchemaCatalog {
         self.base.database_collation()
     }
     fn collation_definition(&self, name: &FullName) -> Option<&CollationDefinition> {
+        if self.dropped_collations.contains(name) {
+            return None;
+        }
         self.base.collation_definition(name)
     }
     fn operator_class_definition(

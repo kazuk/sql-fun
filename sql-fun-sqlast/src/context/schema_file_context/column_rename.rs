@@ -27,7 +27,7 @@ impl SchemaFileContext {
         if self.dialect() == Dialect::postgres() {
             self.inner
                 .catalog
-                .sync_table_expression_types(&table, Some(&previous))?;
+                .sync_table_expression_dependencies(&table, Some(&previous))?;
         }
         self.inner.catalog.store_table(target.full_name(), &table);
         updates.commit(&mut self.inner.catalog);

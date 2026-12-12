@@ -19,6 +19,15 @@ An operator family can be added to or detached from an extension with
 families are removed and their names are available for reuse with the same
 access method.
 
+Removing a sort family also removes GiST and SP-GiST ordering registrations
+that reference it. Those references alone leave the containing family, any
+declaring operator class, and the operator itself available. Schema analysis
+also treats custom access methods' ordering references as automatic
+dependencies. A custom PostgreSQL handler can require a sort family and block
+a drop with `RESTRICT` in cases where analysis removes only the ordering
+registration. This difference is tracked in
+[#1565](https://github.com/kazuk/sql-fun/issues/1565).
+
 A standalone `CREATE OPERATOR FAMILY` declaration in commands that render
 SQL reports `query_deparse`. Schema files can still declare the family.
 Rendering is tracked in [#1561](https://github.com/kazuk/sql-fun/issues/1561).

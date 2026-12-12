@@ -7,7 +7,7 @@ use crate::{
         TypeInfoRead, ViewInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
-            DependencyRemovalSource,
+            DependencyRemovalSource, OperatorFamilySortIdentity,
         },
         rule_info::DependentRule,
         schema_file_context::{
@@ -2147,15 +2147,21 @@ mod test_operator_family_removal {
         ast::ObjectKind,
         context::{
             BaseParseContext, ConflictInfoRead, ExtensionInfoRead, OperatorFamilyInfoRead,
-            ParseContext, dependency::DependencyIdentity,
+            ParseContext,
+            dependency::{DependencyIdentity, DependencyKind, OperatorFamilySortIdentity},
         },
         names::{FullName, SchemaName},
         sem::{OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
         test_helpers::{conflict_masters::Masters, schema_creation},
     };
+    use std::sync::Arc;
 
-    #[test]
-    fn extension_family_removal_masks_inherited_state() -> testresult::TestResult {
+    #[rstest::rstest]
+    #[case::restrict("DROP EXTENSION family_probe RESTRICT")]
+    #[case::cascade("DROP EXTENSION family_probe CASCADE")]
+    fn extension_family_removal_masks_inherited_state(
+        #[case] drop: &str,
+    ) -> testresult::TestResult {
         let mut builtin = Masters::new().context();
         builtin.setup_type(PgBuiltInType::bool());
         builtin.setup_type(PgBuiltInType::int4());
@@ -2165,6 +2171,8 @@ mod test_operator_family_removal {
             context,
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
              CREATE ACCESS METHOD gist TYPE INDEX HANDLER handler;
+             CREATE SCHEMA other;
+             CREATE OPERATOR FAMILY other.family USING btree;
              CREATE OPERATOR FAMILY public.family USING gist;
              CREATE FUNCTION matches(integer, integer) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
              CREATE OPERATOR === (LEFTARG = integer, RIGHTARG = integer, FUNCTION = matches);
@@ -2182,10 +2190,23 @@ mod test_operator_family_removal {
         let name = FullName::with_schema("public", "family");
         let key = OperatorFamilyKey::new(name.clone(), "btree");
         let other_method = OperatorFamilyKey::new(name.clone(), "gist");
-        let consumer = OperatorFamilyKey::new(FullName::with_schema("public", "consumer"), "gist");
+        let other_schema =
+            OperatorFamilyKey::new(FullName::with_schema("other", "family"), "btree");
+        let loose_consumer =
+            OperatorFamilyKey::new(FullName::with_schema("public", "consumer"), "gist");
+        let class_name = FullName::with_schema("public", "ordering_class");
+        let class_consumer = OperatorFamilyKey::new(class_name.clone(), "gist");
         let member =
             OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_FAMILY, &name, "btree");
         let family = DependencyIdentity::OperatorFamily(key.clone());
+        let extension = DependencyIdentity::Extension("family_probe".into());
+        let removed_class = DependencyIdentity::OperatorClass(name.clone(), "btree".into());
+        let preserved_class = DependencyIdentity::OperatorClass(class_name.clone(), "gist".into());
+        let sort_members = [&loose_consumer, &class_consumer].map(|consumer| {
+            DependencyIdentity::OperatorFamilySortMembers(Arc::new(
+                OperatorFamilySortIdentity::new(consumer, &key),
+            ))
+        });
         assert_eq!(install.extension_membership(&member), Some("family_probe"));
         let detached = schema_creation::apply(
             schema_creation::child(install),
@@ -2198,15 +2219,37 @@ mod test_operator_family_removal {
             detached,
             "ALTER EXTENSION family_probe ADD OPERATOR FAMILY family USING btree;
              ALTER OPERATOR FAMILY public.consumer USING gist
-                ADD OPERATOR 1 === (integer, integer) FOR ORDER BY public.family;",
+                ADD OPERATOR 1 === (integer, integer) FOR ORDER BY public.family;
+             CREATE OPERATOR CLASS public.ordering_class FOR TYPE integer USING gist AS
+                OPERATOR 1 === (integer, integer) FOR ORDER BY public.family,
+                OPERATOR 2 === (integer, integer);",
         )?;
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());
         assert_eq!(parent.extension_membership(&member), Some("family_probe"));
         let parent = parent.freeze();
-        let child = schema_creation::apply(
-            schema_creation::child(parent.clone()),
-            "DROP EXTENSION family_probe CASCADE;",
-        )?;
+        let removed_identities = [&family, &extension, &removed_class]
+            .into_iter()
+            .chain(&sort_members);
+        let parent_edges: Vec<_> = removed_identities
+            .clone()
+            .map(|identity| {
+                (
+                    parent.direct_dependents(identity),
+                    parent.direct_dependencies(identity),
+                )
+            })
+            .collect();
+        for sort_member in &sort_members {
+            let edges = parent.direct_dependencies(sort_member);
+            assert_eq!(edges.len(), 1);
+            assert_eq!(edges[0].target(), &family);
+            assert_eq!(edges[0].kind(), DependencyKind::Owned);
+        }
+        assert!(parent.dependency_targets(&removed_class).contains(&family));
+        assert!(parent.dependency_targets(&family).contains(&extension));
+        assert!(parent.dependency_targets(&extension).contains(&family));
+
+        let child = schema_creation::apply(schema_creation::child(parent.clone()), drop)?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
 
         let child = child.freeze();
@@ -2219,11 +2262,36 @@ mod test_operator_family_removal {
         );
         assert!(child.operator_class_definition(&name, "btree").is_none());
         assert!(child.operator_family(&other_method).is_some());
-        assert_eq!(child.operator_family(&consumer).unwrap().member_count(), 0);
+        assert!(child.operator_family(&other_schema).is_some());
+        assert_eq!(
+            child
+                .operator_family(&loose_consumer)
+                .unwrap()
+                .member_count(),
+            0
+        );
+        let class_family = child.operator_family(&class_consumer).unwrap();
+        assert_eq!(class_family.member_count(), 1);
+        assert!(class_family.sort_families().next().is_none());
+        assert!(
+            child
+                .operator_class_definition(&class_name, "gist")
+                .is_some()
+        );
+        let preserved_family = DependencyIdentity::OperatorFamily(class_consumer.clone());
+        assert!(
+            child
+                .dependency_targets(&preserved_class)
+                .contains(&preserved_family)
+        );
         assert_eq!(child.extension_membership(&member), None);
-        assert!(child.registered_dependents(&family).is_empty());
-        assert!(parent.operator_class_definition(&name, "btree").is_some());
-        assert_eq!(parent.operator_family(&consumer).unwrap().member_count(), 1);
+        for removed in removed_identities.clone() {
+            assert!(
+                child.registered_dependents(removed).is_empty(),
+                "{removed:?}"
+            );
+            assert!(child.dependency_targets(removed).is_empty(), "{removed:?}");
+        }
 
         let recreated = schema_creation::apply(
             schema_creation::child(child),
@@ -2235,34 +2303,59 @@ mod test_operator_family_removal {
             recreated.problems()
         );
         assert_eq!(recreated.operator_family(&key).unwrap().member_count(), 0);
-        assert!(recreated.registered_dependents(&family).is_empty());
+        assert_eq!(recreated.extension_membership(&member), None);
+        for (identity, (dependents, dependencies)) in removed_identities.zip(parent_edges) {
+            assert!(
+                recreated.registered_dependents(identity).is_empty(),
+                "{identity:?}"
+            );
+            assert!(
+                recreated.dependency_targets(identity).is_empty(),
+                "{identity:?}"
+            );
+            assert_eq!(
+                parent.direct_dependents(identity),
+                dependents,
+                "{identity:?}"
+            );
+            assert_eq!(
+                parent.direct_dependencies(identity),
+                dependencies,
+                "{identity:?}"
+            );
+        }
+        assert_eq!(parent.extension_membership(&member), Some("family_probe"));
+        assert!(parent.operator_class_definition(&name, "btree").is_some());
+        assert_eq!(
+            parent
+                .operator_family(&loose_consumer)
+                .unwrap()
+                .member_count(),
+            1
+        );
+        assert_eq!(
+            parent
+                .operator_family(&class_consumer)
+                .unwrap()
+                .member_count(),
+            2
+        );
         Ok(())
     }
 }
 
 #[derive(Debug)]
-pub(super) struct DependentOperatorFamilySortMembers(Arc<(OperatorFamilyKey, OperatorFamilyKey)>);
+pub(super) struct DependentOperatorFamilySortMembers(Arc<OperatorFamilySortIdentity>);
 
 impl DependentOperatorFamilySortMembers {
-    pub(super) fn identity(
-        family: &OperatorFamilyKey,
-        sort_family: &OperatorFamilyKey,
-    ) -> DependencyIdentity {
-        DependencyIdentity::OperatorFamilySortMembers(Arc::new((
-            family.clone(),
-            sort_family.clone(),
-        )))
-    }
-
-    pub(super) fn registration(
-        family: &OperatorFamilyKey,
-        sort_family: &OperatorFamilyKey,
-    ) -> DependencyRegistration {
-        let keys = Arc::new((family.clone(), sort_family.clone()));
+    pub(super) fn registration(identity: OperatorFamilySortIdentity) -> DependencyRegistration {
+        let identity = Arc::new(identity);
+        // GiST and SP-GiST make the sort-family dependency automatic for both
+        // ALTER OPERATOR FAMILY and CREATE OPERATOR CLASS members.
         DependencyRegistration::new(
-            DependencyIdentity::OperatorFamilySortMembers(keys.clone()),
+            DependencyIdentity::OperatorFamilySortMembers(Arc::clone(&identity)),
             DependencyKind::Owned,
-            Arc::new(Self(keys)),
+            Arc::new(Self(identity)),
         )
     }
 }
@@ -2277,9 +2370,11 @@ impl CatalogDependent for DependentOperatorFamilySortMembers {
         context: &mut SchemaFileContext,
         _source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let (family, sort_family) = self.0.as_ref();
-        if let Some(mut definition) = context.operator_family(family).cloned() {
-            definition.remove_sort_members(sort_family);
+        if let Some(mut definition) = context
+            .operator_family(self.0.referencing_family())
+            .cloned()
+        {
+            definition.remove_sort_members(self.0.sort_family());
             context.inner.catalog.store_operator_family(&definition);
         }
         Ok(())

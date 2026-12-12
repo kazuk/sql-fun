@@ -281,8 +281,8 @@ Subsequent statements see the revised membership.
 
 Analysis stops on TRANSFORM targets
 ([#1187](https://github.com/kazuk/sql-fun/issues/1187)) and on foreign tables,
-text search configurations and templates, and array types whose PostgreSQL
-catalog identities are unavailable
+text search configurations, and array types whose PostgreSQL catalog identities
+are unavailable
 ([#1189](https://github.com/kazuk/sql-fun/issues/1189)).
 `sql-fun test` can analyze standalone membership statements against the
 configured catalog and report membership diagnostics for supported targets.

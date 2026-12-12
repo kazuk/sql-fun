@@ -3,8 +3,7 @@ use std::sync::Arc;
 use crate::{
     ast::ObjectKind,
     context::{
-        ExtensionInfoRead, OwnershipInfoRead, TextSearchTemplateInfoRead,
-        TextSearchTemplateInfoWrite,
+        ExtensionInfoRead, TextSearchTemplateInfoRead, TextSearchTemplateInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -33,30 +32,18 @@ impl TextSearchTemplateInfoWrite for SchemaFileContext {
             .catalog
             .text_search_templates
             .insert(name.clone(), Some(definition.clone()));
+        // Keep exact routine bindings in the analysis graph. PostgreSQL omits
+        // dependency rows for pinned objects, but routine identities here carry
+        // no pinning metadata. Removing a template never follows its prerequisites.
+        let action = DependentTextSearchTemplate::registration(name, DependencyKind::Normal);
         for callback in definition.callbacks() {
-            if self.is_pinned_template_callback(callback) {
-                continue;
-            }
             self.register_dependency(
                 DependencyIdentity::Routine(Arc::new(callback.clone())),
-                DependentTextSearchTemplate::registration(name, DependencyKind::Normal),
+                action.clone(),
             );
         }
         self.record_named_extension_member(ObjectKind::TEXT_SEARCH_TEMPLATE, name);
         self
-    }
-}
-
-impl SchemaFileContext {
-    fn is_pinned_template_callback(&self, callback: &OwnershipIdentity) -> bool {
-        // PostgreSQL 15–19 pin the bootstrap routines of these signatures.
-        // The Snowball callbacks are installed after pinning during initdb.
-        !matches!(
-            callback.name().name().as_str(),
-            "dsnowball_init" | "dsnowball_lexize"
-        ) && self
-            .exact_routine_definition(callback)
-            .is_some_and(|routine| routine.is_builtin_catalog_routine())
     }
 }
 
@@ -103,17 +90,20 @@ mod tests {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ExtensionInfoRead, NamedCatalogKind, OwnershipInfoRead, ParseContext,
-            TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
+            BaseParseContext, ExtensionInfoRead, FrozenBaseContext, NamedCatalogKind,
+            OwnershipInfoRead, ParseContext, TextSearchDictionaryInfoRead,
+            TextSearchTemplateInfoRead,
             dependency::{DependencyIdentity, DependencyKind},
         },
         names::FullName,
-        sem::{OwnershipIdentity, TypeReference},
+        sem::{
+            AnalysisError, CreateFunction, FunctionOverloadCollection, FunctionParam,
+            OverloadVariant, OwnershipIdentity, TypeReference,
+        },
         test_helpers::{TestParseContext, schema_creation, search_path::search_path},
     };
 
-    #[test]
-    fn template_lifecycle_across_extension_owners() -> testresult::TestResult {
+    fn fixture() -> Result<FrozenBaseContext, AnalysisError> {
         let mut inventory = TestParseContext::default();
         inventory.set_search_path(&search_path(&["public", "other"]));
         inventory.setup_type(TypeReference::from_master_type_name("internal"));
@@ -132,14 +122,21 @@ mod tests {
                  (INIT = init_cb, LEXIZE = lexize_cb);
              CREATE TEXT SEARCH TEMPLATE other.shared (LEXIZE = public.replacement);
              CREATE TEXT SEARCH DICTIONARY public.dep (TEMPLATE = public.shared);
+             CREATE TEXT SEARCH DICTIONARY other.dep (TEMPLATE = other.shared);
              ALTER EXTENSION template_owner ADD TEXT SEARCH TEMPLATE shared;
              ALTER EXTENSION dictionary_owner ADD TEXT SEARCH DICTIONARY public.dep;",
         )?;
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());
-        let parent = parent.freeze();
+        Ok(parent.freeze())
+    }
+
+    #[test]
+    fn template_lifecycle_across_extension_owners() -> testresult::TestResult {
+        let parent = fixture()?;
         let name = FullName::with_schema("public", "shared");
         let other = FullName::with_schema("other", "shared");
         let dict_name = FullName::with_schema("public", "dep");
+        let other_dictionary = FullName::with_schema("other", "dep");
         let template = DependencyIdentity::TextSearchTemplate(name.clone());
         let dictionary = DependencyIdentity::TextSearchDictionary(dict_name.clone());
         let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_TEMPLATE, &name);
@@ -157,37 +154,6 @@ mod tests {
             assert_normal_edge(&parent, &template, callback);
         }
         assert_normal_edge(&parent, &dictionary, &template);
-
-        let restricted = schema_creation::apply(
-            schema_creation::child(parent.clone()),
-            "DROP EXTENSION template_owner RESTRICT;",
-        )?;
-        assert_eq!(restricted.problems().len(), 1);
-        assert!(restricted.extension_exists("template_owner"));
-        assert!(restricted.extension_exists("dictionary_owner"));
-        assert_eq!(
-            restricted.extension_membership(&member),
-            Some("template_owner")
-        );
-        assert_eq!(
-            restricted.extension_membership(&dict_member),
-            Some("dictionary_owner")
-        );
-        assert!(restricted.text_search_template(&name).is_some());
-        assert!(restricted.text_search_dictionary(&dict_name).is_some());
-        for identity in [&owner, &dict_owner, &template, &dictionary]
-            .into_iter()
-            .chain(&callbacks)
-        {
-            assert_eq!(
-                restricted.dependency_targets(identity),
-                parent.dependency_targets(identity)
-            );
-            assert_eq!(
-                restricted.direct_dependents(identity),
-                parent.direct_dependents(identity)
-            );
-        }
 
         let detached = schema_creation::apply(
             schema_creation::child(parent.clone()),
@@ -220,10 +186,10 @@ mod tests {
         assert_eq!(removed.extension_membership(&member), None);
         assert_eq!(removed.extension_membership(&dict_member), None);
         for identity in [&template, &dictionary, &owner, &dict_owner] {
-            assert!(removed.dependency_targets(identity).is_empty());
+            assert!(removed.direct_dependencies(identity).is_empty());
             assert!(removed.direct_dependents(identity).is_empty());
         }
-        assert_visible_templates(&removed, &parent, &[&other]);
+        assert_visible(&removed, &parent, &[&other], &[&other_dictionary]);
 
         let recreated = schema_creation::apply(
             removed,
@@ -249,13 +215,154 @@ mod tests {
         }
         assert!(recreated.text_search_dictionary(&dict_name).is_none());
         assert_eq!(recreated.extension_membership(&member), None);
-        assert_visible_templates(&recreated, &parent, &[&other, &name]);
+        assert_visible(&recreated, &parent, &[&other, &name], &[&other_dictionary]);
+        assert_eq!(
+            recreated
+                .text_search_dictionary(&other_dictionary)
+                .unwrap()
+                .template(),
+            &other,
+        );
         assert_eq!(parent.extension_membership(&member), Some("template_owner"));
         assert_eq!(
             parent.extension_membership(&dict_member),
             Some("dictionary_owner")
         );
         assert_normal_edge(&parent, &dictionary, &template);
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::restrict("DROP EXTENSION template_owner RESTRICT;")]
+    #[case::duplicate_add("ALTER EXTENSION template_owner ADD TEXT SEARCH TEMPLATE shared;")]
+    #[case::wrong_owner(
+        "ALTER EXTENSION dictionary_owner DROP TEXT SEARCH TEMPLATE public.shared;"
+    )]
+    fn rejected_transition_preserves_catalog(#[case] sql: &str) -> testresult::TestResult {
+        let parent = fixture()?;
+        let template_names = [
+            FullName::with_schema("public", "shared"),
+            FullName::with_schema("other", "shared"),
+        ];
+        let dictionary_names = [
+            FullName::with_schema("public", "dep"),
+            FullName::with_schema("other", "dep"),
+        ];
+        let mut identities = vec![
+            DependencyIdentity::Extension("template_owner".into()),
+            DependencyIdentity::Extension("dictionary_owner".into()),
+        ];
+        for name in &template_names {
+            identities.push(DependencyIdentity::TextSearchTemplate(name.clone()));
+            identities.extend(
+                parent
+                    .text_search_template(name)
+                    .unwrap()
+                    .callbacks()
+                    .map(|routine| DependencyIdentity::Routine(routine.clone().into())),
+            );
+        }
+        for name in &dictionary_names {
+            identities.push(DependencyIdentity::TextSearchDictionary(name.clone()));
+        }
+
+        let inspect = |catalog: &dyn BaseParseContext| {
+            let definitions = template_names
+                .iter()
+                .map(|name| {
+                    let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_TEMPLATE, name);
+                    let callbacks = catalog
+                        .text_search_template(name)
+                        .unwrap()
+                        .callbacks()
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    (
+                        callbacks,
+                        catalog.extension_membership(&member).map(str::to_owned),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let dictionaries = dictionary_names
+                .iter()
+                .map(|name| {
+                    let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_DICTIONARY, name);
+                    (
+                        catalog
+                            .text_search_dictionary(name)
+                            .unwrap()
+                            .template()
+                            .clone(),
+                        catalog.extension_membership(&member).map(str::to_owned),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let edges = identities
+                .iter()
+                .map(|identity| {
+                    (
+                        catalog.dependency_targets(identity).to_vec(),
+                        catalog.direct_dependencies(identity),
+                        catalog.direct_dependents(identity),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let extensions =
+                ["template_owner", "dictionary_owner"].map(|name| catalog.extension_exists(name));
+            (definitions, dictionaries, edges, extensions)
+        };
+        let before = inspect(&parent);
+        let rejected = schema_creation::apply(schema_creation::child(parent.clone()), sql)?;
+        assert_eq!(rejected.problems().len(), 1);
+        assert_eq!(inspect(&rejected), before);
+        assert_eq!(inspect(&parent), before);
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::bootstrap("dsimple_init", "dsimple_lexize")]
+    #[case::snowball("dsnowball_init", "dsnowball_lexize")]
+    fn keeps_exact_builtin_callback_bindings(
+        #[case] init: &str,
+        #[case] lexize: &str,
+    ) -> testresult::TestResult {
+        let mut inventory = TestParseContext::default();
+        let internal = TypeReference::from_master_type_name("internal");
+        inventory.setup_type(internal.clone());
+        let mut catalog = schema_creation::child(inventory.freeze());
+        for (name, arity) in [(init, 1), (lexize, 4)] {
+            let param = FunctionParam::new_input_param(&None, &Some(internal.clone()), &None);
+            let overload =
+                OverloadVariant::new(&Some(internal.clone()), &vec![param; arity], false, false);
+            let name = FullName::with_schema("pg_catalog", name);
+            let mut routine =
+                CreateFunction::new(&name, &FunctionOverloadCollection::new(&[overload]), &None);
+            routine.set_builtin_properties(false, false);
+            catalog.inner.catalog.functions.insert(&name, &routine);
+        }
+        let catalog = schema_creation::apply(
+            catalog,
+            &format!(
+                "CREATE TEXT SEARCH TEMPLATE public.probe (INIT = pg_catalog.{init}, LEXIZE = pg_catalog.{lexize});"
+            ),
+        )?;
+        assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
+        let name = FullName::with_schema("public", "probe");
+        let template = DependencyIdentity::TextSearchTemplate(name.clone());
+        let definition = catalog.text_search_template(&name).unwrap();
+        assert_eq!(catalog.direct_dependencies(&template).len(), 2);
+        for (callback, (expected, arity)) in definition.callbacks().zip([(init, 1), (lexize, 4)]) {
+            assert_eq!(
+                callback.name(),
+                &FullName::with_schema("pg_catalog", expected)
+            );
+            assert_eq!(callback.arguments().unwrap().len(), arity);
+            assert_normal_edge(
+                &catalog,
+                &template,
+                &DependencyIdentity::Routine(callback.clone().into()),
+            );
+        }
         Ok(())
     }
 
@@ -299,7 +406,12 @@ mod tests {
         source: &DependencyIdentity,
         target: &DependencyIdentity,
     ) {
-        assert!(catalog.dependency_targets(source).contains(target));
+        assert!(
+            catalog
+                .direct_dependencies(source)
+                .iter()
+                .any(|edge| { edge.target() == target && edge.kind() == DependencyKind::Normal })
+        );
         assert!(
             catalog.direct_dependents(target).iter().any(|edge| {
                 edge.dependent() == source && edge.kind() == DependencyKind::Normal
@@ -307,12 +419,14 @@ mod tests {
         );
     }
 
-    fn assert_visible_templates(
+    fn assert_visible(
         catalog: &impl BaseParseContext,
         parent: &impl BaseParseContext,
-        expected: &[&FullName],
+        templates: &[&FullName],
+        dictionaries: &[&FullName],
     ) {
-        let mut visible = Vec::new();
+        let mut visible_templates = Vec::new();
+        let mut visible_dictionaries = Vec::new();
         for layer in [catalog as &dyn BaseParseContext, parent] {
             layer.local_named_objects(&mut |kind, name| {
                 if matches!(kind, NamedCatalogKind::TextSearchTemplate)
@@ -321,11 +435,24 @@ mod tests {
                         .zip(layer.text_search_template(name))
                         .is_some_and(|(effective, local)| std::ptr::eq(effective, local))
                 {
-                    visible.push(name.clone());
+                    visible_templates.push(name.clone());
+                }
+                if matches!(kind, NamedCatalogKind::TextSearchDictionary)
+                    && catalog
+                        .text_search_dictionary(name)
+                        .zip(layer.text_search_dictionary(name))
+                        .is_some_and(|(effective, local)| std::ptr::eq(effective, local))
+                {
+                    visible_dictionaries.push(name.clone());
                 }
             });
         }
-        visible.sort_by_key(ToString::to_string);
-        assert_eq!(visible.iter().collect::<Vec<_>>(), expected);
+        visible_templates.sort_by_key(ToString::to_string);
+        visible_dictionaries.sort_by_key(ToString::to_string);
+        assert_eq!(visible_templates.iter().collect::<Vec<_>>(), templates);
+        assert_eq!(
+            visible_dictionaries.iter().collect::<Vec<_>>(),
+            dictionaries
+        );
     }
 }

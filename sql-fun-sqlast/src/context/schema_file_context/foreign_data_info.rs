@@ -1,3 +1,5 @@
+//! Catalog visibility and dependency removal for foreign-data wrappers and servers.
+
 use std::sync::Arc;
 
 use crate::{
@@ -35,9 +37,8 @@ impl crate::context::ForeignServerInfoWrite for SchemaFileContext {
             .foreign_servers
             .insert(definition.name().to_owned(), Some(definition.clone()));
         self.register_dependency(
-            DependencyIdentity::ForeignDataWrapper(definition.wrapper().to_owned()),
-            DependentForeignData::Server(definition.name().to_owned())
-                .registration(DependencyKind::Normal),
+            DependencyIdentity::foreign_data_wrapper(definition.wrapper()),
+            DependentForeignData::server(definition.name()).registration(DependencyKind::Normal),
         );
         self.record_named_extension_member(
             ObjectKind::FOREIGN_SERVER,
@@ -77,6 +78,10 @@ pub(super) enum DependentForeignData {
 }
 
 impl DependentForeignData {
+    fn server(name: &str) -> Self {
+        Self::Server(name.to_owned())
+    }
+
     pub(super) fn extension_registration(
         context: &SchemaFileContext,
         member: &OwnershipIdentity,
@@ -86,9 +91,7 @@ impl DependentForeignData {
             ObjectKind::FOREIGN_DATA_WRAPPER => {
                 Self::Wrapper(context.foreign_data_wrapper(name)?.name().to_owned())
             }
-            ObjectKind::FOREIGN_SERVER => {
-                Self::Server(context.foreign_server(name)?.name().to_owned())
-            }
+            ObjectKind::FOREIGN_SERVER => Self::server(context.foreign_server(name)?.name()),
             _ => return None,
         };
         Some(action.registration(DependencyKind::ExtensionMember))
@@ -96,8 +99,8 @@ impl DependentForeignData {
 
     fn registration(self, kind: DependencyKind) -> DependencyRegistration {
         let identity = match &self {
-            Self::Wrapper(name) => DependencyIdentity::ForeignDataWrapper(name.clone()),
-            Self::Server(name) => DependencyIdentity::ForeignServer(name.clone()),
+            Self::Wrapper(name) => DependencyIdentity::foreign_data_wrapper(name),
+            Self::Server(name) => DependencyIdentity::foreign_server(name),
         };
         DependencyRegistration::new(identity, kind, Arc::new(self))
     }
@@ -173,8 +176,8 @@ mod test_foreign_data_removal {
             r#"CREATE SERVER "Exact.Name" FOREIGN DATA WRAPPER "Exact.Name""#,
             script,
         )?;
-        let wrapper = DependencyIdentity::ForeignDataWrapper("Exact.Name".into());
-        let server = DependencyIdentity::ForeignServer("Exact.Name".into());
+        let wrapper = DependencyIdentity::foreign_data_wrapper("Exact.Name");
+        let server = DependencyIdentity::foreign_server("Exact.Name");
         let name = FullName::from_local_name("Exact.Name");
         let wrapper_member = OwnershipIdentity::named(ObjectKind::FOREIGN_DATA_WRAPPER, &name);
         let server_member = OwnershipIdentity::named(ObjectKind::FOREIGN_SERVER, &name);
@@ -282,8 +285,8 @@ mod test_foreign_data_removal {
             ownership_context(),
         )?;
         let parent = parent.freeze();
-        let wrapper = DependencyIdentity::ForeignDataWrapper("wrapper".into());
-        let server = DependencyIdentity::ForeignServer("server".into());
+        let wrapper = DependencyIdentity::foreign_data_wrapper("wrapper");
+        let server = DependencyIdentity::foreign_server("server");
 
         let detached_wrapper = schema_postgres(
             "

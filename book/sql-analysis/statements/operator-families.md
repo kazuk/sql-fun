@@ -13,6 +13,16 @@ this way. Dropping an independent membership leaves the operator or routine
 itself available. If any requested change fails, the entire statement leaves
 the family unchanged.
 
+An operator family can be added to or detached from an extension with
+`ALTER EXTENSION … ADD/DROP OPERATOR FAMILY … USING …`. When a
+[DROP TABLE cascade](drop-table.md) removes the extension, its operator
+families are removed and their names are available for reuse with the same
+access method.
+
+A standalone `CREATE OPERATOR FAMILY` declaration in commands that render
+SQL reports `query_deparse`. Schema files can still declare the family.
+Rendering is tracked in [#1561](https://github.com/kazuk/sql-fun/issues/1561).
+
 For `ADD FUNCTION`, sql-fun records the routine name. Supply associated
 types explicitly when they cannot be derived from the SQL signature.
 PostgreSQL checks the named routine and its native calling contract.

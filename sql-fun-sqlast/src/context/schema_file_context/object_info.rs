@@ -8,7 +8,10 @@ use crate::{
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
             cast_info::DependentCast,
-            dependency::{DependentNamedType, DependentOperator, DependentOperatorClass},
+            dependency::{
+                DependentNamedType, DependentOperator, DependentOperatorClass,
+                DependentOperatorFamily,
+            },
             func_info::DependentRoutine,
             sequence_info::OwnedSequence,
             table_info::DependentTable,
@@ -221,6 +224,7 @@ impl SchemaFileContext {
             }
             ObjectKind::OPERATOR => DependentOperator::extension_registration(member),
             ObjectKind::OPERATOR_CLASS => DependentOperatorClass::extension_registration(member),
+            ObjectKind::OPERATOR_FAMILY => DependentOperatorFamily::extension_registration(member),
             ObjectKind::CAST => DependentCast::extension_registration(member),
             _ => None,
         }

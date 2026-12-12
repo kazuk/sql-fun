@@ -3,8 +3,8 @@ use crate::{
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, CatalogNameLookup, Kind, OwnershipIdentity,
-        OwnershipLookup, SourcePathWithSpan, ownership::RequestedIdentity,
+        AnalysisError, AnalysisProblem, CatalogNameLookup, Kind, OperatorFamilyKey,
+        OwnershipIdentity, OwnershipLookup, SourcePathWithSpan, ownership::RequestedIdentity,
         search_path::expand_relation_search_path,
     },
 };
@@ -153,6 +153,17 @@ impl ExtensionMembershipChange {
                 return Self::resolve_relation(ast, context, Kind::MaterializedView);
             }
             ObjectKind::SEQUENCE => return Self::resolve_relation(ast, context, Kind::Sequence),
+            ObjectKind::OPERATOR_FAMILY => {
+                let (name, method) = ast.access_method_target().expect("operator family target");
+                let identity = |name| OwnershipIdentity::with_access_method(kind, name, method);
+                return Ok(
+                    if let Some(key) = OperatorFamilyKey::resolve(name, method, context)? {
+                        OwnershipLookup::resolved(&identity(key.name()))
+                    } else {
+                        OwnershipLookup::not_found(&identity(&FullName::from_ast_name(name)?))
+                    },
+                );
+            }
             ObjectKind::OPERATOR_CLASS => {
                 let (name, method) = ast.access_method_target().expect("operator class target");
                 let name = FullName::from_ast_name(name)?;

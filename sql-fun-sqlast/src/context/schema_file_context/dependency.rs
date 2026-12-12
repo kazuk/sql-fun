@@ -2098,6 +2098,195 @@ impl CatalogDependent for DependentOperator {
 }
 
 #[derive(Debug)]
+pub(super) struct DependentOperatorFamily(OperatorFamilyKey);
+
+impl DependentOperatorFamily {
+    pub(super) fn extension_registration(
+        member: &OwnershipIdentity,
+    ) -> Option<DependencyRegistration> {
+        let key = OperatorFamilyKey::new(member.name().clone(), member.access_method()?);
+        Some(DependencyRegistration::new(
+            DependencyIdentity::OperatorFamily(key.clone()),
+            DependencyKind::ExtensionMember,
+            Arc::new(Self(key)),
+        ))
+    }
+}
+
+impl CatalogDependent for DependentOperatorFamily {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        let key = &self.0;
+        let member = OwnershipIdentity::with_access_method(
+            ObjectKind::OPERATOR_FAMILY,
+            key.name(),
+            key.method(),
+        );
+        if let Some(extension) = context.extension_membership(&member) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &member, source.source_span());
+            context.inner.catalog.apply_extension_membership(&change);
+        }
+        let catalog = &mut context.inner.catalog;
+        catalog.clear_operator_family_registrations(key);
+        catalog.operator_families.insert(key.clone(), None);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_operator_family_removal {
+    use crate::{
+        ast::ObjectKind,
+        context::{
+            BaseParseContext, ConflictInfoRead, ExtensionInfoRead, OperatorFamilyInfoRead,
+            ParseContext, dependency::DependencyIdentity,
+        },
+        names::{FullName, SchemaName},
+        sem::{OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
+        test_helpers::{conflict_masters::Masters, schema_creation},
+    };
+
+    #[test]
+    fn extension_family_removal_masks_inherited_state() -> testresult::TestResult {
+        let mut builtin = Masters::new().context();
+        builtin.setup_type(PgBuiltInType::bool());
+        builtin.setup_type(PgBuiltInType::int4());
+        let mut context = schema_creation::child(builtin.freeze());
+        context.set_search_path(&[SchemaName::from("public")]);
+        let mut context = schema_creation::apply(
+            context,
+            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
+             CREATE ACCESS METHOD gist TYPE INDEX HANDLER handler;
+             CREATE OPERATOR FAMILY public.family USING gist;
+             CREATE FUNCTION matches(integer, integer) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
+             CREATE OPERATOR === (LEFTARG = integer, RIGHTARG = integer, FUNCTION = matches);
+             CREATE OPERATOR FAMILY public.consumer USING gist;",
+        )?;
+        context.enter_extension_script("family_probe", Some("public"));
+        let install = schema_creation::apply(
+            context,
+            "CREATE OPERATOR CLASS public.family FOR TYPE integer USING btree
+                 AS OPERATOR 3 === (integer, integer);",
+        )?;
+        assert!(install.problems().is_empty(), "{:?}", install.problems());
+        let install = install.freeze();
+
+        let name = FullName::with_schema("public", "family");
+        let key = OperatorFamilyKey::new(name.clone(), "btree");
+        let other_method = OperatorFamilyKey::new(name.clone(), "gist");
+        let consumer = OperatorFamilyKey::new(FullName::with_schema("public", "consumer"), "gist");
+        let member =
+            OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_FAMILY, &name, "btree");
+        let family = DependencyIdentity::OperatorFamily(key.clone());
+        assert_eq!(install.extension_membership(&member), Some("family_probe"));
+        let detached = schema_creation::apply(
+            schema_creation::child(install),
+            "ALTER EXTENSION family_probe DROP OPERATOR FAMILY public.family USING btree;",
+        )?;
+        assert!(detached.problems().is_empty(), "{:?}", detached.problems());
+        assert_eq!(detached.extension_membership(&member), None);
+        assert!(detached.operator_family(&key).is_some());
+        let parent = schema_creation::apply(
+            detached,
+            "ALTER EXTENSION family_probe ADD OPERATOR FAMILY family USING btree;
+             ALTER OPERATOR FAMILY public.consumer USING gist
+                ADD OPERATOR 1 === (integer, integer) FOR ORDER BY public.family;",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        assert_eq!(parent.extension_membership(&member), Some("family_probe"));
+        let parent = parent.freeze();
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP EXTENSION family_probe CASCADE;",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+
+        let child = child.freeze();
+        assert!(child.operator_family(&key).is_none());
+        assert!(
+            !child
+                .operator_families()
+                .iter()
+                .any(|family| family.key() == &key)
+        );
+        assert!(child.operator_class_definition(&name, "btree").is_none());
+        assert!(child.operator_family(&other_method).is_some());
+        assert_eq!(child.operator_family(&consumer).unwrap().member_count(), 0);
+        assert_eq!(child.extension_membership(&member), None);
+        assert!(child.registered_dependents(&family).is_empty());
+        assert!(parent.operator_class_definition(&name, "btree").is_some());
+        assert_eq!(parent.operator_family(&consumer).unwrap().member_count(), 1);
+
+        let recreated = schema_creation::apply(
+            schema_creation::child(child),
+            "CREATE OPERATOR FAMILY public.family USING btree;",
+        )?;
+        assert!(
+            recreated.problems().is_empty(),
+            "{:?}",
+            recreated.problems()
+        );
+        assert_eq!(recreated.operator_family(&key).unwrap().member_count(), 0);
+        assert!(recreated.registered_dependents(&family).is_empty());
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct DependentOperatorFamilySortMembers(Arc<(OperatorFamilyKey, OperatorFamilyKey)>);
+
+impl DependentOperatorFamilySortMembers {
+    pub(super) fn identity(
+        family: &OperatorFamilyKey,
+        sort_family: &OperatorFamilyKey,
+    ) -> DependencyIdentity {
+        DependencyIdentity::OperatorFamilySortMembers(Arc::new((
+            family.clone(),
+            sort_family.clone(),
+        )))
+    }
+
+    pub(super) fn registration(
+        family: &OperatorFamilyKey,
+        sort_family: &OperatorFamilyKey,
+    ) -> DependencyRegistration {
+        let keys = Arc::new((family.clone(), sort_family.clone()));
+        DependencyRegistration::new(
+            DependencyIdentity::OperatorFamilySortMembers(keys.clone()),
+            DependencyKind::Owned,
+            Arc::new(Self(keys)),
+        )
+    }
+}
+
+impl CatalogDependent for DependentOperatorFamilySortMembers {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        _source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        let (family, sort_family) = self.0.as_ref();
+        if let Some(mut definition) = context.operator_family(family).cloned() {
+            definition.remove_sort_members(sort_family);
+            context.inner.catalog.store_operator_family(&definition);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
 pub(super) struct DependentOperatorClass(FullName, String);
 
 impl DependentOperatorClass {
@@ -2132,10 +2321,12 @@ impl CatalogDependent for DependentOperatorClass {
             return AnalysisError::raise_unexpected_input("dependent operator class is missing");
         };
         let key = OperatorFamilyKey::new(class.family().qualified_name(), &self.1);
-        let Some(mut family) = context.operator_family(&key).cloned() else {
+        if let Some(mut family) = context.operator_family(&key).cloned() {
+            family.remove_class_members(&self.0);
+            context.inner.catalog.store_operator_family(&family);
+        } else if !source.removes_operator_family(&key) {
             return AnalysisError::raise_unexpected_input("dependent operator family is missing");
-        };
-        family.remove_class_members(&self.0);
+        }
         let identity =
             OwnershipIdentity::with_access_method(ObjectKind::OPERATOR_CLASS, &self.0, &self.1);
         if let Some(extension) = context.extension_membership(&identity) {
@@ -2143,7 +2334,10 @@ impl CatalogDependent for DependentOperatorClass {
                 ExtensionMembershipChange::removed(extension, &identity, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
         }
-        context.apply_operator_family_removal(&family, std::slice::from_ref(&self.0));
+        context
+            .inner
+            .catalog
+            .remove_operator_class(&self.0, &self.1);
         Ok(())
     }
 }

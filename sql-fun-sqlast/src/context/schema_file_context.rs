@@ -1,6 +1,6 @@
 use self::{
     cast_info::DependentCast,
-    dependency::{DependentOperator, DependentOperatorClass},
+    dependency::{DependentOperator, DependentOperatorClass, DependentOperatorFamilySortMembers},
 };
 use crate::context::trigger_info::DependentTrigger;
 use crate::sem::TableId;
@@ -135,7 +135,7 @@ pub(super) struct SchemaCatalog {
     text_search_dictionaries: std::collections::HashMap<FullName, TextSearchDictionaryDefinition>,
     operator_classes: Vec<OperatorClassDefinition>,
     removed_operator_classes: std::collections::HashSet<(FullName, String)>,
-    operator_families: std::collections::HashMap<OperatorFamilyKey, OperatorFamily>,
+    operator_families: std::collections::HashMap<OperatorFamilyKey, Option<OperatorFamily>>,
     triggers: std::collections::HashMap<TriggerIdentity, Option<CreateTrigger>>,
     args: SqlFunArgs,
     metadata: ::sql_fun_core::SqlFunMetadata,
@@ -598,22 +598,10 @@ impl SchemaFileContext {
         family: &OperatorFamily,
         classes: &[FullName],
     ) {
-        let method = family.key().method();
         for name in classes {
             self.inner
                 .catalog
-                .operator_classes
-                .retain(|class| class.access_method() != method || !class.matches_name(name));
-            self.inner
-                .catalog
-                .removed_operator_classes
-                .insert((name.clone(), method.to_owned()));
-            self.inner
-                .catalog
-                .clear_dependency_sources(&DependencyIdentity::OperatorClass(
-                    name.clone(),
-                    method.to_owned(),
-                ));
+                .remove_operator_class(name, family.key().method());
         }
         self.inner.catalog.store_operator_family(family);
     }
@@ -953,6 +941,7 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
     fn operator_families(&self) -> Vec<&OperatorFamily> {
         self.operator_families
             .values()
+            .filter_map(Option::as_ref)
             .chain(
                 self.base
                     .operator_families()
@@ -996,7 +985,7 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
 
     fn operator_family(&self, key: &OperatorFamilyKey) -> Option<&OperatorFamily> {
         if let Some(family) = self.operator_families.get(key) {
-            Some(family)
+            family.as_ref()
         } else {
             self.base.operator_family(key)
         }
@@ -1004,15 +993,46 @@ impl crate::context::OperatorFamilyInfoRead for SchemaCatalog {
 }
 
 impl SchemaCatalog {
+    fn remove_operator_class(&mut self, name: &FullName, method: &str) {
+        self.operator_classes
+            .retain(|class| class.access_method() != method || !class.matches_name(name));
+        self.removed_operator_classes
+            .insert((name.clone(), method.to_owned()));
+        self.clear_dependency_sources(&DependencyIdentity::OperatorClass(
+            name.clone(),
+            method.to_owned(),
+        ));
+    }
+
+    fn clear_operator_family_registrations(&mut self, key: &OperatorFamilyKey) {
+        let Some(previous) = self.operator_family(key) else {
+            return;
+        };
+        let sort_families: std::collections::HashSet<_> =
+            previous.sort_families().cloned().collect();
+        let registrations = previous.removal_registrations();
+        for sort_family in sort_families {
+            self.unregister_dependency(
+                &DependencyIdentity::OperatorFamily(sort_family.clone()),
+                &DependentOperatorFamilySortMembers::identity(key, &sort_family),
+            );
+        }
+        for registration in registrations {
+            self.update_operator_dependent(registration.operator(), &registration.target(), None);
+        }
+    }
+
     fn store_operator_family(&mut self, family: &OperatorFamily) {
-        if let Some(previous) = self.operator_family(family.key()) {
-            for registration in previous.removal_registrations() {
-                self.update_operator_dependent(
-                    registration.operator(),
-                    &registration.target(),
-                    None,
-                );
+        self.clear_operator_family_registrations(family.key());
+        let sort_families: std::collections::HashSet<_> = family.sort_families().collect();
+        for sort_family in sort_families {
+            if sort_family == family.key() {
+                continue;
             }
+            self.register_dependency(
+                DependencyIdentity::OperatorFamily(sort_family.clone()),
+                DependentOperatorFamilySortMembers::registration(family.key(), sort_family),
+            );
         }
         for registration in family.removal_registrations() {
             self.update_operator_dependent(
@@ -1022,7 +1042,7 @@ impl SchemaCatalog {
             );
         }
         self.operator_families
-            .insert(family.key().clone(), family.clone());
+            .insert(family.key().clone(), Some(family.clone()));
     }
 }
 
@@ -1040,12 +1060,17 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
             class.qualified_name(),
             class.access_method().to_owned(),
         ));
-        let edge = DependencyRegistration::new(dependent, DependencyKind::Normal, action);
+        let edge =
+            DependencyRegistration::new(dependent.clone(), DependencyKind::Normal, action.clone());
         for reference in class.declared_type_references() {
             self.inner
                 .catalog
                 .register_type_action(reference, edge.clone());
         }
+        self.register_dependency(
+            DependencyIdentity::OperatorFamily(family.key().clone()),
+            DependencyRegistration::new(dependent, DependencyKind::Owned, action),
+        );
         self.record_extension_member(&OwnershipIdentity::with_access_method(
             ObjectKind::OPERATOR_CLASS,
             &class.qualified_name(),
@@ -1056,7 +1081,16 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
     }
 
     fn publish_operator_family(mut self, family: &OperatorFamily) -> Self {
+        let key = family.key();
+        let creating = self.operator_family(key).is_none();
         self.inner.catalog.store_operator_family(family);
+        if creating {
+            self.record_extension_member(&OwnershipIdentity::with_access_method(
+                ObjectKind::OPERATOR_FAMILY,
+                key.name(),
+                key.method(),
+            ));
+        }
         self
     }
 }
@@ -1286,8 +1320,10 @@ impl BaseParseContext for SchemaCatalog {
                 &class.qualified_name(),
             );
         }
-        for key in self.operator_families.keys() {
-            visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
+        for (key, family) in &self.operator_families {
+            if family.is_some() {
+                visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
+            }
         }
         self.types.visit_names(|name| {
             if !self.renamed_types.contains(name) {

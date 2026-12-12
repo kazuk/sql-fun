@@ -6,9 +6,9 @@ use crate::{
     names::{ColumnName, FullName},
     sem::{
         AlterConstraint, AlterTable, AnalysisError, ColumnDrop, CreateTable, DropExtension,
-        DropFunction, DropSequence, DropTable, DropView, OperatorIdentity, OwnershipIdentity,
-        RuleIdentity, SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, ViewDropCause,
-        ViewId,
+        DropFunction, DropSequence, DropTable, DropView, OperatorFamilyKey, OperatorIdentity,
+        OwnershipIdentity, RuleIdentity, SourcePathWithSpan, TableId, TriggerIdentity,
+        TypeReference, ViewDropCause, ViewId,
     },
 };
 use std::{
@@ -59,6 +59,10 @@ pub enum DependencyIdentity {
     Cast(Arc<CastIdentity>),
     /// A PostgreSQL operator class qualified by name and index access method.
     OperatorClass(FullName, String),
+    /// A PostgreSQL operator family qualified by name and index access method.
+    OperatorFamily(OperatorFamilyKey),
+    /// Members of one operator family that use the second family for sorting.
+    OperatorFamilySortMembers(Arc<(OperatorFamilyKey, OperatorFamilyKey)>),
     /// A rule in its bound relation namespace.
     Rule(Arc<RuleIdentity>),
     /// A trigger in its bound relation namespace.
@@ -169,6 +173,8 @@ impl DependencyIdentity {
             }
             Self::Routine(identity) => Some(identity.name()),
             Self::OperatorClass(name, _) => Some(name),
+            Self::OperatorFamily(key) => Some(key.name()),
+            Self::OperatorFamilySortMembers(keys) => Some(keys.0.name()),
             Self::Rule(identity) => Some(identity.name()),
             Self::Trigger(identity) => Some(identity.name()),
             Self::View(id)
@@ -207,6 +213,8 @@ impl DependencyIdentity {
             | Self::InlineForeignKey(..)
             | Self::Operator(_)
             | Self::OperatorClass(..)
+            | Self::OperatorFamily(_)
+            | Self::OperatorFamilySortMembers(_)
             | Self::Cast(..)
             | Self::Type(_)
             | Self::Routine(_)
@@ -413,6 +421,12 @@ impl<'a> DependencyRemovalSource<'a> {
         self.dependents
             .iter()
             .any(|edge| edge.dependent().is_relation(name))
+    }
+
+    pub(crate) fn removes_operator_family(self, key: &OperatorFamilyKey) -> bool {
+        self.dependents.iter().any(|edge| {
+            matches!(edge.dependent(), DependencyIdentity::OperatorFamily(family) if family == key)
+        })
     }
 
     pub(crate) fn removes_table(self, id: TableId) -> bool {

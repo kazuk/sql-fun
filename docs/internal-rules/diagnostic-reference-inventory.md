@@ -260,6 +260,10 @@ and unresolved-argument outcomes. The guarded reporter emits only failure
 outcomes. The existing analysis-stage code covers extension membership
 validation errors.
 
+Operator-family membership (#1528) adds one resolved and one missing lookup
+constructor. The existing membership reporter emits the missing-target outcome
+when the exact family cannot be resolved.
+
 Production entry points come from the root/workspace Cargo manifests, including
 explicit binary paths and nested workspace members. The scanner follows ordinary
 modules and explicit path attributes, excluding test-only modules. Unsupported

@@ -31,7 +31,7 @@ impl CatalogDependent for DependentRule {
         context: &mut SchemaFileContext,
         _source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        remove_rule(context, &self.0)
+        self.0.remove_rule(context)
     }
 }
 
@@ -124,51 +124,49 @@ pub trait RuleInfoWrite: BaseParseContext + TableInfoWrite + Sized {
     where
         Self: ParseContext,
     {
-        update_rule_link(&mut self, target, identity, associate)?;
+        identity.update_rule_link(&mut self, target, associate)?;
         Ok(self)
     }
 }
 
-pub(crate) fn remove_rule(
-    context: &mut impl ParseContext,
-    identity: &RuleIdentity,
-) -> Result<(), AnalysisError> {
-    if let Some(target) = identity.current_target(context).cloned() {
-        update_rule_link(context, &target, identity, false)?;
-    }
-    context.store_rule(identity, None);
-    Ok(())
-}
-
-fn update_rule_link(
-    context: &mut impl ParseContext,
-    target: &FullName,
-    identity: &RuleIdentity,
-    associate: bool,
-) -> Result<(), AnalysisError> {
-    let binding = identity.clone().bind_in_catalog(context);
-    let identity = &binding;
-    if let Some(mut table) = context.get_table(&TableName::from(target.clone())).cloned() {
-        if associate {
-            table.associate_rule(identity);
-        } else {
-            table.dissociate_rule(identity);
-        }
-        context.insert_create_table(target, &table);
-    } else if let Some(mut view) = context.get_view(&ViewName::from_full_name(target)).cloned() {
-        if associate {
-            view.associate_rule(identity);
-        } else {
-            view.dissociate_rule(identity);
-        }
-        context.store_rule_view(target, &view);
-    } else {
-        context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::target(target)))?;
-    }
-    Ok(())
-}
-
 impl RuleIdentity {
+    pub(crate) fn remove_rule(&self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
+        if let Some(target) = self.current_target(context).cloned() {
+            self.update_rule_link(context, &target, false)?;
+        }
+        context.store_rule(self, None);
+        Ok(())
+    }
+
+    fn update_rule_link(
+        &self,
+        context: &mut impl ParseContext,
+        target: &FullName,
+        associate: bool,
+    ) -> Result<(), AnalysisError> {
+        let binding = self.clone().bind_in_catalog(context);
+        let identity = &binding;
+        if let Some(mut table) = context.get_table(&TableName::from(target.clone())).cloned() {
+            if associate {
+                table.associate_rule(identity);
+            } else {
+                table.dissociate_rule(identity);
+            }
+            context.insert_create_table(target, &table);
+        } else if let Some(mut view) = context.get_view(&ViewName::from_full_name(target)).cloned()
+        {
+            if associate {
+                view.associate_rule(identity);
+            } else {
+                view.dissociate_rule(identity);
+            }
+            context.store_rule_view(target, &view);
+        } else {
+            context.report_analysis_problem(AnalysisProblem::rule(&RuleProblem::target(target)))?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn bind_in_catalog(self, catalog: &impl BaseParseContext) -> Self {
         let Some(name) = self.target() else {
             return self;

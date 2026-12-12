@@ -19,7 +19,7 @@ CREATE UNIQUE INDEX adopt_sort ON adopt_candidates (id NULLS FIRST);
 CREATE UNIQUE INDEX adopt_pattern ON adopt_candidates (label text_pattern_ops);
 CREATE UNIQUE INDEX adopt_collation ON adopt_candidates (label COLLATE "C");
 CREATE UNIQUE INDEX adopt_default ON adopt_candidates (label COLLATE pg_catalog."default" text_ops ASC NULLS LAST);
-CREATE UNIQUE INDEX adopt_nd ON adopt_candidates (id) NULLS NOT DISTINCT;
+CREATE UNIQUE INDEX adopt_nulls_not_distinct ON adopt_candidates (id) NULLS NOT DISTINCT;
 CREATE UNIQUE INDEX adopt_second ON adopt_items (id);
 CREATE TABLE adopt_partitioned (id integer) PARTITION BY RANGE (id);
 CREATE UNIQUE INDEX adopt_partitioned_idx ON adopt_partitioned (id);

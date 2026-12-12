@@ -190,7 +190,7 @@
   },
   {
     "name": "nulls-not-distinct-primary-key",
-    "sql": "ALTER TABLE adopt_candidates ADD PRIMARY KEY USING INDEX adopt_nd",
+    "sql": "ALTER TABLE adopt_candidates ADD PRIMARY KEY USING INDEX adopt_nulls_not_distinct",
     "expected": {
       "diagnostics": [
         "index_invalid_alteration"
@@ -200,7 +200,7 @@
   },
   {
     "name": "nulls-not-distinct-unique",
-    "sql": "ALTER TABLE adopt_candidates ADD UNIQUE USING INDEX adopt_nd",
+    "sql": "ALTER TABLE adopt_candidates ADD UNIQUE USING INDEX adopt_nulls_not_distinct",
     "expected": {
       "diagnostics": [],
       "columns": []

@@ -402,8 +402,8 @@ dictionary in the analysis catalog, or
 while keeping its definition and template. A successful cascade that removes the
 owning extension also removes the dictionary from subsequent schema analysis.
 Other dictionaries using the same template remain available unless the cascade
-also reaches them. Analysis does not yet follow configuration mappings that use a
-removed dictionary. See [#1541](https://github.com/kazuk/sql-fun/issues/1541).
+also reaches them. Analysis does not yet follow configuration mappings that
+use a removed dictionary. See [#1541](https://github.com/kazuk/sql-fun/issues/1541).
 
 Query SQL rendering for dictionary declarations is unsupported.
 

@@ -132,6 +132,14 @@ impl CastIdentity {
 }
 
 impl DependencyIdentity {
+    pub(crate) fn foreign_data_wrapper(name: &str) -> Self {
+        Self::ForeignDataWrapper(name.to_owned())
+    }
+
+    pub(crate) fn foreign_server(name: &str) -> Self {
+        Self::ForeignServer(name.to_owned())
+    }
+
     /// Identify a collation by its canonical PostgreSQL catalog name.
     pub fn collation(name: &FullName) -> Self {
         Self::Collation(name.clone())

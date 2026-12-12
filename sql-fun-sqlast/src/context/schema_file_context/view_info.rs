@@ -173,6 +173,8 @@ impl ViewDependencies {
                 .chain(query.sequences)
                 .chain(query.collations)
                 .collect(),
+            // Collation references in defaults use the per-column actions
+            // registered by register_view_column_defaults.
             defaults: defaults.relations,
             query_types: query.types.into_types(),
             query_members: query.members,
@@ -194,10 +196,7 @@ struct RelationReferences {
 
 impl SemanticVisitor for RelationReferences {
     fn schema_collation(&mut self, name: &FullName) {
-        let target = DependencyIdentity::Collation(name.clone());
-        if !self.collations.contains(&target) {
-            self.collations.push(target);
-        }
+        DependencyIdentity::collect_collation(&mut self.collations, name);
     }
 
     fn table_identity(&mut self, id: TableId) {

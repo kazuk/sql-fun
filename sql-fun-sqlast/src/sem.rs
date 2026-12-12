@@ -231,7 +231,7 @@ pub(crate) use crate::stack::with_stack;
 use crate::{
     StringSpan,
     ast::{Comment as AstComment, DropBehavior, Extension as AstExtension, ObjectKind},
-    context::{AlterTableApplicationError, ParseContext, rule_info::remove_rule},
+    context::{AlterTableApplicationError, ParseContext},
     names::FullName,
     sem::traversal::{SemanticVisitor, SemanticVisitorMut},
 };
@@ -1170,7 +1170,7 @@ impl DropRule {
             .identity
             .as_ref()
             .expect("found rule has resolved identity");
-        remove_rule(&mut context, identity)?;
+        identity.remove_rule(&mut context)?;
         Ok(context)
     }
 }

@@ -24,7 +24,7 @@ use crate::{
             text_search_dictionary_info::DependentTextSearchDictionary,
             text_search_parser_info::DependentTextSearchParser,
             text_search_template_info::DependentTextSearchTemplate,
-            view_info::{DependentView, ViewDependencies},
+            view_info::DependentView,
         },
     },
     names::FullName,
@@ -127,11 +127,6 @@ impl SchemaCatalog {
         definition: &ViewLike,
     ) -> Result<(), AnalysisError> {
         let name = self.relation_identity(name);
-        let dependencies = if Dialect::from(self.metadata()) == Dialect::postgres() {
-            ViewDependencies::collect(definition)?
-        } else {
-            ViewDependencies::default()
-        };
         let row_type = if Dialect::from(self.metadata()) == Dialect::postgres() {
             Some(
                 CreateCompositeType::new(
@@ -143,6 +138,9 @@ impl SchemaCatalog {
         } else {
             None
         };
+        if row_type.is_some() {
+            self.register_view_dependencies(&name, definition)?;
+        }
         if row_type.is_some()
             && let Some(previous) = self.get_view_impl(&name)
         {
@@ -153,7 +151,7 @@ impl SchemaCatalog {
         self.renamed_relations.remove(&name);
         self.renamed_types.remove(&name);
         self.view_tombstones.remove(&name);
-        self.register_view(&name, definition, dependencies)?;
+        self.views.insert(&name, definition);
         if let Some(row_type) = row_type {
             self.types
                 .store_definition(&name, TypeDefinition::from(&row_type), row_type_id);

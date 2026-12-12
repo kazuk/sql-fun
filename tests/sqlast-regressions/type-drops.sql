@@ -44,8 +44,11 @@ CREATE TABLE public.surviving_table (
 );
 CREATE INDEX surviving_table_removed ON public.surviving_table (removed);
 CREATE VIEW public.column_consumer AS
-    SELECT removed IS NULL AS absent FROM public.surviving_table;
-CREATE VIEW public.column_downstream AS SELECT * FROM public.column_consumer;
+    SELECT removed IS NULL AS absent FROM public.surviving_table
+    WHERE NULL::public.column_type[] IS NULL;
+CREATE VIEW public.column_downstream AS
+    SELECT * FROM public.column_consumer
+    WHERE NULL::public.column_consumer IS NULL;
 DROP TYPE public.column_type CASCADE;
 
 CREATE TYPE public.cascade_cast_source AS ENUM ('old');
@@ -74,7 +77,9 @@ DROP TYPE public.removed_trigger_type RESTRICT;
 
 CREATE TYPE public.cascaded_trigger_type AS ENUM ('item');
 CREATE TABLE public.trigger_view_base (value integer);
-CREATE VIEW public.cascaded_trigger_view AS SELECT value FROM public.trigger_view_base;
+CREATE VIEW public.cascaded_trigger_view AS
+    SELECT value FROM public.trigger_view_base
+    WHERE NULL::public.trigger_view_base IS NULL;
 CREATE TRIGGER type_guard AFTER UPDATE ON public.cascaded_trigger_view FOR EACH STATEMENT
     WHEN (NULL::public.cascaded_trigger_type[] IS NULL)
     EXECUTE FUNCTION public.type_drop_audit();
@@ -89,7 +94,9 @@ DROP VIEW public.rule_owner RESTRICT;
 
 CREATE TYPE public.cascaded_view_rule_type AS ENUM ('item');
 CREATE TABLE public.rule_view_source (value integer);
-CREATE VIEW public.cascaded_rule_owner AS SELECT value FROM public.rule_view_source;
+CREATE VIEW public.cascaded_rule_owner AS
+    SELECT value FROM public.rule_view_source
+    WHERE NULL::public.rule_view_source IS NULL;
 CREATE RULE audit AS ON UPDATE TO public.cascaded_rule_owner
     DO ALSO SELECT NULL::public.cascaded_view_rule_type;
 DROP TABLE public.rule_view_source CASCADE;

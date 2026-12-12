@@ -65,12 +65,12 @@ PostgreSQL schema analysis resolves `DROP VIEW` targets by qualification
 and the search path. `IF EXISTS` skips missing targets. A visible table,
 sequence, or materialized view under a requested name still causes an error.
 
-`RESTRICT` is the default. It blocks the drop if a dependent view or
-materialized view would remain. You can include dependent ordinary views
+`RESTRICT` is the default. It blocks the drop if a registered dependent view
+or materialized view would remain. You can include dependent ordinary views
 in the same `DROP VIEW` statement. `CASCADE` also removes transitively
-dependent views and materialized views. Rules and triggers owned by a
-removed view disappear with it, as do indexes on a removed materialized
-view. A rejected statement leaves every target
+dependent views and materialized views when those dependencies are registered.
+Rules and triggers owned by a removed view disappear with it, as do indexes
+on a removed materialized view. A rejected statement leaves every target
 available. Subsequent statements see removed names as absent and can
 recreate them.
 
@@ -96,11 +96,14 @@ statement. `CASCADE` also removes transitively dependent views and
 materialized views. Indexes attached to removed materialized views disappear
 under either behavior. Rejected statements leave every target available.
 
-The same dependency coverage limits tracked in
-[#1197](https://github.com/kazuk/sql-fun/issues/1197) apply to materialized
-view removal. Analysis stops if a cascade requires removing an owning
-extension or a column default on a surviving view. Commands requiring
-standalone SQL rendering report `query_deparse`.
+The same dependency coverage limits apply to materialized view removal.
+Analysis stops if a cascade requires removing an owning extension.
+Commands requiring standalone SQL rendering report `query_deparse`.
+
+For either drop command, a view that references a target only through its
+query's relation or column references can survive `CASCADE`. The reference
+alone can also leave `RESTRICT` unblocked. This gap is tracked in
+[#1549](https://github.com/kazuk/sql-fun/issues/1549).
 
 ## SQLite maintenance statements
 

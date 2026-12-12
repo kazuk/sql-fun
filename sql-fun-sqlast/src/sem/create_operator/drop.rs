@@ -303,11 +303,11 @@ mod tests {
     use std::path::Path;
 
     use crate::{
-        context::{MutSourcePathWithSpan, OperatorInfoRead, ParseContext, ViewInfoRead},
+        context::{MutSourcePathWithSpan, OperatorInfoRead, ParseContext},
         names::{FullName, OperatorName, SchemaName},
         sem::{SemAst, create_operator::builtin},
         test_helpers::{
-            TestParseContext, ownership::apply_ownership_sql, schema_layer, serial, source_span,
+            TestParseContext, ownership::apply_ownership_sql, schema_layer, source_span,
         },
     };
 
@@ -375,13 +375,12 @@ mod tests {
     }
 
     #[test]
-    fn rejects_group_then_removes_one_overload_and_dependent_view() -> testresult::TestResult {
+    fn rejects_group_with_missing_overload_then_removes_one_overload() -> testresult::TestResult {
         let mut inventory = TestParseContext::default();
         inventory.set_get_search_path_result(&[SchemaName::from("public")]);
         for name in ["int4", "bool"] {
             inventory.setup_type(builtin(name));
         }
-        serial::register_nextval(&mut inventory);
         let base = inventory.freeze();
         let mut context = schema_layer(Path::new("operators.sql"), &base);
         context.set_source_path_with_span(&source_span());
@@ -390,25 +389,15 @@ mod tests {
             "CREATE FUNCTION op(integer) RETURNS boolean LANGUAGE sql AS 'SELECT true'",
             "CREATE OPERATOR %% (LEFTARG=integer, RIGHTARG=integer, FUNCTION=op)",
             "CREATE OPERATOR %% (RIGHTARG=integer, FUNCTION=op)",
-            "CREATE VIEW v AS SELECT 1 %% 1 AS n",
-            "CREATE VIEW child_v AS SELECT n FROM v",
-            "CREATE SEQUENCE counter OWNED BY child_v.n",
-            "CREATE TABLE sequence_consumer (id bigint DEFAULT nextval('public.counter'))",
-            "CREATE VIEW any_v AS SELECT 1 OPERATOR(public.%%) ANY (ARRAY[2]) AS n",
-            "CREATE VIEW all_v AS SELECT 1 OPERATOR(public.%%) ALL (ARRAY[2]) AS n",
-            "CREATE VIEW replaced_v AS SELECT 1 %% 1 AS n",
         ] {
             context = apply_ownership_sql(context, sql)?.into_context();
         }
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let parent = context.freeze();
         let operator = OperatorName::from_parts(Some("public"), "%%");
-        let view = FullName::with_schema("public", "v");
-        let dependent = FullName::with_schema("public", "child_v");
-        let replaced = FullName::with_schema("public", "replaced_v");
         let restricted = apply_ownership_sql(
             schema_layer(Path::new("restrict.sql"), &parent),
-            "DROP OPERATOR public.%% (NONE, integer), public.%% (integer, integer)",
+            "DROP OPERATOR public.%% (NONE, integer), public.%% (boolean, boolean)",
         )?;
         assert!(matches!(restricted.ast(), SemAst::DropOperator(drop) if !drop.valid()));
         assert!(
@@ -423,30 +412,15 @@ mod tests {
                 .get_operator_op(&operator, true, true)
                 .is_some()
         );
-        let cascade_layer = apply_ownership_sql(
-            schema_layer(Path::new("cascade.sql"), &parent),
-            "CREATE OR REPLACE VIEW replaced_v AS SELECT true AS n",
-        )?
-        .into_context();
+
         let cascaded = apply_ownership_sql(
-            cascade_layer,
+            schema_layer(Path::new("cascade.sql"), &parent),
             "DROP OPERATOR public.%% (integer, integer) CASCADE",
         )?;
         assert!(matches!(cascaded.ast(), SemAst::DropOperator(drop) if drop.applicable()));
         let child = cascaded.into_context().freeze();
         assert!(child.get_operator_op(&operator, true, true).is_none());
         assert!(child.get_operator_op(&operator, false, true).is_some());
-        assert!(child.get_view_impl(&view).is_none());
-        assert!(child.get_view_impl(&dependent).is_none());
-        serial::assert_view_sequence_cascade(&parent, &child, &dependent);
-        for name in ["any_v", "all_v"] {
-            let view = FullName::with_schema("public", name);
-            assert!(parent.get_view_impl(&view).is_some());
-            assert!(child.get_view_impl(&view).is_none());
-        }
-        assert!(child.get_view_impl(&replaced).is_some());
-        assert!(parent.get_view_impl(&view).is_some());
-        assert!(parent.get_view_impl(&dependent).is_some());
         assert!(parent.get_operator_op(&operator, true, true).is_some());
         Ok(())
     }

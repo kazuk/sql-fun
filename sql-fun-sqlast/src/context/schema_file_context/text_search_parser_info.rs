@@ -34,6 +34,9 @@ impl TextSearchParserInfoWrite for SchemaFileContext {
             .catalog
             .text_search_parsers
             .insert(name.clone(), Some(definition.clone()));
+        // Keep exact routine bindings in the analysis graph. PostgreSQL omits
+        // physical rows for pinned objects, but routine identities here carry
+        // no pinning metadata. Removing a parser never follows its prerequisites.
         let action = DependentTextSearchParser::registration(name, DependencyKind::Normal);
         for callback in definition.callbacks() {
             self.register_dependency(
@@ -89,12 +92,15 @@ mod tests {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ExtensionInfoRead, FunctionInfoRead, NamedCatalogKind, ParseContext,
+            BaseParseContext, ExtensionInfoRead, FrozenBaseContext, NamedCatalogKind, ParseContext,
             SchemaFileContext, TextSearchParserInfoRead,
             dependency::{DependencyIdentity, DependencyKind},
         },
         names::{FullName, SchemaName},
-        sem::{OwnershipIdentity, PgBuiltInType, SemAst, TextSearchParserFailure, TypeReference},
+        sem::{
+            OwnershipIdentity, PgBuiltInType, SemAst, TextSearchParserDefinition,
+            TextSearchParserFailure, TypeReference,
+        },
         test_helpers::{TestParseContext, ownership::apply_ownership_sql, schema_creation},
     };
 
@@ -116,33 +122,43 @@ mod tests {
         )?)
     }
 
+    fn member_fixture() -> testresult::TestResult<FrozenBaseContext> {
+        let context = schema_creation::apply(
+            callbacks()?,
+            &format!(
+                "CREATE SCHEMA other;
+                 CREATE TEXT SEARCH PARSER other.existing ({OPTIONS}, HEADLINE = parser_headline);
+                 CREATE EXTENSION parsers;
+                 CREATE EXTENSION another_extension;
+                 ALTER EXTENSION parsers ADD TEXT SEARCH PARSER existing;"
+            ),
+        )?;
+        let mut context = context;
+        context.enter_extension_script("parsers", Some("public"));
+        let context = schema_creation::apply(
+            context,
+            &format!(
+                "CREATE TEXT SEARCH PARSER public.script_member ({OPTIONS}, HEADLINE = parser_headline);"
+            ),
+        )?;
+        assert_clean(&context);
+        Ok(context.freeze())
+    }
+
     #[test]
     fn detaching_an_inherited_member_keeps_its_ordinary_dependencies() -> testresult::TestResult {
-        let mut install = callbacks()?;
-        assert!(install.problems().is_empty(), "{:?}", install.problems());
-        install.enter_extension_script("parsers", Some("public"));
-        let parent = schema_creation::apply(
-            install,
-            &format!(
-                "CREATE TEXT SEARCH PARSER public.member ({OPTIONS}, HEADLINE = parser_headline);"
-            ),
-        )?
-        .freeze();
-        let name = FullName::with_schema("public", "member");
-        let parser = DependencyIdentity::TextSearchParser(name.clone());
+        let parent = member_fixture()?;
+        let baseline = member_fixture()?;
+        let name = FullName::with_schema("public", "script_member");
         let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_PARSER, &name);
+        let parser = DependencyIdentity::TextSearchParser(name.clone());
         let owner = DependencyIdentity::Extension("parsers".into());
+        let callbacks = callback_targets(&parent, &name);
+        assert_eq!(callbacks.len(), 5);
         assert_eq!(parent.extension_membership(&member), Some("parsers"));
-        let sources = parent.direct_dependencies(&parser);
-        assert_eq!(
-            sources
-                .iter()
-                .filter(|edge| edge.kind() == DependencyKind::Normal)
-                .count(),
-            5
-        );
         assert!(
-            sources
+            parent
+                .direct_dependencies(&parser)
                 .iter()
                 .any(|edge| edge.target() == &owner
                     && edge.kind() == DependencyKind::ExtensionMember)
@@ -153,128 +169,262 @@ mod tests {
 
         let child = schema_creation::apply(
             schema_creation::child(parent.clone()),
-            "ALTER EXTENSION parsers DROP TEXT SEARCH PARSER member; DROP EXTENSION parsers CASCADE;",
+            "ALTER EXTENSION parsers DROP TEXT SEARCH PARSER script_member;",
         )?;
-        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert_clean(&child);
         assert_eq!(child.extension_membership(&member), None);
-        assert!(child.text_search_parser(&name).is_some());
-        assert!(!child.extension_exists("parsers"));
-        assert_eq!(
-            child.direct_dependencies(&parser),
-            sources
-                .into_iter()
-                .filter(|edge| edge.kind() == DependencyKind::Normal)
-                .collect::<Vec<_>>()
+        assert!(child.extension_exists("parsers"));
+        assert!(!child.dependency_targets(&owner).contains(&parser));
+        assert!(
+            child
+                .direct_dependents(&owner)
+                .iter()
+                .all(|edge| edge.dependent() != &parser)
         );
-        assert!(child.direct_dependents(&parser).is_empty());
-        assert_eq!(parent.extension_membership(&member), Some("parsers"));
+        assert_eq!(callback_targets(&child, &name), callbacks);
+        assert_callback_edges(&child, &parser, &callbacks);
+
+        let child = schema_creation::apply(child, "DROP EXTENSION parsers CASCADE;")?;
+        assert_clean(&child);
+        assert!(!child.extension_exists("parsers"));
+        assert_eq!(callback_targets(&child, &name), callbacks);
+        assert_callback_edges(&child, &parser, &callbacks);
+        assert_unchanged(&parent, &baseline);
         Ok(())
     }
 
-    #[test]
-    fn cascade_masks_inherited_parser_and_recreation_replaces_its_edges() -> testresult::TestResult
-    {
-        let parent = schema_creation::apply(
-            callbacks()?,
-            &format!(
-                "CREATE SCHEMA other;
-             CREATE TEXT SEARCH PARSER other.existing ({OPTIONS});
-             CREATE FUNCTION public.replacement(internal, int4)
-               RETURNS internal AS 'prsd_start' LANGUAGE internal;
-             CREATE EXTENSION parsers;
-             ALTER EXTENSION parsers ADD TEXT SEARCH PARSER existing;"
-            ),
-        )?
-        .freeze();
+    #[rstest::rstest]
+    #[case("DROP EXTENSION parsers RESTRICT;")]
+    #[case("DROP EXTENSION parsers CASCADE;")]
+    fn owner_removal_masks_parser_and_recreation_replaces_all_edges(
+        #[case] drop_sql: &str,
+    ) -> testresult::TestResult {
+        let parent = member_fixture()?;
+        let baseline = member_fixture()?;
         let name = FullName::with_schema("public", "existing");
         let other = FullName::with_schema("other", "existing");
         let parser = DependencyIdentity::TextSearchParser(name.clone());
+        let other_parser = DependencyIdentity::TextSearchParser(other.clone());
         let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_PARSER, &name);
         let owner = DependencyIdentity::Extension("parsers".into());
+        let old_targets = callback_targets(&parent, &name);
+        let child = schema_creation::child(parent.clone());
         let start = parent
             .text_search_parser(&name)
             .unwrap()
             .callbacks()
             .next()
             .unwrap();
-        let mut child = schema_creation::child(parent.clone());
         assert!(
             start.arguments().unwrap()[1]
                 .as_ref()
                 .unwrap()
                 .same_catalog_type(&PgBuiltInType::int4(), &child)
         );
-        let start = DependencyIdentity::Routine(start.clone().into());
-        child = schema_creation::apply(
-            child,
-            "CREATE EXTENSION other_parsers;
-             ALTER EXTENSION other_parsers DROP TEXT SEARCH PARSER public.existing;
-             ALTER EXTENSION parsers ADD TEXT SEARCH PARSER existing;
-             ALTER EXTENSION parsers ADD TEXT SEARCH PARSER public.missing;",
-        )?;
-        assert_eq!(child.problems().len(), 3, "{:?}", child.problems());
-        assert_eq!(child.extension_membership(&member), Some("parsers"));
-        assert_eq!(
-            child.direct_dependencies(&parser),
-            parent.direct_dependencies(&parser)
-        );
-        assert_eq!(
-            child.direct_dependents(&parser),
-            parent.direct_dependents(&parser)
-        );
 
-        let child = schema_creation::apply(child, "DROP EXTENSION parsers CASCADE;")?;
+        let child = schema_creation::apply(child, drop_sql)?;
+        assert_clean(&child);
         assert!(child.text_search_parser(&name).is_none());
-        assert!(child.text_search_parser(&other).is_some());
+        assert_eq!(child.extension_membership(&member), None);
         assert_eq!(
             visible_parsers(&child, &parent),
             std::slice::from_ref(&other)
         );
-        assert_eq!(child.extension_membership(&member), None);
         for removed in [&parser, &owner] {
+            assert!(child.dependency_targets(removed).is_empty());
             assert!(child.direct_dependencies(removed).is_empty());
             assert!(child.direct_dependents(removed).is_empty());
         }
-        assert!(
-            child
-                .direct_dependents(&start)
-                .iter()
-                .all(|edge| edge.dependent() != &parser)
-        );
-        assert!(
-            child
-                .get_function_impl(&FullName::with_schema("public", "parser_start"))
-                .is_some()
-        );
+        assert_old_callbacks_survive(&child, &parent, &name, &parser, &old_targets);
+        let other_targets = callback_targets(&child, &other);
+        assert_eq!(other_targets, callback_targets(&parent, &other));
+        assert_callback_edges(&child, &other_parser, &other_targets);
 
+        let fixture = include_str!("../../../../tests/sqlast-regressions/text-search-parsers.sql");
+        let (functions, _) = fixture.split_once("CREATE TEXT SEARCH PARSER").unwrap();
         let child = schema_creation::apply(
             child,
             &format!(
-                "CREATE TEXT SEARCH PARSER public.existing ({});",
-                OPTIONS.replace(
-                    "START = parser_start",
-                    "START = parser_start, START = replacement"
-                )
+                "{} CREATE TEXT SEARCH PARSER public.existing (START = parser_start, {}, HEADLINE = replacement_headline);",
+                functions.replace("public.parser_", "public.replacement_"),
+                OPTIONS.replace("parser_", "replacement_")
             ),
         )?;
-        let replacement = child.text_search_parser(&name).unwrap();
-        let routine =
-            DependencyIdentity::Routine(replacement.callbacks().next().unwrap().clone().into());
-        assert_ne!(routine, start);
-        assert!(child.dependency_targets(&parser).contains(&routine));
-        assert!(!child.dependency_targets(&parser).contains(&start));
+        assert_clean(&child);
+        let new_targets = callback_targets(&child, &name);
+        assert_eq!(new_targets.len(), 5);
         assert!(
-            child
-                .direct_dependents(&routine)
+            new_targets
                 .iter()
-                .any(|edge| edge.dependent() == &parser)
+                .all(|target| !old_targets.contains(target))
         );
+        assert_callback_edges(&child, &parser, &new_targets);
+        assert_old_callbacks_survive(&child, &parent, &name, &parser, &old_targets);
+        assert_callback_edges(&child, &other_parser, &other_targets);
         assert_eq!(child.extension_membership(&member), None);
         assert_eq!(visible_parsers(&child, &parent), [other, name.clone()]);
-        assert!(parent.text_search_parser(&name).is_some());
-        assert_eq!(parent.extension_membership(&member), Some("parsers"));
-        assert!(parent.dependency_targets(&parser).contains(&start));
+        assert_unchanged(&parent, &baseline);
         Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case("ALTER EXTENSION parsers ADD TEXT SEARCH PARSER public.missing;")]
+    #[case("ALTER EXTENSION parsers ADD TEXT SEARCH PARSER public.existing;")]
+    #[case("ALTER EXTENSION another_extension DROP TEXT SEARCH PARSER public.existing;")]
+    fn rejected_membership_keeps_definitions_and_edges(
+        #[case] sql: &str,
+    ) -> testresult::TestResult {
+        let parent = member_fixture()?;
+        let baseline = member_fixture()?;
+        let child = schema_creation::apply(schema_creation::child(parent.clone()), sql)?;
+        assert_eq!(child.problems().len(), 1, "{:?}", child.problems());
+        assert_unchanged(&child, &baseline);
+        assert_unchanged(&parent, &baseline);
+        Ok(())
+    }
+
+    fn callback_targets(
+        catalog: &impl BaseParseContext,
+        name: &FullName,
+    ) -> Vec<DependencyIdentity> {
+        catalog
+            .text_search_parser(name)
+            .unwrap()
+            .callbacks()
+            .map(|callback| DependencyIdentity::Routine(callback.clone().into()))
+            .collect()
+    }
+
+    fn assert_callback_edges(
+        catalog: &impl BaseParseContext,
+        parser: &DependencyIdentity,
+        callbacks: &[DependencyIdentity],
+    ) {
+        assert_eq!(catalog.dependency_targets(parser), callbacks);
+        let edges = catalog.direct_dependencies(parser);
+        assert_eq!(edges.len(), callbacks.len());
+        for edge in edges {
+            assert_eq!(edge.kind(), DependencyKind::Normal);
+            assert!(catalog.direct_dependents(edge.target()).contains(&edge));
+        }
+        assert!(catalog.direct_dependents(parser).is_empty());
+    }
+
+    fn assert_old_callbacks_survive(
+        catalog: &impl BaseParseContext,
+        parent: &FrozenBaseContext,
+        name: &FullName,
+        parser: &DependencyIdentity,
+        old_targets: &[DependencyIdentity],
+    ) {
+        for (target, routine) in old_targets
+            .iter()
+            .zip(parent.text_search_parser(name).unwrap().callbacks())
+        {
+            assert_same_routine(catalog, parent, routine);
+            assert_eq!(
+                catalog.dependency_targets(target),
+                parent.dependency_targets(target)
+            );
+            assert_eq!(
+                catalog.direct_dependencies(target),
+                parent.direct_dependencies(target)
+            );
+            let script_parser = DependencyIdentity::TextSearchParser(FullName::with_schema(
+                "public",
+                "script_member",
+            ));
+            let expected = parent
+                .direct_dependents(target)
+                .into_iter()
+                .filter(|edge| edge.dependent() != parser && edge.dependent() != &script_parser)
+                .collect::<Vec<_>>();
+            assert_eq!(catalog.direct_dependents(target), expected);
+        }
+    }
+
+    fn assert_same_routine(
+        catalog: &impl BaseParseContext,
+        baseline: &FrozenBaseContext,
+        routine: &OwnershipIdentity,
+    ) {
+        let arguments = routine.arguments().unwrap();
+        let expected = baseline
+            .find_exact_function(routine.name(), arguments)
+            .unwrap();
+        let actual = catalog
+            .find_exact_function(routine.name(), arguments)
+            .unwrap();
+        assert_eq!(actual.name(), expected.name());
+        assert_eq!(actual.overload().ret_type(), expected.overload().ret_type());
+    }
+
+    fn assert_clean(context: &SchemaFileContext) {
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+    }
+
+    fn assert_same_edges(
+        catalog: &impl BaseParseContext,
+        baseline: &FrozenBaseContext,
+        identity: &DependencyIdentity,
+    ) {
+        assert_eq!(
+            catalog.dependency_targets(identity),
+            baseline.dependency_targets(identity)
+        );
+        assert_eq!(
+            catalog.direct_dependencies(identity),
+            baseline.direct_dependencies(identity)
+        );
+        assert_eq!(
+            catalog.direct_dependents(identity),
+            baseline.direct_dependents(identity)
+        );
+    }
+
+    fn assert_unchanged(catalog: &impl BaseParseContext, baseline: &FrozenBaseContext) {
+        for name in [
+            FullName::with_schema("public", "existing"),
+            FullName::with_schema("public", "script_member"),
+            FullName::with_schema("other", "existing"),
+            FullName::with_schema("public", "missing"),
+        ] {
+            let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_PARSER, &name);
+            assert_eq!(
+                catalog.extension_membership(&member),
+                baseline.extension_membership(&member)
+            );
+            let callbacks = |definition: &TextSearchParserDefinition| {
+                definition.callbacks().cloned().collect::<Vec<_>>()
+            };
+            assert_eq!(
+                catalog.text_search_parser(&name).map(callbacks),
+                baseline.text_search_parser(&name).map(callbacks)
+            );
+            if let Some(definition) = baseline.text_search_parser(&name) {
+                for callback in definition.callbacks() {
+                    assert_same_routine(catalog, baseline, callback);
+                    let identity = DependencyIdentity::Routine(callback.clone().into());
+                    assert_same_edges(catalog, baseline, &identity);
+                }
+            }
+            assert_same_edges(
+                catalog,
+                baseline,
+                &DependencyIdentity::TextSearchParser(name),
+            );
+        }
+        for name in ["parsers", "another_extension"] {
+            assert_eq!(
+                catalog.extension_exists(name),
+                baseline.extension_exists(name)
+            );
+            assert_same_edges(
+                catalog,
+                baseline,
+                &DependencyIdentity::Extension(name.into()),
+            );
+        }
     }
 
     fn visible_parsers(

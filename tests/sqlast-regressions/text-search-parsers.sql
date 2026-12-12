@@ -11,4 +11,5 @@ CREATE FUNCTION public.parser_types(internal)
 CREATE FUNCTION public.parser_headline(internal, internal, tsquery)
   RETURNS internal AS 'prsd_headline' LANGUAGE internal;
 CREATE TEXT SEARCH PARSER public.existing
-  (START = parser_start, GETTOKEN = parser_token, END = parser_end, LEXTYPES = parser_types);
+  (START = parser_start, GETTOKEN = parser_token, END = parser_end, LEXTYPES = parser_types,
+   HEADLINE = parser_headline);

@@ -8,7 +8,7 @@ use crate::{
         ViewOption,
         create_table::ColumnDefinition,
         problem::ViewProblem,
-        traversal::{ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut},
+        traversal::{ColumnRenamer, RelationRenamer, SemanticVisitorMut},
     },
 };
 
@@ -103,14 +103,8 @@ impl CreateView {
     ) -> Result<(), AnalysisError> {
         self.query.walk(visitor)
     }
-    pub(crate) fn visit_defaults(
-        &self,
-        visitor: &mut impl SemanticVisitor,
-    ) -> Result<(), AnalysisError> {
-        for (_, value) in &self.defaults {
-            value.visit(visitor)?;
-        }
-        Ok(())
+    pub(crate) fn column_defaults(&self) -> &[(ColumnName, SemScalarExpr)] {
+        &self.defaults
     }
 
     /// The resolved defining query.
@@ -145,12 +139,16 @@ impl CreateView {
                 name.as_str(),
             ));
         }
-        self.defaults.retain(|(existing, _)| existing != name);
+        self.remove_column_default(name);
         if let Some(value) = value {
             self.defaults.push((name.clone(), value.clone()));
         }
         Ok(())
     }
+    pub(crate) fn remove_column_default(&mut self, column: &ColumnName) {
+        self.defaults.retain(|(existing, _)| existing != column);
+    }
+
     pub(crate) const fn temporary(&self) -> bool {
         self.temporary
     }

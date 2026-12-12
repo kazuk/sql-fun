@@ -91,7 +91,9 @@ it. A dependent composite attribute is removed while the composite type
 and its other attributes remain available. A base type declared with a
 dependent `ELEMENT` is also removed if all required removals are supported.
 A cascade also removes views with dependent output columns and named CHECK
-constraints that reference the dropped type.
+constraints that reference the dropped type. It removes view column defaults
+that reference the dropped type while preserving the views and their other
+defaults.
 A cascade removes dependent ordinary and generated columns and follows their
 dependencies to constraints, indexes, views, and other generated columns. If a
 required removal is unsupported, the drop is rejected before the schema changes.

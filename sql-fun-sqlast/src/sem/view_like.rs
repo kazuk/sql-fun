@@ -133,6 +133,12 @@ impl ViewLike {
         }
     }
 
+    pub(crate) fn remove_column_default(&mut self, column: &ColumnName) {
+        if let ViewDefinition::View(view) = &mut self.definition {
+            view.remove_column_default(column);
+        }
+    }
+
     /// Configured replica identity if this is a materialized view.
     pub fn replica_identity(&self) -> Option<&ReplicaIdentity> {
         self.materialized_definition()

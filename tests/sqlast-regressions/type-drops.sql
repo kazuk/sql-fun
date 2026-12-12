@@ -93,3 +93,14 @@ CREATE VIEW public.cascaded_rule_owner AS SELECT value FROM public.rule_view_sou
 CREATE RULE audit AS ON UPDATE TO public.cascaded_rule_owner
     DO ALSO SELECT NULL::public.cascaded_view_rule_type;
 DROP TABLE public.rule_view_source CASCADE;
+
+CREATE TYPE public.view_default_guard AS ENUM ('item');
+CREATE VIEW public.restricted_default_view AS SELECT true AS value;
+ALTER VIEW public.restricted_default_view ALTER COLUMN value SET DEFAULT
+    (NULL::public.view_default_guard[] IS NULL);
+
+CREATE TYPE public.view_default_cascade AS ENUM ('item');
+CREATE VIEW public.surviving_default_view AS SELECT 1::integer AS value;
+ALTER VIEW public.surviving_default_view ALTER COLUMN value SET DEFAULT
+    (CASE WHEN NULL::public.view_default_cascade[] IS NULL THEN 2 ELSE 3 END);
+DROP TYPE public.view_default_cascade CASCADE;

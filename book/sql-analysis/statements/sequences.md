@@ -93,7 +93,7 @@ this dependency.
 
 A sequence reference in a view column default set by `ALTER VIEW` does not
 currently block `RESTRICT`. `CASCADE` can remove the sequence while leaving
-the view's default in place. [#1516](https://github.com/kazuk/sql-fun/issues/1516)
+the view's default in place. [#1550](https://github.com/kazuk/sql-fun/issues/1550)
 tracks this behavior.
 
 ## Moving a sequence to another schema

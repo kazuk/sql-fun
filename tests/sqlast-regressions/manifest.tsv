@@ -186,4 +186,4 @@ index-column-bindings	project	index-column-bindings.sql	20	17,18,19
 sequence-rename	project	sequence-rename.sql	6	17,18,19
 sequence-set-schema	project	sequence-set-schema.sql	11	17,18,19
 sequence-view-ownership	project	sequence-view-ownership.sql	4	17,18,19
-type-drops	project	type-drops.sql	23	17,18,19
+type-drops	project	type-drops.sql	25	17,18,19

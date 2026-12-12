@@ -17,6 +17,10 @@ columns described at [CREATE VIEW](create-view.md#writable-views). Defaults are
 analyzed expressions, not executed values. Ownership changes use [ALTER … OWNER
 TO](alter-owner.md).
 
+A default referencing a named type can block removal of that type with
+`DROP TYPE ... RESTRICT`. With `CASCADE`, schema analysis removes the
+affected column default. The view and its other defaults remain available.
+
 ## Dialect and engine-specific behavior
 
 This describes implemented PostgreSQL view-default behavior. Enable/disable

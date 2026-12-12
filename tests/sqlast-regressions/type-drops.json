@@ -175,5 +175,24 @@
     "name": "type_used_by_cascaded_view_trigger_can_be_dropped",
     "sql": "CREATE TABLE probe (sample public.cascaded_trigger_type)",
     "expected": {"diagnostics": ["column_type_not_found"], "columns": []}
+  },
+  {
+    "name": "restrict_sees_named_array_used_only_in_a_view_default",
+    "sql": "DROP TYPE public.view_default_guard RESTRICT",
+    "expected": {"diagnostics": ["drop_type_dependency"], "columns": []}
+  },
+  {
+    "name": "view_remains_queryable_after_its_default_is_cascaded",
+    "sql": "SELECT value FROM public.surviving_default_view",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false},
+          "nullability": "not_null"
+        }
+      ]
+    }
   }
 ]

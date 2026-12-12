@@ -1,6 +1,6 @@
 use crate::{
     ast::{Name, ObjectKind, extension_membership::ExtensionMembership as AstMembership},
-    context::ParseContext,
+    context::{ParseContext, dependency::DependencyIdentity},
     names::FullName,
     sem::{
         AnalysisError, AnalysisProblem, CatalogNameLookup, Kind, OperatorFamilyKey,
@@ -195,6 +195,16 @@ impl ExtensionMembershipChange {
                     OwnershipLookup::resolved(&identity)
                 } else {
                     OwnershipLookup::not_found(&identity)
+                });
+            }
+            ObjectKind::LANGUAGE => {
+                let target = ast.object_target().expect("language target");
+                let name = FullName::from_ast_name(&Name::from_parts(target.name()))?;
+                let identity = OwnershipIdentity::named(kind, &name);
+                return Ok(if DependencyIdentity::is_pinned_language(&name) {
+                    OwnershipLookup::resolved(&identity)
+                } else {
+                    identity.resolve(context)
                 });
             }
             ObjectKind::CONVERSION => return Ok(Self::resolve_conversion(ast, context)),

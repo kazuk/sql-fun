@@ -61,6 +61,8 @@ pub enum DependencyIdentity {
     Collation(FullName),
     /// A database-wide PostgreSQL access method.
     AccessMethod(String),
+    /// A database-wide PostgreSQL procedural language.
+    Language(FullName),
     /// A database-wide PostgreSQL event trigger.
     EventTrigger(String),
     /// A PostgreSQL encoding conversion by qualified name.
@@ -211,9 +213,14 @@ impl DependencyIdentity {
         matches!(self, Self::Extension(name) if context.active_extension() == Some(name))
     }
 
+    pub(crate) fn is_pinned_language(name: &FullName) -> bool {
+        name.schema().is_none() && matches!(name.name().as_str(), "internal" | "c" | "sql")
+    }
+
     pub(crate) fn is_system_required(&self, context: &impl ParseContext) -> bool {
         match self {
             Self::Operator(identity) => context.operator_is_system_required(identity),
+            Self::Language(name) => Self::is_pinned_language(name),
             Self::Collation(name) => context
                 .collation_definition(name)
                 .is_some_and(|definition| definition.is_system_required(context)),
@@ -236,6 +243,7 @@ impl DependencyIdentity {
             | Self::ForeignServer(name) => {
                 return Some((&FullName::from_local_name(name)).into());
             }
+            Self::Language(name) => return Some(name.into()),
             Self::Operator(identity) => {
                 return identity.name().full_name().as_ref().map(Into::into);
             }
@@ -293,6 +301,7 @@ impl DependencyIdentity {
             | Self::EventTrigger(_)
             | Self::ForeignDataWrapper(_)
             | Self::ForeignServer(_)
+            | Self::Language(_)
             | Self::Sequence(_)
             | Self::Table(_)
             | Self::TableColumn(..)

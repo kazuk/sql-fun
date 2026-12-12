@@ -421,7 +421,7 @@ impl FunctionInfoWrite for SchemaFileContext {
             self.inner.catalog.function_tombstones.remove(&identity);
             self.inner
                 .catalog
-                .register_routine_types(identity, &candidate)?;
+                .register_routine_dependencies(identity, &candidate)?;
             self.inner.catalog.functions.insert(name, &candidate);
         }
         for member in new_members {
@@ -432,7 +432,7 @@ impl FunctionInfoWrite for SchemaFileContext {
 }
 
 impl SchemaCatalog {
-    fn register_routine_types(
+    fn register_routine_dependencies(
         &mut self,
         identity: OwnershipIdentity,
         routine: &CreateFunction,
@@ -451,6 +451,9 @@ impl SchemaCatalog {
         });
         for reference in references.into_types() {
             self.register_type_action(&reference, edge.clone());
+        }
+        if let Some(name) = routine.language_dependency() {
+            self.register_dependency(DependencyIdentity::Language(name.clone()), edge);
         }
         Ok(())
     }

@@ -1,0 +1,106 @@
+[
+  {
+    "name": "cross_extension_cascade_removes_the_language",
+    "sql": "ALTER LANGUAGE \"Cross Language\" OWNER TO postgres",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cross_extension_cascade_removes_the_member_routine",
+    "sql": "DROP FUNCTION public.language_consumer(integer)",
+    "expected": {
+      "diagnostics": [
+        "function_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cross_extension_cascade_removes_the_routine_owner",
+    "sql": "DROP EXTENSION unaccent",
+    "expected": {
+      "diagnostics": [
+        "extension_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cross_extension_cascade_preserves_an_unrelated_overload",
+    "sql": "SELECT public.language_consumer('input'::text) AS value",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "detached_language_remains_available",
+    "sql": "ALTER LANGUAGE detached_language OWNER TO postgres",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "detached_language_user_survives",
+    "sql": "SELECT public.detached_consumer() AS value",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "pinned_language_blocks_removal_even_with_cascade",
+    "sql": "DROP EXTENSION cube CASCADE",
+    "expected": {
+      "diagnostics": [
+        "drop_extension_unsupported_removal"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "language_name_can_be_reused",
+    "sql": "CREATE LANGUAGE \"Cross Language\" HANDLER pg_catalog.plpgsql_call_handler",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "membership_requires_an_exact_existing_language",
+    "sql": "ALTER EXTENSION cube ADD LANGUAGE \"Pinned Peer\"",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_not_found"
+      ],
+      "columns": []
+    }
+  }
+]

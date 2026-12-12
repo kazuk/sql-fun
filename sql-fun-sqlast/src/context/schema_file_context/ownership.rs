@@ -127,8 +127,10 @@ impl OwnershipInfoRead for SchemaCatalog {
             return Vec::new();
         }
         let mut definitions = self.effective_ownership_definitions(kind, name);
-        definitions
-            .retain(|definition| !self.function_tombstones.contains_key(definition.identity()));
+        definitions.retain(|definition| {
+            !self.function_tombstones.contains_key(definition.identity())
+                && !self.ownership.is_removed(definition.identity())
+        });
         definitions
     }
 }

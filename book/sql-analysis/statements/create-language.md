@@ -22,5 +22,14 @@ Invalid signatures, missing routines, and duplicates leave the analysis
 catalog unchanged. PostgreSQL enforces privileges and invokes the routines
 when needed.
 
+Use `ALTER EXTENSION … ADD LANGUAGE` to make a language in the analysis
+catalog an extension member. [Dropping the extension](drop-extension.md)
+can then remove the language and the routines that use it from the catalog
+seen by later statements. `ALTER EXTENSION … DROP LANGUAGE` detaches the
+language and preserves those routines.
+
+A direct `DROP FUNCTION` of a language handler can leave the language visible
+in the analysis catalog ([#1185](https://github.com/kazuk/sql-fun/issues/1185)).
+
 See [invalid_language_declaration](../../diagnostics/invalid_language_declaration.md)
 for declaration errors.

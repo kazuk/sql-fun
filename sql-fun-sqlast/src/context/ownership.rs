@@ -35,6 +35,7 @@ impl ConfiguredRoles {
 pub(crate) struct OwnershipCatalog {
     roles: std::collections::HashMap<String, Role>,
     definitions: Vec<OwnedObjectDefinition>,
+    removed: std::collections::HashSet<OwnershipIdentity>,
 }
 impl OwnershipCatalog {
     pub(crate) fn insert_role(&mut self, role: &Role) {
@@ -46,8 +47,19 @@ impl OwnershipCatalog {
     pub(crate) fn insert(&mut self, definition: &OwnedObjectDefinition) {
         self.definitions
             .retain(|existing| existing.identity() != definition.identity());
+        self.removed.remove(definition.identity());
         self.definitions.push(definition.clone());
     }
+    pub(crate) fn remove(&mut self, identity: &OwnershipIdentity) {
+        self.definitions
+            .retain(|definition| definition.identity() != identity);
+        self.removed.insert(identity.clone());
+    }
+
+    pub(crate) fn is_removed(&self, identity: &OwnershipIdentity) -> bool {
+        self.removed.contains(identity)
+    }
+
     pub(crate) fn definitions(
         &self,
         kind: ObjectKind,

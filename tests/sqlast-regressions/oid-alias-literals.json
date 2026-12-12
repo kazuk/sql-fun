@@ -90,7 +90,7 @@
             "local_name": "bool",
             "is_array": false
           },
-          "nullability": "nullable"
+          "nullability": "unknown"
         }
       ]
     }

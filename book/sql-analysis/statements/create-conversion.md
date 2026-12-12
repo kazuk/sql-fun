@@ -16,7 +16,8 @@ CREATE DEFAULT CONVERSION public.koi8_to_windows
 Names are unique within their schema. Each schema also allows at most one
 default for each ordered source and destination encoding pair. Encoding aliases
 such as `KOI8R` and `KOI8-R` identify the same encoding. Nondefault conversions
-can share an encoding pair. A rejected declaration does not affect subsequent
+can share an encoding pair. PostgreSQL 15–18 recognize `MULE_INTERNAL`.
+PostgreSQL 19 removed it. A rejected declaration does not affect subsequent
 statements.
 
 `ALTER EXTENSION … ADD CONVERSION` attaches a conversion by name. An unqualified

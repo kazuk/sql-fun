@@ -279,17 +279,14 @@ impl SequenceSchemaMove {
     ) -> Result<SequenceSchemaMoveOutcome, AnalysisError> {
         use SequenceSchemaMoveOutcome::{Move, Rejected, SameSchema};
 
-        let restricted_namespace = |name: &str| matches!(name, "pg_temp" | "pg_toast");
         let problem = if owned {
             Some(SequenceProblem::MoveOwned(source.into()))
-        } else if !restricted_namespace(schema.as_str())
+        } else if !schema.is_pg_temp_or_toast()
             && postgres_creation_schema(context, Some(schema)).is_none()
         {
             Some(SequenceProblem::MoveSchemaMissing(schema.as_str().into()))
-        } else if restricted_namespace(schema.as_str())
-            || source
-                .schema()
-                .is_some_and(|schema| restricted_namespace(schema.as_str()))
+        } else if schema.is_pg_temp_or_toast()
+            || source.schema().is_some_and(SchemaName::is_pg_temp_or_toast)
         {
             Some(SequenceProblem::MoveRestrictedSchema(
                 source.into(),

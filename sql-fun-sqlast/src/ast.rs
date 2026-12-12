@@ -359,6 +359,7 @@ pub(crate) enum StatementNode {
     DropTable(DropTable),
     DropView(DropView),
     DropSequence(DropSequence),
+    DropExtension(DropExtension),
     DropType(DropType),
     #[allow(
         dead_code,
@@ -517,6 +518,10 @@ impl StatementNode {
 
     const fn sequence(value: Sequence) -> Self {
         Self::Sequence(value)
+    }
+
+    const fn drop_extension(value: DropExtension) -> Self {
+        Self::DropExtension(value)
     }
 
     const fn drop_table(value: DropTable) -> Self {
@@ -719,6 +724,15 @@ impl AlterSequence {
     pub(crate) const fn missing_ok(&self) -> bool {
         self.missing_ok
     }
+}
+
+#[derive(Debug, Clone, derive_getters::Getters)]
+pub(crate) struct DropExtension {
+    names: Vec<String>,
+    #[getter(copy)]
+    if_exists: bool,
+    #[getter(copy)]
+    behavior: DropBehavior,
 }
 
 #[derive(Debug, Clone, derive_getters::Getters)]

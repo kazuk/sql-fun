@@ -878,6 +878,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A PostgreSQL extension removal diagnostic.",
+                  "type": "object",
+                  "properties": {
+                    "DropExtension": {
+                      "$ref": "#/$defs/DropExtensionProblem"
+                    }
+                  },
+                  "required": [
+                    "DropExtension"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "An ALTER FUNCTION attribute was specified more than once.",
                   "type": "string",
                   "const": "AlterFunctionDuplicateAttribute"
@@ -3533,6 +3546,37 @@
                   },
                   "required": [
                     "UnsupportedCascade"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DropExtensionProblem": {
+              "description": "A diagnostic emitted while planning PostgreSQL extension removal.",
+              "oneOf": [
+                {
+                  "description": "A registered dependency blocks DROP EXTENSION.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered object in the DROP EXTENSION plan cannot be removed.",
+                  "type": "object",
+                  "properties": {
+                    "UnsupportedRemoval": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnsupportedRemoval"
                   ],
                   "additionalProperties": false
                 }
@@ -7661,6 +7705,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A PostgreSQL extension removal diagnostic.",
+                  "type": "object",
+                  "properties": {
+                    "DropExtension": {
+                      "$ref": "#/$defs/DropExtensionProblem"
+                    }
+                  },
+                  "required": [
+                    "DropExtension"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "An ALTER FUNCTION attribute was specified more than once.",
                   "type": "string",
                   "const": "AlterFunctionDuplicateAttribute"
@@ -10316,6 +10373,37 @@
                   },
                   "required": [
                     "UnsupportedCascade"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DropExtensionProblem": {
+              "description": "A diagnostic emitted while planning PostgreSQL extension removal.",
+              "oneOf": [
+                {
+                  "description": "A registered dependency blocks DROP EXTENSION.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered object in the DROP EXTENSION plan cannot be removed.",
+                  "type": "object",
+                  "properties": {
+                    "UnsupportedRemoval": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnsupportedRemoval"
                   ],
                   "additionalProperties": false
                 }
@@ -14085,6 +14173,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A PostgreSQL extension removal diagnostic.",
+                  "type": "object",
+                  "properties": {
+                    "DropExtension": {
+                      "$ref": "#/$defs/DropExtensionProblem"
+                    }
+                  },
+                  "required": [
+                    "DropExtension"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "An ALTER FUNCTION attribute was specified more than once.",
                   "type": "string",
                   "const": "AlterFunctionDuplicateAttribute"
@@ -16740,6 +16841,37 @@
                   },
                   "required": [
                     "UnsupportedCascade"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DropExtensionProblem": {
+              "description": "A diagnostic emitted while planning PostgreSQL extension removal.",
+              "oneOf": [
+                {
+                  "description": "A registered dependency blocks DROP EXTENSION.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered object in the DROP EXTENSION plan cannot be removed.",
+                  "type": "object",
+                  "properties": {
+                    "UnsupportedRemoval": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnsupportedRemoval"
                   ],
                   "additionalProperties": false
                 }

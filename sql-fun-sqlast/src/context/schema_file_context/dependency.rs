@@ -184,6 +184,10 @@ impl SchemaFileContext {
         }
     }
 
+    pub(crate) fn extension_drop_root(name: &str) -> DependencyRegistration {
+        Self::extension_removal(name, DependencyKind::Normal)
+    }
+
     fn extension_removal(name: &str, kind: DependencyKind) -> DependencyRegistration {
         DependencyRegistration::new(
             DependencyIdentity::Extension(name.to_owned()),
@@ -2643,16 +2647,12 @@ impl SchemaFileContext {
         removals: &[DependencyRegistration],
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let source = source.with_dependents(removals);
-        for edge in removals {
-            if !edge.supports_removal_in(self, source)?
-                || source.blocks_extension_removal(edge.dependent(), self)
-            {
-                return AnalysisError::raise_unexpected_input(
-                    "cascade requires an unsupported catalog removal",
-                );
-            }
+        if source.blocking_removal(self, removals)?.is_some() {
+            return AnalysisError::raise_unexpected_input(
+                "cascade requires an unsupported catalog removal",
+            );
         }
+        let source = source.with_dependents(removals);
         let mut removed_inline_checks = std::collections::HashSet::new();
         for edge in removals {
             if let DependencyIdentity::InlineCheck(id, column, _) = edge.dependent() {

@@ -7,6 +7,7 @@ mod collate;
 mod creation;
 mod delete;
 mod distinct;
+mod drop_extension;
 mod drop_sequence;
 mod drop_table;
 mod drop_type;
@@ -45,6 +46,7 @@ pub use self::{
     creation::CreationProblem,
     delete::{CursorNameProblem, CursorTargetMismatchProblem, DeleteProblem, DeleteProblemKind},
     distinct::DistinctProblem,
+    drop_extension::DropExtensionProblem,
     drop_sequence::DropSequenceProblem,
     drop_table::DropTableProblem,
     drop_type::DropTypeProblem,
@@ -533,6 +535,8 @@ pub enum AnalysisProblem {
     DropType(DropTypeProblem),
     /// A PostgreSQL table removal diagnostic.
     DropTable(DropTableProblem),
+    /// A PostgreSQL extension removal diagnostic.
+    DropExtension(DropExtensionProblem),
     /// An ALTER FUNCTION attribute was specified more than once.
     AlterFunctionDuplicateAttribute,
     /// Invalid rule definition.
@@ -1050,6 +1054,7 @@ impl AnalysisProblem {
             Self::AlterFunctionDuplicateAttribute => "alter_function_duplicate_attribute",
             Self::DropType(problem) => problem.code(),
             Self::DropTable(problem) => problem.code(),
+            Self::DropExtension(problem) => problem.code(),
             Self::DropFunctionDependency(_) => "drop_function_dependency",
             Self::Ownership(problem) => problem.code(),
             Self::Privilege(_) => "invalid_privilege_declaration",
@@ -1176,6 +1181,7 @@ impl AnalysisProblem {
             | Self::AlterFunctionDuplicateAttribute
             | Self::DropType(_)
             | Self::DropTable(_)
+            | Self::DropExtension(_)
             | Self::DropFunctionDependency(_)
             | Self::ForeignDataWrapper(_)
             | Self::InvalidForeignServer(_)
@@ -1368,6 +1374,7 @@ impl DiagnosticMessage for AnalysisProblem {
             }
             Self::DropType(problem) => problem.diagnostic_message(),
             Self::DropTable(problem) => problem.diagnostic_message(),
+            Self::DropExtension(problem) => problem.diagnostic_message(),
             Self::DropFunctionDependency(view) => {
                 format!("cannot drop function because view {view} depends on it")
             }

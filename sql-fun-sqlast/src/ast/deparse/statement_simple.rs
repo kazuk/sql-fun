@@ -1,8 +1,8 @@
 use crate::ast::{
     AlterFunction, AlterOwner, AlterSequence, CastTarget, Comment, Dialect, DropBehavior,
-    DropFunction, DropSequence, DropTable, DropType, EnumType, Expr, Extension, Literal, Name,
-    ObjectArgument, ObjectKind, ObjectTarget, Role, Sequence, SyntaxOption, SyntaxValue,
-    VariableSet, VariableSetKind, View, ViewCheckOption,
+    DropExtension, DropFunction, DropSequence, DropTable, DropType, EnumType, Expr, Extension,
+    Literal, Name, ObjectArgument, ObjectKind, ObjectTarget, Role, Sequence, SyntaxOption,
+    SyntaxValue, VariableSet, VariableSetKind, View, ViewCheckOption,
     create_cast::{CastContext, CastMethod, CreateCast},
     deparse::{DeparseError, SqlEmit, SqlWriter},
     drop_cast::DropCast,
@@ -658,6 +658,34 @@ mod drop_type_tests {
         let dialect = Dialect::postgres();
         let statement = parse_statements(sql, dialect).next().unwrap().unwrap();
         assert_eq!(statement.deparse_sql(dialect).unwrap(), expected);
+        assert_native_deparse_round_trip(sql);
+    }
+}
+
+impl SqlEmit for DropExtension {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("DROP EXTENSION")?;
+        writer.sql("DROP EXTENSION ");
+        if self.if_exists() {
+            writer.sql("IF EXISTS ");
+        }
+        writer.names(self.names(), ", ")?;
+        if self.behavior() == DropBehavior::Cascade {
+            writer.sql(" CASCADE");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod drop_extension_tests {
+    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+
+    #[rstest::rstest]
+    #[case::default("DROP EXTENSION hstore")]
+    #[case::restrict(r#"DROP EXTENSION "Hi.there", hstore RESTRICT"#)]
+    #[case::cascade("DROP EXTENSION IF EXISTS hstore, lo, hstore CASCADE")]
+    fn preserves_postgres_structure(#[case] sql: &str) {
         assert_native_deparse_round_trip(sql);
     }
 }

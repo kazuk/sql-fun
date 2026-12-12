@@ -92,11 +92,11 @@ use crate::{
     sem::{
         AlterIndex, AlterOperator, AlterOwner, AnalysisError, AnalysisState, Comment,
         CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateFunction,
-        CreateIndex, CreateOperator, CreateSchema, CreateTable, CursorInfo, DropCast, DropOperator,
-        ExtensionMembershipChange, InputTypeConstraint, Kind, ObjectPrivilegeChange,
-        OwnedObjectDefinition, ParameterConstraints, Role, RoleMembershipDeclaration,
-        SamplingMethodLookup, SelectStatement, SemScalarExpr, VariableSet,
-        parameter_resolution::ParameterResolution, problem::CreationProblem,
+        CreateIndex, CreateOperator, CreateSchema, CreateTable, CursorInfo, DropCast,
+        DropExtension, DropOperator, ExtensionMembershipChange, InputTypeConstraint, Kind,
+        ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints, Role,
+        RoleMembershipDeclaration, SamplingMethodLookup, SelectStatement, SemScalarExpr,
+        VariableSet, parameter_resolution::ParameterResolution, problem::CreationProblem,
     },
 };
 
@@ -710,6 +710,9 @@ where
         self,
         create_extension: &CreateExtension,
     ) -> Result<Self, AnalysisError>;
+
+    /// Apply a validated PostgreSQL DROP EXTENSION statement.
+    fn apply_drop_extension(self, statement: &DropExtension) -> Result<Self, AnalysisError>;
 
     /// apply `create function` statement to current schema
     fn apply_create_function(

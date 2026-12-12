@@ -70,8 +70,10 @@ mod dml_target;
 pub(crate) mod drop_function;
 pub use dml_target::{DmlTarget, DmlViewTarget};
 mod drop_cast;
+mod drop_extension;
 mod drop_sequence;
 mod drop_type;
+pub use self::drop_extension::DropExtension;
 pub use self::drop_sequence::{DropSequence, DropSequenceLookup, DropSequenceTarget};
 pub use drop_cast::DropCast;
 pub use drop_type::DropType;
@@ -538,6 +540,8 @@ pub enum SemAst {
     DropView(DropView),
     /// PostgreSQL sequence removal.
     DropSequence(DropSequence),
+    /// Analyzed PostgreSQL extension removal.
+    DropExtension(DropExtension),
     /// A PostgreSQL DROP TYPE or DROP DOMAIN statement.
     DropType(DropType),
     /// Analyzed PostgreSQL DROP MATERIALIZED VIEW.

@@ -5,13 +5,13 @@ use crate::{
         AlterTypeSettings, BooleanExpr, BooleanOperator, Call, CallKind, Case, CaseArm, Cast,
         CastTarget, Collate, Comment, CompositeType, CreateOperator, CreateRule, CreateTrigger,
         CreateType, CurrentOf, DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior,
-        DropFunction, DropMaterializedView, DropRule, DropSequence, DropTable, DropTrigger,
-        DropType, DropView, EnumType, Expr, Extension, ExtensionMembership, ForeignDataWrapper,
-        ForeignServer, ForeignTable, Indirection, Insert, Literal, Merge, Name, NamedArgument,
-        Notify, NullTest, ObjectArgument, ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr,
-        OperatorKind, Order, Parameter, Query, Role, RoleMembership, Sequence, Slice, SqlValue,
-        StatementNode, Subquery, SubqueryKind, SyntaxOption, Table, TableConstraint,
-        TransformTarget, TruthTest, TryCollectFromWithTokens, TryFromWithTokens,
+        DropExtension, DropFunction, DropMaterializedView, DropRule, DropSequence, DropTable,
+        DropTrigger, DropType, DropView, EnumType, Expr, Extension, ExtensionMembership,
+        ForeignDataWrapper, ForeignServer, ForeignTable, Indirection, Insert, Literal, Merge, Name,
+        NamedArgument, Notify, NullTest, ObjectArgument, ObjectKind, ObjectPrivileges,
+        ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter, Query, Role, RoleMembership,
+        Sequence, Slice, SqlValue, StatementNode, Subquery, SubqueryKind, SyntaxOption, Table,
+        TableConstraint, TransformTarget, TruthTest, TryCollectFromWithTokens, TryFromWithTokens,
         TryFromWithTokensOpt, TypeName, Update, VariableSet, VariableSetKind as AstVariableSetKind,
         View, ViewCheckOption, Window,
         create_access_method::CreateAccessMethod,
@@ -950,6 +950,9 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                 Some(syn::ObjectType::ObjectType | syn::ObjectType::ObjectDomain) => Ok(
                     Self::DropType(DropType::try_from_with_tokens(&drop, tokens)?),
                 ),
+                Some(syn::ObjectType::ObjectExtension) => {
+                    Ok(Self::drop_extension(DropExtension::try_from(&drop)?))
+                }
                 Some(syn::ObjectType::ObjectSequence) => {
                     Ok(Self::DropSequence(DropSequence::try_from(&drop)?))
                 }
@@ -1463,6 +1466,22 @@ impl TryFromWithTokens<&syn::DropStmt> for DropType {
                 value.get_remove_type().as_inner(),
                 Some(syn::ObjectType::ObjectDomain)
             ),
+            if_exists: value.get_missing_ok(),
+            behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,
+        })
+    }
+}
+
+impl TryFrom<&syn::DropStmt> for DropExtension {
+    type Error = AnalysisError;
+
+    fn try_from(value: &syn::DropStmt) -> Result<Self, AnalysisError> {
+        let objects = required(value.get_objects().as_inner(), "drop_stmt.objects")?;
+        Ok(Self {
+            names: objects
+                .iter()
+                .map(|object| required(object.as_string().get_sval(), "extension name"))
+                .collect::<Result<_, _>>()?,
             if_exists: value.get_missing_ok(),
             behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,
         })

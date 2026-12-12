@@ -5,7 +5,7 @@ work.
 
 ## Canonical set
 
-141 emitted codes are documented under `book/diagnostics/`. The table below
+The baseline documented 141 emitted codes under `book/diagnostics/`. The table below
 records static producer evidence; it is review material, not an input to the
 coverage checker. Runtime evidence and limitations are distinguished in the
 individual pages and the authoring baseline. The older #924 family inventory
@@ -23,13 +23,17 @@ Excluded `undefined_column` (the core name-resolution variant is never
 constructed; the similarly named SQLAST expression reports
 `column_not_found_in_source`) and `table_function_collation_not_found`
 (declaration collation validation reports the shared collation diagnostics
-instead). Also excluded `extension_not_found`, `nullability_unknown`,
-`argument_type_mismatch`, `case_when_expr_type_unknown`: source-wide
-identifier/call audit finds dispatch, constructors/messages and test-only
-consumers, but no production SQLAST/server producer. The extension configuration
-error with the same constructor name is a separate error type, not
-AnalysisProblem. The fourth constructor is `case_when_type_unknown`, so it must
-be audited by variant as well as code name.
+instead). Also excluded `nullability_unknown`, `argument_type_mismatch`, and
+`case_when_expr_type_unknown`: source-wide identifier/call audit finds dispatch,
+constructors/messages and test-only consumers, but no production SQLAST/server
+producer. The last constructor is `case_when_type_unknown`, so it must be
+audited by variant as well as code name.
+
+Since #1526, `DropExtension::resolve_roots` reports `extension_not_found` when
+a required extension is absent from the selected catalog. The reference now
+includes that code. `DropExtension::plan` reports `drop_extension_dependency`
+for a dependency blocker and `drop_extension_unsupported_removal` for a
+registered action that fails preflight.
 
 Excluded ownership `resolved`: the baseline source witness `ast/ownership.rs:21`
 reported target problems only when `target.identity().is_none()`. That analysis

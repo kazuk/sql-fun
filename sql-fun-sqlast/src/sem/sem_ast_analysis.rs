@@ -11,11 +11,11 @@ use crate::{
         CreateFunction, CreateIndex, CreateLanguage, CreateOperator, CreateOperatorClass,
         CreateOperatorFamily, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
         CreateTextSearchDictionary, CreateTextSearchTemplate, CreateTrigger, CreateView,
-        DeleteStatement, DropCast, DropFunction, DropOperator, DropRule, DropSequence, DropTable,
-        DropTrigger, DropType, DropView, EngineFeatureValidation, ExtensionMembershipChange,
-        InsertStatement, MergeStatement, ObjectPrivilegeChange, ParameterConstraints,
-        RelationAlteration, RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance,
-        UpdateStatement, VariableSet, cast::CreateCast,
+        DeleteStatement, DropCast, DropExtension, DropFunction, DropOperator, DropRule,
+        DropSequence, DropTable, DropTrigger, DropType, DropView, EngineFeatureValidation,
+        ExtensionMembershipChange, InsertStatement, MergeStatement, ObjectPrivilegeChange,
+        ParameterConstraints, RelationAlteration, RoleMembershipDeclaration, SelectStatement,
+        SemAst, SqliteMaintenance, UpdateStatement, VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -51,6 +51,9 @@ impl SemAst {
             AstStatementNode::DropType(ast) => DropType::analyze(ast, context).map(Self::DropType),
             AstStatementNode::DropCast(ast) => {
                 DropCast::analyze(ast, context).map(|statement| Self::DropCast(Box::new(statement)))
+            }
+            AstStatementNode::DropExtension(ast) => {
+                DropExtension::analyze(ast, context).map(Self::drop_extension)
             }
             AstStatementNode::DropSequence(ast) => {
                 DropSequence::analyze(ast, context).map(Self::DropSequence)
@@ -314,6 +317,7 @@ impl SemAst {
                 ))
             }
             AstStatementNode::DropSequence(ast) => DropSequence::analyze_and_apply(ast, context),
+            AstStatementNode::DropExtension(ast) => DropExtension::analyze_and_apply(ast, context),
             AstStatementNode::DropType(ast) => DropType::analyze_and_apply(ast, context),
             AstStatementNode::DropCast(ast) => DropCast::analyze_and_apply(ast, context),
             AstStatementNode::DropView(ast) => {
@@ -571,6 +575,10 @@ impl SemAst {
     pub(crate) fn from_variable_set(value: &VariableSet) -> Self {
         Self::VariableSet(value.clone())
     }
+    pub(crate) const fn drop_extension(value: DropExtension) -> Self {
+        Self::DropExtension(value)
+    }
+
     pub(crate) fn from_create_extension(value: &CreateExtension) -> Self {
         Self::CreateExtension(value.clone())
     }

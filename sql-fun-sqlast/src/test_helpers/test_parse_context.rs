@@ -18,8 +18,8 @@ use crate::{
         CastDefinition, CatalogNameLookup, ColumnDefinition, Comment, CreateCompositeType,
         CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper, CreateFunction,
         CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
-        CreateTrigger, CreateView, CursorInfo, DataSource, DropSequence, DropTable, DropType,
-        DropView, ExtensionMembershipChange, ForeignServerDefinition, FromClause,
+        CreateTrigger, CreateView, CursorInfo, DataSource, DropExtension, DropSequence, DropTable,
+        DropType, DropView, ExtensionMembershipChange, ForeignServerDefinition, FromClause,
         FunctionOverloadCollection, FunctionParam, InsertArbiter, InsertInferenceModifiers, Kind,
         OperatorClassDefinition, OperatorDefinition, OperatorFamily, OverloadVariant,
         OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, Role, RuleIdentity,
@@ -1143,6 +1143,10 @@ impl ParseContext for TestParseContext {
     }
 
     fn apply_comment(self, _comment: &Comment) -> Result<Self, AnalysisError> {
+        todo!()
+    }
+
+    fn apply_drop_extension(self, _statement: &DropExtension) -> Result<Self, AnalysisError> {
         todo!()
     }
 

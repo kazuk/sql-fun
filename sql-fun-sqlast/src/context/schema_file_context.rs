@@ -14,7 +14,10 @@ use crate::{
         ParameterTypeHints, ParseContext, RuleInfoRead, RuleInfoWrite, SearchPathRead,
         SourceAccessService, TableInfoRead, TriggerInfoRead, TriggerInventoryMember,
         TriggerInventoryScope, ViewInfoRead,
-        dependency::{DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration},
+        dependency::{
+            DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
+            DependencyRemovalSource,
+        },
         ownership::{ConfiguredRoles, OwnershipCatalog},
         rule_info::rule_entry,
     },
@@ -25,15 +28,15 @@ use crate::{
         CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
         CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
         CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropCast,
-        DropOperator, ExtensionMembershipChange, ForeignServerDefinition, FunctionTombstone,
-        ImplicitChange, InsertConflict, Kind, ObjectPrivilegeChange, OperatorClassDefinition,
-        OperatorDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
-        OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
-        ParameterConstraints, Role, RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr,
-        SourceFileHandle, SourcePathWithSpan, TextSearchDictionaryDefinition,
-        TextSearchTemplateDefinition, TriggerIdentity, TypeReference, VariableSet,
-        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone,
-        ViewUpdateSupport,
+        DropExtension, DropOperator, ExtensionMembershipChange, ForeignServerDefinition,
+        FunctionTombstone, ImplicitChange, InsertConflict, Kind, ObjectPrivilegeChange,
+        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
+        OperatorIdentity, OperatorLinks, OverloadVariant as SemOverloadVariant,
+        OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, Role,
+        RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle,
+        SourcePathWithSpan, TextSearchDictionaryDefinition, TextSearchTemplateDefinition,
+        TriggerIdentity, TypeReference, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
+        ViewLike, ViewMergeSupport, ViewTombstone, ViewUpdateSupport,
         cast::CreateCast,
         conflict_info::infer_from_catalog,
         conflict_masters::{
@@ -1664,6 +1667,16 @@ mod test_parameter_type_hint_write {
 }
 
 impl ParseContext for SchemaFileContext {
+    fn apply_drop_extension(mut self, statement: &DropExtension) -> Result<Self, AnalysisError> {
+        if let Some(removals) = statement.removals() {
+            self.apply_dependency_removals(
+                removals,
+                DependencyRemovalSource::from_extension_drop(statement),
+            )?;
+        }
+        Ok(self)
+    }
+
     fn sqlite_database(&self, name: &str) -> Option<SchemaName> {
         if let Some(builtin) = ["main", "temp"]
             .into_iter()

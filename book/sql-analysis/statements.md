@@ -15,6 +15,7 @@ SQL parser can be analyzed or executed.
   [ALTER INDEX](statements/alter-index.md).
 - Write behavior: [CREATE/DROP RULE](statements/rules.md) and
   [CREATE/DROP TRIGGER](statements/triggers.md).
+- Event triggers: [CREATE EVENT TRIGGER](statements/create-event-trigger.md).
 - Types, routines, and operators: [CREATE TYPE](statements/create-type.md),
   [CREATE CAST](statements/create-cast.md),
   [DROP CAST](statements/create-cast.md#drop-cast),
@@ -287,24 +288,10 @@ catalog identities are unavailable
 `sql-fun test` can analyze standalone membership statements against the
 configured catalog and report membership diagnostics for supported targets.
 
-PostgreSQL `CREATE EVENT TRIGGER` registers a database-wide name in the
-analysis catalog. The declaration must bind a function with exactly zero
-input arguments that returns the built-in `pg_catalog.event_trigger` type.
-Analysis checks the event and any `WHEN TAG IN (...)` clause for the selected
-PostgreSQL version. For example, `login` is available from PostgreSQL 17 and
-does not accept a tag filter. A rejected declaration leaves the catalog
-unchanged.
-
-Event trigger membership changes use the exact trigger name. Detaching a
-trigger leaves it available for later statements. Removing its owning
-extension removes the trigger from subsequent schema analysis, including
-when a table drop cascades through an extension-owned sequence. PostgreSQL
-checks the creator's superuser status and executes event trigger functions
-at runtime. Schema analysis models the declaration and catalog dependencies.
-Standalone `ALTER EVENT TRIGGER` and `DROP EVENT TRIGGER` do not update the
-analysis catalog ([#1571](https://github.com/kazuk/sql-fun/issues/1571)).
-Removal through `DROP FUNCTION` is tracked in
-[#1185](https://github.com/kazuk/sql-fun/issues/1185).
+Event trigger membership uses the exact database-wide name. Detaching an event
+trigger preserves its definition. Removing the owning extension also removes
+the event trigger, including when a table drop cascades through an
+extension-owned sequence. See [CREATE EVENT TRIGGER](statements/create-event-trigger.md).
 
 See [PostgreSQL view removal](#postgresql-view-removal) for `DROP VIEW` behavior.
 

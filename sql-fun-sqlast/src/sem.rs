@@ -45,7 +45,7 @@ mod create_domain;
 mod create_enum_type;
 mod create_event_trigger;
 mod create_foreign_data_wrapper;
-pub use create_event_trigger::CreateEventTrigger;
+pub use create_event_trigger::{CreateEventTrigger, EventTriggerDefinition, EventTriggerEvent};
 mod create_foreign_server;
 mod create_function;
 mod create_operator;

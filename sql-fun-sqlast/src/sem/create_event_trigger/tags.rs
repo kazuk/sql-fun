@@ -1,20 +1,16 @@
 // Command-tag eligibility from PostgreSQL 15–19 src/include/tcop/cmdtaglist.h.
 // The DDL eligibility set is unchanged across these majors except for LOGIN
 // and REINDEX, which became eligible in PostgreSQL 17.
-pub(super) fn allowed(event: &str, tag: &str, major: Option<u32>) -> bool {
-    let tag = tag.to_ascii_uppercase();
-    match event {
-        "ddl_command_start" | "ddl_command_end" | "sql_drop" => {
-            DDL_TAGS.binary_search(&tag.as_str()).is_ok()
-                || (major.is_some_and(|major| major >= 17)
-                    && matches!(tag.as_str(), "LOGIN" | "REINDEX"))
-        }
-        "table_rewrite" => matches!(
-            tag.as_str(),
-            "ALTER MATERIALIZED VIEW" | "ALTER TABLE" | "ALTER TYPE"
-        ),
-        _ => false,
-    }
+pub(super) fn ddl_tag_allowed(tag: &str, major: Option<u32>) -> bool {
+    DDL_TAGS.binary_search(&tag).is_ok()
+        || (major.is_some_and(|major| major >= 17) && matches!(tag, "LOGIN" | "REINDEX"))
+}
+
+pub(super) fn rewrite_tag_allowed(tag: &str) -> bool {
+    matches!(
+        tag,
+        "ALTER MATERIALIZED VIEW" | "ALTER TABLE" | "ALTER TYPE"
+    )
 }
 
 const DDL_TAGS: &[&str] = &[
@@ -141,3 +137,13 @@ const DDL_TAGS: &[&str] = &[
     "SECURITY LABEL",
     "SELECT INTO",
 ];
+
+#[cfg(test)]
+mod tests {
+    use crate::sem::create_event_trigger::tags::DDL_TAGS;
+
+    #[test]
+    fn ddl_tag_table_is_sorted_and_unique() {
+        assert!(DDL_TAGS.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+}

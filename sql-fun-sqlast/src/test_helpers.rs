@@ -47,6 +47,7 @@ pub(crate) mod drop_trigger;
 pub(crate) mod drop_trigger_sqlite;
 pub(crate) mod drop_trigger_syntax;
 pub(crate) mod dynamic_types;
+pub(crate) mod event_trigger;
 pub(crate) mod foreign_keys;
 pub(crate) mod freeze;
 pub(crate) mod function_overloads;

@@ -16,10 +16,10 @@ use crate::{
         AccessMethodDefinition, AlterIndex, AlterOwner, AlterSequence, AlterTable, AlterView,
         AnalysisError, AnalysisProblem, AnalysisState, BinaryOperatorDefinition, CastContext,
         CastDefinition, CatalogNameLookup, ColumnDefinition, Comment, CreateCompositeType,
-        CreateDomain, CreateEnum, CreateEventTrigger, CreateExtension, CreateForeignDataWrapper,
-        CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
-        CreateTableAs, CreateTrigger, CreateView, CursorInfo, DataSource, DropExtension,
-        DropSequence, DropTable, DropType, DropView, ExtensionMembershipChange,
+        CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper, CreateFunction,
+        CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
+        CreateTrigger, CreateView, CursorInfo, DataSource, DropExtension, DropSequence, DropTable,
+        DropType, DropView, EventTriggerDefinition, ExtensionMembershipChange,
         ForeignServerDefinition, FromClause, FunctionOverloadCollection, FunctionParam,
         InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
         OperatorFamily, OverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
@@ -50,7 +50,7 @@ pub struct TestContext<Constraints> {
     access_methods: HashMap<String, AccessMethodDefinition>,
     text_search_templates: HashMap<FullName, TextSearchTemplateDefinition>,
     text_search_dictionaries: HashMap<FullName, TextSearchDictionaryDefinition>,
-    event_triggers: HashMap<String, CreateEventTrigger>,
+    event_triggers: HashMap<String, EventTriggerDefinition>,
     foreign_data_wrappers: HashMap<String, CreateForeignDataWrapper>,
     foreign_servers: HashMap<String, ForeignServerDefinition>,
     triggers: HashMap<TriggerIdentity, Option<CreateTrigger>>,
@@ -693,13 +693,13 @@ impl crate::context::ForeignServerInfoWrite for TestParseContext {
 }
 
 impl<Constraints> crate::context::EventTriggerInfoRead for TestContext<Constraints> {
-    fn event_trigger(&self, name: &str) -> Option<&CreateEventTrigger> {
+    fn event_trigger(&self, name: &str) -> Option<&EventTriggerDefinition> {
         self.event_triggers.get(name)
     }
 }
 
 impl crate::context::EventTriggerInfoWrite for TestParseContext {
-    fn register_event_trigger(&mut self, definition: &CreateEventTrigger) {
+    fn register_event_trigger(&mut self, definition: &EventTriggerDefinition) {
         self.event_triggers
             .insert(definition.name().to_owned(), definition.clone());
     }

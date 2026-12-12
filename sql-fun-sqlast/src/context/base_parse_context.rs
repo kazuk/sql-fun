@@ -9,7 +9,7 @@ use ::sql_fun_core::SqlFunArgs;
 use crate::{
     ast::ObjectKind,
     context::{
-        AccessMethodInfoRead, CastInfoRead, ConflictInfoRead, EventTriggerInfoRead,
+        AccessMethodInfoRead, ConversionInfoRead, CastInfoRead, ConflictInfoRead, EventTriggerInfoRead,
         ForeignDataWrapperInfoRead, ForeignServerInfoRead, FunctionInfoRead,
         GetSourcePathWithSpanOpt, IndexInfoRead, OperatorFamilyInfoRead, OperatorInfoRead,
         RuleInfoRead, SearchPathRead, SequenceInfoRead, TableInfoRead,
@@ -87,7 +87,7 @@ pub trait BaseParseContext:
     + TransformationInfoRead
     + AccessMethodInfoRead
     + TextSearchTemplateInfoRead
-    + crate::context::ConversionInfoRead
+    + ConversionInfoRead
     + TextSearchDictionaryInfoRead
     + OperatorFamilyInfoRead
     + TriggerInfoRead

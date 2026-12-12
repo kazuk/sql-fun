@@ -91,6 +91,7 @@ serial-family	project	serial-family.sql	24	17,18,19
 named-variadic-calls	project	named-variadic-calls.sql	80	17,18,19
 table-checks	project	table-checks.sql	71	17,18,19
 table-additions	project	table-additions.sql	22	17,18,19
+index-adoption	project	index-adoption.sql	27	17,18,19
 index-rename	project	index-rename.sql	9	17,18,19
 replica-identity	project	replica-identity.sql	29	17,18,19
 row-security	project	row-security.sql	12	17,18,19

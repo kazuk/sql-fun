@@ -459,7 +459,7 @@ pub(crate) struct Index {
     concurrent: bool,
     #[getter(copy)]
     if_not_exists: bool,
-    #[getter(skip)]
+    #[getter(copy)]
     nulls_not_distinct: bool,
     #[getter(skip)]
     tablespace: String,

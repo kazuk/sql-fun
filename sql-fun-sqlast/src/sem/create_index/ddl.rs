@@ -2,14 +2,14 @@
 
 use crate::{
     AstAndContextPair,
-    ast::{IndexExpression as AstIndexExpression, ddl::Index as AstIndex},
+    ast::{Dialect, IndexExpression as AstIndexExpression, ddl::Index as AstIndex},
     context::ParseContext,
     names::{ColumnName, FullName, LocalName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateIndex, FromClause, IndexElement,
+        AnalysisError, AnalysisProblem, ColumnDefinition, CreateIndex, FromClause, IndexElement,
         IndexElementCollection, IndexElementWithOrder, IndexStorageChange, IndexStorageParameter,
         IndexTargetBinding, PgBuiltInType, ScalarAnalysisContext, SemAst, SemScalarExpr, SortOrder,
-        WithClause, traversal::SemanticVisitor,
+        TypeDefinition, WithClause, conflict_masters::OperatorClasses, traversal::SemanticVisitor,
     },
 };
 
@@ -172,6 +172,24 @@ impl CreateIndex {
         let mut index = Self::from_resolved(&name, &target, &keys, &includes, ast.unique());
         index = index.with_if_not_exists(ast.if_not_exists());
         index.set_predicate(predicate);
+        index.nulls_not_distinct = ast.nulls_not_distinct();
+        if context.dialect() == Dialect::postgres()
+            && ast.unique()
+            && let Some(id) = target.table_id()
+            && let Some((_, table)) = context.get_table_by_id(id)
+        {
+            index.nondefault_key_modifiers =
+                ast.keys()
+                    .iter()
+                    .zip(&index.key_columns.0)
+                    .any(|(syntax, key)| {
+                        let column = match key.element.column_name() {
+                            Some(name) => table.get_column_def(name),
+                            None => None,
+                        };
+                        Self::nondefault_key_modifiers(syntax, column, context)
+                    });
+        }
         index.applicable = index.validate_elements(context)?
             && index.predicate.as_ref().is_none_or(|value| {
                 value
@@ -180,6 +198,73 @@ impl CreateIndex {
             });
         index.applicable &= Self::retain_ast_storage(ast, context, &mut index)?;
         Ok(index)
+    }
+
+    fn nondefault_key_modifiers(
+        key: &AstIndexExpression,
+        column: Option<&ColumnDefinition>,
+        context: &impl ParseContext,
+    ) -> bool {
+        if key.descending() == Some(true)
+            || key.nulls_first() == Some(true)
+            || !key.options().is_empty()
+        {
+            return true;
+        }
+        if !key.collation().is_empty() {
+            let Ok(name) = FullName::from_ast_name(key.collation()) else {
+                return true;
+            };
+            let default = FullName::with_schema("pg_catalog", "default");
+            let declared = match column {
+                Some(column) => Self::declared_key_collation(column, context),
+                None => None,
+            };
+            if context.lookup_collation(&name).resolved_name() != Some(declared.unwrap_or(&default))
+            {
+                return true;
+            }
+        }
+        if key.operator_class().is_empty() {
+            return false;
+        }
+        let Ok(name) = FullName::from_ast_name(key.operator_class()) else {
+            return true;
+        };
+        let binding = context.lookup_operator_class(&name, "btree");
+        let (Some(name), Some(column)) = (binding.resolved_name(), column) else {
+            return true;
+        };
+        let Some(ty) = column.get_type() else {
+            return true;
+        };
+        let Some(ty) = ty.domain_base_type(context) else {
+            return true;
+        };
+        OperatorClasses::new(context.operator_classes())
+            .default_for(context, &ty, "btree")
+            .is_none_or(|(default, _)| &default.qualified_name() != name)
+    }
+
+    fn declared_key_collation<'a>(
+        column: &'a ColumnDefinition,
+        context: &'a impl ParseContext,
+    ) -> Option<&'a FullName> {
+        if let Some(lookup) = column.declaration_collation().lookup() {
+            return lookup.resolved_name();
+        }
+        let mut ty = column.get_type()?;
+        let mut seen = std::collections::HashSet::new();
+        while let Some(TypeDefinition::Domain(domain)) = ty.definition_from_catalog(context) {
+            if !seen.insert(ty) {
+                return None;
+            }
+            if let Some(lookup) = domain.declaration_collation().lookup() {
+                return lookup.resolved_name();
+            }
+            ty = domain.base_type()?;
+        }
+        None
     }
 
     pub(crate) fn from_ast_and_apply<TContext: ParseContext>(

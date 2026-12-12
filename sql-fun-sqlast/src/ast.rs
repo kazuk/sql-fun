@@ -156,7 +156,6 @@ pub(crate) struct ConstraintExtras {
     include: Vec<String>,
     #[getter(skip)]
     options: Vec<SyntaxOption>,
-    #[getter(skip)]
     index_name: Option<String>,
     #[getter(skip)]
     tablespace: Option<String>,
@@ -1890,13 +1889,12 @@ pub(crate) struct IndexExpression {
     expression: Option<Expr>,
     collation: Name,
     operator_class: Name,
-    #[getter(skip)]
     options: Vec<SyntaxOption>,
     #[getter(copy)]
     descending: Option<bool>,
     #[getter(copy)]
     using_order: bool,
-    #[getter(skip)]
+    #[getter(copy)]
     nulls_first: Option<bool>,
 }
 

@@ -2477,7 +2477,10 @@ impl SchemaFileContext {
         let Some(target_name) = replacement.target().current_name(self).cloned() else {
             return AnalysisError::raise_unexpected_none("renamed index target");
         };
-        let constraint = replacement.owning_constraint().map(|_| old.name().as_str());
+        let constraint = match self.get_index_impl(old) {
+            Some(index) => index.owning_constraint(),
+            None => None,
+        };
         let target_update = replacement
             .target()
             .prepare_index_rename(self, old, new, constraint)?;

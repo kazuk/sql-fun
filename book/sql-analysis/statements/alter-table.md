@@ -187,6 +187,29 @@ renames update retained CHECK bindings. See [table CHECK rules](create-table.md#
 for expression restrictions and NULL behavior. SQLite has no ADD CONSTRAINT
 counterpart.
 
+### Adding constraints using an existing index
+
+PostgreSQL schema analysis supports `ADD [CONSTRAINT name] UNIQUE USING INDEX
+index_name` and `ADD [CONSTRAINT name] PRIMARY KEY USING INDEX index_name`.
+The index is resolved in the target table's schema and must belong to that
+table. It must be an unowned, unique B-tree index with simple column keys,
+default key sorting, collation and operator class, and no predicate.
+PostgreSQL prohibits adoption on a partitioned table. PostgreSQL 16 and later
+also reject `NULLS NOT DISTINCT` indexes for primary keys.
+
+The constraint takes ownership of the existing index. An explicit constraint
+name becomes the index name. When the constraint name is omitted, both objects
+use the existing index name. The index keeps its included columns and settings.
+Adding a primary key makes the key columns NOT NULL in subsequent analysis.
+PostgreSQL checks the existing rows when needed. Dropping the constraint also
+drops its backing index.
+
+An adoption can share a statement with supported column additions,
+column attributes, or other constraint changes. Combining adoption and
+`CLUSTER ON` in the same ALTER TABLE is unsupported, including when
+`CLUSTER ON` names the adopted index after its rename
+([#1063](https://github.com/kazuk/sql-fun/issues/1063)).
+
 ### Column attributes
 
 Schema analysis supports these operations on ordinary table columns:

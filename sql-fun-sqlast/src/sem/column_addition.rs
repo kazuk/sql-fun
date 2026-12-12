@@ -4,7 +4,7 @@ use crate::names::LocalName;
 use crate::{
     ast::{
         AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation, Column as AstColumn,
-        ColumnConstraint as AstColumnConstraint, Dialect,
+        ColumnConstraint as AstColumnConstraint, Dialect, TableConstraint as AstTableConstraint,
         ddl::{AlterOperation, PostgresAlterCommand},
     },
     context::{ParseContext, dependency::DependencyDropAnalysis},
@@ -13,8 +13,9 @@ use crate::{
         AlterConstraint, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
         ColumnAttributeAction, ColumnDefinition, Constraint, ConstraintNames, CreateIndex,
         CreateTable, ForeignKeyIndexScope, Kind, SemAst, SourcePathWithSpan,
+        alter_table::IndexAdoption,
         create_table::SerialSequences,
-        problem::{AlterColumnProblem, CreationProblem},
+        problem::{AlterColumnProblem, CreationProblem, IndexProblem, IndexProblemKind},
     },
 };
 
@@ -336,6 +337,7 @@ struct AdditionAnalysis {
     commands: Vec<AlterObjSubCommand>,
     serials: SerialSequences,
     indexes: Vec<CreateIndex>,
+    adopted_indexes: Vec<IndexAdoption>,
     applicable: bool,
     skip_missing: bool,
     source: SourcePathWithSpan,
@@ -384,6 +386,7 @@ impl AdditionAnalysis {
             commands: Vec::new(),
             serials: SerialSequences::default(),
             indexes: Vec::new(),
+            adopted_indexes: Vec::new(),
             applicable,
             skip_missing,
             source: source.clone(),
@@ -489,6 +492,14 @@ impl AdditionAnalysis {
                     || AlterConstraint::ast_command(command).is_some()
                 {
                     continue;
+                }
+                if IndexAdoption::is_ast_relation(ast) {
+                    self.applicable = false;
+                    context.report_problem(AnalysisProblem::query_analysis(
+                        ::sql_fun_core::analysis_problem::QueryAnalysisStage::analysis(),
+                        "ADD CONSTRAINT USING INDEX cannot be analyzed with this ALTER TABLE operation",
+                    ))?;
+                    return Ok(());
                 }
                 todo!(
                     "ADD COLUMN mixed with other ALTER operations (#1063; row-state analysis #1062)"
@@ -631,12 +642,20 @@ impl AdditionAnalysis {
             .collect();
         constraints.sort_by_key(|syntax| !syntax.constraint().is_unique_key());
         for syntax in constraints {
-            let (constraint, valid) = Constraint::from_ast_added_constraint(
-                syntax,
-                context,
-                &table,
-                self.staged.as_ref(),
-            )?;
+            let (constraint, valid) = if let Some(index) = syntax.extras().index_name() {
+                let Some(constraint) = self.resolve_index_adoption(syntax, index, context)? else {
+                    self.applicable = false;
+                    continue;
+                };
+                (constraint, true)
+            } else {
+                Constraint::from_ast_added_constraint(
+                    syntax,
+                    context,
+                    &table,
+                    self.staged.as_ref(),
+                )?
+            };
             if self
                 .staged
                 .as_ref()
@@ -683,6 +702,70 @@ impl AdditionAnalysis {
         Ok(())
     }
 
+    fn resolve_index_adoption(
+        &mut self,
+        syntax: &AstTableConstraint,
+        index_name: &str,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<Constraint>, AnalysisError> {
+        let table = self.staged.as_ref().expect("resolved adoption table");
+        let target = self.table();
+        let original = FullName::new(
+            &target.full_name().catalog().cloned(),
+            &target.full_name().schema().cloned(),
+            &LocalName::from(index_name),
+        );
+        let Some(index) = context.get_index_impl(&original).cloned() else {
+            let kind = if context.resolve_relation_name(&original).is_some() {
+                IndexProblemKind::wrong_kind()
+            } else {
+                IndexProblemKind::missing_target()
+            };
+            context.report_problem(AnalysisProblem::index(&IndexProblem::target(
+                &original, kind,
+            )))?;
+            return Ok(None);
+        };
+        let primary_key = matches!(syntax.constraint(), AstColumnConstraint::PrimaryKey(..));
+        let reason = if self
+            .adopted_indexes
+            .iter()
+            .any(|adoption| adoption.uses_source(&original))
+        {
+            Some("the statement already adopts this index")
+        } else {
+            index.adoption_rejection(table, primary_key, context)
+        };
+        if let Some(reason) = reason {
+            context.report_problem(AnalysisProblem::index(&IndexProblem::parameter(
+                &original,
+                IndexProblemKind::IneligibleConstraintIndex,
+                reason,
+                None,
+            )))?;
+            return Ok(None);
+        }
+        let name = syntax.name().as_deref().unwrap_or(index_name);
+        LocalName::from(name).lint_identifier_length(context)?;
+        let keys: Vec<_> = index.key_column_names().cloned().collect();
+        let mut constraint =
+            Constraint::from_ast_column_table(syntax.constraint(), context, target, name, &keys)?;
+        let deferrable = syntax.extras().deferrable();
+        constraint.retain_key_deferrability(deferrable);
+        let destination = FullName::new(
+            &original.catalog().cloned(),
+            &original.schema().cloned(),
+            &LocalName::from(name),
+        );
+        let mut replacement = index.with_name(&destination);
+        replacement.mark_constraint_owned();
+        replacement.retain_deferrability(deferrable);
+        self.indexes.push(replacement);
+        self.adopted_indexes
+            .push(IndexAdoption::new(&original, &destination));
+        Ok(Some(constraint))
+    }
+
     fn finish(
         mut self,
         context: &mut impl ParseContext,
@@ -698,10 +781,18 @@ impl AdditionAnalysis {
             }
         }
         for command in &self.commands {
-            self.indexes.extend(command.addition_indexes(table)?);
+            if !command.added_constraint().is_some_and(|constraint| {
+                self.adopted_indexes
+                    .iter()
+                    .any(|adoption| adoption.constraint_name() == constraint.name())
+            }) {
+                self.indexes.extend(command.addition_indexes(table)?);
+            }
         }
         for (position, index) in self.indexes.iter().enumerate() {
-            if !self.constraint_drops.removes_index(index.name()) {
+            if !IndexAdoption::reuses_index_name(&self.adopted_indexes, index.name())
+                && !self.constraint_drops.removes_index(index.name())
+            {
                 self.applicable &=
                     context.permits_relation_creation(index.name(), Kind::index(), false, false)?;
             }
@@ -721,7 +812,8 @@ impl AdditionAnalysis {
                 self.staged.as_ref(),
                 &self.indexes,
                 Some(&self.constraint_drops),
-            );
+            )
+            .with_adoptions(&self.adopted_indexes);
             for command in &mut self.commands {
                 match command {
                     AlterObjSubCommand::AddConstraint(Constraint::Foreign(key)) => {
@@ -752,6 +844,7 @@ impl AdditionAnalysis {
             self.applicable,
             &self.indexes,
             &sequences,
+            self.adopted_indexes,
         )))
     }
 }

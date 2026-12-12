@@ -22,6 +22,8 @@ pub enum IndexProblemKind {
     InvalidValue,
     /// The index named by CLUSTER ON belongs to a different relation.
     ClusterOnWrongTable,
+    /// ADD CONSTRAINT USING INDEX cannot adopt the specified index.
+    IneligibleConstraintIndex,
     /// A RESET parameter supplies a value.
     ResetValue,
     /// The column ordinal is outside the index layout.
@@ -122,6 +124,7 @@ impl IndexProblemKind {
             Self::DuplicateParameter => "index_invalid_alteration",
             Self::InvalidValue => "index_invalid_alteration",
             Self::ClusterOnWrongTable => "index_invalid_alteration",
+            Self::IneligibleConstraintIndex => "index_invalid_alteration",
             Self::ResetValue => "index_invalid_alteration",
             Self::InvalidColumn => "index_invalid_alteration",
             Self::InvalidExpression => "index_invalid_expression",
@@ -141,6 +144,7 @@ impl IndexProblemKind {
             Self::DuplicateParameter => "index parameter specified more than once",
             Self::InvalidValue => "invalid index storage parameter value",
             Self::ClusterOnWrongTable => "CLUSTER ON index belongs to a different table",
+            Self::IneligibleConstraintIndex => "cannot add a constraint using this index",
             Self::ResetValue => "RESET must not include values for parameters",
             Self::InvalidExpression => "index definition uses a prohibited column or expression",
             Self::InvalidColumn => "index column number is out of range",

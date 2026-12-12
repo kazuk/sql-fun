@@ -46,5 +46,35 @@
     "name": "membership_requires_the_exact_access_method_name",
     "sql": "ALTER EXTENSION cube ADD ACCESS METHOD \"preserved table\"",
     "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  },
+  {
+    "name": "removed_method_rejects_create_table",
+    "sql": "CREATE TABLE public.new_table (id integer) USING \"Project Table\"",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "removed_method_rejects_create_table_as",
+    "sql": "CREATE TABLE public.new_ctas USING \"Project Table\" AS SELECT 1 AS id",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "removed_method_rejects_create_materialized_view",
+    "sql": "CREATE MATERIALIZED VIEW public.new_view USING \"Project Table\" AS SELECT 1 AS id",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
   }
 ]

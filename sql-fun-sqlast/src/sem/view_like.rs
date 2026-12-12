@@ -79,6 +79,13 @@ impl ViewLike {
         }
     }
 
+    pub(crate) fn access_method(&self) -> Option<&str> {
+        match &self.definition {
+            ViewDefinition::View(_) => None,
+            ViewDefinition::MaterializedView(view) => view.access_method(),
+        }
+    }
+
     pub(crate) fn query(&self) -> &SelectStatement {
         match &self.definition {
             ViewDefinition::View(view) => view.query(),

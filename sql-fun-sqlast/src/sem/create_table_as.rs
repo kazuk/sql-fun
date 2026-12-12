@@ -13,6 +13,7 @@ use crate::{
         traversal::{ColumnRenamer, RelationRenamer, SemanticVisitorMut},
     },
 };
+use sql_fun_core::analysis_problem::QueryAnalysisStage;
 
 /// Analyzed CREATE TABLE AS statement.
 #[derive(Debug, Clone)]
@@ -189,8 +190,41 @@ impl CreateTableAs {
         cache: &mut CacheContext,
         source: &SourcePathWithSpan,
     ) -> Result<AstAndContextPair<TContext>, AnalysisError> {
-        let mut query = SelectStatement::from_ast(ast.query(), &mut context, cache)?;
         let name = FullName::from_ast_name(ast.into().relation().name())?;
+        let written_method = ast.into().access_method().as_deref();
+        if written_method.is_some() {
+            let (key, kind) = if ast.materialized() {
+                (
+                    context.apply_default_schema(&name)?,
+                    Kind::materialized_view(),
+                )
+            } else {
+                (
+                    context.creation_name(&name, ast.into().relation().persistence() == "t")?,
+                    Kind::table(),
+                )
+            };
+            if !context.permits_relation_creation(&key, kind, ast.if_not_exists(), false)? {
+                return Ok(AstAndContextPair::new(
+                    SemAst::unresolved_statement(),
+                    context,
+                ));
+            }
+        }
+        let method = match AccessMethodDefinition::resolve_table_method(written_method, &context) {
+            Ok(method) => method,
+            Err(message) => {
+                context.report_analysis_problem(AnalysisProblem::query_analysis(
+                    QueryAnalysisStage::Analysis,
+                    &message,
+                ))?;
+                return Ok(AstAndContextPair::new(
+                    SemAst::unresolved_statement(),
+                    context,
+                ));
+            }
+        };
+        let mut query = SelectStatement::from_ast(ast.query(), &mut context, cache)?;
         name.name().lint_identifier_length(&mut context)?;
         for column in ast.into().columns() {
             LocalName::from(column.as_str()).lint_identifier_length(&mut context)?;
@@ -233,10 +267,7 @@ impl CreateTableAs {
         let mut table_as = Self::new(&name, &SemAst::select(&query), ast.materialized())
             .with_if_not_exists(ast.if_not_exists());
         table_as.creation_location = Some(source.clone());
-        table_as.access_method = AccessMethodDefinition::resolve_table_method(
-            ast.into().access_method().as_deref(),
-            &context,
-        );
+        table_as.access_method = method;
         let context = if ast.materialized() {
             context.apply_create_table_as(&table_as)?
         } else {

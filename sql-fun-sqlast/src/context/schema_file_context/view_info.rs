@@ -149,6 +149,7 @@ impl CatalogDependent for DependentViewColumnDefault {
 #[derive(Clone, Debug, Default)]
 pub(super) struct ViewDependencies {
     query: Vec<DependencyIdentity>,
+    access_method: Option<DependencyIdentity>,
     defaults: Vec<DependencyIdentity>,
     query_types: Vec<TypeReference>,
     query_members: Vec<(TypeReference, ColumnName)>,
@@ -173,6 +174,9 @@ impl ViewDependencies {
                 .chain(query.sequences)
                 .chain(query.collations)
                 .collect(),
+            access_method: view
+                .access_method()
+                .map(|method| DependencyIdentity::AccessMethod(method.to_owned())),
             // Collation references in defaults use the per-column actions
             // registered by register_view_column_defaults.
             defaults: defaults.relations,
@@ -400,6 +404,7 @@ impl SchemaCatalog {
         let targets = dependencies
             .query
             .iter()
+            .chain(dependencies.access_method.iter())
             .cloned()
             .chain(
                 dependencies
@@ -1037,16 +1042,6 @@ impl ViewInfoWrite for SchemaFileContext {
                 }
                 let view = ViewLike::from(create_table_as);
                 self.inner.catalog.store_view(&name, &view)?;
-                if let Some(method) = create_table_as.access_method() {
-                    self.register_dependency(
-                        DependencyIdentity::AccessMethod(method.to_owned()),
-                        DependencyRegistration::new(
-                            DependencyIdentity::View(view.id()),
-                            DependencyKind::Normal,
-                            Arc::new(DependentView::new(view.id())),
-                        ),
-                    );
-                }
                 self.record_named_extension_member(ObjectKind::MATERIALIZED_VIEW, &name);
                 Ok(self)
             }

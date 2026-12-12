@@ -1113,10 +1113,10 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
 
 impl crate::context::AccessMethodInfoRead for SchemaCatalog {
     fn access_method_can_exclude(&self, name: &str) -> Option<bool> {
-        if matches!(self.access_methods.get(name), Some(None)) {
-            None
-        } else {
-            self.base.access_method_can_exclude(name)
+        match self.access_methods.get(name) {
+            None => self.base.access_method_can_exclude(name),
+            Some(Some(method)) if method.is_builtin() => self.base.access_method_can_exclude(name),
+            Some(_) => None,
         }
     }
 
@@ -1150,6 +1150,8 @@ impl crate::context::TextSearchDictionaryInfoRead for SchemaCatalog {
 }
 
 impl SchemaFileContext {
+    // The PostgreSQL 15–19 extractor selects the seven methods with OIDs
+    // below 16384. Each of those methods is system-required on these versions.
     pub(crate) fn enter_builtin_snapshot(&mut self) {
         self.inner.builtin_snapshot = true;
     }

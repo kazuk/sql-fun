@@ -150,7 +150,10 @@ not model inherited/typed-table columns or partition relationships.
 
 When `CREATE TABLE` or `CREATE TABLE AS` explicitly names a registered table
 access method with `USING`, schema analysis tracks the dependency for
-[DROP EXTENSION](drop-extension.md).
+[DROP EXTENSION](drop-extension.md). A missing method or an index access
+method rejects the declaration. Changing the method on an existing table
+with `ALTER TABLE ... SET ACCESS METHOD` is tracked in
+[#534](https://github.com/kazuk/sql-fun/issues/534).
 
 Constraint modifier analysis is incomplete
 ([#563](https://github.com/kazuk/sql-fun/issues/563)): initial deferral,

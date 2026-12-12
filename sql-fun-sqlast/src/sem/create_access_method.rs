@@ -20,11 +20,19 @@ impl AccessMethodDefinition {
     pub(super) fn resolve_table_method(
         name: Option<&str>,
         context: &impl ParseContext,
-    ) -> Option<String> {
-        context
-            .access_method(name?)
-            .filter(|method| method.kind() == AccessMethodKind::Table)
-            .map(|method| method.name().to_owned())
+    ) -> Result<Option<String>, String> {
+        let Some(name) = name else {
+            return Ok(None);
+        };
+        let Some(method) = context.access_method(name) else {
+            return Err(format!("table access method {name:?} does not exist"));
+        };
+        if method.kind() != AccessMethodKind::Table {
+            return Err(format!(
+                "access method {name:?} is not a table access method"
+            ));
+        }
+        Ok(Some(method.name().to_owned()))
     }
 
     pub(crate) const fn with_builtin_snapshot(mut self, builtin: bool) -> Self {

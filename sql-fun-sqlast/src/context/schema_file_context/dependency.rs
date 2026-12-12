@@ -20,12 +20,12 @@ use crate::{
     },
     names::{ColumnName, FullName, OperatorName},
     sem::{
-        AccessMethodKind,
-        AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop, Constraint, ConstraintTarget,
-        CreateCompositeType, CreateIndex, CreateRule, CreateTable, DropDependencyKind,
-        DropFunction, DropOperator, ExtensionMembershipChange, ForeignKeyColumnConstraint,
-        OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RuleEvent, RuleIdentity,
-        SemScalarExpr, TypeDefinition, TypeReference, ViewId, traversal::SemanticVisitor,
+        AccessMethodKind, AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop, Constraint,
+        ConstraintTarget, CreateCompositeType, CreateIndex, CreateRule, CreateTable,
+        DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
+        ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
+        RuleEvent, RuleIdentity, SemScalarExpr, TypeDefinition, TypeReference, ViewId,
+        traversal::SemanticVisitor,
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -2498,8 +2498,9 @@ mod test_access_method_removal {
     use crate::{
         ast::ObjectKind,
         context::{
-            AccessMethodInfoRead, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
-            OperatorFamilyInfoRead, ParseContext, TableInfoRead,
+            AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, ExtensionInfoRead,
+            IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead, ParseContext, TableInfoRead,
+            ViewInfoRead, dependency::DependencyIdentity,
         },
         names::{FullName, SchemaName},
         sem::{AccessMethodKind, OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
@@ -2531,7 +2532,7 @@ mod test_access_method_removal {
             child(installed),
             "ALTER EXTENSION method_probe ADD ACCESS METHOD \"Table Method\";
              CREATE TABLE public.method_table (id integer) USING \"Table Method\";
-             CREATE TABLE public.kept_table (id integer);
+             CREATE TABLE public.kept_table (id integer PRIMARY KEY);
              CREATE FUNCTION method_matches(integer, integer) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
              CREATE OPERATOR === (LEFTARG = integer, RIGHTARG = integer, FUNCTION = method_matches);
              CREATE OPERATOR FAMILY public.method_family USING index_method;
@@ -2580,6 +2581,29 @@ mod test_access_method_removal {
         assert_eq!(parent.extension_membership(&member), Some("method_probe"));
         assert!(parent.get_index_impl(&index).is_some());
 
+        let method = DependencyIdentity::AccessMethod("Table Method".into());
+        let extension = DependencyIdentity::Extension("method_probe".into());
+        let table_id = DependencyIdentity::Table(parent.get_table_impl(&table).unwrap().id());
+        assert!(!parent.direct_dependencies(&method).is_empty());
+        assert_eq!(parent.direct_dependents(&method).len(), 2);
+        for identity in [
+            &method,
+            &extension,
+            &table_id,
+            &DependencyIdentity::Index(index),
+        ] {
+            assert!(removed.direct_dependencies(identity).is_empty());
+            assert!(removed.direct_dependents(identity).is_empty());
+        }
+        assert_eq!(
+            removed
+                .get_table_impl(&kept)
+                .unwrap()
+                .primary_key_columns()
+                .len(),
+            1
+        );
+
         let recreated = apply(
             child(removed.freeze()),
             "CREATE ACCESS METHOD \"Table Method\" TYPE INDEX HANDLER bthandler;",
@@ -2594,6 +2618,93 @@ mod test_access_method_removal {
             AccessMethodKind::Index
         );
         assert_eq!(recreated.extension_membership(&member), None);
+        assert!(recreated.direct_dependencies(&method).is_empty());
+        assert!(recreated.direct_dependents(&method).is_empty());
+        assert_eq!(recreated.access_method_can_exclude("Table Method"), None);
+        let wrong_kind = apply(
+            recreated,
+            r#"CREATE TABLE public.wrong_kind (id integer) USING "Table Method";"#,
+        )?;
+        assert_eq!(wrong_kind.problems()[0].code(), "query_analysis");
+        assert!(
+            wrong_kind
+                .get_table_impl(&FullName::with_schema("public", "wrong_kind"))
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_using_does_not_publish_tables_after_method_removal() -> testresult::TestResult {
+        let mut catalog = postgres("")?;
+        catalog.enter_extension_script("method_probe", Some("public"));
+        let installed = apply(
+            catalog,
+            r#"CREATE ACCESS METHOD "Table Method" TYPE TABLE HANDLER heap_tableam_handler;"#,
+        )?
+        .freeze();
+        let removed = apply(child(installed), "DROP EXTENSION method_probe CASCADE;")?;
+        assert!(removed.problems().is_empty());
+        let removed = removed.freeze();
+        let rejected = apply(
+            child(removed.clone()),
+            r#"CREATE TABLE public.rejected_table (id integer) USING "Table Method";
+               CREATE TABLE public.rejected_ctas USING "Table Method" AS SELECT 1 AS id;
+               CREATE MATERIALIZED VIEW public.rejected_view USING "Table Method" AS SELECT 1 AS id;"#,
+        )?;
+        assert_eq!(rejected.problems().len(), 3);
+        assert!(
+            rejected
+                .problems()
+                .iter()
+                .all(|problem| problem.code() == "query_analysis")
+        );
+        for name in ["rejected_table", "rejected_ctas", "rejected_view"] {
+            assert!(
+                rejected
+                    .object_kind(&FullName::with_schema("public", name))
+                    .is_none()
+            );
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn materialized_view_keeps_method_dependency_after_owner_change() -> testresult::TestResult {
+        let mut catalog = postgres("")?;
+        catalog.enter_extension_script("method_probe", Some("public"));
+        let installed = apply(
+            catalog,
+            "CREATE ACCESS METHOD view_method TYPE TABLE HANDLER heap_tableam_handler;",
+        )?
+        .freeze();
+        let catalog = apply(
+            child(installed),
+            "CREATE MATERIALIZED VIEW public.method_view USING view_method AS SELECT 1 AS id;",
+        )?
+        .freeze();
+        let updated = apply(
+            child(catalog),
+            "ALTER MATERIALIZED VIEW public.method_view OWNER TO alice;",
+        )?;
+        assert!(updated.problems().is_empty(), "{:?}", updated.problems());
+        let name = FullName::with_schema("public", "method_view");
+        let view = updated.get_view_impl(&name).unwrap();
+        assert!(view.owner().is_some());
+        let identity = DependencyIdentity::View(view.id());
+        let method = DependencyIdentity::AccessMethod("view_method".into());
+        assert_eq!(updated.direct_dependencies(&identity)[0].target(), &method);
+        let rejected = apply(updated, "DROP EXTENSION method_probe RESTRICT;")?;
+        assert_eq!(rejected.problems()[0].code(), "drop_extension_dependency");
+        let removed = apply(
+            child(rejected.freeze()),
+            "DROP EXTENSION method_probe CASCADE;",
+        )?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        assert!(removed.get_view_impl(&name).is_none());
+        assert!(removed.direct_dependencies(&identity).is_empty());
+        assert!(removed.direct_dependents(&method).is_empty());
         Ok(())
     }
 

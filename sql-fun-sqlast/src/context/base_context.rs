@@ -656,6 +656,43 @@ impl crate::context::AccessMethodInfoRead for BaseContext {
             .flatten()
     }
 }
+#[cfg(test)]
+mod test_access_method_capabilities {
+    use crate::{
+        context::{AccessMethodInfoRead, FrozenBaseContext, ParseContext},
+        test_helpers::{conflict_masters::Masters, schema_creation},
+    };
+
+    #[test]
+    fn custom_method_shadows_inherited_capability_after_same_name_recreation()
+    -> testresult::TestResult {
+        let mut base = Masters::new().empty_postgres_base()?;
+        base.operator_capabilities
+            .exclusion_capabilities
+            .insert("method_probe".into(), Some(true));
+        let base = FrozenBaseContext::from(base);
+        assert_eq!(base.access_method_can_exclude("method_probe"), Some(true));
+
+        let mut install = schema_creation::child(base);
+        install.enter_extension_script("ext_probe", Some("public"));
+        let installed = schema_creation::apply(
+            install,
+            "CREATE ACCESS METHOD method_probe TYPE INDEX HANDLER hashhandler;",
+        )?
+        .freeze();
+        assert_eq!(installed.access_method_can_exclude("method_probe"), None);
+        let child = schema_creation::apply(
+            schema_creation::child(installed.clone()),
+            "DROP EXTENSION ext_probe CASCADE;
+             CREATE ACCESS METHOD method_probe TYPE TABLE HANDLER heap_tableam_handler;",
+        )?
+        .freeze();
+        assert_eq!(child.access_method_can_exclude("method_probe"), None);
+        assert!(installed.access_method("method_probe").is_some());
+        Ok(())
+    }
+}
+
 impl crate::context::TextSearchTemplateInfoRead for BaseContext {}
 impl crate::context::TextSearchDictionaryInfoRead for BaseContext {}
 impl crate::context::OperatorFamilyInfoRead for BaseContext {

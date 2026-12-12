@@ -9,8 +9,8 @@ use crate::{
             SchemaCatalog, SchemaFileContext,
             cast_info::DependentCast,
             dependency::{
-                DependentAccessMethod, DependentCollation, DependentNamedType,
-                DependentOperator, DependentOperatorClass, DependentOperatorFamily,
+                DependentAccessMethod, DependentCollation, DependentNamedType, DependentOperator,
+                DependentOperatorClass, DependentOperatorFamily,
             },
             func_info::DependentRoutine,
             sequence_info::OwnedSequence,

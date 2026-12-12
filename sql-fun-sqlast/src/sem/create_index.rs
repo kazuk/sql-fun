@@ -13,6 +13,7 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, ColumnDrop, ColumnReferenceExpr, ColumnRename, ParseContext, SemScalarExpr,
+        SourcePathWithSpan,
         problem::IndexProblemKind,
         traversal::{
             ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut, optional,
@@ -233,6 +234,83 @@ pub struct CreateIndex {
     deferrable: bool,
     applicable: bool,
     predicate: Option<SemScalarExpr>,
+    creation_location: Option<SourcePathWithSpan>,
+    applied_alter_locations: Vec<SourcePathWithSpan>,
+    alter_history_complete: bool,
+}
+
+impl CreateIndex {
+    /// Source of the statement that established this index.
+    #[must_use]
+    pub const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
+        self.creation_location.as_ref()
+    }
+
+    /// Retained ALTER INDEX locations in application order.
+    #[must_use]
+    pub fn applied_alter_locations(&self) -> &[SourcePathWithSpan] {
+        &self.applied_alter_locations
+    }
+
+    /// Whether the catalog recorded a location for every applied ALTER INDEX.
+    #[must_use]
+    pub const fn alter_history_complete(&self) -> bool {
+        self.alter_history_complete
+    }
+
+    pub(crate) fn record_creation(&mut self, source: Option<&SourcePathWithSpan>) {
+        self.creation_location = source.cloned();
+        self.applied_alter_locations.clear();
+        self.alter_history_complete = true;
+    }
+
+    pub(crate) fn record_alteration(&mut self, source: Option<&SourcePathWithSpan>) {
+        if let Some(source) = source {
+            self.applied_alter_locations.push(source.clone());
+        } else {
+            self.alter_history_complete = false;
+        }
+    }
+}
+
+#[cfg(test)]
+mod test_provenance {
+    use crate::{
+        StringSpan,
+        names::{FullName, TableName},
+        sem::{CreateIndex, IndexElementCollection, SourcePathWithSpan},
+    };
+
+    #[test]
+    fn history_keeps_known_locations_when_some_history_is_unavailable() {
+        let name = FullName::with_schema("public", "idx");
+        let mut index = CreateIndex::new(
+            &name,
+            &TableName::from(FullName::with_schema("public", "items")),
+            &IndexElementCollection::default(),
+        );
+        let source = SourcePathWithSpan::new("schema.sql", &StringSpan::new(10, 40));
+
+        assert!(index.creation_location().is_none());
+        assert!(!index.alter_history_complete());
+        index.record_alteration(Some(&source));
+        assert!(!index.alter_history_complete());
+        assert_eq!(index.applied_alter_locations().len(), 1);
+
+        index.record_creation(None);
+        assert!(index.creation_location().is_none());
+        assert!(index.alter_history_complete());
+        assert!(index.applied_alter_locations().is_empty());
+
+        index.record_alteration(None);
+        index.record_alteration(Some(&source));
+        assert!(!index.alter_history_complete());
+        let [retained] = index.applied_alter_locations() else {
+            panic!("expected the one retained alteration");
+        };
+        assert_eq!(retained.source_path(), source.source_path());
+        assert_eq!(retained.span().offset(), source.span().offset());
+    }
 }
 
 impl CreateIndex {
@@ -495,6 +573,9 @@ impl CreateIndex {
             deferrable: false,
             applicable: target.is_resolved(),
             predicate: None,
+            creation_location: None,
+            applied_alter_locations: Vec::new(),
+            alter_history_complete: false,
         }
     }
     /// Create an index with its qualified catalog identity and resolved target table.
@@ -514,6 +595,9 @@ impl CreateIndex {
             deferrable: false,
             applicable: true,
             predicate: None,
+            creation_location: None,
+            applied_alter_locations: Vec::new(),
+            alter_history_complete: false,
         }
     }
 }
@@ -568,6 +652,9 @@ impl CreateIndex {
             deferrable: false,
             applicable: true,
             predicate: None,
+            creation_location: None,
+            applied_alter_locations: Vec::new(),
+            alter_history_complete: false,
         }
     }
 }

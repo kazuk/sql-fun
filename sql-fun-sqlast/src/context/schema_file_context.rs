@@ -1999,15 +1999,16 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn apply_alter_index(mut self, index: &AlterIndex) -> Result<Self, AnalysisError> {
-        if let Some(replacement) = index.replacement() {
+        if let Some(mut replacement) = index.replacement().cloned() {
             let original = index
                 .target()
                 .index_name()
                 .ok_or_else(|| AnalysisError::unexpected_input_error("applicable index target"))?;
+            replacement.record_alteration(self.get_source_path_with_span());
             if original != replacement.name() {
-                self.apply_index_rename(original, replacement)?;
+                self.apply_index_rename(original, &replacement)?;
             } else {
-                self.inner.catalog.store_index(replacement);
+                self.inner.catalog.store_index(&replacement);
             }
         }
         Ok(self)
@@ -2029,8 +2030,74 @@ impl ParseContext for SchemaFileContext {
         if !index.bind_pending_table(&self) {
             return AnalysisError::raise_unexpected_none("index target table");
         }
+        index.record_creation(self.get_source_path_with_span());
         self.store_created_index(&index);
         Ok(self)
+    }
+}
+
+#[cfg(test)]
+mod test_index_provenance {
+    use std::path::Path;
+
+    use crate::{
+        context::{IndexInfoRead, ParseContext},
+        names::FullName,
+        test_helpers::{
+            ownership::{apply_located_ownership_sql, ownership_context},
+            schema_layer,
+        },
+    };
+
+    #[test]
+    fn catalog_layers_keep_creation_and_only_applied_alterations() -> testresult::TestResult {
+        let inventory = ownership_context().freeze();
+        let base = schema_layer(Path::new("base.sql"), &inventory);
+        let table = "CREATE TABLE public.items (id int4)";
+        let create = "CREATE INDEX by_id ON public.items(id)";
+        let set = "ALTER INDEX public.by_id SET (fillfactor = 80)";
+        let base_sql = format!("{table};\n{create};\n{set};");
+        let base = apply_located_ownership_sql(base, &base_sql, table)?;
+        let base = apply_located_ownership_sql(base, &base_sql, create)?;
+        let base = apply_located_ownership_sql(base, &base_sql, set)?;
+        assert!(base.problems().is_empty(), "{:?}", base.problems());
+        let base = base.freeze();
+
+        let child = schema_layer(Path::new("child.sql"), &base);
+        let rename = "ALTER INDEX public.by_id RENAME TO renamed";
+        let reject = "ALTER INDEX public.renamed SET (fillfactor = 1)";
+        let skip = "ALTER INDEX IF EXISTS public.by_id RESET (fillfactor)";
+        let rename_column = "ALTER TABLE public.items RENAME COLUMN id TO item_id";
+        let child_sql = format!("-- café\n{rename};\n{reject};\n{skip};\n{rename_column};");
+        let child = apply_located_ownership_sql(child, &child_sql, rename)?;
+        let child = apply_located_ownership_sql(child, &child_sql, reject)?;
+        let child = apply_located_ownership_sql(child, &child_sql, skip)?;
+        let child = apply_located_ownership_sql(child, &child_sql, rename_column)?;
+        assert_eq!(child.problems().len(), 1, "{:?}", child.problems());
+
+        let original = FullName::with_schema("public", "by_id");
+        assert!(child.get_index_impl(&original).is_none());
+        let parent_index = base.get_index_impl(&original).expect("inherited index");
+        assert_eq!(parent_index.applied_alter_locations().len(), 1);
+
+        let effective = child
+            .get_index_impl(&FullName::with_schema("public", "renamed"))
+            .expect("renamed index");
+        let creation = effective.creation_location().expect("creation location");
+        assert_eq!(creation.source_path(), Path::new("base.sql"));
+        assert_eq!(creation.span().offset(), table.len() + 2);
+        assert_eq!(creation.span().len(), create.len());
+        assert!(effective.alter_history_complete());
+        let [first, second] = effective.applied_alter_locations() else {
+            panic!("expected the storage alteration and rename");
+        };
+        assert_eq!(first.source_path(), Path::new("base.sql"));
+        assert_eq!(first.span().offset(), table.len() + create.len() + 4);
+        assert_eq!(first.span().len(), set.len());
+        assert_eq!(second.source_path(), Path::new("child.sql"));
+        assert_eq!(second.span().offset(), "-- café\n".len());
+        assert_eq!(second.span().len(), rename.len());
+        Ok(())
     }
 }
 

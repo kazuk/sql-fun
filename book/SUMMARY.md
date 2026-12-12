@@ -143,6 +143,9 @@
 ## SQL diagnostic reference
 
 - [Diagnostic reference](diagnostics/README.md)
+  - [alter_sequence_move_owned](diagnostics/alter_sequence_move_owned.md)
+  - [alter_sequence_move_restricted_schema](diagnostics/alter_sequence_move_restricted_schema.md)
+  - [alter_sequence_move_schema_missing](diagnostics/alter_sequence_move_schema_missing.md)
   - [alter_sequence_wrong_kind](diagnostics/alter_sequence_wrong_kind.md)
   - [cross_database_alter_sequence](diagnostics/cross_database_alter_sequence.md)
   - [cross_database_drop_sequence](diagnostics/cross_database_drop_sequence.md)

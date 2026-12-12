@@ -24,6 +24,7 @@ use crate::test_helpers::assert_postgres_structure;
 #[case(
     "ALTER SEQUENCE IF EXISTS app.s AS smallint INCREMENT BY 3 NO MINVALUE NO MAXVALUE RESTART WITH 7 CACHE 2 NO CYCLE OWNED BY NONE"
 )]
+#[case(r#"ALTER SEQUENCE IF EXISTS app."Item.Sequence" SET SCHEMA "Move.Destination""#)]
 #[case("CREATE TEMPORARY SEQUENCE s")]
 #[case("CREATE TYPE app.mood AS ENUM ('sad', 'ok', 'happy')")]
 #[case("DROP TABLE IF EXISTS app.t, archive.t CASCADE")]

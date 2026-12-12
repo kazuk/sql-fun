@@ -962,6 +962,14 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                 _ => Ok(Self::drop_table(DropTable::try_from(&drop)?)),
             };
         }
+        if let Some(set_schema) = value.as_alter_object_schema_stmt().as_inner()
+            && matches!(
+                set_schema.get_object_type().as_inner(),
+                Some(syn::ObjectType::ObjectSequence)
+            )
+        {
+            return Ok(Self::alter_sequence(AlterSequence::try_from(&set_schema)?));
+        }
         if let Some(alter_sequence) = value.as_alter_seq_stmt().as_inner() {
             return Ok(Self::alter_sequence(AlterSequence::try_from_with_tokens(
                 &alter_sequence,
@@ -1229,6 +1237,19 @@ mod test_comment_target_conversion {
         let target = comment.target.transform.unwrap();
         assert_eq!(target.type_name.name.0, ["app", "amount"]);
         assert_eq!(target.language, "sql");
+    }
+}
+
+impl TryFrom<&syn::AlterObjectSchemaStmt> for AlterSequence {
+    type Error = AnalysisError;
+
+    fn try_from(value: &syn::AlterObjectSchemaStmt) -> Result<Self, Self::Error> {
+        let sequence = required(value.get_relation().as_inner(), "alter_sequence.relation")?;
+        Ok(Self::set_schema(
+            Name::try_from(&sequence)?,
+            Name::local(&value.get_newschema()),
+            value.get_missing_ok(),
+        ))
     }
 }
 

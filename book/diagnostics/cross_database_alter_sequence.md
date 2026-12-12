@@ -6,8 +6,9 @@ Code: `cross_database_alter_sequence`. Severity: Error.
 
 ## When it is reported
 
-The source name in ALTER SEQUENCE RENAME TO specifies a database outside the
-selected catalog.
+The source name in `ALTER SEQUENCE ... RENAME TO` or
+`ALTER SEQUENCE ... SET SCHEMA` specifies a database outside the selected
+catalog.
 
 ## How to address it
 

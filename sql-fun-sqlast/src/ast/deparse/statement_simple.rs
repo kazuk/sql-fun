@@ -450,6 +450,10 @@ impl SqlEmit for AlterSequence {
         }
         writer.sql(" ");
         self.name.emit(writer)?;
+        if let Some(destination) = &self.destination_schema {
+            writer.sql(" SET SCHEMA ");
+            return destination.emit(writer);
+        }
         for option in &self.options {
             option.emit_sequence_option(writer)?;
         }

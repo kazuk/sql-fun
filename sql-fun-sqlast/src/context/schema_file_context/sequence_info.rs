@@ -142,17 +142,19 @@ impl SequenceInfoWrite for SchemaFileContext {
         if !alter_seq.can_apply() {
             return Ok(self);
         }
-        if let Some(rename) = alter_seq.rename() {
-            let Some((id, new)) = rename.catalog_keys() else {
-                return AnalysisError::raise_unexpected_input(
+        let name_change = if let Some(rename) = alter_seq.rename() {
+            Some(rename.catalog_keys().ok_or_else(|| {
+                AnalysisError::unexpected_input_error(
                     "applicable sequence rename without catalog keys",
-                );
-            };
-            if !self.rename_sequence(id, new, alter_seq)? {
-                return AnalysisError::raise_unexpected_input(
-                    "validated sequence rename could not be applied",
-                );
-            }
+                )
+            })?)
+        } else if let Some(schema_move) = alter_seq.schema_move() {
+            schema_move.catalog_keys()
+        } else {
+            None
+        };
+        if let Some((id, destination)) = name_change {
+            self.change_sequence_catalog_name(id, destination, alter_seq)?;
             return Ok(self);
         }
         if let Some(id) = alter_seq.target()
@@ -721,26 +723,28 @@ impl SchemaFileContext {
 }
 
 impl SchemaFileContext {
-    fn rename_sequence(
+    fn change_sequence_catalog_name(
         &mut self,
         id: SequenceId,
         new: &FullName,
         statement: &AlterSequence,
-    ) -> Result<bool, AnalysisError> {
-        let Some((old, sequence)) = self.get_sequence_by_id(id) else {
-            return Ok(false);
-        };
-        let old = old.clone();
+    ) -> Result<(), AnalysisError> {
+        let (old, sequence) = self.get_sequence_by_id(id).ok_or_else(|| {
+            AnalysisError::unexpected_input_error("validated sequence name change has no source")
+        })?;
         if self.object_kind(new).is_some() {
-            return Ok(false);
+            return AnalysisError::raise_unexpected_input(
+                "validated sequence name change has an occupied destination",
+            );
         }
-        let mut renamed = sequence.with_catalog_name(new);
-        renamed.apply_alter(statement)?;
+        let old = old.clone();
+        let mut updated = sequence.with_catalog_name(new);
+        updated.apply_alter(statement)?;
         let catalog = &mut self.inner.catalog;
         catalog.mask_sequence(id, &old);
-        catalog.store_sequence(new, &renamed);
+        catalog.store_sequence(new, &updated);
         catalog.rename_extension_member(ObjectKind::SEQUENCE, &old, new);
-        Ok(true)
+        Ok(())
     }
 }
 
@@ -757,9 +761,81 @@ mod sequence_dependency_lifecycle_tests {
             },
         },
         names::{ColumnName, FullName, TableName},
-        sem::{AlterTable, AnalysisError, SequenceId, traversal::SemanticVisitor},
+        sem::{AlterTable, AnalysisError, SemAst, SequenceId, traversal::SemanticVisitor},
         test_helpers::{ownership::apply_ownership_sql, schema_layer, serial, source_span},
     };
+
+    #[test]
+    fn sequence_schema_move_preserves_bindings_and_frozen_parent() -> testresult::TestResult {
+        let mut parent = serial::context();
+        for sql in [
+            "CREATE SCHEMA destination",
+            "CREATE SEQUENCE public.counter",
+            "CREATE TABLE consumer (id bigint DEFAULT nextval('public.counter'::regclass))",
+        ] {
+            parent = apply_ownership_sql(parent, sql)?.into_context();
+        }
+        let parent = parent.freeze();
+        let old = FullName::with_schema("public", "counter");
+        let new = FullName::with_schema("destination", "counter");
+        let before = parent.get_sequence_impl(&old).unwrap();
+        let id = before.id();
+        let consumer = FullName::with_schema("public", "consumer");
+        let default = DependencyIdentity::ColumnDefault(
+            parent.get_table_impl(&consumer).unwrap().id(),
+            ColumnName::from("id"),
+        );
+        let mut child = schema_layer(Path::new("move.sql"), &parent);
+        child.set_source_path_with_span(&source_span());
+
+        let (rejected, child) =
+            apply_ownership_sql(child, "ALTER SEQUENCE public.counter SET SCHEMA missing")?
+                .into_parts();
+        let SemAst::AlterSequence(rejected) = rejected else {
+            panic!("expected ALTER SEQUENCE");
+        };
+        assert!(!rejected.schema_move().as_ref().unwrap().applicable());
+        assert_eq!(child.get_sequence_by_id(id).unwrap().0, &old);
+        assert_eq!(child.problems().len(), 1);
+
+        let (moved, child) = apply_ownership_sql(
+            child,
+            "ALTER SEQUENCE public.counter SET SCHEMA destination",
+        )?
+        .into_parts();
+        let SemAst::AlterSequence(moved) = moved else {
+            panic!("expected ALTER SEQUENCE");
+        };
+        assert!(moved.schema_move().as_ref().unwrap().applicable());
+        let (key, after) = child.get_sequence_by_id(id).unwrap();
+        assert_eq!(key, &new);
+        assert!(after.same_catalog_identity(before));
+        assert_eq!(after.alter_statements().len(), 1);
+        assert!(child.get_sequence_impl(&old).is_none());
+        assert!(parent.get_sequence_impl(&new).is_none());
+        assert_eq!(parent.get_sequence_by_id(id).unwrap().0, &old);
+        assert_eq!(
+            child.dependency_targets(&default),
+            &[DependencyIdentity::Sequence(id)]
+        );
+
+        let child = apply_ownership_sql(
+            child,
+            "ALTER SEQUENCE destination.counter SET SCHEMA destination",
+        )?
+        .into_context();
+        assert_eq!(
+            child
+                .get_sequence_by_id(id)
+                .unwrap()
+                .1
+                .alter_statements()
+                .len(),
+            1
+        );
+        assert_eq!(child.problems().len(), 1);
+        Ok(())
+    }
 
     #[test]
     fn catalog_preserves_and_removes_a_sequence_target() -> testresult::TestResult {

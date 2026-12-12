@@ -2177,6 +2177,55 @@
                     "CrossDatabaseAlter"
                   ],
                   "additionalProperties": false
+                },
+                {
+                  "description": "An owned sequence cannot be moved independently.",
+                  "type": "object",
+                  "properties": {
+                    "MoveOwned": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "MoveOwned"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The destination schema does not exist in the catalog.",
+                  "type": "object",
+                  "properties": {
+                    "MoveSchemaMissing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "MoveSchemaMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The source or destination uses a restricted namespace.",
+                  "type": "object",
+                  "properties": {
+                    "MoveRestrictedSchema": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/FullName"
+                        },
+                        {
+                          "$ref": "#/$defs/FullName"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "MoveRestrictedSchema"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             },
@@ -8906,6 +8955,55 @@
                     "CrossDatabaseAlter"
                   ],
                   "additionalProperties": false
+                },
+                {
+                  "description": "An owned sequence cannot be moved independently.",
+                  "type": "object",
+                  "properties": {
+                    "MoveOwned": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "MoveOwned"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The destination schema does not exist in the catalog.",
+                  "type": "object",
+                  "properties": {
+                    "MoveSchemaMissing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "MoveSchemaMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The source or destination uses a restricted namespace.",
+                  "type": "object",
+                  "properties": {
+                    "MoveRestrictedSchema": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/FullName"
+                        },
+                        {
+                          "$ref": "#/$defs/FullName"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "MoveRestrictedSchema"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             },
@@ -15274,6 +15372,55 @@
                   },
                   "required": [
                     "CrossDatabaseAlter"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An owned sequence cannot be moved independently.",
+                  "type": "object",
+                  "properties": {
+                    "MoveOwned": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "MoveOwned"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The destination schema does not exist in the catalog.",
+                  "type": "object",
+                  "properties": {
+                    "MoveSchemaMissing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "MoveSchemaMissing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The source or destination uses a restricted namespace.",
+                  "type": "object",
+                  "properties": {
+                    "MoveRestrictedSchema": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/FullName"
+                        },
+                        {
+                          "$ref": "#/$defs/FullName"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "MoveRestrictedSchema"
                   ],
                   "additionalProperties": false
                 }

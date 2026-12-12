@@ -14,6 +14,12 @@ pub enum SequenceProblem {
     AlterWrongKind(FullName),
     /// ALTER SEQUENCE names a sequence in another database.
     CrossDatabaseAlter(FullName),
+    /// An owned sequence cannot be moved independently.
+    MoveOwned(FullName),
+    /// The destination schema does not exist in the catalog.
+    MoveSchemaMissing(Box<str>),
+    /// The source or destination uses a restricted namespace.
+    MoveRestrictedSchema(FullName, FullName),
 }
 
 impl SequenceProblem {
@@ -24,6 +30,9 @@ impl SequenceProblem {
             Self::Drop(problem) => problem.code(),
             Self::AlterWrongKind(_) => "alter_sequence_wrong_kind",
             Self::CrossDatabaseAlter(_) => "cross_database_alter_sequence",
+            Self::MoveOwned(_) => "alter_sequence_move_owned",
+            Self::MoveSchemaMissing(_) => "alter_sequence_move_schema_missing",
+            Self::MoveRestrictedSchema(..) => "alter_sequence_move_restricted_schema",
         }
     }
 }
@@ -38,6 +47,15 @@ impl DiagnosticMessage for SequenceProblem {
             Self::Drop(problem) => problem.diagnostic_message(),
             Self::AlterWrongKind(name) => {
                 format!("ALTER SEQUENCE target {name} is not a sequence.")
+            }
+            Self::MoveOwned(name) => format!("cannot move owned sequence {name} independently."),
+            Self::MoveSchemaMissing(schema) => {
+                format!("destination schema {schema:?} does not exist.")
+            }
+            Self::MoveRestrictedSchema(source, destination) => {
+                format!(
+                    "cannot move sequence {source} to {destination}. Moves into or out of temporary or TOAST schemas are prohibited."
+                )
             }
             Self::CrossDatabaseAlter(name) => {
                 format!("ALTER SEQUENCE cannot reference sequence {name} in another database.")

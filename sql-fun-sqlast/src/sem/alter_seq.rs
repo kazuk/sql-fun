@@ -1,13 +1,13 @@
 use crate::sem::TableId;
 use crate::{
     ast::{AlterSequence as AstAlterSequence, Name as AstName},
-    names::{CatalogName, ColumnName, FullName, LocalName},
+    names::{CatalogName, ColumnName, FullName, LocalName, SchemaName},
     sem::{
         AnalysisError, AnalysisProblem, AstAndContextPair, CreateSequence, Kind,
         OwnerSpecification, ParseContext, SemAst, SequenceId, SourcePathWithSpan, ViewId,
         alter_table::AlterObjSubCommand,
         create_seq::SequenceOwnership,
-        search_path::{expand_relation_search_path, postgres_database},
+        search_path::{expand_relation_search_path, postgres_creation_schema, postgres_database},
     },
 };
 use ::sql_fun_core::analysis_problem::SequenceProblem;
@@ -27,6 +27,7 @@ pub struct AlterSequence {
     /// Explicit dependency change; absent means preserve the current dependency.
     owned_by: Option<SequenceDependency>,
     rename: Option<SequenceRename>,
+    schema_move: Option<SequenceSchemaMove>,
 }
 
 impl AlterSequence {
@@ -59,11 +60,15 @@ impl AlterSequence {
     }
 
     pub(crate) fn can_apply(&self) -> bool {
-        !self.rejected
-            && self
-                .rename
-                .as_ref()
-                .map_or(self.target.is_some(), SequenceRename::applicable)
+        if self.rejected {
+            return false;
+        }
+        if let Some(schema_move) = &self.schema_move {
+            return schema_move.applicable();
+        }
+        self.rename
+            .as_ref()
+            .map_or(self.target.is_some(), SequenceRename::applicable)
     }
 
     pub(super) fn validate_role_owner(
@@ -101,6 +106,7 @@ impl AlterSequence {
                 .any(|command| !command.declaration_can_apply()),
             owned_by: None,
             rename: None,
+            schema_move: None,
         }
     }
 }
@@ -133,6 +139,22 @@ impl SequenceLookup {
                 .map_or(Self::Missing, |sequence| Self::Resolved(sequence.id())),
             Some((name, kind)) => Self::WrongKind(name, kind),
             None => Self::Missing,
+        }
+    }
+}
+
+impl SequenceLookup {
+    fn alter_problem(&self, requested: &FullName, if_exists: bool) -> Option<AnalysisProblem> {
+        match self {
+            Self::Resolved(_) => None,
+            Self::Missing if if_exists => None,
+            Self::Missing => Some(AnalysisProblem::sequence_not_found(requested)),
+            Self::WrongKind(name, _) => Some(AnalysisProblem::Sequence(
+                SequenceProblem::AlterWrongKind(name.into()),
+            )),
+            Self::CrossDatabase => Some(AnalysisProblem::Sequence(
+                SequenceProblem::CrossDatabaseAlter(requested.into()),
+            )),
         }
     }
 }
@@ -176,6 +198,121 @@ impl SequenceRename {
     }
 }
 
+/// Analyzed PostgreSQL ALTER SEQUENCE SET SCHEMA request.
+#[derive(Debug, Clone, derive_getters::Getters)]
+pub struct SequenceSchemaMove {
+    /// Lookup result for the source as written.
+    lookup: SequenceLookup,
+    /// Schema named by the statement.
+    destination_schema: SchemaName,
+    /// Qualified destination for a resolved source.
+    destination: Option<FullName>,
+    /// Whether an absent source was explicitly allowed.
+    if_exists: bool,
+    #[getter(skip)]
+    outcome: SequenceSchemaMoveOutcome,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SequenceSchemaMoveOutcome {
+    Move,
+    SameSchema,
+    Skipped,
+    Rejected,
+}
+
+impl SequenceSchemaMove {
+    /// Whether this request was accepted, including accepted no-ops.
+    pub const fn applicable(&self) -> bool {
+        !matches!(self.outcome, SequenceSchemaMoveOutcome::Rejected)
+    }
+
+    pub(crate) const fn catalog_keys(&self) -> Option<(SequenceId, &FullName)> {
+        match (&self.lookup, &self.destination, self.outcome) {
+            (SequenceLookup::Resolved(id), Some(destination), SequenceSchemaMoveOutcome::Move) => {
+                Some((*id, destination))
+            }
+            _ => None,
+        }
+    }
+
+    fn analyze(
+        context: &mut impl ParseContext,
+        requested: &FullName,
+        destination_schema: SchemaName,
+        if_exists: bool,
+    ) -> Result<Self, AnalysisError> {
+        let lookup = SequenceLookup::resolve(requested, context);
+        if let Some(problem) = lookup.alter_problem(requested, if_exists) {
+            context.report_analysis_problem(problem)?;
+        }
+        let (destination, outcome) = match lookup {
+            SequenceLookup::Resolved(id) => {
+                let (source, sequence) = context.get_sequence_by_id(id).ok_or_else(|| {
+                    AnalysisError::unexpected_input_error("resolved sequence has no definition")
+                })?;
+                let source = source.clone();
+                let owned = sequence.owning_column().is_some();
+                let destination = source.replace_schema(&destination_schema);
+                let outcome =
+                    Self::validate(context, &source, &destination, &destination_schema, owned)?;
+                (Some(destination), outcome)
+            }
+            SequenceLookup::Missing if if_exists => (None, SequenceSchemaMoveOutcome::Skipped),
+            _ => (None, SequenceSchemaMoveOutcome::Rejected),
+        };
+        Ok(Self {
+            lookup,
+            destination_schema,
+            destination,
+            if_exists,
+            outcome,
+        })
+    }
+
+    fn validate(
+        context: &mut impl ParseContext,
+        source: &FullName,
+        destination: &FullName,
+        schema: &SchemaName,
+        owned: bool,
+    ) -> Result<SequenceSchemaMoveOutcome, AnalysisError> {
+        use SequenceSchemaMoveOutcome::{Move, Rejected, SameSchema};
+
+        let restricted_namespace = |name: &str| matches!(name, "pg_temp" | "pg_toast");
+        let problem = if owned {
+            Some(SequenceProblem::MoveOwned(source.into()))
+        } else if !restricted_namespace(schema.as_str())
+            && postgres_creation_schema(context, Some(schema)).is_none()
+        {
+            Some(SequenceProblem::MoveSchemaMissing(schema.as_str().into()))
+        } else if restricted_namespace(schema.as_str())
+            || source
+                .schema()
+                .is_some_and(|schema| restricted_namespace(schema.as_str()))
+        {
+            Some(SequenceProblem::MoveRestrictedSchema(
+                source.into(),
+                destination.into(),
+            ))
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            context.report_analysis_problem(AnalysisProblem::Sequence(problem))?;
+            return Ok(Rejected);
+        }
+        if source == destination {
+            return Ok(SameSchema);
+        }
+        if context.permits_relation_creation(destination, Kind::sequence(), false, false)? {
+            Ok(Move)
+        } else {
+            Ok(Rejected)
+        }
+    }
+}
+
 impl AlterSequence {
     pub(super) fn resolve_rename(
         context: &mut impl ParseContext,
@@ -207,7 +344,7 @@ impl SequenceRename {
                 .map(|(source, _)| Self::destination_in_source_schema(source, destination_name)),
             _ => None,
         };
-        if let Some(problem) = Self::lookup_problem(requested, &lookup, if_exists) {
+        if let Some(problem) = lookup.alter_problem(requested, if_exists) {
             context.report_analysis_problem(problem)?;
         }
         let applicable = Self::validate_destination(context, destination.as_ref())?;
@@ -219,24 +356,6 @@ impl SequenceRename {
             if_exists,
             applicable,
         })
-    }
-
-    fn lookup_problem(
-        requested: &FullName,
-        lookup: &SequenceLookup,
-        if_exists: bool,
-    ) -> Option<AnalysisProblem> {
-        match lookup {
-            SequenceLookup::Resolved(_) => None,
-            SequenceLookup::Missing if if_exists => None,
-            SequenceLookup::Missing => Some(AnalysisProblem::sequence_not_found(requested)),
-            SequenceLookup::WrongKind(name, _) => Some(AnalysisProblem::Sequence(
-                SequenceProblem::AlterWrongKind(name.into()),
-            )),
-            SequenceLookup::CrossDatabase => Some(AnalysisProblem::Sequence(
-                SequenceProblem::CrossDatabaseAlter(requested.into()),
-            )),
-        }
     }
 
     fn destination_in_source_schema(source: &FullName, destination_name: &LocalName) -> FullName {
@@ -653,6 +772,9 @@ impl AlterSequence {
     {
         let mut context = context;
         let requested = FullName::from_ast_name(ast.name())?;
+        if let Some(destination) = ast.destination_schema() {
+            return Self::from_schema_move_and_apply(ast, &requested, destination, context);
+        }
         let sequence = context.get_sequence(&requested).cloned();
         if sequence.is_none() {
             context.report_analysis_problem(AnalysisProblem::sequence_not_found(&requested))?;
@@ -690,6 +812,32 @@ impl AlterSequence {
         };
         Ok(AstAndContextPair::new(
             SemAst::alter_sequence(&alter_sequence),
+            context,
+        ))
+    }
+
+    fn from_schema_move_and_apply<TContext: ParseContext>(
+        ast: &AstAlterSequence,
+        requested: &FullName,
+        destination: &AstName,
+        mut context: TContext,
+    ) -> Result<AstAndContextPair<TContext>, AnalysisError> {
+        let schema = FullName::from_ast_name(destination)?;
+        let mut statement = Self::new(requested, None, &[])
+            .with_source_location(context.get_source_path_with_span());
+        statement.schema_move = Some(SequenceSchemaMove::analyze(
+            &mut context,
+            requested,
+            SchemaName::from(schema.name().as_str()),
+            ast.missing_ok(),
+        )?);
+        let context = if statement.can_apply() {
+            context.apply_alter_sequence(&statement)?
+        } else {
+            context
+        };
+        Ok(AstAndContextPair::new(
+            SemAst::alter_sequence(&statement),
             context,
         ))
     }

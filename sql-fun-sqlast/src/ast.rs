@@ -688,6 +688,7 @@ impl Comment {
 pub(crate) struct AlterSequence {
     name: Name,
     options: Vec<SyntaxOption>,
+    destination_schema: Option<Name>,
     #[getter(skip)]
     for_identity: bool,
     #[getter(skip)]
@@ -704,9 +705,20 @@ impl AlterSequence {
         Self {
             name,
             options,
+            destination_schema: None,
             for_identity,
             missing_ok,
         }
+    }
+
+    fn set_schema(name: Name, destination: Name, missing_ok: bool) -> Self {
+        let mut statement = Self::new(name, Vec::new(), false, missing_ok);
+        statement.destination_schema = Some(destination);
+        statement
+    }
+
+    pub(crate) const fn missing_ok(&self) -> bool {
+        self.missing_ok
     }
 }
 

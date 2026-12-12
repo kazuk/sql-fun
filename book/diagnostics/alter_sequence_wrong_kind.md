@@ -6,8 +6,9 @@ Code: `alter_sequence_wrong_kind`. Severity: Error.
 
 ## When it is reported
 
-The source name in ALTER SEQUENCE RENAME TO resolves to a table or another
-kind of relation. IF EXISTS still reports this error.
+The source name in `ALTER SEQUENCE ... RENAME TO` or
+`ALTER SEQUENCE ... SET SCHEMA` resolves to a table or another kind of
+relation. `IF EXISTS` still reports this error.
 
 ## How to address it
 

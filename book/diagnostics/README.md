@@ -48,6 +48,9 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 
 ## Codes
 
+- [alter_sequence_move_owned](alter_sequence_move_owned.md)
+- [alter_sequence_move_restricted_schema](alter_sequence_move_restricted_schema.md)
+- [alter_sequence_move_schema_missing](alter_sequence_move_schema_missing.md)
 - [alter_sequence_wrong_kind](alter_sequence_wrong_kind.md)
 - [cross_database_alter_sequence](cross_database_alter_sequence.md)
 - [cross_database_drop_sequence](cross_database_drop_sequence.md)

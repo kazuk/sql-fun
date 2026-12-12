@@ -19,7 +19,7 @@ mod operator_family_info;
 mod operator_info;
 pub(crate) mod ownership;
 mod ownership_info;
-mod rule_info;
+pub(crate) mod rule_info;
 mod schema_file_context;
 mod search_path;
 mod sequence_info;

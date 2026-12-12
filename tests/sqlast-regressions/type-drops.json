@@ -59,9 +59,24 @@
     "expected": {"diagnostics": ["drop_type_dependency"], "columns": []}
   },
   {
-    "name": "unsupported_cascade_is_diagnosed",
+    "name": "restrict_sees_type_used_only_in_a_rule",
+    "sql": "DROP TYPE public.blocked_type RESTRICT",
+    "expected": {"diagnostics": ["drop_type_dependency"], "columns": []}
+  },
+  {
+    "name": "cascade_removes_rule_using_type",
     "sql": "DROP TYPE public.blocked_type CASCADE",
-    "expected": {"diagnostics": ["drop_type_unsupported_cascade"], "columns": []}
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "drop_view_restrict_removes_owned_rule_and_its_type_edge",
+    "sql": "DROP TYPE public.view_rule_type RESTRICT",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "drop_table_cascade_through_view_clears_rule_type_edge",
+    "sql": "DROP TYPE public.cascaded_view_rule_type RESTRICT",
+    "expected": {"diagnostics": [], "columns": []}
   },
   {
     "name": "cascade_retains_unaffected_composite_attributes",

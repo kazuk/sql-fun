@@ -231,7 +231,7 @@ pub(crate) use crate::stack::with_stack;
 use crate::{
     StringSpan,
     ast::{Comment as AstComment, DropBehavior, Extension as AstExtension, ObjectKind},
-    context::{AlterTableApplicationError, ParseContext},
+    context::{AlterTableApplicationError, ParseContext, rule_info::remove_rule},
     names::FullName,
     sem::traversal::{SemanticVisitor, SemanticVisitorMut},
 };
@@ -1162,7 +1162,7 @@ impl DropRule {
     pub const fn behavior(&self) -> DropDependencyBehavior {
         self.behavior
     }
-    pub(crate) fn apply<C: ParseContext>(&self, context: C) -> Result<C, AnalysisError> {
+    pub(crate) fn apply<C: ParseContext>(&self, mut context: C) -> Result<C, AnalysisError> {
         if !self.found {
             return Ok(context);
         }
@@ -1170,12 +1170,8 @@ impl DropRule {
             .identity
             .as_ref()
             .expect("found rule has resolved identity");
-        let Some(target) = identity.current_target(&context).cloned() else {
-            return Ok(context);
-        };
-        context
-            .cancel_rule(identity)?
-            .dissociate_rule(&target, identity)
+        remove_rule(&mut context, identity)?;
+        Ok(context)
     }
 }
 

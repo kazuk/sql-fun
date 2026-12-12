@@ -3,7 +3,7 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
-        ParseContext, RuleInfoWrite, TableInfoRead, TableInfoWrite,
+        ParseContext, TableInfoRead, TableInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -266,9 +266,6 @@ impl SchemaFileContext {
             return AnalysisError::raise_unexpected_input("table scheduled for removal is missing");
         };
         let (name, table) = (name.clone(), table.clone());
-        for rule in table.rules().identities() {
-            self.store_rule(rule, None);
-        }
         let member = OwnershipIdentity::named(ObjectKind::TABLE, &name);
         if let Some(extension) = self.extension_membership(&member) {
             let change =

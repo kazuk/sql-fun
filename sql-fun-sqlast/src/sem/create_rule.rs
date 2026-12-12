@@ -238,6 +238,13 @@ impl CreateRule {
                 visitor.schema_relation_identity(target)?;
             }
         }
+        self.visit_body_references(visitor)
+    }
+
+    pub(crate) fn visit_body_references<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+    ) -> Result<(), AnalysisError> {
         if let Some(predicate) = &self.predicate {
             predicate.visit(visitor)?;
         }

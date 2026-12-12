@@ -661,11 +661,6 @@ impl DependencyDropAnalysis {
             scheduled.contains(identity) || self.removed.contains(identity)
         };
         contains(dependent)
-            || (matches!(dependent, DependencyIdentity::Rule(_))
-                && dependent
-                    .rule_or_trigger_owner()
-                    .as_ref()
-                    .is_some_and(contains))
             || matches!(dependent, DependencyIdentity::Column(owner, _)
                 if contains(&DependencyIdentity::Relation(owner.clone())))
             || matches!(dependent, DependencyIdentity::TableColumn(id, _) | DependencyIdentity::ColumnDefault(id, _) | DependencyIdentity::GeneratedColumn(id, _) | DependencyIdentity::InlineCheck(id, _, _) | DependencyIdentity::Constraint(id, _) | DependencyIdentity::InlineForeignKey(id, _)

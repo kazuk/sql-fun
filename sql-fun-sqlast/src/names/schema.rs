@@ -60,6 +60,11 @@ impl SchemaName {
     pub fn is_pg_catalog(&self) -> bool {
         self.as_str() == "pg_catalog"
     }
+
+    /// Whether this name is `pg_temp` or `pg_toast`.
+    pub(crate) fn is_pg_temp_or_toast(&self) -> bool {
+        matches!(self.as_str(), "pg_temp" | "pg_toast")
+    }
 }
 
 impl Display for SchemaName {

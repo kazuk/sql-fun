@@ -90,10 +90,10 @@ mod tests {
         ast::ObjectKind,
         context::{
             BaseParseContext, ExtensionInfoRead, FunctionInfoRead, NamedCatalogKind, ParseContext,
-            TextSearchParserInfoRead,
+            SchemaFileContext, TextSearchParserInfoRead,
             dependency::{DependencyIdentity, DependencyKind},
         },
-        names::FullName,
+        names::{FullName, SchemaName},
         sem::{OwnershipIdentity, PgBuiltInType, SemAst, TextSearchParserFailure, TypeReference},
         test_helpers::{TestParseContext, ownership::apply_ownership_sql, schema_creation},
     };
@@ -101,9 +101,9 @@ mod tests {
     const OPTIONS: &str =
         "START = parser_start, GETTOKEN = parser_token, END = parser_end, LEXTYPES = parser_types";
 
-    fn callbacks() -> testresult::TestResult<crate::context::SchemaFileContext> {
+    fn callbacks() -> testresult::TestResult<SchemaFileContext> {
         let mut base = TestParseContext::default();
-        base.set_search_path(&[crate::names::SchemaName::from("public")]);
+        base.set_search_path(&[SchemaName::from("public")]);
         for name in ["internal", "void", "int4", "int8", "tsquery"] {
             base.setup_type(TypeReference::concrete_type_ref(
                 &FullName::with_schema("pg_catalog", name),

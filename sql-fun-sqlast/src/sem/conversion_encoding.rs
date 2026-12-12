@@ -75,88 +75,9 @@ impl Encoding {
     }
 }
 
-/// Ordered source and destination encodings of a PostgreSQL conversion.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct EncodingPair {
-    source: Encoding,
-    destination: Encoding,
-}
-
-impl EncodingPair {
-    /// Resolve both endpoints and enforce PostgreSQL's conversion constraints.
-    ///
-    /// # Errors
-    /// Rejects unknown encodings and SQL_ASCII endpoints.
-    pub fn parse(
-        source: &str,
-        destination: &str,
-        major: Option<u32>,
-    ) -> Result<Self, ConversionFailure> {
-        let source = Encoding::parse(source, major)
-            .ok_or_else(|| ConversionFailure::UnknownSourceEncoding(source.to_owned()))?;
-        let destination = Encoding::parse(destination, major)
-            .ok_or_else(|| ConversionFailure::UnknownDestinationEncoding(destination.to_owned()))?;
-        if [source, destination].contains(&Encoding::SQL_ASCII) {
-            return Err(ConversionFailure::SqlAscii);
-        }
-        Ok(Self {
-            source,
-            destination,
-        })
-    }
-
-    /// Encoding of the input.
-    pub const fn source(self) -> Encoding {
-        self.source
-    }
-
-    /// Encoding of the output.
-    pub const fn destination(self) -> Encoding {
-        self.destination
-    }
-}
-
-impl std::fmt::Display for EncodingPair {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "{} to {}",
-            self.source.name(),
-            self.destination.name()
-        )
-    }
-}
-
-/// Catalog key for the default conversion of one pair in a schema.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub struct DefaultConversionKey {
-    schema: SchemaName,
-    encodings: EncodingPair,
-}
-
-impl DefaultConversionKey {
-    /// Identify the default slot for this schema and ordered pair.
-    pub fn new(schema: &SchemaName, encodings: EncodingPair) -> Self {
-        Self {
-            schema: schema.clone(),
-            encodings,
-        }
-    }
-
-    /// Schema containing the default slot.
-    pub const fn schema(&self) -> &SchemaName {
-        &self.schema
-    }
-
-    /// Ordered encoding pair for the default slot.
-    pub const fn encodings(&self) -> EncodingPair {
-        self.encodings
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use crate::sem::{ConversionFailure, Encoding, EncodingPair};
+mod test_encoding {
+    use crate::sem::Encoding;
 
     // Complete pg_encname_tbl spellings from REL_15_STABLE through REL_19_STABLE.
     // Canonical names checked with pg_encoding_to_char(pg_char_to_encoding(...)).
@@ -286,6 +207,52 @@ mod tests {
         );
         assert_eq!(Encoding::parse(&too_long, Some(19)), None);
     }
+}
+
+/// Ordered source and destination encodings of a PostgreSQL conversion.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct EncodingPair {
+    source: Encoding,
+    destination: Encoding,
+}
+
+impl EncodingPair {
+    /// Resolve both endpoints and enforce PostgreSQL's conversion constraints.
+    ///
+    /// # Errors
+    /// Rejects unknown encodings and SQL_ASCII endpoints.
+    pub fn parse(
+        source: &str,
+        destination: &str,
+        major: Option<u32>,
+    ) -> Result<Self, ConversionFailure> {
+        let source = Encoding::parse(source, major)
+            .ok_or_else(|| ConversionFailure::UnknownSourceEncoding(source.to_owned()))?;
+        let destination = Encoding::parse(destination, major)
+            .ok_or_else(|| ConversionFailure::UnknownDestinationEncoding(destination.to_owned()))?;
+        if [source, destination].contains(&Encoding::SQL_ASCII) {
+            return Err(ConversionFailure::SqlAscii);
+        }
+        Ok(Self {
+            source,
+            destination,
+        })
+    }
+
+    /// Encoding of the input.
+    pub const fn source(self) -> Encoding {
+        self.source
+    }
+
+    /// Encoding of the output.
+    pub const fn destination(self) -> Encoding {
+        self.destination
+    }
+}
+
+#[cfg(test)]
+mod test_encoding_pair {
+    use crate::sem::{ConversionFailure, EncodingPair};
 
     #[test]
     fn pair_rejects_ascii_and_unknown_endpoints() {
@@ -311,5 +278,43 @@ mod tests {
             EncodingPair::parse("utf8", "latin1", Some(19)).ok(),
             EncodingPair::parse("latin1", "utf8", Some(19)).ok()
         );
+    }
+}
+
+impl std::fmt::Display for EncodingPair {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "{} to {}",
+            self.source.name(),
+            self.destination.name()
+        )
+    }
+}
+
+/// Catalog key for the default conversion of one pair in a schema.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct DefaultConversionKey {
+    schema: SchemaName,
+    encodings: EncodingPair,
+}
+
+impl DefaultConversionKey {
+    /// Identify the default slot for this schema and ordered pair.
+    pub fn new(schema: &SchemaName, encodings: EncodingPair) -> Self {
+        Self {
+            schema: schema.clone(),
+            encodings,
+        }
+    }
+
+    /// Schema containing the default slot.
+    pub const fn schema(&self) -> &SchemaName {
+        &self.schema
+    }
+
+    /// Ordered encoding pair for the default slot.
+    pub const fn encodings(&self) -> EncodingPair {
+        self.encodings
     }
 }

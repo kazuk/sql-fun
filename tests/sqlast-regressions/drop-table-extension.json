@@ -74,5 +74,19 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "table_cascade_removes_extension_collation",
+    "sql": "SELECT 'value' COLLATE pg_catalog.\"C.utf8\" AS value",
+    "expected": {
+      "diagnostics": ["collation_not_found"],
+      "columns": [
+        {
+          "name": "value",
+          "type": {"schema_name": "pg_catalog", "local_name": "text", "is_array": false},
+          "nullability": "not_null"
+        }
+      ]
+    }
   }
 ]

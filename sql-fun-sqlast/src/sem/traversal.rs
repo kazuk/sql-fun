@@ -36,6 +36,9 @@ pub(crate) trait SemanticVisitor {
         false
     }
 
+    /// Canonical collation bound by a stored expression.
+    fn schema_collation(&mut self, _name: &FullName) {}
+
     /// Sequence declaration bound by an expression.
     fn schema_sequence(&mut self, _id: SequenceId) -> Result<(), AnalysisError> {
         Ok(())

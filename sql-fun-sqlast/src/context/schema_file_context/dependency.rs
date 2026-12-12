@@ -21,11 +21,10 @@ use crate::{
     names::{ColumnName, FullName, OperatorName},
     sem::{
         AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop, Constraint, ConstraintTarget,
-        CreateIndex, CreateRule, CreateTable, DropDependencyKind, DropFunction, DropOperator,
-        ExtensionMembershipChange, ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity,
-        OwnershipIdentity, RuleEvent, RuleIdentity, SemScalarExpr, TypeDefinition, TypeReference,
-        ViewId,
-        traversal::{SemanticVisitor, TypeReferences},
+        CreateCompositeType, CreateIndex, CreateRule, CreateTable, DropDependencyKind,
+        DropFunction, DropOperator, ExtensionMembershipChange, ForeignKeyColumnConstraint,
+        OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RuleEvent, RuleIdentity,
+        SemScalarExpr, TypeDefinition, TypeReference, ViewId, traversal::SemanticVisitor,
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -203,6 +202,13 @@ pub(super) struct DependencyRegistrationVisitor<'a> {
 }
 
 impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
+    fn schema_collation(&mut self, name: &FullName) {
+        let target = DependencyIdentity::Collation(name.clone());
+        if !self.targets.contains(&target) {
+            self.targets.push(target);
+        }
+    }
+
     fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
         if !reference.is_dynamic()
             && let Some(target) = self.catalog.catalog_type_dependency(reference)
@@ -305,7 +311,52 @@ impl SchemaCatalog {
         );
     }
 
-    fn register_column_type_edge(
+    pub(super) fn register_domain_collation(&mut self, name: &FullName, collation: &FullName) {
+        let id = self.type_id_impl(name).expect("registered domain");
+        self.register_dependency(
+            DependencyIdentity::Collation(collation.clone()),
+            DependencyRegistration::new(
+                DependencyIdentity::Type(TypeReference::bound(id, false)),
+                DependencyKind::Normal,
+                Arc::new(DependentNamedType(id)),
+            ),
+        );
+    }
+
+    pub(super) fn sync_table_column_collations(
+        &mut self,
+        previous: Vec<(ColumnName, FullName)>,
+        table: &CreateTable,
+    ) {
+        let id = table.id();
+        for (column, collation) in previous {
+            self.unregister_dependency(
+                &DependencyIdentity::Collation(collation),
+                &DependencyIdentity::TableColumn(id, column),
+            );
+        }
+        for (column, name) in table.declared_columns().explicit_postgres_collations() {
+            self.register_column_reference(
+                DependencyIdentity::Collation(name.clone()),
+                &DependencyIdentity::TableColumn(id, column.clone()),
+            );
+        }
+    }
+
+    pub(super) fn register_composite_collations(
+        &mut self,
+        name: &FullName,
+        definition: &CreateCompositeType,
+    ) {
+        for (field, collation) in definition.explicit_collations() {
+            self.register_column_reference(
+                DependencyIdentity::Collation(collation.clone()),
+                &DependencyIdentity::Column(name.clone(), ColumnName::from(field)),
+            );
+        }
+    }
+
+    fn register_column_reference(
         &mut self,
         target: DependencyIdentity,
         dependent: &DependencyIdentity,
@@ -348,7 +399,7 @@ impl SchemaCatalog {
         for target in self.dependency_targets(old).to_vec() {
             if matches!(target, DependencyIdentity::Type(_)) {
                 self.unregister_dependency(&target, old);
-                self.register_column_type_edge(target, new);
+                self.register_column_reference(target, new);
             }
         }
     }
@@ -425,13 +476,16 @@ impl SchemaCatalog {
         for (target, edge) in edges {
             let target = moved(&target);
             let dependent = moved(edge.dependent());
-            // Type edges for attributes capture their owning relation in the action.
+            // Attribute removal actions capture their owning relation.
             if edge.kind() == DependencyKind::Normal
-                && matches!(target, DependencyIdentity::Type(_))
+                && matches!(
+                    target,
+                    DependencyIdentity::Type(_) | DependencyIdentity::Collation(_)
+                )
                 && matches!(dependent, DependencyIdentity::Column(_, _))
                 && &dependent != edge.dependent()
             {
-                self.register_column_type_edge(target, &dependent);
+                self.register_column_reference(target, &dependent);
             } else {
                 self.register_dependency(target, edge.with_dependent(dependent));
             }
@@ -461,12 +515,12 @@ impl SchemaCatalog {
         for (attribute, reference) in columns.named_types() {
             let dependent = DependencyIdentity::Column(name.clone(), attribute.clone());
             if let Some(target) = self.catalog_type_dependency(reference) {
-                self.register_column_type_edge(target, &dependent);
+                self.register_column_reference(target, &dependent);
             }
         }
     }
 
-    pub(super) fn sync_table_expression_types(
+    pub(super) fn sync_table_expression_dependencies(
         &mut self,
         table: &CreateTable,
         previous: Option<&CreateTable>,
@@ -475,30 +529,41 @@ impl SchemaCatalog {
         if let Some(previous) = previous {
             for (dependent, _) in table_type_expressions(previous) {
                 if !expressions.iter().any(|(current, _)| current == &dependent) {
-                    self.clear_column_type(&dependent);
+                    self.clear_expression_dependency_targets(&dependent, &[]);
                 }
             }
         }
         for (dependent, expression) in expressions {
-            let mut references = TypeReferences::default();
-            expression.visit(&mut references)?;
-            let targets: Vec<_> = references
-                .into_types()
-                .into_iter()
-                .filter_map(|reference| self.catalog_type_dependency(&reference))
-                .collect();
-            for target in self.dependency_targets(&dependent).to_vec() {
-                if matches!(target, DependencyIdentity::Type(_)) && !targets.contains(&target) {
-                    self.unregister_dependency(&target, &dependent);
-                }
-            }
+            let mut visitor = DependencyRegistrationVisitor {
+                catalog: self,
+                targets: Vec::new(),
+            };
+            expression.visit(&mut visitor)?;
+            let targets = visitor.targets;
+            self.clear_expression_dependency_targets(&dependent, &targets);
             for target in targets {
                 if !self.dependency_targets(&dependent).contains(&target) {
-                    self.register_column_type_edge(target, &dependent);
+                    self.register_column_reference(target, &dependent);
                 }
             }
         }
         Ok(())
+    }
+
+    fn clear_expression_dependency_targets(
+        &mut self,
+        dependent: &DependencyIdentity,
+        retained: &[DependencyIdentity],
+    ) {
+        for target in self.dependency_targets(dependent).to_vec() {
+            if matches!(
+                target,
+                DependencyIdentity::Type(_) | DependencyIdentity::Collation(_)
+            ) && !retained.contains(&target)
+            {
+                self.unregister_dependency(&target, dependent);
+            }
+        }
     }
 
     pub(super) fn clear_dropped_table_dependencies(&mut self, table: &CreateTable) {
@@ -526,7 +591,7 @@ impl SchemaCatalog {
         for (attribute, reference) in table.declared_columns().named_types() {
             let dependent = DependencyIdentity::TableColumn(table.id(), attribute.clone());
             if let Some(target) = self.catalog_type_dependency(reference) {
-                self.register_column_type_edge(target, &dependent);
+                self.register_column_reference(target, &dependent);
             }
         }
     }
@@ -546,7 +611,7 @@ impl SchemaCatalog {
                 let dependent = DependencyIdentity::TableColumn(table, name.clone());
                 self.clear_column_type(&dependent);
                 if let Some(target) = self.catalog_type_dependency(reference) {
-                    self.register_column_type_edge(target, &dependent);
+                    self.register_column_reference(target, &dependent);
                 }
             }
         }
@@ -2098,6 +2163,164 @@ impl CatalogDependent for DependentOperator {
 }
 
 #[derive(Debug)]
+pub(super) struct DependentCollation(FullName);
+
+impl DependentCollation {
+    pub(super) fn extension_registration(name: &FullName) -> DependencyRegistration {
+        DependencyRegistration::new(
+            DependencyIdentity::Collation(name.clone()),
+            DependencyKind::ExtensionMember,
+            Arc::new(Self(name.clone())),
+        )
+    }
+}
+
+impl CatalogDependent for DependentCollation {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        let member = OwnershipIdentity::named(ObjectKind::COLLATION, &self.0);
+        if let Some(extension) = context.extension_membership(&member) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &member, source.source_span());
+            context.inner.catalog.apply_extension_membership(&change);
+        }
+        let catalog = &mut context.inner.catalog;
+        catalog.dropped_collations.insert(self.0.clone());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_collation_removal {
+    use crate::{
+        ast::ObjectKind,
+        context::{
+            BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead, ParseContext,
+            TableInfoRead, TypeInfoRead, ViewInfoRead, dependency::DependencyIdentity,
+        },
+        names::{ColumnName, FullName, SchemaName},
+        sem::{OwnershipIdentity, PgBuiltInType, TypeDefinition},
+        test_helpers::{conflict_masters::Masters, schema_creation},
+    };
+
+    // Exercise membership, dependency planning and removal across frozen layers.
+    #[test]
+    fn extension_drop_applies_bound_collation_dependencies() -> testresult::TestResult {
+        let mut masters = Masters::new();
+        masters.add_collation("public", "locale_probe", -1, "c");
+        masters.add_collation("other", "locale_probe", -1, "c");
+        let mut builtin = masters.context();
+        builtin.setup_type(PgBuiltInType::int4());
+        let text = PgBuiltInType::text();
+        builtin.setup_type(text.clone());
+        let text_name = text.full_name().unwrap();
+        builtin
+            .set_get_type_impl_result(text_name, &TypeDefinition::builtin(text_name, Some(true)));
+        let mut context = schema_creation::child(builtin.freeze());
+        context.set_search_path(&[SchemaName::from("public"), SchemaName::from("other")]);
+        let parent = schema_creation::apply(
+            context,
+            "CREATE SCHEMA other;
+             CREATE EXTENSION locale_probe;
+             CREATE TABLE public.items (keep text DEFAULT ('a' COLLATE locale_probe), payload text COLLATE locale_probe);
+             CREATE TYPE public.data AS (keep integer, payload text COLLATE locale_probe);
+             CREATE INDEX items_payload ON public.items (payload);
+             CREATE DOMAIN public.payload_domain AS text COLLATE locale_probe;
+             CREATE VIEW public.payload_view AS SELECT 'value' COLLATE locale_probe AS value;
+             ALTER EXTENSION locale_probe ADD COLLATION locale_probe;",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let name = FullName::with_schema("public", "locale_probe");
+        let other = FullName::with_schema("other", "locale_probe");
+        let table = FullName::with_schema("public", "items");
+        let index = FullName::with_schema("public", "items_payload");
+        let domain = FullName::with_schema("public", "payload_domain");
+        let view = FullName::with_schema("public", "payload_view");
+        let composite = FullName::with_schema("public", "data");
+        let member = OwnershipIdentity::named(ObjectKind::COLLATION, &name);
+
+        let rejected = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP EXTENSION locale_probe RESTRICT;",
+        )?;
+        assert_eq!(rejected.problems()[0].code(), "drop_extension_dependency");
+        assert_eq!(rejected.extension_membership(&member), Some("locale_probe"));
+        assert!(rejected.collation_definition(&name).is_some());
+        assert!(rejected.get_index_impl(&index).is_some());
+
+        let detached = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "ALTER EXTENSION locale_probe DROP COLLATION public.locale_probe;
+             DROP EXTENSION locale_probe RESTRICT;",
+        )?;
+        assert!(detached.problems().is_empty(), "{:?}", detached.problems());
+        assert_eq!(detached.extension_membership(&member), None);
+        assert!(detached.collation_definition(&name).is_some());
+        assert!(detached.get_index_impl(&index).is_some());
+        assert!(detached.get_type_impl(&domain).is_some());
+        assert!(detached.get_view_impl(&view).is_some());
+
+        let mut child = schema_creation::child(parent.clone());
+        child.set_search_path(&[SchemaName::from("public"), SchemaName::from("other")]);
+        let removed = schema_creation::apply(child, "DROP EXTENSION locale_probe CASCADE;")?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        assert_eq!(removed.extension_membership(&member), None);
+        assert!(removed.collation_definition(&name).is_none());
+        assert_eq!(
+            removed
+                .lookup_collation(&FullName::from_local_name("locale_probe"))
+                .resolved_name(),
+            Some(&other),
+        );
+        assert!(
+            removed
+                .registered_dependents(&DependencyIdentity::Collation(name.clone()))
+                .is_empty()
+        );
+        assert_eq!(
+            removed.get_table_impl(&table).unwrap().column_names(),
+            [ColumnName::from("keep")]
+        );
+        assert!(removed.get_index_impl(&index).is_none());
+        assert!(removed.get_type_impl(&domain).is_none());
+        let Some(TypeDefinition::CompositeType(data)) = removed.get_type_impl(&composite) else {
+            panic!("composite type should survive");
+        };
+        assert!(data.get_member("keep").is_some());
+        assert!(data.get_member("payload").is_none());
+        assert!(
+            removed
+                .get_table_impl(&table)
+                .unwrap()
+                .get_column_def(&ColumnName::from("keep"))
+                .unwrap()
+                .default_expression()
+                .is_none()
+        );
+        assert!(removed.get_view_impl(&view).is_none());
+
+        assert_eq!(parent.extension_membership(&member), Some("locale_probe"));
+        assert!(parent.collation_definition(&name).is_some());
+        assert_eq!(
+            parent.get_table_impl(&table).unwrap().column_names().len(),
+            2
+        );
+        assert!(parent.get_index_impl(&index).is_some());
+        assert!(parent.get_type_impl(&domain).is_some());
+        assert!(parent.get_view_impl(&view).is_some());
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
 pub(super) struct DependentOperatorFamily(OperatorFamilyKey);
 
 impl DependentOperatorFamily {
@@ -2968,6 +3191,15 @@ impl SchemaCatalog {
         target: DependencyIdentity,
         registration: DependencyRegistration,
     ) {
+        // PostgreSQL omits ordinary dependency records for pinned objects.
+        if registration.kind() == DependencyKind::Normal
+            && let DependencyIdentity::Collation(name) = &target
+            && self
+                .collation_definition(name)
+                .is_some_and(|value| value.is_system_required())
+        {
+            return;
+        }
         let target = self.bind_type_dependency(&target);
         let dependent = self.bind_type_dependency(registration.dependent());
         let registration = registration.with_dependent(dependent);

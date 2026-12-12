@@ -9,7 +9,7 @@ use crate::{
             SchemaCatalog, SchemaFileContext,
             cast_info::DependentCast,
             dependency::{
-                DependentNamedType, DependentOperator, DependentOperatorClass,
+                DependentCollation, DependentNamedType, DependentOperator, DependentOperatorClass,
                 DependentOperatorFamily,
             },
             func_info::DependentRoutine,
@@ -100,6 +100,15 @@ impl SchemaCatalog {
         self.renamed_tables.remove(&name);
 
         self.view_tombstones.remove(&name);
+        if Dialect::from(self.metadata()) == Dialect::postgres() {
+            let previous = self
+                .get_table_impl(&name)
+                .into_iter()
+                .flat_map(|table| table.declared_columns().explicit_postgres_collations())
+                .map(|(column, collation)| (column.clone(), collation.clone()))
+                .collect();
+            self.sync_table_column_collations(previous, definition);
+        }
         self.tables.insert_create_table(&name, definition);
         self.objects.insert(&name.to_string(), Kind::table());
     }
@@ -225,6 +234,7 @@ impl SchemaFileContext {
             ObjectKind::OPERATOR => DependentOperator::extension_registration(member),
             ObjectKind::OPERATOR_CLASS => DependentOperatorClass::extension_registration(member),
             ObjectKind::OPERATOR_FAMILY => DependentOperatorFamily::extension_registration(member),
+            ObjectKind::COLLATION => Some(DependentCollation::extension_registration(name)),
             ObjectKind::CAST => DependentCast::extension_registration(member),
             _ => None,
         }

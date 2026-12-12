@@ -165,6 +165,13 @@ impl CreateCompositeType {
         &self.type_ref
     }
 
+    pub(crate) fn explicit_collations(&self) -> impl Iterator<Item = (&str, &FullName)> {
+        self.fields.0.iter().filter_map(|field| {
+            let collation = field.declaration_collation().lookup()?.resolved_name()?;
+            Some((field.name.as_str(), collation))
+        })
+    }
+
     /// get a table column collection
     #[must_use]
     pub fn get_column_collection(&self) -> ColumnCollection {

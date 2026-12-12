@@ -1,0 +1,30 @@
+[
+  {
+    "name": "cascade_preserves_unrelated_table_columns",
+    "sql": "SELECT * FROM public.collation_survivor",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "keep",
+          "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false},
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "dropped_collation_is_missing",
+    "sql": "SELECT 'value' COLLATE pg_catalog.\"C.utf8\" AS value",
+    "expected": {
+      "diagnostics": ["collation_not_found"],
+      "columns": [
+        {
+          "name": "value",
+          "type": {"schema_name": "pg_catalog", "local_name": "text", "is_array": false},
+          "nullability": "not_null"
+        }
+      ]
+    }
+  }
+]

@@ -167,7 +167,12 @@ impl ViewDependencies {
             }
         }
         Ok(Self {
-            query: query.relations.into_iter().chain(query.sequences).collect(),
+            query: query
+                .relations
+                .into_iter()
+                .chain(query.sequences)
+                .chain(query.collations)
+                .collect(),
             defaults: defaults.relations,
             query_types: query.types.into_types(),
             query_members: query.members,
@@ -181,12 +186,20 @@ impl ViewDependencies {
 struct RelationReferences {
     relations: Vec<DependencyIdentity>,
     sequences: Vec<DependencyIdentity>,
+    collations: Vec<DependencyIdentity>,
     operators: Vec<OperatorIdentity>,
     types: TypeReferences,
     members: Vec<(TypeReference, ColumnName)>,
 }
 
 impl SemanticVisitor for RelationReferences {
+    fn schema_collation(&mut self, name: &FullName) {
+        let target = DependencyIdentity::Collation(name.clone());
+        if !self.collations.contains(&target) {
+            self.collations.push(target);
+        }
+    }
+
     fn table_identity(&mut self, id: TableId) {
         let target = DependencyIdentity::Table(id);
         if !self.relations.contains(&target) {

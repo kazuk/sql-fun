@@ -57,6 +57,8 @@ pub enum DependencyIdentity {
     Operator(Arc<OperatorIdentity>),
     /// A directional cast identified by its bound source and target types.
     Cast(Arc<CastIdentity>),
+    /// A PostgreSQL collation identified by its canonical name.
+    Collation(FullName),
     /// A PostgreSQL operator class qualified by name and index access method.
     OperatorClass(FullName, String),
     /// A PostgreSQL operator family qualified by name and index access method.
@@ -172,7 +174,13 @@ impl DependencyIdentity {
     }
 
     pub(crate) fn is_system_required(&self, context: &impl ParseContext) -> bool {
-        matches!(self, Self::Operator(identity) if context.operator_is_system_required(identity))
+        match self {
+            Self::Operator(identity) => context.operator_is_system_required(identity),
+            Self::Collation(name) => context
+                .collation_definition(name)
+                .is_some_and(|definition| definition.is_system_required()),
+            _ => false,
+        }
     }
 
     pub(crate) fn diagnostic_name(
@@ -201,7 +209,7 @@ impl DependencyIdentity {
                 }
             }
             Self::Routine(identity) => Some(identity.name()),
-            Self::OperatorClass(name, _) => Some(name),
+            Self::OperatorClass(name, _) | Self::Collation(name) => Some(name),
             Self::OperatorFamily(key) => Some(key.name()),
             Self::OperatorFamilySortMembers(identity) => Some(identity.referencing_family().name()),
             Self::Rule(identity) => Some(identity.name()),
@@ -241,6 +249,7 @@ impl DependencyIdentity {
             | Self::Constraint(..)
             | Self::InlineForeignKey(..)
             | Self::Operator(_)
+            | Self::Collation(_)
             | Self::OperatorClass(..)
             | Self::OperatorFamily(_)
             | Self::OperatorFamilySortMembers(_)

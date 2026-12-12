@@ -86,7 +86,10 @@ mod tests {
             dependency::{DependencyEdge, DependencyIdentity, DependencyKind},
         },
         names::FullName,
-        sem::{CreateFunction, CreateLanguage, OwnershipIdentity, PgBuiltInType},
+        sem::{
+            CreateFunction, CreateLanguage, OwnedObjectDefinition, OwnerSpecification,
+            OwnershipIdentity, PgBuiltInType,
+        },
         test_helpers::{
             language::{catalog, graph, routine},
             ownership::{apply_ownership_sql, ownership_statement},
@@ -403,6 +406,98 @@ mod tests {
                 .any(|edge| { edge.dependent() == &language })
         );
         assert!(recreated.registered_dependents(&language).is_empty());
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::internal("internal")]
+    #[case::c("c")]
+    #[case::sql("sql")]
+    fn pinned_language_replacement_preserves_catalog_identity(
+        #[case] language: &str,
+    ) -> testresult::TestResult {
+        let mut context = catalog()?;
+        let name = FullName::from_local_name(language);
+        let member = OwnershipIdentity::named(ObjectKind::LANGUAGE, &name);
+        let owner = OwnerSpecification::session_user();
+        context.insert_owned_object(&OwnedObjectDefinition::new(&member, Some(&owner)));
+        let context = apply_ownership_sql(
+            context,
+            &format!("ALTER EXTENSION lang_owner ADD LANGUAGE {language}"),
+        )?
+        .into_context();
+        let parent = context.freeze();
+        let mut child = schema_layer(std::path::Path::new("replace-pinned.sql"), &parent);
+        child.set_source_path_with_span(&source_span());
+        let language_node = DependencyIdentity::Language(name.clone());
+        let extension_node = DependencyIdentity::Extension("lang_owner".into());
+        let parent_graph = graph(&parent, &[language_node.clone(), extension_node.clone()]);
+        let mut child = apply_ownership_sql(
+            child,
+            &format!(
+                "CREATE OR REPLACE TRUSTED LANGUAGE {language} HANDLER public.first \
+                 INLINE public.inline_a VALIDATOR public.validator_a"
+            ),
+        )?
+        .into_context();
+        assert!(child.problems().is_empty());
+
+        let definition = child.language_definition(&name).unwrap().clone();
+        assert!(definition.is_trusted());
+        assert_eq!(
+            definition.handler().name(),
+            &FullName::with_schema("public", "first")
+        );
+        assert_eq!(
+            definition.inline().unwrap().name(),
+            &FullName::with_schema("public", "inline_a")
+        );
+        assert_eq!(
+            definition.validator().unwrap().name(),
+            &FullName::with_schema("public", "validator_a")
+        );
+        let handlers = definition
+            .routine_dependencies()
+            .cloned()
+            .map(|identity| DependencyIdentity::Routine(identity.into()));
+        let nodes: Vec<_> = [language_node.clone(), extension_node.clone()]
+            .into_iter()
+            .chain(handlers)
+            .collect();
+        for routine in &nodes[2..] {
+            assert!(child.dependency_targets(&language_node).contains(routine));
+            assert!(child.registered_dependents(routine).iter().any(|edge| {
+                edge.dependent() == &language_node && edge.kind() == DependencyKind::Normal
+            }));
+        }
+        let expected = graph(&child, &nodes);
+        assert_eq!(expected[1], parent_graph[1]);
+        assert_eq!(
+            child.ownership_definitions(ObjectKind::LANGUAGE, &name)[0].owner(),
+            Some(&owner)
+        );
+        assert_eq!(child.extension_membership(&member), Some("lang_owner"));
+        for declaration in [
+            format!("CREATE OR REPLACE LANGUAGE {language} HANDLER public.run"),
+            format!("CREATE LANGUAGE {language} HANDLER public.second"),
+        ] {
+            let count = child.problems().len();
+            child = apply_ownership_sql(child, &declaration)?.into_context();
+            assert_eq!(child.problems().len(), count + 1);
+            assert_eq!(child.language_definition(&name), Some(&definition));
+            let owners = child.ownership_definitions(ObjectKind::LANGUAGE, &name);
+            assert_eq!(owners.len(), 1);
+            assert_eq!(owners[0].identity(), &member);
+            assert_eq!(owners[0].owner(), Some(&owner));
+            assert_eq!(child.extension_membership(&member), Some("lang_owner"));
+            assert_eq!(graph(&child, &nodes), expected);
+        }
+
+        assert!(parent.language_definition(&name).is_none());
+        assert_eq!(
+            graph(&parent, &[language_node, extension_node]),
+            parent_graph
+        );
         Ok(())
     }
 

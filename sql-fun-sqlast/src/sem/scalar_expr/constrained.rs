@@ -4,7 +4,7 @@ use crate::sem::{
     SemScalarExpr, TypeReference,
     scalar_expr::{
         TypeCastExpr,
-        cast_expr::{ConversionNullability, ConversionRoutine},
+        cast_expr::{ConversionNullability, ConversionRoutineMetadata},
         func_call::FunctionBinding,
     },
     traversal::{SemanticVisitor, SemanticVisitorMut},
@@ -24,7 +24,7 @@ pub struct ConstrainedExpr {
     #[serde(default)]
     cast_binding: Option<QueryNameResolution>,
     #[serde(skip)]
-    conversion_routine: ConversionRoutine,
+    conversion_routine: ConversionRoutineMetadata,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cast_element_result_may_be_null: Option<bool>,
     #[serde(default)]
@@ -55,7 +55,7 @@ impl ConstrainedExpr {
             operator_declaration: None,
             binding_validation_pending: false,
             cast_binding: None,
-            conversion_routine: ConversionRoutine::default(),
+            conversion_routine: ConversionRoutineMetadata::default(),
             cast_element_result_may_be_null: None,
             semantic_call: None,
             indirection: None,
@@ -241,5 +241,39 @@ impl ConstrainedExpr {
     pub(crate) const fn finish_inference(&mut self) {
         self.node = None;
         self.binding_validation_pending = false;
+    }
+}
+
+#[cfg(test)]
+mod test_conversion_routine_structure {
+    use crate::{
+        sem::{
+            CastContext, ConstrainedExpr, InputTypeConstraint, PgBuiltInType, ResolvedCast,
+            ScalarConstExpr, SemScalarExpr, scalar_expr::TypeCastExpr,
+        },
+        test_helpers::cast_catalog::{assert_same_cast_structure, function_cast},
+    };
+
+    #[test]
+    fn retained_routine_preserves_constrained_cast_structure() -> testresult::TestResult {
+        let target = PgBuiltInType::text();
+        let operand = SemScalarExpr::Const(ScalarConstExpr::new_integer(1));
+        let mut cast = ConstrainedExpr::new(
+            0,
+            "CAST",
+            std::slice::from_ref(&operand),
+            &InputTypeConstraint::exact(&target),
+            None,
+            "",
+        );
+        cast.retain_cast_binding(&TypeCastExpr::from_resolved(&target, &operand));
+        let mut bound = cast.clone();
+        let conversion = ResolvedCast::direct(&function_cast(
+            &PgBuiltInType::int4(),
+            CastContext::explicit(),
+        ));
+        bound.conversion_routine.retain(Some(&conversion));
+
+        assert_same_cast_structure(&cast, &bound)
     }
 }

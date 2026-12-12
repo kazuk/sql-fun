@@ -17,38 +17,79 @@ use crate::{
     },
 };
 
-// Catalog binding metadata is independent of structural expression equality.
-#[derive(Clone, Debug, Default, Eq)]
-pub(super) enum ConversionRoutine {
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
+enum ConversionRoutine {
     #[default]
     Pending,
     Selected(Option<Arc<OwnershipIdentity>>),
 }
 
-impl PartialEq for ConversionRoutine {
+// Dependency traversal retains this metadata independently of expression structure.
+#[derive(Clone, Debug, Default, Eq)]
+pub(super) struct ConversionRoutineMetadata(ConversionRoutine);
+
+impl PartialEq for ConversionRoutineMetadata {
     fn eq(&self, _other: &Self) -> bool {
         true
     }
 }
 
-impl Hash for ConversionRoutine {
+impl Hash for ConversionRoutineMetadata {
     fn hash<H: std::hash::Hasher>(&self, _state: &mut H) {}
 }
 
 impl ConversionRoutine {
-    pub(super) fn retain(&mut self, conversion: Option<&ResolvedCast>) {
+    fn retain(&mut self, conversion: Option<&ResolvedCast>) {
         if let Self::Pending = self
             && let Some(conversion) = conversion
         {
             *self = Self::Selected(conversion.schema_function().cloned());
         }
     }
+}
+
+impl ConversionRoutineMetadata {
+    pub(super) fn retain(&mut self, conversion: Option<&ResolvedCast>) {
+        self.0.retain(conversion);
+    }
 
     pub(super) fn visit(&self, visitor: &mut impl SemanticVisitor) -> Result<(), AnalysisError> {
-        if let Self::Selected(Some(identity)) = self {
+        if let ConversionRoutine::Selected(Some(identity)) = &self.0 {
             visitor.schema_routine(identity)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_conversion_routine_state {
+    use crate::{
+        sem::{
+            CastContext, PgBuiltInType, ResolvedCast, scalar_expr::cast_expr::ConversionRoutine,
+        },
+        test_helpers::cast_catalog::function_cast,
+    };
+    use std::collections::HashSet;
+
+    #[test]
+    fn distinguishes_pending_absent_and_selected_routines() {
+        let mut first = ConversionRoutine::default();
+        let mut second = ConversionRoutine::default();
+        for (binding, source) in [
+            (&mut first, PgBuiltInType::int4()),
+            (&mut second, PgBuiltInType::int8()),
+        ] {
+            let cast = ResolvedCast::direct(&function_cast(&source, CastContext::explicit()));
+            binding.retain(Some(&cast));
+        }
+        let states = HashSet::from([
+            ConversionRoutine::Pending,
+            ConversionRoutine::Selected(None),
+            first.clone(),
+            second,
+        ]);
+        assert_eq!(states.len(), 4);
+        assert!(states.contains(&first));
     }
 }
 
@@ -62,7 +103,7 @@ pub struct ImplicitCastExpr {
     #[serde(skip)]
     oid_alias: OidAliasBinding,
     #[serde(skip)]
-    conversion_routine: ConversionRoutine,
+    conversion_routine: ConversionRoutineMetadata,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     element_result_may_be_null: Option<bool>,
 }
@@ -84,7 +125,7 @@ impl ImplicitCastExpr {
             cast_target: cast_target.clone(),
             result_may_be_null: false,
             oid_alias: OidAliasBinding::default(),
-            conversion_routine: ConversionRoutine::default(),
+            conversion_routine: ConversionRoutineMetadata::default(),
             element_result_may_be_null: None,
         }
     }
@@ -149,7 +190,7 @@ pub struct TypeCastExpr {
     #[serde(skip)]
     oid_alias: OidAliasBinding,
     #[serde(skip)]
-    conversion_routine: ConversionRoutine,
+    conversion_routine: ConversionRoutineMetadata,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     element_result_may_be_null: Option<bool>,
 }
@@ -220,7 +261,7 @@ impl TypeCastExpr {
             arg: Box::new(arg.clone()),
             result_may_be_null: false,
             oid_alias: OidAliasBinding::default(),
-            conversion_routine: ConversionRoutine::default(),
+            conversion_routine: ConversionRoutineMetadata::default(),
             element_result_may_be_null: None,
         }
     }
@@ -247,7 +288,7 @@ impl TypeCastExpr {
         self
     }
 
-    pub(super) const fn conversion_routine(&self) -> &ConversionRoutine {
+    pub(super) const fn conversion_routine(&self) -> &ConversionRoutineMetadata {
         &self.conversion_routine
     }
 
@@ -401,31 +442,24 @@ mod test_conversion_routine_references {
     use crate::{
         context::ParseContext,
         names::FullName,
-        sem::{AnalysisError, OwnershipIdentity, TypeReference, traversal::SemanticVisitor},
-        test_helpers::{ownership::apply_ownership_sql, schema_creation},
+        sem::{OwnershipIdentity, TypeReference},
+        test_helpers::{
+            cast_catalog::RoutineReferences, ownership::apply_ownership_sql, schema_creation,
+        },
     };
-
-    #[derive(Default)]
-    struct RoutineReferences(Vec<OwnershipIdentity>);
-
-    impl SemanticVisitor for RoutineReferences {
-        fn schema_routine(&mut self, identity: &OwnershipIdentity) -> Result<(), AnalysisError> {
-            self.0.push(identity.clone());
-            Ok(())
-        }
-    }
 
     #[test]
     fn conversion_binding_preserves_cast_serialization_and_structural_hash()
     -> testresult::TestResult {
-        use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
-
         use crate::{
             sem::{
                 CastContext, PgBuiltInType, ResolvedCast, ScalarConstExpr, SemScalarExpr,
-                scalar_expr::TypeCastExpr,
+                scalar_expr::{ImplicitCastExpr, TypeCastExpr},
             },
-            test_helpers::{TestParseContext, cast_catalog::function_cast},
+            test_helpers::{
+                TestParseContext,
+                cast_catalog::{assert_same_cast_structure, function_cast},
+            },
         };
 
         let mut context = TestParseContext::default();
@@ -438,17 +472,17 @@ mod test_conversion_routine_references {
         let mut without_binding = bound.clone();
         without_binding.conversion_routine = Default::default();
 
-        assert_eq!(bound, without_binding);
-        let hasher = BuildHasherDefault::<DefaultHasher>::default();
-        assert_eq!(hasher.hash_one(&bound), hasher.hash_one(&without_binding));
-        assert_eq!(
-            ::serde_json::to_value(&bound)?,
-            ::serde_json::to_value(&without_binding)?,
-        );
+        assert_same_cast_structure(&bound, &without_binding)?;
+
+        let implicit = ImplicitCastExpr::new(&operand, &target)
+            .with_conversion(&mut context, Some(&conversion))?;
+        let mut implicit_without_binding = implicit.clone();
+        implicit_without_binding.conversion_routine = Default::default();
+        assert_same_cast_structure(&implicit, &implicit_without_binding)?;
 
         let mut references = RoutineReferences::default();
         bound.visit(&mut references)?;
-        assert_eq!(references.0.len(), 1);
+        assert_eq!(references.routines().len(), 1);
         Ok(())
     }
 
@@ -479,7 +513,11 @@ mod test_conversion_routine_references {
         );
         let mut references = RoutineReferences::default();
         result.ast().visit_references(&mut references)?;
-        let names: Vec<_> = references.0.iter().map(OwnershipIdentity::name).collect();
+        let names: Vec<_> = references
+            .routines()
+            .iter()
+            .map(OwnershipIdentity::name)
+            .collect();
         assert_eq!(
             names,
             [
@@ -500,9 +538,9 @@ mod test_conversion_routine_references {
         );
         let mut references = RoutineReferences::default();
         assignment.ast().visit_references(&mut references)?;
-        assert_eq!(references.0.len(), 1);
+        assert_eq!(references.routines().len(), 1);
         assert_eq!(
-            references.0[0].name(),
+            references.routines()[0].name(),
             &FullName::with_schema("public", "convert")
         );
         Ok(())
@@ -531,9 +569,9 @@ mod test_conversion_routine_references {
         );
         let mut references = RoutineReferences::default();
         result.ast().visit_references(&mut references)?;
-        assert_eq!(references.0.len(), 1);
+        assert_eq!(references.routines().len(), 1);
         assert_eq!(
-            references.0[0].name(),
+            references.routines()[0].name(),
             &FullName::with_schema("public", "convert")
         );
         Ok(())
@@ -574,8 +612,13 @@ mod test_conversion_routine_references {
             );
             let mut references = RoutineReferences::default();
             result.ast().visit_references(&mut references)?;
-            assert_eq!(references.0.len(), 5, "{:?}", references.0);
-            for identity in references.0 {
+            assert_eq!(
+                references.routines().len(),
+                5,
+                "{:?}",
+                references.routines()
+            );
+            for identity in references.routines() {
                 assert_eq!(identity.name(), &FullName::with_schema("public", name));
                 let arguments = identity.arguments().expect("exact signature");
                 assert_eq!(arguments.len(), 1);

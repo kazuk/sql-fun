@@ -2,12 +2,13 @@ use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
     context::{
-        AccessMethodInfoRead, BaseParseContext, EventTriggerInfoRead, ExtensionInfoRead,
+        AccessMethodInfoRead, ConversionInfoRead, BaseParseContext, EventTriggerInfoRead, ExtensionInfoRead,
         ObjectInfoRead, SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
             cast_info::DependentCast,
+            conversion_info::DependentConversion,
             dependency::{
                 DependentAccessMethod, DependentCollation, DependentNamedType, DependentOperator,
                 DependentOperatorClass, DependentOperatorFamily,
@@ -246,12 +247,10 @@ impl SchemaFileContext {
             }
             ObjectKind::OPERATOR_CLASS => DependentOperatorClass::extension_registration(member),
             ObjectKind::OPERATOR_FAMILY => DependentOperatorFamily::extension_registration(member),
-            ObjectKind::CONVERSION => {
-                Some(super::conversion_info::DependentConversion::registration(
-                    crate::context::ConversionInfoRead::conversion(self, name)?.name(),
-                    DependencyKind::ExtensionMember,
-                ))
-            }
+            ObjectKind::CONVERSION => Some(DependentConversion::registration(
+                self.conversion(name)?.name(),
+                DependencyKind::ExtensionMember,
+            )),
             ObjectKind::COLLATION => Some(DependentCollation::extension_registration(name)),
             ObjectKind::CAST => DependentCast::extension_registration(member),
             _ => None,

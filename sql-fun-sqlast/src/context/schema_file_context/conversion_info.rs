@@ -8,12 +8,11 @@ use crate::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
         },
+        schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, SchemaName},
     sem::{AnalysisError, ConversionDefinition, ExtensionMembershipChange, OwnershipIdentity},
 };
-
-use super::{SchemaCatalog, SchemaFileContext};
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ConversionLayer {

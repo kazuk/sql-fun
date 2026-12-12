@@ -1034,6 +1034,36 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "Invalid PostgreSQL encoding conversion declaration.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidConversionDeclaration": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "anyOf": [
+                            {
+                              "$ref": "#/$defs/StringSpan"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "InvalidConversionDeclaration"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Invalid PostgreSQL text search dictionary declaration.",
                   "type": "object",
                   "properties": {
@@ -7892,6 +7922,36 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "Invalid PostgreSQL encoding conversion declaration.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidConversionDeclaration": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "anyOf": [
+                            {
+                              "$ref": "#/$defs/StringSpan"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "InvalidConversionDeclaration"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Invalid PostgreSQL text search dictionary declaration.",
                   "type": "object",
                   "properties": {
@@ -14387,6 +14447,36 @@
                   },
                   "required": [
                     "InvalidTextSearchTemplate"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Invalid PostgreSQL encoding conversion declaration.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidConversionDeclaration": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "anyOf": [
+                            {
+                              "$ref": "#/$defs/StringSpan"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "InvalidConversionDeclaration"
                   ],
                   "additionalProperties": false
                 },

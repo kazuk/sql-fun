@@ -87,6 +87,7 @@ pub trait BaseParseContext:
     + TransformationInfoRead
     + AccessMethodInfoRead
     + TextSearchTemplateInfoRead
+    + crate::context::ConversionInfoRead
     + TextSearchDictionaryInfoRead
     + OperatorFamilyInfoRead
     + TriggerInfoRead

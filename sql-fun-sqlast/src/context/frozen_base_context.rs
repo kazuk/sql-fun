@@ -617,6 +617,23 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().access_method(name)
             }
         }
+        impl crate::context::ConversionInfoRead for $context {
+            fn conversion(
+                &self,
+                name: &crate::names::FullName,
+            ) -> Option<&crate::sem::ConversionDefinition> {
+                self.$catalog().conversion(name)
+            }
+
+            fn default_conversion(
+                &self,
+                schema: &crate::names::SchemaName,
+                encodings: (&'static str, &'static str),
+            ) -> Option<&crate::names::FullName> {
+                self.$catalog().default_conversion(schema, encodings)
+            }
+        }
+
         impl crate::context::TextSearchTemplateInfoRead for $context {
             fn text_search_template(
                 &self,

@@ -6,6 +6,7 @@ mod base_parse_context;
 mod cast_info;
 mod conflict_info;
 mod conflict_masters;
+mod conversion_info;
 mod cursor_bindings;
 pub mod dependency;
 mod diagnostic;
@@ -29,6 +30,7 @@ mod source;
 mod table_info;
 mod text_search_dictionary_info;
 mod text_search_template_info;
+pub use conversion_info::{ConversionInfoRead, ConversionInfoWrite};
 mod transformation_info;
 mod trigger_info;
 pub(crate) use trigger_info::{bind_trigger_relation, trigger_relation_name};
@@ -121,6 +123,7 @@ pub trait ParseContext:
     + TransformationInfoWrite
     + AccessMethodInfoWrite
     + TextSearchTemplateInfoWrite
+    + ConversionInfoWrite
     + TextSearchDictionaryInfoWrite
     + OperatorFamilyInfoWrite
     + TriggerInfoWrite

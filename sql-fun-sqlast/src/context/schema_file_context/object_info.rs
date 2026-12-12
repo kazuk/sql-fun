@@ -246,6 +246,12 @@ impl SchemaFileContext {
             }
             ObjectKind::OPERATOR_CLASS => DependentOperatorClass::extension_registration(member),
             ObjectKind::OPERATOR_FAMILY => DependentOperatorFamily::extension_registration(member),
+            ObjectKind::CONVERSION => {
+                Some(super::conversion_info::DependentConversion::registration(
+                    crate::context::ConversionInfoRead::conversion(self, name)?.name(),
+                    DependencyKind::ExtensionMember,
+                ))
+            }
             ObjectKind::COLLATION => Some(DependentCollation::extension_registration(name)),
             ObjectKind::CAST => DependentCast::extension_registration(member),
             _ => None,

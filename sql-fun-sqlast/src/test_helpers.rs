@@ -25,6 +25,7 @@ pub(crate) mod column_rename;
 pub(crate) mod common_types;
 pub(crate) mod composite_domains;
 pub(crate) mod conflict_masters;
+pub(crate) mod conversion;
 pub(crate) mod counted_root;
 pub(crate) mod data_source_table;
 pub(crate) mod declaration_collation;

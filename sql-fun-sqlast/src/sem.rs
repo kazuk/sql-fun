@@ -17,6 +17,7 @@ pub use cast::CreateCast;
 mod conversion_encoding;
 mod create_conversion;
 mod create_language;
+pub use conversion_encoding::{DefaultConversionKey, Encoding, EncodingPair};
 pub use create_conversion::{ConversionDefinition, ConversionFailure, CreateConversion};
 pub use create_language::CreateLanguage;
 mod client_type;

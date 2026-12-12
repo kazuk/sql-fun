@@ -1,6 +1,6 @@
 use crate::{
-    names::{FullName, SchemaName},
-    sem::ConversionDefinition,
+    names::FullName,
+    sem::{ConversionDefinition, DefaultConversionKey},
 };
 
 /// Reads from the effective encoding conversion catalog.
@@ -11,11 +11,7 @@ pub trait ConversionInfoRead {
     }
 
     /// Find the default conversion for a canonical encoding pair in one schema.
-    fn default_conversion(
-        &self,
-        _schema: &SchemaName,
-        _encodings: (&'static str, &'static str),
-    ) -> Option<&FullName> {
+    fn default_conversion(&self, _key: &DefaultConversionKey) -> Option<&FullName> {
         None
     }
 }

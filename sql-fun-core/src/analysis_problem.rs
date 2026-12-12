@@ -4,6 +4,7 @@ mod array;
 mod call_argument;
 mod check;
 mod collate;
+mod conversion;
 mod creation;
 mod delete;
 mod distinct;
@@ -43,6 +44,7 @@ pub use self::{
     call_argument::CallArgumentProblem,
     check::CheckProblem,
     collate::CollateProblem,
+    conversion::ConversionProblem,
     creation::CreationProblem,
     delete::{CursorNameProblem, CursorTargetMismatchProblem, DeleteProblem, DeleteProblemKind},
     distinct::DistinctProblem,
@@ -566,7 +568,7 @@ pub enum AnalysisProblem {
     /// Invalid PostgreSQL text search template declaration.
     InvalidTextSearchTemplate(String, Option<StringSpan>),
     /// Invalid PostgreSQL encoding conversion declaration.
-    InvalidConversionDeclaration(String, Option<StringSpan>),
+    InvalidConversionDeclaration(ConversionProblem, Option<StringSpan>),
     /// Invalid PostgreSQL text search dictionary declaration.
     InvalidTextSearchDictionary(String, Option<StringSpan>),
     /// A CREATE CAST declaration cannot be applied.
@@ -1417,8 +1419,8 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::ForeignDataWrapper(problem) => problem.diagnostic_message(),
             Self::InvalidFunctionSignature(problem) => problem.diagnostic_message(),
             Self::InvalidForeignServer(problem) => problem.diagnostic_message(),
-            Self::InvalidConversionDeclaration(message, _)
-            | Self::InvalidTextSearchTemplate(message, _)
+            Self::InvalidConversionDeclaration(problem, _) => problem.to_string(),
+            Self::InvalidTextSearchTemplate(message, _)
             | Self::InvalidTextSearchDictionary(message, _)
             | Self::InvalidOperatorDeclaration(message, _)
             | Self::InvalidLanguageDeclaration(message, _)

@@ -1,0 +1,42 @@
+[
+  {
+    "name": "hstore_btree_family_name_available_after_cascade",
+    "sql": "CREATE OPERATOR FAMILY public.btree_hstore_ops USING btree",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "hstore_gin_family_name_available_after_cascade",
+    "sql": "CREATE OPERATOR FAMILY public.gin_hstore_ops USING gin",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "hstore_gist_family_name_available_after_cascade",
+    "sql": "CREATE OPERATOR FAMILY public.gist_hstore_ops USING gist",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "hstore_hash_family_name_available_after_cascade",
+    "sql": "CREATE OPERATOR FAMILY public.hash_hstore_ops USING hash",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  }
+]

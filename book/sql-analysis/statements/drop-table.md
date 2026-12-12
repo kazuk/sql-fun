@@ -40,12 +40,9 @@ When CASCADE requires a removal that analysis does not support, it reports
 Outside an extension's script, an owned sequence belonging to that extension
 blocks RESTRICT. CASCADE removes the extension and follows registered
 dependencies for its members, including tables, sequences, views, materialized
-views, types, domains, routines, operators, operator classes and casts. It
-drops dependent columns that use extension-member types while preserving their
-tables.
-
-For hstore, the cascade does not yet remove the extension's operator families
-([#1528][extension-member-removal]).
+views, types, domains, routines, operators, operator classes, operator families
+and casts. It drops dependent columns that use extension-member types while
+preserving their tables.
 
 ## SQLite and Turso
 
@@ -69,4 +66,3 @@ visible. An absent target produces a diagnostic even with IF EXISTS.
   analysis cannot apply.
 
 [views]: https://github.com/kazuk/sql-fun/issues/1197
-[extension-member-removal]: https://github.com/kazuk/sql-fun/issues/1528

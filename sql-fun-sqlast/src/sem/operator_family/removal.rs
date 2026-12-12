@@ -65,6 +65,17 @@ impl OperatorFamily {
         });
     }
 
+    pub(crate) fn sort_families(&self) -> impl Iterator<Item = &OperatorFamilyKey> {
+        self.members
+            .values()
+            .filter_map(|member| member.order_family.as_deref())
+    }
+
+    pub(crate) fn remove_sort_members(&mut self, sort_family: &OperatorFamilyKey) {
+        self.members
+            .retain(|_, member| member.order_family.as_deref() != Some(sort_family));
+    }
+
     pub(crate) fn removal_registrations(&self) -> Vec<FamilyRemoval> {
         let mut by_operator = HashMap::new();
         let mut by_class: HashMap<&FullName, Vec<&FamilySlot>> = HashMap::new();

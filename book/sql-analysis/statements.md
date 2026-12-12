@@ -298,15 +298,22 @@ extension-owned sequence. See [CREATE EVENT TRIGGER](statements/create-event-tri
 
 Foreign-data wrappers and foreign servers use exact database-wide names in
 separate namespaces. Detaching either object from its extension preserves the
-server's dependency on its wrapper. When an extension owns a wrapper,
+server's dependency on its wrapper. Dropping an extension that owns a
+server removes the server and preserves its wrapper if the wrapper is
+unaffected by the drop. To keep the server, detach it with
+`ALTER EXTENSION ... DROP SERVER` before dropping the extension.
+When an extension owns a wrapper,
 `DROP EXTENSION ... RESTRICT` rejects removal if a server outside the extension
 uses the wrapper. `CASCADE` removes dependent servers and also removes their
 owning extensions when they belong to other extensions. Subsequent statements
 can reuse the removed names.
 
-Extension removal analysis does not yet follow dependencies from foreign tables
-to their servers ([#956](https://github.com/kazuk/sql-fun/issues/956)). Dropping
-a handler or validator function does not yet account for wrappers that use it
+Extension removal analysis does not yet account for foreign tables
+([#956](https://github.com/kazuk/sql-fun/issues/956)) or user mappings
+([#1577](https://github.com/kazuk/sql-fun/issues/1577)) that depend on a
+server. In PostgreSQL, these dependencies can prevent a `RESTRICT` drop
+and are followed by a `CASCADE` drop. Dropping a handler or validator
+function does not yet account for wrappers that use it
 ([#1574](https://github.com/kazuk/sql-fun/issues/1574)).
 
 See [PostgreSQL view removal](#postgresql-view-removal) for `DROP VIEW` behavior.

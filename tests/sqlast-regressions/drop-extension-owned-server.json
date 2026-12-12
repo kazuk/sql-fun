@@ -1,0 +1,17 @@
+[
+  {
+    "name": "owned_server_is_unavailable_after_direct_extension_removal",
+    "sql": "ALTER EXTENSION cube ADD SERVER \"Project.Removed\"",
+    "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  },
+  {
+    "name": "removed_server_name_can_be_reused_with_surviving_wrapper",
+    "sql": "CREATE SERVER \"Project.Removed\" FOREIGN DATA WRAPPER \"Project.Wrapper\"",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "detached_server_remains_available_after_direct_extension_removal",
+    "sql": "ALTER EXTENSION cube ADD SERVER \"Project.Detached\"",
+    "expected": {"diagnostics": [], "columns": []}
+  }
+]

@@ -203,10 +203,7 @@ pub(super) struct DependencyRegistrationVisitor<'a> {
 
 impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
     fn schema_collation(&mut self, name: &FullName) {
-        let target = DependencyIdentity::Collation(name.clone());
-        if !self.targets.contains(&target) {
-            self.targets.push(target);
-        }
+        DependencyIdentity::collect_collation(&mut self.targets, name);
     }
 
     fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
@@ -314,7 +311,7 @@ impl SchemaCatalog {
     pub(super) fn register_domain_collation(&mut self, name: &FullName, collation: &FullName) {
         let id = self.type_id_impl(name).expect("registered domain");
         self.register_dependency(
-            DependencyIdentity::Collation(collation.clone()),
+            DependencyIdentity::collation(collation),
             DependencyRegistration::new(
                 DependencyIdentity::Type(TypeReference::bound(id, false)),
                 DependencyKind::Normal,
@@ -331,13 +328,13 @@ impl SchemaCatalog {
         let id = table.id();
         for (column, collation) in previous {
             self.unregister_dependency(
-                &DependencyIdentity::Collation(collation),
+                &DependencyIdentity::collation(&collation),
                 &DependencyIdentity::TableColumn(id, column),
             );
         }
         for (column, name) in table.declared_columns().explicit_postgres_collations() {
             self.register_column_reference(
-                DependencyIdentity::Collation(name.clone()),
+                DependencyIdentity::collation(name),
                 &DependencyIdentity::TableColumn(id, column.clone()),
             );
         }
@@ -350,7 +347,7 @@ impl SchemaCatalog {
     ) {
         for (field, collation) in definition.explicit_collations() {
             self.register_column_reference(
-                DependencyIdentity::Collation(collation.clone()),
+                DependencyIdentity::collation(collation),
                 &DependencyIdentity::Column(name.clone(), ColumnName::from(field)),
             );
         }
@@ -2168,7 +2165,7 @@ pub(super) struct DependentCollation(FullName);
 impl DependentCollation {
     pub(super) fn extension_registration(name: &FullName) -> DependencyRegistration {
         DependencyRegistration::new(
-            DependencyIdentity::Collation(name.clone()),
+            DependencyIdentity::collation(name),
             DependencyKind::ExtensionMember,
             Arc::new(Self(name.clone())),
         )
@@ -2206,29 +2203,16 @@ mod test_collation_removal {
             TableInfoRead, TypeInfoRead, ViewInfoRead, dependency::DependencyIdentity,
         },
         names::{ColumnName, FullName, SchemaName},
-        sem::{OwnershipIdentity, PgBuiltInType, TypeDefinition},
-        test_helpers::{conflict_masters::Masters, schema_creation},
+        sem::{OwnershipIdentity, TypeDefinition},
+        test_helpers::{conflict_masters::collation_removal_context, schema_creation},
     };
 
     // Exercise membership, dependency planning and removal across frozen layers.
     #[test]
     fn extension_drop_applies_bound_collation_dependencies() -> testresult::TestResult {
-        let mut masters = Masters::new();
-        masters.add_collation("public", "locale_probe", -1, "c");
-        masters.add_collation("other", "locale_probe", -1, "c");
-        let mut builtin = masters.context();
-        builtin.setup_type(PgBuiltInType::int4());
-        let text = PgBuiltInType::text();
-        builtin.setup_type(text.clone());
-        let text_name = text.full_name().unwrap();
-        builtin
-            .set_get_type_impl_result(text_name, &TypeDefinition::builtin(text_name, Some(true)));
-        let mut context = schema_creation::child(builtin.freeze());
-        context.set_search_path(&[SchemaName::from("public"), SchemaName::from("other")]);
         let parent = schema_creation::apply(
-            context,
-            "CREATE SCHEMA other;
-             CREATE EXTENSION locale_probe;
+            collation_removal_context(),
+            "CREATE EXTENSION locale_probe;
              CREATE TABLE public.items (keep text DEFAULT ('a' COLLATE locale_probe), payload text COLLATE locale_probe);
              CREATE TYPE public.data AS (keep integer, payload text COLLATE locale_probe);
              CREATE INDEX items_payload ON public.items (payload);
@@ -2246,6 +2230,19 @@ mod test_collation_removal {
         let view = FullName::with_schema("public", "payload_view");
         let composite = FullName::with_schema("public", "data");
         let member = OwnershipIdentity::named(ObjectKind::COLLATION, &name);
+        let collation = DependencyIdentity::collation(&name);
+        let extension = DependencyIdentity::Extension("locale_probe".into());
+        let table_id = parent.get_table_impl(&table).unwrap().id();
+        let payload = DependencyIdentity::TableColumn(table_id, "payload".into());
+        let default = DependencyIdentity::ColumnDefault(table_id, "keep".into());
+        assert_eq!(
+            parent.dependency_targets(&extension),
+            std::slice::from_ref(&collation)
+        );
+        assert_eq!(
+            parent.dependency_targets(&payload),
+            std::slice::from_ref(&collation)
+        );
 
         let rejected = schema_creation::apply(
             schema_creation::child(parent.clone()),
@@ -2255,6 +2252,14 @@ mod test_collation_removal {
         assert_eq!(rejected.extension_membership(&member), Some("locale_probe"));
         assert!(rejected.collation_definition(&name).is_some());
         assert!(rejected.get_index_impl(&index).is_some());
+        assert_eq!(
+            rejected.dependency_targets(&extension),
+            parent.dependency_targets(&extension)
+        );
+        assert_eq!(
+            rejected.dependency_targets(&payload),
+            parent.dependency_targets(&payload)
+        );
 
         let detached = schema_creation::apply(
             schema_creation::child(parent.clone()),
@@ -2267,6 +2272,18 @@ mod test_collation_removal {
         assert!(detached.get_index_impl(&index).is_some());
         assert!(detached.get_type_impl(&domain).is_some());
         assert!(detached.get_view_impl(&view).is_some());
+        assert!(detached.dependency_targets(&extension).is_empty());
+        assert!(detached.dependency_targets(&collation).is_empty());
+        assert_eq!(
+            detached.dependency_targets(&payload),
+            std::slice::from_ref(&collation)
+        );
+        assert!(
+            detached
+                .registered_dependents(&collation)
+                .iter()
+                .all(|edge| edge.dependent() != &extension)
+        );
 
         let mut child = schema_creation::child(parent.clone());
         child.set_search_path(&[SchemaName::from("public"), SchemaName::from("other")]);
@@ -2280,15 +2297,15 @@ mod test_collation_removal {
                 .resolved_name(),
             Some(&other),
         );
-        assert!(
-            removed
-                .registered_dependents(&DependencyIdentity::Collation(name.clone()))
-                .is_empty()
-        );
+        assert!(removed.registered_dependents(&collation).is_empty());
         assert_eq!(
             removed.get_table_impl(&table).unwrap().column_names(),
             [ColumnName::from("keep")]
         );
+        for identity in [&extension, &collation, &payload, &default] {
+            assert!(removed.dependency_targets(identity).is_empty());
+            assert!(removed.registered_dependents(identity).is_empty());
+        }
         assert!(removed.get_index_impl(&index).is_none());
         assert!(removed.get_type_impl(&domain).is_none());
         let Some(TypeDefinition::CompositeType(data)) = removed.get_type_impl(&composite) else {
@@ -2316,6 +2333,120 @@ mod test_collation_removal {
         assert!(parent.get_index_impl(&index).is_some());
         assert!(parent.get_type_impl(&domain).is_some());
         assert!(parent.get_view_impl(&view).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn table_alteration_rekeys_collation_dependencies() -> testresult::TestResult {
+        let table = FullName::with_schema("public", "items");
+        let collation =
+            DependencyIdentity::collation(&FullName::with_schema("public", "locale_probe"));
+        let other = FullName::with_schema("other", "locale_probe");
+        let parent = schema_creation::apply(
+            collation_removal_context(),
+            "CREATE TABLE public.items (keep text DEFAULT ('a' COLLATE public.locale_probe),
+                 payload text COLLATE public.locale_probe);",
+        )?
+        .freeze();
+        let table_id = parent.get_table_impl(&table).unwrap().id();
+        let payload = DependencyIdentity::TableColumn(table_id, "payload".into());
+        let default = DependencyIdentity::ColumnDefault(table_id, "keep".into());
+        let altered = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "ALTER TABLE public.items ADD COLUMN added text COLLATE other.locale_probe;
+             ALTER TABLE public.items RENAME COLUMN payload TO renamed;
+             ALTER TABLE public.items ALTER COLUMN keep SET DEFAULT ('b' COLLATE other.locale_probe);",
+        )?;
+        assert!(altered.problems().is_empty(), "{:?}", altered.problems());
+        let renamed = DependencyIdentity::TableColumn(table_id, "renamed".into());
+        let added = DependencyIdentity::TableColumn(table_id, "added".into());
+        let other_collation = DependencyIdentity::collation(&other);
+        assert!(altered.dependency_targets(&payload).is_empty());
+        assert_eq!(
+            altered.dependency_targets(&renamed),
+            std::slice::from_ref(&collation)
+        );
+        assert_eq!(
+            altered.dependency_targets(&added),
+            std::slice::from_ref(&other_collation)
+        );
+        assert_eq!(
+            altered.dependency_targets(&default),
+            std::slice::from_ref(&other_collation)
+        );
+        assert!(
+            altered
+                .registered_dependents(&collation)
+                .iter()
+                .all(|edge| { edge.dependent() != &payload && edge.dependent() != &default })
+        );
+        assert_eq!(
+            parent.dependency_targets(&default),
+            std::slice::from_ref(&collation)
+        );
+
+        assert_eq!(
+            parent.dependency_targets(&payload),
+            std::slice::from_ref(&collation)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn extension_drop_handles_view_default_without_removing_view() -> testresult::TestResult {
+        let view = FullName::with_schema("public", "payload_view");
+        let other = FullName::with_schema("other", "locale_probe");
+        let other_collation = DependencyIdentity::collation(&other);
+        // The default alone blocks RESTRICT. CASCADE can apply the existing
+        // per-column default action while leaving the view definition in place.
+        let with_default = schema_creation::apply(
+            collation_removal_context(),
+            "CREATE VIEW public.payload_view AS SELECT 'value' AS value;
+             CREATE EXTENSION defaults_probe;
+             ALTER EXTENSION defaults_probe ADD COLLATION other.locale_probe;
+             ALTER VIEW public.payload_view ALTER COLUMN value
+                 SET DEFAULT ('fallback' COLLATE other.locale_probe);",
+        )?;
+        assert!(
+            with_default.problems().is_empty(),
+            "{:?}",
+            with_default.problems()
+        );
+        let with_default = with_default.freeze();
+        let view_id = with_default.get_view_impl(&view).unwrap().id();
+        let view_default = DependencyIdentity::ViewColumnDefault(view_id, "value".into());
+        let restricted = schema_creation::apply(
+            schema_creation::child(with_default.clone()),
+            "DROP EXTENSION defaults_probe RESTRICT;",
+        )?;
+        assert_eq!(restricted.problems()[0].code(), "drop_extension_dependency");
+        assert!(
+            restricted
+                .dependency_targets(&view_default)
+                .contains(&other_collation)
+        );
+        let cascaded = schema_creation::apply(
+            schema_creation::child(with_default.clone()),
+            "DROP EXTENSION defaults_probe CASCADE;",
+        )?;
+        assert!(cascaded.problems().is_empty(), "{:?}", cascaded.problems());
+        assert!(
+            cascaded
+                .get_view_impl(&view)
+                .unwrap()
+                .ordinary_definition()
+                .unwrap()
+                .column_defaults()
+                .is_empty()
+        );
+        assert!(cascaded.dependency_targets(&view_default).is_empty());
+        assert!(cascaded.collation_definition(&other).is_none());
+        assert!(with_default.collation_definition(&other).is_some());
+        assert!(
+            with_default
+                .dependency_targets(&view_default)
+                .contains(&other_collation)
+        );
         Ok(())
     }
 }
@@ -3193,10 +3324,10 @@ impl SchemaCatalog {
     ) {
         // PostgreSQL omits ordinary dependency records for pinned objects.
         if registration.kind() == DependencyKind::Normal
-            && let DependencyIdentity::Collation(name) = &target
+            && let Some(name) = target.collation_name()
             && self
                 .collation_definition(name)
-                .is_some_and(|value| value.is_system_required())
+                .is_some_and(|value| value.is_system_required(self))
         {
             return;
         }

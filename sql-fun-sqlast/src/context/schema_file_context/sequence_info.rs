@@ -628,10 +628,7 @@ struct DefaultDependencies {
 
 impl SemanticVisitor for DefaultDependencies {
     fn schema_collation(&mut self, name: &FullName) {
-        let target = DependencyIdentity::Collation(name.clone());
-        if !self.objects.contains(&target) {
-            self.objects.push(target);
-        }
+        DependencyIdentity::collect_collation(&mut self.objects, name);
     }
 
     fn schema_sequence(&mut self, id: SequenceId) -> Result<(), AnalysisError> {

@@ -122,6 +122,26 @@ impl CastIdentity {
 }
 
 impl DependencyIdentity {
+    /// Identify a collation by its canonical PostgreSQL catalog name.
+    pub fn collation(name: &FullName) -> Self {
+        Self::Collation(name.clone())
+    }
+
+    pub(super) const fn collation_name(&self) -> Option<&FullName> {
+        if let Self::Collation(name) = self {
+            Some(name)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn collect_collation(targets: &mut Vec<Self>, name: &FullName) {
+        let target = Self::collation(name);
+        if !targets.contains(&target) {
+            targets.push(target);
+        }
+    }
+
     pub(crate) const fn view(id: ViewId) -> Self {
         Self::View(id)
     }
@@ -178,7 +198,7 @@ impl DependencyIdentity {
             Self::Operator(identity) => context.operator_is_system_required(identity),
             Self::Collation(name) => context
                 .collation_definition(name)
-                .is_some_and(|definition| definition.is_system_required()),
+                .is_some_and(|definition| definition.is_system_required(context)),
             _ => false,
         }
     }

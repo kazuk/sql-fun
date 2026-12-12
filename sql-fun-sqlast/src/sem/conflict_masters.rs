@@ -142,19 +142,23 @@ pub struct CollationDefinition {
 }
 
 impl CollationDefinition {
-    pub(crate) fn is_system_required(&self) -> bool {
-        // PostgreSQL bootstraps these pinned collations in pg_collation.dat.
-        self.schema == "pg_catalog"
-            && matches!(
-                self.name.as_str(),
-                "default"
-                    | "C"
-                    | "POSIX"
-                    | "ucs_basic"
-                    | "unicode"
-                    | "pg_c_utf8"
-                    | "pg_unicode_fast"
-            )
+    pub(crate) fn is_system_required(&self, context: &impl BaseParseContext) -> bool {
+        if self.schema != "pg_catalog" {
+            return false;
+        }
+        // Verified against the pg_collation.dat bootstrap rows and transactional
+        // DROP COLLATION probes on PostgreSQL 15–19. Locale imports such as
+        // C.utf8 are created separately by initdb and can be dropped.
+        let introduced = match self.name.as_str() {
+            "default" | "C" | "POSIX" => return true,
+            "ucs_basic" | "unicode" => 16,
+            "pg_c_utf8" => 17,
+            "pg_unicode_fast" => 18,
+            _ => return false,
+        };
+        context
+            .postgres_version()
+            .is_some_and(|version| version.major() >= introduced)
     }
 
     pub(crate) fn matches_name(&self, name: &FullName) -> bool {

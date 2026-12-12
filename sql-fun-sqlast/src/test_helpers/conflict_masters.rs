@@ -1,9 +1,9 @@
 use crate::{
     ast::Dialect,
-    context::{BaseContext, BaseParseContext, ConflictMasters, ParseContext},
+    context::{BaseContext, BaseParseContext, ConflictMasters, ParseContext, SchemaFileContext},
     names::SchemaName,
-    sem::AnalysisError,
-    test_helpers::TestParseContext,
+    sem::{AnalysisError, PgBuiltInType, TypeDefinition},
+    test_helpers::{TestParseContext, schema_creation},
 };
 use ::serde_json::Value;
 
@@ -144,4 +144,19 @@ impl Masters {
         ParseContext::set_search_path(&mut context, &[SchemaName::from("public")]);
         context
     }
+}
+
+pub(crate) fn collation_removal_context() -> SchemaFileContext {
+    let mut masters = Masters::new();
+    masters.add_collation("public", "locale_probe", -1, "c");
+    masters.add_collation("other", "locale_probe", -1, "c");
+    let mut builtin = masters.context();
+    builtin.setup_type(PgBuiltInType::int4());
+    let text = PgBuiltInType::text();
+    builtin.setup_type(text.clone());
+    let text_name = text.full_name().unwrap();
+    builtin.set_get_type_impl_result(text_name, &TypeDefinition::builtin(text_name, Some(true)));
+    let mut context = schema_creation::child(builtin.freeze());
+    context.set_search_path(&[SchemaName::from("public"), SchemaName::from("other")]);
+    schema_creation::apply(context, "CREATE SCHEMA other;").expect("collation fixture schema")
 }

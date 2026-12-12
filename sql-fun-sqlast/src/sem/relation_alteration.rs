@@ -14,7 +14,7 @@ use crate::{
         AlterObjSubCommand, AlterSequence, AlterTable, AlterView, AnalysisError, AnalysisProblem,
         ColumnAddition, ColumnAttributeAction, ColumnDrop, ColumnRename, Constraint,
         EngineFeatureValidation, IndexAlteration, Kind, ReplicaIdentityChange, ResolutionFailure,
-        RowSecurityChange, SemAst, SourcePathWithSpan, ViewLike, alter_table::IndexAdoption,
+        RowSecurityChange, SemAst, SourcePathWithSpan, ViewLike, alter_table::IndexAdoptions,
         problem::ViewProblem, search_path::expand_relation_search_path,
     },
 };
@@ -168,7 +168,7 @@ impl RelationAlteration {
         context: &mut impl ParseContext,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<SemAst, AnalysisError> {
-        if ast.kind().supports_table_column_attributes() && IndexAdoption::is_ast_relation(ast) {
+        if ast.kind().supports_table_column_attributes() && IndexAdoptions::is_ast_relation(ast) {
             return ColumnAddition::analyze_relation(ast, context, source);
         }
         if ReplicaIdentityChange::is_ast_relation(ast) {

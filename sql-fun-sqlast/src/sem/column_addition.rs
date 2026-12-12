@@ -13,7 +13,8 @@ use crate::{
         AlterConstraint, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
         ColumnAttributeAction, ColumnDefinition, Constraint, ConstraintNames, CreateIndex,
         CreateTable, ForeignKeyIndexScope, Kind, SemAst, SourcePathWithSpan,
-        alter_table::IndexAdoption,
+        alter_table::IndexAdoptions,
+        create_index::IndexAdoptionRejection,
         create_table::SerialSequences,
         problem::{AlterColumnProblem, CreationProblem, IndexProblem, IndexProblemKind},
     },
@@ -337,7 +338,7 @@ struct AdditionAnalysis {
     commands: Vec<AlterObjSubCommand>,
     serials: SerialSequences,
     indexes: Vec<CreateIndex>,
-    adopted_indexes: Vec<IndexAdoption>,
+    adopted_indexes: IndexAdoptions,
     applicable: bool,
     skip_missing: bool,
     source: SourcePathWithSpan,
@@ -386,7 +387,7 @@ impl AdditionAnalysis {
             commands: Vec::new(),
             serials: SerialSequences::default(),
             indexes: Vec::new(),
-            adopted_indexes: Vec::new(),
+            adopted_indexes: IndexAdoptions::default(),
             applicable,
             skip_missing,
             source: source.clone(),
@@ -493,7 +494,7 @@ impl AdditionAnalysis {
                 {
                     continue;
                 }
-                if IndexAdoption::is_ast_relation(ast) {
+                if IndexAdoptions::is_ast_relation(ast) {
                     self.applicable = false;
                     context.report_problem(AnalysisProblem::query_analysis(
                         ::sql_fun_core::analysis_problem::QueryAnalysisStage::analysis(),
@@ -727,12 +728,8 @@ impl AdditionAnalysis {
             return Ok(None);
         };
         let primary_key = matches!(syntax.constraint(), AstColumnConstraint::PrimaryKey(..));
-        let reason = if self
-            .adopted_indexes
-            .iter()
-            .any(|adoption| adoption.uses_source(&original))
-        {
-            Some("the statement already adopts this index")
+        let reason = if self.adopted_indexes.contains_source(&original) {
+            Some(IndexAdoptionRejection::RepeatedSource)
         } else {
             index.adoption_rejection(table, primary_key, context)
         };
@@ -740,7 +737,7 @@ impl AdditionAnalysis {
             context.report_problem(AnalysisProblem::index(&IndexProblem::parameter(
                 &original,
                 IndexProblemKind::IneligibleConstraintIndex,
-                reason,
+                adoption_rejection_message(reason),
                 None,
             )))?;
             return Ok(None);
@@ -761,8 +758,7 @@ impl AdditionAnalysis {
         replacement.mark_constraint_owned();
         replacement.retain_deferrability(deferrable);
         self.indexes.push(replacement);
-        self.adopted_indexes
-            .push(IndexAdoption::new(&original, &destination));
+        self.adopted_indexes.push(&original, &destination);
         Ok(Some(constraint))
     }
 
@@ -782,15 +778,13 @@ impl AdditionAnalysis {
         }
         for command in &self.commands {
             if !command.added_constraint().is_some_and(|constraint| {
-                self.adopted_indexes
-                    .iter()
-                    .any(|adoption| adoption.constraint_name() == constraint.name())
+                self.adopted_indexes.contains_constraint(constraint.name())
             }) {
                 self.indexes.extend(command.addition_indexes(table)?);
             }
         }
         for (position, index) in self.indexes.iter().enumerate() {
-            if !IndexAdoption::reuses_index_name(&self.adopted_indexes, index.name())
+            if !self.adopted_indexes.reuses_index_name(index.name())
                 && !self.constraint_drops.removes_index(index.name())
             {
                 self.applicable &=
@@ -846,6 +840,26 @@ impl AdditionAnalysis {
             &sequences,
             self.adopted_indexes,
         )))
+    }
+}
+
+fn adoption_rejection_message(reason: IndexAdoptionRejection) -> &'static str {
+    match reason {
+        IndexAdoptionRejection::PartitionedTable => "the target is a partitioned table",
+        IndexAdoptionRejection::AlreadyOwned => "the index already backs a constraint",
+        IndexAdoptionRejection::WrongTable => "the index belongs to a different relation",
+        IndexAdoptionRejection::Nonunique => "the index is not unique",
+        IndexAdoptionRejection::ExpressionKeys => "the index has expression keys",
+        IndexAdoptionRejection::Partial => "the index is partial",
+        IndexAdoptionRejection::NonBtree => "the index does not use B-tree",
+        IndexAdoptionRejection::NondefaultModifiers => {
+            "the index uses nondefault key ordering, collation, or operator class"
+        }
+        IndexAdoptionRejection::NullsNotDistinctPrimaryKey => {
+            "primary keys cannot use NULLS NOT DISTINCT indexes"
+        }
+        IndexAdoptionRejection::RepeatedSource => "the statement already adopts this index",
+        IndexAdoptionRejection::RepeatedColumn => "the index repeats a key column",
     }
 }
 

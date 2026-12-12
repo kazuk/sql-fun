@@ -225,6 +225,21 @@ impl IndexElementCollection {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum IndexAdoptionRejection {
+    PartitionedTable,
+    AlreadyOwned,
+    WrongTable,
+    Nonunique,
+    ExpressionKeys,
+    Partial,
+    NonBtree,
+    NondefaultModifiers,
+    NullsNotDistinctPrimaryKey,
+    RepeatedSource,
+    RepeatedColumn,
+}
+
 /// Analyzed CREATE INDEX statement.
 #[derive(Debug, Clone)]
 pub struct CreateIndex {
@@ -439,33 +454,40 @@ impl CreateIndex {
         table: &CreateTable,
         primary_key: bool,
         context: &impl ParseContext,
-    ) -> Option<&'static str> {
+    ) -> Option<IndexAdoptionRejection> {
         if table.is_partitioned() {
-            Some("the target is a partitioned table")
+            Some(IndexAdoptionRejection::PartitionedTable)
         } else if self.owning_constraint().is_some() {
-            Some("the index already backs a constraint")
+            Some(IndexAdoptionRejection::AlreadyOwned)
         } else if self.target().table_id() != Some(table.id()) {
-            Some("the index belongs to a different relation")
+            Some(IndexAdoptionRejection::WrongTable)
         } else if !self.is_unique() {
-            Some("the index is not unique")
+            Some(IndexAdoptionRejection::Nonunique)
         } else if self.has_expression_keys() {
-            Some("the index has expression keys")
+            Some(IndexAdoptionRejection::ExpressionKeys)
+        } else if self.has_repeated_key_columns() {
+            Some(IndexAdoptionRejection::RepeatedColumn)
         } else if self.is_partial() {
-            Some("the index is partial")
+            Some(IndexAdoptionRejection::Partial)
         } else if self.access_method() != "btree" {
-            Some("the index does not use B-tree")
+            Some(IndexAdoptionRejection::NonBtree)
         } else if self.nondefault_key_modifiers {
-            Some("the index uses nondefault key ordering, collation, or operator class")
+            Some(IndexAdoptionRejection::NondefaultModifiers)
         } else if primary_key
             && self.nulls_not_distinct
             && context
                 .postgres_version()
                 .is_some_and(|version| version.major() >= 16)
         {
-            Some("primary keys cannot use NULLS NOT DISTINCT indexes")
+            Some(IndexAdoptionRejection::NullsNotDistinctPrimaryKey)
         } else {
             None
         }
+    }
+
+    fn has_repeated_key_columns(&self) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        self.key_column_names().any(|name| !seen.insert(name))
     }
 
     pub(crate) fn has_expression_keys(&self) -> bool {

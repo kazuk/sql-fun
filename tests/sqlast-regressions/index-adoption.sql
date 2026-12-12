@@ -12,6 +12,7 @@ ALTER TABLE adopt_unique ADD UNIQUE USING INDEX adopt_unowned;
 CREATE TABLE adopt_candidates (id integer, label text, CONSTRAINT adopt_taken CHECK (TRUE));
 CREATE INDEX adopt_nonunique ON adopt_candidates (id);
 CREATE UNIQUE INDEX adopt_candidate ON adopt_candidates (id);
+CREATE UNIQUE INDEX adopt_repeated ON adopt_candidates (id, id);
 CREATE UNIQUE INDEX adopt_parenthesized ON adopt_candidates ((id) int4_ops);
 CREATE UNIQUE INDEX adopt_expr ON adopt_candidates ((id + 1));
 CREATE UNIQUE INDEX adopt_partial ON adopt_candidates (id) WHERE id > 0;

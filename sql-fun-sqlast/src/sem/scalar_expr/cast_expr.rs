@@ -1,19 +1,56 @@
 mod oid_alias;
 
+use std::{hash::Hash, sync::Arc};
+
 use self::oid_alias::OidAliasBinding;
 use crate::sem::cast_resolution::CastResolution;
 use crate::{
     ast::{Dialect, Expr},
     names::TableName,
     sem::{
-        AnalysisError, AnalysisProblem, InputTypeConstraint, ParseContext, QueryNameResolution,
-        ResolvedCast, SemScalarExpr, SequenceId, TypeReference, WildcardQualifiers,
-        WildcardRewriteError,
+        AnalysisError, AnalysisProblem, InputTypeConstraint, OwnershipIdentity, ParseContext,
+        QueryNameResolution, ResolvedCast, SemScalarExpr, SequenceId, TypeReference,
+        WildcardQualifiers, WildcardRewriteError,
         parameter_resolution::ParameterResolution,
         scalar_expr::SemScalarExprNode,
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
+
+// Catalog binding metadata is independent of structural expression equality.
+#[derive(Clone, Debug, Default, Eq)]
+pub(super) enum ConversionRoutine {
+    #[default]
+    Pending,
+    Selected(Option<Arc<OwnershipIdentity>>),
+}
+
+impl PartialEq for ConversionRoutine {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Hash for ConversionRoutine {
+    fn hash<H: std::hash::Hasher>(&self, _state: &mut H) {}
+}
+
+impl ConversionRoutine {
+    pub(super) fn retain(&mut self, conversion: Option<&ResolvedCast>) {
+        if let Self::Pending = self
+            && let Some(conversion) = conversion
+        {
+            *self = Self::Selected(conversion.schema_function().cloned());
+        }
+    }
+
+    pub(super) fn visit(&self, visitor: &mut impl SemanticVisitor) -> Result<(), AnalysisError> {
+        if let Self::Selected(Some(identity)) = self {
+            visitor.schema_routine(identity)?;
+        }
+        Ok(())
+    }
+}
 
 /// implicit cast expression
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -24,6 +61,8 @@ pub struct ImplicitCastExpr {
     result_may_be_null: bool,
     #[serde(skip)]
     oid_alias: OidAliasBinding,
+    #[serde(skip)]
+    conversion_routine: ConversionRoutine,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     element_result_may_be_null: Option<bool>,
 }
@@ -45,6 +84,7 @@ impl ImplicitCastExpr {
             cast_target: cast_target.clone(),
             result_may_be_null: false,
             oid_alias: OidAliasBinding::default(),
+            conversion_routine: ConversionRoutine::default(),
             element_result_may_be_null: None,
         }
     }
@@ -76,6 +116,7 @@ impl ImplicitCastExpr {
         context: &impl ParseContext,
         conversion: &ResolvedCast,
     ) {
+        self.conversion_routine.retain(Some(conversion));
         let nullability = ConversionNullability::analyze(context, Some(conversion));
         self.result_may_be_null = nullability.result();
         self.element_result_may_be_null = nullability.element();
@@ -107,6 +148,8 @@ pub struct TypeCastExpr {
     result_may_be_null: bool,
     #[serde(skip)]
     oid_alias: OidAliasBinding,
+    #[serde(skip)]
+    conversion_routine: ConversionRoutine,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     element_result_may_be_null: Option<bool>,
 }
@@ -177,6 +220,7 @@ impl TypeCastExpr {
             arg: Box::new(arg.clone()),
             result_may_be_null: false,
             oid_alias: OidAliasBinding::default(),
+            conversion_routine: ConversionRoutine::default(),
             element_result_may_be_null: None,
         }
     }
@@ -192,9 +236,19 @@ impl TypeCastExpr {
     }
 
     fn set_conversion(&mut self, context: &impl ParseContext, conversion: Option<&ResolvedCast>) {
+        self.conversion_routine.retain(conversion);
         let nullability = ConversionNullability::analyze(context, conversion);
         self.result_may_be_null = nullability.result();
         self.element_result_may_be_null = nullability.element();
+    }
+
+    pub(super) fn with_conversion_routine(mut self, conversion: Option<&ResolvedCast>) -> Self {
+        self.conversion_routine.retain(conversion);
+        self
+    }
+
+    pub(super) const fn conversion_routine(&self) -> &ConversionRoutine {
+        &self.conversion_routine
     }
 
     pub(super) fn analyze_conversion(
@@ -313,6 +367,7 @@ impl TypeCastExpr {
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
         self.oid_alias.visit(visitor)?;
+        self.conversion_routine.visit(visitor)?;
         self.resolution.visit_type(visitor)?;
         self.arg.visit(visitor)?;
         Ok(())
@@ -333,8 +388,203 @@ impl ImplicitCastExpr {
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
         self.oid_alias.visit(visitor)?;
+        self.conversion_routine.visit(visitor)?;
         visitor.schema_type(&self.cast_target)?;
         self.value.visit(visitor)?;
+        Ok(())
+    }
+}
+
+// Covers semantic traversal of stored bindings through independent catalog changes.
+#[cfg(test)]
+mod test_conversion_routine_references {
+    use crate::{
+        context::ParseContext,
+        names::FullName,
+        sem::{AnalysisError, OwnershipIdentity, TypeReference, traversal::SemanticVisitor},
+        test_helpers::{ownership::apply_ownership_sql, schema_creation},
+    };
+
+    #[derive(Default)]
+    struct RoutineReferences(Vec<OwnershipIdentity>);
+
+    impl SemanticVisitor for RoutineReferences {
+        fn schema_routine(&mut self, identity: &OwnershipIdentity) -> Result<(), AnalysisError> {
+            self.0.push(identity.clone());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn conversion_binding_preserves_cast_serialization_and_structural_hash()
+    -> testresult::TestResult {
+        use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+
+        use crate::{
+            sem::{
+                CastContext, PgBuiltInType, ResolvedCast, ScalarConstExpr, SemScalarExpr,
+                scalar_expr::TypeCastExpr,
+            },
+            test_helpers::{TestParseContext, cast_catalog::function_cast},
+        };
+
+        let mut context = TestParseContext::default();
+        let source = PgBuiltInType::int4();
+        let target = PgBuiltInType::text();
+        let conversion = ResolvedCast::direct(&function_cast(&source, CastContext::explicit()));
+        let operand = SemScalarExpr::Const(ScalarConstExpr::new_integer(1));
+        let bound = TypeCastExpr::from_resolved(&target, &operand)
+            .with_conversion(&mut context, Some(&conversion))?;
+        let mut without_binding = bound.clone();
+        without_binding.conversion_routine = Default::default();
+
+        assert_eq!(bound, without_binding);
+        let hasher = BuildHasherDefault::<DefaultHasher>::default();
+        assert_eq!(hasher.hash_one(&bound), hasher.hash_one(&without_binding));
+        assert_eq!(
+            ::serde_json::to_value(&bound)?,
+            ::serde_json::to_value(&without_binding)?,
+        );
+
+        let mut references = RoutineReferences::default();
+        bound.visit(&mut references)?;
+        assert_eq!(references.0.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn traversal_reports_the_operation_applied_to_the_operand() -> testresult::TestResult {
+        let context = schema_creation::postgres(
+            "CREATE TYPE a AS ENUM ('x');
+             CREATE TYPE b AS ENUM ('x');
+             CREATE TYPE c AS ENUM ('x');
+             CREATE TYPE row_b AS (x b);
+             CREATE FUNCTION convert(a) RETURNS b LANGUAGE sql AS 'SELECT NULL';
+             CREATE FUNCTION convert_array(a[]) RETURNS b[] LANGUAGE sql AS 'SELECT NULL';
+             CREATE CAST (a AS b) WITH FUNCTION convert(a) AS ASSIGNMENT;
+             CREATE CAST (a[] AS b[]) WITH FUNCTION convert_array(a[]);
+             CREATE CAST (a AS c) WITH INOUT;
+             CREATE TABLE inputs (x a, xs a[]);
+             CREATE TABLE outputs (y b);",
+        )?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let result = apply_ownership_sql(
+            context,
+            "SELECT xs::b[], ARRAY[x]::b[], ROW(x)::row_b, x::c, x::a FROM inputs",
+        )?;
+        assert!(
+            result.context().problems().is_empty(),
+            "{:?}",
+            result.context().problems()
+        );
+        let mut references = RoutineReferences::default();
+        result.ast().visit_references(&mut references)?;
+        let names: Vec<_> = references.0.iter().map(OwnershipIdentity::name).collect();
+        assert_eq!(
+            names,
+            [
+                &FullName::with_schema("public", "convert_array"),
+                &FullName::with_schema("public", "convert"),
+                &FullName::with_schema("public", "convert"),
+            ],
+        );
+
+        let assignment = apply_ownership_sql(
+            result.into_context(),
+            "INSERT INTO outputs SELECT x FROM inputs",
+        )?;
+        assert!(
+            assignment.context().problems().is_empty(),
+            "{:?}",
+            assignment.context().problems()
+        );
+        let mut references = RoutineReferences::default();
+        assignment.ast().visit_references(&mut references)?;
+        assert_eq!(references.0.len(), 1);
+        assert_eq!(
+            references.0[0].name(),
+            &FullName::with_schema("public", "convert")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn json_value_default_exposes_its_conversion() -> testresult::TestResult {
+        use crate::test_helpers::heavy::selected_root::selected_root;
+
+        let context = schema_creation::apply(
+            schema_creation::child(selected_root()?),
+            "CREATE TYPE public.a AS ENUM ('x');
+             CREATE TYPE public.b AS ENUM ('x');
+             CREATE FUNCTION public.convert(public.a) RETURNS public.b LANGUAGE sql AS 'SELECT NULL';
+             CREATE CAST (public.a AS public.b) WITH FUNCTION public.convert(public.a);",
+        )?;
+        let result = apply_ownership_sql(
+            context,
+            "SELECT JSON_VALUE('{}'::jsonb, '$.x' RETURNING public.b
+                               DEFAULT 'x'::public.a ON EMPTY)",
+        )?;
+        assert!(
+            result.context().problems().is_empty(),
+            "{:?}",
+            result.context().problems()
+        );
+        let mut references = RoutineReferences::default();
+        result.ast().visit_references(&mut references)?;
+        assert_eq!(references.0.len(), 1);
+        assert_eq!(
+            references.0[0].name(),
+            &FullName::with_schema("public", "convert")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn original_conversion_survives_cast_recreation() -> testresult::TestResult {
+        let parent = schema_creation::postgres(
+            "CREATE TYPE a AS ENUM ('x');
+             CREATE TYPE b AS ENUM ('x');
+             CREATE DOMAIN da AS a;
+             CREATE DOMAIN db AS b;
+             CREATE FUNCTION convert(a) RETURNS b LANGUAGE sql AS 'SELECT NULL';
+             CREATE FUNCTION convert(integer) RETURNS b LANGUAGE sql AS 'SELECT NULL';
+             CREATE FUNCTION replacement(a) RETURNS b LANGUAGE sql AS 'SELECT NULL';
+             CREATE FUNCTION accepts(b) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+             CREATE FUNCTION requires_a(a) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+             CREATE CAST (a AS b) WITH FUNCTION convert(a) AS IMPLICIT;
+             CREATE TABLE inputs (x a, xs a[], dx da);",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let sql = "SELECT x::b, accepts(x), xs::b[], dx::db, COALESCE($1, x)::b,
+                          requires_a($1) FROM inputs";
+        let original = apply_ownership_sql(schema_creation::child(parent.clone()), sql)?;
+        let child = schema_creation::apply(
+            schema_creation::child(parent),
+            "DROP CAST (a AS b);
+             CREATE CAST (a AS b) WITH FUNCTION replacement(a) AS IMPLICIT;",
+        )?;
+        let new = apply_ownership_sql(child, sql)?;
+
+        for (result, name) in [(&original, "convert"), (&new, "replacement")] {
+            assert!(
+                result.context().problems().is_empty(),
+                "{:?}",
+                result.context().problems()
+            );
+            let mut references = RoutineReferences::default();
+            result.ast().visit_references(&mut references)?;
+            assert_eq!(references.0.len(), 5, "{:?}", references.0);
+            for identity in references.0 {
+                assert_eq!(identity.name(), &FullName::with_schema("public", name));
+                let arguments = identity.arguments().expect("exact signature");
+                assert_eq!(arguments.len(), 1);
+                let argument = arguments[0].as_ref().expect("resolved argument");
+                let source =
+                    TypeReference::concrete_type_ref(&FullName::with_schema("public", "a"), false);
+                assert!(argument.same_catalog_type(&source, result.context()));
+            }
+        }
         Ok(())
     }
 }

@@ -1807,6 +1807,12 @@ impl ParseContext for SchemaFileContext {
                     .catalog
                     .register_type_action(reference, edge.clone());
             }
+            if let Some(routine) = definition.schema_function() {
+                self.inner.catalog.register_dependency(
+                    DependencyIdentity::Routine(Arc::new(routine.clone())),
+                    edge,
+                );
+            }
             self.record_extension_member(&OwnershipIdentity::cast(&[
                 Some(source.clone()),
                 Some(target.clone()),

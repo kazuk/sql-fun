@@ -798,6 +798,76 @@ mod type_dependency_tests {
     }
 
     #[test]
+    fn cast_routine_edge_is_replaced_in_child_catalog() -> testresult::TestResult {
+        use crate::{ast::ObjectKind, sem::OwnershipIdentity};
+
+        let parent = schema_creation::postgres(
+            "CREATE TYPE a AS ENUM ('x');
+             CREATE TYPE b AS ENUM ('x');
+             CREATE FUNCTION convert(a) RETURNS b LANGUAGE sql AS 'SELECT NULL';
+             CREATE FUNCTION convert(integer) RETURNS b LANGUAGE sql AS 'SELECT NULL';
+             CREATE FUNCTION replacement(a) RETURNS b LANGUAGE sql AS 'SELECT NULL';
+             CREATE CAST (a AS b) WITH FUNCTION convert(a);",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let source = TypeReference::concrete_type_ref(&FullName::with_schema("public", "a"), false)
+            .bind_in(&parent);
+        let target = TypeReference::concrete_type_ref(&FullName::with_schema("public", "b"), false)
+            .bind_in(&parent);
+        let cast = DependencyIdentity::cast(&source, &target);
+        let routine = |name, argument| {
+            DependencyIdentity::Routine(
+                OwnershipIdentity::with_arguments(
+                    ObjectKind::FUNCTION,
+                    &FullName::with_schema("public", name),
+                    &[Some(argument)],
+                )
+                .into(),
+            )
+        };
+        let original = routine("convert", source.clone());
+        let sibling = routine("convert", PgBuiltInType::int4().bind_in(&parent));
+        let replacement = routine("replacement", source);
+        let parent = parent.freeze();
+
+        assert_edge(&parent, &cast, &original, DependencyKind::Normal);
+        assert!(parent.direct_dependents(&sibling).is_empty());
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP CAST (a AS b);",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(child.direct_dependencies(&cast).is_empty());
+        assert!(child.direct_dependents(&original).is_empty());
+
+        let child =
+            schema_creation::apply(child, "CREATE CAST (a AS b) WITH FUNCTION replacement(a);")?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert_edge(&child, &cast, &replacement, DependencyKind::Normal);
+        assert!(child.direct_dependents(&original).is_empty());
+        assert_edge(&parent, &cast, &original, DependencyKind::Normal);
+        assert!(parent.direct_dependents(&replacement).is_empty());
+
+        let rejected = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "CREATE CAST (a AS b) WITH FUNCTION replacement(a);",
+        )?;
+        assert_eq!(rejected.problems().len(), 1);
+        assert_edge(&rejected, &cast, &original, DependencyKind::Normal);
+        assert!(rejected.direct_dependents(&replacement).is_empty());
+
+        let cascaded = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP TYPE b CASCADE;",
+        )?;
+        assert!(cascaded.problems().is_empty(), "{:?}", cascaded.problems());
+        assert!(cascaded.direct_dependencies(&cast).is_empty());
+        assert!(cascaded.direct_dependents(&original).is_empty());
+        assert_edge(&parent, &cast, &original, DependencyKind::Normal);
+        Ok(())
+    }
+
+    #[test]
     fn retained_type_bindings_are_visible_in_both_directions() -> testresult::TestResult {
         let context = schema_creation::postgres(
             "CREATE TYPE mood AS ENUM ('ok');

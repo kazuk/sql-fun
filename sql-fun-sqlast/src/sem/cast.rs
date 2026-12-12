@@ -221,6 +221,19 @@ impl ResolvedCast {
         self.implicit_binary
     }
 
+    pub(crate) fn schema_function(&self) -> Option<&Arc<OwnershipIdentity>> {
+        match &self.operation {
+            CastOperation::Direct(definition) => match &definition.function {
+                Some(CastFunction::Schema(identity)) => Some(identity),
+                _ => None,
+            },
+            CastOperation::Domain(inner) | CastOperation::ArrayElements(inner) => {
+                inner.schema_function()
+            }
+            CastOperation::Identity | CastOperation::InOut => None,
+        }
+    }
+
     pub(crate) fn may_return_null_for_non_null_input(&self, context: &impl ParseContext) -> bool {
         match &self.operation {
             CastOperation::Direct(definition) => definition

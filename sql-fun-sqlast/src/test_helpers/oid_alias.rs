@@ -1,0 +1,25 @@
+use crate::{
+    context::{MutSourcePathWithSpan, ParseContext, SchemaFileContext},
+    names::SchemaName,
+    sem::{CastContext, CastDefinition, PgBuiltInType, TypeReference},
+    test_helpers::{TestParseContext, schema_layer, serial::register_nextval, source_span},
+};
+
+pub(crate) fn catalog() -> SchemaFileContext {
+    let mut base = TestParseContext::default();
+    register_nextval(&mut base);
+    base.set_search_path(&[SchemaName::from("public")]);
+    for name in ["bool", "varchar", "regprocedure"] {
+        base.setup_type(TypeReference::from_master_type_name(name));
+    }
+    for name in ["regclass", "regprocedure"] {
+        base.set_get_implicit_cast_result(
+            &PgBuiltInType::text(),
+            &TypeReference::from_master_type_name(name),
+            Some(CastDefinition::new(CastContext::implicit())),
+        );
+    }
+    let mut context = schema_layer(std::path::Path::new("oid_alias.sql"), &base.freeze());
+    context.set_source_path_with_span(&source_span());
+    context
+}

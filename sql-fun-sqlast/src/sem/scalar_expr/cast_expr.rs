@@ -290,16 +290,8 @@ impl TypeCastExpr {
         &self,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
-        if self.invalid_oid_alias()
-            && let Some(constant) = self.arg.as_const()
-            && let Some(literal) = constant.as_string()
-        {
-            context.report_analysis_problem(AnalysisProblem::invalid_oid_alias_literal(
-                self.target_type.diagnostic_type(context).to_string(),
-                literal,
-            ))?;
-        }
-        Ok(())
+        self.oid_alias
+            .report_problem(context, &self.target_type, &self.arg)
     }
 
     pub(super) fn invalid_oid_alias(&self) -> bool {
@@ -326,6 +318,14 @@ impl TypeCastExpr {
 }
 
 impl ImplicitCastExpr {
+    pub(super) fn report_oid_alias_problem(
+        &self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        self.oid_alias
+            .report_problem(context, &self.cast_target, &self.value)
+    }
+
     pub(super) fn invalid_oid_alias(&self) -> bool {
         self.oid_alias == OidAliasBinding::InvalidLiteral
     }

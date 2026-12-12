@@ -188,4 +188,4 @@ sequence-rename	project	sequence-rename.sql	6	17,18,19
 sequence-set-schema	project	sequence-set-schema.sql	11	17,18,19
 sequence-view-ownership	project	sequence-view-ownership.sql	4	17,18,19
 type-drops	project	type-drops.sql	25	17,18,19
-oid-alias-literals	project	oid-alias-literals.sql	3	17,18,19
+oid-alias-literals	project	oid-alias-literals.sql	4	17,18,19

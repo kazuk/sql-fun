@@ -167,16 +167,16 @@ impl BinaryCastCandidate {
     // ANY/ALL compare scalar elements, but retain the whole array operand.
     pub(super) fn wrap_array_implicit_cast(
         &self,
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         left: SemScalarExpr,
         right: SemScalarExpr,
-    ) -> (SemScalarExpr, SemScalarExpr) {
+    ) -> Result<(SemScalarExpr, SemScalarExpr), AnalysisError> {
         let left = if self.left.is_implicit() {
             SemScalarExpr::wrap_resolved_implicit_cast(
                 context,
                 self.operator.left_arg_type(),
                 &left,
-            )
+            )?
         } else {
             left
         };
@@ -185,25 +185,25 @@ impl BinaryCastCandidate {
                 context,
                 &self.operator.right_arg_type().array_type(),
                 &right,
-            )
+            )?
         } else {
             right
         };
-        (left, right)
+        Ok((left, right))
     }
 
     pub fn wrap_implicit_cast(
         &self,
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         lexpr: SemScalarExpr,
         rexpr: SemScalarExpr,
-    ) -> (SemScalarExpr, SemScalarExpr) {
+    ) -> Result<(SemScalarExpr, SemScalarExpr), AnalysisError> {
         let lexpr = if self.left.is_implicit() {
             SemScalarExpr::wrap_resolved_implicit_cast(
                 context,
                 self.operator.left_arg_type(),
                 &lexpr,
-            )
+            )?
         } else {
             lexpr
         };
@@ -212,11 +212,11 @@ impl BinaryCastCandidate {
                 context,
                 self.operator.right_arg_type(),
                 &rexpr,
-            )
+            )?
         } else {
             rexpr
         };
-        (lexpr, rexpr)
+        Ok((lexpr, rexpr))
     }
 
     pub fn filter_best_candidate(candidates: Vec<Self>) -> Vec<Self> {

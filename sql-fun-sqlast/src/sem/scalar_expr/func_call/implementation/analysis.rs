@@ -565,10 +565,7 @@ impl FuncCallExpr {
                 let named = arg.as_named_argument();
                 let operand = named.map_or(&arg, |named| named.value());
                 let cast =
-                    SemScalarExpr::wrap_resolved_implicit_cast(context, &arg_def_type, operand);
-                if let SemScalarExpr::ImplicitCast(cast) = &cast {
-                    cast.report_oid_alias_problem(context)?;
-                }
+                    SemScalarExpr::wrap_resolved_implicit_cast(context, &arg_def_type, operand)?;
                 arg = if let Some(named) = named {
                     SemScalarExpr::named_argument(
                         named.name(),

@@ -84,7 +84,7 @@ fn resolve_argument(
                     expected,
                     &argument,
                     conversion.as_ref(),
-                );
+                )?;
             } else {
                 context.report_analysis_problem(AnalysisProblem::query(
                     QueryProblem::InvalidDocument(DocumentProblem::XmlOperandType),
@@ -978,12 +978,12 @@ fn coerce_json_default(
                 target.diagnostic_type(context),
             ))?;
         }
-        return Ok(SemScalarExpr::implicit_cast_with_conversion(
+        return SemScalarExpr::implicit_cast_with_conversion(
             context,
             target,
             &argument,
             conversion.as_ref(),
-        ));
+        );
     }
     convert_explicit(argument, target, context)
 }

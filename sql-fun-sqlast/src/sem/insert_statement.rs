@@ -711,7 +711,7 @@ impl<C: ParseContext> SemanticVisitorMut for AssignmentChecker<'_, C> {
                 &ty,
                 value,
                 conversion.as_ref(),
-            );
+            )?;
         }
         Ok(())
     }

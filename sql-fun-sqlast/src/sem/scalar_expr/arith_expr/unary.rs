@@ -52,13 +52,13 @@ impl UnaryCastCandidate {
 
     fn wrap_implicit_cast(
         &self,
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         arg_expr: SemScalarExpr,
-    ) -> SemScalarExpr {
+    ) -> Result<SemScalarExpr, AnalysisError> {
         if self.arg.is_implicit() {
             SemScalarExpr::wrap_resolved_implicit_cast(context, self.operator.arg_type(), &arg_expr)
         } else {
-            arg_expr
+            Ok(arg_expr)
         }
     }
 
@@ -206,7 +206,7 @@ impl super::ArithExpr {
                 )?;
             }
             let candidate = &filtered[0];
-            let arg_expr = candidate.wrap_implicit_cast(context, input);
+            let arg_expr = candidate.wrap_implicit_cast(context, input)?;
             Ok(ResolvedUnaryOperator::new(
                 Some(candidate.operator.clone()),
                 arg_expr,

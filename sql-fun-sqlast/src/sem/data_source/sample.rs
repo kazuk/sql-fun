@@ -644,7 +644,7 @@ impl SamplingInput {
                     target,
                     &self.expression,
                     conversion.as_ref(),
-                );
+                )?;
                 self.checked_type = Some(target.clone());
             }
         } else {

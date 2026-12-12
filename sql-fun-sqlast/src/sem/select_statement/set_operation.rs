@@ -406,9 +406,9 @@ impl SetOperationQuery {
 
     pub(crate) fn apply_constraints(
         &mut self,
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         constraints: &ParameterConstraints,
-    ) {
+    ) -> Result<(), AnalysisError> {
         for index in 0..self.results.len() {
             let Some(inputs) = self.inputs(index) else {
                 continue;
@@ -427,8 +427,9 @@ impl SetOperationQuery {
                 constraints,
                 self.kind
                     .not_null(inputs[0].is_not_null(), inputs[1].is_not_null()),
-            );
+            )?;
         }
+        Ok(())
     }
 
     pub(crate) fn assign_update_output<V: SemanticVisitorMut>(

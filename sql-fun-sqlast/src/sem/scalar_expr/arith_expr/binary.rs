@@ -65,8 +65,8 @@ impl ArithExpr {
         context: &mut TParseContext,
         name: &OperatorName,
         operator_def: OperatorDefinition,
-        lexpr: SemScalarExpr,
-        rexpr: SemScalarExpr,
+        mut lexpr: SemScalarExpr,
+        mut rexpr: SemScalarExpr,
     ) -> Result<ResolvedBinaryOperator, AnalysisError>
     where
         TParseContext: ParseContext,
@@ -85,7 +85,10 @@ impl ArithExpr {
                 return Ok(ResolvedBinaryOperator::new(None, lexpr, rexpr));
             }
             let candidate = &filtered[0];
-            let (lexpr, rexpr) = candidate.wrap_implicit_cast(context, lexpr, rexpr);
+            // Comparison typing can wrap an unknown literal before overload selection.
+            lexpr.bind_implicit_oid_alias(context)?;
+            rexpr.bind_implicit_oid_alias(context)?;
+            let (lexpr, rexpr) = candidate.wrap_implicit_cast(context, lexpr, rexpr)?;
             Ok(ResolvedBinaryOperator::new(
                 Some(candidate.operator().clone()),
                 lexpr,

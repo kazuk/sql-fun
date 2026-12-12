@@ -44,7 +44,7 @@ impl TruthTestExpr {
                 } else {
                     // Normalize unknown literals before graph collection: their
                     // apparent text type is not a typed SQL text operand.
-                    result.coerce(context);
+                    result.coerce(context)?;
                 }
             } else if !Self::accepts_type(context, &ty) {
                 result.fail(context, TruthTestProblem::operand_type(&ty))?;
@@ -58,7 +58,7 @@ impl TruthTestExpr {
         }
         // Parameter-free analyses intentionally skip the inference pass.
         if !context.parameter_inference_needed() && result.types.single_type().is_some() {
-            result.coerce(context);
+            result.coerce(context)?;
         }
         Ok(result)
     }
@@ -440,18 +440,19 @@ impl TruthTestExpr {
 
     pub(crate) fn apply_constraints(
         &mut self,
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         constraints: &ParameterConstraints,
-    ) {
+    ) -> Result<(), AnalysisError> {
         if let Some(node) = self.node {
             self.types = constraints.node_domain(node).into();
         }
         if self.types.single_type().is_some() {
-            self.coerce(context);
+            self.coerce(context)?;
         }
+        Ok(())
     }
 
-    fn coerce(&mut self, context: &impl ParseContext) {
+    fn coerce(&mut self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
         if self
             .argument
             .get_type()
@@ -461,8 +462,9 @@ impl TruthTestExpr {
                 context,
                 &PgBuiltInType::bool(),
                 &self.argument,
-            );
+            )?;
         }
+        Ok(())
     }
 
     pub(super) const fn canonicalize_grouping_key(&mut self) {

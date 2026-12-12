@@ -190,7 +190,7 @@ impl<C: ParseContext> SemanticVisitorMut for CheckExpression<'_, C> {
                 self.context,
                 &PgBuiltInType::bool(),
                 expression,
-            );
+            )?;
         }
         Ok(())
     }

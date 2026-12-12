@@ -428,11 +428,11 @@ impl CaseExpr {
 
     pub(crate) fn apply_constraints(
         &mut self,
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         constraints: &ParameterConstraints,
-    ) {
+    ) -> Result<(), AnalysisError> {
         let Some(node) = self.node else {
-            return;
+            return Ok(());
         };
         let mut types = constraints.node_domain(node).clone();
         if self
@@ -446,16 +446,17 @@ impl CaseExpr {
         self.types = Some(types.into());
         if let Some(target) = &self.case_expr_type {
             let target = target.clone();
-            self.coerce_results(context, &target);
+            self.coerce_results(context, &target)?;
         }
         for (arm, node) in self.when_exprs.iter_mut().zip(&self.condition_nodes) {
             if arm.comparison.is_none()
                 && constraints.node_domain(*node).admissible_types() != Some(&[])
             {
-                Self::coerce(context, &mut arm.when_value, &PgBuiltInType::bool());
+                Self::coerce(context, &mut arm.when_value, &PgBuiltInType::bool())?;
             }
         }
         self.is_not_null = self.result_nullability();
+        Ok(())
     }
 
     // PostgreSQL considers ELSE first; omission supplies unknown NULL.
@@ -472,21 +473,31 @@ impl CaseExpr {
         results
     }
 
-    fn coerce_results(&mut self, context: &impl ParseContext, target: &TypeReference) {
+    fn coerce_results(
+        &mut self,
+        context: &mut impl ParseContext,
+        target: &TypeReference,
+    ) -> Result<(), AnalysisError> {
         for arm in &mut self.when_exprs {
-            Self::coerce(context, &mut arm.result, target);
+            Self::coerce(context, &mut arm.result, target)?;
         }
         if let Some(otherwise) = self.default_expr.as_mut() {
-            Self::coerce(context, otherwise, target);
+            Self::coerce(context, otherwise, target)?;
         }
+        Ok(())
     }
 
-    fn coerce(context: &impl ParseContext, value: &mut SemScalarExpr, target: &TypeReference) {
+    fn coerce(
+        context: &mut impl ParseContext,
+        value: &mut SemScalarExpr,
+        target: &TypeReference,
+    ) -> Result<(), AnalysisError> {
         if value.get_type().as_ref() != Some(target)
             || SemScalarExpr::common_type_input(value) == Some(CommonType::unknown())
         {
-            *value = SemScalarExpr::wrap_resolved_implicit_cast(context, target, value);
+            *value = SemScalarExpr::wrap_resolved_implicit_cast(context, target, value)?;
         }
+        Ok(())
     }
 
     fn result_nullability(&self) -> Option<bool> {
@@ -647,7 +658,7 @@ impl CaseExpr {
                         } else {
                             None
                         };
-                        value.coerce_results(context, &target);
+                        value.coerce_results(context, &target)?;
                     }
                     Err(_) if !dependent => {
                         context.report_analysis_problem(

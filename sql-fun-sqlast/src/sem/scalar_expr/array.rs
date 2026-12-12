@@ -52,7 +52,7 @@ impl ArrayExpr {
                 value.fail(context, ArrayProblem::incompatible(&source, &element))?;
             } else {
                 value.types = ResolvedTypes::exact(target);
-                value.coerce(context, target, false);
+                value.coerce(context, target, false)?;
                 value.refresh_element_casts(context);
             }
         } else if values
@@ -73,7 +73,7 @@ impl ArrayExpr {
                 Ok(element) => {
                     let target = element.array_type();
                     value.types = ResolvedTypes::exact(&target);
-                    value.coerce(context, &target, false);
+                    value.coerce(context, &target, false)?;
                 }
                 Err(problem) => {
                     let Ok(problem) = ArrayProblem::try_from(problem) else {
@@ -177,7 +177,12 @@ impl ArrayExpr {
         false
     }
 
-    fn coerce(&mut self, context: &impl ParseContext, target: &TypeReference, finalized: bool) {
+    fn coerce(
+        &mut self,
+        context: &mut impl ParseContext,
+        target: &TypeReference,
+        finalized: bool,
+    ) -> Result<(), AnalysisError> {
         let element = self.operand_target(target);
         for value in &mut self.values {
             // A pending parameter must remain visible to the constraint collector.
@@ -191,10 +196,11 @@ impl ArrayExpr {
                 *value = if self.explicit_target.is_some() {
                     SemScalarExpr::explicit_cast(value, &element)
                 } else {
-                    SemScalarExpr::wrap_resolved_implicit_cast(context, &element, value)
+                    SemScalarExpr::wrap_resolved_implicit_cast(context, &element, value)?
                 };
             }
         }
+        Ok(())
     }
 
     pub(crate) fn walk<V: SemanticVisitorMut>(
@@ -239,15 +245,16 @@ impl ArrayExpr {
 
     pub(crate) fn apply_constraints(
         &mut self,
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         constraints: &ParameterConstraints,
-    ) {
+    ) -> Result<(), AnalysisError> {
         if let Some(node) = self.node {
             self.types = constraints.node_domain(node).into();
             if let Some(target) = self.types.single_type() {
-                self.coerce(context, &target, true);
+                self.coerce(context, &target, true)?;
             }
         }
+        Ok(())
     }
 
     pub(super) const fn canonicalize_grouping_key(&mut self) {

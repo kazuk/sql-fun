@@ -20,7 +20,6 @@ pub(super) enum OidAliasBinding {
     NotApplicable,
     Unresolved,
     InvalidLiteral,
-    InternalFailure(Arc<str>),
     Bound(CatalogReference),
 }
 
@@ -37,6 +36,8 @@ pub(super) enum CatalogReference {
 enum SignatureError {
     #[error("malformed routine signature")]
     Malformed,
+    #[error("unresolved signature argument type")]
+    Unresolved,
     #[error(transparent)]
     Postgres(#[from] ::pg_query::Error),
     #[error(transparent)]
@@ -124,7 +125,7 @@ impl RoutineSignature {
     fn resolve(
         &self,
         context: &impl ParseContext,
-    ) -> Result<Vec<Option<TypeReference>>, OidAliasBinding> {
+    ) -> Result<Vec<Option<TypeReference>>, SignatureError> {
         self.arguments
             .iter()
             .map(|ty| Self::resolve_argument(ty, context).map(Some))
@@ -134,18 +135,18 @@ impl RoutineSignature {
     fn resolve_argument(
         ty: &TypeName,
         context: &impl ParseContext,
-    ) -> Result<TypeReference, OidAliasBinding> {
+    ) -> Result<TypeReference, SignatureError> {
         let bound = OwnershipIdentity::argument_type_from_ast(ty, context)
-            .map_err(|error| OidAliasBinding::internal_failure(&error))?
-            .ok_or(OidAliasBinding::Unresolved)?;
+            .map_err(SignatureError::Internal)?
+            .ok_or(SignatureError::Unresolved)?;
         if !ty.modifiers().is_empty() {
             let declaration = WithTypmod::from_ast_declaration(ty, Some(&bound), context)
-                .map_err(|error| OidAliasBinding::internal_failure(&error))?;
+                .map_err(SignatureError::Internal)?;
             if declaration.validation_error().is_some() {
-                return Err(OidAliasBinding::InvalidLiteral);
+                return Err(SignatureError::Malformed);
             }
             if !declaration.is_validated() {
-                return Err(OidAliasBinding::Unresolved);
+                return Err(SignatureError::Unresolved);
             }
         }
         Ok(bound)
@@ -168,42 +169,52 @@ impl OidAliasBinding {
         Self::Bound(CatalogReference::Sequence(id))
     }
 
-    pub(super) fn resolve(
+    pub(super) fn analyze(
+        context: &mut impl ParseContext,
+        target: &TypeReference,
+        operand: &SemScalarExpr,
+    ) -> Result<Self, AnalysisError> {
+        let binding = Self::resolve(context, target, operand)?;
+        binding.report_problem(context, target, operand)?;
+        Ok(binding)
+    }
+
+    fn resolve(
         context: &impl ParseContext,
         target: &TypeReference,
         operand: &SemScalarExpr,
-    ) -> Self {
+    ) -> Result<Self, AnalysisError> {
         if context.dialect() != Dialect::postgres() {
-            return Self::NotApplicable;
+            return Ok(Self::NotApplicable);
         }
         let Some(constant) = operand.as_const() else {
-            return Self::NotApplicable;
+            return Ok(Self::NotApplicable);
         };
         let Some(literal) = constant.as_string() else {
-            return Self::NotApplicable;
+            return Ok(Self::NotApplicable);
         };
         let is_target =
             |name| target.same_catalog_type(&TypeReference::from_master_type_name(name), context);
-        let resolve_name: fn(&_, &str) -> Self = if is_target("regclass") {
-            Self::resolve_relation
-        } else if is_target("regprocedure") {
-            Self::resolve_routine
-        } else {
-            return Self::NotApplicable;
-        };
+        if !is_target("regclass") && !is_target("regprocedure") {
+            return Ok(Self::NotApplicable);
+        }
         // PostgreSQL accepts the invalid-OID sentinel and raw unsigned OIDs.
         // Neither supplies a name that can be bound in the analysis catalog.
         if literal == "-" {
-            return Self::NotApplicable;
+            return Ok(Self::NotApplicable);
         }
         if !literal.is_empty() && literal.bytes().all(|byte| byte.is_ascii_digit()) {
-            return if literal.parse::<u32>().is_ok() {
+            return Ok(if literal.parse::<u32>().is_ok() {
                 Self::NotApplicable
             } else {
                 Self::InvalidLiteral
-            };
+            });
         }
-        resolve_name(context, literal)
+        if is_target("regclass") {
+            Ok(Self::resolve_relation(context, literal))
+        } else {
+            Self::resolve_routine(context, literal)
+        }
     }
 
     fn resolve_relation(context: &impl ParseContext, literal: &str) -> Self {
@@ -228,48 +239,43 @@ impl OidAliasBinding {
         .map_or(Self::Unresolved, Self::Bound)
     }
 
-    fn resolve_routine(context: &impl ParseContext, literal: &str) -> Self {
-        let signature = match RoutineSignature::parse(literal) {
-            Ok(signature) => signature,
+    fn resolve_routine(context: &impl ParseContext, literal: &str) -> Result<Self, AnalysisError> {
+        let resolved = match RoutineSignature::parse(literal) {
+            Ok(signature) => signature
+                .resolve(context)
+                .map(|types| (signature.name, types)),
+            Err(error) => Err(error),
+        };
+        let (name, types) = match resolved {
+            Ok(resolved) => resolved,
             Err(
                 SignatureError::Malformed
-                | SignatureError::Postgres(
-                    ::pg_query::Error::Scan(_)
-                    | ::pg_query::Error::Parse(_)
-                    | ::pg_query::Error::Conversion(_),
-                ),
-            ) => return Self::InvalidLiteral,
-            Err(error) => return Self::InternalFailure(Arc::from(error.to_string())),
+                | SignatureError::Postgres(::pg_query::Error::Scan(_) | ::pg_query::Error::Parse(_)),
+            ) => return Ok(Self::InvalidLiteral),
+            Err(SignatureError::Unresolved) => return Ok(Self::Unresolved),
+            Err(SignatureError::Internal(error)) => return Err(error),
+            Err(SignatureError::Postgres(error)) => {
+                return Err(AnalysisError::GenericError(Box::new(error)));
+            }
         };
-        let Some(name) = local_name(context, signature.name.clone()) else {
-            return Self::Unresolved;
-        };
-        let types = match signature.resolve(context) {
-            Ok(types) => types,
-            Err(outcome) => return outcome,
+        let Some(name) = local_name(context, name) else {
+            return Ok(Self::Unresolved);
         };
         let identity = OwnershipIdentity::with_arguments(ObjectKind::ROUTINE, &name, &types);
-        RequestedIdentity::new(&identity, &[])
+        Ok(RequestedIdentity::new(&identity, &[])
             .resolve_routine(context)
             .identity()
             .map_or(Self::Unresolved, |identity| {
                 Self::Bound(CatalogReference::Routine(Arc::new(identity.clone())))
-            })
+            }))
     }
 
-    fn internal_failure(error: &AnalysisError) -> Self {
-        Self::InternalFailure(Arc::from(error.to_string()))
-    }
-
-    pub(super) fn report_problem(
+    fn report_problem(
         &self,
         context: &mut impl ParseContext,
         target: &TypeReference,
         operand: &SemScalarExpr,
     ) -> Result<(), AnalysisError> {
-        if let Self::InternalFailure(message) = self {
-            return Err(AnalysisError::unexpected_input_error(message));
-        }
         if *self == Self::InvalidLiteral
             && let Some(constant) = operand.as_const()
             && let Some(literal) = constant.as_string()
@@ -289,7 +295,6 @@ impl OidAliasBinding {
             Self::Bound(CatalogReference::Sequence(id)) => visitor.schema_sequence(*id),
             Self::Bound(CatalogReference::Relation(name)) => visitor.schema_relation_identity(name),
             Self::Bound(CatalogReference::Routine(identity)) => visitor.schema_routine(identity),
-            Self::InternalFailure(message) => Err(AnalysisError::unexpected_input_error(message)),
             Self::NotApplicable | Self::Unresolved | Self::InvalidLiteral => Ok(()),
         }
     }
@@ -358,8 +363,26 @@ mod test_oid_alias_binding {
             &catalog(),
             &TypeReference::from_master_type_name(target),
             &SemScalarExpr::Const(ScalarConstExpr::string(literal)),
-        );
+        )
+        .unwrap();
         assert_eq!(binding, expected);
+    }
+
+    #[test]
+    fn preserves_postgres_conversion_error() {
+        let error = OidAliasBinding::resolve(
+            &catalog(),
+            &TypeReference::from_master_type_name("regprocedure"),
+            &SemScalarExpr::Const(ScalarConstExpr::string("f(int\0)")),
+        )
+        .unwrap_err();
+        let AnalysisError::GenericError(source) = error else {
+            panic!("expected original parser failure, got {error:?}");
+        };
+        assert!(matches!(
+            source.downcast_ref::<::pg_query::Error>(),
+            Some(::pg_query::Error::Conversion(_))
+        ));
     }
 
     #[test]
@@ -377,7 +400,8 @@ mod test_oid_alias_binding {
             &context,
             &TypeReference::from_master_type_name("regprocedure"),
             &SemScalarExpr::Const(ScalarConstExpr::string(r#""f(name)"(int)"#)),
-        );
+        )
+        .unwrap();
         let OidAliasBinding::Bound(CatalogReference::Routine(identity)) = binding else {
             panic!("expected exact routine binding, got {binding:?}");
         };
@@ -395,7 +419,8 @@ mod test_oid_alias_binding {
             &context,
             &TypeReference::from_master_type_name("regprocedure"),
             &SemScalarExpr::Const(ScalarConstExpr::string(r#""f(name)"(integer)"#)),
-        );
+        )
+        .unwrap();
         let OidAliasBinding::Bound(CatalogReference::Routine(identity)) = binding else {
             panic!("expected shadowing routine binding, got {binding:?}");
         };
@@ -440,10 +465,10 @@ mod test_oid_alias_binding {
         }
 
         let cast = SemScalarExpr::wrap_resolved_implicit_cast(
-            &context,
+            &mut context,
             &TypeReference::from_master_type_name("regclass"),
             &SemScalarExpr::Const(ScalarConstExpr::string(r#"public."dependency.target""#)),
-        );
+        )?;
         let mut references = References::default();
         cast.visit(&mut references)?;
         assert_eq!(references.tables, [table]);
@@ -471,7 +496,8 @@ mod test_oid_alias_binding {
             &context,
             &TypeReference::from_master_type_name("regprocedure"),
             &SemScalarExpr::Const(ScalarConstExpr::string(literal)),
-        );
+        )
+        .unwrap();
         let OidAliasBinding::Bound(CatalogReference::Routine(identity)) = binding else {
             panic!("expected routine binding, got {binding:?}");
         };
@@ -521,7 +547,7 @@ mod test_oid_alias_binding {
         ] {
             let value = SemScalarExpr::Const(ScalarConstExpr::string(name));
             assert_eq!(
-                OidAliasBinding::resolve(&context, &target, &value),
+                OidAliasBinding::resolve(&context, &target, &value)?,
                 OidAliasBinding::Bound(reference)
             );
         }
@@ -635,6 +661,41 @@ mod test_oid_alias_binding {
         let mut references = References::default();
         result.ast().visit_references(&mut references)?;
         assert!(references.sequences.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn reports_once_for_assignments_and_selected_operator_operands() -> testresult::TestResult {
+        let mut context = catalog();
+        for sql in [
+            "CREATE TABLE alias_inputs (target regclass)",
+            "CREATE FUNCTION alias_compare(regclass, regclass) RETURNS boolean LANGUAGE sql AS 'SELECT true'",
+            "CREATE OPERATOR public.=== (LEFTARG = regclass, RIGHTARG = regclass, FUNCTION = public.alias_compare)",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        let mut previous = 0;
+        for sql in [
+            "INSERT INTO alias_inputs VALUES ('public.')",
+            "UPDATE alias_inputs SET target = 'public.'",
+            "SELECT 'public.' OPERATOR(public.===) 'alias_inputs'::regclass",
+        ] {
+            let result = apply_ownership_sql(context, sql)?;
+            let count = result
+                .context()
+                .problems()
+                .iter()
+                .filter(|problem| matches!(problem, AnalysisProblem::InvalidOidAliasLiteral(_)))
+                .count();
+            assert_eq!(
+                count - previous,
+                1,
+                "{sql}: {:?}",
+                result.context().problems()
+            );
+            previous = count;
+            context = result.into_context();
+        }
         Ok(())
     }
 

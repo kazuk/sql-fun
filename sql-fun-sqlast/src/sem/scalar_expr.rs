@@ -429,7 +429,7 @@ impl SemScalarExpr {
                 ))?;
                 return Ok(self);
             }
-            return Ok(Self::wrap_resolved_implicit_cast(context, &boolean, &self));
+            return Self::wrap_resolved_implicit_cast(context, &boolean, &self);
         }
 
         // Parameter inference enumerates sources using the same catalog lookup.
@@ -439,12 +439,7 @@ impl SemScalarExpr {
             ))?;
             return Ok(self);
         };
-        Ok(Self::implicit_cast_with_conversion(
-            context,
-            &boolean,
-            &self,
-            Some(&conversion),
-        ))
+        Self::implicit_cast_with_conversion(context, &boolean, &self, Some(&conversion))
     }
 
     /// Return the predicate operand before its outer implicit coercion.
@@ -1356,21 +1351,21 @@ mod test_wrap_implicit_cast {
 
 impl SemScalarExpr {
     pub(crate) fn implicit_cast_with_conversion(
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         target: &TypeReference,
         value: &Self,
         conversion: Option<&ResolvedCast>,
-    ) -> Self {
-        Self::ImplicitCast(
-            ImplicitCastExpr::new(value, target).with_conversion(context, conversion),
-        )
+    ) -> Result<Self, AnalysisError> {
+        Ok(Self::ImplicitCast(
+            ImplicitCastExpr::new(value, target).with_conversion(context, conversion)?,
+        ))
     }
 
     pub(crate) fn wrap_resolved_implicit_cast(
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         target: &TypeReference,
         value: &Self,
-    ) -> Self {
+    ) -> Result<Self, AnalysisError> {
         let conversion = if let Some(source) = value.common_type_input()
             && source != CommonType::unknown()
         {
@@ -1379,6 +1374,16 @@ impl SemScalarExpr {
             None
         };
         Self::implicit_cast_with_conversion(context, target, value, conversion.as_ref())
+    }
+
+    pub(crate) fn bind_implicit_oid_alias(
+        &mut self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if let Self::ImplicitCast(cast) = self {
+            cast.bind_oid_alias(context)?;
+        }
+        Ok(())
     }
 
     pub(super) fn refresh_assignment_cast(
@@ -1492,7 +1497,7 @@ impl SemScalarExpr {
             return Ok(());
         };
         if !cast.is_no_conversion() {
-            *expr = Self::implicit_cast_with_conversion(context, result_type, expr, Some(&cast));
+            *expr = Self::implicit_cast_with_conversion(context, result_type, expr, Some(&cast))?;
         }
         Ok(())
     }
@@ -1794,22 +1799,23 @@ impl SemScalarExpr {
     }
     pub(crate) fn apply_constraints(
         &mut self,
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         constraints: &ParameterConstraints,
-    ) {
+    ) -> Result<(), AnalysisError> {
         match self {
             Self::Param(value) => value.apply_constraints(constraints),
             Self::Constrained(value) => value.apply_constraints(constraints),
-            Self::MinMax(value) => value.apply_constraints(context, constraints),
-            Self::Array(value) => value.apply_constraints(context, constraints),
+            Self::MinMax(value) => value.apply_constraints(context, constraints)?,
+            Self::Array(value) => value.apply_constraints(context, constraints)?,
             Self::ArraySubquery(value) => value.apply_constraints(constraints),
-            Self::Case(value) => value.apply_constraints(context, constraints),
-            Self::TruthTest(value) => value.apply_constraints(context, constraints),
+            Self::Case(value) => value.apply_constraints(context, constraints)?,
+            Self::TruthTest(value) => value.apply_constraints(context, constraints)?,
             Self::Distinct(value) => value.apply_constraints(constraints),
-            Self::Membership(value) => value.apply_constraints(context, constraints),
-            Self::Coalesce(value) => value.apply_constraints(context, constraints),
+            Self::Membership(value) => value.apply_constraints(context, constraints)?,
+            Self::Coalesce(value) => value.apply_constraints(context, constraints)?,
             _ => {}
         }
+        Ok(())
     }
     pub(crate) fn with_parameter_location(mut self, location: Option<StringSpan>) -> Self {
         if let Self::Param(value) = &mut self {

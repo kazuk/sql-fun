@@ -779,6 +779,7 @@ fn evaluation_excludes_masked_rule_references_and_uses_recreated_definitions()
 }
 
 // The missing trigger case timed out and was removed in c5b1f0aafca37cfebb4212d1f40995d193c3e165.
+// The missing rule case timed out and was removed in 150ca5d0305d1e68e8223ad46b9c292f6834d1ce.
 #[test]
 fn evaluation_excludes_cancelled_trigger_links_and_accepts_recreation()
 -> Result<(), Box<dyn std::error::Error>> {

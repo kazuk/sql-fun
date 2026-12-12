@@ -16,7 +16,7 @@ use crate::{
         TriggerInventoryScope, ViewInfoRead,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
-            DependencyRemovalSource,
+            DependencyRemovalSource, OperatorFamilySortIdentity,
         },
         ownership::{ConfiguredRoles, OwnershipCatalog},
         rule_info::rule_entry,
@@ -1014,7 +1014,9 @@ impl SchemaCatalog {
         for sort_family in sort_families {
             self.unregister_dependency(
                 &DependencyIdentity::OperatorFamily(sort_family.clone()),
-                &DependentOperatorFamilySortMembers::identity(key, &sort_family),
+                &DependencyIdentity::OperatorFamilySortMembers(Arc::new(
+                    OperatorFamilySortIdentity::new(key, &sort_family),
+                )),
             );
         }
         for registration in registrations {
@@ -1031,7 +1033,10 @@ impl SchemaCatalog {
             }
             self.register_dependency(
                 DependencyIdentity::OperatorFamily(sort_family.clone()),
-                DependentOperatorFamilySortMembers::registration(family.key(), sort_family),
+                DependentOperatorFamilySortMembers::registration(OperatorFamilySortIdentity::new(
+                    family.key(),
+                    sort_family,
+                )),
             );
         }
         for registration in family.removal_registrations() {

@@ -61,14 +61,43 @@ pub enum DependencyIdentity {
     OperatorClass(FullName, String),
     /// A PostgreSQL operator family qualified by name and index access method.
     OperatorFamily(OperatorFamilyKey),
-    /// Members of one operator family that use the second family for sorting.
-    OperatorFamilySortMembers(Arc<(OperatorFamilyKey, OperatorFamilyKey)>),
+    /// Ordering members grouped by their containing family and sort family.
+    OperatorFamilySortMembers(Arc<OperatorFamilySortIdentity>),
     /// A rule in its bound relation namespace.
     Rule(Arc<RuleIdentity>),
     /// A trigger in its bound relation namespace.
     Trigger(Arc<TriggerIdentity>),
     /// An unnamed inline foreign key and its retained declaration slot.
     InlineForeignKey(TableId, usize),
+}
+
+/// The members of one family that share an automatic dependency on a sort family.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct OperatorFamilySortIdentity {
+    referencing_family: OperatorFamilyKey,
+    sort_family: OperatorFamilyKey,
+}
+
+impl OperatorFamilySortIdentity {
+    pub(crate) fn new(
+        referencing_family: &OperatorFamilyKey,
+        sort_family: &OperatorFamilyKey,
+    ) -> Self {
+        Self {
+            referencing_family: referencing_family.clone(),
+            sort_family: sort_family.clone(),
+        }
+    }
+
+    /// The family that contains the ordering members.
+    pub const fn referencing_family(&self) -> &OperatorFamilyKey {
+        &self.referencing_family
+    }
+
+    /// The family that defines the sort order.
+    pub const fn sort_family(&self) -> &OperatorFamilyKey {
+        &self.sort_family
+    }
 }
 
 /// The ordered endpoints of a cast in the dependency graph.
@@ -174,7 +203,7 @@ impl DependencyIdentity {
             Self::Routine(identity) => Some(identity.name()),
             Self::OperatorClass(name, _) => Some(name),
             Self::OperatorFamily(key) => Some(key.name()),
-            Self::OperatorFamilySortMembers(keys) => Some(keys.0.name()),
+            Self::OperatorFamilySortMembers(identity) => Some(identity.referencing_family().name()),
             Self::Rule(identity) => Some(identity.name()),
             Self::Trigger(identity) => Some(identity.name()),
             Self::View(id)

@@ -3,8 +3,8 @@ use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ExtensionInfoRead, ParseContext, RuleInfoWrite, TableInfoRead,
-        TriggerInfoWrite, TypeInfoRead, ViewDependents, ViewInfoRead, ViewInfoWrite,
+        BaseParseContext, ExtensionInfoRead, ParseContext, TableInfoRead, TriggerInfoWrite,
+        TypeInfoRead, ViewDependents, ViewInfoRead, ViewInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -287,11 +287,6 @@ impl SchemaFileContext {
             ObjectKind::VIEW
         };
         let member = OwnershipIdentity::named(kind, name);
-        if let Some(rules) = view.rules() {
-            for rule in rules.identities() {
-                self.store_rule(rule, None);
-            }
-        }
         if let Some(extension) = self.extension_membership(&member) {
             if source.blocks_extension_removal(&DependencyIdentity::View(view.id()), self) {
                 return Err(AnalysisError::unexpected_input_error(

@@ -80,3 +80,16 @@ CREATE TRIGGER type_guard AFTER UPDATE ON public.cascaded_trigger_view FOR EACH 
     EXECUTE FUNCTION public.type_drop_audit();
 DROP TABLE public.trigger_view_base CASCADE;
 DROP TYPE public.cascaded_trigger_type RESTRICT;
+
+CREATE TYPE public.view_rule_type AS ENUM ('item');
+CREATE VIEW public.rule_owner AS SELECT 1 AS value;
+CREATE RULE audit AS ON UPDATE TO public.rule_owner
+    DO ALSO SELECT NULL::public.view_rule_type;
+DROP VIEW public.rule_owner RESTRICT;
+
+CREATE TYPE public.cascaded_view_rule_type AS ENUM ('item');
+CREATE TABLE public.rule_view_source (value integer);
+CREATE VIEW public.cascaded_rule_owner AS SELECT value FROM public.rule_view_source;
+CREATE RULE audit AS ON UPDATE TO public.cascaded_rule_owner
+    DO ALSO SELECT NULL::public.cascaded_view_rule_type;
+DROP TABLE public.rule_view_source CASCADE;

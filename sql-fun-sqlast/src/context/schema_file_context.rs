@@ -2,7 +2,7 @@ use self::{
     cast_info::DependentCast,
     dependency::{DependentOperator, DependentOperatorClass},
 };
-use crate::context::{rule_info::DependentRule, trigger_info::DependentTrigger};
+use crate::context::trigger_info::DependentTrigger;
 use crate::sem::TableId;
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
@@ -29,8 +29,8 @@ use crate::{
         ImplicitChange, InsertConflict, Kind, ObjectPrivilegeChange, OperatorClassDefinition,
         OperatorDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
         OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
-        ParameterConstraints, Role, RoleMembershipDeclaration, RuleEvent, RuleIdentity, SemAst,
-        SemScalarExpr, SourceFileHandle, SourcePathWithSpan, TextSearchDictionaryDefinition,
+        ParameterConstraints, Role, RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr,
+        SourceFileHandle, SourcePathWithSpan, TextSearchDictionaryDefinition,
         TextSearchTemplateDefinition, TriggerIdentity, TypeReference, VariableSet,
         ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone,
         ViewUpdateSupport,
@@ -887,24 +887,9 @@ impl crate::context::RuleInfoWrite for SchemaFileContext {
     }
     fn register_rule(mut self, rule: &CreateRule) -> Result<Self, AnalysisError> {
         let identity = rule.identity().clone().bind_in_catalog(&self);
-        // The SELECT rule for an ordinary view publishes the view query itself.
-        // Its references are registered under the view identity.
-        if rule.event() != RuleEvent::select() {
-            let mut references = TypeReferences::default();
-            rule.visit_references(&mut references)?;
-            let dependent = DependencyIdentity::Rule(Arc::new(identity.clone()));
-            self.inner.catalog.clear_dependency_sources(&dependent);
-            for reference in references.into_types() {
-                self.inner.catalog.register_type_action(
-                    &reference,
-                    DependencyRegistration::new(
-                        dependent.clone(),
-                        DependencyKind::Normal,
-                        Arc::new(DependentRule),
-                    ),
-                );
-            }
-        }
+        self.inner
+            .catalog
+            .register_rule_dependencies(&identity, rule)?;
         self.store_rule(&identity, Some(rule));
         Ok(self)
     }

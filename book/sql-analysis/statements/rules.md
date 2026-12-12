@@ -41,12 +41,20 @@ name within that relation. After a successful DROP, the rule is no longer
 available to subsequent statements in the same schema analysis. IF EXISTS
 accepts a missing relation or rule as an explicit no-op. A View's required
 `_RETURN` SELECT rule cannot be dropped, including with CASCADE; drop the View
-instead. CASCADE/RESTRICT does not cause sql-fun to remove database
-dependencies.
+instead. Schema analysis applies `DROP RULE ... CASCADE` and
+`DROP RULE ... RESTRICT` the same way for an ordinary rule.
 
 Named types referenced in a PostgreSQL rule condition or action can prevent
-a type drop under `RESTRICT`. Replacing or dropping the rule updates those
-dependencies.
+a type drop under `RESTRICT`. Dropping a referenced type with `CASCADE`
+removes the ordinary rule and leaves its owning relation available unless
+another dependency requires removing that relation.
+
+Dropping a table or view removes its attached rules under either `RESTRICT`
+or `CASCADE`, including when `DROP TABLE ... CASCADE` removes a dependent
+view. Subsequent type drops can proceed once the removed rules were the last
+dependents. Legacy cascades from `DROP FUNCTION` or `DROP OPERATOR` can leave
+stale type dependencies from the rules of a removed view
+([#1513 review](https://github.com/kazuk/sql-fun/pull/1513#discussion_r4882219701)).
 
 For PostgreSQL tables, [ALTER TABLE](alter-table.md#postgresql-trigger-and-rule-activation)
 can change a rule's activation mode. `CREATE OR REPLACE RULE` preserves that

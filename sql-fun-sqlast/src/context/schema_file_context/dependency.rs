@@ -21,10 +21,11 @@ use crate::{
     names::{ColumnName, FullName, OperatorName},
     sem::{
         AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop, Constraint, ConstraintTarget,
-        CreateIndex, CreateTable, DropDependencyKind, DropFunction, DropOperator,
+        CreateIndex, CreateRule, CreateTable, DropDependencyKind, DropFunction, DropOperator,
         ExtensionMembershipChange, ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity,
-        OwnershipIdentity, SemScalarExpr, TypeDefinition, TypeReference, ViewId,
-        traversal::TypeReferences,
+        OwnershipIdentity, RuleEvent, RuleIdentity, SemScalarExpr, TypeDefinition, TypeReference,
+        ViewId,
+        traversal::{SemanticVisitor, TypeReferences},
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -213,7 +214,71 @@ impl SchemaFileContext {
     }
 }
 
+pub(super) struct DependencyRegistrationVisitor<'a> {
+    catalog: &'a SchemaCatalog,
+    targets: Vec<DependencyIdentity>,
+}
+
+impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
+    fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
+        if !reference.is_dynamic()
+            && let Some(target) = self.catalog.catalog_type_dependency(reference)
+            && !self.targets.contains(&target)
+        {
+            self.targets.push(target);
+        }
+        Ok(())
+    }
+}
+
 impl SchemaCatalog {
+    pub(super) fn refresh_semantic_dependencies(
+        &mut self,
+        registration: DependencyRegistration,
+        visit: impl FnOnce(&mut DependencyRegistrationVisitor<'_>) -> Result<(), AnalysisError>,
+    ) -> Result<(), AnalysisError> {
+        let mut visitor = DependencyRegistrationVisitor {
+            catalog: self,
+            targets: Vec::new(),
+        };
+        visit(&mut visitor)?;
+        let targets = visitor.targets;
+        self.clear_dependency_sources(registration.dependent());
+        for target in targets {
+            self.register_dependency(target, registration.clone());
+        }
+        Ok(())
+    }
+
+    pub(super) fn register_rule_dependencies(
+        &mut self,
+        identity: &RuleIdentity,
+        rule: &CreateRule,
+    ) -> Result<(), AnalysisError> {
+        let identity = Arc::new(identity.clone());
+        let action = Arc::new(DependentRule::new(identity.clone()));
+        let dependent = DependencyIdentity::Rule(identity);
+        let kind = if rule.event() == RuleEvent::select() {
+            // The view publishes the SELECT rule query's dependencies.
+            self.clear_dependency_sources(&dependent);
+            DependencyKind::Internal
+        } else {
+            self.refresh_semantic_dependencies(
+                DependencyRegistration::new(
+                    dependent.clone(),
+                    DependencyKind::Normal,
+                    action.clone(),
+                ),
+                |visitor| rule.visit_body_references(visitor),
+            )?;
+            DependencyKind::Owned
+        };
+        if let Some(owner) = dependent.rule_or_trigger_owner() {
+            self.register_dependency(owner, DependencyRegistration::new(dependent, kind, action));
+        }
+        Ok(())
+    }
+
     pub(super) fn register_type_action(
         &mut self,
         reference: &TypeReference,
@@ -641,9 +706,11 @@ fn table_type_expressions(table: &CreateTable) -> Vec<(DependencyIdentity, &SemS
 // Integration coverage for DDL publication, bound identities and layered graph queries.
 #[cfg(test)]
 mod type_dependency_tests {
+    use std::sync::Arc;
+
     use crate::{
         context::{
-            BaseParseContext, ParseContext, TableInfoRead, ViewInfoRead,
+            BaseParseContext, ParseContext, RuleInfoRead, TableInfoRead, ViewInfoRead,
             dependency::{
                 DependencyIdentity, DependencyKind, DependencyRegistration, DependencyRemovalSource,
             },
@@ -1153,7 +1220,12 @@ mod type_dependency_tests {
 
     #[test]
     fn rule_and_trigger_type_edges_follow_replacement_and_drop() -> testresult::TestResult {
-        use crate::test_helpers::heavy::selected_root::selected_root;
+        use crate::{
+            ast::{Dialect, StatementNode},
+            context::TypeInfoWrite,
+            sem::DropType,
+            test_helpers::{heavy::selected_root::selected_root, public_analysis},
+        };
 
         let parent = schema_creation::apply(
             schema_creation::child(selected_root()?),
@@ -1162,7 +1234,8 @@ mod type_dependency_tests {
              CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
              CREATE TRIGGER audit BEFORE UPDATE ON public.t FOR EACH ROW
                  WHEN (NULL::public.mood[] IS NULL) EXECUTE FUNCTION public.audit();
-             CREATE RULE audit AS ON UPDATE TO public.t DO ALSO SELECT NULL::public.mood[];",
+             CREATE RULE audit AS ON UPDATE TO public.t
+                 WHERE (NULL::public.mood[] IS NULL) DO ALSO SELECT NULL::public.mood[];",
         )?;
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());
         let parent = parent.freeze();
@@ -1179,15 +1252,104 @@ mod type_dependency_tests {
             .map(|edge| edge.dependent().clone())
             .collect();
         assert_eq!(dependents.len(), 2);
-        let child = schema_creation::apply(
+        let owner_name = FullName::with_schema("public", "t");
+        let owner = DependencyIdentity::Table(parent.get_table_impl(&owner_name).unwrap().id());
+        let DependencyIdentity::Rule(rule) = dependents
+            .iter()
+            .find(|identity| matches!(identity, DependencyIdentity::Rule(_)))
+            .unwrap()
+        else {
+            unreachable!()
+        };
+        let rule_identity = DependencyIdentity::Rule(rule.clone());
+        assert_edge(&parent, &rule_identity, &owner, DependencyKind::Owned);
+        assert_eq!(parent.direct_dependencies(&rule_identity).len(), 2);
+
+        let renamed = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "ALTER TABLE public.t DISABLE RULE audit;
+             ALTER TABLE public.t RENAME COLUMN x TO y;
+             ALTER TABLE public.t RENAME TO renamed;",
+        )?;
+        assert!(renamed.problems().is_empty(), "{:?}", renamed.problems());
+        assert_edge(&renamed, &rule_identity, &owner, DependencyKind::Owned);
+        assert_edge(&renamed, &rule_identity, &target, DependencyKind::Normal);
+        assert!(renamed.rule(rule).is_some());
+
+        let explicitly_dropped = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP RULE audit ON public.t;",
+        )?;
+        assert!(explicitly_dropped.problems().is_empty());
+        assert!(explicitly_dropped.rule(rule).is_none());
+        assert!(
+            explicitly_dropped
+                .direct_dependencies(&rule_identity)
+                .is_empty()
+        );
+        assert_eq!(explicitly_dropped.direct_dependents(&target).len(), 1);
+
+        let statement =
+            public_analysis::statement("DROP TYPE public.mood RESTRICT", Dialect::postgres());
+        let StatementNode::DropType(syntax) = statement.node() else {
+            panic!("DROP TYPE");
+        };
+        let mut restricted = schema_creation::child(parent.clone());
+        restricted.begin_parameter_type_analysis();
+        let drop = DropType::analyze(syntax, &mut restricted)?;
+        assert_eq!(
+            restricted.analysis_state_mut().take_problems()[0].code(),
+            "drop_type_dependency"
+        );
+        restricted.finish_analysis(Ok(()))?;
+        assert!(!drop.applicable());
+        let restricted = restricted.apply_drop_type(&drop)?;
+        assert!(restricted.problems().is_empty());
+        assert_edge(&restricted, &rule_identity, &target, DependencyKind::Normal);
+        assert_edge(&restricted, &rule_identity, &owner, DependencyKind::Owned);
+        assert!(restricted.rule(rule).is_some());
+        assert_eq!(
+            restricted
+                .get_table_impl(&owner_name)
+                .unwrap()
+                .rules()
+                .identities(),
+            &[rule.as_ref().clone()]
+        );
+
+        let cascaded = schema_creation::apply(
             schema_creation::child(parent.clone()),
             "DROP TRIGGER audit ON public.t; DROP TYPE public.mood CASCADE;",
         )?;
-        assert_eq!(
-            child.problems().last().unwrap().code(),
-            "drop_type_unsupported_cascade"
+        assert!(cascaded.problems().is_empty(), "{:?}", cascaded.problems());
+        let table = cascaded.get_table_impl(&owner_name).unwrap();
+        assert!(table.rules().identities().is_empty());
+        assert!(cascaded.rule(rule).is_none());
+        assert!(cascaded.direct_dependencies(&rule_identity).is_empty());
+        assert!(cascaded.direct_dependents(&target).is_empty());
+        assert!(parent.rule(rule).is_some());
+
+        let dropped = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP TABLE public.t RESTRICT; DROP TYPE public.mood RESTRICT;
+             CREATE TABLE public.t (x integer);
+             CREATE RULE audit AS ON UPDATE TO public.t DO NOTHING;",
+        )?;
+        assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
+        assert!(dropped.rule(rule).is_none());
+        assert!(dropped.direct_dependencies(&rule_identity).is_empty());
+        let new_owner = dropped.get_table_impl(&owner_name).unwrap();
+        let new_rule =
+            DependencyIdentity::Rule(Arc::new(new_owner.rules().identities()[0].clone()));
+        assert_ne!(new_rule, rule_identity);
+        assert_edge(
+            &dropped,
+            &new_rule,
+            &DependencyIdentity::Table(new_owner.id()),
+            DependencyKind::Owned,
         );
-        assert_eq!(child.direct_dependents(&target).len(), 1);
+        assert_edge(&parent, &rule_identity, &owner, DependencyKind::Owned);
+
         let child = schema_creation::apply(
             schema_creation::child(parent.clone()),
             "CREATE OR REPLACE RULE audit AS ON UPDATE TO public.t DO ALSO SELECT 1;
@@ -1195,7 +1357,12 @@ mod type_dependency_tests {
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
         for dependent in &dependents {
-            assert!(child.direct_dependencies(dependent).is_empty());
+            assert!(
+                child
+                    .direct_dependencies(dependent)
+                    .iter()
+                    .all(|edge| edge.target() == &owner)
+            );
             assert!(
                 !child
                     .direct_dependents(&target)
@@ -1424,6 +1591,56 @@ mod type_dependency_tests {
         assert!(child.trigger(&reused).is_some());
         assert!(child.direct_dependencies(&trigger).is_empty());
         assert!(parent.trigger(&identity).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn type_cascade_removes_view_and_its_rules_reached_through_multiple_edges()
+    -> testresult::TestResult {
+        use crate::test_helpers::heavy::selected_root::selected_root;
+
+        let parent = schema_creation::apply(
+            schema_creation::child(selected_root()?),
+            r#"CREATE TYPE public.mood AS ENUM ('ok');
+             CREATE VIEW public.v AS SELECT NULL::public.mood AS value;
+             CREATE OR REPLACE RULE "_RETURN" AS ON SELECT TO public.v
+                 DO INSTEAD SELECT NULL::public.mood AS value;
+             CREATE RULE audit AS ON UPDATE TO public.v DO ALSO SELECT NULL::public.mood;"#,
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let view_name = FullName::with_schema("public", "v");
+        let view = parent.get_view_impl(&view_name).unwrap();
+        let owner = DependencyIdentity::View(view.id());
+        let rules = view.rules().unwrap().identities().to_vec();
+        assert_eq!(rules.len(), 2);
+        let target = named_type("mood", false);
+        for rule in &rules {
+            let dependent = DependencyIdentity::Rule(Arc::new(rule.clone()));
+            if rule.name().name().as_str() == "_RETURN" {
+                assert_edge(&parent, &dependent, &owner, DependencyKind::Internal);
+                assert_eq!(parent.direct_dependencies(&dependent).len(), 1);
+            } else {
+                assert_edge(&parent, &dependent, &owner, DependencyKind::Owned);
+                assert_edge(&parent, &dependent, &target, DependencyKind::Normal);
+            }
+        }
+
+        let parent = parent.freeze();
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP TYPE public.mood CASCADE;",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(child.get_view_impl(&view_name).is_none());
+        for rule in rules {
+            assert!(child.rule(&rule).is_none());
+            assert!(parent.rule(&rule).is_some());
+            assert!(
+                child
+                    .direct_dependencies(&DependencyIdentity::Rule(Arc::new(rule)))
+                    .is_empty()
+            );
+        }
         Ok(())
     }
 
@@ -2085,10 +2302,14 @@ impl SchemaFileContext {
                     (identity, action)
                 }
                 DropDependencyKind::Rule => {
-                    let Some(identity) = dependent.bound_identity() else {
+                    let Some(DependencyIdentity::Rule(identity)) = dependent.bound_identity()
+                    else {
                         continue;
                     };
-                    (identity.clone(), Arc::new(DependentRule))
+                    (
+                        DependencyIdentity::Rule(identity.clone()),
+                        Arc::new(DependentRule::new(identity.clone())),
+                    )
                 }
                 DropDependencyKind::Trigger => {
                     let Some(DependencyIdentity::Trigger(identity)) = dependent.bound_identity()
@@ -3177,11 +3398,26 @@ mod tests {
 
     #[test]
     fn preflight_rejects_a_mixed_cascade_before_any_removal_callback() -> testresult::TestResult {
+        #[derive(Debug)]
+        struct UnsupportedRemoval;
+
+        impl CatalogDependent for UnsupportedRemoval {
+            fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+                false
+            }
+
+            fn remove(
+                &self,
+                _context: &mut SchemaFileContext,
+                _source: DependencyRemovalSource<'_>,
+            ) -> Result<(), AnalysisError> {
+                panic!("unsupported removal must be rejected in preflight");
+            }
+        }
+
         let mut context = schema_creation::postgres(
             "CREATE TYPE public.free AS ENUM ('value');
-             CREATE TYPE public.used AS ENUM ('value');
-             CREATE TABLE public.consumer (items public.used[]);
-             CREATE RULE guard AS ON UPDATE TO public.consumer DO ALSO SELECT NULL::public.used[];",
+             CREATE TYPE public.used AS ENUM ('value');",
         )?;
         let free = FullName::with_schema("public", "free");
         let used = FullName::with_schema("public", "used");
@@ -3194,6 +3430,14 @@ mod tests {
                 DependencyIdentity::Relation(FullName::with_schema("public", "dependent")),
                 DependencyKind::Normal,
                 Arc::new(CountRemoval(calls.clone())),
+            ),
+        );
+        context.register_dependency(
+            DependencyIdentity::named_type(TypeReference::bound(used_id, false)),
+            DependencyRegistration::new(
+                DependencyIdentity::Relation(FullName::with_schema("public", "blocked")),
+                DependencyKind::Normal,
+                Arc::new(UnsupportedRemoval),
             ),
         );
         let context = checks::apply(

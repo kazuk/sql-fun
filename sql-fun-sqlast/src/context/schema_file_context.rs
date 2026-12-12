@@ -29,17 +29,18 @@ use crate::{
         AccessMethodDefinition, ActivationIdentity, ActivationMode, AlterIndex, AlterOperator,
         AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
         CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
-        CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateLanguage,
-        CreateOperator, CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation,
-        DropCast, DropExtension, DropOperator, EventTriggerDefinition, ExtensionMembershipChange,
+        CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
+        CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropCast,
+        DropExtension, DropOperator, EventTriggerDefinition, ExtensionMembershipChange,
         ForeignServerDefinition, FunctionTombstone, ImplicitChange, InsertConflict, Kind,
-        ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition, OperatorFamily,
-        OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant as SemOverloadVariant,
-        OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, Role,
-        RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle,
-        SourcePathWithSpan, TextSearchDictionaryDefinition, TextSearchTemplateDefinition,
-        TriggerIdentity, TypeReference, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
-        ViewLike, ViewMergeSupport, ViewTombstone, ViewUpdateSupport,
+        LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
+        OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
+        OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
+        ParameterConstraints, Role, RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr,
+        SourceFileHandle, SourcePathWithSpan, TextSearchDictionaryDefinition,
+        TextSearchTemplateDefinition, TriggerIdentity, TypeReference, VariableSet,
+        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone,
+        ViewUpdateSupport,
         cast::CreateCast,
         conflict_info::infer_from_catalog,
         conflict_masters::{
@@ -134,6 +135,7 @@ pub(super) struct SchemaCatalog {
     rules: std::collections::HashMap<RuleIdentity, Option<CreateRule>>,
     ownership: OwnershipCatalog,
     large_objects: std::collections::HashMap<u32, LargeObjectDeclarations>,
+    languages: std::collections::HashMap<FullName, Option<LanguageDefinition>>,
     event_triggers: std::collections::HashMap<String, Option<EventTriggerDefinition>>,
     foreign_data_wrappers: std::collections::HashMap<String, Option<CreateForeignDataWrapper>>,
     foreign_servers: std::collections::HashMap<String, Option<ForeignServerDefinition>>,
@@ -256,6 +258,7 @@ impl SchemaCatalog {
             rules: std::collections::HashMap::new(),
             ownership: Default::default(),
             large_objects: Default::default(),
+            languages: Default::default(),
             event_triggers: Default::default(),
             foreign_data_wrappers: Default::default(),
             foreign_servers: Default::default(),
@@ -1349,6 +1352,13 @@ impl BaseParseContext for SchemaCatalog {
             .unwrap_or_else(|| self.base.dependency_targets(dependent))
     }
 
+    fn language_definition(&self, name: &FullName) -> Option<&LanguageDefinition> {
+        match self.languages.get(name) {
+            Some(definition) => definition.as_ref(),
+            None => self.base.language_definition(name),
+        }
+    }
+
     fn registered_dependents(&self, target: &DependencyIdentity) -> &[DependencyRegistration] {
         if let DependencyIdentity::Type(reference) = target
             && reference
@@ -1926,8 +1936,8 @@ impl ParseContext for SchemaFileContext {
         self.inner.catalog.apply_extension_membership(change);
     }
 
-    fn register_language_dependencies(&mut self, language: &CreateLanguage) {
-        self.refresh_language_dependencies(language);
+    fn publish_language_definition(&mut self, definition: &LanguageDefinition, is_new: bool) {
+        self.store_language_definition(definition, is_new);
     }
 
     fn insert_owned_object(&mut self, definition: &OwnedObjectDefinition) {

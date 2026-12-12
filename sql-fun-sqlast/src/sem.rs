@@ -19,7 +19,7 @@ mod create_conversion;
 mod create_language;
 pub use conversion_encoding::{DefaultConversionKey, Encoding, EncodingPair};
 pub use create_conversion::{ConversionDefinition, ConversionFailure, CreateConversion};
-pub use create_language::CreateLanguage;
+pub use create_language::{CreateLanguage, LanguageDefinition};
 mod client_type;
 mod column_addition;
 mod column_constraints;

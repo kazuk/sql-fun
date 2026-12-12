@@ -10,6 +10,67 @@ use crate::{
     },
 };
 
+/// A validated PostgreSQL procedural language definition.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LanguageDefinition {
+    name: FullName,
+    trusted: bool,
+    handler: OwnershipIdentity,
+    inline: Option<OwnershipIdentity>,
+    validator: Option<OwnershipIdentity>,
+}
+
+impl LanguageDefinition {
+    /// Database-wide language name.
+    #[must_use]
+    pub const fn name(&self) -> &FullName {
+        &self.name
+    }
+
+    /// Whether the language was declared TRUSTED.
+    #[must_use]
+    pub const fn is_trusted(&self) -> bool {
+        self.trusted
+    }
+
+    /// The exact call handler.
+    #[must_use]
+    pub const fn handler(&self) -> &OwnershipIdentity {
+        &self.handler
+    }
+
+    /// The exact inline handler, when declared.
+    #[must_use]
+    pub const fn inline(&self) -> Option<&OwnershipIdentity> {
+        self.inline.as_ref()
+    }
+
+    /// The exact validator, when declared.
+    #[must_use]
+    pub const fn validator(&self) -> Option<&OwnershipIdentity> {
+        self.validator.as_ref()
+    }
+
+    pub(crate) fn routine_dependencies(&self) -> impl Iterator<Item = &OwnershipIdentity> {
+        std::iter::once(&self.handler)
+            .chain(&self.inline)
+            .chain(&self.validator)
+    }
+
+    pub(crate) fn is_system_required(name: &FullName) -> bool {
+        name.schema().is_none() && matches!(name.name().as_str(), "internal" | "c" | "sql")
+    }
+
+    pub(crate) fn resolve(name: &FullName, context: &impl ParseContext) -> OwnershipLookup {
+        let identity = OwnershipIdentity::named(ObjectKind::LANGUAGE, name);
+        if Self::is_system_required(name) || context.language_definition(name).is_some() {
+            OwnershipLookup::resolved(&identity)
+        } else {
+            identity.resolve(context)
+        }
+    }
+}
+
 /// An analyzed PostgreSQL procedural language declaration.
 #[derive(Debug, Clone)]
 pub struct CreateLanguage {
@@ -18,15 +79,8 @@ pub struct CreateLanguage {
     handler: OwnershipLookup,
     inline: Option<OwnershipLookup>,
     validator: Option<OwnershipLookup>,
-    effect: CatalogEffect,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum CatalogEffect {
-    Reject,
-    Insert,
-    // The ownership catalog projects only identity and owner.
-    RetainIdentity,
+    definition: Option<Box<LanguageDefinition>>,
+    is_new: bool,
 }
 
 impl CreateLanguage {
@@ -63,14 +117,16 @@ impl CreateLanguage {
     /// Whether the declaration can update the current catalog.
     #[must_use]
     pub const fn is_applicable(&self) -> bool {
-        !matches!(self.effect, CatalogEffect::Reject)
+        self.definition.is_some()
     }
 
-    pub(crate) const fn is_new(&self) -> bool {
-        matches!(self.effect, CatalogEffect::Insert)
+    /// The validated definition, when the declaration can be applied.
+    #[must_use]
+    pub fn definition(&self) -> Option<&LanguageDefinition> {
+        self.definition.as_deref()
     }
 
-    pub(crate) fn routine_dependencies(&self) -> impl Iterator<Item = &OwnershipIdentity> {
+    fn routine_dependencies(&self) -> impl Iterator<Item = &OwnershipIdentity> {
         std::iter::once(&self.handler)
             .chain(&self.inline)
             .chain(&self.validator)
@@ -113,9 +169,9 @@ impl CreateLanguage {
         } else {
             false
         };
-        let exists = !context
-            .ownership_definitions(ObjectKind::LANGUAGE, &name)
-            .is_empty();
+        let exists = LanguageDefinition::resolve(&name, context)
+            .identity()
+            .is_some();
         let duplicate = !*syntax.replace() && exists;
         if duplicate {
             Self::report(context, format!("language {name} already exists"))?;
@@ -128,18 +184,29 @@ impl CreateLanguage {
                 .as_ref()
                 .is_none_or(|binding| binding.identity().is_some())
             && !duplicate;
-        let effect = match (applicable, exists) {
-            (false, _) => CatalogEffect::Reject,
-            (true, false) => CatalogEffect::Insert,
-            (true, true) => CatalogEffect::RetainIdentity,
-        };
+        let definition = handler.identity().filter(|_| applicable).map(|handler| {
+            Box::new(LanguageDefinition {
+                name: name.clone(),
+                trusted: *syntax.trusted(),
+                handler: handler.clone(),
+                inline: match &inline {
+                    Some(binding) => binding.identity().cloned(),
+                    None => None,
+                },
+                validator: match &validator {
+                    Some(binding) => binding.identity().cloned(),
+                    None => None,
+                },
+            })
+        });
         Ok(Self {
             name,
             trusted: *syntax.trusted(),
             handler,
             inline,
             validator,
-            effect,
+            definition,
+            is_new: !exists,
         })
     }
 
@@ -179,20 +246,25 @@ impl CreateLanguage {
         mut context: C,
     ) -> Result<AstAndContextPair<C>, AnalysisError> {
         let statement = Self::analyze(syntax, &mut context)?;
-        if statement.is_new() {
-            let identity = OwnershipIdentity::named(ObjectKind::LANGUAGE, statement.name());
+        statement.publish(&mut context);
+        Ok(AstAndContextPair::new(
+            SemAst::CreateLanguage(Box::new(statement)),
+            context,
+        ))
+    }
+
+    pub(crate) fn publish(&self, context: &mut impl ParseContext) {
+        let Some(definition) = self.definition() else {
+            return;
+        };
+        if self.is_new {
+            let identity = OwnershipIdentity::named(ObjectKind::LANGUAGE, definition.name());
             context.insert_owned_object(&OwnedObjectDefinition::new(
                 &identity,
                 Some(&OwnerSpecification::current_user()),
             ));
         }
-        if statement.is_applicable() {
-            context.register_language_dependencies(&statement);
-        }
-        Ok(AstAndContextPair::new(
-            SemAst::CreateLanguage(Box::new(statement)),
-            context,
-        ))
+        context.publish_language_definition(definition, self.is_new);
     }
 
     pub(crate) fn visit_references<V: SemanticVisitor>(

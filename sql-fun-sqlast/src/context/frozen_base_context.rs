@@ -724,6 +724,13 @@ macro_rules! forward_catalog_reads {
                 self.$catalog().local_named_objects(visit);
             }
 
+            fn language_definition(
+                &self,
+                name: &crate::names::FullName,
+            ) -> Option<&crate::sem::LanguageDefinition> {
+                self.$catalog().language_definition(name)
+            }
+
             fn dependency_targets(
                 &self,
                 dependent: &crate::context::dependency::DependencyIdentity,

@@ -7,9 +7,9 @@ use crate::{
     names::FullName,
     sem::{
         AlterFunction, ColumnCollection, FunctionOverloadCollection, FunctionVolatility,
-        ObjectPrivilegeDeclaration, OverloadVariant, OwnerSpecification, OwnershipIdentity,
-        ParallelSafety, ParseContext, SourcePathWithSpan, TypeDefinition,
-        type_system::ArgumentBindingCollection,
+        LanguageDefinition, ObjectPrivilegeDeclaration, OverloadVariant, OwnerSpecification,
+        OwnershipIdentity, OwnershipLookup, ParallelSafety, ParseContext, SourcePathWithSpan,
+        TypeDefinition, type_system::ArgumentBindingCollection,
     },
 };
 
@@ -17,7 +17,7 @@ use crate::{
 #[derive(Debug, Clone)]
 pub struct CreateFunction {
     replace: bool,
-    language_dependency: Option<FullName>,
+    language: Option<OwnershipLookup>,
     outcome: FunctionDeclarationOutcome,
     parallel_safety: Option<ParallelSafety>,
     volatility: Option<FunctionVolatility>,
@@ -175,7 +175,7 @@ impl CreateFunction {
     ) -> Self {
         Self {
             replace: false,
-            language_dependency: None,
+            language: None,
             outcome: FunctionDeclarationOutcome::default(),
             parallel_safety: None,
             volatility: None,
@@ -322,8 +322,19 @@ impl CreateFunction {
         true
     }
 
-    pub(crate) const fn language_dependency(&self) -> Option<&FullName> {
-        self.language_dependency.as_ref()
+    /// Completed lookup for an explicitly declared language.
+    #[must_use]
+    pub const fn language(&self) -> Option<&OwnershipLookup> {
+        self.language.as_ref()
+    }
+
+    pub(crate) fn language_dependency(&self) -> Option<&FullName> {
+        let name = self.language()?.identity()?.name();
+        if LanguageDefinition::is_system_required(name) {
+            None
+        } else {
+            Some(name)
+        }
     }
 
     pub(crate) fn split_definitions(&self) -> Vec<Self> {

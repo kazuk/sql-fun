@@ -6,15 +6,15 @@ use crate::sem::create_function::ImplicitShell;
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{
-        Dialect, ObjectKind, TypeName,
+        Dialect, TypeName,
         ddl::{Function as AstFunction, FunctionOption as AstFunctionOption},
     },
-    context::{ParseContext, dependency::DependencyIdentity},
+    context::ParseContext,
     names::{FullName, SchemaName},
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, CreateFunction,
-        FunctionOverloadCollection, FunctionParam, FunctionVolatility, OverloadVariant,
-        OwnershipIdentity, ParallelSafety, SemAst, TypeDefinition, TypeReference,
+        FunctionOverloadCollection, FunctionParam, FunctionVolatility, LanguageDefinition,
+        OverloadVariant, ParallelSafety, SemAst, TypeDefinition, TypeReference,
         problem::CreationProblem,
     },
 };
@@ -67,7 +67,7 @@ impl CreateFunction {
         context.finish_analysis(result)
     }
 
-    fn analyze_declaration(
+    pub(crate) fn analyze_declaration(
         ast: &AstFunction,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
@@ -82,7 +82,7 @@ impl CreateFunction {
             && let Some(conflict) = function.declaration_conflict(context)
         {
             outcome = FunctionDeclarationOutcome::Rejected(
-                "routine signature conflicts with an existing declaration".to_owned(),
+                "routine declaration conflicts with the existing catalog".to_owned(),
             );
             context.report_analysis_problem(conflict)?;
         }
@@ -98,14 +98,10 @@ impl CreateFunction {
         for option in ast.options() {
             match option {
                 AstFunctionOption::Language(name) => {
-                    let name = FullName::from_local_name(name);
-                    if !DependencyIdentity::is_pinned_language(&name) {
-                        let requested = OwnershipIdentity::named(ObjectKind::LANGUAGE, &name);
-                        self.language_dependency = requested
-                            .resolve(context)
-                            .identity()
-                            .map(|identity| identity.name().clone());
-                    }
+                    self.language = Some(LanguageDefinition::resolve(
+                        &FullName::from_local_name(name),
+                        context,
+                    ));
                 }
                 AstFunctionOption::Parallel(_) => {
                     self.parallel_safety = Some(ParallelSafety::try_from(option)?);
@@ -130,17 +126,29 @@ impl CreateFunction {
         let existing = context.routine_definitions(&name);
         let mut candidates = Vec::new();
         for candidate in self.split_definitions() {
-            if let Some(previous) = candidate.previous_definition(&existing, &candidates)
-                && (!self.replace() || !candidate.can_replace(previous))
-            {
-                let span = context
-                    .get_source_path_with_span()
-                    .map_or(StringSpan::default(), |source| *source.span());
-                return Some(AnalysisProblem::creation(CreationProblem::routine(
-                    &name,
-                    &candidate.ownership_identity(&name),
-                    &span,
-                )));
+            if let Some(previous) = candidate.previous_definition(&existing, &candidates) {
+                if !self.replace() || !candidate.can_replace(previous) {
+                    let span = context
+                        .get_source_path_with_span()
+                        .map_or(StringSpan::default(), |source| *source.span());
+                    return Some(AnalysisProblem::creation(CreationProblem::routine(
+                        &name,
+                        &candidate.ownership_identity(&name),
+                        &span,
+                    )));
+                }
+                if previous.language_dependency().is_some()
+                    && let Some(lookup) = candidate.language()
+                    && lookup.identity().is_none()
+                {
+                    return Some(AnalysisProblem::invalid_function_signature(
+                        &name,
+                        format!(
+                            "could not resolve replacement language: {}",
+                            lookup.diagnostic_message()
+                        ),
+                    ));
+                }
             }
             candidates.push(candidate);
         }

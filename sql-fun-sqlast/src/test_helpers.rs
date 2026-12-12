@@ -60,6 +60,7 @@ pub(crate) mod indirection;
 pub(crate) mod insert;
 pub(crate) mod insert_join_and_key_semantics;
 pub(crate) mod insert_views;
+pub(crate) mod language;
 pub(crate) mod membership;
 pub(crate) mod merge_assignments;
 pub(crate) mod merge_statements;

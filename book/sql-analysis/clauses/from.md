@@ -127,6 +127,9 @@ establish ordinary CLI support. Loading the bundled
 [SYSTEM_TIME](../../postgres-extensions/bundled/tsm_system_time.md) extension
 does not supply the missing CLI metadata
 ([#895](https://github.com/kazuk/sql-fun/issues/895)).
+Stored-query dependencies on the sampling handler are not registered, even
+when the library resolves the sampling method
+([#1582](https://github.com/kazuk/sql-fun/issues/1582)).
 
 ## Dialect and engine-specific behavior
 

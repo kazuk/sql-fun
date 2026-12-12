@@ -567,7 +567,9 @@ impl FunctionInfoRead for BaseContext {
 
     fn get_function_impl(&self, name: &FullName) -> Option<FunctionOverloadCollection> {
         let create_function = self.functions.find_function_by_name(name, &self.types)?;
-        Some(create_function.overloads().clone())
+        let mut overloads = FunctionOverloadCollection::default();
+        create_function.append_bound_overloads(create_function.name(), &mut overloads);
+        Some(overloads)
     }
 }
 

@@ -117,6 +117,9 @@ mod implementation {
         ) -> Result<(), AnalysisError> {
             if let Some(name) = self.resolution.function_identity() {
                 visitor.schema_function(name)?;
+                if let Some(overload) = &self.overload {
+                    overload.visit_routine_call(visitor)?;
+                }
             }
             self.modifiers.visit(visitor)
         }
@@ -372,6 +375,9 @@ mod implementation {
         ) -> Result<(), AnalysisError> {
             if let Some(name) = self.name_resolution.function_identity() {
                 visitor.schema_function(name)?;
+                if let Some(overload) = &self.overload {
+                    overload.visit_routine_call(visitor)?;
+                }
             }
             for arg in self.args.iter() {
                 arg.arg_expr.visit(visitor)?;

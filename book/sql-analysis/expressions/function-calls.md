@@ -138,6 +138,16 @@ unavailable implicit conversion.
 [Parameter diagnostics](parameters.md#diagnostics) also apply to deferred calls.
 Clause pages document diagnostics from FILTER/ordering/window expressions.
 
+## Stored routine dependencies
+
+PostgreSQL schema analysis records the selected routine overload for references
+in ordinary rule bodies, ordinary and materialized view queries, and view
+column defaults. These semantic dependencies include resolved builtin
+routines, including pinned routines. PostgreSQL can omit physical `pg_depend`
+rows for pinned objects even when an expression references them. Routine
+removal through the dependency graph is tracked in
+[#1185](https://github.com/kazuk/sql-fun/issues/1185).
+
 [call_argument_unknown_name]: ../../diagnostics/call_argument_unknown_name.md
 [call_argument_missing_required]: ../../diagnostics/call_argument_missing_required.md
 [call_argument_assigned_twice]: ../../diagnostics/call_argument_assigned_twice.md

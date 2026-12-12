@@ -72,9 +72,15 @@ SELECT 'public."Item List"'::regclass, 'public.lookup(integer)'::regprocedure;
 SQL NULL, numeric OIDs, and runtime expression values have no name-based
 binding. A name absent from the selected catalog has no bound reference.
 Routine argument type modifiers that sql-fun cannot validate do not produce a
-bound routine reference. Other PostgreSQL OID alias types and remaining binding
-coverage are tracked
-in [#1557](https://github.com/kazuk/sql-fun/issues/1557).
+bound routine reference.
+
+Table, view, materialized view, and sequence bindings retain catalog identities
+that survive supported renames. Indexes and composite backing relations are
+bound by qualified name. Routine references are bound by qualified name and
+input signature. After a rename, these name-based references can become stale.
+If a later catalog layer reuses the old name or signature, the retained
+identity can match the replacement. These limits and remaining OID alias coverage are tracked in
+[#1557](https://github.com/kazuk/sql-fun/issues/1557).
 
 ## Dialect and engine-specific behavior
 

@@ -207,7 +207,7 @@ mod test_implicit_array_cast_nullability {
         };
         let target_array = target.array_type();
         let options = TestParseContext::default().with_postgres_version("18");
-        let context = SchemaFileContext::new(
+        let mut context = SchemaFileContext::new(
             std::path::Path::new("implicit-array.sql"),
             &FrozenBaseContext::from(catalog),
             options.get_args(),
@@ -223,11 +223,12 @@ mod test_implicit_array_cast_nullability {
                 .may_return_null_for_non_null_input(&context)
         );
         let converted = SemScalarExpr::implicit_cast_with_conversion(
-            &context,
+            &mut context,
             &target_array,
             &source,
             Some(&conversion),
-        );
+        )
+        .unwrap();
         let SemScalarExpr::ImplicitCast(cast) = &converted else {
             panic!("expected implicit cast");
         };

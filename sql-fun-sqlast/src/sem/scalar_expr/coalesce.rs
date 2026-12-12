@@ -88,7 +88,7 @@ impl CoalesceExpr {
                 Ok(target) => {
                     value.coalesce_type = Some(target.clone());
                     value.types = Some(ResolvedTypes::exact(&target));
-                    value.coerce(context, &target);
+                    value.coerce(context, &target)?;
                 }
                 Err(_) => {
                     value.types = Some(ResolvedTypes::types([]));
@@ -392,14 +392,19 @@ impl CoalesceExpr {
         self.node = None;
     }
 
-    fn coerce(&mut self, context: &impl ParseContext, target: &TypeReference) {
+    fn coerce(
+        &mut self,
+        context: &mut impl ParseContext,
+        target: &TypeReference,
+    ) -> Result<(), AnalysisError> {
         for argument in &mut self.arg_exprs {
             if argument.get_type().as_ref() != Some(target)
                 || SemScalarExpr::common_type_input(argument) == Some(CommonType::unknown())
             {
-                *argument = SemScalarExpr::wrap_resolved_implicit_cast(context, target, argument);
+                *argument = SemScalarExpr::wrap_resolved_implicit_cast(context, target, argument)?;
             }
         }
+        Ok(())
     }
 
     pub(crate) fn walk<V: SemanticVisitorMut>(
@@ -495,18 +500,19 @@ mod test_parameter_constraints {
 impl CoalesceExpr {
     pub(crate) fn apply_constraints(
         &mut self,
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         constraints: &ParameterConstraints,
-    ) {
+    ) -> Result<(), AnalysisError> {
         let Some(node) = self.node else {
-            return;
+            return Ok(());
         };
         let types = constraints.node_domain(node).clone();
         self.coalesce_type = types.single_type();
         self.types = Some(types.into());
         if let Some(target) = self.coalesce_type.clone() {
-            self.coerce(context, &target);
+            self.coerce(context, &target)?;
         }
+        Ok(())
     }
 }
 

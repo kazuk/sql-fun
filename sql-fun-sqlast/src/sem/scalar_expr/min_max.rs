@@ -42,7 +42,7 @@ impl MinMaxExpr {
             match Self::common_type(context, &inputs) {
                 Ok(ty) => {
                     value.types = ResolvedTypes::exact(&ty);
-                    value.coerce(context, &ty);
+                    value.coerce(context, &ty)?;
                 }
                 Err(problem) => {
                     context.report_analysis_problem(AnalysisProblem::min_max(problem))?
@@ -150,16 +150,21 @@ mod comparison_knowledge_tests {
 }
 
 impl MinMaxExpr {
-    fn coerce(&mut self, context: &impl ParseContext, target: &TypeReference) {
+    fn coerce(
+        &mut self,
+        context: &mut impl ParseContext,
+        target: &TypeReference,
+    ) -> Result<(), AnalysisError> {
         for argument in &mut self.arguments {
             if argument
                 .get_type()
                 .is_none_or(|ty| !ty.same_catalog_type(target, context))
                 || SemScalarExpr::common_type_input(argument) == Some(CommonType::unknown())
             {
-                *argument = SemScalarExpr::wrap_resolved_implicit_cast(context, target, argument);
+                *argument = SemScalarExpr::wrap_resolved_implicit_cast(context, target, argument)?;
             }
         }
+        Ok(())
     }
 
     pub(crate) fn walk<V: SemanticVisitorMut>(
@@ -198,15 +203,16 @@ impl MinMaxExpr {
     }
     pub(crate) fn apply_constraints(
         &mut self,
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         constraints: &ParameterConstraints,
-    ) {
+    ) -> Result<(), AnalysisError> {
         if let Some(node) = self.node {
             self.types = constraints.node_domain(node).into();
             if let Some(ty) = self.types.single_type() {
-                self.coerce(context, &ty);
+                self.coerce(context, &ty)?;
             }
         }
+        Ok(())
     }
 }
 

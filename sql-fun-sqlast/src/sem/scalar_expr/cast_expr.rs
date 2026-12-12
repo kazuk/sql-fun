@@ -51,14 +51,24 @@ impl ImplicitCastExpr {
 
     pub(super) fn with_conversion(
         mut self,
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         conversion: Option<&ResolvedCast>,
-    ) -> Self {
-        self.oid_alias = OidAliasBinding::resolve(context, &self.cast_target, &self.value);
+    ) -> Result<Self, AnalysisError> {
+        self.bind_oid_alias(context)?;
         if let Some(conversion) = conversion {
             self.set_conversion(context, conversion);
         }
-        self
+        Ok(self)
+    }
+
+    pub(super) fn bind_oid_alias(
+        &mut self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if self.oid_alias == OidAliasBinding::NotApplicable {
+            self.oid_alias = OidAliasBinding::analyze(context, &self.cast_target, &self.value)?;
+        }
+        Ok(())
     }
 
     pub(super) fn set_conversion(
@@ -173,12 +183,12 @@ impl TypeCastExpr {
 
     pub(super) fn with_conversion(
         mut self,
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         conversion: Option<&ResolvedCast>,
-    ) -> Self {
-        self.oid_alias = OidAliasBinding::resolve(context, &self.target_type, &self.arg);
+    ) -> Result<Self, AnalysisError> {
+        self.oid_alias = OidAliasBinding::analyze(context, &self.target_type, &self.arg)?;
         self.set_conversion(context, conversion);
-        self
+        Ok(self)
     }
 
     fn set_conversion(&mut self, context: &impl ParseContext, conversion: Option<&ResolvedCast>) {
@@ -286,14 +296,6 @@ fn cast_nullability(result_may_be_null: bool, operand: &SemScalarExpr) -> Option
 }
 
 impl TypeCastExpr {
-    pub(super) fn report_oid_alias_problem(
-        &self,
-        context: &mut impl ParseContext,
-    ) -> Result<(), AnalysisError> {
-        self.oid_alias
-            .report_problem(context, &self.target_type, &self.arg)
-    }
-
     pub(super) fn invalid_oid_alias(&self) -> bool {
         self.oid_alias == OidAliasBinding::InvalidLiteral
     }
@@ -318,14 +320,6 @@ impl TypeCastExpr {
 }
 
 impl ImplicitCastExpr {
-    pub(super) fn report_oid_alias_problem(
-        &self,
-        context: &mut impl ParseContext,
-    ) -> Result<(), AnalysisError> {
-        self.oid_alias
-            .report_problem(context, &self.cast_target, &self.value)
-    }
-
     pub(super) fn invalid_oid_alias(&self) -> bool {
         self.oid_alias == OidAliasBinding::InvalidLiteral
     }

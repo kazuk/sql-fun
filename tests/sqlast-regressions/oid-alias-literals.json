@@ -54,5 +54,45 @@
         }
       ]
     }
+  },
+  {
+    "name": "malformed-insert-assignment",
+    "sql": "INSERT INTO public.oid_alias_assignments VALUES ('public.')",
+    "expected": {
+      "diagnostics": [
+        "invalid_oid_alias_literal"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "malformed-update-assignment",
+    "sql": "UPDATE public.oid_alias_assignments SET target = 'public.'",
+    "expected": {
+      "diagnostics": [
+        "invalid_oid_alias_literal"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "malformed-operator-operand",
+    "sql": "SELECT 'public.' OPERATOR(public.===) 'public.oid_alias_source'::regclass AS target",
+    "expected": {
+      "diagnostics": [
+        "invalid_oid_alias_literal"
+      ],
+      "columns": [
+        {
+          "name": "target",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bool",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
   }
 ]

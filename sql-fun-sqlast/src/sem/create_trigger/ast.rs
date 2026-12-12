@@ -328,7 +328,7 @@ impl SemCreateTrigger {
                     context,
                     &PgBuiltInType::bool(),
                     predicate,
-                );
+                )?;
             } else {
                 SemScalarExpr::implicit_cast_resolved(context, &PgBuiltInType::bool(), predicate)?;
             }

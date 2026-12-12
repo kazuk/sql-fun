@@ -1867,7 +1867,7 @@ impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for Collector<'_
                     ty,
                     value,
                     conversion.as_ref(),
-                );
+                )?;
             }
         }
         Ok(())
@@ -2084,7 +2084,7 @@ impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for Finalizer<'_
     }
 
     fn set_operation(&mut self, query: &mut SetOperationQuery) -> Result<(), AnalysisError> {
-        query.apply_constraints(self.context, self.constraints);
+        query.apply_constraints(self.context, self.constraints)?;
         query.validate_recursive_types(self.context)
     }
 
@@ -2130,7 +2130,7 @@ impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for Finalizer<'_
         Ok(())
     }
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
-        expression.apply_constraints(self.context, self.constraints);
+        expression.apply_constraints(self.context, self.constraints)?;
         expression.finalize_bindings(self.context)?;
         expression.validate_collation(self.context)
     }

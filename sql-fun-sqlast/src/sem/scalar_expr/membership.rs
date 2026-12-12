@@ -258,36 +258,29 @@ impl MembershipComparison {
     }
     fn apply_constraints(
         &mut self,
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         constraints: &ParameterConstraints,
-    ) {
+    ) -> Result<(), AnalysisError> {
         let mut visitor = ApplyConstraints {
             context,
             constraints,
         };
-        // This visitor has no fallible operations.
-        self.left
-            .walk(&mut visitor)
-            .expect("constraint application");
-        self.right
-            .walk(&mut visitor)
-            .expect("constraint application");
+        self.left.walk(&mut visitor)?;
+        self.right.walk(&mut visitor)?;
         if let Some(expression) = &mut self.expression {
-            expression
-                .walk(&mut visitor)
-                .expect("constraint application");
+            expression.walk(&mut visitor)?;
         }
+        Ok(())
     }
 }
 
 struct ApplyConstraints<'a, C> {
-    context: &'a C,
+    context: &'a mut C,
     constraints: &'a ParameterConstraints,
 }
 impl<C: ParseContext> SemanticVisitorMut for ApplyConstraints<'_, C> {
     fn expression(&mut self, value: &mut SemScalarExpr) -> Result<(), AnalysisError> {
-        value.apply_constraints(self.context, self.constraints);
-        Ok(())
+        value.apply_constraints(self.context, self.constraints)
     }
 }
 
@@ -597,7 +590,7 @@ impl MembershipExpr {
             let right = if common_indices.contains(&index)
                 && let Some(target) = &target
             {
-                SemScalarExpr::wrap_resolved_implicit_cast(context, target, value)
+                SemScalarExpr::wrap_resolved_implicit_cast(context, target, value)?
             } else {
                 value.clone()
             };
@@ -723,15 +716,16 @@ impl MembershipExpr {
     }
     pub(crate) fn apply_constraints(
         &mut self,
-        context: &impl ParseContext,
+        context: &mut impl ParseContext,
         constraints: &ParameterConstraints,
-    ) {
+    ) -> Result<(), AnalysisError> {
         if let Some(node) = self.node {
             self.types = constraints.node_domain(node).into();
         }
         for comparison in &mut self.comparisons {
-            comparison.apply_constraints(context, constraints);
+            comparison.apply_constraints(context, constraints)?;
         }
+        Ok(())
     }
     pub(super) fn canonicalize_grouping_key(&mut self) {
         self.node = None;

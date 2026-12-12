@@ -234,7 +234,7 @@ impl XmlOperand {
                     target,
                     &self.expression,
                     conversion.as_ref(),
-                );
+                )?;
             } else {
                 context.report_analysis_problem(AnalysisProblem::query(
                     QueryProblem::InvalidDocument(DocumentProblem::XmlOperandType),

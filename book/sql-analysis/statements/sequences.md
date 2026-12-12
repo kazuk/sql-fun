@@ -62,10 +62,6 @@ owning column and role owner, and bound column defaults follow the new name.
 Defaults that look up a sequence name at runtime still use their original
 expression.
 
-A view query that binds a sequence reference keeps its dependency on that
-sequence after a rename and after subsequent alterations to the view. Reusing
-the former name creates a separate sequence with its own dependencies.
-
 ## Drop sequences
 
 `DROP SEQUENCE [IF EXISTS] name [, ...] [CASCADE | RESTRICT]` removes the
@@ -85,16 +81,11 @@ A removed sequence is absent from subsequent analysis and object listings for
 the resulting schema layer. An earlier schema layer still contains its
 original definition. The name can be reused in the resulting layer.
 
-A view query that binds a sequence reference, such as
-`nextval('public.item_ids'::regclass)`, also prevents removal under
-`RESTRICT`. With `CASCADE`, the dependent view is removed along with the
-sequence. A query that looks up a sequence name at runtime does not establish
-this dependency.
-
-A sequence reference in a view column default set by `ALTER VIEW` does not
-currently block `RESTRICT`. `CASCADE` can remove the sequence while leaving
-the view's default in place. [#1550](https://github.com/kazuk/sql-fun/issues/1550)
-tracks this behavior.
+A sequence used only in a view query or column default does not block
+`RESTRICT`, even for a statically bound reference such as
+`nextval('public.item_ids'::regclass)`. `CASCADE` can remove the sequence
+while leaving the view or its default in the analyzed catalog.
+[#1550](https://github.com/kazuk/sql-fun/issues/1550) tracks this behavior.
 
 ## Moving a sequence to another schema
 

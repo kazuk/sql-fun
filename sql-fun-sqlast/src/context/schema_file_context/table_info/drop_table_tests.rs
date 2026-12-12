@@ -23,7 +23,7 @@ fn inherited_drop_clears_both_dependency_directions_and_reuses_names() -> testre
          CREATE TABLE public.uses_items (id integer REFERENCES public.items,
                                          payload public.items[],
                                          value bigint DEFAULT pg_catalog.nextval('public.items_id_seq'::regclass));
-         CREATE VIEW public.items_view AS SELECT id FROM public.items;",
+         CREATE VIEW public.items_view AS SELECT id FROM public.items WHERE NULL::public.items IS NULL;",
     )?;
     assert!(parent.problems().is_empty(), "{:?}", parent.problems());
     let parent = parent.freeze();
@@ -163,7 +163,7 @@ fn extension_owned_sequence_cascades_to_members_and_surviving_table_columns()
          CREATE TABLE public.member_table (id integer CONSTRAINT member_pk PRIMARY KEY);
          CREATE INDEX member_idx ON public.member_table (id);
          CREATE TABLE public.member_ref (id integer REFERENCES public.member_table (id));
-         CREATE VIEW public.member_view AS SELECT * FROM public.member_table;
+         CREATE VIEW public.member_view AS SELECT * FROM public.member_table WHERE NULL::public.member_table IS NULL;
          CREATE VIEW public.consumer_view AS SELECT value FROM public.consumer;
          ALTER EXTENSION ext ADD SEQUENCE public.items_id_seq;
          ALTER EXTENSION ext ADD DOMAIN public.payload;

@@ -45,8 +45,6 @@ pub enum DependencyIdentity {
     Type(TypeReference),
     /// An exact routine overload.
     Routine(Arc<OwnershipIdentity>),
-    /// A view default that references a relation or its row type.
-    ViewDefault(ViewId),
     /// A default of a named column in a bound ordinary view.
     ViewColumnDefault(ViewId, ColumnName),
     /// A constraint identified by its canonical table and local constraint name.
@@ -276,10 +274,9 @@ impl DependencyIdentity {
             Self::OperatorFamilySortMembers(identity) => Some(identity.referencing_family().name()),
             Self::Rule(identity) => Some(identity.name()),
             Self::Trigger(identity) => Some(identity.name()),
-            Self::View(id)
-            | Self::ViewDefault(id)
-            | Self::ViewColumn(id, _)
-            | Self::ViewColumnDefault(id, _) => Some(context.get_view_by_id(*id)?.0),
+            Self::View(id) | Self::ViewColumn(id, _) | Self::ViewColumnDefault(id, _) => {
+                Some(context.get_view_by_id(*id)?.0)
+            }
             _ => self.relation_name(),
         }?;
         Some(name.into())
@@ -331,7 +328,6 @@ impl DependencyIdentity {
             | Self::View(_)
             | Self::Rule(_)
             | Self::Trigger(_)
-            | Self::ViewDefault(_)
             | Self::ViewColumnDefault(..) => None,
         }
     }
@@ -470,10 +466,6 @@ impl<'a> DependencyRemovalSource<'a> {
             statement: RemovalStatement::DropExtension(statement),
             dependents: &[],
         }
-    }
-
-    pub(crate) const fn is_table_drop(self) -> bool {
-        matches!(self.statement, RemovalStatement::DropTable(_))
     }
 
     pub(crate) fn blocks_extension_removal(

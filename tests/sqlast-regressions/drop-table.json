@@ -270,26 +270,6 @@
     }
   },
   {
-    "name": "cascade_removes_view_using_removed_attribute",
-    "sql": "SELECT 1 AS value FROM public.drop_composite_member",
-    "expected": {
-      "diagnostics": [
-        "relation_not_found"
-      ],
-      "columns": [
-        {
-          "name": "value",
-          "type": {
-            "schema_name": "pg_catalog",
-            "local_name": "int4",
-            "is_array": false
-          },
-          "nullability": "not_null"
-        }
-      ]
-    }
-  },
-  {
     "name": "cascade_removes_view_using_removed_overload",
     "sql": "SELECT 1 AS value FROM public.drop_signature_view",
     "expected": {

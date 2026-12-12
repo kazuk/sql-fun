@@ -29,9 +29,9 @@ use crate::{
         AccessMethodDefinition, ActivationIdentity, ActivationMode, AlterIndex, AlterOperator,
         AlterOwner, AnalysisError, AnalysisProblem, AnalysisState, CascadeRemoval, CascadeTarget,
         CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
-        CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
-        CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropCast,
-        DropExtension, DropOperator, ExtensionMembershipChange, ForeignServerDefinition,
+        CreateEventTrigger, CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex,
+        CreateOperator, CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation,
+        DropCast, DropExtension, DropOperator, ExtensionMembershipChange, ForeignServerDefinition,
         FunctionTombstone, ImplicitChange, InsertConflict, Kind, ObjectPrivilegeChange,
         OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
         OperatorIdentity, OperatorLinks, OverloadVariant as SemOverloadVariant,
@@ -62,6 +62,7 @@ mod column_rename_tests;
 #[cfg(test)]
 mod creation_tests;
 mod dependency;
+mod event_trigger_info;
 mod func_info;
 #[cfg(test)]
 mod name_identity_tests;
@@ -130,6 +131,7 @@ pub(super) struct SchemaCatalog {
     rules: std::collections::HashMap<RuleIdentity, Option<CreateRule>>,
     ownership: OwnershipCatalog,
     large_objects: std::collections::HashMap<u32, LargeObjectDeclarations>,
+    event_triggers: std::collections::HashMap<String, Option<CreateEventTrigger>>,
     foreign_data_wrappers: std::collections::HashMap<String, CreateForeignDataWrapper>,
     foreign_servers: std::collections::HashMap<String, ForeignServerDefinition>,
     configured_roles: ConfiguredRoles,
@@ -250,6 +252,7 @@ impl SchemaCatalog {
             rules: std::collections::HashMap::new(),
             ownership: Default::default(),
             large_objects: Default::default(),
+            event_triggers: Default::default(),
             foreign_data_wrappers: Default::default(),
             foreign_servers: Default::default(),
             configured_roles: metadata.into(),

@@ -560,6 +560,12 @@ macro_rules! forward_catalog_reads {
             }
         }
 
+        impl crate::context::EventTriggerInfoRead for $context {
+            fn event_trigger(&self, name: &str) -> Option<&crate::sem::CreateEventTrigger> {
+                self.$catalog().event_trigger(name)
+            }
+        }
+
         impl crate::context::ForeignDataWrapperInfoRead for $context {
             fn foreign_data_wrapper(
                 &self,

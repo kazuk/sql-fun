@@ -24,6 +24,7 @@ use crate::{
         do_statement::DoStatement,
         document::DocumentExpr,
         drop_cast::DropCast,
+        event_trigger::EventTrigger,
         operator_family::{AlterOperatorFamily, CreateOperatorFamily},
         text_search_declaration::TextSearchDeclaration,
     },
@@ -819,6 +820,9 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
         }
         if let Some(merge) = value.as_merge_stmt().as_inner() {
             return Ok(Self::merge(Merge::try_from_with_tokens(&merge, tokens)?));
+        }
+        if let Some(trigger) = value.as_create_event_trig_stmt().as_inner() {
+            return Ok(Self::CreateEventTrigger(EventTrigger::try_from(&trigger)?));
         }
         if let Some(trigger) = value.as_create_trig_stmt().as_inner() {
             return Ok(Self::create_trigger(CreateTrigger::try_from_with_tokens(

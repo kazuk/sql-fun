@@ -193,3 +193,4 @@ sequence-set-schema	project	sequence-set-schema.sql	11	17,18,19
 sequence-view-ownership	project	sequence-view-ownership.sql	4	17,18,19
 type-drops	project	type-drops.sql	25	17,18,19
 oid-alias-literals	project	oid-alias-literals.sql	7	17,18,19
+event-trigger-membership	project	event-trigger-membership.sql	9	17,18,19

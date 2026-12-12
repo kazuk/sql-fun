@@ -16,17 +16,17 @@ use crate::{
         AccessMethodDefinition, AlterIndex, AlterOwner, AlterSequence, AlterTable, AlterView,
         AnalysisError, AnalysisProblem, AnalysisState, BinaryOperatorDefinition, CastContext,
         CastDefinition, CatalogNameLookup, ColumnDefinition, Comment, CreateCompositeType,
-        CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper, CreateFunction,
-        CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
-        CreateTrigger, CreateView, CursorInfo, DataSource, DropExtension, DropSequence, DropTable,
-        DropType, DropView, ExtensionMembershipChange, ForeignServerDefinition, FromClause,
-        FunctionOverloadCollection, FunctionParam, InsertArbiter, InsertInferenceModifiers, Kind,
-        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OverloadVariant,
-        OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, Role, RuleIdentity,
-        SamplingMethodLookup, SourcePathWithSpan, TextSearchDictionaryDefinition,
-        TextSearchTemplateDefinition, TriggerIdentity, TypeDefinition, TypeReference, VariableSet,
-        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
-        ViewUpdateSupport, WithClause,
+        CreateDomain, CreateEnum, CreateEventTrigger, CreateExtension, CreateForeignDataWrapper,
+        CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
+        CreateTableAs, CreateTrigger, CreateView, CursorInfo, DataSource, DropExtension,
+        DropSequence, DropTable, DropType, DropView, ExtensionMembershipChange,
+        ForeignServerDefinition, FromClause, FunctionOverloadCollection, FunctionParam,
+        InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
+        OperatorFamily, OverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
+        ParameterConstraints, Role, RuleIdentity, SamplingMethodLookup, SourcePathWithSpan,
+        TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
+        TypeDefinition, TypeReference, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
+        ViewLike, ViewMergeSupport, ViewUpdateSupport, WithClause,
         ownership::model_definitions,
         problem::TriggerProblem,
         search_path::{expand_search_path_inst, search_schemas},
@@ -50,6 +50,7 @@ pub struct TestContext<Constraints> {
     access_methods: HashMap<String, AccessMethodDefinition>,
     text_search_templates: HashMap<FullName, TextSearchTemplateDefinition>,
     text_search_dictionaries: HashMap<FullName, TextSearchDictionaryDefinition>,
+    event_triggers: HashMap<String, CreateEventTrigger>,
     foreign_data_wrappers: HashMap<String, CreateForeignDataWrapper>,
     foreign_servers: HashMap<String, ForeignServerDefinition>,
     triggers: HashMap<TriggerIdentity, Option<CreateTrigger>>,
@@ -691,6 +692,19 @@ impl crate::context::ForeignServerInfoWrite for TestParseContext {
     }
 }
 
+impl<Constraints> crate::context::EventTriggerInfoRead for TestContext<Constraints> {
+    fn event_trigger(&self, name: &str) -> Option<&CreateEventTrigger> {
+        self.event_triggers.get(name)
+    }
+}
+
+impl crate::context::EventTriggerInfoWrite for TestParseContext {
+    fn register_event_trigger(&mut self, definition: &CreateEventTrigger) {
+        self.event_triggers
+            .insert(definition.name().to_owned(), definition.clone());
+    }
+}
+
 impl<Constraints> crate::context::ForeignDataWrapperInfoRead for TestContext<Constraints> {
     fn foreign_data_wrapper(&self, name: &str) -> Option<&CreateForeignDataWrapper> {
         self.foreign_data_wrappers.get(name)
@@ -1083,6 +1097,7 @@ impl ParseContext for TestParseContext {
             access_methods: self.access_methods,
             text_search_templates: self.text_search_templates,
             text_search_dictionaries: self.text_search_dictionaries,
+            event_triggers: self.event_triggers,
             foreign_data_wrappers: self.foreign_data_wrappers,
             foreign_servers: self.foreign_servers,
             masters: self.masters,

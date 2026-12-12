@@ -280,12 +280,31 @@ Subsequent statements see the revised membership.
 
 Analysis stops on TRANSFORM targets
 ([#1187](https://github.com/kazuk/sql-fun/issues/1187)) and on access methods,
-conversions, event triggers, foreign tables and servers, operator families,
+conversions, foreign tables and servers, operator families,
 procedural languages, text search objects, and array types whose PostgreSQL
 catalog identities are unavailable
 ([#1189](https://github.com/kazuk/sql-fun/issues/1189)).
 `sql-fun test` can analyze standalone membership statements against the
 configured catalog and report membership diagnostics for supported targets.
+
+PostgreSQL `CREATE EVENT TRIGGER` registers a database-wide name in the
+analysis catalog. The declaration must bind a function with exactly zero
+input arguments that returns the built-in `pg_catalog.event_trigger` type.
+Analysis checks the event and any `WHEN TAG IN (...)` clause for the selected
+PostgreSQL version. For example, `login` is available from PostgreSQL 17 and
+does not accept a tag filter. A rejected declaration leaves the catalog
+unchanged.
+
+Event trigger membership changes use the exact trigger name. Detaching a
+trigger leaves it available for later statements. Removing its owning
+extension removes the trigger from subsequent schema analysis, including
+when a table drop cascades through an extension-owned sequence. PostgreSQL
+checks the creator's superuser status and executes event trigger functions
+at runtime. Schema analysis models the declaration and catalog dependencies.
+Standalone `ALTER EVENT TRIGGER` and `DROP EVENT TRIGGER` do not update the
+analysis catalog ([#1571](https://github.com/kazuk/sql-fun/issues/1571)).
+Removal through `DROP FUNCTION` is tracked in
+[#1185](https://github.com/kazuk/sql-fun/issues/1185).
 
 See [PostgreSQL view removal](#postgresql-view-removal) for `DROP VIEW` behavior.
 

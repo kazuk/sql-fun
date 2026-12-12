@@ -7,15 +7,15 @@ use crate::{
     sem::{
         AlterFunction, AlterOperator, AlterOperatorFamily, AlterOwner, AlterSequence,
         AnalysisError, AnalysisProblem, Comment, CreateAccessMethod, CreateCompositeType,
-        CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper, CreateForeignServer,
-        CreateFunction, CreateIndex, CreateLanguage, CreateOperator, CreateOperatorClass,
-        CreateOperatorFamily, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
-        CreateTextSearchDictionary, CreateTextSearchTemplate, CreateTrigger, CreateView,
-        DeleteStatement, DropCast, DropExtension, DropFunction, DropOperator, DropRule,
-        DropSequence, DropTable, DropTrigger, DropType, DropView, EngineFeatureValidation,
-        ExtensionMembershipChange, InsertStatement, MergeStatement, ObjectPrivilegeChange,
-        ParameterConstraints, RelationAlteration, RoleMembershipDeclaration, SelectStatement,
-        SemAst, SqliteMaintenance, UpdateStatement, VariableSet, cast::CreateCast,
+        CreateDomain, CreateEnum, CreateEventTrigger, CreateExtension, CreateForeignDataWrapper,
+        CreateForeignServer, CreateFunction, CreateIndex, CreateLanguage, CreateOperator,
+        CreateOperatorClass, CreateOperatorFamily, CreateRule, CreateSchema, CreateSequence,
+        CreateTable, CreateTableAs, CreateTextSearchDictionary, CreateTextSearchTemplate,
+        CreateTrigger, CreateView, DeleteStatement, DropCast, DropExtension, DropFunction,
+        DropOperator, DropRule, DropSequence, DropTable, DropTrigger, DropType, DropView,
+        EngineFeatureValidation, ExtensionMembershipChange, InsertStatement, MergeStatement,
+        ObjectPrivilegeChange, ParameterConstraints, RelationAlteration, RoleMembershipDeclaration,
+        SelectStatement, SemAst, SqliteMaintenance, UpdateStatement, VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -120,6 +120,9 @@ impl SemAst {
             AstStatementNode::ForeignServer(ast) => Ok(Self::create_foreign_server(
                 CreateForeignServer::analyze(ast, context)?,
             )),
+            AstStatementNode::CreateEventTrigger(ast) => Ok(Self::CreateEventTrigger(Box::new(
+                CreateEventTrigger::analyze(ast, context)?,
+            ))),
             AstStatementNode::ForeignDataWrapper(ast) => Ok(Self::CreateForeignDataWrapper(
                 Box::new(CreateForeignDataWrapper::analyze(ast, context)?),
             )),
@@ -278,6 +281,9 @@ impl SemAst {
             }
             AstStatementNode::ForeignServer(ast) => {
                 CreateForeignServer::analyze_and_apply(ast, context)
+            }
+            AstStatementNode::CreateEventTrigger(ast) => {
+                CreateEventTrigger::analyze_and_apply(ast, context)
             }
             AstStatementNode::ForeignDataWrapper(ast) => {
                 CreateForeignDataWrapper::analyze_and_apply(ast, context)

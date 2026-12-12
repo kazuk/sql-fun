@@ -9,11 +9,12 @@ use ::sql_fun_core::SqlFunArgs;
 use crate::{
     ast::ObjectKind,
     context::{
-        AccessMethodInfoRead, CastInfoRead, ConflictInfoRead, ForeignDataWrapperInfoRead,
-        ForeignServerInfoRead, FunctionInfoRead, GetSourcePathWithSpanOpt, IndexInfoRead,
-        OperatorFamilyInfoRead, OperatorInfoRead, RuleInfoRead, SearchPathRead, SequenceInfoRead,
-        TableInfoRead, TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead,
-        TransformationInfoRead, TriggerInfoRead, TypeInfoRead, ViewInfoRead,
+        AccessMethodInfoRead, CastInfoRead, ConflictInfoRead, EventTriggerInfoRead,
+        ForeignDataWrapperInfoRead, ForeignServerInfoRead, FunctionInfoRead,
+        GetSourcePathWithSpanOpt, IndexInfoRead, OperatorFamilyInfoRead, OperatorInfoRead,
+        RuleInfoRead, SearchPathRead, SequenceInfoRead, TableInfoRead,
+        TextSearchDictionaryInfoRead, TextSearchTemplateInfoRead, TransformationInfoRead,
+        TriggerInfoRead, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyEdge, DependencyIdentity, DependencyRegistration},
     },
     names::{FullName, OperatorName, TableName, ViewName},
@@ -80,6 +81,7 @@ pub trait BaseParseContext:
     + IndexInfoRead
     + OperatorInfoRead
     + RuleInfoRead
+    + EventTriggerInfoRead
     + ForeignDataWrapperInfoRead
     + ForeignServerInfoRead
     + TransformationInfoRead

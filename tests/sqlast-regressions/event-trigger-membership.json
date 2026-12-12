@@ -1,0 +1,47 @@
+[
+  {
+    "name": "detached-trigger-remains-available",
+    "sql": "ALTER EXTENSION cube ADD EVENT TRIGGER \"Kept Trigger\"",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "membership-requires-exact-trigger-name",
+    "sql": "ALTER EXTENSION cube ADD EVENT TRIGGER \"kept trigger\"",
+    "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  },
+  {
+    "name": "extension-removal-masks-the-trigger",
+    "sql": "ALTER EXTENSION cube ADD EVENT TRIGGER removed_trigger",
+    "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  },
+  {
+    "name": "removed-trigger-name-can-be-recreated",
+    "sql": "CREATE EVENT TRIGGER removed_trigger ON login EXECUTE FUNCTION public.event_trigger_callback()",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "login-rejects-tag-filter",
+    "sql": "CREATE EVENT TRIGGER login_trigger ON login WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION public.event_trigger_callback()",
+    "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  },
+  {
+    "name": "wrong-return-type",
+    "sql": "CREATE EVENT TRIGGER wrong_return ON ddl_command_end EXECUTE FUNCTION public.event_trigger_callback_wrong_type()",
+    "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  },
+  {
+    "name": "requires-exact-zero-input-signature",
+    "sql": "CREATE EVENT TRIGGER defaulted ON ddl_command_end EXECUTE FUNCTION public.event_trigger_callback_defaulted()",
+    "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  },
+  {
+    "name": "existing-trigger-name-is-database-wide",
+    "sql": "CREATE EVENT TRIGGER \"Kept Trigger\" ON sql_drop EXECUTE FUNCTION public.event_trigger_callback()",
+    "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  },
+  {
+    "name": "rewrite-rejects-create-table-tag",
+    "sql": "CREATE EVENT TRIGGER invalid_rewrite ON table_rewrite WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION public.event_trigger_callback()",
+    "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  }
+]

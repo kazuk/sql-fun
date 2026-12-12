@@ -44,7 +44,7 @@ pub use self::{
     call_argument::CallArgumentProblem,
     check::CheckProblem,
     collate::CollateProblem,
-    conversion::ConversionProblem,
+    conversion::{ConversionProblem, DuplicateDefaultConversion},
     creation::CreationProblem,
     delete::{CursorNameProblem, CursorTargetMismatchProblem, DeleteProblem, DeleteProblemKind},
     distinct::DistinctProblem,

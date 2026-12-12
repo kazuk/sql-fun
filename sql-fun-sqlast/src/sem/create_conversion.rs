@@ -1,6 +1,6 @@
 //! Analyze PostgreSQL encoding conversion declarations before publishing them.
 
-use ::sql_fun_core::analysis_problem::ConversionProblem;
+use ::sql_fun_core::analysis_problem::{ConversionProblem, DuplicateDefaultConversion};
 
 use crate::{
     AstAndContextPair,
@@ -97,11 +97,13 @@ impl From<&ConversionFailure> for ConversionProblem {
             ConversionFailure::InvalidReturnType(value) => Self::InvalidReturnType(value.into()),
             ConversionFailure::DuplicateName(value) => Self::DuplicateName(value.into()),
             ConversionFailure::SqlAscii => Self::SqlAscii,
-            ConversionFailure::DuplicateDefault(key) => Self::DuplicateDefault {
-                schema_name: key.schema().as_str().to_owned(),
-                source_encoding: key.encodings().source().name().to_owned(),
-                destination_encoding: key.encodings().destination().name().to_owned(),
-            },
+            ConversionFailure::DuplicateDefault(key) => {
+                Self::DuplicateDefault(DuplicateDefaultConversion::new(
+                    key.schema().as_str(),
+                    key.encodings().source().name(),
+                    key.encodings().destination().name(),
+                ))
+            }
         }
     }
 }

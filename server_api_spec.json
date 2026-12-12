@@ -4141,26 +4141,7 @@
                   "type": "object",
                   "properties": {
                     "DuplicateDefault": {
-                      "type": "object",
-                      "properties": {
-                        "schema_name": {
-                          "description": "Schema containing the existing default.",
-                          "type": "string"
-                        },
-                        "source_encoding": {
-                          "description": "Canonical source encoding.",
-                          "type": "string"
-                        },
-                        "destination_encoding": {
-                          "description": "Canonical destination encoding.",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "schema_name",
-                        "source_encoding",
-                        "destination_encoding"
-                      ]
+                      "$ref": "#/$defs/DuplicateDefaultConversion"
                     }
                   },
                   "required": [
@@ -4168,6 +4149,26 @@
                   ],
                   "additionalProperties": false
                 }
+              ]
+            },
+            "DuplicateDefaultConversion": {
+              "description": "Schema and ordered encoding pair of an occupied default conversion slot.",
+              "type": "object",
+              "properties": {
+                "schema_name": {
+                  "type": "string"
+                },
+                "source_encoding": {
+                  "type": "string"
+                },
+                "destination_encoding": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "schema_name",
+                "source_encoding",
+                "destination_encoding"
               ]
             },
             "OwnershipProblem": {
@@ -11175,26 +11176,7 @@
                   "type": "object",
                   "properties": {
                     "DuplicateDefault": {
-                      "type": "object",
-                      "properties": {
-                        "schema_name": {
-                          "description": "Schema containing the existing default.",
-                          "type": "string"
-                        },
-                        "source_encoding": {
-                          "description": "Canonical source encoding.",
-                          "type": "string"
-                        },
-                        "destination_encoding": {
-                          "description": "Canonical destination encoding.",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "schema_name",
-                        "source_encoding",
-                        "destination_encoding"
-                      ]
+                      "$ref": "#/$defs/DuplicateDefaultConversion"
                     }
                   },
                   "required": [
@@ -11202,6 +11184,26 @@
                   ],
                   "additionalProperties": false
                 }
+              ]
+            },
+            "DuplicateDefaultConversion": {
+              "description": "Schema and ordered encoding pair of an occupied default conversion slot.",
+              "type": "object",
+              "properties": {
+                "schema_name": {
+                  "type": "string"
+                },
+                "source_encoding": {
+                  "type": "string"
+                },
+                "destination_encoding": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "schema_name",
+                "source_encoding",
+                "destination_encoding"
               ]
             },
             "OwnershipProblem": {
@@ -17850,26 +17852,7 @@
                   "type": "object",
                   "properties": {
                     "DuplicateDefault": {
-                      "type": "object",
-                      "properties": {
-                        "schema_name": {
-                          "description": "Schema containing the existing default.",
-                          "type": "string"
-                        },
-                        "source_encoding": {
-                          "description": "Canonical source encoding.",
-                          "type": "string"
-                        },
-                        "destination_encoding": {
-                          "description": "Canonical destination encoding.",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "schema_name",
-                        "source_encoding",
-                        "destination_encoding"
-                      ]
+                      "$ref": "#/$defs/DuplicateDefaultConversion"
                     }
                   },
                   "required": [
@@ -17877,6 +17860,26 @@
                   ],
                   "additionalProperties": false
                 }
+              ]
+            },
+            "DuplicateDefaultConversion": {
+              "description": "Schema and ordered encoding pair of an occupied default conversion slot.",
+              "type": "object",
+              "properties": {
+                "schema_name": {
+                  "type": "string"
+                },
+                "source_encoding": {
+                  "type": "string"
+                },
+                "destination_encoding": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "schema_name",
+                "source_encoding",
+                "destination_encoding"
               ]
             },
             "OwnershipProblem": {

@@ -69,8 +69,7 @@ with a length modifier can depend on a size coercion function in PostgreSQL
 even when the dependency is absent from sql-fun's analysis.
 
 sql-fun retains declaration modifiers and validates them where supported.
-Those checks describe the declared type. Size coercion selection is tracked
-in [#1562](https://github.com/kazuk/sql-fun/issues/1562).
+Those checks describe the declared type.
 
 ## OID alias literals
 

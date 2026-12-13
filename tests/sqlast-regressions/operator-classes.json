@@ -1,5 +1,23 @@
 [
   {
+    "name": "standalone-family-renders",
+    "sql": "CREATE OPERATOR FAMILY public.new_project_family USING btree",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "duplicate-family-reports-semantic-diagnostic",
+    "sql": "CREATE OPERATOR FAMILY project_family USING btree",
+    "expected": {
+      "diagnostics": [
+        "invalid_operator_family_declaration"
+      ],
+      "columns": []
+    }
+  },
+  {
     "name": "uses-declared-index-method",
     "sql": "CREATE OPERATOR CLASS project_other FOR TYPE integer USING project_index AS OPERATOR 1 =",
     "expected": {

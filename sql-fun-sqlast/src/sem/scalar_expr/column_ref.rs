@@ -31,9 +31,11 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, ColumnDefinition, ColumnRename, DeleteRowColumn,
         DeleteRowVersion, SemScalarExpr, TypeReference, ViewId, WildcardQualifiers,
-        WildcardRewriteError, data_source::MergeRecordRole,
-        query_access::AccessColumn as QueryAccessAccessColumn, scalar_expr::SemScalarExprNode,
-        traversal::SemanticVisitor,
+        WildcardRewriteError,
+        data_source::MergeRecordRole,
+        query_access::AccessColumn as QueryAccessAccessColumn,
+        scalar_expr::SemScalarExprNode,
+        traversal::{ColumnReferenceKind, SemanticVisitor},
     },
 };
 
@@ -625,25 +627,26 @@ impl ColumnReferenceExpr {
     pub(crate) fn visit_reference<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
+        kind: ColumnReferenceKind,
     ) -> Result<(), AnalysisError> {
         match self {
             Self::TableColumn(value) => {
                 if let Some(column) = value.bound_column() {
-                    visitor.schema_table_column(value.table_id(), column)?;
+                    visitor.bound_table_column(value.table_id(), column, kind)?;
                 }
             }
             Self::ViewColumn(value) => {
                 if let Some(definition) = value.get_column_def()
                     && let Some(column) = definition.name()
                 {
-                    visitor.schema_view_column(value.view_id(), column)?;
+                    visitor.bound_view_column(value.view_id(), column, kind)?;
                 }
             }
             Self::SystemColumn(value) => {
-                visitor.schema_table_column(value.table_id(), value.attribute())?
+                visitor.bound_table_column(value.table_id(), value.attribute(), kind)?
             }
-            Self::DeleteRow(value) => value.source().visit_reference(visitor)?,
-            Self::MergeRecord(value) => value.source().visit_reference(visitor)?,
+            Self::DeleteRow(value) => value.source().visit_reference(visitor, kind)?,
+            Self::MergeRecord(value) => value.source().visit_reference(visitor, kind)?,
             _ => {}
         }
         Ok(())

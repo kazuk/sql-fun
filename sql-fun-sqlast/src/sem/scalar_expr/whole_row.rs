@@ -6,7 +6,7 @@ use crate::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, ColumnRename,
         QueryProblem, SemScalarExpr, TableId, TypeDefinition, TypeReference, ViewId,
         scalar_expr::indirect::IndirectionExpr,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -187,9 +187,12 @@ impl WholeRowExpr {
         } else if let Some(id) = self.view_id() {
             visitor.schema_view(id)?;
         }
-        if !self.is_nominal_relation() || visitor.visit_nominal_row_fields() {
-            self.fields.visit(visitor)?;
-        }
+        let kind = if self.is_nominal_relation() {
+            ColumnReferenceKind::WholeRowField
+        } else {
+            ColumnReferenceKind::Expression
+        };
+        self.fields.visit(visitor, kind)?;
         Ok(())
     }
 }
@@ -413,9 +416,13 @@ impl WholeRowFields {
         }
         Ok(())
     }
-    fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
+    fn visit<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+        kind: ColumnReferenceKind,
+    ) -> Result<(), AnalysisError> {
         for field in &self.0 {
-            field.value.visit(visitor)?;
+            field.value.visit_with_column_kind(visitor, kind)?;
         }
         Ok(())
     }

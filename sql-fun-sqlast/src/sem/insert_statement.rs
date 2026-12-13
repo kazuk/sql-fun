@@ -17,7 +17,9 @@ use crate::{
         TypeReference,
         cast_resolution::CastResolution,
         problem::InsertProblemKind,
-        traversal::{SemanticVisitor, SemanticVisitorMut, optional, visit_optional},
+        traversal::{
+            ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut, optional, visit_optional,
+        },
     },
 };
 
@@ -431,11 +433,16 @@ impl InsertSource {
         targets: &[InsertTarget],
     ) -> Result<(), AnalysisError> {
         visitor.access_purpose(AccessKind::insert_target());
-        if !matches!(self, Self::DefaultValues) || visitor.visit_default_insert_targets() {
-            for target in targets {
-                target.destination.visit_assignment_target(visitor)?;
-                visitor.bound_definition(&target.column, &target.destination);
-            }
+        let kind = if matches!(self, Self::DefaultValues) {
+            ColumnReferenceKind::DefaultInsert
+        } else {
+            ColumnReferenceKind::Assignment
+        };
+        for target in targets {
+            target
+                .destination
+                .visit_assignment_with_column_kind(visitor, kind)?;
+            visitor.bound_definition(&target.column, &target.destination);
         }
         visitor.access_purpose(AccessKind::insert_input());
         match self {

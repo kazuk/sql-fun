@@ -26,7 +26,7 @@ use crate::{
         DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
         ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
         RuleEvent, RuleIdentity, SemScalarExpr, SequenceId, TypeDefinition, TypeReference, ViewId,
-        traversal::SemanticVisitor,
+        traversal::{ColumnReferenceKind, SemanticVisitor},
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -227,13 +227,35 @@ impl DependencyRegistrationVisitor<'_> {
     }
 }
 
+impl ColumnReferenceKind {
+    const fn is_dependency_reference(self) -> bool {
+        !matches!(self, Self::WholeRowField | Self::DefaultInsert)
+    }
+}
+
 impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
-    fn visit_nominal_row_fields(&self) -> bool {
-        false
+    fn bound_table_column(
+        &mut self,
+        id: TableId,
+        column: &ColumnName,
+        kind: ColumnReferenceKind,
+    ) -> Result<(), AnalysisError> {
+        if kind.is_dependency_reference() {
+            self.schema_table_column(id, column)?;
+        }
+        Ok(())
     }
 
-    fn visit_default_insert_targets(&self) -> bool {
-        false
+    fn bound_view_column(
+        &mut self,
+        id: ViewId,
+        column: &ColumnName,
+        kind: ColumnReferenceKind,
+    ) -> Result<(), AnalysisError> {
+        if kind.is_dependency_reference() {
+            self.schema_view_column(id, column)?;
+        }
+        Ok(())
     }
 
     fn schema_table(&mut self, id: TableId) -> Result<(), AnalysisError> {

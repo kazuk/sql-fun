@@ -2,7 +2,9 @@ use crate::sem::{
     AnalysisError, ParseContext, SemScalarExpr, TypeReference,
     parameter_resolution::ParameterResolution,
     scalar_expr::indirect::IndirectionExpr,
-    traversal::{SemanticVisitor, SemanticVisitorMut, optional, visit_optional},
+    traversal::{
+        ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut, optional, visit_optional,
+    },
 };
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -116,8 +118,10 @@ impl ArraySlice {
     pub(super) fn visit_assignment_target<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
+        kind: ColumnReferenceKind,
     ) -> Result<(), AnalysisError> {
-        self.array.visit_assignment_target(visitor)?;
+        self.array
+            .visit_assignment_with_column_kind(visitor, kind)?;
         for index in [&self.lower, &self.upper].into_iter().flatten() {
             index.visit(visitor)?;
             visitor.subscript(index);

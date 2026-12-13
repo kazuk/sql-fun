@@ -11,7 +11,7 @@ use crate::{
         create_comp_type::{CompositeFieldCollection, CompositeFieldDefinition},
         parameter_resolution::ParameterResolution,
         source_flag::SourceFlag,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -764,7 +764,12 @@ impl ResultColumnCollection {
                     column.expanded.get(),
                     expression,
                 )?;
-                expression.visit(visitor)?;
+                let kind = if column.expanded.get() {
+                    ColumnReferenceKind::Wildcard
+                } else {
+                    ColumnReferenceKind::Expression
+                };
+                expression.visit_with_column_kind(visitor, kind)?;
                 if column.star_expansion.is_some() {
                     continue;
                 }

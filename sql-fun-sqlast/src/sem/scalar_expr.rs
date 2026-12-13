@@ -87,7 +87,7 @@ use crate::{
         create_table::ColumnDefinition,
         parameter_resolution::ParameterResolution,
         problem::TruthTestProblem,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut},
         with_stack,
     },
 };
@@ -1663,7 +1663,15 @@ impl SemScalarExpr {
         Ok(())
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
-        with_stack(|| self.visit_body(visitor))?;
+        self.visit_with_column_kind(visitor, ColumnReferenceKind::Expression)
+    }
+
+    pub(crate) fn visit_with_column_kind<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+        kind: ColumnReferenceKind,
+    ) -> Result<(), AnalysisError> {
+        with_stack(|| self.visit_body(visitor, kind))?;
         Ok(())
     }
 }
@@ -1712,9 +1720,13 @@ impl SemScalarExpr {
         }
         visitor.expression(self)
     }
-    fn visit_body<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
+    fn visit_body<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+        kind: ColumnReferenceKind,
+    ) -> Result<(), AnalysisError> {
         if let Self::ColumnRef(reference) = self {
-            reference.visit_reference(visitor)?;
+            reference.visit_reference(visitor, kind)?;
         }
         visitor.enter_expression(self)?;
         match self {
@@ -2057,11 +2069,19 @@ impl SemScalarExpr {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
+        self.visit_assignment_with_column_kind(visitor, ColumnReferenceKind::Assignment)
+    }
+
+    pub(crate) fn visit_assignment_with_column_kind<V: SemanticVisitor>(
+        &self,
+        visitor: &mut V,
+        kind: ColumnReferenceKind,
+    ) -> Result<(), AnalysisError> {
         if let Self::ColumnRef(reference) = self {
-            reference.visit_reference(visitor)?;
+            reference.visit_reference(visitor, kind)?;
         }
         if let Self::Indirection(target) = self {
-            target.visit_assignment_target(visitor)?;
+            target.visit_assignment_target(visitor, kind)?;
         }
         visitor.assignment_target(self);
         Ok(())

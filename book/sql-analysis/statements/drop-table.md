@@ -16,12 +16,13 @@ An external dependency blocks the drop. Foreign keys between tables in the same
 drop list do not block it.
 
 CASCADE also removes supported dependents, including dependent views, foreign
-keys on surviving tables, and defaults on surviving tables that reference a
-removed owned sequence. It can also remove a column on a surviving table
-that uses the dropped table's row or array type, along with that column's
-supported dependents. The surviving table keeps its other columns in order,
-and its row type reflects the remaining columns. A failed multi-table drop
-leaves all targets and dependents in place.
+keys on surviving tables, and defaults on surviving tables or views that
+reference a removed owned sequence. Ordinary and materialized views with a
+bound query reference to a removed owned sequence are also removed. CASCADE
+can also remove a column on a surviving table that uses the dropped table's
+row or array type, along with that column's supported dependents. The surviving
+table keeps its other columns in order, and its row type reflects the remaining
+columns. A failed multi-table drop leaves all targets and dependents in place.
 
 When a table's row or array type is used by a standalone composite type,
 CASCADE removes the affected attributes and keeps the composite and its array
@@ -30,9 +31,7 @@ operator classes. Other overloads with the same name remain callable.
 
 A view can remain in the catalog if its only dependency is a query reference
 to the removed table, column, or composite attribute
-([#1549](https://github.com/kazuk/sql-fun/issues/1549)), or an owned sequence
-that was removed along with the table
-([#1550](https://github.com/kazuk/sql-fun/issues/1550)).
+([#1549](https://github.com/kazuk/sql-fun/issues/1549)).
 
 When CASCADE requires a removal that analysis does not support, it reports
 `drop_table_unsupported_cascade` and leaves the catalog unchanged.

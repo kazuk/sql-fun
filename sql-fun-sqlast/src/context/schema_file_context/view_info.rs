@@ -937,7 +937,9 @@ mod registered_view_drop_tests {
         },
         names::ColumnName,
         sem::TypeReference,
-        test_helpers::{column_rename, ownership::apply_ownership_sql, serial},
+        test_helpers::{
+            column_rename, oid_alias, ownership::apply_ownership_sql, schema_creation, serial,
+        },
     };
 
     #[test]
@@ -1388,13 +1390,17 @@ mod registered_view_drop_tests {
     }
 
     #[test]
-    fn view_default_removal_action_accepts_a_sequence_registration() -> testresult::TestResult {
-        let mut catalog = column_rename::schema(&[
-            "CREATE TYPE public.mood AS ENUM ('ok')",
-            "CREATE SEQUENCE public.counter",
-            "CREATE VIEW public.defaults AS SELECT true AS a",
-            "ALTER VIEW public.defaults ALTER COLUMN a SET DEFAULT (NULL::public.mood IS NULL)",
-        ])?;
+    fn view_default_cascade_clears_registered_sequence_and_type_edges() -> testresult::TestResult {
+        let catalog = schema_creation::apply(
+            oid_alias::catalog(),
+            r#"
+                CREATE TYPE public.mood AS ENUM ('ok');
+                CREATE SEQUENCE public.counter;
+                CREATE VIEW public.defaults AS SELECT true AS a;
+                ALTER VIEW public.defaults ALTER COLUMN a SET DEFAULT
+                    (NULL::public.mood IS NULL) AND ('public.counter'::regclass IS NOT NULL);
+            "#,
+        )?;
         assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
         let owner = column_rename::name("defaults");
         let sequence = column_rename::name("counter");
@@ -1406,20 +1412,24 @@ mod registered_view_drop_tests {
             catalog.type_id_impl(&column_rename::name("mood")).unwrap(),
             false,
         ));
-        // Register the production removal action on a second target without
-        // relying on sequence-expression registration in the shared visitor.
-        let action = catalog
-            .registered_dependents(&mood_id)
-            .iter()
-            .find(|edge| edge.dependent() == &default)
-            .unwrap()
-            .clone();
-        catalog
-            .inner
-            .catalog
-            .register_dependency(sequence_id.clone(), action);
-        let child =
-            apply_ownership_sql(catalog, "DROP SEQUENCE public.counter CASCADE")?.into_context();
+        let edges = catalog.direct_dependents(&sequence_id);
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].dependent(), &default);
+        assert!(catalog.direct_dependencies(&default).contains(&edges[0]));
+        let parent = catalog.freeze();
+        let rejected = schema_creation::apply(
+            column_rename::child(&parent),
+            "DROP SEQUENCE public.counter RESTRICT",
+        )?;
+        assert_eq!(rejected.problems().len(), 1);
+        assert_eq!(rejected.problems()[0].code(), "drop_sequence_dependency");
+        assert_eq!(rejected.direct_dependents(&sequence_id), edges);
+        assert!(rejected.direct_dependencies(&default).contains(&edges[0]));
+
+        let child = schema_creation::apply(
+            column_rename::child(&parent),
+            "DROP SEQUENCE public.counter CASCADE",
+        )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
         assert!(child.get_sequence_impl(&sequence).is_none());
         assert!(
@@ -1439,6 +1449,8 @@ mod registered_view_drop_tests {
                 .any(|edge| edge.dependent() == &default)
         );
         assert!(child.registered_dependents(&sequence_id).is_empty());
+        assert_eq!(parent.direct_dependents(&sequence_id), edges);
+        assert!(parent.direct_dependencies(&default).contains(&edges[0]));
         Ok(())
     }
 

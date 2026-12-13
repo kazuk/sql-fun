@@ -147,9 +147,11 @@ impl SequenceOwnership {
     ) -> Result<bool, AnalysisError> {
         let (relation, relation_owner) = match self {
             Self::ViewColumn(id, _) => Self::view_owner(context, *id)?,
-            Self::Relation(id) | Self::TableColumn(id, _) => Self::table_owner(context, *id)?,
-            Self::PendingSerialColumn(_) => {
-                return AnalysisError::raise_unexpected_none("bound serial sequence owner");
+            Self::Relation(id) | Self::TableColumn(id, _) | Self::IdentityColumn(id, _) => {
+                Self::table_owner(context, *id)?
+            }
+            Self::PendingGeneratedColumn(..) => {
+                return AnalysisError::raise_unexpected_none("bound generated sequence owner");
             }
         };
         let same_schema =

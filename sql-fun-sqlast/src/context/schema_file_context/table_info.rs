@@ -202,7 +202,7 @@ impl TableDefinitionCollection {
         }
         self.names_by_id.insert(create_table.id(), name.clone());
         let mut definition = create_table.clone();
-        definition.publish_serial_sequences();
+        definition.publish_generated_sequences();
         self.definitions.insert(&name.to_string(), definition);
         if !self.names.contains(name) {
             self.names.push(name.clone());

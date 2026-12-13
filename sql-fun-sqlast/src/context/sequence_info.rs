@@ -29,11 +29,12 @@ pub trait SequenceInfoRead {
     /// Resolve a table's retained serial sequence references in table order.
     fn serial_sequences_for_table(&self, table: &CreateTable) -> Vec<&CreateSequence> {
         table
-            .serial_sequence_ids()
+            .generated_sequence_ids()
             .filter_map(|id| {
                 self.get_sequence_by_id(id)
                     .map(|(_, definition)| definition)
             })
+            .filter(|definition| definition.identity_owner().is_none())
             .collect()
     }
 
@@ -58,7 +59,7 @@ mod tests {
         let missing = CreateSequence::new(&FullName::with_schema("public", "missing_seq"));
         let unrelated = CreateSequence::new(&FullName::with_schema("public", "unrelated_seq"));
         let mut table = context.get_table(&catalog::table_name()).unwrap().clone();
-        table.retain_serial_sequences(vec![first.clone(), missing, second.clone()]);
+        table.retain_generated_sequences(vec![first.clone(), missing, second.clone()]);
 
         let parent = context
             .apply_create_sequence(&second)?

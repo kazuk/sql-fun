@@ -48,6 +48,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 
 ## Codes
 
+- [alter_identity_sequence_ownership](alter_identity_sequence_ownership.md)
 - [alter_sequence_move_owned](alter_sequence_move_owned.md)
 - [alter_sequence_move_restricted_schema](alter_sequence_move_restricted_schema.md)
 - [alter_sequence_move_schema_missing](alter_sequence_move_schema_missing.md)
@@ -64,6 +65,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [drop_function_dependency](drop_function_dependency.md)
 - [drop_extension_dependency](drop_extension_dependency.md)
 - [drop_extension_unsupported_removal](drop_extension_unsupported_removal.md)
+- [drop_identity_sequence](drop_identity_sequence.md)
 - [drop_sequence_dependency](drop_sequence_dependency.md)
 - [drop_sequence_extension_member](drop_sequence_extension_member.md)
 - [drop_sequence_wrong_kind](drop_sequence_wrong_kind.md)

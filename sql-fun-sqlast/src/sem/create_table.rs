@@ -2,9 +2,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::sem::ColumnConstraintTrait;
 mod ddl;
-mod serial;
+mod generated_sequences;
 pub use self::column_def::{ColumnCollation, ColumnDefinition};
-pub(crate) use self::serial::SerialSequences;
+pub(crate) use self::generated_sequences::GeneratedSequences;
 use crate::{
     ast::{CreateTableMode, Dialect},
     context::{GetSourcePathWithSpan, ParseContext},
@@ -23,7 +23,7 @@ use crate::{
         traversal::{RelationRenamer, SemanticVisitor, SemanticVisitorMut},
     },
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 mod column_def;
 
@@ -401,12 +401,12 @@ impl TableId {
 }
 
 #[derive(Debug, Clone)]
-enum SerialSequence {
+enum GeneratedSequence {
     Staged(Box<CreateSequence>),
     Published(SequenceId),
 }
 
-impl SerialSequence {
+impl GeneratedSequence {
     fn staged(definition: CreateSequence) -> Self {
         Self::Staged(Box::new(definition))
     }
@@ -438,7 +438,7 @@ impl SerialSequence {
 #[derive(Debug, Clone)]
 pub struct CreateTable {
     id: TableId,
-    serial_sequences: Vec<SerialSequence>,
+    generated_sequences: Vec<GeneratedSequence>,
     name: TableName,
     columns: ColumnCollection,
     triggers: TriggerReferences,
@@ -555,10 +555,10 @@ impl CreateTable {
     }
 
     pub(crate) fn record_added_sequences(&mut self, sequences: &[CreateSequence]) {
-        self.serial_sequences.extend(
+        self.generated_sequences.extend(
             sequences
                 .iter()
-                .map(|sequence| SerialSequence::published(sequence.id())),
+                .map(|sequence| GeneratedSequence::published(sequence.id())),
         );
     }
 
@@ -640,16 +640,37 @@ impl CreateTable {
         Ok(())
     }
 
-    pub(crate) fn retain_serial_sequences(&mut self, sequences: Vec<CreateSequence>) {
-        self.serial_sequences = sequences.into_iter().map(SerialSequence::staged).collect();
+    pub(crate) fn retain_generated_sequences(&mut self, sequences: Vec<CreateSequence>) {
+        self.generated_sequences = sequences
+            .into_iter()
+            .map(GeneratedSequence::staged)
+            .collect();
     }
 
-    pub(crate) fn permits_serial_creation(
+    pub(crate) fn permits_generated_sequence_creation(
         &self,
         context: &mut impl ParseContext,
         indexes: &[CreateIndex],
     ) -> Result<bool, AnalysisError> {
-        for sequence in self.staged_serial_sequences() {
+        let table = context.creation_name(self.name().full_name(), self.temporary())?;
+        let mut names = HashSet::new();
+        for sequence in self.staged_generated_sequences() {
+            let conflict = if sequence.name() == &table {
+                Some(Kind::table())
+            } else if !names.insert(sequence.name()) {
+                Some(Kind::sequence())
+            } else {
+                None
+            };
+            if let Some(kind) = conflict {
+                context.report_problem(AnalysisProblem::creation(CreationProblem::relation(
+                    sequence.name(),
+                    Kind::sequence(),
+                    kind,
+                    self.source.span(),
+                )))?;
+                return Ok(false);
+            }
             if !context.permits_relation_creation(
                 sequence.name(),
                 Kind::sequence(),
@@ -671,18 +692,18 @@ impl CreateTable {
         Ok(true)
     }
 
-    pub(crate) fn staged_serial_sequences(&self) -> impl Iterator<Item = &CreateSequence> {
-        self.serial_sequences
+    pub(crate) fn staged_generated_sequences(&self) -> impl Iterator<Item = &CreateSequence> {
+        self.generated_sequences
             .iter()
-            .filter_map(SerialSequence::staged_definition)
+            .filter_map(GeneratedSequence::staged_definition)
     }
 
-    pub(crate) fn serial_sequence_ids(&self) -> impl Iterator<Item = SequenceId> + '_ {
-        self.serial_sequences.iter().map(SerialSequence::id)
+    pub(crate) fn generated_sequence_ids(&self) -> impl Iterator<Item = SequenceId> + '_ {
+        self.generated_sequences.iter().map(GeneratedSequence::id)
     }
 
-    pub(crate) fn publish_serial_sequences(&mut self) {
-        for sequence in &mut self.serial_sequences {
+    pub(crate) fn publish_generated_sequences(&mut self) {
+        for sequence in &mut self.generated_sequences {
             sequence.publish();
         }
     }
@@ -779,7 +800,7 @@ impl CreateTable {
         Self {
             name: name.clone(),
             id: TableId::allocate(),
-            serial_sequences: Vec::new(),
+            generated_sequences: Vec::new(),
             triggers: TriggerReferences::default(),
             rules: RuleReferences::default(),
             columns: ColumnCollection(columns),

@@ -524,7 +524,11 @@ impl SchemaCatalog {
                 target,
                 DependencyRegistration::new(
                     sequence,
-                    DependencyKind::Owned,
+                    if definition.identity_owner().is_some() {
+                        DependencyKind::Internal
+                    } else {
+                        DependencyKind::Owned
+                    },
                     std::sync::Arc::new(OwnedSequence(definition.id())),
                 ),
             );
@@ -761,15 +765,100 @@ mod sequence_dependency_lifecycle_tests {
 
     use crate::{
         context::{
-            BaseParseContext, MutSourcePathWithSpan, ParseContext, SequenceInfoRead, TableInfoRead,
+            BaseParseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext,
+            SequenceInfoRead, TableInfoRead,
             dependency::{
                 DependencyDropAnalysis, DependencyIdentity, DependencyKind, DependencyRemovalSource,
             },
         },
-        names::{ColumnName, FullName, TableName},
+        names::{ColumnName, FullName, SchemaName, TableName},
         sem::{AlterTable, AnalysisError, SemAst, SequenceId, traversal::SemanticVisitor},
-        test_helpers::{ownership::apply_ownership_sql, schema_layer, serial, source_span},
+        test_helpers::{
+            TestParseContext, ownership::apply_ownership_sql, schema_layer, serial, source_span,
+        },
     };
+
+    #[test]
+    fn identity_dependency_survives_column_rename_and_rejected_ddl() -> testresult::TestResult {
+        let metadata = ::serde_json::from_value(::serde_json::json!({
+            "engine": "PostgreSQL", "dialect": "postgres", "version": "18",
+            "search_path": ["public"], "database-name": "identity_fixture",
+        }))?;
+        let mut inventory = TestParseContext::default().with_metadata(&metadata);
+        inventory.set_search_path(&[SchemaName::from("public")]);
+        serial::register_nextval(&mut inventory);
+        let args = inventory.get_args().clone();
+        let base = inventory.freeze();
+        let mut context =
+            SchemaFileContext::new(Path::new("identity.sql"), &base, &args, &metadata);
+        context.set_source_path_with_span(&source_span());
+        let parent = apply_ownership_sql(
+            context,
+            "CREATE TABLE items (
+                id integer GENERATED ALWAYS AS IDENTITY (
+                    SEQUENCE NAME identity_fixture.public.items_id_seq
+                ),
+                s serial
+            )",
+        )?
+        .into_context()
+        .freeze();
+        let identity_name = FullName::with_schema("public", "items_id_seq");
+        let serial_name = FullName::with_schema("public", "items_s_seq");
+        let identity = parent.get_sequence_impl(&identity_name).unwrap();
+        let table = identity.owning_table_id().unwrap();
+        let identity_id = identity.id();
+        let mut child = schema_layer(Path::new("identity.sql"), &parent);
+        child.set_source_path_with_span(&source_span());
+        for sql in [
+            "CREATE TABLE IF NOT EXISTS items (extra integer GENERATED ALWAYS AS IDENTITY)",
+            "ALTER TABLE items RENAME COLUMN id TO renamed",
+            "ALTER SEQUENCE items_id_seq OWNED BY NONE",
+            "DROP SEQUENCE items_s_seq, items_id_seq CASCADE",
+        ] {
+            child = apply_ownership_sql(child, sql)?.into_context();
+        }
+        assert!(
+            child
+                .get_sequence_impl(&FullName::with_schema("public", "items_extra_seq"))
+                .is_none()
+        );
+        let identity = child.get_sequence_impl(&identity_name).unwrap();
+        assert_eq!(identity.id(), identity_id);
+        assert_eq!(
+            identity.identity_owner(),
+            Some((table, &ColumnName::from("renamed")))
+        );
+        assert!(identity.alter_statements().is_empty());
+        assert!(child.get_sequence_impl(&serial_name).is_some());
+        let edges = child.registered_dependents(&DependencyIdentity::TableColumn(
+            table,
+            ColumnName::from("renamed"),
+        ));
+        assert!(edges.iter().any(|edge| {
+            edge.dependent() == &DependencyIdentity::Sequence(identity_id)
+                && edge.kind() == DependencyKind::Internal
+        }));
+        assert_eq!(
+            parent
+                .get_sequence_impl(&identity_name)
+                .unwrap()
+                .owning_column(),
+            Some(&ColumnName::from("id")),
+        );
+        assert_eq!(
+            child
+                .problems()
+                .iter()
+                .map(|problem| problem.code())
+                .collect::<Vec<_>>(),
+            [
+                "alter_identity_sequence_ownership",
+                "drop_identity_sequence"
+            ],
+        );
+        Ok(())
+    }
 
     #[test]
     fn sequence_schema_move_preserves_bindings_and_frozen_parent() -> testresult::TestResult {

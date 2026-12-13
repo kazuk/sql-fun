@@ -8,6 +8,8 @@ pub enum DropSequenceProblem {
     WrongKind(FullName),
     /// A dependent relation prevents restrictive removal.
     Dependency(FullName),
+    /// An identity column requires the target sequence.
+    IdentityDependency(FullName, FullName, Box<str>),
     /// The target belongs to an extension.
     ExtensionMember(FullName),
     /// The target specifies a different database.
@@ -19,6 +21,7 @@ impl DropSequenceProblem {
         match self {
             Self::WrongKind(_) => "drop_sequence_wrong_kind",
             Self::Dependency(_) => "drop_sequence_dependency",
+            Self::IdentityDependency(..) => "drop_identity_sequence",
             Self::ExtensionMember(_) => "drop_sequence_extension_member",
             Self::CrossDatabase(_) => "cross_database_drop_sequence",
         }
@@ -31,6 +34,11 @@ impl DiagnosticMessage for DropSequenceProblem {
             Self::WrongKind(name) => format!("DROP SEQUENCE target {name} is not a sequence."),
             Self::Dependency(name) => {
                 format!("Cannot drop the sequence because an object in {name} depends on it.")
+            }
+            Self::IdentityDependency(sequence, table, column) => {
+                format!(
+                    "cannot drop identity sequence {sequence} because column {column:?} of table {table} requires it."
+                )
             }
             Self::ExtensionMember(name) => {
                 format!("Sequence {name} belongs to an extension and cannot be dropped directly.")

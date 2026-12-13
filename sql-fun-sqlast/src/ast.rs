@@ -2267,6 +2267,17 @@ impl TableConstraint {
 }
 
 impl ConstraintExtras {
+    pub(crate) fn identity_sequence_names(&self) -> impl Iterator<Item = &Name> {
+        self.options.iter().filter_map(|option| match option {
+            SyntaxOption {
+                name,
+                value: Some(SyntaxValue::Expression(Expr::Column(sequence))),
+                ..
+            } if name == "sequence_name" => Some(sequence),
+            _ => None,
+        })
+    }
+
     pub(crate) fn explicit_enforcement(
         value: &syn::Constraint,
         tokens: &IVec<syn::ScanToken>,

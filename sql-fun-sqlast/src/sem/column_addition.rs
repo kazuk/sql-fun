@@ -15,7 +15,7 @@ use crate::{
         CreateTable, ForeignKeyIndexScope, Kind, SemAst, SourcePathWithSpan,
         alter_table::IndexAdoptions,
         create_index::IndexAdoptionRejection,
-        create_table::SerialSequences,
+        create_table::GeneratedSequences,
         problem::{AlterColumnProblem, CreationProblem, IndexProblem, IndexProblemKind},
     },
 };
@@ -84,7 +84,7 @@ impl ColumnAddition {
         syntax: &AstColumn,
         if_not_exists: bool,
         skip_missing: bool,
-        serials: &mut SerialSequences,
+        serials: &mut GeneratedSequences,
     ) -> Result<Self, AnalysisError> {
         let name = ColumnName::from(syntax.name().as_str());
         let existing = if let Some(definition) = staged {
@@ -336,7 +336,7 @@ struct AdditionAnalysis {
     names: ConstraintNames,
     additions: Vec<ColumnAddition>,
     commands: Vec<AlterObjSubCommand>,
-    serials: SerialSequences,
+    serials: GeneratedSequences,
     indexes: Vec<CreateIndex>,
     adopted_indexes: IndexAdoptions,
     applicable: bool,
@@ -385,7 +385,7 @@ impl AdditionAnalysis {
             names,
             additions: Vec::new(),
             commands: Vec::new(),
-            serials: SerialSequences::default(),
+            serials: GeneratedSequences::default(),
             indexes: Vec::new(),
             adopted_indexes: IndexAdoptions::default(),
             applicable,
@@ -606,7 +606,9 @@ impl AdditionAnalysis {
                     &mut self.names,
                     column,
                 )?;
-                if SerialSequences::integer_for_ast_column(&addition.requested, context).is_none() {
+                if GeneratedSequences::integer_for_ast_column(&addition.requested, context)
+                    .is_none()
+                {
                     column.validate_added_default(context, &table)?;
                 }
             }
@@ -827,8 +829,8 @@ impl AdditionAnalysis {
             }
         }
         if let Some(table) = &mut self.staged {
-            table.retain_serial_sequences(sequences.clone());
-            self.applicable &= table.permits_serial_creation(context, &self.indexes)?;
+            table.retain_generated_sequences(sequences.clone());
+            self.applicable &= table.permits_generated_sequence_creation(context, &self.indexes)?;
         }
         Ok(SemAst::alter_table(&AlterTable::column_additions(
             &self.requested,

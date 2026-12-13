@@ -4,7 +4,7 @@ use crate::{
         Column as AstColumn, ColumnConstraint, CommitAction, CompositeType, ConstraintExtras,
         CreateTableMode, ExclusionElement, Expr, ForeignReference, Index,
         IndexExpression as AstIndexExpression, Name, PartitionBound, PartitionDatum, PartitionSpec,
-        Relation as AstRelation, Role, StatementNode, SyntaxOption, Table, TableAs,
+        Relation as AstRelation, Role, StatementNode, SyntaxOption, SyntaxValue, Table, TableAs,
         TableConstraint as AstTableConstraint, TableExtras, TryCollectFromWithTokens, TryFromOpt,
         TryFromWithTokens, TryFromWithTokensOpt, TypeName, VariableSet,
         ddl::{
@@ -1015,6 +1015,25 @@ impl TryFromWithTokens<&syn::Node> for PartitionDatum {
         )
     }
 }
+impl SyntaxOption {
+    fn from_identity_option(
+        option: &syn::DefElem,
+        tokens: &IVec<syn::ScanToken>,
+    ) -> Result<Self, AnalysisError> {
+        if option.get_defname() != "sequence_name" {
+            return Self::try_from_with_tokens(option, tokens);
+        }
+        let arg = required(option.get_arg().as_inner(), "identity sequence name")?;
+        let list = required(arg.as_list().as_inner(), "identity sequence name list")?;
+        let name = Name::try_from(list.get_items())?;
+        Ok(Self {
+            namespace: nonempty(option.get_defnamespace()),
+            name: option.get_defname(),
+            value: Some(SyntaxValue::Expression(Expr::Column(name))),
+        })
+    }
+}
+
 impl TryFromWithTokens<&syn::Constraint> for ConstraintExtras {
     type Error = AnalysisError;
     fn try_from_with_tokens(
@@ -1036,7 +1055,22 @@ impl TryFromWithTokens<&syn::Constraint> for ConstraintExtras {
             no_inherit: v.get_is_no_inherit(),
             nulls_not_distinct: v.get_nulls_not_distinct(),
             include: Name::try_from(v.get_including())?.0,
-            options: SyntaxOption::try_collect_from_with_tokens(v.get_options(), tokens)?,
+            options: if matches!(
+                v.get_contype().as_inner(),
+                Some(syn::ConstrType::ConstrIdentity)
+            ) {
+                v.get_options()
+                    .as_inner()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|node| {
+                        let option = required(node.as_def_elem().as_inner(), "identity option")?;
+                        SyntaxOption::from_identity_option(&option, tokens)
+                    })
+                    .collect::<Result<_, _>>()?
+            } else {
+                SyntaxOption::try_collect_from_with_tokens(v.get_options(), tokens)?
+            },
             index_name: nonempty(v.get_indexname()),
             tablespace: nonempty(v.get_indexspace()),
             access_method: nonempty(v.get_access_method()),

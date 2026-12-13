@@ -2213,6 +2213,19 @@
                   "const": "OwnershipMismatch"
                 },
                 {
+                  "description": "OWNED BY cannot change an identity sequence's internal dependency.",
+                  "type": "object",
+                  "properties": {
+                    "AlterIdentityOwnership": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "AlterIdentityOwnership"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "The resolved relation cannot own a sequence.",
                   "type": "object",
                   "properties": {
@@ -2341,6 +2354,32 @@
                   },
                   "required": [
                     "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An identity column requires the target sequence.",
+                  "type": "object",
+                  "properties": {
+                    "IdentityDependency": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/FullName"
+                        },
+                        {
+                          "$ref": "#/$defs/FullName"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3
+                    }
+                  },
+                  "required": [
+                    "IdentityDependency"
                   ],
                   "additionalProperties": false
                 },
@@ -9283,6 +9322,19 @@
                   "const": "OwnershipMismatch"
                 },
                 {
+                  "description": "OWNED BY cannot change an identity sequence's internal dependency.",
+                  "type": "object",
+                  "properties": {
+                    "AlterIdentityOwnership": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "AlterIdentityOwnership"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "The resolved relation cannot own a sequence.",
                   "type": "object",
                   "properties": {
@@ -9411,6 +9463,32 @@
                   },
                   "required": [
                     "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An identity column requires the target sequence.",
+                  "type": "object",
+                  "properties": {
+                    "IdentityDependency": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/FullName"
+                        },
+                        {
+                          "$ref": "#/$defs/FullName"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3
+                    }
+                  },
+                  "required": [
+                    "IdentityDependency"
                   ],
                   "additionalProperties": false
                 },
@@ -15989,6 +16067,19 @@
                   "const": "OwnershipMismatch"
                 },
                 {
+                  "description": "OWNED BY cannot change an identity sequence's internal dependency.",
+                  "type": "object",
+                  "properties": {
+                    "AlterIdentityOwnership": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "AlterIdentityOwnership"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "The resolved relation cannot own a sequence.",
                   "type": "object",
                   "properties": {
@@ -16117,6 +16208,32 @@
                   },
                   "required": [
                     "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An identity column requires the target sequence.",
+                  "type": "object",
+                  "properties": {
+                    "IdentityDependency": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/FullName"
+                        },
+                        {
+                          "$ref": "#/$defs/FullName"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3
+                    }
+                  },
+                  "required": [
+                    "IdentityDependency"
                   ],
                   "additionalProperties": false
                 },

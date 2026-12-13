@@ -796,6 +796,13 @@ impl SyntaxOption {
             "restart" => self.emit_optional_identity_option("RESTART WITH", "RESTART", writer),
             "cycle" => self.emit_identity_cycle(writer),
             "owned_by" => self.emit_identity_owned_by(writer),
+            "sequence_name" => {
+                let Some(SyntaxValue::Expression(AstExpr::Column(name))) = &self.value else {
+                    return writer.invalid("SEQUENCE NAME", "a sequence name is required");
+                };
+                writer.sql("SEQUENCE NAME ");
+                name.emit(writer)
+            }
             _ => writer.invalid("sequence option", "unknown identity sequence option"),
         }
     }

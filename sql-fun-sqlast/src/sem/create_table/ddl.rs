@@ -14,7 +14,8 @@ use crate::{
         CheckConstraint, ColumnConstraint, ColumnDefinition, Constraint, ConstraintNames,
         CreateTable, DropTable, EngineFeatureValidation, ForeignKeyColumnConstraint,
         ForeignKeyIndexScope, ForeignKeyTarget, Kind, ScalarAnalysisContext, SemAst,
-        SourcePathWithSpan, create_table::serial::SerialSequences, problem::CreationProblem,
+        SourcePathWithSpan, create_table::generated_sequences::GeneratedSequences,
+        problem::CreationProblem,
     },
 };
 use sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -218,7 +219,7 @@ impl CreateTable {
         let name = TableName::from(FullName::from_ast_name(ast.name())?);
         name.full_name().name().lint_identifier_length(context)?;
         let mut columns = Vec::new();
-        let mut serials = SerialSequences::default();
+        let mut sequences = GeneratedSequences::default();
         for column in ast.columns() {
             LocalName::from(column.name().as_str()).lint_identifier_length(context)?;
             let declaration = if context.dialect() == AstDialect::postgres() {
@@ -226,18 +227,24 @@ impl CreateTable {
             } else {
                 column.clone()
             };
-            columns.push(ColumnDefinition::from_ast_serial(
+            let mut definition = ColumnDefinition::from_ast_serial(
                 &declaration,
                 context,
                 &name,
                 ast.temporary(),
-                &mut serials,
-            )?);
+                &mut sequences,
+            )?;
+            if context.dialect() == AstDialect::postgres()
+                && !sequences.stage_identity(context, &name, ast.temporary(), &declaration)?
+            {
+                definition.reject_declaration();
+            }
+            columns.push(definition);
         }
         let mut table = Self::new(&name, columns, ast.mode(), ast.temporary(), source);
         table.partitioned = ast.is_partitioned();
         table.partition = ast.is_partition();
-        table.retain_serial_sequences(serials.into_sequences_at(source, table.id()));
+        table.retain_generated_sequences(sequences.into_sequences_at(source, table.id()));
         for definition in ast.constraints() {
             if let Some(name) = definition.name() {
                 LocalName::from(name.as_str()).lint_identifier_length(context)?;

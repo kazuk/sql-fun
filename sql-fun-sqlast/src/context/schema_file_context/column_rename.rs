@@ -52,7 +52,7 @@ impl SchemaFileContext {
             if let Some(mut column) = sequence.owning_column().cloned() {
                 rename.rename_name(&mut column);
                 if sequence.owning_column() != Some(&column) {
-                    sequence.bind_owner(table.id(), &column);
+                    sequence.rename_owning_column(&column);
                     self.inner
                         .catalog
                         .store_sequence(sequence.name(), &sequence);

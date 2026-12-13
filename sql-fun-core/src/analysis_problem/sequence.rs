@@ -6,6 +6,8 @@ use crate::analysis_problem::{DiagnosticMessage, DropSequenceProblem, FullName};
 pub enum SequenceProblem {
     /// The sequence and its owning relation have incompatible ownership.
     OwnershipMismatch,
+    /// OWNED BY cannot change an identity sequence's internal dependency.
+    AlterIdentityOwnership(FullName),
     /// The resolved relation cannot own a sequence.
     OwningWrongKind(Box<str>),
     /// A DROP SEQUENCE validation failure.
@@ -26,6 +28,7 @@ impl SequenceProblem {
     pub(super) const fn code(&self) -> &'static str {
         match self {
             Self::OwnershipMismatch => "sequence_ownership_mismatch",
+            Self::AlterIdentityOwnership(_) => "alter_identity_sequence_ownership",
             Self::OwningWrongKind(_) => "sequence_owning_wrong_kind",
             Self::Drop(problem) => problem.code(),
             Self::AlterWrongKind(_) => "alter_sequence_wrong_kind",
@@ -42,6 +45,9 @@ impl DiagnosticMessage for SequenceProblem {
         match self {
             Self::OwnershipMismatch => {
                 "sequence and owning relation must have the same schema and role owner".to_owned()
+            }
+            Self::AlterIdentityOwnership(name) => {
+                format!("cannot change ownership of identity sequence {name}.")
             }
             Self::OwningWrongKind(name) => format!("relation {name} cannot own a sequence"),
             Self::Drop(problem) => problem.diagnostic_message(),

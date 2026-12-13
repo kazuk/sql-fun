@@ -1,0 +1,152 @@
+[
+  {
+    "name": "default_name_skips_existing_relation",
+    "sql": "ALTER SEQUENCE identity_source.items_id_seq1 RESTART",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "explicit_name_uses_table_schema",
+    "sql": "ALTER SEQUENCE identity_source.\"Item.Sequence\" RESTART",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "qualified_explicit_name",
+    "sql": "ALTER SEQUENCE identity_source.qualified_id RESTART",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "rejects_database_qualifier_without_database_identity",
+    "sql": "CREATE TABLE identity_source.qualified (id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME identity_fixture.identity_source.catalog_seq))",
+    "expected": {
+      "diagnostics": [
+        "sequence_ownership_mismatch"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cannot_move_identity_sequence",
+    "sql": "ALTER SEQUENCE identity_source.items_id_seq1 SET SCHEMA identity_destination",
+    "expected": {
+      "diagnostics": [
+        "alter_sequence_move_owned"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cannot_clear_identity_owner",
+    "sql": "ALTER SEQUENCE identity_source.items_id_seq1 OWNED BY NONE",
+    "expected": {
+      "diagnostics": [
+        "alter_identity_sequence_ownership"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cannot_restate_identity_owner",
+    "sql": "ALTER SEQUENCE identity_source.items_id_seq1 OWNED BY identity_source.items.id",
+    "expected": {
+      "diagnostics": [
+        "alter_identity_sequence_ownership"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cannot_reassign_identity_owner",
+    "sql": "ALTER SEQUENCE identity_source.items_id_seq1 OWNED BY identity_source.items.explicit_id",
+    "expected": {
+      "diagnostics": [
+        "alter_identity_sequence_ownership"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cannot_drop_identity_sequence",
+    "sql": "DROP SEQUENCE identity_source.items_id_seq1 RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "drop_identity_sequence"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cascade_cannot_drop_identity_sequence",
+    "sql": "DROP SEQUENCE identity_source.items_id_seq1 CASCADE",
+    "expected": {
+      "diagnostics": [
+        "drop_identity_sequence"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "identity_blocks_mixed_drop",
+    "sql": "DROP SEQUENCE identity_source.items_serial_id_seq, identity_source.items_id_seq1 CASCADE",
+    "expected": {
+      "diagnostics": [
+        "drop_identity_sequence"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "can_clear_serial_owner",
+    "sql": "ALTER SEQUENCE identity_source.items_serial_id_seq OWNED BY NONE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "can_drop_serial_sequence",
+    "sql": "DROP SEQUENCE identity_source.items_serial_id_seq CASCADE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "explicit_name_conflicts_with_staged_serial",
+    "sql": "CREATE TABLE identity_source.mixed (i integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME mixed_s_seq), s serial)",
+    "expected": {
+      "diagnostics": [
+        "conflicting_creation"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "rejects_repeated_sequence_name",
+    "sql": "CREATE TABLE identity_source.repeated (id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME first_seq SEQUENCE NAME second_seq))",
+    "expected": {
+      "diagnostics": [
+        "duplicate_def_elem_key"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "rejects_cross_schema_sequence_name",
+    "sql": "CREATE TABLE identity_source.cross_schema (id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME identity_destination.cross_seq))",
+    "expected": {
+      "diagnostics": [
+        "sequence_ownership_mismatch"
+      ],
+      "columns": []
+    }
+  }
+]

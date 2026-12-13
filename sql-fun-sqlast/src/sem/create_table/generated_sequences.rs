@@ -8,19 +8,28 @@ use crate::{
     },
     context::ParseContext,
     names::{ColumnName, FullName, LocalName, TableName},
-    sem::{AnalysisError, AnalysisProblem, CreateSequence, SourcePathWithSpan},
+    sem::{
+        AnalysisError, AnalysisProblem, CreateSequence, SourcePathWithSpan,
+        search_path::postgres_local_name,
+    },
 };
-use ::sql_fun_core::analysis_problem::SerialProblem;
+use ::sql_fun_core::analysis_problem::{DefElemKey, SequenceProblem, SerialProblem};
 
 #[derive(Default)]
-pub(crate) struct SerialSequences(Vec<CreateSequence>);
+pub(crate) struct GeneratedSequences {
+    implicit: Vec<CreateSequence>,
+    // PostgreSQL does not reserve explicit names when choosing implicit ones.
+    // Any resulting conflict is rejected before publishing the table.
+    explicit: Vec<CreateSequence>,
+}
 
-impl SerialSequences {
+impl GeneratedSequences {
     pub(crate) fn into_sequences(mut self, id: Option<TableId>) -> Vec<CreateSequence> {
-        for sequence in &mut self.0 {
-            sequence.bind_serial_owner(id);
+        self.implicit.append(&mut self.explicit);
+        for sequence in &mut self.implicit {
+            sequence.bind_generated_owner(id);
         }
-        self.0
+        self.implicit
     }
 
     pub(super) fn into_sequences_at(
@@ -28,7 +37,7 @@ impl SerialSequences {
         source: &SourcePathWithSpan,
         id: TableId,
     ) -> Vec<CreateSequence> {
-        for sequence in &mut self.0 {
+        for sequence in self.implicit.iter_mut().chain(&mut self.explicit) {
             sequence.set_creation_location(Some(source));
         }
         self.into_sequences(Some(id))
@@ -43,10 +52,60 @@ impl SerialSequences {
     ) -> (FullName, SequenceId) {
         let name = self.next_name(context, table, column);
         let mut sequence = CreateSequence::new(&name).with_temporary(temporary);
-        sequence.stage_serial_owner(ColumnName::from(column));
+        sequence.stage_generated_owner(ColumnName::from(column), false);
         let id = sequence.id();
-        self.0.push(sequence);
+        self.implicit.push(sequence);
         (name, id)
+    }
+
+    pub(super) fn stage_identity(
+        &mut self,
+        context: &mut impl ParseContext,
+        table: &TableName,
+        temporary: bool,
+        column: &AstColumn,
+    ) -> Result<bool, AnalysisError> {
+        let Some(identity) = column
+            .constraints()
+            .iter()
+            .find(|definition| matches!(definition.constraint(), AstColumnConstraint::Identity(_)))
+        else {
+            return Ok(true);
+        };
+        let owner = context.creation_name(table.full_name(), temporary)?;
+        let mut names = identity.extras().identity_sequence_names();
+        let (name, sequences) = if let Some(requested) = names.next() {
+            if names.next().is_some() {
+                context.report_analysis_problem(AnalysisProblem::duplicate_def_elem_key(
+                    DefElemKey::new("sequence_name"),
+                ))?;
+                return Ok(false);
+            }
+            let Some(requested) = postgres_local_name(requested.parts(), context)
+                .ok()
+                .filter(|name| name.schema().is_none() || name.schema() == owner.schema())
+            else {
+                context.report_analysis_problem(AnalysisProblem::Sequence(
+                    SequenceProblem::OwnershipMismatch,
+                ))?;
+                return Ok(false);
+            };
+            let name = FullName::new(
+                &owner.catalog().cloned(),
+                &owner.schema().cloned(),
+                requested.name(),
+            );
+            (name, &mut self.explicit)
+        } else {
+            (
+                self.next_name(context, &TableName::from(owner), column.name()),
+                &mut self.implicit,
+            )
+        };
+        let mut sequence = CreateSequence::new(&name).with_temporary(temporary);
+        sequence.stage_generated_owner(ColumnName::from(column.name().as_str()), true);
+        sequences.push(sequence);
+        Ok(true)
     }
 
     fn next_name(&self, context: &impl ParseContext, table: &TableName, column: &str) -> FullName {
@@ -64,7 +123,10 @@ impl SerialSequences {
             );
             if context.object_kind(&name).is_none()
                 && &name != table.full_name()
-                && !self.0.iter().any(|sequence| sequence.name() == &name)
+                && !self
+                    .implicit
+                    .iter()
+                    .any(|sequence| sequence.name() == &name)
             {
                 return name;
             }
@@ -95,7 +157,7 @@ fn serial_name(table: &str, column: &str, label: &str) -> String {
 
 #[cfg(test)]
 mod serial_name_tests {
-    use crate::sem::create_table::serial::serial_name;
+    use crate::sem::create_table::generated_sequences::serial_name;
 
     #[rstest::rstest]
     #[case::ordinary("users", "id", "seq", "users_id_seq")]
@@ -122,7 +184,7 @@ mod serial_name_tests {
     }
 }
 
-impl SerialSequences {
+impl GeneratedSequences {
     pub(crate) fn integer_for_ast_column(
         ast: &AstColumn,
         context: &impl ParseContext,
@@ -158,7 +220,7 @@ impl SerialSequences {
     }
 }
 
-impl SerialSequences {
+impl GeneratedSequences {
     pub(crate) fn integer_for_ast_type(ast: &AstTypeName) -> Option<&'static str> {
         if ast.percent_type() || ast.set_of() {
             return None;

@@ -49,6 +49,10 @@ a type drop under `RESTRICT`. Dropping a referenced type with `CASCADE`
 removes the ordinary rule and leaves its owning relation available unless
 another dependency requires removing that relation.
 
+Schema dependency queries also report exact PostgreSQL operator overloads
+used by ordinary operator calls in rule conditions and actions, including
+resolved built-in overloads.
+
 Dropping a table or view removes its attached rules under either `RESTRICT`
 or `CASCADE`, including when `DROP TABLE ... CASCADE` removes a dependent
 view. Subsequent type drops can proceed once the removed rules were the last

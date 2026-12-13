@@ -248,8 +248,7 @@ impl SearchCycleCte {
                 value.visit(visitor)?;
             }
             if let Some(operator) = &cycle.comparison {
-                let operands = operator.operands();
-                visitor.operator_overload(operator.name(), operands.left(), operands.right());
+                visitor.operator_overload(operator);
             }
         }
         self.body.visit(visitor)?;

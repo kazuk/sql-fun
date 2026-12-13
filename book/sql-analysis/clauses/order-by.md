@@ -18,6 +18,10 @@ USING operators contribute parameter constraints. It does not execute a sort,
 establish runtime collation behavior, or guarantee a deterministic order from
 tied keys.
 
+Schema dependency queries omit the operator selected by `ORDER BY ... USING`
+in a stored PostgreSQL query
+([#1590](https://github.com/kazuk/sql-fun/issues/1590)).
+
 ## Dialect and engine-specific behavior
 
 PostgreSQL compound-query ORDER BY refers to compound output names or ordinals,

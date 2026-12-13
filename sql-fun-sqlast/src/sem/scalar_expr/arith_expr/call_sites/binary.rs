@@ -242,19 +242,8 @@ impl BinaryOpCallSite {
         Ok(())
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
-        if let (Some(left), Some(right)) = (&self.left_arg_type, &self.right_arg_type) {
-            if let Some(declaration) = self.declaration() {
-                let operands = declaration.operands();
-                visitor.operator_overload(declaration.name(), operands.left(), operands.right());
-            } else {
-                visitor.operator_overload(
-                    self.binding
-                        .as_deref()
-                        .map_or(&self.operator_name, ResolvedOperator::name),
-                    Some(left),
-                    right,
-                );
-            }
+        if let Some(declaration) = self.declaration() {
+            visitor.operator_overload(declaration);
         }
         self.left_arg.visit(visitor)?;
         self.right_arg.visit(visitor)?;

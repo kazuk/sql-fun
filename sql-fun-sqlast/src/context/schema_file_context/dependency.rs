@@ -219,6 +219,13 @@ impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
         DependencyIdentity::collect_collation(&mut self.targets, name);
     }
 
+    fn operator_overload(&mut self, operator: &OperatorIdentity) {
+        let target = DependencyIdentity::operator(operator);
+        if !self.targets.contains(&target) {
+            self.targets.push(target);
+        }
+    }
+
     fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
         if !reference.is_dynamic()
             && let Some(target) = self.catalog.catalog_type_dependency(reference)
@@ -1097,6 +1104,110 @@ mod type_dependency_tests {
                 .find(|edge| matches!(edge.dependent(), DependencyIdentity::Routine(_)))
                 .expect("routine overload");
             assert_edge(&context, routine.dependent(), &ty, DependencyKind::Normal);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stored_operator_edges_follow_bound_overloads_and_catalog_layers() -> testresult::TestResult {
+        use crate::{
+            context::OperatorInfoRead,
+            names::{OperatorName, SchemaName},
+            sem::OperatorIdentity,
+            test_helpers::heavy::selected_root::selected_root,
+        };
+
+        let mut context = schema_creation::child(selected_root()?);
+        context.set_search_path(&[SchemaName::from("public")]);
+        let parent = schema_creation::apply(
+            context,
+            "CREATE SCHEMA ops;
+             CREATE FUNCTION ops.sum(int, int) RETURNS int LANGUAGE SQL AS 'SELECT 1';
+             CREATE FUNCTION ops.sum(bigint, bigint) RETURNS bigint LANGUAGE SQL AS 'SELECT 1';
+             CREATE FUNCTION ops.neg(int) RETURNS int LANGUAGE SQL AS 'SELECT 1';
+             CREATE OPERATOR ops.@+@ (LEFTARG = int, RIGHTARG = int, FUNCTION = ops.sum);
+             CREATE OPERATOR public.@+@ (LEFTARG = int, RIGHTARG = int, FUNCTION = ops.sum);
+             CREATE OPERATOR ops.@+@ (LEFTARG = bigint, RIGHTARG = bigint, FUNCTION = ops.sum);
+             CREATE OPERATOR ops.@+@ (RIGHTARG = int, FUNCTION = ops.neg);
+             CREATE TABLE items (id int);
+             CREATE RULE r AS ON INSERT TO items DO ALSO SELECT new.id OPERATOR(ops.@+@) 1;
+             CREATE VIEW v AS SELECT (1 OPERATOR(ops.@+@) 2::smallint) OPERATOR(pg_catalog.+)
+                 (1 OPERATOR(ops.@+@) 2::smallint) AS id;
+             ALTER VIEW v ALTER COLUMN id SET DEFAULT 1 OPERATOR(ops.@+@) 2;
+             CREATE MATERIALIZED VIEW mv AS SELECT OPERATOR(ops.@+@) 1 AS id;",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+
+        let integer = PgBuiltInType::int4().bind_if_known(&parent);
+        let bigint = PgBuiltInType::int8().bind_if_known(&parent);
+        let addition = OperatorName::from_parts(Some("pg_catalog"), "+");
+        let custom = OperatorName::from_parts(Some("ops"), "@+@");
+        let same_signature = OperatorName::from_parts(Some("public"), "@+@");
+        let operator = |name, left, right| {
+            DependencyIdentity::operator(
+                &OperatorIdentity::resolve(name, left, right, &parent)
+                    .expect("fixture operator overload")
+                    .0,
+            )
+        };
+        let binary = operator(&custom, Some(&integer), &integer);
+        let unused = [
+            operator(&custom, Some(&bigint), &bigint),
+            operator(&same_signature, Some(&integer), &integer),
+            operator(&addition, Some(&bigint), &bigint),
+        ];
+        let prefix = operator(&custom, None, &integer);
+        let (builtin, _) =
+            OperatorIdentity::resolve(&addition, Some(&integer), &integer, &parent).unwrap();
+        assert!(parent.operator_is_system_required(&builtin));
+        let builtin = DependencyIdentity::operator(&builtin);
+        let view_id = |name| {
+            parent
+                .get_view_impl(&FullName::with_schema("public", name))
+                .unwrap()
+                .id()
+        };
+        let view = DependencyIdentity::View(view_id("v"));
+        let default = DependencyIdentity::ViewColumnDefault(view_id("v"), ColumnName::from("id"));
+        let materialized = DependencyIdentity::View(view_id("mv"));
+        let rule = parent
+            .direct_dependents(&binary)
+            .into_iter()
+            .find(|edge| matches!(edge.dependent(), DependencyIdentity::Rule(_)))
+            .expect("rule operator reference")
+            .dependent()
+            .clone();
+        assert_edge(&parent, &view, &builtin, DependencyKind::Normal);
+        assert_edge(&parent, &materialized, &prefix, DependencyKind::Normal);
+        for dependent in [&view, &default, &rule] {
+            assert_edge(&parent, dependent, &binary, DependencyKind::Normal);
+        }
+        for target in unused {
+            assert!(parent.direct_dependents(&target).is_empty());
+        }
+
+        let parent = parent.freeze();
+        let rejected = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "CREATE OR REPLACE VIEW v AS SELECT 'bad'::text AS id;",
+        )?;
+        assert!(!rejected.problems().is_empty());
+        assert_edge(&rejected, &view, &builtin, DependencyKind::Normal);
+        assert_edge(&rejected, &view, &binary, DependencyKind::Normal);
+
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "CREATE OR REPLACE VIEW v AS SELECT 1::int AS id;
+             ALTER VIEW v ALTER COLUMN id DROP DEFAULT;
+             DROP RULE r ON items;",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(child.direct_dependents(&binary).is_empty());
+        assert!(child.direct_dependents(&builtin).is_empty());
+        assert_edge(&child, &materialized, &prefix, DependencyKind::Normal);
+        assert_edge(&parent, &view, &builtin, DependencyKind::Normal);
+        for dependent in [&view, &default, &rule] {
+            assert_edge(&parent, dependent, &binary, DependencyKind::Normal);
         }
         Ok(())
     }

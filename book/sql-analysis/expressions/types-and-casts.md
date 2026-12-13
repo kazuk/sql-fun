@@ -57,6 +57,21 @@ arguments, clamping and unvalidated extension modifiers. Declaration modifiers
 are not accepted in [client input
 hints](parameters.md).
 
+### Size coercion and routine dependencies
+
+PostgreSQL can invoke a size coercion function when converting a value to a
+type with a modifier, such as a length or precision. This can also occur for
+array elements or when converting to a domain with a modified base type.
+sql-fun does not determine whether PostgreSQL selects a size coercion, so its
+dependency analysis does not detect references to functions invoked by that
+step. For example, a view that casts a column to the same user-defined type
+with a length modifier can depend on a size coercion function in PostgreSQL
+even when the dependency is absent from sql-fun's analysis.
+
+sql-fun retains declaration modifiers and validates them where supported.
+Those checks describe the declared type. Size coercion selection is tracked
+in [#1562](https://github.com/kazuk/sql-fun/issues/1562).
+
 ## OID alias literals
 
 A PostgreSQL string literal cast to an OID alias can reference an object in the

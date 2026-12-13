@@ -699,9 +699,6 @@ where
                 return Ok(self);
             }
         }
-        if !create_table.permits_generated_sequence_creation(&mut self, &indexes)? {
-            return Ok(self);
-        }
         for sequence in create_table.staged_generated_sequences() {
             self = self.apply_create_sequence(sequence)?;
         }

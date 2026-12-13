@@ -11,7 +11,7 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CreateSequence, Kind, OwnerSpecification, SemAst, ViewId,
-        create_seq::{SequenceOwnership, SequenceOwningColumn},
+        create_seq::{ColumnOwnershipKind, SequenceOwnership, SequenceOwningColumn},
         search_path::expand_relation_search_path,
     },
 };
@@ -114,7 +114,13 @@ impl SequenceOwningColumn {
             Kind::Table => context
                 .get_table_impl(&relation)
                 .filter(|table| table.has_column(&self.column))
-                .map(|table| SequenceOwnership::TableColumn(table.id(), self.column.clone())),
+                .map(|table| {
+                    SequenceOwnership::TableColumn(
+                        table.id(),
+                        self.column.clone(),
+                        ColumnOwnershipKind::Automatic,
+                    )
+                }),
             Kind::View => context
                 .get_view_impl(&relation)
                 .filter(|view| view.has_column(&self.column))
@@ -147,9 +153,7 @@ impl SequenceOwnership {
     ) -> Result<bool, AnalysisError> {
         let (relation, relation_owner) = match self {
             Self::ViewColumn(id, _) => Self::view_owner(context, *id)?,
-            Self::Relation(id) | Self::TableColumn(id, _) | Self::IdentityColumn(id, _) => {
-                Self::table_owner(context, *id)?
-            }
+            Self::Relation(id) | Self::TableColumn(id, ..) => Self::table_owner(context, *id)?,
             Self::PendingGeneratedColumn(..) => {
                 return AnalysisError::raise_unexpected_none("bound generated sequence owner");
             }

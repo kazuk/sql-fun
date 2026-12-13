@@ -270,7 +270,7 @@ impl SchemaCatalog {
         targets: Vec<DependencyIdentity>,
     ) {
         let relation = DependencyIdentity::view(id);
-        let dependent = DependencyIdentity::ViewColumnDefault(id, column.clone());
+        let dependent = DependencyIdentity::view_column_default(id, column.clone());
         let action = Arc::new(DependentViewColumnDefault(id, column));
         let registration =
             DependencyRegistration::new(dependent.clone(), DependencyKind::Normal, action.clone());
@@ -297,7 +297,7 @@ impl SchemaCatalog {
         view.ordinary_definition()
             .into_iter()
             .flat_map(CreateView::column_defaults)
-            .map(|(column, _)| DependencyIdentity::ViewColumnDefault(view.id(), column.clone()))
+            .map(|(column, _)| DependencyIdentity::view_column_default(view.id(), column.clone()))
     }
 
     pub(super) fn clear_view_default_dependencies(&mut self, view: &ViewLike) {

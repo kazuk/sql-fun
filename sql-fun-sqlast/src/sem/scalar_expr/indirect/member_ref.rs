@@ -4,7 +4,7 @@ use crate::{
         AnalysisError, ColumnRename, ParseContext, SemScalarExpr, TypeReference,
         parameter_resolution::ParameterResolution,
         scalar_expr::{RowExpr, indirect::IndirectionExpr},
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -488,15 +488,15 @@ impl MemberRef {
         Ok(())
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
-        if self.member_type.is_some() {
-            if !visitor.visit_nominal_row_fields()
-                && let Some(row) = self.base.as_whole_row()
+        if self.member_type.is_some()
+            && let Some(base) = self.base.get_type()
+        {
+            if let Some(row) = self.base.as_whole_row()
                 && row.is_nominal_relation()
-                && let Some(field) = row.field_value(&self.member)
+                && let Some(SemScalarExpr::ColumnRef(reference)) = row.field_value(&self.member)
             {
-                return field.visit(visitor);
-            }
-            if let Some(base) = self.base.get_type() {
+                reference.visit_reference(visitor, ColumnReferenceKind::SelectedRowField)?;
+            } else {
                 visitor.composite_member(&base, &self.member);
             }
         }
@@ -553,8 +553,9 @@ impl MemberRef {
     pub(super) fn visit_assignment_target<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
+        kind: ColumnReferenceKind,
     ) -> Result<(), AnalysisError> {
-        self.base.visit_assignment_target(visitor)?;
+        self.base.visit_assignment_with_column_kind(visitor, kind)?;
         Ok(())
     }
 }

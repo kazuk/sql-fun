@@ -4,7 +4,7 @@ use crate::{
         AnalysisError, ParseContext, SemScalarExpr, TypeReference,
         parameter_resolution::ParameterResolution,
         scalar_expr::indirect::IndirectionExpr,
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -118,8 +118,10 @@ impl ArrayIndex {
     pub(super) fn visit_assignment_target<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
+        kind: ColumnReferenceKind,
     ) -> Result<(), AnalysisError> {
-        self.array.visit_assignment_target(visitor)?;
+        self.array
+            .visit_assignment_with_column_kind(visitor, kind)?;
         self.index.visit(visitor)?;
         visitor.subscript(&self.index);
         Ok(())

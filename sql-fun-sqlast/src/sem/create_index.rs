@@ -16,7 +16,8 @@ use crate::{
         SemScalarExpr, SourcePathWithSpan,
         problem::IndexProblemKind,
         traversal::{
-            ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut, optional,
+            ColumnReferenceKind, ColumnRenamer, RelationRenamer, SemanticVisitor,
+            SemanticVisitorMut, optional,
         },
     },
 };
@@ -60,7 +61,9 @@ impl IndexElement {
                     Ok(())
                 }
             }
-            Self::BoundColumn(binding) => binding.visit_reference(visitor),
+            Self::BoundColumn(binding) => {
+                binding.visit_reference(visitor, ColumnReferenceKind::Expression)
+            }
             Self::Expr(expression) => expression.visit(visitor),
         }
     }

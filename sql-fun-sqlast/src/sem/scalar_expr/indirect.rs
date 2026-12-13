@@ -13,7 +13,7 @@ use crate::{
         ScalarAnalysisContext, SemScalarExpr, TypeReference,
         parameter_resolution::ParameterResolution,
         scalar_expr::{RowExpr, SemScalarExprNode},
-        traversal::{SemanticVisitor, SemanticVisitorMut},
+        traversal::{ColumnReferenceKind, SemanticVisitor, SemanticVisitorMut},
     },
 };
 
@@ -228,12 +228,13 @@ impl IndirectionExpr {
     pub(crate) fn visit_assignment_target<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
+        kind: ColumnReferenceKind,
     ) -> Result<(), AnalysisError> {
         match self {
-            Self::ArrayIndex(target) => target.visit_assignment_target(visitor),
-            Self::ArraySlice(target) => target.visit_assignment_target(visitor),
-            Self::ArraySubscripts(value) => value.visit_assignment_target(visitor),
-            Self::MemberRef(target) => target.visit_assignment_target(visitor),
+            Self::ArrayIndex(target) => target.visit_assignment_target(visitor, kind),
+            Self::ArraySlice(target) => target.visit_assignment_target(visitor, kind),
+            Self::ArraySubscripts(value) => value.visit_assignment_target(visitor, kind),
+            Self::MemberRef(target) => target.visit_assignment_target(visitor, kind),
         }
     }
 }

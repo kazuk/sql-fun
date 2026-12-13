@@ -29,19 +29,23 @@ impl SemanticVisitor for TypeReferences {
     }
 }
 
+/// How the semantic tree acquired a column reference.
+#[derive(Clone, Copy)]
+pub(crate) enum ColumnReferenceKind {
+    Expression,
+    Wildcard,
+    /// A field retained to represent the shape of a nominal whole-row value.
+    WholeRowField,
+    /// The field named by a member selection on a nominal whole-row value.
+    SelectedRowField,
+    Assignment,
+    /// A catalog destination synthesized for INSERT DEFAULT VALUES.
+    DefaultInsert,
+}
+
 /// Observe completed semantic bindings through shared references only.
 /// Visitor state can change; semantic nodes and their retained metadata cannot.
 pub(crate) trait SemanticVisitor {
-    /// Visit the synthesized fields of a nominal whole-row value.
-    fn visit_nominal_row_fields(&self) -> bool {
-        true
-    }
-
-    /// Visit implicit destinations supplied by an INSERT DEFAULT VALUES.
-    fn visit_default_insert_targets(&self) -> bool {
-        true
-    }
-
     fn cte_dependency_order(&self) -> bool {
         false
     }
@@ -67,6 +71,31 @@ pub(crate) trait SemanticVisitor {
     /// Canonical relation binding in the shared table/view namespace.
     fn schema_relation_identity(&mut self, _name: &FullName) -> Result<(), AnalysisError> {
         Ok(())
+    }
+
+    // The base row already visits its fields through the legacy callbacks.
+    fn bound_view_column(
+        &mut self,
+        id: ViewId,
+        column: &ColumnName,
+        kind: ColumnReferenceKind,
+    ) -> Result<(), AnalysisError> {
+        if matches!(kind, ColumnReferenceKind::SelectedRowField) {
+            return Ok(());
+        }
+        self.schema_view_column(id, column)
+    }
+
+    fn bound_table_column(
+        &mut self,
+        id: TableId,
+        column: &ColumnName,
+        kind: ColumnReferenceKind,
+    ) -> Result<(), AnalysisError> {
+        if matches!(kind, ColumnReferenceKind::SelectedRowField) {
+            return Ok(());
+        }
+        self.schema_table_column(id, column)
     }
 
     fn schema_view_column(

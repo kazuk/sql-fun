@@ -53,6 +53,26 @@ pub(crate) trait SemanticVisitor {
     /// Canonical collation bound by a stored expression.
     fn schema_collation(&mut self, _name: &FullName) {}
 
+    /// Namespace bound by a catalog-object reference.
+    fn schema_namespace(&mut self, _name: &FullName) -> Result<(), AnalysisError> {
+        Ok(())
+    }
+
+    /// Role bound by a catalog-object reference.
+    fn catalog_role(&mut self, _name: &FullName) -> Result<(), AnalysisError> {
+        Ok(())
+    }
+
+    /// Database bound by a catalog-object reference.
+    fn catalog_database(&mut self, _name: &FullName) -> Result<(), AnalysisError> {
+        Ok(())
+    }
+
+    /// Text search dictionary bound by a catalog-object reference.
+    fn schema_text_search_dictionary(&mut self, _name: &FullName) -> Result<(), AnalysisError> {
+        Ok(())
+    }
+
     /// Sequence declaration bound by an expression.
     fn schema_sequence(&mut self, _id: SequenceId) -> Result<(), AnalysisError> {
         Ok(())

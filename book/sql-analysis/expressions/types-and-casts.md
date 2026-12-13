@@ -59,20 +59,40 @@ hints](parameters.md).
 
 ## OID alias literals
 
-A PostgreSQL string literal cast to `regclass` resolves a relation name in
-the selected analysis catalog. A literal cast to `regprocedure` resolves an exact
-routine signature using the input types written in the literal. Both forms
-accept schema qualification and quoted identifiers. Unqualified names follow
-the selected search path.
+A PostgreSQL string literal cast to an OID alias can reference an object in the
+selected analysis catalog. Schema-scoped names accept schema qualification and
+quoted identifiers. Unqualified names use the selected search path.
+
+- `regclass` resolves a relation name.
+- `regproc` and `regoper` resolve a name with one visible routine or operator
+  overload. `regprocedure` and `regoperator` use the exact input types written in
+  the signature. Write `NONE` for the left operand of a prefix operator.
+- `regtype` resolves a type name, including array spelling. Type modifiers are
+  validated where supported and do not change the referenced type identity.
+- `regcollation` resolves a collation in the selected catalog.
+  `regdictionary` resolves dictionaries recorded in the loaded schema.
+- `regnamespace` recognizes schemas declared in the loaded SQL, plus
+  `pg_catalog` and `information_schema` when their builtin types are available.
+  `regrole` recognizes roles supplied by the selected analysis environment.
+  With a PostgreSQL 19 catalog, `regdatabase` recognizes explicitly configured
+  database names.
 
 ```sql
-SELECT 'public."Item List"'::regclass, 'public.lookup(integer)'::regprocedure;
+SELECT 'public."Item List"'::regclass,
+       'public.lookup(integer)'::regprocedure,
+       '=(integer,integer)'::regoperator,
+       'integer[]'::regtype;
 ```
 
-SQL NULL, numeric OIDs, and runtime expression values have no name-based
-binding. A name absent from the selected catalog has no bound reference.
-Routine argument type modifiers that sql-fun cannot validate do not produce a
-bound routine reference.
+SQL NULL, numeric OIDs, and runtime expression values leave the object
+reference unresolved. Names absent from the selected catalog also remain
+unresolved, including builtin dictionaries absent from the catalog and
+`regconfig` names, for which the analysis catalog has no configuration
+definitions. An unvalidated type modifier in a type literal or routine or
+operator signature leaves the object reference unresolved. Catalog coverage
+gaps are tracked in [#1557](https://github.com/kazuk/sql-fun/issues/1557).
+Text search configuration catalog support is tracked in
+[#1189](https://github.com/kazuk/sql-fun/issues/1189).
 
 Table, view, materialized view, and sequence bindings retain catalog identities
 that survive supported renames. Indexes and composite backing relations are

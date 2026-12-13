@@ -136,6 +136,35 @@ impl<'a, C: BaseParseContext + ?Sized> OperatorLookupService<'a, C> {
 }
 
 impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
+    /// Resolve a name without a signature only when one visible overload exists.
+    pub(crate) fn unique_named(&self, name: &OperatorName) -> Option<OperatorIdentity> {
+        let binary = self.visible(name, true, true);
+        let prefix = self.visible(name, false, true);
+        match (binary, prefix) {
+            (Some(OperatorDefinition::Binary(entries)), None) => {
+                let [entry] = entries.as_slice() else {
+                    return None;
+                };
+                Some(OperatorIdentity::bound(
+                    entry.declaration_name()?,
+                    Some(entry.left_arg_type()),
+                    entry.right_arg_type(),
+                ))
+            }
+            (None, Some(OperatorDefinition::RightUnary(entries))) => {
+                let [entry] = entries.as_slice() else {
+                    return None;
+                };
+                Some(OperatorIdentity::bound(
+                    entry.declaration_name()?,
+                    None,
+                    entry.arg_type(),
+                ))
+            }
+            _ => None,
+        }
+    }
+
     pub(crate) fn visible(
         &self,
         name: &OperatorName,

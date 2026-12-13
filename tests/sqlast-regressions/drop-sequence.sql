@@ -22,3 +22,11 @@ CREATE SEQUENCE public.view_runtime_seq;
 CREATE VIEW public.view_runtime AS
   SELECT nextval('public.view_runtime_seq'::text) AS id;
 DROP SEQUENCE public.view_runtime_seq RESTRICT;
+
+CREATE SEQUENCE public.generated_sequence;
+CREATE TABLE public.generated_sequence_consumer (
+  id integer,
+  had_sequence boolean GENERATED ALWAYS AS
+    ('public.generated_sequence'::regclass IS NOT NULL) STORED
+);
+ALTER TABLE public.generated_sequence_consumer ALTER COLUMN had_sequence DROP EXPRESSION;

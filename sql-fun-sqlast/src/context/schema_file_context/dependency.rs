@@ -752,7 +752,9 @@ impl SchemaCatalog {
         for target in self.dependency_targets(dependent).to_vec() {
             if matches!(
                 target,
-                DependencyIdentity::Type(_) | DependencyIdentity::Collation(_)
+                DependencyIdentity::Type(_)
+                    | DependencyIdentity::Collation(_)
+                    | DependencyIdentity::Sequence(_)
             ) && !retained.contains(&target)
             {
                 self.unregister_dependency(&target, dependent);

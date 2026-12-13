@@ -3,12 +3,13 @@ use std::sync::Arc;
 use crate::{
     PostgresDialect,
     ast::{Dialect, ObjectKind, StatementNode, TryFromWithTokens, TypeName},
-    names::FullName,
+    names::{FullName, OperatorName},
     sem::{
-        AnalysisError, AnalysisProblem, Kind, OwnershipIdentity, ParseContext, SemScalarExpr,
-        SequenceId, TableId, TypeReference, ViewId, WithTypmod,
+        AnalysisError, AnalysisProblem, Kind, OperatorIdentity, OperatorLookupService,
+        OwnershipIdentity, ParseContext, SemScalarExpr, SequenceId, TableId, TypeReference, ViewId,
+        WithTypmod,
         ownership::RequestedIdentity,
-        search_path::{expand_relation_search_path, postgres_database},
+        search_path::{expand_relation_search_path, expand_search_path_inst, postgres_database},
         traversal::SemanticVisitor,
     },
     syn::{ListOpt, Opt, Token},
@@ -30,6 +31,13 @@ pub(super) enum CatalogReference {
     Sequence(SequenceId),
     Relation(Arc<FullName>),
     Routine(Arc<OwnershipIdentity>),
+    Type(TypeReference),
+    Operator(Arc<OperatorIdentity>),
+    Collation(Arc<FullName>),
+    Namespace(Arc<FullName>),
+    Role(Arc<FullName>),
+    Database(Arc<FullName>),
+    TextSearchDictionary(Arc<FullName>),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -51,48 +59,9 @@ struct RoutineSignature {
 
 impl RoutineSignature {
     fn parse(literal: &str) -> Result<Self, SignatureError> {
-        // Split before the first unquoted parenthesis. PostgreSQL's OID
-        // input accepts relation-style names, including unquoted punctuation.
-        let mut quoted = false;
-        let Some(open) = literal.find(|character| {
-            if character == '"' {
-                quoted = !quoted;
-            }
-            character == '(' && !quoted
-        }) else {
-            return Err(SignatureError::Malformed);
-        };
-        let Some(name) = FullName::parse_regclass(&literal[..open]) else {
-            return Err(SignatureError::Malformed);
-        };
-        let signature = literal[open..].trim_end();
-        // Reuse PostgreSQL's type grammar within a synthetic routine target.
-        let sql = format!("DROP FUNCTION sql_fun_oid_alias{signature}");
-        let tokens = PostgresDialect::scan(&sql)?;
-        let last = tokens.last().ok_or(SignatureError::Malformed)?;
-        if !matches!(last.get_token().as_inner(), Some(Token::Ascii41))
-            || last.get_end() as usize != sql.len()
-        {
-            return Err(SignatureError::Malformed);
-        }
-        let statements = PostgresDialect::parse(&sql)?
-            .get_stmts()
-            .as_inner()
-            .ok_or_else(|| {
-                SignatureError::Internal(AnalysisError::unexpected_input_error(
-                    "routine signature parser returned no statement list",
-                ))
-            })?;
-        let [statement] = statements.as_slice() else {
-            return Err(SignatureError::Malformed);
-        };
-        let node = statement.get_stmt().as_inner().ok_or_else(|| {
-            SignatureError::Internal(AnalysisError::unexpected_input_error(
-                "routine signature parser returned an empty statement",
-            ))
-        })?;
-        let StatementNode::DropFunction(drop) = StatementNode::try_from_with_tokens(&node, &tokens)
-            .map_err(SignatureError::Internal)?
+        let (name, signature) = split_signature(literal)?;
+        let StatementNode::DropFunction(drop) =
+            parse_signature(&format!("DROP FUNCTION sql_fun_oid_alias{signature}"))?
         else {
             return Err(SignatureError::Malformed);
         };
@@ -153,6 +122,78 @@ impl RoutineSignature {
     }
 }
 
+fn split_signature(literal: &str) -> Result<(FullName, &str), SignatureError> {
+    let mut quoted = false;
+    let open = literal
+        .find(|character| {
+            if character == '"' {
+                quoted = !quoted;
+            }
+            character == '(' && !quoted
+        })
+        .ok_or(SignatureError::Malformed)?;
+    let name = FullName::parse_regclass(&literal[..open]).ok_or(SignatureError::Malformed)?;
+    Ok((name, literal[open..].trim_end()))
+}
+
+fn parse_signature(sql: &str) -> Result<StatementNode, SignatureError> {
+    let tokens = PostgresDialect::scan(sql)?;
+    let last = tokens.last().ok_or(SignatureError::Malformed)?;
+    if !matches!(last.get_token().as_inner(), Some(Token::Ascii41))
+        || last.get_end() as usize != sql.len()
+    {
+        return Err(SignatureError::Malformed);
+    }
+    let tree = PostgresDialect::parse(sql)?;
+    let statements = tree
+        .get_stmts()
+        .as_inner()
+        .ok_or(SignatureError::Malformed)?;
+    let [statement] = statements.as_slice() else {
+        return Err(SignatureError::Malformed);
+    };
+    let node = statement
+        .get_stmt()
+        .as_inner()
+        .ok_or(SignatureError::Malformed)?;
+    StatementNode::try_from_with_tokens(&node, &tokens).map_err(SignatureError::Internal)
+}
+
+// NONE occupies an operand slot in regoperator input. It is not a SQL type
+// name, so split the slots before passing each type through the shared parser.
+fn operator_arguments(signature: &str) -> Result<(&str, &str), SignatureError> {
+    let arguments = signature
+        .strip_prefix('(')
+        .ok_or(SignatureError::Malformed)?
+        .strip_suffix(')')
+        .ok_or(SignatureError::Malformed)?;
+    let mut quoted = false;
+    let mut depth = 0;
+    let mut separator = None;
+    for (index, character) in arguments.char_indices() {
+        if character == '"' {
+            quoted = !quoted;
+        }
+        if quoted {
+            continue;
+        }
+        match character {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 && separator.is_some() => return Err(SignatureError::Malformed),
+            ',' if depth == 0 => separator = Some(index),
+            _ => {}
+        }
+    }
+    let comma = separator.ok_or(SignatureError::Malformed)?;
+    let left = arguments[..comma].trim();
+    let right = arguments[comma + 1..].trim();
+    if quoted || depth != 0 || left.is_empty() || right.is_empty() {
+        return Err(SignatureError::Malformed);
+    }
+    Ok((left, right))
+}
+
 fn local_name(context: &impl ParseContext, name: FullName) -> Option<FullName> {
     let Some(catalog) = name.catalog() else {
         return Some(name);
@@ -193,14 +234,23 @@ impl OidAliasBinding {
         let Some(literal) = constant.as_string() else {
             return Ok(Self::NotApplicable);
         };
-        let is_target =
-            |name| target.same_catalog_type(&TypeReference::from_master_type_name(name), context);
-        if !is_target("regclass") && !is_target("regprocedure") {
+        let Some(name) = target.effective_name(context) else {
+            return Ok(Self::NotApplicable);
+        };
+        if target.is_array() != Some(false)
+            || !name
+                .schema()
+                .is_some_and(|schema| schema.as_str() == "pg_catalog")
+        {
             return Ok(Self::NotApplicable);
         }
-        // PostgreSQL accepts the invalid-OID sentinel and raw unsigned OIDs.
-        // Neither supplies a name that can be bound in the analysis catalog.
-        if literal == "-" {
+        let alias = match name.name().as_str() {
+            alias @ ("regclass" | "regprocedure" | "regtype" | "regproc" | "regoperator"
+            | "regoper" | "regcollation" | "regnamespace" | "regrole" | "regdatabase"
+            | "regdictionary" | "regconfig") => alias,
+            _ => return Ok(Self::NotApplicable),
+        };
+        if literal == "-" && !matches!(alias, "regoper" | "regoperator") {
             return Ok(Self::NotApplicable);
         }
         if !literal.is_empty() && literal.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -210,10 +260,139 @@ impl OidAliasBinding {
                 Self::InvalidLiteral
             });
         }
-        if is_target("regclass") {
-            Ok(Self::resolve_relation(context, literal))
+        let resolved = match alias {
+            "regclass" => return Ok(Self::resolve_relation(context, literal)),
+            "regprocedure" => Self::resolve_routine(context, literal),
+            "regtype" => Self::parse_type(context, literal)
+                .map(|reference| Some(CatalogReference::Type(reference))),
+            "regoperator" => Self::resolve_operator(context, literal),
+            _ => Self::resolve_named_alias(context, alias, literal),
+        };
+        match resolved {
+            Ok(reference) => Ok(reference.map_or(Self::Unresolved, Self::Bound)),
+            Err(
+                SignatureError::Malformed
+                | SignatureError::Postgres(::pg_query::Error::Scan(_) | ::pg_query::Error::Parse(_)),
+            ) => Ok(Self::InvalidLiteral),
+            Err(SignatureError::Unresolved) => Ok(Self::Unresolved),
+            Err(SignatureError::Internal(error)) => Err(error),
+            Err(SignatureError::Postgres(error)) => {
+                Err(AnalysisError::GenericError(Box::new(error)))
+            }
+        }
+    }
+
+    fn resolve_operator(
+        context: &impl ParseContext,
+        literal: &str,
+    ) -> Result<Option<CatalogReference>, SignatureError> {
+        let (name, signature) = split_signature(literal)?;
+        let (left, right) = operator_arguments(signature)?;
+        let left = if left.eq_ignore_ascii_case("none") {
+            None
         } else {
-            Self::resolve_routine(context, literal)
+            Some(Self::parse_type(context, left)?)
+        };
+        if right.eq_ignore_ascii_case("none") {
+            // PostgreSQL has no postfix operators on the supported versions.
+            return Ok(None);
+        }
+        let right = Self::parse_type(context, right)?;
+        let name = local_name(context, name).ok_or(SignatureError::Unresolved)?;
+        Ok(OperatorIdentity::resolve(
+            &OperatorName::from_full_name(&name),
+            left.as_ref(),
+            &right,
+            context,
+        )
+        .map(|(identity, _)| CatalogReference::Operator(Arc::new(identity))))
+    }
+
+    fn parse_type(
+        context: &impl ParseContext,
+        literal: &str,
+    ) -> Result<TypeReference, SignatureError> {
+        let signature = RoutineSignature::parse(&format!("sql_fun_oid_alias({literal}\n)"))?;
+        let [ty] = signature.arguments.as_slice() else {
+            return Err(SignatureError::Malformed);
+        };
+        RoutineSignature::resolve_argument(ty, context)
+    }
+
+    fn resolve_named_alias(
+        context: &impl ParseContext,
+        alias: &str,
+        literal: &str,
+    ) -> Result<Option<CatalogReference>, SignatureError> {
+        let name = FullName::parse_regclass(literal).ok_or(SignatureError::Malformed)?;
+        if matches!(alias, "regnamespace" | "regrole" | "regdatabase") && name.schema().is_some() {
+            return Err(SignatureError::Malformed);
+        }
+        let name = local_name(context, name).ok_or(SignatureError::Unresolved)?;
+        let local = name.name().as_str();
+        Ok(match alias {
+            "regproc" => Self::bind_routine(
+                context,
+                &OwnershipIdentity::named(ObjectKind::ROUTINE, &name),
+            ),
+            "regoper" => OperatorLookupService::new(context)
+                .unique_named(&OperatorName::from_full_name(&name))
+                .map(|identity| CatalogReference::Operator(Arc::new(identity))),
+            "regcollation" => context
+                .lookup_collation(&name)
+                .resolved_name()
+                .cloned()
+                .map(|name| CatalogReference::Collation(Arc::new(name))),
+            "regnamespace" => Self::resolve_namespace(context, name),
+            "regrole" => context
+                .role_by_name(local)
+                .map(|_| CatalogReference::Role(Arc::new(name))),
+            "regdatabase" => Self::resolve_database(context, name),
+            "regdictionary" => expand_search_path_inst(context, &name, |key| {
+                let definition = context.text_search_dictionary(key)?;
+                Some(CatalogReference::TextSearchDictionary(Arc::new(
+                    definition.name().clone(),
+                )))
+            }),
+            // The analysis catalog has no text search configuration lookup.
+            _ => None,
+        })
+    }
+
+    fn resolve_database(context: &impl ParseContext, name: FullName) -> Option<CatalogReference> {
+        let metadata = context.metadata();
+        let local = name.name().as_str();
+        if metadata.database_name() == Some(local)
+            || metadata
+                .related_database_names()
+                .iter()
+                .any(|database| database == local)
+        {
+            Some(CatalogReference::Database(Arc::new(name)))
+        } else {
+            None
+        }
+    }
+
+    fn resolve_namespace(context: &impl ParseContext, name: FullName) -> Option<CatalogReference> {
+        let namespace = name.name().as_str();
+        // Builtin schemas can be present through their catalog objects, without
+        // a retained CREATE SCHEMA declaration.
+        let builtin_member = match namespace {
+            "pg_catalog" => Some("int4"),
+            "information_schema" => Some("character_data"),
+            _ => None,
+        };
+        let exists = context.schema_definition(namespace).is_some()
+            || builtin_member.is_some_and(|member| {
+                context
+                    .get_type_impl(&FullName::with_schema(namespace, member))
+                    .is_some()
+            });
+        if exists {
+            Some(CatalogReference::Namespace(Arc::new(name)))
+        } else {
+            None
         }
     }
 
@@ -239,35 +418,25 @@ impl OidAliasBinding {
         .map_or(Self::Unresolved, Self::Bound)
     }
 
-    fn resolve_routine(context: &impl ParseContext, literal: &str) -> Result<Self, AnalysisError> {
-        let resolved = match RoutineSignature::parse(literal) {
-            Ok(signature) => signature
-                .resolve(context)
-                .map(|types| (signature.name, types)),
-            Err(error) => Err(error),
-        };
-        let (name, types) = match resolved {
-            Ok(resolved) => resolved,
-            Err(
-                SignatureError::Malformed
-                | SignatureError::Postgres(::pg_query::Error::Scan(_) | ::pg_query::Error::Parse(_)),
-            ) => return Ok(Self::InvalidLiteral),
-            Err(SignatureError::Unresolved) => return Ok(Self::Unresolved),
-            Err(SignatureError::Internal(error)) => return Err(error),
-            Err(SignatureError::Postgres(error)) => {
-                return Err(AnalysisError::GenericError(Box::new(error)));
-            }
-        };
-        let Some(name) = local_name(context, name) else {
-            return Ok(Self::Unresolved);
-        };
+    fn resolve_routine(
+        context: &impl ParseContext,
+        literal: &str,
+    ) -> Result<Option<CatalogReference>, SignatureError> {
+        let signature = RoutineSignature::parse(literal)?;
+        let types = signature.resolve(context)?;
+        let name = local_name(context, signature.name).ok_or(SignatureError::Unresolved)?;
         let identity = OwnershipIdentity::with_arguments(ObjectKind::ROUTINE, &name, &types);
-        Ok(RequestedIdentity::new(&identity, &[])
+        Ok(Self::bind_routine(context, &identity))
+    }
+
+    fn bind_routine(
+        context: &impl ParseContext,
+        identity: &OwnershipIdentity,
+    ) -> Option<CatalogReference> {
+        RequestedIdentity::new(identity, &[])
             .resolve_routine(context)
             .identity()
-            .map_or(Self::Unresolved, |identity| {
-                Self::Bound(CatalogReference::Routine(Arc::new(identity.clone())))
-            }))
+            .map(|identity| CatalogReference::Routine(Arc::new(identity.clone())))
     }
 
     fn report_problem(
@@ -295,6 +464,21 @@ impl OidAliasBinding {
             Self::Bound(CatalogReference::Sequence(id)) => visitor.schema_sequence(*id),
             Self::Bound(CatalogReference::Relation(name)) => visitor.schema_relation_identity(name),
             Self::Bound(CatalogReference::Routine(identity)) => visitor.schema_routine(identity),
+            Self::Bound(CatalogReference::Type(reference)) => visitor.schema_type(reference),
+            Self::Bound(CatalogReference::Operator(identity)) => {
+                visitor.operator_overload(identity);
+                Ok(())
+            }
+            Self::Bound(CatalogReference::Collation(name)) => {
+                visitor.schema_collation(name);
+                Ok(())
+            }
+            Self::Bound(CatalogReference::Namespace(name)) => visitor.schema_namespace(name),
+            Self::Bound(CatalogReference::Role(name)) => visitor.catalog_role(name),
+            Self::Bound(CatalogReference::Database(name)) => visitor.catalog_database(name),
+            Self::Bound(CatalogReference::TextSearchDictionary(name)) => {
+                visitor.schema_text_search_dictionary(name)
+            }
             Self::NotApplicable | Self::Unresolved | Self::InvalidLiteral => Ok(()),
         }
     }
@@ -312,21 +496,26 @@ mod test_oid_alias_binding {
         },
         names::{FullName, SchemaName},
         sem::{
-            AnalysisError, AnalysisProblem, OwnershipIdentity, PgBuiltInType, ScalarConstExpr,
-            SemScalarExpr, SequenceId, TableId, TypeReference, traversal::SemanticVisitor,
+            AnalysisError, AnalysisProblem, OperatorIdentity, OwnershipIdentity, PgBuiltInType,
+            ScalarConstExpr, SemScalarExpr, SequenceId, TableId, TypeReference,
+            traversal::SemanticVisitor,
         },
         test_helpers::{
             oid_alias::catalog, ownership::apply_ownership_sql, schema_layer, source_span,
         },
     };
 
-    use crate::sem::scalar_expr::cast_expr::oid_alias::{CatalogReference, OidAliasBinding};
+    use crate::{
+        sem::scalar_expr::cast_expr::oid_alias::{CatalogReference, OidAliasBinding},
+        test_helpers::TestParseContext,
+    };
 
     #[rstest::rstest]
     #[case::numeric("regclass", "42", OidAliasBinding::NotApplicable)]
     #[case::sentinel("regprocedure", "-", OidAliasBinding::NotApplicable)]
     #[case::overflow("regclass", "4294967296", OidAliasBinding::InvalidLiteral)]
     #[case::broken_name("regclass", "public.", OidAliasBinding::InvalidLiteral)]
+    #[case::empty_quoted_namespace("regnamespace", r#""""#, OidAliasBinding::InvalidLiteral)]
     #[case::missing_relation("regclass", "public.missing", OidAliasBinding::Unresolved)]
     #[case::missing_routine("regprocedure", "public.missing(integer)", OidAliasBinding::Unresolved)]
     #[case::named_parameter(
@@ -699,14 +888,170 @@ mod test_oid_alias_binding {
         Ok(())
     }
 
+    #[test]
+    fn visits_type_operator_routine_namespace_and_role_bindings() -> testresult::TestResult {
+        let mut context = catalog();
+        for sql in [
+            "CREATE SCHEMA app",
+            "CREATE TYPE app.status AS ENUM ('ready')",
+            "CREATE FUNCTION app.lexize(internal, internal, internal, internal) RETURNS internal LANGUAGE c AS 'alias_lexize'",
+            "CREATE TEXT SEARCH TEMPLATE app.template (LEXIZE = app.lexize)",
+            "CREATE TEXT SEARCH DICTIONARY app.dictionary (TEMPLATE = app.template)",
+            "CREATE FUNCTION app.compare(integer, integer) RETURNS boolean LANGUAGE sql AS 'SELECT true'",
+            "CREATE FUNCTION app.prefix(integer) RETURNS boolean LANGUAGE sql AS 'SELECT true'",
+            "CREATE OPERATOR app.=== (LEFTARG = integer, RIGHTARG = integer, FUNCTION = app.compare)",
+            "CREATE OPERATOR app.!! (RIGHTARG = integer, FUNCTION = app.prefix)",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        context.set_search_path(&[SchemaName::from("app")]);
+        let result = apply_ownership_sql(
+            context,
+            r#"
+            SELECT 'status[]'::regtype, 'integer -- builtin'::regtype,
+                   'compare'::regproc, '==='::regoper, '!!(NONE, integer)'::regoperator,
+                   'app'::regnamespace, 'pg_catalog'::regnamespace, '"Alias Role"'::regrole,
+                   'dictionary'::regdictionary
+        "#,
+        )?;
+        assert!(
+            result.context().problems().is_empty(),
+            "{:?}",
+            result.context().problems()
+        );
+        let mut references = References::default();
+        result.ast().visit_references(&mut references)?;
+        assert!(references.types.iter().any(|reference| {
+            reference.is_array() == Some(true)
+                && reference.effective_name(result.context())
+                    == Some(&FullName::with_schema("app", "status"))
+        }));
+        assert!(references.types.iter().any(|reference| {
+            reference.effective_name(result.context())
+                == Some(&FullName::with_schema("pg_catalog", "int4"))
+        }));
+        assert_eq!(
+            references.routines[0].name(),
+            &FullName::with_schema("app", "compare")
+        );
+        assert_eq!(references.operators.len(), 2);
+        assert_eq!(
+            references.operators[0].name().full_name(),
+            Some(FullName::with_schema("app", "==="))
+        );
+        assert!(references.operators[0].operands().left().is_some());
+        assert_eq!(
+            references.operators[1].name().full_name(),
+            Some(FullName::with_schema("app", "!!"))
+        );
+        assert!(references.operators[1].operands().left().is_none());
+        assert_eq!(
+            references.namespaces,
+            [
+                FullName::from_local_name("app"),
+                FullName::from_local_name("pg_catalog")
+            ]
+        );
+        assert_eq!(references.roles, [FullName::from_local_name("Alias Role")]);
+        assert_eq!(
+            references.dictionaries,
+            [FullName::with_schema("app", "dictionary")]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn does_not_visit_ambiguous_name_only_overloads() -> testresult::TestResult {
+        let mut context = catalog();
+        for sql in [
+            "CREATE FUNCTION compare(integer, integer) RETURNS boolean LANGUAGE sql AS 'SELECT true'",
+            "CREATE FUNCTION compare(text, text) RETURNS boolean LANGUAGE sql AS 'SELECT true'",
+            "CREATE OPERATOR === (LEFTARG = integer, RIGHTARG = integer, FUNCTION = compare)",
+            "CREATE OPERATOR === (LEFTARG = text, RIGHTARG = text, FUNCTION = compare)",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        let result = apply_ownership_sql(
+            context,
+            "SELECT 'compare'::regproc, '==='::regoper, '===(integer,integer)'::regoperator",
+        )?;
+        let mut references = References::default();
+        result.ast().visit_references(&mut references)?;
+        assert!(references.routines.is_empty());
+        assert_eq!(references.operators.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn visits_databases_from_selected_metadata() -> testresult::TestResult {
+        let metadata = ::serde_json::from_value(::serde_json::json!({
+            "engine": "postgres", "dialect": "postgres", "version": "19beta1",
+            "database-name": "Local DB", "related-database-names": ["related"]
+        }))?;
+        let context = TestParseContext::default().with_metadata(&metadata);
+        let target = TypeReference::from_master_type_name("regdatabase");
+        let mut references = References::default();
+        for literal in [r#""Local DB""#, "related", "missing"] {
+            OidAliasBinding::resolve(
+                &context,
+                &target,
+                &SemScalarExpr::Const(ScalarConstExpr::string(literal)),
+            )?
+            .visit(&mut references)?;
+        }
+        assert_eq!(
+            references.databases,
+            [
+                FullName::from_local_name("Local DB"),
+                FullName::from_local_name("related"),
+            ]
+        );
+        Ok(())
+    }
+
     #[derive(Default)]
     struct References {
         tables: Vec<TableId>,
+        types: Vec<TypeReference>,
+        operators: Vec<OperatorIdentity>,
+        namespaces: Vec<FullName>,
+        roles: Vec<FullName>,
+        databases: Vec<FullName>,
+        dictionaries: Vec<FullName>,
         routines: Vec<OwnershipIdentity>,
         sequences: Vec<SequenceId>,
     }
 
     impl SemanticVisitor for References {
+        fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
+            self.types.push(reference.clone());
+            Ok(())
+        }
+
+        fn operator_overload(&mut self, identity: &OperatorIdentity) {
+            self.operators.push(identity.clone());
+        }
+
+        fn schema_namespace(&mut self, name: &FullName) -> Result<(), AnalysisError> {
+            self.namespaces.push(name.clone());
+            Ok(())
+        }
+
+        fn catalog_role(&mut self, name: &FullName) -> Result<(), AnalysisError> {
+            self.roles.push(name.clone());
+            Ok(())
+        }
+
+        fn catalog_database(&mut self, name: &FullName) -> Result<(), AnalysisError> {
+            self.databases.push(name.clone());
+            Ok(())
+        }
+
+        fn schema_text_search_dictionary(&mut self, name: &FullName) -> Result<(), AnalysisError> {
+            self.dictionaries.push(name.clone());
+            Ok(())
+        }
+
         fn schema_table(&mut self, id: TableId) -> Result<(), AnalysisError> {
             self.tables.push(id);
             Ok(())

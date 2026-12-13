@@ -94,5 +94,135 @@
         }
       ]
     }
+  },
+  {
+    "name": "other-oid-alias-cast-types",
+    "sql": "SELECT 'integer[]'::regtype AS type_ref, 'pg_catalog.current_database'::regproc AS routine_ref, '=(integer,integer)'::regoperator AS operator_ref, 'pg_catalog.\"C\"'::regcollation AS collation_ref, 'pg_catalog'::regnamespace AS schema_ref",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "type_ref",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "regtype",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "routine_ref",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "regproc",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "operator_ref",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "regoperator",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "collation_ref",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "regcollation",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "schema_ref",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "regnamespace",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "oid-alias-unknown-catalog-objects",
+    "sql": "SELECT 'missing_type'::regtype AS type_ref, 'missing_dictionary'::regdictionary AS dictionary_ref, 'missing_configuration'::regconfig AS configuration_ref",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "type_ref",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "regtype",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "dictionary_ref",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "regdictionary",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "configuration_ref",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "regconfig",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "malformed-operator-signature",
+    "sql": "SELECT '=(integer)'::regoperator AS target",
+    "expected": {
+      "diagnostics": [
+        "invalid_oid_alias_literal"
+      ],
+      "columns": [
+        {
+          "name": "target",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "regoperator",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "raw-operator-oid-overflow",
+    "sql": "SELECT '4294967296'::regoper AS target",
+    "expected": {
+      "diagnostics": [
+        "invalid_oid_alias_literal"
+      ],
+      "columns": [
+        {
+          "name": "target",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "regoper",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
   }
 ]

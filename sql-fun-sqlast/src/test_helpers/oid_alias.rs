@@ -1,7 +1,7 @@
 use crate::{
     context::{MutSourcePathWithSpan, ParseContext, SchemaFileContext},
     names::SchemaName,
-    sem::{CastContext, CastDefinition, PgBuiltInType, TypeReference},
+    sem::{CastContext, CastDefinition, PgBuiltInType, Role, TypeReference},
     test_helpers::{TestParseContext, schema_layer, serial::register_nextval, source_span},
 };
 
@@ -9,7 +9,20 @@ pub(crate) fn catalog() -> SchemaFileContext {
     let mut base = TestParseContext::default();
     register_nextval(&mut base);
     base.set_search_path(&[SchemaName::from("public")]);
-    for name in ["bool", "varchar", "regprocedure"] {
+    base.insert_role(&Role::from("Alias Role"));
+    for name in [
+        "bool",
+        "varchar",
+        "internal",
+        "regprocedure",
+        "regtype",
+        "regproc",
+        "regoper",
+        "regoperator",
+        "regnamespace",
+        "regrole",
+        "regdictionary",
+    ] {
         base.setup_type(TypeReference::from_master_type_name(name));
     }
     for name in ["regclass", "regprocedure"] {

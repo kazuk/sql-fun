@@ -53,6 +53,9 @@ impl FullName {
                 }
             }
             if postgres {
+                if part.is_empty() {
+                    return None;
+                }
                 while chars.peek().is_some_and(|c| c.is_ascii_whitespace()) {
                     chars.next();
                 }

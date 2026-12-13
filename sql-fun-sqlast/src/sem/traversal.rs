@@ -1,11 +1,11 @@
 //! Shared-reference and mutable semantic-tree traversal without name resolution.
 
 use crate::{
-    names::{ColumnName, FullName, OperatorName, TableName},
+    names::{ColumnName, FullName, TableName},
     sem::{
         AccessKind, AliasSpec, AnalysisError, ArraySubqueryExpr, ColumnCollection,
-        ColumnDefinition, ColumnRename, InsertTarget, MembershipExpr, OverloadVariant,
-        OwnershipIdentity, QueryName, QueryOrder, QueryWindow, ResolvedOperator,
+        ColumnDefinition, ColumnRename, InsertTarget, MembershipExpr, OperatorIdentity,
+        OverloadVariant, OwnershipIdentity, QueryName, QueryOrder, QueryWindow, ResolvedOperator,
         ResultColumnCollection, SemScalarExpr, SequenceId, SetOperationQuery, TableId,
         TableSampleSource, TypeReference, ViewId, XmlOperand, data_source::JoinExprDataSource,
     },
@@ -112,13 +112,8 @@ pub(crate) trait SemanticVisitor {
     fn access_view_action(&mut self, _id: ViewId, _kind: AccessKind) {}
 
     fn access_action(&mut self, _name: &FullName, _kind: AccessKind) {}
-    fn operator_overload(
-        &mut self,
-        _name: &OperatorName,
-        _left: Option<&TypeReference>,
-        _right: &TypeReference,
-    ) {
-    }
+    /// Exact operator declaration selected by semantic analysis.
+    fn operator_overload(&mut self, _operator: &OperatorIdentity) {}
     fn function_overload(&mut self, _name: &FullName, _overload: &OverloadVariant) {}
 
     fn function_binding(&mut self, _name: &FullName, _alias: &AliasSpec, _columns: &[ColumnName]) {}

@@ -76,6 +76,14 @@ columns. For example, a cast inside an `IS NULL` projection can create such a
 dependency. See [PostgreSQL view removal](../statements.md#postgresql-view-removal)
 for relation dependency coverage.
 
+Schema dependency queries include exact PostgreSQL operator overloads used by
+ordinary operator calls in view and materialized view queries, and in view
+column defaults. They include resolved built-in overloads, even when
+PostgreSQL omits their physical dependency records. See
+[ORDER BY](../clauses/order-by.md) and
+[membership predicates](../expressions/operators-and-predicates.md#membership)
+for remaining dependency coverage limits.
+
 ## Diagnostics
 
 - [conflicting_creation](../../diagnostics/conflicting_creation.md): creation or

@@ -98,6 +98,10 @@ determine whether its result is empty or whether another list item will match.
 Membership participates in the existing parameter analysis; no additional hints
 are required by this syntax.
 
+Schema dependency queries omit the comparison operator selected by `IN`
+and `NOT IN` in a stored PostgreSQL query
+([#1590](https://github.com/kazuk/sql-fun/issues/1590)).
+
 ### Pattern matching
 
 PostgreSQL analysis supports `LIKE`, `NOT LIKE`, `ILIKE`, `NOT ILIKE`,
@@ -134,6 +138,12 @@ GLOB/MATCH/REGEXP semantic analysis remain unimplemented. Parsing valid SQL is
 distinct from analysis support.
 
 ### Remaining comparison and operator limitations
+
+A bare string operand in a PostgreSQL binary operator call can be treated as
+`text` before overload selection. For example, with a custom `@+@` operator
+taking two integers, analysis can reject `1 OPERATOR(public.@+@) '2'` even
+though PostgreSQL resolves the integer overload
+([#1591](https://github.com/kazuk/sql-fun/issues/1591)).
 
 PostgreSQL membership analysis can incorrectly reject explicitly cast parameters
 in value lists. For example, `SELECT $1::integer IN (1::integer, 2::integer)`

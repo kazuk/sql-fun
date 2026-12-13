@@ -4,16 +4,22 @@ use crate::sem::{SequenceId, TableId};
 use crate::{
     ast::{
         Column as AstColumn, ColumnConstraint as AstColumnConstraint, Dialect as AstDialect,
-        TypeName as AstTypeName,
+        Name as AstName, TableConstraint as AstTableConstraint, TypeName as AstTypeName,
     },
     context::ParseContext,
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CreateSequence, SourcePathWithSpan,
-        search_path::postgres_local_name,
+        create_seq::ColumnOwnershipKind, search_path::postgres_local_name,
     },
 };
 use ::sql_fun_core::analysis_problem::{DefElemKey, SequenceProblem, SerialProblem};
+
+enum IdentitySequenceName {
+    Implicit,
+    Explicit(FullName),
+    Rejected,
+}
 
 #[derive(Default)]
 pub(crate) struct GeneratedSequences {
@@ -51,10 +57,13 @@ impl GeneratedSequences {
         temporary: bool,
     ) -> (FullName, SequenceId) {
         let name = self.next_name(context, table, column);
-        let mut sequence = CreateSequence::new(&name).with_temporary(temporary);
-        sequence.stage_generated_owner(ColumnName::from(column), false);
-        let id = sequence.id();
-        self.implicit.push(sequence);
+        let id = Self::stage_definition(
+            &mut self.implicit,
+            &name,
+            column,
+            temporary,
+            ColumnOwnershipKind::Automatic,
+        );
         (name, id)
     }
 
@@ -73,39 +82,80 @@ impl GeneratedSequences {
             return Ok(true);
         };
         let owner = context.creation_name(table.full_name(), temporary)?;
-        let mut names = identity.extras().identity_sequence_names();
-        let (name, sequences) = if let Some(requested) = names.next() {
-            if names.next().is_some() {
-                context.report_analysis_problem(AnalysisProblem::duplicate_def_elem_key(
-                    DefElemKey::new("sequence_name"),
-                ))?;
-                return Ok(false);
+        let (name, definitions) = match Self::identity_name(context, &owner, identity)? {
+            IdentitySequenceName::Rejected => return Ok(false),
+            IdentitySequenceName::Explicit(name) => (name, &mut self.explicit),
+            IdentitySequenceName::Implicit => {
+                let name = self.next_name(context, &TableName::from(owner), column.name());
+                (name, &mut self.implicit)
             }
-            let Some(requested) = postgres_local_name(requested.parts(), context)
-                .ok()
-                .filter(|name| name.schema().is_none() || name.schema() == owner.schema())
-            else {
-                context.report_analysis_problem(AnalysisProblem::Sequence(
-                    SequenceProblem::OwnershipMismatch,
-                ))?;
-                return Ok(false);
-            };
-            let name = FullName::new(
-                &owner.catalog().cloned(),
-                &owner.schema().cloned(),
-                requested.name(),
-            );
-            (name, &mut self.explicit)
-        } else {
-            (
-                self.next_name(context, &TableName::from(owner), column.name()),
-                &mut self.implicit,
-            )
         };
-        let mut sequence = CreateSequence::new(&name).with_temporary(temporary);
-        sequence.stage_generated_owner(ColumnName::from(column.name().as_str()), true);
-        sequences.push(sequence);
+        Self::stage_definition(
+            definitions,
+            &name,
+            column.name(),
+            temporary,
+            ColumnOwnershipKind::Internal,
+        );
         Ok(true)
+    }
+
+    fn identity_name(
+        context: &mut impl ParseContext,
+        owner: &FullName,
+        identity: &AstTableConstraint,
+    ) -> Result<IdentitySequenceName, AnalysisError> {
+        let mut names = identity.extras().identity_sequence_names();
+        let Some(requested) = names.next() else {
+            return Ok(IdentitySequenceName::Implicit);
+        };
+        if names.next().is_some() {
+            context.report_analysis_problem(AnalysisProblem::duplicate_def_elem_key(
+                DefElemKey::new("sequence_name"),
+            ))?;
+            return Ok(IdentitySequenceName::Rejected);
+        }
+        Ok(
+            match Self::resolve_explicit_name(context, owner, requested)? {
+                Some(name) => IdentitySequenceName::Explicit(name),
+                None => IdentitySequenceName::Rejected,
+            },
+        )
+    }
+
+    fn resolve_explicit_name(
+        context: &mut impl ParseContext,
+        owner: &FullName,
+        requested: &AstName,
+    ) -> Result<Option<FullName>, AnalysisError> {
+        let Some(requested) = postgres_local_name(requested.parts(), context)
+            .ok()
+            .filter(|name| name.schema().is_none() || name.schema() == owner.schema())
+        else {
+            context.report_analysis_problem(AnalysisProblem::Sequence(
+                SequenceProblem::OwnershipMismatch,
+            ))?;
+            return Ok(None);
+        };
+        Ok(Some(FullName::new(
+            &owner.catalog().cloned(),
+            &owner.schema().cloned(),
+            requested.name(),
+        )))
+    }
+
+    fn stage_definition(
+        definitions: &mut Vec<CreateSequence>,
+        name: &FullName,
+        column: &str,
+        temporary: bool,
+        kind: ColumnOwnershipKind,
+    ) -> SequenceId {
+        let mut sequence = CreateSequence::new(name).with_temporary(temporary);
+        sequence.stage_generated_owner(ColumnName::from(column), kind);
+        let id = sequence.id();
+        definitions.push(sequence);
+        id
     }
 
     fn next_name(&self, context: &impl ParseContext, table: &TableName, column: &str) -> FullName {

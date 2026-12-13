@@ -779,6 +779,37 @@ mod sequence_dependency_lifecycle_tests {
     };
 
     #[test]
+    fn generated_name_conflict_retains_rejected_table() -> testresult::TestResult {
+        let pair = apply_ownership_sql(
+            serial::context(),
+            "CREATE TABLE items (
+                id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME items),
+                s serial
+            )",
+        )?;
+        let table = pair.ast().as_create_table().unwrap().clone();
+        assert!(!table.declarations_can_apply());
+        let mut context = pair.into_context();
+        assert_eq!(context.problems()[0].code(), "conflicting_creation");
+        let name = FullName::with_schema("public", "items");
+        let serial = FullName::with_schema("public", "items_s_seq");
+        assert!(context.get_table_impl(&name).is_none());
+        assert!(context.get_sequence_impl(&name).is_none());
+        assert!(context.get_sequence_impl(&serial).is_none());
+
+        context.inner.problems.clear();
+        let context = context.apply_create_table(&table)?;
+        assert!(context.problems().is_empty());
+        assert!(context.get_table_impl(&name).is_none());
+        assert!(context.get_sequence_impl(&serial).is_none());
+        let context = apply_ownership_sql(context, "CREATE TABLE items (s serial)")?.into_context();
+        assert!(context.problems().is_empty());
+        assert!(context.get_table_impl(&name).is_some());
+        assert!(context.get_sequence_impl(&serial).is_some());
+        Ok(())
+    }
+
+    #[test]
     fn identity_dependency_survives_column_rename_and_rejected_ddl() -> testresult::TestResult {
         let metadata = ::serde_json::from_value(::serde_json::json!({
             "engine": "PostgreSQL", "dialect": "postgres", "version": "18",

@@ -439,6 +439,7 @@ impl GeneratedSequence {
 pub struct CreateTable {
     id: TableId,
     generated_sequences: Vec<GeneratedSequence>,
+    generated_sequences_rejected: bool,
     name: TableName,
     columns: ColumnCollection,
     triggers: TriggerReferences,
@@ -708,9 +709,10 @@ impl CreateTable {
         }
     }
 
-    /// Whether analyzed column and foreign-key declarations permit catalog application.
+    /// Whether analyzed declarations and generated sequences permit catalog application.
     pub(crate) fn declarations_can_apply(&self) -> bool {
-        self.columns.declarations_can_apply()
+        !self.generated_sequences_rejected
+            && self.columns.declarations_can_apply()
             && self.constraints.values().all(|constraint| {
                 if let Constraint::Foreign(key) = constraint {
                     key.can_publish_to_postgres_catalog()
@@ -801,6 +803,7 @@ impl CreateTable {
             name: name.clone(),
             id: TableId::allocate(),
             generated_sequences: Vec::new(),
+            generated_sequences_rejected: false,
             triggers: TriggerReferences::default(),
             rules: RuleReferences::default(),
             columns: ColumnCollection(columns),

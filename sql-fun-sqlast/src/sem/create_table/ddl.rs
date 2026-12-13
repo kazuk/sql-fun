@@ -207,6 +207,20 @@ impl CreateTable {
         context.finish_analysis(result)
     }
 
+    fn validate_generated_sequences(
+        &mut self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if !self.declarations_can_apply() || self.staged_generated_sequences().next().is_none() {
+            return Ok(());
+        }
+        let name = context.creation_name(self.name().full_name(), self.temporary())?;
+        let indexes = self.declared_indexes(&name)?;
+        self.generated_sequences_rejected =
+            !self.permits_generated_sequence_creation(context, &indexes)?;
+        Ok(())
+    }
+
     pub(crate) fn from_ast_inner(
         ast: &AstTable,
         context: &mut impl ParseContext,
@@ -309,6 +323,7 @@ impl CreateTable {
         }
         Self::resolve_ast_inline_checks(ast, context, &mut table, names)?;
         Self::resolve_ast_checks(ast, context, &mut table, names)?;
+        table.validate_generated_sequences(context)?;
         Ok(table)
     }
 }

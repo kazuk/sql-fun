@@ -10,12 +10,17 @@ use crate::{
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ColumnOwnershipKind {
+    Automatic,
+    Internal,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum SequenceOwnership {
     Relation(TableId),
-    TableColumn(TableId, ColumnName),
-    IdentityColumn(TableId, ColumnName),
-    PendingGeneratedColumn(ColumnName, bool),
+    TableColumn(TableId, ColumnName, ColumnOwnershipKind),
+    PendingGeneratedColumn(ColumnName, ColumnOwnershipKind),
     ViewColumn(ViewId, ColumnName),
 }
 
@@ -34,9 +39,7 @@ impl SequenceOwningColumn {
 impl SequenceOwnership {
     pub(crate) const fn table_id(&self) -> Option<TableId> {
         match self {
-            Self::Relation(id) | Self::TableColumn(id, _) | Self::IdentityColumn(id, _) => {
-                Some(*id)
-            }
+            Self::Relation(id) | Self::TableColumn(id, ..) => Some(*id),
             Self::ViewColumn(..) | Self::PendingGeneratedColumn(..) => None,
         }
     }
@@ -50,9 +53,8 @@ impl SequenceOwnership {
 
     pub(crate) const fn column(&self) -> Option<&ColumnName> {
         match self {
-            Self::TableColumn(_, column)
+            Self::TableColumn(_, column, _)
             | Self::ViewColumn(_, column)
-            | Self::IdentityColumn(_, column)
             | Self::PendingGeneratedColumn(column, _) => Some(column),
             Self::Relation(_) => None,
         }
@@ -178,35 +180,27 @@ impl CreateSequence {
     }
 
     pub(crate) fn rename_owning_column(&mut self, destination: &ColumnName) {
-        if let Some(
-            SequenceOwnership::TableColumn(_, column)
-            | SequenceOwnership::IdentityColumn(_, column),
-        ) = &mut self.owned_by
-        {
+        if let Some(SequenceOwnership::TableColumn(_, column, _)) = &mut self.owned_by {
             column.clone_from(destination);
         }
     }
 
     pub(crate) const fn identity_owner(&self) -> Option<(TableId, &ColumnName)> {
         match &self.owned_by {
-            Some(SequenceOwnership::IdentityColumn(id, column)) => Some((*id, column)),
+            Some(SequenceOwnership::TableColumn(id, column, ColumnOwnershipKind::Internal)) => {
+                Some((*id, column))
+            }
             _ => None,
         }
     }
 
-    pub(crate) fn stage_generated_owner(&mut self, column: ColumnName, identity: bool) {
-        self.owned_by = Some(SequenceOwnership::PendingGeneratedColumn(column, identity));
+    pub(crate) fn stage_generated_owner(&mut self, column: ColumnName, kind: ColumnOwnershipKind) {
+        self.owned_by = Some(SequenceOwnership::PendingGeneratedColumn(column, kind));
     }
 
     pub(crate) fn bind_generated_owner(&mut self, id: Option<TableId>) {
-        if let Some(SequenceOwnership::PendingGeneratedColumn(column, identity)) = &self.owned_by {
-            self.owned_by = id.map(|id| {
-                if *identity {
-                    SequenceOwnership::IdentityColumn(id, column.clone())
-                } else {
-                    SequenceOwnership::TableColumn(id, column.clone())
-                }
-            });
+        if let Some(SequenceOwnership::PendingGeneratedColumn(column, kind)) = &self.owned_by {
+            self.owned_by = id.map(|id| SequenceOwnership::TableColumn(id, column.clone(), *kind));
         }
     }
 

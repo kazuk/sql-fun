@@ -5,6 +5,9 @@ index access method. Families can share a schema and name if their methods
 differ. A later [CREATE OPERATOR CLASS](create-operator-class.md) can reference
 the family by a qualified name or through the search path.
 
+`sql-fun test` can check standalone `CREATE OPERATOR FAMILY` declarations
+against the selected PostgreSQL catalog.
+
 `ALTER OPERATOR FAMILY … ADD` and `… DROP` update independently added operator
 and support-function memberships. A drop specifies the strategy or support
 number and its associated type pair. PostgreSQL can bind members to a class or

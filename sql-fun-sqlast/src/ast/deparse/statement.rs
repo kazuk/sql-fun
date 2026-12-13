@@ -9,6 +9,7 @@ use crate::{
             OperatorSignature, valid_operator_token,
         },
         deparse::{DeparseError, SqlEmit, SqlWriter},
+        operator_family::CreateOperatorFamily,
     },
     stack::with_stack,
 };
@@ -57,7 +58,7 @@ impl SqlEmit for StatementNode {
             Self::CreateLanguage(_) => writer.unsupported("CREATE LANGUAGE"),
             Self::CreateAccessMethod(_) => writer.unsupported("CREATE ACCESS METHOD"),
             Self::CreateOperatorClass(_) => writer.unsupported("CREATE OPERATOR CLASS"),
-            Self::CreateOperatorFamily(_) => writer.unsupported("CREATE OPERATOR FAMILY"),
+            Self::CreateOperatorFamily(family) => family.emit(writer),
             Self::AlterOperatorFamily(_) => writer.unsupported("ALTER OPERATOR FAMILY"),
             Self::AlterEnum(value) => value.emit(writer),
             Self::AlterTypeSettings(value) => value.emit(writer),
@@ -87,6 +88,37 @@ impl SqlEmit for StatementNode {
             Self::AlterRelation(v) => v.emit(writer),
         })
         .map_err(|error| error.context(&self.kind().to_string()))
+    }
+}
+
+impl SqlEmit for CreateOperatorFamily {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("CREATE OPERATOR FAMILY")?;
+        writer.sql("CREATE OPERATOR FAMILY ");
+        self.name().emit(writer)?;
+        writer.sql(" USING ");
+        writer.ident(self.access_method())
+    }
+}
+
+#[cfg(test)]
+mod test_create_operator_family {
+    use crate::{ast::Dialect, parse_statements};
+
+    #[test]
+    fn preserves_qualified_family_name_and_access_method() {
+        let dialect = Dialect::postgres();
+        let sql =
+            r#"CREATE OPERATOR FAMILY "App.Schema"."Family""Ops" USING "Custom.Method""Name""#;
+        let statement = parse_statements(sql, dialect).next().unwrap().unwrap();
+        let rendered = statement.deparse_sql(dialect).unwrap();
+        assert_eq!(rendered, sql);
+
+        let reparsed = parse_statements(&rendered, dialect)
+            .next()
+            .unwrap()
+            .unwrap();
+        assert_eq!(reparsed.deparse_sql(dialect).unwrap(), rendered);
     }
 }
 

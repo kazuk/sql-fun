@@ -16,6 +16,9 @@ pub struct SystemColumnRef {
 }
 
 impl SystemColumnRef {
+    pub(crate) const ATTRIBUTES: [&'static str; 6] =
+        ["tableoid", "ctid", "xmin", "xmax", "cmin", "cmax"];
+
     pub(in crate::sem) fn lookup_type(
         context: &impl ParseContext,
         column: &ColumnName,

@@ -17,7 +17,7 @@ use crate::{
         DefaultColumnConstraint, ForeignKeyColumnConstraint, ForeignKeyConstraint, ImplicitChange,
         IndirectionExpr, InsertArbiter, Kind, ObjectPrivilegeDeclaration, OwnerSpecification,
         ReplicaIdentity, RuleIdentity, RuleReferences, SemScalarExpr, SequenceId,
-        SourcePathWithSpan, TriggerReferences, TypeReference,
+        SourcePathWithSpan, SystemColumnRef, TriggerReferences, TypeReference,
         alter_table::AlterObjSubCommand,
         problem::{AlterColumnProblem, CreationProblem},
         traversal::{RelationRenamer, SemanticVisitor, SemanticVisitorMut},
@@ -891,6 +891,14 @@ impl CreateTable {
         if let Some(definition) = self.columns.get_column_mut(column) {
             definition.replace_default(None);
         }
+    }
+
+    pub(crate) fn dependency_column_names(&self) -> impl Iterator<Item = ColumnName> {
+        self.column_names().into_iter().chain(
+            SystemColumnRef::ATTRIBUTES
+                .into_iter()
+                .map(ColumnName::from),
+        )
     }
 
     pub(crate) fn column_names(&self) -> Vec<ColumnName> {

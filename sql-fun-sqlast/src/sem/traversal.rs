@@ -32,6 +32,16 @@ impl SemanticVisitor for TypeReferences {
 /// Observe completed semantic bindings through shared references only.
 /// Visitor state can change; semantic nodes and their retained metadata cannot.
 pub(crate) trait SemanticVisitor {
+    /// Visit the synthesized fields of a nominal whole-row value.
+    fn visit_nominal_row_fields(&self) -> bool {
+        true
+    }
+
+    /// Visit implicit destinations supplied by an INSERT DEFAULT VALUES.
+    fn visit_default_insert_targets(&self) -> bool {
+        true
+    }
+
     fn cte_dependency_order(&self) -> bool {
         false
     }

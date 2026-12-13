@@ -100,10 +100,9 @@ The same dependency coverage limits apply to materialized view removal.
 Analysis stops if a cascade requires removing an owning extension.
 Commands requiring standalone SQL rendering report `query_deparse`.
 
-For either drop command, a view that references a target only through its
-query's relation or column references can survive `CASCADE`. The reference
-alone can also leave `RESTRICT` unblocked. This gap is tracked in
-[#1549](https://github.com/kazuk/sql-fun/issues/1549).
+For either drop command, a surviving view or rule that references the target
+relation or one of its columns can block `RESTRICT`. `CASCADE` removes the
+dependent view or ordinary rule.
 
 ## SQLite maintenance statements
 

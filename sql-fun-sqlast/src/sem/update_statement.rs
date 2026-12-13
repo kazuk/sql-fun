@@ -205,6 +205,7 @@ impl UpdateStatement {
         self.assignments.walk(visitor)
     }
     fn visit_body<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
+        self.target.visit_schema(visitor)?;
         self.target.visit_access(visitor, AccessKind::update_rows());
         visitor.access_purpose(AccessKind::update_source());
         QueryCte::visit_all(&self.with, visitor)?;

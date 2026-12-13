@@ -154,6 +154,7 @@ impl DeleteStatement {
         Ok(())
     }
     fn visit_body<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
+        self.target.visit_schema(visitor)?;
         self.target.visit_access(visitor, AccessKind::delete_rows());
         visitor.access_purpose(AccessKind::delete_source());
         QueryCte::visit_all(&self.with, visitor)?;

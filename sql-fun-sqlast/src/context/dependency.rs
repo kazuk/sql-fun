@@ -2,7 +2,7 @@
 
 use crate::sem::SequenceId;
 use crate::{
-    context::{ParseContext, SchemaFileContext},
+    context::{BaseParseContext, ParseContext, SchemaFileContext},
     names::{ColumnName, FullName},
     sem::{
         AccessMethodDefinition, AlterConstraint, AlterTable, AnalysisError, ColumnDrop,
@@ -1038,8 +1038,8 @@ impl DependencyDropAnalysis {
                 if contains(&DependencyIdentity::View(*id)))
     }
 
-    fn removal_edges<'a>(
-        context: &'a impl ParseContext,
+    pub(super) fn removal_edges<'a>(
+        context: &'a impl BaseParseContext,
         target: &'a DependencyIdentity,
     ) -> impl Iterator<Item = &'a DependencyRegistration> {
         let view = match target {
@@ -1054,7 +1054,7 @@ impl DependencyDropAnalysis {
             .registered_dependents(target)
             .iter()
             .chain(table.into_iter().flat_map(|table| {
-                table.column_names().into_iter().flat_map(|column| {
+                table.dependency_column_names().flat_map(|column| {
                     context
                         .registered_dependents(&DependencyIdentity::TableColumn(table.id(), column))
                 })

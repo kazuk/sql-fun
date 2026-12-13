@@ -5,8 +5,8 @@ use crate::{
         BaseParseContext, ExtensionInfoRead, ParseContext, TableInfoRead, TriggerInfoWrite,
         TypeInfoRead, ViewDependents, ViewInfoRead, ViewInfoWrite,
         dependency::{
-            CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
-            DependencyRemovalSource,
+            CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyKind,
+            DependencyRegistration, DependencyRemovalSource,
         },
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
@@ -325,7 +325,9 @@ impl SchemaCatalog {
         self.clear_view_query_dependencies(id);
         self.clear_dependencies(&DependencyIdentity::View(id));
         self.clear_view_default_dependencies(tombstone.definition());
-        self.clear_view_column_types(tombstone.definition().column_dependencies());
+        for column in tombstone.definition().column_dependencies() {
+            self.clear_dependencies(&column);
+        }
         self.clear_relation_types(&name);
         self.views.remove_id_at(tombstone.definition().id(), &name);
         self.view_tombstones.insert(name, tombstone);
@@ -449,7 +451,7 @@ impl ViewInfoRead for SchemaCatalog {
         };
         let mut queries = Vec::new();
         let mut defaults = Vec::new();
-        for edge in self.registered_dependents(&target) {
+        for edge in DependencyDropAnalysis::removal_edges(self, &target) {
             let (id, names) = match edge.dependent() {
                 DependencyIdentity::View(id) => (id, &mut queries),
                 DependencyIdentity::ViewColumnDefault(id, _) => (id, &mut defaults),

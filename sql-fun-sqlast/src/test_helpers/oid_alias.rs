@@ -12,6 +12,7 @@ pub(crate) fn catalog() -> SchemaFileContext {
     base.insert_role(&Role::from("Alias Role"));
     for name in [
         "bool",
+        "int2",
         "varchar",
         "internal",
         "regprocedure",
@@ -32,6 +33,11 @@ pub(crate) fn catalog() -> SchemaFileContext {
             Some(CastDefinition::new(CastContext::implicit())),
         );
     }
+    base.set_get_implicit_cast_result(
+        &TypeReference::from_master_type_name("int2"),
+        &PgBuiltInType::int4(),
+        Some(CastDefinition::new(CastContext::implicit())),
+    );
     let mut context = schema_layer(std::path::Path::new("oid_alias.sql"), &base.freeze());
     context.set_source_path_with_span(&source_span());
     context

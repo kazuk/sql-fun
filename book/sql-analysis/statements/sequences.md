@@ -11,10 +11,11 @@ be in the same schema. Analysis also checks for conflicting role owners when
 both are known.
 
 Catalog consumers can inspect the direct dependency from a sequence to its
-owning column and the direct dependency from each column default to the
-sequence it references. SERIAL declarations establish both relationships.
-A default such as `nextval('public.item_ids'::regclass)` binds the sequence
-during analysis. A runtime lookup such as `nextval('public.item_ids'::text)`
+owning column and the dependencies from column defaults and stored view
+queries to the sequences they reference. SERIAL declarations establish sequence
+ownership and a sequence-backed default. A default such as
+`nextval('public.item_ids'::regclass)` binds the sequence during analysis. A
+runtime lookup such as `nextval('public.item_ids'::text)`
 does not establish a static dependency. Changing OWNED BY leaves the default
 dependency intact. Replacing a default updates that default's sequence
 dependencies. Changing a view's role owner also changes the role owner of
@@ -58,7 +59,8 @@ unchanged.
 Subsequent analysis and object listings use the new name in the resulting
 schema layer. Earlier layers retain the original name. The old name can be
 used for a new definition in the resulting layer. The sequence keeps its
-owning column and role owner, and bound column defaults follow the new name.
+owning column and role owner. Bound column defaults and stored view queries
+continue to reference the original sequence after a rename.
 Defaults that look up a sequence name at runtime still use their original
 expression.
 
@@ -71,21 +73,16 @@ and a database qualifier must name the selected database. `IF EXISTS` skips
 missing sequences. A visible table or other relation of a different kind
 causes an error even with `IF EXISTS`.
 
-`RESTRICT` is the default. A bound column default that uses the sequence
-prevents removal under `RESTRICT`. With `CASCADE`, the dependent default is
-removed and the table and column remain. Directly dropping an owned sequence
-also preserves its owning column. A rejected statement leaves every target
-in place.
+`RESTRICT` is the default. A bound reference in a table or view column
+default, an ordinary view query, or a materialized view query prevents removal
+under `RESTRICT`. With `CASCADE`, a dependent default is removed while its
+table or view and column remain. A dependent view or materialized view whose
+query references the sequence is removed. Directly dropping an owned sequence
+preserves its owning column. A rejected statement leaves every target in place.
 
 A removed sequence is absent from subsequent analysis and object listings for
 the resulting schema layer. An earlier schema layer still contains its
 original definition. The name can be reused in the resulting layer.
-
-A sequence used only in a view query or column default does not block
-`RESTRICT`, even for a statically bound reference such as
-`nextval('public.item_ids'::regclass)`. `CASCADE` can remove the sequence
-while leaving the view or its default in the analyzed catalog.
-[#1550](https://github.com/kazuk/sql-fun/issues/1550) tracks this behavior.
 
 ## Moving a sequence to another schema
 

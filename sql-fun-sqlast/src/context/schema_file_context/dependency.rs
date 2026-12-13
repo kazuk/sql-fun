@@ -24,7 +24,7 @@ use crate::{
         ConstraintTarget, CreateCompositeType, CreateIndex, CreateRule, CreateTable,
         DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
         ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
-        RuleEvent, RuleIdentity, SemScalarExpr, TypeDefinition, TypeReference, ViewId,
+        RuleEvent, RuleIdentity, SemScalarExpr, SequenceId, TypeDefinition, TypeReference, ViewId,
         traversal::SemanticVisitor,
     },
 };
@@ -213,6 +213,14 @@ impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
 
     fn routine_call(&mut self, identity: &OwnershipIdentity) -> Result<(), AnalysisError> {
         self.schema_routine(identity)
+    }
+
+    fn schema_sequence(&mut self, id: SequenceId) -> Result<(), AnalysisError> {
+        let target = DependencyIdentity::Sequence(id);
+        if !self.targets.contains(&target) {
+            self.targets.push(target);
+        }
+        Ok(())
     }
 
     fn schema_collation(&mut self, name: &FullName) {

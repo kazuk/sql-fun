@@ -170,6 +170,10 @@ impl DependencyIdentity {
         Self::View(id)
     }
 
+    pub(crate) const fn view_column_default(id: ViewId, column: ColumnName) -> Self {
+        Self::ViewColumnDefault(id, column)
+    }
+
     pub(crate) fn cast(source: &TypeReference, target: &TypeReference) -> Self {
         Self::Cast(Arc::new(CastIdentity {
             source: source.clone(),

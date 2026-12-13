@@ -138,5 +138,13 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "restrict_allows_drop_after_generated_expression_removal",
+    "sql": "DROP SEQUENCE public.generated_sequence RESTRICT",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

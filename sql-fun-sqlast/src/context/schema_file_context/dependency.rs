@@ -1114,10 +1114,11 @@ mod type_dependency_tests {
             context::OperatorInfoRead,
             names::{OperatorName, SchemaName},
             sem::OperatorIdentity,
-            test_helpers::heavy::selected_root::selected_root,
+            test_helpers::heavy,
         };
 
-        let mut context = schema_creation::child(selected_root()?);
+        // Use real builtin metadata to check system-required operator registration.
+        let mut context = schema_creation::child(heavy::selected_root::selected_root()?);
         context.set_search_path(&[SchemaName::from("public")]);
         let parent = schema_creation::apply(
             context,
@@ -1167,9 +1168,9 @@ mod type_dependency_tests {
                 .unwrap()
                 .id()
         };
-        let view = DependencyIdentity::View(view_id("v"));
-        let default = DependencyIdentity::ViewColumnDefault(view_id("v"), ColumnName::from("id"));
-        let materialized = DependencyIdentity::View(view_id("mv"));
+        let view = DependencyIdentity::view(view_id("v"));
+        let default = DependencyIdentity::view_column_default(view_id("v"), ColumnName::from("id"));
+        let materialized = DependencyIdentity::view(view_id("mv"));
         let rule = parent
             .direct_dependents(&binary)
             .into_iter()

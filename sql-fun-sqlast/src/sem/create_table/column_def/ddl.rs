@@ -8,8 +8,9 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, CheckColumnConstraint, CheckConstraint, ColumnConstraint,
         ColumnDefinition, CommonType, ConstraintNames, CreateTable, ScalarAnalysisContext,
-        SemScalarExpr, TypeReference, WithTypmod, create_table::serial::SerialSequences,
-        problem::AlterColumnProblem, traversal::SemanticVisitor,
+        SemScalarExpr, TypeReference, WithTypmod,
+        create_table::generated_sequences::GeneratedSequences, problem::AlterColumnProblem,
+        traversal::SemanticVisitor,
     },
 };
 
@@ -305,13 +306,13 @@ impl ColumnDefinition {
         context: &mut impl ParseContext,
         table: &TableName,
         temporary: bool,
-        sequences: &mut SerialSequences,
+        sequences: &mut GeneratedSequences,
     ) -> Result<Self, AnalysisError> {
-        let Some(integer) = SerialSequences::integer_for_ast_column(ast, context) else {
+        let Some(integer) = GeneratedSequences::integer_for_ast_column(ast, context) else {
             return Self::from_ast(ast, context, table);
         };
         let expanded = ast.serial_expansion(integer);
-        let valid = SerialSequences::validate_ast_column(ast, context)?;
+        let valid = GeneratedSequences::validate_ast_column(ast, context)?;
         let mut column = Self::from_ast(&expanded, context, table)?;
         if !valid {
             column.reject_declaration();

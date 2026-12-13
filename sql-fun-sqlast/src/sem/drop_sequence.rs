@@ -138,18 +138,43 @@ impl DropSequence {
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         let target = DropSequenceTarget::resolve(name, context);
-        let problem = target.problem(self.if_exists);
-        if let DropSequenceLookup::Resolved(id) = target.lookup()
-            && !self.removals.contains(id)
-        {
-            self.removals.push(*id);
-        }
+        let problem = match target.lookup() {
+            DropSequenceLookup::Resolved(id) => self.plan_target(*id, context)?,
+            _ => target.problem(self.if_exists),
+        };
         self.targets.push(target);
         if let Some(problem) = problem {
             self.applicable = false;
             context.report_analysis_problem(problem)?;
         }
         Ok(())
+    }
+
+    fn plan_target(
+        &mut self,
+        id: SequenceId,
+        context: &impl ParseContext,
+    ) -> Result<Option<AnalysisProblem>, AnalysisError> {
+        let Some((name, sequence)) = context.get_sequence_by_id(id) else {
+            return AnalysisError::raise_unexpected_none("resolved DROP SEQUENCE target");
+        };
+        if let Some((table, column)) = sequence.identity_owner() {
+            let Some((owner, _)) = context.get_table_by_id(table) else {
+                return AnalysisError::raise_unexpected_none("identity sequence owner");
+            };
+            let problem = DropSequenceProblem::IdentityDependency(
+                name.into(),
+                owner.into(),
+                column.as_str().into(),
+            );
+            return Ok(Some(AnalysisProblem::Sequence(SequenceProblem::Drop(
+                problem,
+            ))));
+        }
+        if !self.removals.contains(&id) {
+            self.removals.push(id);
+        }
+        Ok(None)
     }
 
     fn plan_dependencies(&mut self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {

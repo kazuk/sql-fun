@@ -783,6 +783,15 @@ impl AlterSequence {
             if option.name() != "owned_by" {
                 continue;
             }
+            if let Some(sequence) = &sequence
+                && sequence.identity_owner().is_some()
+            {
+                context.report_analysis_problem(AnalysisProblem::Sequence(
+                    SequenceProblem::AlterIdentityOwnership(sequence.name().into()),
+                ))?;
+                alter_sequence.rejected = true;
+                break;
+            }
             let binding = if let Some(column) =
                 CreateSequence::owned_column_from_ast_option(option)?
             {

@@ -146,6 +146,7 @@
 ## SQL diagnostic reference
 
 - [Diagnostic reference](diagnostics/README.md)
+  - [alter_identity_sequence_ownership](diagnostics/alter_identity_sequence_ownership.md)
   - [alter_sequence_move_owned](diagnostics/alter_sequence_move_owned.md)
   - [alter_sequence_move_restricted_schema](diagnostics/alter_sequence_move_restricted_schema.md)
   - [alter_sequence_move_schema_missing](diagnostics/alter_sequence_move_schema_missing.md)
@@ -157,6 +158,7 @@
   - [drop_function_dependency](diagnostics/drop_function_dependency.md)
   - [drop_extension_dependency](diagnostics/drop_extension_dependency.md)
   - [drop_extension_unsupported_removal](diagnostics/drop_extension_unsupported_removal.md)
+  - [drop_identity_sequence](diagnostics/drop_identity_sequence.md)
   - [drop_sequence_dependency](diagnostics/drop_sequence_dependency.md)
   - [drop_sequence_extension_member](diagnostics/drop_sequence_extension_member.md)
   - [drop_sequence_wrong_kind](diagnostics/drop_sequence_wrong_kind.md)

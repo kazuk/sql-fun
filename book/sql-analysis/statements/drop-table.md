@@ -29,9 +29,9 @@ CASCADE removes the affected attributes and keeps the composite and its array
 type. CASCADE also removes dependent routine overloads, operators, and
 operator classes. Other overloads with the same name remain callable.
 
-A view can remain in the catalog if its only dependency is a query reference
-to the removed table, column, or composite attribute
-([#1549](https://github.com/kazuk/sql-fun/issues/1549)).
+A view or ordinary rule can depend on a table through a relation or column
+reference. `RESTRICT` blocks removal when such a dependent would survive, and
+`CASCADE` removes it.
 
 When CASCADE requires a removal that analysis does not support, it reports
 `drop_table_unsupported_cascade` and leaves the catalog unchanged.

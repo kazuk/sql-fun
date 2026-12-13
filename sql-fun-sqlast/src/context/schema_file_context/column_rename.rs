@@ -36,10 +36,14 @@ impl SchemaFileContext {
         {
             let mut destination = column.clone();
             rename.rename_name(&mut destination);
-            self.inner.catalog.move_outgoing_type_dependencies(
-                &DependencyIdentity::TableColumn(table.id(), column.clone()),
-                &DependencyIdentity::TableColumn(table.id(), destination.clone()),
-            );
+            let original = DependencyIdentity::TableColumn(table.id(), column.clone());
+            let renamed = DependencyIdentity::TableColumn(table.id(), destination.clone());
+            self.inner
+                .catalog
+                .move_outgoing_type_dependencies(&original, &renamed);
+            self.inner
+                .catalog
+                .rekey_dependency_target(&original, &renamed);
             self.inner
                 .catalog
                 .move_column_default(&table, column, &destination)?;

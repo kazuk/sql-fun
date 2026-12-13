@@ -17,6 +17,7 @@ use crate::{
             view_info::DependentView,
         },
         trigger_info::DependentTrigger,
+        type_info::composite_member_base,
     },
     names::{ColumnName, FullName, OperatorName},
     sem::{
@@ -202,12 +203,75 @@ pub(super) struct DependencyRegistrationVisitor<'a> {
     targets: Vec<DependencyIdentity>,
 }
 
-impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
-    fn schema_routine(&mut self, identity: &OwnershipIdentity) -> Result<(), AnalysisError> {
-        let target = DependencyIdentity::Routine(identity.clone().into());
+impl DependencyRegistrationVisitor<'_> {
+    fn add_target(&mut self, target: DependencyIdentity) {
         if !self.targets.contains(&target) {
             self.targets.push(target);
         }
+    }
+
+    fn into_targets(mut self) -> Vec<DependencyIdentity> {
+        // PostgreSQL drops a redundant relation address when an attribute of it is present.
+        let column_relations: Vec<_> = self
+            .targets
+            .iter()
+            .filter_map(|target| match target {
+                DependencyIdentity::TableColumn(id, _) => Some(DependencyIdentity::Table(*id)),
+                DependencyIdentity::ViewColumn(id, _) => Some(DependencyIdentity::View(*id)),
+                _ => None,
+            })
+            .collect();
+        self.targets
+            .retain(|target| !column_relations.contains(target));
+        self.targets
+    }
+}
+
+impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
+    fn visit_nominal_row_fields(&self) -> bool {
+        false
+    }
+
+    fn visit_default_insert_targets(&self) -> bool {
+        false
+    }
+
+    fn schema_table(&mut self, id: TableId) -> Result<(), AnalysisError> {
+        self.add_target(DependencyIdentity::Table(id));
+        Ok(())
+    }
+
+    fn schema_view(&mut self, id: ViewId) -> Result<(), AnalysisError> {
+        self.add_target(DependencyIdentity::View(id));
+        Ok(())
+    }
+
+    fn schema_table_column(
+        &mut self,
+        id: TableId,
+        column: &ColumnName,
+    ) -> Result<(), AnalysisError> {
+        self.add_target(DependencyIdentity::TableColumn(id, column.clone()));
+        Ok(())
+    }
+
+    fn schema_view_column(&mut self, id: ViewId, column: &ColumnName) -> Result<(), AnalysisError> {
+        self.add_target(DependencyIdentity::ViewColumn(id, column.clone()));
+        Ok(())
+    }
+
+    fn composite_member(&mut self, base: &TypeReference, member: &str) {
+        if !base.is_dynamic()
+            && let Some(target) = self
+                .catalog
+                .composite_attribute_dependency(base, &ColumnName::from(member))
+        {
+            self.add_target(target);
+        }
+    }
+
+    fn schema_routine(&mut self, identity: &OwnershipIdentity) -> Result<(), AnalysisError> {
+        self.add_target(DependencyIdentity::Routine(identity.clone().into()));
         Ok(())
     }
 
@@ -246,6 +310,37 @@ impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
 }
 
 impl SchemaCatalog {
+    fn composite_attribute_dependency(
+        &self,
+        base: &TypeReference,
+        member: &ColumnName,
+    ) -> Option<DependencyIdentity> {
+        let base = composite_member_base(self, base)?;
+        if base.is_array() == Some(true) {
+            return None;
+        }
+        let DependencyIdentity::Type(TypeReference::Bound(bound)) =
+            self.catalog_type_dependency(base)?
+        else {
+            return None;
+        };
+        let (name, definition) = self.type_declaration_impl(bound.id())?;
+        match definition {
+            TypeDefinition::TableRef(id, _) => {
+                Some(DependencyIdentity::TableColumn(*id, member.clone()))
+            }
+            TypeDefinition::CompositeType(composite)
+                if composite.get_member(member.as_str()).is_some() =>
+            {
+                Some(match self.get_view_impl(name) {
+                    Some(view) => DependencyIdentity::ViewColumn(view.id(), member.clone()),
+                    None => DependencyIdentity::Column(name.clone(), member.clone()),
+                })
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn semantic_dependency_targets(
         &self,
         visit: impl FnOnce(&mut DependencyRegistrationVisitor<'_>) -> Result<(), AnalysisError>,
@@ -255,7 +350,7 @@ impl SchemaCatalog {
             targets: Vec::new(),
         };
         visit(&mut visitor)?;
-        Ok(visitor.targets)
+        Ok(visitor.into_targets())
     }
 
     pub(super) fn refresh_semantic_dependencies(
@@ -733,7 +828,20 @@ impl SchemaCatalog {
                 targets: Vec::new(),
             };
             expression.visit(&mut visitor)?;
-            let targets = visitor.targets;
+            let targets: Vec<_> = visitor
+                .targets
+                .into_iter()
+                .filter(|target| {
+                    !matches!(
+                        target,
+                        DependencyIdentity::Table(_)
+                            | DependencyIdentity::View(_)
+                            | DependencyIdentity::TableColumn(..)
+                            | DependencyIdentity::ViewColumn(..)
+                            | DependencyIdentity::Column(..)
+                    )
+                })
+                .collect();
             self.clear_expression_dependency_targets(&dependent, &targets);
             for target in targets {
                 if !self.dependency_targets(&dependent).contains(&target) {
@@ -765,8 +873,10 @@ impl SchemaCatalog {
     pub(super) fn clear_dropped_table_dependencies(&mut self, table: &CreateTable) {
         let id = table.id();
         self.clear_dependencies(&DependencyIdentity::Table(id));
+        for column in table.dependency_column_names() {
+            self.clear_dependencies(&DependencyIdentity::TableColumn(id, column));
+        }
         for column in table.column_names() {
-            self.clear_dependencies(&DependencyIdentity::TableColumn(id, column.clone()));
             self.clear_dependencies(&DependencyIdentity::ColumnDefault(id, column));
         }
         for (dependent, _) in table_type_expressions(table) {
@@ -962,7 +1072,7 @@ mod type_dependency_tests {
         },
         names::{ColumnName, FullName},
         sem::{PgBuiltInType, TypeReference},
-        test_helpers::{checks, schema_creation},
+        test_helpers::{checks, query, schema_creation},
     };
 
     fn named_type(name: &str, array: bool) -> DependencyIdentity {
@@ -1633,6 +1743,143 @@ mod type_dependency_tests {
                     .any(|edge| edge.dependent() == dependent)
             );
             assert_edge(&parent, dependent, &target, DependencyKind::Normal);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rule_reference_edges_follow_bound_columns_across_catalog_layers() -> testresult::TestResult {
+        let base = schema_creation::postgres(
+            "CREATE TABLE public.source (a integer, b integer);
+             CREATE TABLE public.sink (a integer, b integer);
+             CREATE RULE audit AS ON INSERT TO public.source
+                 DO ALSO INSERT INTO public.sink(a) VALUES (NEW.b);",
+        )?;
+        assert!(base.problems().is_empty(), "{:?}", base.problems());
+        let base = base.freeze();
+        let source = base
+            .get_table_impl(&FullName::with_schema("public", "source"))
+            .unwrap();
+        let sink = base
+            .get_table_impl(&FullName::with_schema("public", "sink"))
+            .unwrap();
+        let rule = Arc::new(source.rules().identities()[0].clone());
+        let dependent = DependencyIdentity::Rule(rule.clone());
+        let owner = DependencyIdentity::Table(source.id());
+        let input = DependencyIdentity::TableColumn(source.id(), "b".into());
+        let output = DependencyIdentity::TableColumn(sink.id(), "a".into());
+
+        assert_edge(&base, &dependent, &owner, DependencyKind::Owned);
+        assert_edge(&base, &dependent, &input, DependencyKind::Normal);
+        assert_edge(&base, &dependent, &output, DependencyKind::Normal);
+        assert_eq!(base.direct_dependencies(&dependent).len(), 3);
+
+        let renamed = schema_creation::apply(
+            schema_creation::child(base.clone()),
+            "ALTER TABLE public.sink RENAME COLUMN a TO renamed;",
+        )?;
+        let renamed_output = DependencyIdentity::TableColumn(sink.id(), "renamed".into());
+        assert!(renamed.problems().is_empty(), "{:?}", renamed.problems());
+        assert_edge(
+            &renamed,
+            &dependent,
+            &renamed_output,
+            DependencyKind::Normal,
+        );
+        assert!(renamed.direct_dependents(&output).is_empty());
+
+        let removed = schema_creation::apply(renamed, "DROP TABLE public.sink CASCADE;")?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        assert!(removed.rule(&rule).is_none());
+        assert!(
+            removed
+                .get_table_impl(&FullName::with_schema("public", "source"))
+                .is_some()
+        );
+        assert!(removed.direct_dependencies(&dependent).is_empty());
+        assert!(removed.direct_dependents(&renamed_output).is_empty());
+        assert_edge(&base, &dependent, &output, DependencyKind::Normal);
+
+        let replaced = schema_creation::apply(
+            schema_creation::child(base.clone()),
+            "CREATE OR REPLACE RULE audit AS ON INSERT TO public.source
+                 DO ALSO (DELETE FROM public.sink; INSERT INTO public.sink DEFAULT VALUES;);",
+        )?;
+        assert!(replaced.problems().is_empty(), "{:?}", replaced.problems());
+        assert_edge(&replaced, &dependent, &owner, DependencyKind::Owned);
+        assert_edge(
+            &replaced,
+            &dependent,
+            &DependencyIdentity::Table(sink.id()),
+            DependencyKind::Normal,
+        );
+        assert_eq!(replaced.direct_dependencies(&dependent).len(), 2);
+        assert!(replaced.direct_dependents(&output).is_empty());
+        assert!(replaced.direct_dependents(&input).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn view_reference_edges_distinguish_whole_rows_and_exact_columns() -> testresult::TestResult {
+        let mut builtin = query::catalog();
+        builtin.setup_type(TypeReference::from_master_type_name("oid"));
+        let catalog = schema_creation::apply(
+            schema_creation::child(builtin.freeze()),
+            "CREATE TABLE public.source (a integer, b integer);
+             CREATE TABLE public.inner_source (a integer, b integer);
+             CREATE VIEW public.whole_row AS SELECT s.* IS NULL AS item FROM public.source s;
+             CREATE VIEW public.expanded AS SELECT s.* FROM public.source s;
+             CREATE VIEW public.mixed AS SELECT s.* IS NULL AS item, s.a FROM public.source s;
+             CREATE VIEW public.member AS SELECT (s.*).x FROM public.source s(x, y);
+             CREATE VIEW public.system_attribute AS SELECT s.tableoid FROM public.source s;
+             CREATE VIEW public.nested AS
+                 SELECT (SELECT i.x FROM public.inner_source i(x, y)
+                         WHERE i.y < s.x) AS value FROM public.source s(x, y);",
+        )?;
+        assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
+        let source = catalog
+            .get_table_impl(&FullName::with_schema("public", "source"))
+            .unwrap()
+            .id();
+        let inner = catalog
+            .get_table_impl(&FullName::with_schema("public", "inner_source"))
+            .unwrap()
+            .id();
+        let column = |id, name: &str| DependencyIdentity::TableColumn(id, name.into());
+        for (name, targets) in [
+            ("whole_row", vec![DependencyIdentity::Table(source)]),
+            ("expanded", vec![column(source, "a"), column(source, "b")]),
+            ("member", vec![column(source, "a")]),
+            ("mixed", vec![column(source, "a")]),
+            ("system_attribute", vec![column(source, "tableoid")]),
+            (
+                "nested",
+                vec![column(source, "a"), column(inner, "a"), column(inner, "b")],
+            ),
+        ] {
+            let view = DependencyIdentity::View(
+                catalog
+                    .get_view_impl(&FullName::with_schema("public", name))
+                    .unwrap()
+                    .id(),
+            );
+            assert_eq!(
+                catalog
+                    .direct_dependencies(&view)
+                    .iter()
+                    .filter(|edge| {
+                        matches!(
+                            edge.target(),
+                            DependencyIdentity::Table(_) | DependencyIdentity::TableColumn(..)
+                        )
+                    })
+                    .count(),
+                targets.len(),
+                "{name}"
+            );
+            for target in targets {
+                assert_edge(&catalog, &view, &target, DependencyKind::Normal);
+            }
         }
         Ok(())
     }

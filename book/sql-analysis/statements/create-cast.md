@@ -52,13 +52,11 @@ the function name and argument types. Tracking references across function
 renames or reuse of the same signature across catalog layers is tracked in
 [#1557][stable-identity].
 
-For a cast to the same user-defined type with a type modifier, sql-fun treats
-the conversion as identity. It does not retain the size conversion function
-that PostgreSQL may invoke for the modifier. This case is tracked in
-[#1562][size-coercion].
+For casts involving a type modifier, see the
+[size coercion and routine dependency limitation][size-coercion].
 
 [routine-edges]: https://github.com/kazuk/sql-fun/issues/1547
 [view-adoption]: https://github.com/kazuk/sql-fun/issues/1546
 [drop-routine]: https://github.com/kazuk/sql-fun/issues/1185
 [stable-identity]: https://github.com/kazuk/sql-fun/issues/1557
-[size-coercion]: https://github.com/kazuk/sql-fun/issues/1562
+[size-coercion]: ../expressions/types-and-casts.md#size-coercion-and-routine-dependencies

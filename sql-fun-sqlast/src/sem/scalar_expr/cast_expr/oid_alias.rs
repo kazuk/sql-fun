@@ -40,6 +40,58 @@ pub(super) enum CatalogReference {
     TextSearchDictionary(Arc<FullName>),
 }
 
+#[derive(Clone, Copy)]
+enum OidAliasKind {
+    Relation,
+    RoutineSignature,
+    Type,
+    RoutineName,
+    OperatorSignature,
+    OperatorName,
+    Collation,
+    Namespace,
+    Role,
+    Database,
+    Dictionary,
+    Configuration,
+}
+
+impl OidAliasKind {
+    fn from_target(context: &impl ParseContext, target: &TypeReference) -> Option<Self> {
+        let name = target.effective_name(context)?;
+        if target.is_array() != Some(false)
+            || !name
+                .schema()
+                .is_some_and(|schema| schema.as_str() == "pg_catalog")
+        {
+            return None;
+        }
+        Some(match name.name().as_str() {
+            "regclass" => Self::Relation,
+            "regprocedure" => Self::RoutineSignature,
+            "regtype" => Self::Type,
+            "regproc" => Self::RoutineName,
+            "regoperator" => Self::OperatorSignature,
+            "regoper" => Self::OperatorName,
+            "regcollation" => Self::Collation,
+            "regnamespace" => Self::Namespace,
+            "regrole" => Self::Role,
+            "regdatabase" => Self::Database,
+            "regdictionary" => Self::Dictionary,
+            "regconfig" => Self::Configuration,
+            _ => return None,
+        })
+    }
+
+    const fn accepts_dash(self) -> bool {
+        !matches!(self, Self::OperatorName | Self::OperatorSignature)
+    }
+
+    const fn requires_unqualified_name(self) -> bool {
+        matches!(self, Self::Namespace | Self::Role | Self::Database)
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 enum SignatureError {
     #[error("malformed routine signature")]
@@ -234,23 +286,10 @@ impl OidAliasBinding {
         let Some(literal) = constant.as_string() else {
             return Ok(Self::NotApplicable);
         };
-        let Some(name) = target.effective_name(context) else {
+        let Some(alias) = OidAliasKind::from_target(context, target) else {
             return Ok(Self::NotApplicable);
         };
-        if target.is_array() != Some(false)
-            || !name
-                .schema()
-                .is_some_and(|schema| schema.as_str() == "pg_catalog")
-        {
-            return Ok(Self::NotApplicable);
-        }
-        let alias = match name.name().as_str() {
-            alias @ ("regclass" | "regprocedure" | "regtype" | "regproc" | "regoperator"
-            | "regoper" | "regcollation" | "regnamespace" | "regrole" | "regdatabase"
-            | "regdictionary" | "regconfig") => alias,
-            _ => return Ok(Self::NotApplicable),
-        };
-        if literal == "-" && !matches!(alias, "regoper" | "regoperator") {
+        if literal == "-" && alias.accepts_dash() {
             return Ok(Self::NotApplicable);
         }
         if !literal.is_empty() && literal.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -261,11 +300,11 @@ impl OidAliasBinding {
             });
         }
         let resolved = match alias {
-            "regclass" => return Ok(Self::resolve_relation(context, literal)),
-            "regprocedure" => Self::resolve_routine(context, literal),
-            "regtype" => Self::parse_type(context, literal)
+            OidAliasKind::Relation => return Ok(Self::resolve_relation(context, literal)),
+            OidAliasKind::RoutineSignature => Self::resolve_routine(context, literal),
+            OidAliasKind::Type => Self::parse_type(context, literal)
                 .map(|reference| Some(CatalogReference::Type(reference))),
-            "regoperator" => Self::resolve_operator(context, literal),
+            OidAliasKind::OperatorSignature => Self::resolve_operator(context, literal),
             _ => Self::resolve_named_alias(context, alias, literal),
         };
         match resolved {
@@ -321,34 +360,36 @@ impl OidAliasBinding {
 
     fn resolve_named_alias(
         context: &impl ParseContext,
-        alias: &str,
+        alias: OidAliasKind,
         literal: &str,
     ) -> Result<Option<CatalogReference>, SignatureError> {
         let name = FullName::parse_regclass(literal).ok_or(SignatureError::Malformed)?;
-        if matches!(alias, "regnamespace" | "regrole" | "regdatabase") && name.schema().is_some() {
+        if alias.requires_unqualified_name() && name.schema().is_some() {
             return Err(SignatureError::Malformed);
         }
         let name = local_name(context, name).ok_or(SignatureError::Unresolved)?;
         let local = name.name().as_str();
         Ok(match alias {
-            "regproc" => Self::bind_routine(
+            OidAliasKind::RoutineName => Self::bind_routine(
                 context,
                 &OwnershipIdentity::named(ObjectKind::ROUTINE, &name),
             ),
-            "regoper" => OperatorLookupService::new(context)
+            OidAliasKind::OperatorName => OperatorLookupService::new(context)
                 .unique_named(&OperatorName::from_full_name(&name))
                 .map(|identity| CatalogReference::Operator(Arc::new(identity))),
-            "regcollation" => context
+            OidAliasKind::Collation => context
                 .lookup_collation(&name)
                 .resolved_name()
                 .cloned()
                 .map(|name| CatalogReference::Collation(Arc::new(name))),
-            "regnamespace" => Self::resolve_namespace(context, name),
-            "regrole" => context
+            OidAliasKind::Namespace => context
+                .schema_definition(local)
+                .map(|_| CatalogReference::Namespace(Arc::new(name))),
+            OidAliasKind::Role => context
                 .role_by_name(local)
                 .map(|_| CatalogReference::Role(Arc::new(name))),
-            "regdatabase" => Self::resolve_database(context, name),
-            "regdictionary" => expand_search_path_inst(context, &name, |key| {
+            OidAliasKind::Database => Self::resolve_database(context, name),
+            OidAliasKind::Dictionary => expand_search_path_inst(context, &name, |key| {
                 let definition = context.text_search_dictionary(key)?;
                 Some(CatalogReference::TextSearchDictionary(Arc::new(
                     definition.name().clone(),
@@ -369,28 +410,6 @@ impl OidAliasBinding {
                 .any(|database| database == local)
         {
             Some(CatalogReference::Database(Arc::new(name)))
-        } else {
-            None
-        }
-    }
-
-    fn resolve_namespace(context: &impl ParseContext, name: FullName) -> Option<CatalogReference> {
-        let namespace = name.name().as_str();
-        // Builtin schemas can be present through their catalog objects, without
-        // a retained CREATE SCHEMA declaration.
-        let builtin_member = match namespace {
-            "pg_catalog" => Some("int4"),
-            "information_schema" => Some("character_data"),
-            _ => None,
-        };
-        let exists = context.schema_definition(namespace).is_some()
-            || builtin_member.is_some_and(|member| {
-                context
-                    .get_type_impl(&FullName::with_schema(namespace, member))
-                    .is_some()
-            });
-        if exists {
-            Some(CatalogReference::Namespace(Arc::new(name)))
         } else {
             None
         }
@@ -496,8 +515,8 @@ mod test_oid_alias_binding {
         },
         names::{FullName, SchemaName},
         sem::{
-            AnalysisError, AnalysisProblem, OperatorIdentity, OwnershipIdentity, PgBuiltInType,
-            ScalarConstExpr, SemScalarExpr, SequenceId, TableId, TypeReference,
+            AnalysisError, AnalysisProblem, CatalogNameLookup, OperatorIdentity, OwnershipIdentity,
+            PgBuiltInType, ScalarConstExpr, SemScalarExpr, SequenceId, TableId, TypeReference,
             traversal::SemanticVisitor,
         },
         test_helpers::{
@@ -945,13 +964,7 @@ mod test_oid_alias_binding {
             Some(FullName::with_schema("app", "!!"))
         );
         assert!(references.operators[1].operands().left().is_none());
-        assert_eq!(
-            references.namespaces,
-            [
-                FullName::from_local_name("app"),
-                FullName::from_local_name("pg_catalog")
-            ]
-        );
+        assert_eq!(references.namespaces, [FullName::from_local_name("app")]);
         assert_eq!(references.roles, [FullName::from_local_name("Alias Role")]);
         assert_eq!(
             references.dictionaries,
@@ -979,6 +992,62 @@ mod test_oid_alias_binding {
         result.ast().visit_references(&mut references)?;
         assert!(references.routines.is_empty());
         assert_eq!(references.operators.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn visits_only_the_exact_operator_signature() -> testresult::TestResult {
+        let mut context = catalog();
+        for sql in [
+            "CREATE TABLE alias_args (value smallint)",
+            "CREATE FUNCTION compare(integer, integer) RETURNS boolean LANGUAGE sql AS 'SELECT true'",
+            "CREATE OPERATOR === (LEFTARG = integer, RIGHTARG = integer, FUNCTION = compare)",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        let expression = apply_ownership_sql(
+            context,
+            "SELECT value OPERATOR(public.===) 1 FROM alias_args",
+        )?;
+        let mut references = References::default();
+        expression.ast().visit_references(&mut references)?;
+        assert_eq!(
+            references.operators.len(),
+            1,
+            "ordinary lookup can coerce smallint"
+        );
+
+        let context = expression.into_context();
+        for (literal, expected) in [("===(smallint,integer)", 0), ("===(integer,integer)", 1)] {
+            let binding = OidAliasBinding::resolve(
+                &context,
+                &TypeReference::from_master_type_name("regoperator"),
+                &SemScalarExpr::Const(ScalarConstExpr::string(literal)),
+            )?;
+            if expected == 0 {
+                assert_eq!(binding, OidAliasBinding::Unresolved);
+            }
+            let mut references = References::default();
+            binding.visit(&mut references)?;
+            assert_eq!(references.operators.len(), expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn visits_the_resolved_collation_identity() -> testresult::TestResult {
+        let mut context = TestParseContext::default();
+        let requested = FullName::from_local_name("C");
+        let resolved = FullName::with_schema("pg_catalog", "C");
+        context.set_collation_lookup(&requested, &CatalogNameLookup::found(&requested, &resolved));
+        let binding = OidAliasBinding::resolve(
+            &context,
+            &TypeReference::from_master_type_name("regcollation"),
+            &SemScalarExpr::Const(ScalarConstExpr::string(r#""C""#)),
+        )?;
+        let mut references = References::default();
+        binding.visit(&mut references)?;
+        assert_eq!(references.collations, [resolved]);
         Ok(())
     }
 
@@ -1018,11 +1087,16 @@ mod test_oid_alias_binding {
         roles: Vec<FullName>,
         databases: Vec<FullName>,
         dictionaries: Vec<FullName>,
+        collations: Vec<FullName>,
         routines: Vec<OwnershipIdentity>,
         sequences: Vec<SequenceId>,
     }
 
     impl SemanticVisitor for References {
+        fn schema_collation(&mut self, name: &FullName) {
+            self.collations.push(name.clone());
+        }
+
         fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
             self.types.push(reference.clone());
             Ok(())

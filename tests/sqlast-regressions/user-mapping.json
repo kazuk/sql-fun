@@ -96,5 +96,41 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "quoted-public-create",
+    "sql": "CREATE USER MAPPING FOR \"public\" SERVER mapped",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "quoted-public-duplicate",
+    "sql": "CREATE USER MAPPING FOR \"public\" SERVER other_server",
+    "expected": {
+      "diagnostics": [
+        "invalid_user_mapping"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "quoted-public-drop",
+    "sql": "DROP USER MAPPING FOR \"public\" SERVER other_server",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "mixed-case-role",
+    "sql": "CREATE USER MAPPING FOR \"Public\" SERVER mapped",
+    "expected": {
+      "diagnostics": [
+        "invalid_user_mapping"
+      ],
+      "columns": []
+    }
   }
 ]

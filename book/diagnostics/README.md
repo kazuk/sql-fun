@@ -132,6 +132,8 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [check_parameter](check_parameter.md)
 - [collate_capability_undefined](collate_capability_undefined.md)
 - [collate_operand_type](collate_operand_type.md)
+- [collation_declaration](collation_declaration.md)
+- [collation_drop_blocked](collation_drop_blocked.md)
 - [collation_name_ambiguous](collation_name_ambiguous.md)
 - [collation_not_found](collation_not_found.md)
 - [column_already_exists](column_already_exists.md)

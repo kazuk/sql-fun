@@ -142,6 +142,51 @@ pub struct CollationDefinition {
 }
 
 impl CollationDefinition {
+    pub(crate) fn copy_as(&self, name: &FullName) -> Self {
+        Self {
+            schema: name
+                .schema()
+                .expect("qualified creation target")
+                .as_str()
+                .into(),
+            name: name.name().as_str().into(),
+            ..self.clone()
+        }
+    }
+    pub(crate) fn declared(
+        name: &FullName,
+        database: Option<&DatabaseCollation>,
+        provider: &str,
+        deterministic: bool,
+        options: &std::collections::BTreeMap<String, String>,
+    ) -> Self {
+        let locale = options.get("locale");
+        let libc = provider == "c";
+        Self {
+            schema: name
+                .schema()
+                .expect("qualified creation target")
+                .as_str()
+                .into(),
+            name: name.name().as_str().into(),
+            encoding: if libc {
+                database.map_or(-1, DatabaseCollation::encoding)
+            } else {
+                -1
+            },
+            provider: provider.to_owned(),
+            deterministic,
+            collate: options
+                .get("lc_collate")
+                .or(locale.filter(|_| libc))
+                .cloned(),
+            ctype: options.get("lc_ctype").or(locale.filter(|_| libc)).cloned(),
+            locale: locale.filter(|_| !libc).cloned(),
+            icu_rules: options.get("rules").cloned(),
+            version: options.get("version").cloned(),
+        }
+    }
+
     pub(crate) fn is_system_required(&self, context: &impl BaseParseContext) -> bool {
         if self.schema != "pg_catalog" {
             return false;

@@ -15,18 +15,19 @@ use crate::{
     sem::{
         AccessMethodDefinition, AlterIndex, AlterOwner, AlterSequence, AlterTable, AlterView,
         AnalysisError, AnalysisProblem, AnalysisState, BinaryOperatorDefinition, CastContext,
-        CastDefinition, CatalogNameLookup, ColumnDefinition, Comment, CreateCompositeType,
-        CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper, CreateFunction,
-        CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
-        CreateTrigger, CreateView, CursorInfo, DataSource, DropExtension, DropSequence, DropTable,
-        DropType, DropView, EventTriggerDefinition, ExtensionMembershipChange,
-        ForeignServerDefinition, FromClause, FunctionOverloadCollection, FunctionParam,
-        InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
-        OperatorFamily, OverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
-        ParameterConstraints, Role, RuleIdentity, SamplingMethodLookup, SourcePathWithSpan,
-        TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
-        TriggerIdentity, TypeDefinition, TypeReference, VariableSet, ViewDeleteSupport, ViewId,
-        ViewInsertSupport, ViewLike, ViewMergeSupport, ViewUpdateSupport, WithClause,
+        CastDefinition, CatalogNameLookup, CollationDefinition, ColumnDefinition, Comment,
+        CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper,
+        CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
+        CreateTableAs, CreateTrigger, CreateView, CursorInfo, DataSource, DropCollation,
+        DropExtension, DropSequence, DropTable, DropType, DropView, EventTriggerDefinition,
+        ExtensionMembershipChange, ForeignServerDefinition, FromClause, FunctionOverloadCollection,
+        FunctionParam, InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition,
+        OperatorDefinition, OperatorFamily, OverloadVariant, OwnedObjectDefinition,
+        OwnershipIdentity, ParameterConstraints, Role, RuleIdentity, SamplingMethodLookup,
+        SourcePathWithSpan, TextSearchDictionaryDefinition, TextSearchParserDefinition,
+        TextSearchTemplateDefinition, TriggerIdentity, TypeDefinition, TypeReference, VariableSet,
+        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
+        ViewUpdateSupport, WithClause,
         ownership::model_definitions,
         problem::TriggerProblem,
         search_path::{expand_search_path_inst, search_schemas},
@@ -976,6 +977,12 @@ impl crate::context::ParameterTypeHintWrite for TestParseContext {
 impl crate::context::TransformationInfoWrite for TestParseContext {}
 
 impl ParseContext for TestParseContext {
+    fn install_collation(self, _: &CollationDefinition) -> Self {
+        unimplemented!()
+    }
+    fn apply_drop_collation(self, _: &DropCollation) -> Result<Self, AnalysisError> {
+        unimplemented!()
+    }
     fn sqlite_database(&self, name: &str) -> Option<SchemaName> {
         if let Some(database) = self
             .sqlite_attachments

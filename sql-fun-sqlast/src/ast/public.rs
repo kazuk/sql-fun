@@ -177,6 +177,10 @@ pub enum StatementKind {
     CreateTextSearchParser,
     /// PostgreSQL encoding conversion declaration.
     CreateConversion,
+    /// PostgreSQL CREATE COLLATION.
+    CreateCollation,
+    /// PostgreSQL DROP COLLATION.
+    DropCollation,
     /// PostgreSQL CREATE TEXT SEARCH DICTIONARY declaration.
     CreateTextSearchDictionary,
     /// ALTER OPERATOR SET.
@@ -279,6 +283,8 @@ impl std::fmt::Display for StatementKind {
             Self::CreateConversion => "CREATE CONVERSION",
             Self::CreateTextSearchTemplate => "CREATE TEXT SEARCH TEMPLATE",
             Self::CreateTextSearchParser => "CREATE TEXT SEARCH PARSER",
+            Self::CreateCollation => "CREATE COLLATION",
+            Self::DropCollation => "DROP COLLATION",
             Self::CreateTextSearchDictionary => "CREATE TEXT SEARCH DICTIONARY",
             Self::AlterOperator => "ALTER OPERATOR",
             Self::CreateAggregate => "CREATE AGGREGATE",
@@ -526,6 +532,8 @@ impl StatementNode {
             Self::CreateConversion(_) => StatementKind::CreateConversion,
             Self::CreateTextSearchTemplate(_) => StatementKind::CreateTextSearchTemplate,
             Self::CreateTextSearchParser(_) => StatementKind::CreateTextSearchParser,
+            Self::CreateCollation(..) => StatementKind::CreateCollation,
+            Self::DropCollation(_) => StatementKind::DropCollation,
             Self::CreateTextSearchDictionary(_) => StatementKind::CreateTextSearchDictionary,
             Self::AlterOperator(_) => StatementKind::AlterOperator,
             Self::CreateAggregate(_) => StatementKind::CreateAggregate,

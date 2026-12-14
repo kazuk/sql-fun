@@ -2806,6 +2806,15 @@ impl CatalogDependent for DependentOperator {
 pub(super) struct DependentCollation(FullName);
 
 impl DependentCollation {
+    pub(super) fn drop_named(
+        name: &FullName,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        Self(name.clone()).remove(context, source)?;
+        context.clear_dependencies(&DependencyIdentity::collation(name));
+        Ok(())
+    }
     pub(super) fn extension_registration(name: &FullName) -> DependencyRegistration {
         DependencyRegistration::new(
             DependencyIdentity::collation(name),
@@ -2832,6 +2841,7 @@ impl CatalogDependent for DependentCollation {
             context.inner.catalog.apply_extension_membership(&change);
         }
         let catalog = &mut context.inner.catalog;
+        catalog.collations.remove(&self.0);
         catalog.dropped_collations.insert(self.0.clone());
         Ok(())
     }

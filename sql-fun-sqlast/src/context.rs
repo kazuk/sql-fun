@@ -96,13 +96,14 @@ use crate::{
     ast::Dialect,
     names::{FullName, SchemaName, TableName},
     sem::{
-        AlterIndex, AlterOperator, AlterOwner, AnalysisError, AnalysisState, Comment,
-        CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateFunction,
+        AlterIndex, AlterOperator, AlterOwner, AnalysisError, AnalysisState, CollationDefinition,
+        Comment, CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateFunction,
         CreateIndex, CreateOperator, CreateSchema, CreateTable, CursorInfo, DropCast,
-        DropExtension, DropOperator, ExtensionMembershipChange, InputTypeConstraint, Kind,
-        LanguageDefinition, ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints,
-        Role, RoleMembershipDeclaration, SamplingMethodLookup, SelectStatement, SemScalarExpr,
-        VariableSet, parameter_resolution::ParameterResolution, problem::CreationProblem,
+        DropCollation, DropExtension, DropOperator, ExtensionMembershipChange, InputTypeConstraint,
+        Kind, LanguageDefinition, ObjectPrivilegeChange, OwnedObjectDefinition,
+        ParameterConstraints, Role, RoleMembershipDeclaration, SamplingMethodLookup,
+        SelectStatement, SemScalarExpr, VariableSet, parameter_resolution::ParameterResolution,
+        problem::CreationProblem,
     },
 };
 
@@ -142,6 +143,10 @@ pub trait ParseContext:
 where
     Self: Sized,
 {
+    /// Install a validated PostgreSQL collation.
+    fn install_collation(self, definition: &CollationDefinition) -> Self;
+    /// Apply a preflighted DROP COLLATION.
+    fn apply_drop_collation(self, drop: &DropCollation) -> Result<Self, AnalysisError>;
     /// Identity of the declaration visible under a resolved catalog name.
     fn catalog_type_id(&self, name: &FullName) -> Option<TypeId> {
         self.type_id_impl(name)

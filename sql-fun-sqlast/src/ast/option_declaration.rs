@@ -1,4 +1,4 @@
-//! Converts PostgreSQL text search declarations before catalog resolution.
+//! Converts PostgreSQL collation and text search declarations before catalog resolution.
 
 use crate::{
     StringSpan,
@@ -12,41 +12,41 @@ use crate::{
 use ::sql_fun_core::IVec;
 
 #[derive(Clone, Debug)]
-pub(crate) struct TextSearchDeclaration {
+pub(crate) struct OptionDeclaration {
     name: Name,
-    options: Vec<TextSearchOption>,
+    options: Vec<DeclarationOption>,
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct TextSearchOption {
+pub(crate) struct DeclarationOption {
     key: String,
-    value: Option<TextSearchOptionValue>,
+    value: Option<DeclarationOptionValue>,
     // Relative to the statement being converted.
     location: Option<StringSpan>,
 }
 
 #[derive(Clone, Debug)]
-pub(crate) enum TextSearchOptionValue {
+pub(crate) enum DeclarationOptionValue {
     Name(Name),
     Literal(Literal),
 }
 
-impl TextSearchDeclaration {
+impl OptionDeclaration {
     pub(crate) const fn name(&self) -> &Name {
         &self.name
     }
 
-    pub(crate) fn options(&self) -> &[TextSearchOption] {
+    pub(crate) fn options(&self) -> &[DeclarationOption] {
         &self.options
     }
 }
 
-impl TextSearchOption {
+impl DeclarationOption {
     pub(crate) fn key(&self) -> &str {
         &self.key
     }
 
-    pub(crate) const fn value(&self) -> Option<&TextSearchOptionValue> {
+    pub(crate) const fn value(&self) -> Option<&DeclarationOptionValue> {
         self.value.as_ref()
     }
 
@@ -55,7 +55,7 @@ impl TextSearchOption {
     }
 }
 
-impl TryFromWithTokens<&syn::DefineStmt> for TextSearchDeclaration {
+impl TryFromWithTokens<&syn::DefineStmt> for OptionDeclaration {
     type Error = AnalysisError;
 
     fn try_from_with_tokens(
@@ -68,7 +68,7 @@ impl TryFromWithTokens<&syn::DefineStmt> for TextSearchDeclaration {
             .as_inner()
             .unwrap_or_default()
             .iter()
-            .map(|node| TextSearchOption::try_from_with_tokens(node, tokens))
+            .map(|node| DeclarationOption::try_from_with_tokens(node, tokens))
             .collect::<Result<_, _>>()?;
         Ok(Self { name, options })
     }
@@ -79,7 +79,7 @@ mod test_template_conversion {
     use crate::{
         ast::{
             Dialect, Literal, StatementKind, StatementNode,
-            text_search_declaration::TextSearchOptionValue,
+            option_declaration::DeclarationOptionValue,
         },
         parse_statements,
     };
@@ -144,8 +144,8 @@ mod test_template_conversion {
             assert_eq!(location, &crate::StringSpan::new(offset, token.len()));
             remaining_sql = suffix;
             match option.value.as_ref().unwrap() {
-                TextSearchOptionValue::Name(name) => assert_eq!(name.0, expected_value),
-                TextSearchOptionValue::Literal(Literal::String(name)) => {
+                DeclarationOptionValue::Name(name) => assert_eq!(name.0, expected_value),
+                DeclarationOptionValue::Literal(Literal::String(name)) => {
                     assert_eq!([name.as_str()], expected_value);
                 }
                 value => panic!("unexpected template option value: {value:?}"),
@@ -154,25 +154,25 @@ mod test_template_conversion {
     }
 }
 
-impl TryFromWithTokens<&syn::Node> for TextSearchOption {
+impl TryFromWithTokens<&syn::Node> for DeclarationOption {
     type Error = AnalysisError;
 
     fn try_from_with_tokens(
         node: &syn::Node,
         tokens: &IVec<ScanToken>,
     ) -> Result<Self, Self::Error> {
-        let option = required(node.as_def_elem().as_inner(), "text search option")?;
+        let option = required(node.as_def_elem().as_inner(), "declaration option")?;
         let value = option
             .get_arg()
             .as_inner()
             .map(|node| {
                 if let Some(typ) = node.as_type_name().as_inner() {
-                    Name::try_from(typ.get_names()).map(TextSearchOptionValue::Name)
+                    Name::try_from(typ.get_names()).map(DeclarationOptionValue::Name)
                 } else if let Some(list) = node.as_list().as_inner() {
-                    Name::try_from(list.get_items()).map(TextSearchOptionValue::Name)
+                    Name::try_from(list.get_items()).map(DeclarationOptionValue::Name)
                 } else {
-                    required(Option::<Literal>::from(&node), "text search option value")
-                        .map(TextSearchOptionValue::Literal)
+                    required(Option::<Literal>::from(&node), "declaration option value")
+                        .map(DeclarationOptionValue::Literal)
                 }
             })
             .transpose()?;
@@ -189,7 +189,7 @@ mod test_dictionary_conversion {
     use crate::{
         ast::{
             Dialect, Literal, StatementKind, StatementNode,
-            text_search_declaration::TextSearchOptionValue,
+            option_declaration::DeclarationOptionValue,
         },
         parse_statements,
     };
@@ -213,13 +213,13 @@ mod test_dictionary_conversion {
         assert_eq!(qualified.key(), "template");
         assert_eq!(quoted.key(), "template");
         assert!(
-            matches!(rules.value(), Some(TextSearchOptionValue::Literal(Literal::String(value))) if value == "unaccent")
+            matches!(rules.value(), Some(DeclarationOptionValue::Literal(Literal::String(value))) if value == "unaccent")
         );
         assert!(
-            matches!(qualified.value(), Some(TextSearchOptionValue::Name(name)) if name.parts() == ["Search", "t"])
+            matches!(qualified.value(), Some(DeclarationOptionValue::Name(name)) if name.parts() == ["Search", "t"])
         );
         assert!(
-            matches!(quoted.value(), Some(TextSearchOptionValue::Literal(Literal::String(value))) if value == "other")
+            matches!(quoted.value(), Some(DeclarationOptionValue::Literal(Literal::String(value))) if value == "other")
         );
         assert_eq!(rules.location().unwrap().get_from(sql), Some("RULES"));
         assert!(qualified.location().unwrap().offset() < quoted.location().unwrap().offset());

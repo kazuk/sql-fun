@@ -14,6 +14,8 @@ mod ast;
 pub(crate) mod cast;
 pub(crate) mod cast_resolution;
 pub use cast::CreateCast;
+mod collation_ddl;
+pub use collation_ddl::{CreateCollation, DropCollation};
 mod conversion_encoding;
 mod create_conversion;
 mod create_language;
@@ -454,6 +456,10 @@ pub enum SemAst {
     CreateTextSearchParser(Box<CreateTextSearchParser>),
     /// An encoding conversion declaration and its catalog outcome.
     CreateConversion(Box<CreateConversion>),
+    /// PostgreSQL CREATE COLLATION.
+    CreateCollation(Box<CreateCollation>),
+    /// PostgreSQL DROP COLLATION.
+    DropCollation(Box<DropCollation>),
     /// PostgreSQL CREATE TEXT SEARCH DICTIONARY declaration.
     CreateTextSearchDictionary(Box<CreateTextSearchDictionary>),
     /// PostgreSQL operator class declaration.

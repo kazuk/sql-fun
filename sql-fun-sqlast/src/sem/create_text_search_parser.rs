@@ -6,8 +6,8 @@ use crate::{
     AstAndContextPair, StringSpan,
     ast::{
         Literal, Name, ObjectKind,
-        text_search_declaration::{
-            TextSearchDeclaration as Syntax, TextSearchOption, TextSearchOptionValue,
+        option_declaration::{
+            DeclarationOption, DeclarationOptionValue, OptionDeclaration as Syntax,
         },
     },
     context::ParseContext,
@@ -287,16 +287,16 @@ fn finish_definition(
 }
 
 fn analyze_option(
-    option: &TextSearchOption,
+    option: &DeclarationOption,
     kind: Option<TextSearchParserCallbackKind>,
     context: &impl ParseContext,
 ) -> (TextSearchParserOption, Option<ValidationError>) {
     let (requested, callback) = match option.value() {
-        Some(TextSearchOptionValue::Name(name)) => (
+        Some(DeclarationOptionValue::Name(name)) => (
             Some(name.parts().to_vec()),
             postgres_local_name(name.parts(), context).map(Some),
         ),
-        Some(TextSearchOptionValue::Literal(Literal::String(name))) => (
+        Some(DeclarationOptionValue::Literal(Literal::String(name))) => (
             Some(vec![name.clone()]),
             Ok(Some(FullName::from_local_name(name))),
         ),

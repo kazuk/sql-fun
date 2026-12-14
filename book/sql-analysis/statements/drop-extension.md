@@ -51,9 +51,8 @@ Schemas created by extension scripts can remain visible after the drop
 ([#1539][schemas]). A drop that would need to remove a dependent default on a
 surviving view can be rejected ([#1197][views]).
 
-Membership lookup uses collations available in the loaded PostgreSQL catalog.
-Standalone `CREATE COLLATION` in a schema file does not yet make a new collation
-available to subsequent statements ([#1567][collation-ddl]).
+Membership lookup includes collations from the loaded catalog and earlier
+[CREATE COLLATION](collation.md) statements.
 
 The drop also removes access methods that belong to the extension and the
 operator families and classes that use those methods. RESTRICT rejects the
@@ -97,7 +96,6 @@ the extension to preserve the template and the dictionaries that use it.
 - [drop_extension_unsupported_removal](../../diagnostics/drop_extension_unsupported_removal.md) reports a required catalog removal
   that analysis cannot apply.
 
-[collation-ddl]: https://github.com/kazuk/sql-fun/issues/1567
 [index-modifiers]: https://github.com/kazuk/sql-fun/issues/547
 [schemas]: https://github.com/kazuk/sql-fun/issues/1539
 [views]: https://github.com/kazuk/sql-fun/issues/1197

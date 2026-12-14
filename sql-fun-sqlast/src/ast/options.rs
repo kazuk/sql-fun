@@ -388,7 +388,7 @@ impl CreateTableMode {
 }
 
 /// PostgreSQL object-kind identifier used by catalog DDL operations.
-#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ObjectKind(u32);
 
 impl ObjectKind {

@@ -1,14 +1,22 @@
 use crate::{
-    ast::Dialect,
+    ast::{Dialect, ObjectKind},
     context::{ParseContext, SchemaFileContext},
     names::{ColumnName, FullName, SchemaName},
     sem::{
         AnalysisError, CastContext, CastDefinition, ColumnDefinition, CreateTableAs, CreateView,
-        OverloadVariant, PgBuiltInType, SamplingMethod, SamplingMethodLookup, SelectStatement,
-        SemAst, TableSampleSource, TypeReference, ViewLike,
+        OverloadVariant, OwnershipIdentity, PgBuiltInType, SamplingMethod, SamplingMethodLookup,
+        SelectStatement, SemAst, TableSampleSource, TypeReference, ViewLike,
     },
     test_helpers::{TestParseContext, schema_layer, source_span},
 };
+
+pub(crate) fn handler(name: &FullName) -> OwnershipIdentity {
+    OwnershipIdentity::with_arguments(
+        ObjectKind::FUNCTION,
+        name,
+        &[Some(TypeReference::from_master_type_name("internal"))],
+    )
+}
 
 /// Small explicit offline catalog. No real builtin schema is loaded.
 pub(crate) fn context() -> TestParseContext {
@@ -57,7 +65,7 @@ pub(crate) fn context() -> TestParseContext {
         context.set_sampling_method(
             &name,
             &SamplingMethodLookup::found(&SamplingMethod::new(
-                &name,
+                &handler(&name),
                 &[TypeReference::from_master_type_name("float4")],
                 true,
             )),
@@ -67,7 +75,7 @@ pub(crate) fn context() -> TestParseContext {
     context.set_sampling_method(
         &custom,
         &SamplingMethodLookup::found(&SamplingMethod::new(
-            &custom,
+            &handler(&custom),
             &[PgBuiltInType::int4(), PgBuiltInType::text()],
             false,
         )),

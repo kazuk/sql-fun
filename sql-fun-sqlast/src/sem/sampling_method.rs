@@ -1,28 +1,37 @@
 use crate::{
     names::FullName,
-    sem::{AnalysisError, ParseContext, TypeReference, problem::TableSampleProblem},
+    sem::{
+        AnalysisError, OwnershipIdentity, ParseContext, TypeReference, problem::TableSampleProblem,
+    },
 };
 
 /// Offline facts for one PostgreSQL `(internal) RETURNS tsm_handler` handler.
 /// The parameter types describe TABLESAMPLE inputs, not the dummy handler argument.
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SamplingMethod {
-    name: FullName,
+    handler: OwnershipIdentity,
     parameter_types: Vec<TypeReference>,
     repeatable: bool,
 }
 impl SamplingMethod {
     /// Record verified handler identity, ordered input types and cross-query repeatability.
-    pub fn new(name: &FullName, parameter_types: &[TypeReference], repeatable: bool) -> Self {
+    pub fn new(
+        handler: &OwnershipIdentity,
+        parameter_types: &[TypeReference],
+        repeatable: bool,
+    ) -> Self {
         Self {
-            name: name.clone(),
+            handler: handler.clone(),
             parameter_types: parameter_types.to_vec(),
             repeatable,
         }
     }
     /// Canonical, schema-qualified handler identity.
     pub const fn name(&self) -> &FullName {
-        &self.name
+        self.handler.name()
+    }
+    pub(crate) const fn handler(&self) -> &OwnershipIdentity {
+        &self.handler
     }
     pub(crate) fn input_targets(&self, count: usize) -> Option<&[TypeReference]> {
         if self.parameter_types.len() == count {

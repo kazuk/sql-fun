@@ -52,11 +52,12 @@ impl TableSampleSource {
 
 #[cfg(test)]
 mod test_sampling_semantics {
+    use crate::test_helpers::cast_catalog::RoutineReferences;
     use crate::{
         context::TableInfoRead,
         names::{FullName, SchemaName},
         sem::{DataSource, ParseContext, PgBuiltInType, SamplingMethod, SamplingMethodLookup},
-        test_helpers::sampling::{context, query, sources, with_views},
+        test_helpers::sampling::{context, handler, query, sources, with_views},
     };
 
     use std::collections::BTreeMap;
@@ -343,7 +344,7 @@ mod test_sampling_semantics {
     fn lookup_obeys_search_path_and_explicit_qualification() -> testresult::TestResult {
         let mut context = context();
         let public = FullName::with_schema("public", "system");
-        let method = SamplingMethod::new(&public, &[PgBuiltInType::text()], false);
+        let method = SamplingMethod::new(&handler(&public), &[PgBuiltInType::text()], false);
         context.set_sampling_method(&public, &SamplingMethodLookup::found(&method));
         let implicit = query("SELECT * FROM sampled TABLESAMPLE system(1)", &mut context)?;
         assert_eq!(
@@ -354,6 +355,12 @@ mod test_sampling_semantics {
             SchemaName::from("public"),
             SchemaName::from("pg_catalog"),
         ]);
+        let mut references = RoutineReferences::default();
+        implicit.visit(&mut references)?;
+        assert_eq!(
+            references.routines(),
+            &[handler(&FullName::with_schema("pg_catalog", "system"))]
+        );
         let selected = query(
             "SELECT * FROM sampled TABLESAMPLE system('x')",
             &mut context,
@@ -392,6 +399,9 @@ mod test_sampling_semantics {
             context.reported_problems()
         );
         assert!(sources(&analyzed)[0].method().is_not_found());
+        let mut references = RoutineReferences::default();
+        analyzed.visit(&mut references)?;
+        assert!(references.routines().is_empty());
         assert!(sources(&analyzed)[0].arguments()[0].target_type().is_none());
         Ok(())
     }
@@ -525,6 +535,9 @@ impl TableSampleSource {
         visitor.table_sample(self)
     }
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
+        if let Some(method) = self.method.method() {
+            visitor.schema_routine(method.handler())?;
+        }
         self.source.visit(visitor)?;
         for argument in &self.arguments {
             argument.visit(visitor)?;

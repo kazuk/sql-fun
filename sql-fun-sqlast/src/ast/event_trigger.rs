@@ -36,7 +36,7 @@ pub enum EventTriggerAction {
 #[derive(Clone, Debug)]
 pub struct EventTriggerDrop {
     if_exists: bool,
-    cascade: bool,
+    behavior: DropBehavior,
 }
 
 impl EventTriggerDrop {
@@ -45,10 +45,8 @@ impl EventTriggerDrop {
     pub const fn if_exists(&self) -> bool {
         self.if_exists
     }
-    /// Whether CASCADE was requested.
-    #[must_use]
-    pub const fn cascade(&self) -> bool {
-        self.cascade
+    pub(crate) const fn behavior(&self) -> &DropBehavior {
+        &self.behavior
     }
 }
 
@@ -56,8 +54,7 @@ impl EventTriggerAction {
     fn drop_trigger(value: &syn::DropStmt) -> Result<Self, AnalysisError> {
         Ok(Self::Drop(EventTriggerDrop {
             if_exists: value.get_missing_ok(),
-            cascade: DropBehavior::try_from(value.get_behavior().as_inner())?
-                == DropBehavior::Cascade,
+            behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,
         }))
     }
 }
@@ -139,10 +136,9 @@ impl EventTriggerAction {
                 writer.ident(new)?;
             }
             Self::Mode(mode) => writer.sql(mode.clause()),
-            Self::Drop(options) => writer.sql(if options.cascade() {
-                " CASCADE"
-            } else {
-                " RESTRICT"
+            Self::Drop(options) => writer.sql(match options.behavior() {
+                DropBehavior::Cascade => " CASCADE",
+                DropBehavior::Restrict => " RESTRICT",
             }),
         }
         Ok(())

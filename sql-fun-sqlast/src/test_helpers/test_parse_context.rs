@@ -19,15 +19,15 @@ use crate::{
         CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper,
         CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
         CreateTableAs, CreateTrigger, CreateView, CursorInfo, DataSource, DropCollation,
-        DropExtension, DropSequence, DropTable, DropType, DropView, EventTriggerDefinition,
-        ExtensionMembershipChange, ForeignServerDefinition, FromClause, FunctionOverloadCollection,
-        FunctionParam, InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition,
-        OperatorDefinition, OperatorFamily, OverloadVariant, OwnedObjectDefinition,
-        OwnershipIdentity, ParameterConstraints, Role, RuleIdentity, SamplingMethodLookup,
-        SourcePathWithSpan, TextSearchDictionaryDefinition, TextSearchParserDefinition,
-        TextSearchTemplateDefinition, TriggerIdentity, TypeDefinition, TypeReference, VariableSet,
-        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
-        ViewUpdateSupport, WithClause,
+        DropExtension, DropSequence, DropTable, DropType, DropView, EventTriggerChange,
+        EventTriggerDefinition, ExtensionMembershipChange, ForeignServerDefinition, FromClause,
+        FunctionOverloadCollection, FunctionParam, InsertArbiter, InsertInferenceModifiers, Kind,
+        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OverloadVariant,
+        OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, Role, RuleIdentity,
+        SamplingMethodLookup, SourcePathWithSpan, TextSearchDictionaryDefinition,
+        TextSearchParserDefinition, TextSearchTemplateDefinition, TriggerIdentity, TypeDefinition,
+        TypeReference, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike,
+        ViewMergeSupport, ViewUpdateSupport, WithClause,
         ownership::model_definitions,
         problem::TriggerProblem,
         search_path::{expand_search_path_inst, search_schemas},
@@ -722,8 +722,9 @@ impl crate::context::EventTriggerInfoWrite for TestParseContext {
         self.event_triggers.remove(old);
         self.register_event_trigger(definition);
     }
-    fn remove_event_trigger(&mut self, name: &str) {
-        self.event_triggers.remove(name);
+    fn remove_event_trigger(&mut self, change: &EventTriggerChange) -> Result<(), AnalysisError> {
+        self.event_triggers.remove(change.name());
+        Ok(())
     }
     fn register_event_trigger(&mut self, definition: &EventTriggerDefinition) {
         self.event_triggers

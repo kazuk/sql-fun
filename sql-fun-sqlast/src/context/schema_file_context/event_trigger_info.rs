@@ -12,8 +12,8 @@ use crate::{
     },
     names::FullName,
     sem::{
-        AnalysisError, EventTriggerDefinition, ExtensionMembershipChange, OwnershipIdentity,
-        SourcePathWithSpan,
+        AnalysisError, EventTriggerChange, EventTriggerDefinition, ExtensionMembershipChange,
+        OwnershipIdentity,
     },
 };
 
@@ -70,19 +70,24 @@ impl crate::context::EventTriggerInfoWrite for SchemaFileContext {
             self.update_extension_dependencies(&change);
         }
     }
-    fn remove_event_trigger(&mut self, name: &str) {
-        self.clear_dependencies(&DependencyIdentity::EventTrigger(name.to_owned()));
-        let source = self.inner.catalog.source.clone();
-        self.mask_event_trigger(name, source.as_ref());
+    fn remove_event_trigger(&mut self, change: &EventTriggerChange) -> Result<(), AnalysisError> {
+        if let Some(plan) = change.removals() {
+            plan.apply(self, change.removal_source())?;
+        }
+        Ok(())
     }
 }
 
 impl SchemaFileContext {
+    pub(crate) fn event_trigger_removal(name: &str) -> DependencyRegistration {
+        DependentEventTrigger::registration(name, DependencyKind::Normal)
+    }
+
     fn register_callback(&mut self, definition: &EventTriggerDefinition) {
         let name = definition.name();
         self.register_dependency(
             DependencyIdentity::Routine(Arc::new(definition.function().clone())),
-            DependentEventTrigger::registration(name, DependencyKind::Normal),
+            Self::event_trigger_removal(name),
         );
     }
 }
@@ -110,23 +115,21 @@ impl CatalogDependent for DependentEventTrigger {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        context.mask_event_trigger(&self.0, source.source_span());
-        Ok(())
-    }
-}
-
-impl SchemaFileContext {
-    fn mask_event_trigger(&mut self, name: &str, source: Option<&SourcePathWithSpan>) {
-        let member =
-            OwnershipIdentity::named(ObjectKind::EVENT_TRIGGER, &FullName::from_local_name(name));
-        if let Some(extension) = self.extension_membership(&member) {
-            let change = ExtensionMembershipChange::removed(extension, &member, source);
-            self.inner.catalog.apply_extension_membership(&change);
+        let member = OwnershipIdentity::named(
+            ObjectKind::EVENT_TRIGGER,
+            &FullName::from_local_name(&self.0),
+        );
+        if let Some(extension) = context.extension_membership(&member) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &member, source.source_span());
+            context.inner.catalog.apply_extension_membership(&change);
         }
-        self.inner
+        context
+            .inner
             .catalog
             .event_triggers
-            .insert(name.to_owned(), None);
+            .insert(self.0.clone(), None);
+        Ok(())
     }
 }
 
@@ -139,7 +142,7 @@ mod test_event_trigger_removal {
             dependency::DependencyIdentity,
         },
         names::FullName,
-        sem::{EventTriggerEvent, OwnershipIdentity, SemAst},
+        sem::{DropDependencyBehavior, EventTriggerEvent, OwnershipIdentity, SemAst},
         test_helpers::{
             event_trigger,
             ownership::apply_ownership_sql,
@@ -147,6 +150,40 @@ mod test_event_trigger_removal {
             serial,
         },
     };
+
+    #[test]
+    fn owning_script_can_drop_its_member_with_default_restrict() -> testresult::TestResult {
+        let (builtin, callback) = event_trigger::catalog("18");
+        let mut script = apply(child(builtin.freeze()), "CREATE EXTENSION ext")?;
+        script.enter_extension_script("ext", None);
+        let script = apply(
+            script,
+            "CREATE EVENT TRIGGER audit ON sql_drop EXECUTE FUNCTION public.callback()",
+        )?;
+        let member = OwnershipIdentity::named(
+            ObjectKind::EVENT_TRIGGER,
+            &FullName::from_local_name("audit"),
+        );
+        assert_eq!(script.extension_membership(&member), Some("ext"));
+        let result = apply_ownership_sql(script, "DROP EVENT TRIGGER audit")?;
+        let SemAst::EventTriggerChange(change) = result.ast() else {
+            panic!("expected event trigger change")
+        };
+        assert_eq!(change.behavior(), Some(DropDependencyBehavior::restrict()));
+        assert!(change.removals().is_some());
+        let after = result.context();
+        assert!(after.problems().is_empty(), "{:?}", after.problems());
+        assert!(after.event_trigger("audit").is_none());
+        assert!(after.extension_membership(&member).is_none());
+        let routine = DependencyIdentity::Routine(std::sync::Arc::new(callback));
+        assert!(after.direct_dependents(&routine).is_empty());
+        assert!(
+            after
+                .direct_dependents(&DependencyIdentity::Extension("ext".into()))
+                .is_empty()
+        );
+        Ok(())
+    }
 
     #[test]
     fn inherited_event_trigger_changes_preserve_binding_and_isolate_snapshots()
@@ -205,6 +242,8 @@ mod test_event_trigger_removal {
         let SemAst::EventTriggerChange(change) = result.ast() else {
             panic!("expected event trigger change")
         };
+        assert_eq!(change.behavior(), Some(DropDependencyBehavior::cascade()));
+        assert!(change.removals().is_none());
         assert_eq!(change.target(), Some(current));
         assert!(!change.is_applicable());
         assert!(change.problem().is_some());

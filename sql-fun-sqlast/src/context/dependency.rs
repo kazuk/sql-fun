@@ -438,6 +438,7 @@ enum RemovalStatement<'a> {
     DropOperator(Option<&'a SourcePathWithSpan>),
     DropType(Option<&'a SourcePathWithSpan>),
     DropCollation(Option<&'a SourcePathWithSpan>),
+    DropEventTrigger(Option<&'a SourcePathWithSpan>),
     DropCast(Option<&'a SourcePathWithSpan>),
     DropTable(&'a DropTable),
     DropExtension(&'a DropExtension),
@@ -487,6 +488,13 @@ impl<'a> DependencyRemovalSource<'a> {
             dependents: &[],
         }
     }
+    pub(crate) const fn from_event_trigger_drop(source: Option<&'a SourcePathWithSpan>) -> Self {
+        Self {
+            statement: RemovalStatement::DropEventTrigger(source),
+            dependents: &[],
+        }
+    }
+
     pub(crate) const fn from_cast_drop(source: Option<&'a SourcePathWithSpan>) -> Self {
         Self {
             statement: RemovalStatement::DropCast(source),
@@ -562,6 +570,7 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::DropOperator(source)
             | RemovalStatement::DropType(source)
             | RemovalStatement::DropCollation(source)
+            | RemovalStatement::DropEventTrigger(source)
             | RemovalStatement::DropCast(source) => source,
             RemovalStatement::DropTable(statement) => statement.postgres_plan()?.source(),
             RemovalStatement::DropExtension(statement) => statement.source(),
@@ -618,6 +627,7 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::DropOperator(_) => ViewDropCause::Operator,
             RemovalStatement::DropType(_) => ViewDropCause::Type,
             RemovalStatement::DropCollation(_) => ViewDropCause::Collation,
+            RemovalStatement::DropEventTrigger(_) => ViewDropCause::EventTrigger,
             RemovalStatement::DropCast(_) => ViewDropCause::Cast,
             RemovalStatement::DropTable(_) => ViewDropCause::Table(self.source_span().cloned()),
             RemovalStatement::DropExtension(_) => {

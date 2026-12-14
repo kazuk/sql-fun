@@ -1,7 +1,7 @@
 //! Resolve PostgreSQL user mappings before applying catalog changes.
 use crate::{
     AstAndContextPair,
-    ast::UserMapping,
+    ast::{FdwOption, UserMapping, UserMappingOperation},
     context::ParseContext,
     sem::{AnalysisError, PrivilegeRole, SemAst},
 };
@@ -22,19 +22,10 @@ impl UserMappingIdentity {
     pub const fn principal(&self) -> &PrivilegeRole {
         &self.principal
     }
-    fn principal_name(&self) -> String {
-        match &self.principal {
-            PrivilegeRole::Public => "PUBLIC".to_owned(),
-            PrivilegeRole::Role(role) => match role.name() {
-                Some(name) => format!("{name:?}"),
-                None => role.session_keyword().expect("symbolic role").to_owned(),
-            },
-        }
-    }
     pub(crate) fn display_name(&self) -> String {
         format!(
             "user mapping for {} on server {:?}",
-            self.principal_name(),
+            self.principal().display_name(),
             self.server
         )
     }
@@ -54,16 +45,23 @@ pub enum MappingEffect {
 }
 
 impl MappingEffect {
+    fn validate_options(options: &[FdwOption]) -> Self {
+        match FdwOption::duplicate_names(options).next() {
+            Some(name) => Self::Reject(UserMappingProblem::duplicate_option(name)),
+            None => Self::Create,
+        }
+    }
+
     fn resolve(
         syntax: &UserMapping,
         key: &UserMappingIdentity,
         server_resolved: bool,
         context: &impl ParseContext,
     ) -> Self {
-        use MappingEffect::{Create, Drop, Reject, Skip};
-        let create = syntax.create_options().is_some();
+        use MappingEffect::{Drop, Reject, Skip};
+        use UserMappingOperation as Operation;
         let missing = |problem| {
-            if !create && syntax.conditional() {
+            if matches!(syntax.operation(), Operation::Drop) && syntax.conditional() {
                 Skip
             } else {
                 Reject(problem)
@@ -75,16 +73,16 @@ impl MappingEffect {
         if !server_resolved {
             return missing(UserMappingProblem::missing_server(key.server()));
         }
-        match (create, context.has_user_mapping(key)) {
-            (true, false) => Create,
-            (false, true) => Drop,
-            (true, true) if syntax.conditional() => Skip,
-            (true, true) => Reject(UserMappingProblem::duplicate(
-                &key.principal_name(),
+        match (syntax.operation(), context.has_user_mapping(key)) {
+            (Operation::Create(options), false) => Self::validate_options(options),
+            (Operation::Drop, true) => Drop,
+            (Operation::Create(_), true) if syntax.conditional() => Skip,
+            (Operation::Create(_), true) => Reject(UserMappingProblem::duplicate(
+                &key.principal().display_name(),
                 key.server(),
             )),
-            (false, false) => missing(UserMappingProblem::missing(
-                &key.principal_name(),
+            (Operation::Drop, false) => missing(UserMappingProblem::missing(
+                &key.principal().display_name(),
                 key.server(),
             )),
         }
@@ -168,6 +166,41 @@ mod tests {
         },
     };
     use ::sql_fun_core::analysis_problem::{AnalysisProblem, UserMappingProblem};
+
+    #[test]
+    fn duplicate_options_leave_no_user_mapping_or_server_dependency() -> testresult::TestResult {
+        let context = schema_postgres(
+            "
+            CREATE EXTENSION servers;
+            CREATE FOREIGN DATA WRAPPER w;
+            CREATE SERVER s FOREIGN DATA WRAPPER w;
+            ALTER EXTENSION servers ADD SERVER s;
+            ",
+            ownership_context(),
+        )?;
+        let server = DependencyIdentity::foreign_server("s");
+        let before = context.direct_dependents(&server);
+        let (ast, context) = apply_ownership_sql(
+            context,
+            "CREATE USER MAPPING FOR PUBLIC SERVER s OPTIONS (user 'a', user 'b')",
+        )?
+        .into_parts();
+        let SemAst::UserMapping(change) = ast else {
+            panic!("expected mapping")
+        };
+        let problem = UserMappingProblem::duplicate_option("user");
+        assert_eq!(change.effect(), &MappingEffect::Reject(problem.clone()));
+        assert!(matches!(
+            context.problems(),
+            [AnalysisProblem::InvalidUserMapping(actual)] if actual == &problem
+        ));
+        assert!(!context.has_user_mapping(change.identity()));
+        assert_eq!(context.direct_dependents(&server), before);
+        let context =
+            apply_ownership_sql(context, "DROP EXTENSION servers RESTRICT")?.into_context();
+        assert!(!context.extension_exists("servers"));
+        Ok(())
+    }
 
     #[test]
     fn inherited_user_mapping_restrict_and_cascade() -> testresult::TestResult {

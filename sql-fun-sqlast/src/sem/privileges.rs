@@ -175,6 +175,16 @@ fn report(
 }
 
 impl PrivilegeRole {
+    pub(super) fn display_name(&self) -> String {
+        match self {
+            Self::Public => "PUBLIC".to_owned(),
+            Self::Role(role) => match role.name() {
+                Some(name) => format!("{name:?}"),
+                None => role.session_keyword().expect("symbolic role").to_owned(),
+            },
+        }
+    }
+
     fn resolve(
         ast: &PrivilegeGrantee,
         public_allowed: bool,

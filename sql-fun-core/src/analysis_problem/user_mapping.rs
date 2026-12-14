@@ -8,6 +8,8 @@ pub enum UserMappingProblem {
     MissingRole(String),
     /// Unknown server.
     MissingServer(String),
+    /// An option name occurs more than once.
+    DuplicateOption(String),
     /// The pair already has a mapping.
     Duplicate(String, String),
     /// The pair has no mapping.
@@ -23,6 +25,11 @@ impl UserMappingProblem {
     #[must_use]
     pub fn missing_server(name: &str) -> Self {
         Self::MissingServer(name.to_owned())
+    }
+    /// CREATE repeated an option name.
+    #[must_use]
+    pub fn duplicate_option(name: &str) -> Self {
+        Self::DuplicateOption(name.to_owned())
     }
     /// CREATE found an existing pair.
     #[must_use]
@@ -40,6 +47,9 @@ impl DiagnosticMessage for UserMappingProblem {
         match self {
             Self::MissingRole(name) => format!("role {name:?} does not exist"),
             Self::MissingServer(name) => format!("server {name:?} does not exist"),
+            Self::DuplicateOption(name) => {
+                format!("user mapping option {name:?} provided more than once")
+            }
             Self::Duplicate(principal, server) => {
                 format!("user mapping for {principal} on server {server:?} already exists")
             }

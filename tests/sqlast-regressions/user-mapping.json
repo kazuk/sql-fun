@@ -132,5 +132,23 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "duplicate-option",
+    "sql": "CREATE USER MAPPING FOR PUBLIC SERVER mapped OPTIONS (user 'a', user 'b')",
+    "expected": {
+      "diagnostics": [
+        "invalid_user_mapping"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "skip-duplicate-option",
+    "sql": "CREATE USER MAPPING IF NOT EXISTS FOR USER SERVER mapped OPTIONS (user 'a', user 'b')",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

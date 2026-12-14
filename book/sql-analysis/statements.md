@@ -335,9 +335,11 @@ foreign-data wrapper. Dropping the last mapping releases that dependency.
 
 Extension removal analysis does not yet account for foreign tables
 ([#956](https://github.com/kazuk/sql-fun/issues/956)) that depend on a
-server. Dropping a handler or validator
-function does not yet account for wrappers that use it
-([#1574](https://github.com/kazuk/sql-fun/issues/1574)).
+server. Analysis retains the `HANDLER` name without resolving it to a
+function, so dropping that function cannot trigger wrapper removal through
+this reference. Analysis resolves the `VALIDATOR` function and tracks its
+dependency, but direct `DROP FUNCTION` analysis does not yet follow it
+([#1185](https://github.com/kazuk/sql-fun/issues/1185)).
 
 See [PostgreSQL view removal](#postgresql-view-removal) for `DROP VIEW` behavior.
 
@@ -385,7 +387,8 @@ server-side files or connect to a remote server.
 
 `CREATE USER MAPPING` registers one mapping per local principal and foreign
 server. Declare the server and any named role first. `IF NOT EXISTS` keeps
-an existing mapping. `DROP USER MAPPING` removes that pair only. With
+an existing mapping and skips option checks. A new mapping must specify
+each option name only once. `DROP USER MAPPING` removes that pair only. With
 `IF EXISTS`, a missing role, server or mapping leaves the catalog unchanged.
 Other lookup failures and duplicate declarations produce
 [`invalid_user_mapping`](../diagnostics/invalid_user_mapping.md).

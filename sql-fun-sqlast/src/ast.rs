@@ -87,7 +87,7 @@ pub use self::{
         ForeignKeyMatchType, GeneratedColumnMode, IdentityColumnMode, ObjectKind, Validity,
     },
     public::{CommonTableExpression, Statement, StatementKind, WithClause},
-    user_mapping::UserMapping,
+    user_mapping::{UserMapping, UserMappingOperation},
 };
 use crate::{
     StringSpan,

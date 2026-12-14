@@ -3,6 +3,7 @@
 use crate::sem::SequenceId;
 use crate::{
     context::{BaseParseContext, ParseContext, SchemaFileContext},
+    identifier::CanonicalIdentifier,
     names::{ColumnName, FullName},
     sem::{
         AccessMethodDefinition, AlterConstraint, AlterTable, AnalysisError, ColumnDrop,
@@ -16,9 +17,33 @@ use std::{
     sync::Arc,
 };
 
-/// Canonical identity of a catalog object participating in dependency tracking.
+/// An unresolved reference whose components retain their original boundaries.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct OpaqueIdentity(Box<[CanonicalIdentifier]>);
+
+impl OpaqueIdentity {
+    /// Preserve identifier components without resolving or qualifying them.
+    #[must_use]
+    pub fn new(parts: &[String]) -> Self {
+        Self(
+            parts
+                .iter()
+                .map(|part| CanonicalIdentifier::from(part.as_str()))
+                .collect(),
+        )
+    }
+
+    /// Identifier components in declaration order.
+    pub fn parts(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(CanonicalIdentifier::as_str)
+    }
+}
+
+/// Identity of a catalog object or reference participating in dependency tracking.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum DependencyIdentity {
+    /// An inspectable reference with no catalog object to remove.
+    Opaque(OpaqueIdentity),
     /// An installed database extension.
     Extension(String),
     /// A relation identified by its canonical name.
@@ -303,6 +328,7 @@ impl DependencyIdentity {
         match self {
             Self::Relation(name) | Self::Column(name, _) | Self::Index(name) => Some(name),
             Self::Extension(_)
+            | Self::Opaque(_)
             | Self::AccessMethod(_)
             | Self::EventTrigger(_)
             | Self::ForeignDataWrapper(_)
@@ -493,6 +519,9 @@ impl<'a> DependencyRemovalSource<'a> {
     ) -> Result<Option<&'b DependencyIdentity>, AnalysisError> {
         let source = self.with_dependents(removals);
         for edge in removals {
+            if edge.is_inert() {
+                continue;
+            }
             if !edge.supports_removal_in(context, source)?
                 || source.blocks_extension_removal(edge.dependent(), context)
             {
@@ -681,6 +710,11 @@ impl DependencyRegistration {
     pub(crate) fn with_removal_target(mut self, target: DependencyIdentity) -> Self {
         self.removal_target = Some(target);
         self
+    }
+
+    pub(crate) fn is_inert(&self) -> bool {
+        matches!(self.dependent, DependencyIdentity::Opaque(_))
+            || matches!(self.removal_target(), DependencyIdentity::Opaque(_))
     }
 
     fn removal_target(&self) -> &DependencyIdentity {
@@ -1050,8 +1084,11 @@ impl DependencyDropAnalysis {
             DependencyIdentity::Table(id) => context.get_table_by_id(*id).map(|(_, table)| table),
             _ => None,
         };
-        context
-            .registered_dependents(target)
+        let direct = match target {
+            DependencyIdentity::Opaque(_) => &[][..],
+            _ => context.registered_dependents(target),
+        };
+        direct
             .iter()
             .chain(table.into_iter().flat_map(|table| {
                 table.dependency_column_names().flat_map(|column| {
@@ -1066,6 +1103,7 @@ impl DependencyDropAnalysis {
                         .flat_map(|identity| context.registered_dependents(&identity)),
                 )
             }))
+            .filter(|edge| !edge.is_inert())
     }
 
     pub(crate) fn resolve_view_column_cascade(
@@ -1124,7 +1162,7 @@ mod registered_root_tests {
 
     use crate::{
         context::{
-            SchemaFileContext,
+            AccessMethodInfoRead, BaseParseContext, SchemaFileContext,
             dependency::{
                 CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyKind,
                 DependencyRegistration, DependencyRemovalSource,
@@ -1133,6 +1171,47 @@ mod registered_root_tests {
         sem::AnalysisError,
         test_helpers::schema_creation::postgres,
     };
+
+    #[test]
+    fn opaque_roots_leave_edges_intact_during_mixed_removal() -> testresult::TestResult {
+        let mut context = postgres(
+            "CREATE ACCESS METHOD kept TYPE INDEX HANDLER placeholder;
+            CREATE ACCESS METHOD removed TYPE INDEX HANDLER placeholder;",
+        )?;
+        let kept = DependencyIdentity::AccessMethod("kept".into());
+        let removed = DependencyIdentity::AccessMethod("removed".into());
+        let target = context.dependency_targets(&kept)[0].clone();
+        let action = |method: &DependencyIdentity| {
+            context
+                .registered_dependents(&target)
+                .iter()
+                .find(|edge| edge.dependent() == method)
+                .unwrap()
+                .clone()
+        };
+        // A real callback would remove the surviving method if invoked.
+        let opaque = action(&kept).with_dependent(target.clone());
+        let resolved = action(&removed);
+        let source = DependencyRemovalSource::from_cast_drop(None);
+        for cascade in [false, true] {
+            let plan = DependencyDropAnalysis::default()
+                .resolve_registered_roots(&context, vec![opaque.clone()], cascade)?
+                .expect("opaque removal succeeds");
+            plan.apply(&mut context, source)?;
+            assert_eq!(context.registered_dependents(&target).len(), 2);
+            assert!(context.access_method("kept").is_some());
+            assert!(context.access_method("removed").is_some());
+        }
+        let plan = DependencyDropAnalysis::default()
+            .resolve_registered_roots(&context, vec![opaque, resolved], true)?
+            .expect("mixed removal succeeds");
+        plan.apply(&mut context, source)?;
+        assert!(context.access_method("kept").is_some());
+        assert!(context.access_method("removed").is_none());
+        assert!(context.dependency_targets(&removed).is_empty());
+        assert_eq!(context.dependency_targets(&kept), &[target]);
+        Ok(())
+    }
 
     #[rstest::rstest]
     #[case::requirement_first(&["a", "b", "c"], false)]

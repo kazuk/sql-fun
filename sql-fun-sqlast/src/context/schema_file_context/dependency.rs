@@ -3098,10 +3098,10 @@ mod test_collation_removal {
 pub(super) struct DependentAccessMethod(String);
 
 impl DependentAccessMethod {
-    pub(super) fn extension_registration(name: &str) -> DependencyRegistration {
+    pub(super) fn registration(name: &str, kind: DependencyKind) -> DependencyRegistration {
         DependencyRegistration::new(
             DependencyIdentity::AccessMethod(name.to_owned()),
-            DependencyKind::ExtensionMember,
+            kind,
             Arc::new(Self(name.to_owned())),
         )
     }
@@ -3142,7 +3142,8 @@ mod test_access_method_removal {
         context::{
             AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, ExtensionInfoRead,
             IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead, ParseContext, TableInfoRead,
-            ViewInfoRead, dependency::DependencyIdentity,
+            ViewInfoRead,
+            dependency::{DependencyIdentity, OpaqueIdentity},
         },
         names::{FullName, SchemaName},
         sem::{AccessMethodKind, OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
@@ -3260,7 +3261,12 @@ mod test_access_method_removal {
             AccessMethodKind::Index
         );
         assert_eq!(recreated.extension_membership(&member), None);
-        assert!(recreated.direct_dependencies(&method).is_empty());
+        assert_eq!(
+            recreated.dependency_targets(&method),
+            &[DependencyIdentity::Opaque(OpaqueIdentity::new(&[
+                "bthandler".into()
+            ]))]
+        );
         assert!(recreated.direct_dependents(&method).is_empty());
         assert_eq!(recreated.access_method_can_exclude("Table Method"), None);
         let wrong_kind = apply(
@@ -3371,6 +3377,14 @@ mod test_access_method_removal {
         assert!(result.problems().is_empty(), "{:?}", result.problems());
         assert!(result.access_method("kept_method").is_some());
         assert!(result.access_method("removed_method").is_none());
+        let handler =
+            DependencyIdentity::Opaque(OpaqueIdentity::new(&["heap_tableam_handler".into()]));
+        let edges = result.registered_dependents(&handler);
+        assert_eq!(edges.len(), 1);
+        assert_eq!(
+            edges[0].dependent(),
+            &DependencyIdentity::AccessMethod("kept_method".into())
+        );
         assert!(
             result
                 .get_table_impl(&FullName::with_schema("public", "kept_method_user"))
@@ -4232,6 +4246,9 @@ impl SchemaFileContext {
         let source = source.with_dependents(removals);
         let mut removed_inline_checks = std::collections::HashSet::new();
         for edge in removals {
+            if edge.is_inert() {
+                continue;
+            }
             if let DependencyIdentity::InlineCheck(id, column, _) = edge.dependent() {
                 if removed_inline_checks.insert((*id, column)) {
                     self.apply_inline_check_removals(*id, column, removals, source)?;

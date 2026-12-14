@@ -1,7 +1,7 @@
 use self::{
     cast_info::DependentCast,
     dependency::{
-        DependentOperator, DependentOperatorClass, DependentOperatorFamily,
+        DependentAccessMethod, DependentOperator, DependentOperatorClass, DependentOperatorFamily,
         DependentOperatorFamilySortMembers,
     },
 };
@@ -19,7 +19,7 @@ use crate::{
         TriggerInventoryScope, ViewInfoRead,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
-            DependencyRemovalSource, OperatorFamilySortIdentity,
+            DependencyRemovalSource, OpaqueIdentity, OperatorFamilySortIdentity,
         },
         ownership::{ConfiguredRoles, OwnershipCatalog},
         rule_info::rule_entry,
@@ -1118,11 +1118,57 @@ impl crate::context::AccessMethodInfoWrite for SchemaFileContext {
                     .with_builtin_snapshot(self.inner.builtin_snapshot),
             ),
         );
+        self.register_dependency(
+            DependencyIdentity::Opaque(OpaqueIdentity::new(definition.handler())),
+            DependentAccessMethod::registration(definition.name(), DependencyKind::Normal),
+        );
         self.record_named_extension_member(
             ObjectKind::ACCESS_METHOD,
             &FullName::from_local_name(definition.name()),
         );
         self
+    }
+}
+
+#[cfg(test)]
+mod test_handler_dependency {
+    use crate::{
+        context::{
+            AccessMethodInfoRead, BaseParseContext,
+            dependency::{DependencyIdentity, DependencyKind, OpaqueIdentity},
+        },
+        test_helpers::schema_creation::{apply, postgres},
+    };
+
+    #[test]
+    fn exposes_written_components_without_binding_a_function() -> testresult::TestResult {
+        let context =
+            postgres(r#"CREATE ACCESS METHOD probe TYPE INDEX HANDLER public."Mixed.name";"#)?;
+        let method = DependencyIdentity::AccessMethod("probe".into());
+        let [DependencyIdentity::Opaque(reference)] = context.dependency_targets(&method) else {
+            panic!("expected one opaque reference");
+        };
+        assert!(reference.parts().eq(["public", "Mixed.name"]));
+        assert_ne!(
+            reference,
+            &OpaqueIdentity::new(&["public.Mixed.name".into()])
+        );
+        let target = DependencyIdentity::Opaque(reference.clone());
+        let edges = context.registered_dependents(&target);
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].dependent(), &method);
+        assert_eq!(edges[0].kind(), DependencyKind::Normal);
+        let context = apply(
+            context,
+            r#"CREATE FUNCTION public."Mixed.name"() RETURNS integer LANGUAGE SQL AS 'SELECT 1';
+            DROP FUNCTION public."Mixed.name"() RESTRICT;
+            CREATE FUNCTION public."Mixed.name"() RETURNS integer LANGUAGE SQL AS 'SELECT 1';
+            DROP FUNCTION public."Mixed.name"() CASCADE;"#,
+        )?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        assert!(context.access_method("probe").is_some());
+        assert_eq!(context.dependency_targets(&method), &[target]);
+        Ok(())
     }
 }
 

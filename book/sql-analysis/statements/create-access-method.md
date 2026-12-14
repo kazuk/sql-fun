@@ -6,12 +6,15 @@ declarations for later statements. Access-method names are database-wide.
 A duplicate name, including one already used by a builtin or a method of the
 other kind, reports a diagnostic and preserves the original registration.
 
-sql-fun retains the handler name as written, including any qualification.
-PostgreSQL resolves the handler and checks its signature when you execute
-the declaration and calls the native handler when the method is used. Schema
-analysis does not follow a `DROP FUNCTION ... CASCADE` through the handler to
-the access method or its owning extension
-([#1566](https://github.com/kazuk/sql-fun/issues/1566)).
+sql-fun records the dependency on the handler name as written, including
+any qualification. By design, schema analysis does not resolve this name to
+a specific function or check its signature. PostgreSQL performs those checks
+when you execute the declaration.
+
+As a result, `DROP FUNCTION` analysis cannot detect this dependency.
+`RESTRICT` does not block a drop on this basis, and `CASCADE` does not
+remove the access method or its owning extension through the handler.
+PostgreSQL can therefore reject a drop or remove additional objects.
 
 An access method created by an extension script belongs to that extension.
 You can attach an existing method with `ALTER EXTENSION ... ADD ACCESS METHOD`

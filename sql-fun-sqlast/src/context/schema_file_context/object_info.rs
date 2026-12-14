@@ -251,7 +251,10 @@ impl SchemaFileContext {
             }
             ObjectKind::ACCESS_METHOD => {
                 let method = self.access_method(name.name().as_str())?;
-                Some(DependentAccessMethod::extension_registration(method.name()))
+                Some(DependentAccessMethod::registration(
+                    method.name(),
+                    DependencyKind::ExtensionMember,
+                ))
             }
             ObjectKind::OPERATOR_CLASS => DependentOperatorClass::extension_registration(member),
             ObjectKind::OPERATOR_FAMILY => DependentOperatorFamily::extension_registration(member),

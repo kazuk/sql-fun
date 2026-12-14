@@ -37,9 +37,7 @@
     "name": "wrong-callback-return",
     "sql": "CREATE CONVERSION public.bad FOR 'KOI8R' TO 'WIN1251' FROM public.wrong_return",
     "expected": {
-      "diagnostics": [
-        "invalid_conversion_declaration"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
@@ -47,9 +45,7 @@
     "name": "missing-exact-callback",
     "sql": "CREATE CONVERSION public.bad FOR 'KOI8R' TO 'WIN1251' FROM public.absent",
     "expected": {
-      "diagnostics": [
-        "invalid_conversion_declaration"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
@@ -62,11 +58,27 @@
     }
   },
   {
-    "name": "conversion-blocks-drop-of-exact-overload-extension",
+    "name": "callback-extension-can-be-dropped",
     "sql": "DROP EXTENSION callback_probe RESTRICT",
     "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "builtin-callback",
+    "sql": "CREATE CONVERSION public.builtin FOR 'KOI8R' TO 'WIN1251' FROM pg_catalog.koi8r_to_win1251",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "builtin-conversion-name-occupied",
+    "sql": "CREATE CONVERSION public.published FOR 'KOI8R' TO 'WIN1251' FROM pg_catalog.koi8r_to_win1251",
+    "expected": {
       "diagnostics": [
-        "drop_extension_dependency"
+        "invalid_conversion_declaration"
       ],
       "columns": []
     }

@@ -61,7 +61,7 @@ impl ConversionInfoWrite for SchemaFileContext {
         let name = definition.name();
         self.inner.catalog.conversions.insert(definition);
         self.register_dependency(
-            DependencyIdentity::Routine(Arc::new(definition.routine().clone())),
+            DependencyIdentity::opaque(definition.callback()),
             DependentConversion::registration(name, DependencyKind::Normal),
         );
         self.record_named_extension_member(ObjectKind::CONVERSION, name);
@@ -125,10 +125,6 @@ mod tests {
         let parent = schema_creation::apply(
             conversion::context(),
             "CREATE SCHEMA other;
-             CREATE FUNCTION public.callback(integer, integer, cstring, internal, integer, boolean)
-                RETURNS integer AS 'callback_fixture' LANGUAGE C;
-             CREATE FUNCTION public.replacement(integer, integer, cstring, internal, integer, boolean)
-                RETURNS integer AS 'callback_fixture' LANGUAGE C;
              CREATE EXTENSION conversion_probe;
              CREATE TABLE public.owner (id integer);
              CREATE SEQUENCE public.owner_id_seq OWNED BY public.owner.id;
@@ -143,7 +139,7 @@ mod tests {
         let other = FullName::with_schema("other", "member");
         let parent_definition = parent.conversion(&member).expect("conversion in parent");
         let default_key = parent_definition.default_key().unwrap();
-        let routine = DependencyIdentity::Routine(parent_definition.routine().clone().into());
+        let routine = DependencyIdentity::opaque(parent_definition.callback());
         let conversion = DependencyIdentity::Conversion(member.clone());
         let extension = DependencyIdentity::Extension("conversion_probe".into());
         let expected_sources = parent.direct_dependencies(&conversion);
@@ -185,11 +181,12 @@ mod tests {
 
         let child = schema_creation::apply(
             child,
-            "CREATE DEFAULT CONVERSION public.member
-             FOR 'KOI8-R' TO 'windows-1251' FROM public.replacement;",
+            r#"CREATE DEFAULT CONVERSION public.member
+             FOR 'KOI8-R' TO 'windows-1251' FROM public."Mixed.name";"#,
         )?;
         let recreated = child.conversion(&member).expect("recreated conversion");
-        let replacement = DependencyIdentity::Routine(recreated.routine().clone().into());
+        assert_eq!(recreated.callback(), &["public", "Mixed.name"]);
+        let replacement = DependencyIdentity::opaque(recreated.callback());
         assert_ne!(replacement, routine);
         assert_eq!(child.default_conversion(&default_key), Some(&member));
         assert_eq!(
@@ -266,17 +263,45 @@ mod tests {
         Ok(child)
     }
 
-    #[test]
-    fn detaching_preserves_the_default_slot() -> testresult::TestResult {
-        let mut install = schema_creation::apply(
+    #[rstest::rstest]
+    #[case::restrict("DROP EXTENSION callback_probe RESTRICT")]
+    #[case::cascade("DROP EXTENSION callback_probe CASCADE")]
+    fn dropping_callback_owner_preserves_conversion(#[case] sql: &str) -> testresult::TestResult {
+        let parent = schema_creation::apply(
             conversion::context(),
             "CREATE FUNCTION public.callback(integer, integer, cstring, internal, integer, boolean)
-                RETURNS integer AS 'callback_fixture' LANGUAGE C;",
-        )?;
+                RETURNS integer AS 'callback_fixture' LANGUAGE C;
+             CREATE EXTENSION callback_probe;
+             ALTER EXTENSION callback_probe ADD FUNCTION public.callback(integer, integer, cstring, internal, integer, boolean);
+             CREATE DEFAULT CONVERSION public.member FOR 'KOI8R' TO 'WIN1251' FROM public.callback;",
+        )?
+        .freeze();
+        let name = FullName::with_schema("public", "member");
+        assert!(parent.extension_exists("callback_probe"));
+        let key = parent.conversion(&name).unwrap().default_key().unwrap();
+        let target = DependencyIdentity::opaque(&["public".into(), "callback".into()]);
+        let conversion = DependencyIdentity::Conversion(name.clone());
+        let child = schema_creation::apply(schema_creation::child(parent.clone()), sql)?;
+        assert!(child.problems().is_empty());
+        assert!(!child.extension_exists("callback_probe"));
+        assert!(child.conversion(&name).is_some());
+        assert_eq!(child.default_conversion(&key), Some(&name));
+        assert_eq!(
+            child.dependency_targets(&conversion),
+            std::slice::from_ref(&target)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn detaching_preserves_the_default_slot() -> testresult::TestResult {
+        let mut install = conversion::context();
         install.enter_extension_script("conversion_probe", Some("public"));
-        let installed = schema_creation::apply(install,
-            "CREATE DEFAULT CONVERSION public.member FOR 'KOI8R' TO 'WIN1251' FROM public.callback;")?
-            .freeze();
+        let installed = schema_creation::apply(
+            install,
+            "CREATE DEFAULT CONVERSION public.member FOR 'KOI8R' TO 'WIN1251' FROM callback;",
+        )?
+        .freeze();
         let name = FullName::with_schema("public", "member");
         let identity = OwnershipIdentity::named(ObjectKind::CONVERSION, &name);
         assert_eq!(
@@ -284,9 +309,10 @@ mod tests {
             Some("conversion_probe")
         );
         let definition = installed.conversion(&name).unwrap();
+        assert_eq!(definition.callback(), &["callback"]);
         let key = definition.default_key().unwrap();
         let conversion = DependencyIdentity::Conversion(name.clone());
-        let routine = DependencyIdentity::Routine(definition.routine().clone().into());
+        let routine = DependencyIdentity::opaque(definition.callback());
         let extension = DependencyIdentity::Extension("conversion_probe".into());
         let child = schema_creation::apply(
             schema_creation::child(installed.clone()),

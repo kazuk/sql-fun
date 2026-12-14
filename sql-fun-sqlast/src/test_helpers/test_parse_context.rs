@@ -26,8 +26,8 @@ use crate::{
         OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, Role, RuleIdentity,
         SamplingMethodLookup, SourcePathWithSpan, TextSearchDictionaryDefinition,
         TextSearchParserDefinition, TextSearchTemplateDefinition, TriggerIdentity, TypeDefinition,
-        TypeReference, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike,
-        ViewMergeSupport, ViewUpdateSupport, WithClause,
+        TypeReference, UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId,
+        ViewInsertSupport, ViewLike, ViewMergeSupport, ViewUpdateSupport, WithClause,
         ownership::model_definitions,
         problem::TriggerProblem,
         search_path::{expand_search_path_inst, search_schemas},
@@ -55,6 +55,7 @@ pub struct TestContext<Constraints> {
     event_triggers: HashMap<String, EventTriggerDefinition>,
     foreign_data_wrappers: HashMap<String, CreateForeignDataWrapper>,
     foreign_servers: HashMap<String, ForeignServerDefinition>,
+    user_mappings: std::collections::HashSet<UserMappingIdentity>,
     triggers: HashMap<TriggerIdentity, Option<CreateTrigger>>,
     activation_triggers: HashMap<FullName, Vec<TriggerInventoryMember>>,
     partition_trigger_clones: HashMap<TriggerIdentity, Vec<TriggerIdentity>>,
@@ -699,12 +700,21 @@ impl crate::context::TextSearchDictionaryInfoWrite for TestParseContext {
 }
 
 impl<Constraints> crate::context::ForeignServerInfoRead for TestContext<Constraints> {
+    fn has_user_mapping(&self, key: &UserMappingIdentity) -> bool {
+        self.user_mappings.contains(key)
+    }
     fn foreign_server(&self, name: &str) -> Option<&ForeignServerDefinition> {
         self.foreign_servers.get(name)
     }
 }
 
 impl crate::context::ForeignServerInfoWrite for TestParseContext {
+    fn register_user_mapping(&mut self, key: &UserMappingIdentity) {
+        self.user_mappings.insert(key.clone());
+    }
+    fn remove_user_mapping(&mut self, key: &UserMappingIdentity) {
+        self.user_mappings.remove(key);
+    }
     fn register_foreign_server(&mut self, definition: &ForeignServerDefinition) {
         self.foreign_servers
             .insert(definition.name().to_owned(), definition.clone());
@@ -1140,6 +1150,7 @@ impl ParseContext for TestParseContext {
             event_triggers: self.event_triggers,
             foreign_data_wrappers: self.foreign_data_wrappers,
             foreign_servers: self.foreign_servers,
+            user_mappings: self.user_mappings,
             masters: self.masters,
             function_set_properties: self.function_set_properties,
             sampling_methods: self.sampling_methods,

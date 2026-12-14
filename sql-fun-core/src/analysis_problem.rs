@@ -35,6 +35,7 @@ mod table_sample;
 mod trigger;
 mod truth_test;
 mod update;
+mod user_mapping;
 mod values;
 mod view;
 
@@ -77,6 +78,7 @@ pub use self::{
     trigger::TriggerProblem,
     truth_test::TruthTestProblem,
     update::{UpdateProblem, UpdateProblemKind},
+    user_mapping::UserMappingProblem,
     values::{
         AExprKind, AliasName, ColumnName, CteName, DebugName, DefElemKey, DiagnosticLabel,
         DiagnosticMessageFragment, DiagnosticMetadata, DiagnosticSeverity, FullName, Kind,
@@ -559,6 +561,8 @@ pub enum AnalysisProblem {
     ForeignDataWrapper(ForeignDataWrapperProblem),
     /// Invalid foreign server declaration.
     InvalidForeignServer(ForeignServerProblem),
+    /// A rejected user mapping operation.
+    InvalidUserMapping(UserMappingProblem),
     /// A rejected PostgreSQL base type definition.
     InvalidBaseType(BaseTypeProblem),
     /// A function declaration has an invalid signature.
@@ -872,6 +876,12 @@ impl AnalysisProblem {
         Self::ForeignDataWrapper(problem.clone())
     }
 
+    /// Report an invalid user mapping operation.
+    #[must_use]
+    pub fn invalid_user_mapping(problem: &UserMappingProblem) -> Self {
+        Self::InvalidUserMapping(problem.clone())
+    }
+
     /// Report an invalid PostgreSQL foreign server declaration.
     #[must_use]
     pub fn invalid_foreign_server(problem: &ForeignServerProblem) -> Self {
@@ -1092,6 +1102,7 @@ impl AnalysisProblem {
             Self::Rule(_) => "rule_invalid_definition",
             Self::ForeignDataWrapper(_) => "foreign_data_wrapper_invalid_definition",
             Self::InvalidForeignServer(_) => "invalid_foreign_server",
+            Self::InvalidUserMapping(_) => "invalid_user_mapping",
             Self::InvalidFunctionSignature(_) => "invalid_function_signature",
             Self::InvalidConversionDeclaration(..) => "invalid_conversion_declaration",
             Self::InvalidTextSearchTemplate(..) => "invalid_text_search_template",
@@ -1221,6 +1232,7 @@ impl AnalysisProblem {
             | Self::DropFunctionDependency(_)
             | Self::ForeignDataWrapper(_)
             | Self::InvalidForeignServer(_)
+            | Self::InvalidUserMapping(_)
             | Self::InvalidFunctionSignature(_)
             | Self::InvalidConversionDeclaration(..)
             | Self::InvalidTextSearchTemplate(..)
@@ -1424,6 +1436,7 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::ForeignDataWrapper(problem) => problem.diagnostic_message(),
             Self::InvalidFunctionSignature(problem) => problem.diagnostic_message(),
             Self::InvalidForeignServer(problem) => problem.diagnostic_message(),
+Self::InvalidUserMapping(problem) => problem.diagnostic_message(),
             Self::InvalidConversionDeclaration(problem, _) => problem.to_string(),
             Self::InvalidTextSearchTemplate(message, _)
             | Self::InvalidTextSearchParser(message, _)

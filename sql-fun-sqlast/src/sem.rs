@@ -58,6 +58,7 @@ pub use create_event_trigger::{CreateEventTrigger, EventTriggerDefinition, Event
 mod create_foreign_server;
 mod create_function;
 mod create_operator;
+mod user_mapping;
 pub use create_operator::{
     AlterOperator, CascadeRemoval, CascadeTarget, CreateOperator, DropOperator, DropOperatorTarget,
     OperatorIdentity, OperatorLinks, OperatorOperands,
@@ -203,6 +204,7 @@ pub use self::{
     resolved_types::ResolvedTypes,
     row_security::{RowSecurityAction, RowSecurityChange, RowSecurityOutcome},
     scalar_expr::DocumentScalarExpr,
+    user_mapping::{MappingEffect, UserMappingChange, UserMappingIdentity},
     view_definition::{ViewCheckOption, ViewColumnLineage, ViewOption},
     view_write::{ViewAssignmentColumn, ViewWriteEvaluation, ViewWriteSupport},
     with_typmod::WithTypmod,
@@ -478,6 +480,8 @@ pub enum SemAst {
     CreateForeignDataWrapper(Box<CreateForeignDataWrapper>),
     /// PostgreSQL foreign server declaration.
     CreateForeignServer(Box<CreateForeignServer>),
+    /// Analyzed user mapping operation.
+    UserMapping(Box<UserMappingChange>),
     /// Resolved DROP TRIGGER, including explicit IF EXISTS no-op outcomes.
     DropTrigger(DropTrigger),
     /// SQLite maintenance operation.
@@ -804,6 +808,9 @@ impl SemAst {
 
     pub(crate) const fn unresolved_statement() -> Self {
         Self::UnresolvedStatement
+    }
+    pub(crate) fn user_mapping(change: UserMappingChange) -> Self {
+        Self::UserMapping(Box::new(change))
     }
     pub(crate) fn create_foreign_server(server: CreateForeignServer) -> Self {
         Self::CreateForeignServer(Box::new(server))

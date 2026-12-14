@@ -328,11 +328,14 @@ uses the wrapper. `CASCADE` removes dependent servers and also removes their
 owning extensions when they belong to other extensions. Subsequent statements
 can reuse the removed names.
 
+External user mappings on an extension-owned server block
+`DROP EXTENSION ... RESTRICT`. With `CASCADE`, removing a server also
+removes its mappings, including when the server is removed through its
+foreign-data wrapper. Dropping the last mapping releases that dependency.
+
 Extension removal analysis does not yet account for foreign tables
-([#956](https://github.com/kazuk/sql-fun/issues/956)) or user mappings
-([#1577](https://github.com/kazuk/sql-fun/issues/1577)) that depend on a
-server. In PostgreSQL, these dependencies can prevent a `RESTRICT` drop
-and are followed by a `CASCADE` drop. Dropping a handler or validator
+([#956](https://github.com/kazuk/sql-fun/issues/956)) that depend on a
+server. Dropping a handler or validator
 function does not yet account for wrappers that use it
 ([#1574](https://github.com/kazuk/sql-fun/issues/1574)).
 
@@ -377,6 +380,22 @@ server, or repeated option names produce
 `TYPE`, `VERSION`, and `OPTIONS` are accepted. PostgreSQL checks runtime
 privileges and extension-specific options. Offline analysis does not access
 server-side files or connect to a remote server.
+
+## PostgreSQL user mappings
+
+`CREATE USER MAPPING` registers one mapping per local principal and foreign
+server. Declare the server and any named role first. `IF NOT EXISTS` keeps
+an existing mapping. `DROP USER MAPPING` removes that pair only. With
+`IF EXISTS`, a missing role, server or mapping leaves the catalog unchanged.
+Other lookup failures and duplicate declarations produce
+[`invalid_user_mapping`](../diagnostics/invalid_user_mapping.md).
+
+Offline analysis treats `USER` and `CURRENT_USER` as the same principal
+and keeps `SESSION_USER` separate. At execution time these may refer to
+the same role as each other or a named role. Duplicate detection and
+`DROP` matching can therefore differ from PostgreSQL. Remote credentials
+in `OPTIONS` do not identify the local principal. PostgreSQL checks
+wrapper-specific options.
 
 ## PostgreSQL text search templates
 

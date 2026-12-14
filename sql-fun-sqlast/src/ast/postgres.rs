@@ -12,8 +12,8 @@ use crate::{
         ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter, Query, Role, RoleMembership,
         Sequence, Slice, SqlValue, StatementNode, Subquery, SubqueryKind, SyntaxOption, Table,
         TableConstraint, TransformTarget, TruthTest, TryCollectFromWithTokens, TryFromWithTokens,
-        TryFromWithTokensOpt, TypeName, Update, VariableSet, VariableSetKind as AstVariableSetKind,
-        View, ViewCheckOption, Window,
+        TryFromWithTokensOpt, TypeName, Update, UserMapping, VariableSet,
+        VariableSetKind as AstVariableSetKind, View, ViewCheckOption, Window,
         create_access_method::CreateAccessMethod,
         create_aggregate::CreateAggregate,
         create_cast::CreateCast,
@@ -788,6 +788,12 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
         if let Some(value) = value.as_create_fdw_stmt().as_inner() {
             let wrapper = ForeignDataWrapper::try_from(&value)?;
             return Ok(Self::foreign_data_wrapper(wrapper));
+        }
+        if let Some(stmt) = value.as_create_user_mapping_stmt().as_inner() {
+            return Ok(Self::UserMapping(UserMapping::try_from(&stmt)?));
+        }
+        if let Some(stmt) = value.as_drop_user_mapping_stmt().as_inner() {
+            return Ok(Self::UserMapping(UserMapping::try_from(&stmt)?));
         }
         if let Some(value) = value.as_create_foreign_server_stmt().as_inner() {
             return Ok(Self::foreign_server(ForeignServer::try_from_with_tokens(

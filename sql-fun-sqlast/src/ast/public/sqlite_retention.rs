@@ -293,6 +293,7 @@ impl RetainSqliteTypes for StatementNode {
             | Self::CreateEventTrigger(_)
             | Self::ForeignDataWrapper(_)
             | Self::ForeignServer(_)
+            | Self::UserMapping(_)
             | Self::ForeignTable(_)
             | Self::DropRule(_)
             | Self::CreateRule(_)

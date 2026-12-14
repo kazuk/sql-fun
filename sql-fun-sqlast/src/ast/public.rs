@@ -8,7 +8,7 @@ use crate::{
     StringSpan,
     ast::{
         Cte, CteBody, DefaultPrivileges, Dialect, ForeignDataWrapper, ForeignServer, ForeignTable,
-        StatementNode, With,
+        StatementNode, UserMapping, With,
         deparse::{DeparseError, FailureKind, SqlEmit, SqlWriter},
         mutation::{AstMutationError, CteDefinition, HaveWithClause, WithClauseMut},
         projection::ScopedSourceEdit,
@@ -247,6 +247,10 @@ pub enum StatementKind {
     ForeignDataWrapper,
     /// CREATE SERVER syntax.
     ForeignServer,
+    /// CREATE USER MAPPING.
+    CreateUserMapping,
+    /// DROP USER MAPPING.
+    DropUserMapping,
     /// CREATE FOREIGN TABLE syntax; interpretation is separate.
     ForeignTable,
     /// ALTER TABLE or a related relation change.
@@ -324,6 +328,8 @@ impl std::fmt::Display for StatementKind {
             Self::CreateEventTrigger => "CREATE EVENT TRIGGER",
             Self::ForeignDataWrapper => "CREATE FOREIGN DATA WRAPPER",
             Self::ForeignServer => "CREATE SERVER",
+            Self::CreateUserMapping => "CREATE USER MAPPING",
+            Self::DropUserMapping => "DROP USER MAPPING",
             Self::ForeignTable => "CREATE FOREIGN TABLE",
             Self::AlterRelation => "relation alteration",
         })
@@ -576,6 +582,7 @@ impl StatementNode {
             Self::CreateEventTrigger(_) => StatementKind::CreateEventTrigger,
             Self::ForeignDataWrapper(_) => StatementKind::foreign_data_wrapper(),
             Self::ForeignServer(_) => StatementKind::ForeignServer,
+            Self::UserMapping(mapping) => mapping.kind(),
             Self::ForeignTable(_) => StatementKind::foreign_table(),
             Self::AlterRelation(_) => StatementKind::alter_relation(),
         }
@@ -967,6 +974,14 @@ impl Statement {
     /// Inspect a foreign-data wrapper definition before semantic analysis.
     pub const fn foreign_data_wrapper(&self) -> Option<&ForeignDataWrapper> {
         self.node.foreign_data_wrapper_node()
+    }
+    /// Inspect a user mapping statement.
+    pub const fn user_mapping(&self) -> Option<&UserMapping> {
+        if let StatementNode::UserMapping(value) = &self.node {
+            Some(value)
+        } else {
+            None
+        }
     }
     /// Inspect a foreign-server definition before semantic analysis.
     pub const fn foreign_server(&self) -> Option<&ForeignServer> {

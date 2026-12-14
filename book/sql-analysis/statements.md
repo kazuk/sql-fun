@@ -232,15 +232,20 @@ declaration targeting a missing definition produces a diagnostic. See
 [#1178](https://github.com/kazuk/sql-fun/issues/1178).
 
 PostgreSQL `CREATE FOREIGN DATA WRAPPER` is analyzed in project schema
-and extension scripts. Wrapper names are database-wide. sql-fun resolves a
-named handler with no input arguments and return type `fdw_handler`, and a
-named validator with input arguments `text[], oid`. Unqualified routine names
-use the active search path. Schema-qualified names select a specific schema.
+and extension scripts. Wrapper names are database-wide. sql-fun preserves
+the written name of a `HANDLER` as an opaque reference to a PostgreSQL
+internal callback. Offline analysis does not look up the handler or check
+its signature. Dropping a function with that name has no effect on the
+wrapper through this reference, even with `CASCADE`.
+
+A `VALIDATOR` must resolve to a function with input arguments `text[], oid`.
+Its return type is unrestricted. Unqualified validator names use the active
+search path. Schema-qualified names select a specific schema.
 The `NO HANDLER` and `NO VALIDATOR` clauses explicitly leave the corresponding
 routine unset.
 
 Duplicate wrapper names, repeated routine clauses, duplicate options, and
-invalid routine references produce
+invalid validator references produce
 [`foreign_data_wrapper_invalid_definition`][fdw-diagnostic].
 A definition that passes these checks becomes visible to subsequent
 statements in the analysis catalog, including ownership changes and privilege
@@ -249,9 +254,9 @@ PostgreSQL checks the creator's superuser status and runs any specified
 validator at execution time. Offline analysis retains the option values for
 the wrapper and leaves their runtime acceptance to PostgreSQL.
 
-Analysis supplied with selected datasource metadata can resolve a routine
-qualified with the local `database-name`. PostgreSQL rejects a routine
-reference to a related database. Use a schema-qualified routine name in SQL
+Analysis supplied with selected datasource metadata can resolve a validator
+qualified with the local `database-name`. PostgreSQL rejects a validator
+reference to a related database. Use a schema-qualified validator name in SQL
 analyzed through the CLI server.
 
 Direct `analyze` and `test` inputs support this statement. Rendered SQL
@@ -263,6 +268,16 @@ schema and extension analysis. Supply the input argument types to select one
 overload, or omit the signature when the name identifies a unique function.
 `IF EXISTS` skips a missing target. An ambiguous name still produces a
 diagnostic.
+
+Dropping an extension that provides a foreign-data wrapper validator
+accounts for the exact overload selected when the wrapper was created.
+`RESTRICT` blocks removal when another object outside the extension depends
+on that validator. `CASCADE` removes the dependent wrapper, its servers and
+any extension that owns the wrapper.
+
+Direct `DROP FUNCTION` analysis does not yet check validator dependencies.
+It can allow a restricted drop or leave the wrapper and its servers in the
+catalog after a cascading drop. See [#1185](https://github.com/kazuk/sql-fun/issues/1185).
 
 The default `RESTRICT` rejects removal when a view or materialized view
 depends on the function. `CASCADE` removes those dependent views, including

@@ -22,12 +22,30 @@ pub struct MembershipExpr {
     right: MembershipOperands,
     negated: bool,
     binding: Option<MembershipOperator>,
-    comparisons: Vec<MembershipComparison>,
+    comparisons: MembershipComparisons,
     types: ResolvedTypes,
     invalid: bool,
     comparison_not_null: Option<bool>,
     #[serde(skip)]
     node: Option<usize>,
+}
+
+#[derive(Debug, Clone, Default, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+struct MembershipComparisons {
+    values: Vec<MembershipComparison>,
+}
+
+impl MembershipComparisons {
+    fn visit_operators(&self, visitor: &mut impl SemanticVisitor) {
+        for comparison in &self.values {
+            if let Some(expression) = comparison.expression()
+                && let Some(identity) = expression.operator_declaration()
+            {
+                visitor.operator_overload(identity);
+            }
+        }
+    }
 }
 
 // Keep processing-specific candidate storage on membership, without changing
@@ -307,7 +325,7 @@ impl MembershipExpr {
             right,
             negated,
             binding,
-            comparisons: Vec::new(),
+            comparisons: MembershipComparisons::default(),
             types: ResolvedTypes::exact(&result),
             invalid: false,
             comparison_not_null: None,
@@ -461,7 +479,7 @@ impl MembershipExpr {
     }
     /// Scalar comparisons, ordered by RHS operand and row-field position.
     pub fn comparisons(&self) -> &[MembershipComparison] {
-        &self.comparisons
+        &self.comparisons.values
     }
     /// Predicate result domain, empty for an invalid membership operation.
     pub const fn types(&self) -> &ResolvedTypes {
@@ -485,7 +503,7 @@ impl MembershipExpr {
         if self.invalid || self.right.pending() {
             return Ok(());
         }
-        self.comparisons.clear();
+        self.comparisons.values.clear();
         let values = self.right.values();
         if self.right.as_query().is_some() {
             self.compare_query_outputs(context, &values, parameters)?;
@@ -501,6 +519,7 @@ impl MembershipExpr {
             Some(true)
         } else {
             self.comparisons
+                .values
                 .iter()
                 .try_fold(true, |guaranteed, comparison| {
                     let declaration = comparison.expression()?.operator_declaration()?;
@@ -664,7 +683,7 @@ impl MembershipExpr {
             self.invalid = true;
             self.types = ResolvedTypes::types([]);
         }
-        self.comparisons.push(comparison);
+        self.comparisons.values.push(comparison);
         Ok(())
     }
     pub(crate) fn walk<V: SemanticVisitorMut>(
@@ -678,8 +697,72 @@ impl MembershipExpr {
     pub(crate) fn visit<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
         self.left.visit(visitor)?;
         self.right.visit(visitor)?;
+        self.comparisons.visit_operators(visitor);
         visitor.membership(self)
     }
+}
+
+#[cfg(test)]
+mod membership_visit_tests {
+    use crate::{
+        names::{OperatorName, SchemaName},
+        sem::{
+            AnalysisError, OperatorIdentity, ParseContext, SemScalarExpr,
+            traversal::SemanticVisitor,
+        },
+        test_helpers::{
+            heavy, membership::expression, schema_creation, statements::query_in_context,
+        },
+    };
+
+    #[derive(Default)]
+    struct References {
+        operators: Vec<OperatorName>,
+        expressions: usize,
+        queries: usize,
+    }
+
+    impl SemanticVisitor for References {
+        fn operator_overload(&mut self, identity: &OperatorIdentity) {
+            self.operators.push(identity.name().clone());
+        }
+        fn enter_query(&mut self) {
+            self.queries += 1;
+        }
+        fn enter_expression(&mut self, _: &SemScalarExpr) -> Result<(), AnalysisError> {
+            self.expressions += 1;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn membership_visits_written_inputs_once_and_keeps_selected_operators() -> testresult::TestResult
+    {
+        let mut context = schema_creation::child(heavy::selected_root::selected_root()?);
+        context.set_search_path(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
+        let context = schema_creation::apply(
+            context,
+            "CREATE OPERATOR public.= (LEFTARG=int, RIGHTARG=int, FUNCTION=pg_catalog.int4eq);",
+        )?;
+        let (query, mut context) = query_in_context("SELECT 1 IN (SELECT 2)", context)?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        context.set_search_path(&[SchemaName::from("pg_catalog")]);
+        let mut references = References::default();
+        expression(&query)
+            .as_membership()
+            .unwrap()
+            .visit(&mut references)?;
+        assert_eq!(references.queries, 1);
+        assert_eq!(references.expressions, 2);
+        assert_eq!(
+            references.operators,
+            [OperatorName::from_parts(Some("public"), "=")]
+        );
+        Ok(())
+    }
+}
+
+impl MembershipExpr {
     pub(crate) fn expand_pending_stars(
         &mut self,
         context: &mut impl ParseContext,
@@ -694,6 +777,7 @@ impl MembershipExpr {
         self.analyze(context, Some(parameters))?;
         let expressions: Vec<_> = self
             .comparisons
+            .values
             .iter()
             .filter_map(|value| value.expression.clone())
             .collect();
@@ -707,7 +791,7 @@ impl MembershipExpr {
         Ok(())
     }
     pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
-        for comparison in &mut self.comparisons {
+        for comparison in &mut self.comparisons.values {
             comparison.rename_relation(old, new);
         }
     }
@@ -722,14 +806,14 @@ impl MembershipExpr {
         if let Some(node) = self.node {
             self.types = constraints.node_domain(node).into();
         }
-        for comparison in &mut self.comparisons {
+        for comparison in &mut self.comparisons.values {
             comparison.apply_constraints(context, constraints)?;
         }
         Ok(())
     }
     pub(super) fn canonicalize_grouping_key(&mut self) {
         self.node = None;
-        self.comparisons.clear();
+        self.comparisons.values.clear();
         if let Some(binding) = &mut self.binding {
             binding.binding.canonicalize_grouping_key();
             binding.candidates = None;
@@ -747,10 +831,11 @@ impl SemScalarExprNode for MembershipExpr {
         }
         if self
             .comparisons
+            .values
             .iter()
             .all(MembershipComparison::inputs_not_null)
         {
-            if self.comparisons.is_empty() {
+            if self.comparisons.values.is_empty() {
                 Some(true)
             } else {
                 self.comparison_not_null
@@ -849,7 +934,7 @@ impl MembershipExpr {
         &mut self,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
-        for comparison in &mut self.comparisons {
+        for comparison in &mut self.comparisons.values {
             if let Some(expression) = &mut comparison.expression {
                 expression.finalize_bindings(context)?;
             }
@@ -862,7 +947,7 @@ impl MembershipExpr {
         &mut self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        for comparison in &mut self.comparisons {
+        for comparison in &mut self.comparisons.values {
             comparison.left.walk(visitor)?;
             comparison.right.walk(visitor)?;
             if let Some(expression) = &mut comparison.expression {

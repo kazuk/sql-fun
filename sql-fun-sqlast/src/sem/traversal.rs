@@ -311,6 +311,7 @@ pub(crate) trait SemanticVisitor {
 
 /// Rewrite semantic nodes and refresh metadata through mutable references.
 pub(crate) trait SemanticVisitorMut {
+    fn finalize_order(&mut self, _order: &mut QueryOrder) {}
     fn invalid_recursive_cte(&mut self) {}
     fn table_function(
         &mut self,

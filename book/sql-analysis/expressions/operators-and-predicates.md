@@ -98,9 +98,9 @@ determine whether its result is empty or whether another list item will match.
 Membership participates in the existing parameter analysis; no additional hints
 are required by this syntax.
 
-Schema dependency queries omit the comparison operator selected by `IN`
-and `NOT IN` in a stored PostgreSQL query
-([#1590](https://github.com/kazuk/sql-fun/issues/1590)).
+Stored PostgreSQL queries depend on each distinct comparison operator
+overload selected by `IN` or `NOT IN`. Repeated comparisons using the same
+overload contribute one dependency.
 
 ### Pattern matching
 

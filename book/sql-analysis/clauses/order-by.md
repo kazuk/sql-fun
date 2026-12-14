@@ -18,9 +18,10 @@ USING operators contribute parameter constraints. It does not execute a sort,
 establish runtime collation behavior, or guarantee a deterministic order from
 tied keys.
 
-Schema dependency queries omit the operator selected by `ORDER BY ... USING`
-in a stored PostgreSQL query
-([#1590](https://github.com/kazuk/sql-fun/issues/1590)).
+Stored PostgreSQL queries depend on the exact overload selected by
+`ORDER BY ... USING`. The operator must accept the sort key without a
+conversion of its binary representation and serve as a less-than or greater-than
+operator in a B-tree family with a matching equality operator.
 
 ## Dialect and engine-specific behavior
 

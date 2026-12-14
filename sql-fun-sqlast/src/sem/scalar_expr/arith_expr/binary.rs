@@ -14,7 +14,7 @@ use crate::{
     names::OperatorName,
     sem::{
         AnalysisError, AnalysisProblem, BinaryOperatorDefinition, OperatorDefinition,
-        SemScalarExpr, scalar_expr::arith_expr::ArithExpr,
+        OperatorIdentity, SemScalarExpr, TypeReference, scalar_expr::arith_expr::ArithExpr,
     },
 };
 
@@ -61,6 +61,23 @@ impl ResolvedBinaryOperator {
 }
 
 impl ArithExpr {
+    pub(crate) fn selected_binary_declaration(
+        context: &impl ParseContext,
+        overloads: &[BinaryOperatorDefinition],
+        left: &TypeReference,
+        right: &TypeReference,
+    ) -> Option<OperatorIdentity> {
+        let candidates =
+            BinaryCastCandidate::enumerate_from_context_resolved(context, overloads, left, right);
+        if candidates.is_empty() {
+            return None;
+        }
+        match BinaryCastCandidate::filter_best_candidate(candidates).as_slice() {
+            [selected] => selected.operator().declaration().cloned(),
+            _ => None,
+        }
+    }
+
     pub(crate) fn resolve_overload_binary<TParseContext>(
         context: &mut TParseContext,
         name: &OperatorName,

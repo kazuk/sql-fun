@@ -1328,6 +1328,88 @@ mod type_dependency_tests {
     }
 
     #[test]
+    fn stored_ordering_and_membership_edges_follow_view_lifetime() -> testresult::TestResult {
+        use crate::{
+            names::{OperatorName, SchemaName},
+            sem::OperatorIdentity,
+            test_helpers::heavy,
+        };
+        let mut context = schema_creation::child(heavy::selected_root::selected_root()?);
+        context.set_search_path(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
+        let parent = schema_creation::apply(context,
+            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER pg_catalog.bthandler;
+             CREATE OPERATOR public.<# (LEFTARG=int, RIGHTARG=int, FUNCTION=pg_catalog.int4lt);
+             CREATE OPERATOR public.<# (LEFTARG=bigint, RIGHTARG=bigint, FUNCTION=pg_catalog.int8lt);
+             CREATE OPERATOR public.= (LEFTARG=int, RIGHTARG=int, FUNCTION=pg_catalog.int4eq);
+             CREATE OPERATOR CLASS public.local_int FOR TYPE integer USING btree AS
+               OPERATOR 1 public.<# (integer,integer),
+               OPERATOR 3 pg_catalog.= (integer,integer),
+               FUNCTION 1 pg_catalog.btint4cmp(integer,integer);
+             CREATE TABLE items (id int);
+             CREATE VIEW v AS SELECT id, id IN (1,2) AS found FROM items
+               ORDER BY id USING OPERATOR(public.<#);")?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let view = DependencyIdentity::view(
+            parent
+                .get_view_impl(&FullName::with_schema("public", "v"))
+                .unwrap()
+                .id(),
+        );
+        let target = |schema, name, ty: TypeReference| {
+            let name = OperatorName::from_parts(Some(schema), name);
+            DependencyIdentity::operator(
+                &OperatorIdentity::resolve_binary(&name, &ty, &ty, &parent)
+                    .unwrap()
+                    .0,
+            )
+        };
+        let integer = PgBuiltInType::int4().bind_if_known(&parent);
+        let ordering = target("public", "<#", integer.clone());
+        let membership = target("public", "=", integer.clone());
+        let builtin = target("pg_catalog", "=", integer);
+        let other = target("public", "<#", PgBuiltInType::int8().bind_if_known(&parent));
+        assert_edge(&parent, &view, &ordering, DependencyKind::Normal);
+        assert_edge(&parent, &view, &membership, DependencyKind::Normal);
+        for unused in [&builtin, &other] {
+            assert!(
+                !parent
+                    .direct_dependencies(&view)
+                    .iter()
+                    .any(|edge| edge.target() == unused)
+            );
+            assert!(
+                !parent
+                    .direct_dependents(unused)
+                    .iter()
+                    .any(|edge| edge.dependent() == &view)
+            );
+        }
+        let child = schema_creation::apply(
+            schema_creation::child(parent.freeze()),
+            "CREATE OR REPLACE VIEW v AS SELECT id, true AS found FROM items ORDER BY 1 USING OPERATOR(public.<#);",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert_edge(&child, &view, &ordering, DependencyKind::Normal);
+        assert!(
+            !child
+                .direct_dependencies(&view)
+                .iter()
+                .any(|edge| edge.target() == &membership)
+        );
+        assert!(child.direct_dependents(&membership).is_empty());
+        let dropped = schema_creation::apply(child, "DROP VIEW v;")?;
+        assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
+        assert!(dropped.direct_dependencies(&view).is_empty());
+        assert!(
+            !dropped
+                .direct_dependents(&ordering)
+                .iter()
+                .any(|edge| edge.dependent() == &view)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn stored_operator_edges_follow_bound_overloads_and_catalog_layers() -> testresult::TestResult {
         use crate::{
             context::OperatorInfoRead,

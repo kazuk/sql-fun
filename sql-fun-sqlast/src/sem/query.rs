@@ -136,21 +136,44 @@ pub struct QueryOrder {
     descending: Option<bool>,
     nulls_first: Option<bool>,
     using: Option<ResolvedOperator>,
+    #[serde(default)]
+    ordering: Option<Box<OperatorIdentity>>,
 }
 impl QueryOrder {
     pub(crate) const fn new(
         expression: SemScalarExpr,
         descending: Option<bool>,
         nulls_first: Option<bool>,
-        using: Option<ResolvedOperator>,
     ) -> Self {
         Self {
             expression,
             descending,
             nulls_first,
-            using,
+            using: None,
+            ordering: None,
         }
     }
+    pub(crate) fn finalize_ordering(&mut self, context: &impl ParseContext) {
+        if let Some(binding) = &self.using
+            && let Some(overloads) = &binding.application_overloads
+        {
+            self.ordering = self.select_ordering(context, overloads);
+        }
+    }
+
+    fn select_ordering(
+        &self,
+        context: &impl ParseContext,
+        overloads: &[BinaryOperatorDefinition],
+    ) -> Option<Box<OperatorIdentity>> {
+        let key = self.expression.get_type()?;
+        ArithExpr::selected_binary_declaration(context, overloads, &key, &key)
+            .filter(|identity| {
+                OperatorLookupService::new(context).supports_ordering(identity, &key)
+            })
+            .map(Box::new)
+    }
+
     /// Resolved ordering expression.
     pub const fn expression(&self) -> &SemScalarExpr {
         &self.expression
@@ -174,6 +197,7 @@ impl QueryOrder {
         self.expression.walk(visitor)?;
         if let Some(operator) = &self.using {
             visitor.order_operator(&self.expression, operator)?;
+            visitor.finalize_order(self);
         }
         Ok(())
     }
@@ -181,6 +205,9 @@ impl QueryOrder {
         self.expression.visit(visitor)?;
         if let Some(operator) = &self.using {
             visitor.order_operator(&self.expression, operator)?;
+            if let Some(identity) = &self.ordering {
+                visitor.operator_overload(identity);
+            }
         }
         Ok(())
     }

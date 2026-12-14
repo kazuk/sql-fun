@@ -271,6 +271,25 @@ impl<'a, C: ParseContext> OperatorLookupService<'a, C> {
         let key = OperatorFamilyKey::new(class.family().qualified_name(), method);
         self.0.operator_family(&key)?.operator_at(strategy, &input)
     }
+
+    /// Check the selected overload against the effective B-tree families.
+    pub(crate) fn supports_ordering(
+        &self,
+        declaration: &OperatorIdentity,
+        key: &TypeReference,
+    ) -> bool {
+        let operands = declaration.operands();
+        let input = operands.right();
+        operands
+            .left()
+            .is_some_and(|left| self.0.same_catalog_type(left, input))
+            && key.is_binary_coercible_to(input, self.0)
+            && self
+                .0
+                .operator_families()
+                .into_iter()
+                .any(|family| family.supports_ordering(declaration, self.0))
+    }
 }
 
 #[cfg(test)]
@@ -284,6 +303,39 @@ mod tests {
         test_helpers::heavy::selected_root::selected_root,
         test_helpers::operator_names::lookup_context,
     };
+
+    #[test]
+    fn ordering_requires_a_compatible_btree_pair() -> testresult::TestResult {
+        use crate::test_helpers::schema_creation;
+        let context = schema_creation::apply(
+            schema_creation::child(selected_root()?),
+            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER pg_catalog.bthandler;
+             CREATE OPERATOR public.<# (LEFTARG=int, RIGHTARG=int, FUNCTION=pg_catalog.int4lt);
+             CREATE OPERATOR FAMILY public.partial USING btree;
+             ALTER OPERATOR FAMILY public.partial USING btree ADD
+                OPERATOR 1 public.<# (integer,integer),
+                OPERATOR 3 pg_catalog.= (bigint,bigint);",
+        )?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let service = OperatorLookupService::new(&context);
+        let integer = PgBuiltInType::int4().bind_if_known(&context);
+        for (schema, symbol, eligible) in [
+            ("pg_catalog", "<", true),
+            ("pg_catalog", ">", true),
+            ("pg_catalog", "=", false),
+            ("public", "<#", false),
+        ] {
+            let name = OperatorName::from_parts(Some(schema), symbol);
+            let (identity, _) = service.exact(&name, Some(&integer), &integer).unwrap();
+            assert_eq!(
+                service.supports_ordering(&identity, &integer),
+                eligible,
+                "{name}"
+            );
+            assert!(!service.supports_ordering(&identity, &PgBuiltInType::int8()));
+        }
+        Ok(())
+    }
 
     #[test]
     fn earlier_schema_shadows_only_identical_signatures() {

@@ -6,3 +6,8 @@ CREATE FOREIGN DATA WRAPPER existing_wrapper;
 CREATE FUNCTION callbacks.wrapper_handler() RETURNS fdw_handler LANGUAGE C AS 'wrapper_handler';
 CREATE PROCEDURE pg_catalog.validator_shadow(text[], oid) LANGUAGE sql AS 'SELECT 1';
 CREATE FUNCTION public.validator_shadow(text[], oid) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+CREATE EXTENSION handler_provider;
+ALTER EXTENSION handler_provider ADD FUNCTION callbacks.wrapper_handler();
+CREATE EXTENSION validator_provider;
+ALTER EXTENSION validator_provider ADD FUNCTION public.validator(text[], oid);
+CREATE FOREIGN DATA WRAPPER bound_wrapper HANDLER callbacks.wrapper_handler VALIDATOR public.validator;

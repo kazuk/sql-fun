@@ -35,30 +35,36 @@ impl CreateForeignDataWrapper {
         self.syntax.name()
     }
 
-    /// Resolved zero-argument handler.
+    /// Written handler identifier, including any qualification.
     #[must_use]
-    pub fn handler(&self) -> Option<&FullName> {
-        self.routine_name(FdwRoutineKind::Handler)
+    pub fn handler(&self) -> Option<&[String]> {
+        self.routines
+            .iter()
+            .find_map(|binding| match binding.outcome() {
+                FdwRoutineOutcome::OpaqueHandler(parts) => Some(parts.as_slice()),
+                _ => None,
+            })
     }
 
     /// Resolved validator with input types `text[], oid`.
     #[must_use]
     pub fn validator(&self) -> Option<&FullName> {
-        self.routine_name(FdwRoutineKind::Validator)
+        self.validator_identity().map(OwnershipIdentity::name)
     }
 
-    /// Completed lookup outcomes for the routine clauses in source order.
+    /// Recorded outcomes for the routine clauses in source order.
     #[must_use]
     pub fn routines(&self) -> &[FdwRoutineBinding] {
         &self.routines
     }
 
-    fn routine_name(&self, kind: FdwRoutineKind) -> Option<&FullName> {
+    pub(crate) fn validator_identity(&self) -> Option<&OwnershipIdentity> {
         self.routines
             .iter()
-            .find(|binding| binding.kind() == kind)?
-            .outcome()
-            .resolved_name()
+            .find_map(|binding| match binding.outcome() {
+                FdwRoutineOutcome::Resolved(identity) => Some(identity.as_ref()),
+                _ => None,
+            })
     }
 
     /// Declared option pairs in source order.
@@ -179,7 +185,10 @@ mod test_catalog_application {
 
     use crate::{
         ast::ObjectKind,
-        context::{ForeignDataWrapperInfoRead, OwnershipInfoRead, ParseContext},
+        context::{
+            BaseParseContext, ForeignDataWrapperInfoRead, OwnershipInfoRead, ParseContext,
+            dependency::DependencyIdentity,
+        },
         names::FullName,
         sem::{FdwRoutineOutcome, OwnerSpecification, SemAst},
         test_helpers::{
@@ -258,7 +267,8 @@ mod test_catalog_application {
     }
 
     #[test]
-    fn retains_each_lookup_even_when_the_declaration_is_rejected() -> testresult::TestResult {
+    fn retains_clause_outcomes_without_publishing_rejected_dependencies() -> testresult::TestResult
+    {
         let context = apply_ownership_sql(
             ownership_context(),
             "CREATE FUNCTION public.bad_handler() RETURNS text LANGUAGE sql AS 'SELECT NULL'",
@@ -272,26 +282,30 @@ mod test_catalog_application {
             panic!("expected a retained wrapper declaration");
         };
         assert!(!wrapper.is_applicable());
-        let [explicit_none, invalid_handler, missing_validator] = wrapper.routines() else {
+        let [explicit_none, opaque_handler, missing_validator] = wrapper.routines() else {
             panic!("expected an outcome for every clause");
         };
         assert!(matches!(
             explicit_none.outcome(),
             FdwRoutineOutcome::ExplicitNone
         ));
+        assert!(opaque_handler.outcome().resolved_name().is_none());
         assert_eq!(
-            invalid_handler.outcome().resolved_name(),
-            Some(&FullName::with_schema("public", "bad_handler")),
+            wrapper.handler().expect("written handler"),
+            ["public", "bad_handler"]
         );
         assert!(matches!(
             missing_validator.outcome(),
             FdwRoutineOutcome::NotFound(name) if name == &FullName::from_local_name("missing")
         ));
-        assert!(matches!(
-            wrapper.problems()[1].failure(),
-            ForeignDataWrapperFailure::InvalidHandlerReturn(_, Some(_))
-        ));
+        assert_eq!(wrapper.problems().len(), 2);
         assert!(result.context().foreign_data_wrapper("rejected").is_none());
+        assert!(
+            result
+                .context()
+                .dependency_targets(&DependencyIdentity::foreign_data_wrapper("rejected"))
+                .is_empty()
+        );
         Ok(())
     }
 
@@ -352,7 +366,7 @@ impl FdwRoutineBinding {
     }
 }
 
-/// Completed lookup for a handler or validator clause. An omitted clause has no binding.
+/// Recorded outcome for a handler or validator clause. An omitted clause has no binding.
 #[derive(Clone, Debug)]
 pub enum FdwRoutineOutcome {
     /// An explicit `NO HANDLER` or `NO VALIDATOR`.
@@ -365,16 +379,18 @@ pub enum FdwRoutineOutcome {
     RelatedDatabase(Vec<String>),
     /// No visible function matched the requested identifier and this clause's signature.
     NotFound(FullName),
-    /// The exact qualified function selected by lookup, even if validation rejected it.
-    Resolved(FullName),
+    /// Written internal callback identifier, without routine lookup.
+    OpaqueHandler(Vec<String>),
+    /// Exact validator overload selected by lookup.
+    Resolved(Box<OwnershipIdentity>),
 }
 
 impl FdwRoutineOutcome {
     /// Return the qualified binding when exact lookup succeeded.
     #[must_use]
     pub const fn resolved_name(&self) -> Option<&FullName> {
-        if let Self::Resolved(name) = self {
-            Some(name)
+        if let Self::Resolved(identity) = self {
+            Some(identity.name())
         } else {
             None
         }
@@ -388,6 +404,9 @@ impl FdwRoutineOutcome {
         let Some(parts) = parts else {
             return (Self::ExplicitNone, None);
         };
+        if kind == FdwRoutineKind::Handler {
+            return (Self::OpaqueHandler(parts.to_vec()), None);
+        }
         let requested = match postgres_local_name(parts, context) {
             Ok(name) => name,
             Err(error) => {
@@ -408,48 +427,22 @@ impl FdwRoutineOutcome {
                 return (outcome, Some(failure));
             }
         };
-        let arguments = match kind {
-            FdwRoutineKind::Handler => Vec::new(),
-            FdwRoutineKind::Validator => vec![
-                Some(PgBuiltInType::text().array_type()),
-                Some(TypeReference::concrete_type_ref(
-                    &FullName::with_schema("pg_catalog", "oid"),
-                    false,
-                )),
-            ],
-        };
+        let arguments = [
+            Some(PgBuiltInType::text().array_type()),
+            Some(TypeReference::concrete_type_ref(
+                &FullName::with_schema("pg_catalog", "oid"),
+                false,
+            )),
+        ];
         let Some(function) = context.find_exact_function(&requested, &arguments) else {
             let failure = ForeignDataWrapperFailure::RoutineNotFound(kind, (&requested).into());
             return (Self::NotFound(requested), Some(failure));
         };
-        let failure = Self::validate(
-            kind,
+        let identity = OwnershipIdentity::with_arguments(
+            ObjectKind::FUNCTION,
             function.name(),
-            function.overload().ret_type().as_ref(),
-            context,
+            &function.overload().identity_arguments(),
         );
-        (Self::Resolved(function.name().clone()), failure)
-    }
-
-    fn validate(
-        kind: FdwRoutineKind,
-        name: &FullName,
-        return_type: Option<&TypeReference>,
-        context: &impl ParseContext,
-    ) -> Option<ForeignDataWrapperFailure> {
-        let expected = TypeReference::concrete_type_ref(
-            &FullName::with_schema("pg_catalog", "fdw_handler"),
-            false,
-        );
-        if kind == FdwRoutineKind::Handler
-            && return_type.is_none_or(|ty| !ty.same_catalog_type(&expected, context))
-        {
-            Some(ForeignDataWrapperFailure::InvalidHandlerReturn(
-                name.into(),
-                return_type.map(|ty| ty.diagnostic_type(context)),
-            ))
-        } else {
-            None
-        }
+        (Self::Resolved(Box::new(identity)), None)
     }
 }

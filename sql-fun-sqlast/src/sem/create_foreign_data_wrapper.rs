@@ -23,7 +23,7 @@ use crate::{
 #[derive(Clone, Debug)]
 pub struct CreateForeignDataWrapper {
     syntax: ForeignDataWrapper,
-    routines: Vec<FdwRoutineBinding>,
+    routines: FdwRoutineBindings,
     problems: Vec<ForeignDataWrapperProblem>,
     applicable: bool,
 }
@@ -38,12 +38,7 @@ impl CreateForeignDataWrapper {
     /// Written handler identifier, including any qualification.
     #[must_use]
     pub fn handler(&self) -> Option<&[String]> {
-        self.routines
-            .iter()
-            .find_map(|binding| match binding.outcome() {
-                FdwRoutineOutcome::OpaqueHandler(parts) => Some(parts.as_slice()),
-                _ => None,
-            })
+        self.routines.handler()
     }
 
     /// Resolved validator with input types `text[], oid`.
@@ -55,16 +50,11 @@ impl CreateForeignDataWrapper {
     /// Recorded outcomes for the routine clauses in source order.
     #[must_use]
     pub fn routines(&self) -> &[FdwRoutineBinding] {
-        &self.routines
+        self.routines.as_slice()
     }
 
     pub(crate) fn validator_identity(&self) -> Option<&OwnershipIdentity> {
-        self.routines
-            .iter()
-            .find_map(|binding| match binding.outcome() {
-                FdwRoutineOutcome::Resolved(identity) => Some(identity.as_ref()),
-                _ => None,
-            })
+        self.routines.validator_identity()
     }
 
     /// Declared option pairs in source order.
@@ -89,12 +79,7 @@ impl CreateForeignDataWrapper {
         &self,
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
-        for binding in self.routines() {
-            if let Some(name) = binding.outcome().resolved_name() {
-                visitor.schema_function(name)?;
-            }
-        }
-        Ok(())
+        self.routines.visit_references(visitor)
     }
 
     pub(crate) fn analyze(
@@ -103,7 +88,7 @@ impl CreateForeignDataWrapper {
     ) -> Result<Self, AnalysisError> {
         let mut statement = Self {
             syntax: syntax.clone(),
-            routines: Vec::new(),
+            routines: FdwRoutineBindings::default(),
             problems: Vec::new(),
             applicable: true,
         };
@@ -345,7 +330,43 @@ mod test_catalog_application {
     }
 }
 
-/// A routine clause and its completed semantic lookup.
+/// All clauses in declaration order, including rejected and explicit NO clauses.
+#[derive(Clone, Debug, Default)]
+struct FdwRoutineBindings {
+    entries: Vec<FdwRoutineBinding>,
+}
+
+impl FdwRoutineBindings {
+    fn push(&mut self, binding: FdwRoutineBinding) {
+        self.entries.push(binding);
+    }
+
+    fn as_slice(&self) -> &[FdwRoutineBinding] {
+        &self.entries
+    }
+
+    fn outcomes(&self) -> impl Iterator<Item = &FdwRoutineOutcome> {
+        self.entries.iter().map(FdwRoutineBinding::outcome)
+    }
+
+    fn handler(&self) -> Option<&[String]> {
+        self.outcomes().find_map(FdwRoutineOutcome::opaque_handler)
+    }
+
+    fn validator_identity(&self) -> Option<&OwnershipIdentity> {
+        self.outcomes()
+            .find_map(FdwRoutineOutcome::validator_identity)
+    }
+
+    fn visit_references<V: SemanticVisitor>(&self, visitor: &mut V) -> Result<(), AnalysisError> {
+        for name in self.outcomes().filter_map(FdwRoutineOutcome::resolved_name) {
+            visitor.schema_function(name)?;
+        }
+        Ok(())
+    }
+}
+
+/// A routine clause and its recorded semantic outcome.
 #[derive(Clone, Debug)]
 pub struct FdwRoutineBinding {
     kind: FdwRoutineKind,
@@ -359,7 +380,7 @@ impl FdwRoutineBinding {
         self.kind
     }
 
-    /// The result of looking up this clause's routine.
+    /// The recorded outcome of this clause.
     #[must_use]
     pub const fn outcome(&self) -> &FdwRoutineOutcome {
         &self.outcome
@@ -386,13 +407,28 @@ pub enum FdwRoutineOutcome {
 }
 
 impl FdwRoutineOutcome {
+    fn opaque_handler(&self) -> Option<&[String]> {
+        if let Self::OpaqueHandler(parts) = self {
+            Some(parts)
+        } else {
+            None
+        }
+    }
+
+    const fn validator_identity(&self) -> Option<&OwnershipIdentity> {
+        if let Self::Resolved(identity) = self {
+            Some(identity)
+        } else {
+            None
+        }
+    }
+
     /// Return the qualified binding when exact lookup succeeded.
     #[must_use]
     pub const fn resolved_name(&self) -> Option<&FullName> {
-        if let Self::Resolved(identity) = self {
-            Some(identity.name())
-        } else {
-            None
+        match self.validator_identity() {
+            Some(identity) => Some(identity.name()),
+            None => None,
         }
     }
 

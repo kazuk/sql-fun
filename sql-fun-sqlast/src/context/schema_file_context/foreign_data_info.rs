@@ -19,21 +19,33 @@ use crate::{
     },
 };
 
+#[derive(Clone, Copy, Debug)]
+enum MappingEntry {
+    Present,
+    Tombstone,
+}
+
+impl MappingEntry {
+    const fn is_present(self) -> bool {
+        matches!(self, Self::Present)
+    }
+}
+
 /// Local overrides, including tombstones for mappings inherited from the base.
 #[derive(Debug, Default, Clone)]
-pub(super) struct UserMappings(std::collections::HashMap<UserMappingIdentity, bool>);
+pub(super) struct UserMappings(std::collections::HashMap<UserMappingIdentity, MappingEntry>);
 impl UserMappings {
     fn contains(&self, key: &UserMappingIdentity, base: &impl ForeignServerInfoRead) -> bool {
         self.0
             .get(key)
             .copied()
-            .unwrap_or_else(|| base.has_user_mapping(key))
+            .map_or_else(|| base.has_user_mapping(key), MappingEntry::is_present)
     }
     fn insert(&mut self, key: &UserMappingIdentity) {
-        self.0.insert(key.clone(), true);
+        self.0.insert(key.clone(), MappingEntry::Present);
     }
     fn remove(&mut self, key: &UserMappingIdentity) {
-        self.0.insert(key.clone(), false);
+        self.0.insert(key.clone(), MappingEntry::Tombstone);
     }
 }
 

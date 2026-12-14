@@ -4112,6 +4112,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "An option name occurs more than once.",
+                  "type": "object",
+                  "properties": {
+                    "DuplicateOption": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "DuplicateOption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "The pair already has a mapping.",
                   "type": "object",
                   "properties": {
@@ -11337,6 +11350,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "An option name occurs more than once.",
+                  "type": "object",
+                  "properties": {
+                    "DuplicateOption": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "DuplicateOption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "The pair already has a mapping.",
                   "type": "object",
                   "properties": {
@@ -18194,6 +18220,19 @@
                   },
                   "required": [
                     "MissingServer"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "An option name occurs more than once.",
+                  "type": "object",
+                  "properties": {
+                    "DuplicateOption": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "DuplicateOption"
                   ],
                   "additionalProperties": false
                 },

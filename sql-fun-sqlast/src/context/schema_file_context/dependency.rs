@@ -405,6 +405,83 @@ mod test_routine_reference_registration {
     };
 
     #[test]
+    fn sampling_handler_tracks_stored_query_replacement_and_removal() -> testresult::TestResult {
+        use crate::{
+            context::ViewInfoWrite,
+            sem::{CreateTableAs, CreateView, SemAst},
+            test_helpers::sampling::{context, handler, query},
+        };
+
+        let mut metadata = context();
+        let first = query(
+            "SELECT id FROM sampled TABLESAMPLE custom_sample(1, 'x')",
+            &mut metadata,
+        )?;
+        let second = query(
+            "SELECT id FROM sampled TABLESAMPLE bernoulli(1)",
+            &mut metadata,
+        )?;
+        let plain = query("SELECT id FROM sampled", &mut metadata)?;
+        assert!(metadata.reported_problems().is_empty());
+
+        let name = FullName::with_schema("public", "custom_sample");
+        let custom = DependencyIdentity::Routine(handler(&name).into());
+        let bernoulli = DependencyIdentity::Routine(
+            handler(&FullName::with_schema("pg_catalog", "bernoulli")).into(),
+        );
+        let view = FullName::with_schema("public", "v");
+        let snapshot = FullName::with_schema("public", "snapshot");
+        let mut catalog = schema_creation::postgres("CREATE TABLE public.sampled(id integer);
+             CREATE FUNCTION public.custom_sample(x integer, y text) RETURNS integer LANGUAGE sql AS 'SELECT x';")?
+            .apply_create_view(&CreateView::new(&view, &first, &[], &None, false))?
+            .apply_create_table_as(&CreateTableAs::new(
+                &snapshot,
+                &SemAst::select(&first),
+                true,
+            ))?;
+        let sibling = catalog.routine_definitions(&name).pop().unwrap();
+        let sibling = DependencyIdentity::Routine(sibling.ownership_identity(&name).into());
+        assert!(catalog.direct_dependents(&sibling).is_empty());
+        let owner = DependencyIdentity::View(catalog.get_view_impl(&view).unwrap().id());
+        let materialized = DependencyIdentity::View(catalog.get_view_impl(&snapshot).unwrap().id());
+        let edges = catalog.direct_dependents(&custom);
+        assert_eq!(edges.len(), 2);
+        for dependent in [&owner, &materialized] {
+            let edge = edges
+                .iter()
+                .find(|edge| edge.dependent() == dependent)
+                .unwrap();
+            assert_eq!(edge.kind(), DependencyKind::Normal);
+            assert!(catalog.direct_dependencies(dependent).contains(edge));
+        }
+        catalog = catalog.apply_create_view(
+            &CreateView::new(&view, &second, &[], &None, false).with_replace(true),
+        )?;
+        let remaining = catalog.direct_dependents(&custom);
+        assert!(
+            !catalog
+                .direct_dependencies(&owner)
+                .iter()
+                .any(|edge| edge.target() == &custom)
+        );
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].dependent(), &materialized);
+        let updated = catalog.direct_dependents(&bernoulli);
+        assert_eq!(updated.len(), 1);
+        assert_eq!(updated[0].dependent(), &owner);
+        assert!(catalog.direct_dependencies(&owner).contains(&updated[0]));
+        catalog = catalog.apply_create_view(
+            &CreateView::new(&view, &plain, &[], &None, false).with_replace(true),
+        )?;
+        assert!(catalog.direct_dependents(&bernoulli).is_empty());
+        assert!(!catalog.direct_dependencies(&owner).contains(&updated[0]));
+        catalog = schema_creation::apply(catalog, "DROP MATERIALIZED VIEW public.snapshot;")?;
+        assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
+        assert!(catalog.direct_dependents(&custom).is_empty());
+        assert!(catalog.direct_dependencies(&materialized).is_empty());
+        Ok(())
+    }
+    #[test]
     fn view_default_keeps_builtin_and_schema_routine_edges() -> testresult::TestResult {
         let int4 = PgBuiltInType::int4();
         let abs = FullName::with_schema("pg_catalog", "abs");

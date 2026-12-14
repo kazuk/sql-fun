@@ -154,7 +154,7 @@ impl OwnerSpecification {
 
 /// Exact catalog identity, including overload signature and access method.
 /// An absent signature differs from an explicitly empty signature.
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct OwnershipIdentity {
     kind: ObjectKind,
     name: FullName,

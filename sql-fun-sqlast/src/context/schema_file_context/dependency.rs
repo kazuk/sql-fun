@@ -3142,8 +3142,7 @@ mod test_access_method_removal {
         context::{
             AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, ExtensionInfoRead,
             IndexInfoRead, ObjectInfoRead, OperatorFamilyInfoRead, ParseContext, TableInfoRead,
-            ViewInfoRead,
-            dependency::{DependencyIdentity, OpaqueIdentity},
+            ViewInfoRead, dependency::DependencyIdentity,
         },
         names::{FullName, SchemaName},
         sem::{AccessMethodKind, OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
@@ -3263,9 +3262,7 @@ mod test_access_method_removal {
         assert_eq!(recreated.extension_membership(&member), None);
         assert_eq!(
             recreated.dependency_targets(&method),
-            &[DependencyIdentity::Opaque(OpaqueIdentity::new(&[
-                "bthandler".into()
-            ]))]
+            &[DependencyIdentity::opaque(&["bthandler".into()])]
         );
         assert!(recreated.direct_dependents(&method).is_empty());
         assert_eq!(recreated.access_method_can_exclude("Table Method"), None);
@@ -3377,8 +3374,7 @@ mod test_access_method_removal {
         assert!(result.problems().is_empty(), "{:?}", result.problems());
         assert!(result.access_method("kept_method").is_some());
         assert!(result.access_method("removed_method").is_none());
-        let handler =
-            DependencyIdentity::Opaque(OpaqueIdentity::new(&["heap_tableam_handler".into()]));
+        let handler = DependencyIdentity::opaque(&["heap_tableam_handler".into()]);
         let edges = result.registered_dependents(&handler);
         assert_eq!(edges.len(), 1);
         assert_eq!(

@@ -24,7 +24,7 @@ pub struct OpaqueIdentity(Box<[CanonicalIdentifier]>);
 impl OpaqueIdentity {
     /// Preserve identifier components without resolving or qualifying them.
     #[must_use]
-    pub fn new(parts: &[String]) -> Self {
+    fn new(parts: &[String]) -> Self {
         Self(
             parts
                 .iter()
@@ -163,6 +163,16 @@ impl CastIdentity {
 }
 
 impl DependencyIdentity {
+    /// Construct an unresolved dependency key from written identifier components.
+    #[must_use]
+    pub fn opaque(parts: &[String]) -> Self {
+        Self::Opaque(OpaqueIdentity::new(parts))
+    }
+
+    const fn removal_is_noop(&self) -> bool {
+        matches!(self, Self::Opaque(_))
+    }
+
     pub(crate) fn foreign_data_wrapper(name: &str) -> Self {
         Self::ForeignDataWrapper(name.to_owned())
     }
@@ -713,8 +723,7 @@ impl DependencyRegistration {
     }
 
     pub(crate) fn is_inert(&self) -> bool {
-        matches!(self.dependent, DependencyIdentity::Opaque(_))
-            || matches!(self.removal_target(), DependencyIdentity::Opaque(_))
+        self.dependent.removal_is_noop() || self.removal_target().removal_is_noop()
     }
 
     fn removal_target(&self) -> &DependencyIdentity {
@@ -1084,9 +1093,10 @@ impl DependencyDropAnalysis {
             DependencyIdentity::Table(id) => context.get_table_by_id(*id).map(|(_, table)| table),
             _ => None,
         };
-        let direct = match target {
-            DependencyIdentity::Opaque(_) => &[][..],
-            _ => context.registered_dependents(target),
+        let direct = if target.removal_is_noop() {
+            &[][..]
+        } else {
+            context.registered_dependents(target)
         };
         direct
             .iter()

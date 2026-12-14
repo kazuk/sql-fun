@@ -31,10 +31,10 @@ use crate::{
         CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
         CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
         CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropCast,
-        DropExtension, DropOperator, EventTriggerDefinition, ExtensionMembershipChange,
-        ForeignServerDefinition, FunctionTombstone, ImplicitChange, InsertConflict, Kind,
-        LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
-        OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
+        DropCollation, DropExtension, DropOperator, EventTriggerDefinition,
+        ExtensionMembershipChange, ForeignServerDefinition, FunctionTombstone, ImplicitChange,
+        InsertConflict, Kind, LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition,
+        OperatorDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
         OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
         ParameterConstraints, Role, RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr,
         SourceFileHandle, SourcePathWithSpan, TextSearchDictionaryDefinition,
@@ -164,6 +164,7 @@ pub(super) struct SchemaCatalog {
     functions: FunctionDefinitionCollection,
     function_view_rows: std::collections::HashMap<(FullName, SemOverloadVariant), bool>,
     extensions: TrieMap<CreateExtension>,
+    collations: std::collections::HashMap<FullName, CollationDefinition>,
     dropped_collations: std::collections::HashSet<FullName>,
     dropped_extensions: std::collections::HashSet<String>,
     installed_extensions: std::collections::HashMap<String, Option<String>>,
@@ -289,6 +290,7 @@ impl SchemaCatalog {
             functions: FunctionDefinitionCollection::default(),
             function_view_rows: std::collections::HashMap::default(),
             extensions: TrieMap::default(),
+            collations: std::collections::HashMap::new(),
             dropped_collations: std::collections::HashSet::new(),
             dropped_extensions: std::collections::HashSet::new(),
             installed_extensions: std::collections::HashMap::new(),
@@ -1735,6 +1737,28 @@ mod test_parameter_type_hint_write {
 }
 
 impl ParseContext for SchemaFileContext {
+    fn install_collation(mut self, definition: &CollationDefinition) -> Self {
+        let name = definition.qualified_name();
+        let catalog = &mut self.inner.catalog;
+        catalog.dropped_collations.remove(&name);
+        catalog.collations.insert(name, definition.clone());
+        self
+    }
+    fn apply_drop_collation(mut self, drop: &DropCollation) -> Result<Self, AnalysisError> {
+        if !drop.applicable() {
+            return Ok(self);
+        }
+        let source = DependencyRemovalSource::from_collation_drop(drop.source());
+        self.apply_dependency_removals(drop.removals(), source)?;
+        for name in drop
+            .targets()
+            .iter()
+            .filter_map(CatalogNameLookup::resolved_name)
+        {
+            dependency::DependentCollation::drop_named(name, &mut self, source)?;
+        }
+        Ok(self)
+    }
     fn apply_drop_extension(mut self, statement: &DropExtension) -> Result<Self, AnalysisError> {
         if let Some(removals) = statement.removals() {
             removals.apply(
@@ -2421,6 +2445,9 @@ impl crate::context::ConflictInfoRead for SchemaCatalog {
     fn collation_definition(&self, name: &FullName) -> Option<&CollationDefinition> {
         if self.dropped_collations.contains(name) {
             return None;
+        }
+        if let Some(local) = self.collations.get(name) {
+            return Some(local);
         }
         self.base.collation_definition(name)
     }

@@ -32,6 +32,7 @@ mod foreign_table;
 mod mutation;
 mod notify;
 pub(crate) mod operator_family;
+pub(crate) mod option_declaration;
 mod options;
 pub(crate) mod postgres;
 pub(crate) mod privileges;
@@ -44,7 +45,6 @@ mod rows_from;
 mod rule;
 #[cfg(feature = "sqlite")]
 mod sqlite;
-pub(crate) mod text_search_declaration;
 mod traversal;
 mod trigger;
 pub(crate) mod validation;
@@ -342,11 +342,13 @@ pub(crate) enum StatementNode {
     EnumType(EnumType),
     CreateAggregate(Box<create_aggregate::CreateAggregate>),
     CreateOperator(CreateOperator),
-    CreateTextSearchTemplate(text_search_declaration::TextSearchDeclaration),
+    CreateTextSearchTemplate(option_declaration::OptionDeclaration),
     /// PostgreSQL text search parser declaration.
-    CreateTextSearchParser(text_search_declaration::TextSearchDeclaration),
+    CreateTextSearchParser(option_declaration::OptionDeclaration),
     CreateConversion(conversion::CreateConversion),
-    CreateTextSearchDictionary(text_search_declaration::TextSearchDeclaration),
+    CreateCollation(option_declaration::OptionDeclaration, bool),
+    DropCollation(DropCollation),
+    CreateTextSearchDictionary(option_declaration::OptionDeclaration),
     AlterOperator(Box<AlterOperator>),
     DropOperator(DropOperator),
     DropCast(Box<drop_cast::DropCast>),
@@ -739,6 +741,15 @@ impl AlterSequence {
 #[derive(Debug, Clone, derive_getters::Getters)]
 pub(crate) struct DropExtension {
     names: Vec<String>,
+    #[getter(copy)]
+    if_exists: bool,
+    #[getter(copy)]
+    behavior: DropBehavior,
+}
+
+#[derive(Debug, Clone, derive_getters::Getters)]
+pub(crate) struct DropCollation {
+    targets: Vec<Name>,
     #[getter(copy)]
     if_exists: bool,
     #[getter(copy)]

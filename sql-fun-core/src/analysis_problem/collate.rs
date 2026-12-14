@@ -4,6 +4,10 @@ use crate::analysis_problem::{DiagnosticMessage, DiagnosticMetadata, TypeReferen
 #[derive(Debug, Clone, ::serde::Serialize, ::serde::Deserialize)]
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 pub enum CollateProblem {
+    /// Invalid declaration option or target.
+    Declaration(String),
+    /// A protected target or dependent prevents removal.
+    DropBlocked(String),
     /// The independently known operand type does not support collations.
     OperandType(TypeReference),
     /// More than one definition remains after name visibility is applied.
@@ -33,6 +37,8 @@ impl CollateProblem {
 
     pub(super) const fn code(&self) -> &'static str {
         match self {
+            Self::Declaration(_) => "collation_declaration",
+            Self::DropBlocked(_) => "collation_drop_blocked",
             Self::UndefinedCapability(_) => "collate_capability_undefined",
             Self::OperandType(_) => "collate_operand_type",
             Self::Ambiguous(_) => "collation_name_ambiguous",
@@ -47,6 +53,8 @@ impl CollateProblem {
 impl DiagnosticMessage for CollateProblem {
     fn diagnostic_message(&self) -> String {
         match self {
+            Self::Declaration(reason) => format!("invalid collation declaration: {reason}"),
+            Self::DropBlocked(name) => format!("cannot drop collation because of {name}"),
             Self::UndefinedCapability(ty) => {
                 format!("collation applicability cannot be established for type {ty}")
             }

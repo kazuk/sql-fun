@@ -119,6 +119,7 @@ drop-table-extension-families	project	drop-table-extension-families.sql	4	17,18,
 drop-type-extension	project	drop-type-extension.sql	5	17,18,19
 drop-extension	project	drop-extension.sql	10	17,18,19
 conversions	project	conversions.sql	8	17,18,19
+collation-ddl	project	collation-ddl.sql	4	17,18,19
 drop-extension-collation	project	drop-extension-collation.sql	2	17,18,19
 drop-extension-access-methods	project	drop-extension-access-methods.sql	10	17,18,19
 drop-extension-foreign-data	project	drop-extension-foreign-data.sql	2	17,18,19

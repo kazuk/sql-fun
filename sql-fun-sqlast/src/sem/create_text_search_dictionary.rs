@@ -3,9 +3,7 @@
 use crate::{
     AstAndContextPair, StringSpan,
     ast::Literal,
-    ast::text_search_declaration::{
-        TextSearchDeclaration, TextSearchOption, TextSearchOptionValue,
-    },
+    ast::option_declaration::{DeclarationOption, DeclarationOptionValue, OptionDeclaration},
     context::ParseContext,
     names::FullName,
     sem::{
@@ -96,7 +94,7 @@ impl CreateTextSearchDictionary {
     }
 
     pub(crate) fn analyze(
-        syntax: &TextSearchDeclaration,
+        syntax: &OptionDeclaration,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
         let mut name = None;
@@ -116,7 +114,7 @@ impl CreateTextSearchDictionary {
     }
 
     pub(crate) fn analyze_and_apply<C: ParseContext>(
-        syntax: &TextSearchDeclaration,
+        syntax: &OptionDeclaration,
         mut context: C,
     ) -> Result<AstAndContextPair<C>, AnalysisError> {
         let statement = Self::analyze(syntax, &mut context)?;
@@ -248,7 +246,7 @@ mod applicability_tests {
 type Rejection = (TextSearchDictionaryFailure, Box<AnalysisProblem>);
 
 fn resolve_definition(
-    syntax: &TextSearchDeclaration,
+    syntax: &OptionDeclaration,
     context: &impl ParseContext,
     resolved_name: &mut Option<FullName>,
     resolved_template: &mut Option<FullName>,
@@ -288,7 +286,7 @@ fn resolve_definition(
 }
 
 fn select_template<'a>(
-    syntax: &TextSearchDeclaration,
+    syntax: &OptionDeclaration,
     context: &'a impl ParseContext,
     resolved_template: &mut Option<FullName>,
 ) -> Result<&'a TextSearchTemplateDefinition, Rejection> {
@@ -322,12 +320,12 @@ fn select_template<'a>(
 }
 
 fn resolve_template<'a>(
-    option: &TextSearchOption,
+    option: &DeclarationOption,
     context: &'a impl ParseContext,
 ) -> Result<&'a TextSearchTemplateDefinition, Rejection> {
     let name = match option.value() {
-        Some(TextSearchOptionValue::Name(name)) => postgres_local_name(name.parts(), context),
-        Some(TextSearchOptionValue::Literal(Literal::String(name))) => {
+        Some(DeclarationOptionValue::Name(name)) => postgres_local_name(name.parts(), context),
+        Some(DeclarationOptionValue::Literal(Literal::String(name))) => {
             Ok(FullName::from_local_name(name))
         }
         _ => Err(DatabaseNameError::InvalidName),

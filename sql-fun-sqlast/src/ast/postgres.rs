@@ -5,8 +5,8 @@ use crate::{
         AlterTypeSettings, BooleanExpr, BooleanOperator, Call, CallKind, Case, CaseArm, Cast,
         CastTarget, Collate, Comment, CompositeType, CreateOperator, CreateRule, CreateTrigger,
         CreateType, CurrentOf, DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior,
-        DropExtension, DropFunction, DropMaterializedView, DropRule, DropSequence, DropTable,
-        DropTrigger, DropType, DropView, EnumType, Expr, Extension, ExtensionMembership,
+        DropCollation, DropExtension, DropFunction, DropMaterializedView, DropRule, DropSequence,
+        DropTable, DropTrigger, DropType, DropView, EnumType, Expr, Extension, ExtensionMembership,
         ForeignDataWrapper, ForeignServer, ForeignTable, Indirection, Insert, Literal, Merge, Name,
         NamedArgument, Notify, NullTest, ObjectArgument, ObjectKind, ObjectPrivileges,
         ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter, Query, Role, RoleMembership,
@@ -26,7 +26,7 @@ use crate::{
         drop_cast::DropCast,
         event_trigger::EventTrigger,
         operator_family::{AlterOperatorFamily, CreateOperatorFamily},
-        text_search_declaration::TextSearchDeclaration,
+        option_declaration::OptionDeclaration,
     },
     error::AnalysisError,
     stack::with_stack,
@@ -907,16 +907,22 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                     let operator = CreateOperator::try_from_with_tokens(&define, tokens)?;
                     return Ok(Self::CreateOperator(operator));
                 }
+                Some(syn::ObjectType::ObjectCollation) => {
+                    return Ok(Self::CreateCollation(
+                        OptionDeclaration::try_from_with_tokens(&define, tokens)?,
+                        define.get_if_not_exists(),
+                    ));
+                }
                 Some(syn::ObjectType::ObjectTstemplate) => {
-                    let template = TextSearchDeclaration::try_from_with_tokens(&define, tokens)?;
+                    let template = OptionDeclaration::try_from_with_tokens(&define, tokens)?;
                     return Ok(Self::CreateTextSearchTemplate(template));
                 }
                 Some(syn::ObjectType::ObjectTsparser) => {
-                    let parser = TextSearchDeclaration::try_from_with_tokens(&define, tokens)?;
+                    let parser = OptionDeclaration::try_from_with_tokens(&define, tokens)?;
                     return Ok(Self::CreateTextSearchParser(parser));
                 }
                 Some(syn::ObjectType::ObjectTsdictionary) => {
-                    let dictionary = TextSearchDeclaration::try_from_with_tokens(&define, tokens)?;
+                    let dictionary = OptionDeclaration::try_from_with_tokens(&define, tokens)?;
                     return Ok(Self::CreateTextSearchDictionary(dictionary));
                 }
                 Some(syn::ObjectType::ObjectType) => {
@@ -963,6 +969,9 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                 ),
                 Some(syn::ObjectType::ObjectExtension) => {
                     Ok(Self::drop_extension(DropExtension::try_from(&drop)?))
+                }
+                Some(syn::ObjectType::ObjectCollation) => {
+                    Ok(Self::DropCollation(DropCollation::try_from(&drop)?))
                 }
                 Some(syn::ObjectType::ObjectSequence) => {
                     Ok(Self::DropSequence(DropSequence::try_from(&drop)?))
@@ -1493,6 +1502,18 @@ impl TryFrom<&syn::DropStmt> for DropExtension {
                 .iter()
                 .map(|object| required(object.as_string().get_sval(), "extension name"))
                 .collect::<Result<_, _>>()?,
+            if_exists: value.get_missing_ok(),
+            behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,
+        })
+    }
+}
+
+impl TryFrom<&syn::DropStmt> for DropCollation {
+    type Error = AnalysisError;
+
+    fn try_from(value: &syn::DropStmt) -> Result<Self, AnalysisError> {
+        Ok(Self {
+            targets: drop_relation_names(value)?,
             if_exists: value.get_missing_ok(),
             behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,
         })

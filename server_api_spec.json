@@ -2637,6 +2637,32 @@
               "description": "A failed explicit COLLATE binding or type applicability check.",
               "oneOf": [
                 {
+                  "description": "Invalid declaration option or target.",
+                  "type": "object",
+                  "properties": {
+                    "Declaration": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Declaration"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A protected target or dependent prevents removal.",
+                  "type": "object",
+                  "properties": {
+                    "DropBlocked": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "DropBlocked"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "The independently known operand type does not support collations.",
                   "type": "object",
                   "properties": {
@@ -9746,6 +9772,32 @@
               "description": "A failed explicit COLLATE binding or type applicability check.",
               "oneOf": [
                 {
+                  "description": "Invalid declaration option or target.",
+                  "type": "object",
+                  "properties": {
+                    "Declaration": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Declaration"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A protected target or dependent prevents removal.",
+                  "type": "object",
+                  "properties": {
+                    "DropBlocked": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "DropBlocked"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "The independently known operand type does not support collations.",
                   "type": "object",
                   "properties": {
@@ -16490,6 +16542,32 @@
             "CollateProblem": {
               "description": "A failed explicit COLLATE binding or type applicability check.",
               "oneOf": [
+                {
+                  "description": "Invalid declaration option or target.",
+                  "type": "object",
+                  "properties": {
+                    "Declaration": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Declaration"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A protected target or dependent prevents removal.",
+                  "type": "object",
+                  "properties": {
+                    "DropBlocked": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "DropBlocked"
+                  ],
+                  "additionalProperties": false
+                },
                 {
                   "description": "The independently known operand type does not support collations.",
                   "type": "object",

@@ -6,17 +6,18 @@ use crate::{
     context::ParseContext,
     sem::{
         AlterFunction, AlterOperator, AlterOperatorFamily, AlterOwner, AlterSequence,
-        AnalysisError, AnalysisProblem, Comment, CreateAccessMethod, CreateCompositeType,
-        CreateConversion, CreateDomain, CreateEnum, CreateEventTrigger, CreateExtension,
-        CreateForeignDataWrapper, CreateForeignServer, CreateFunction, CreateIndex, CreateLanguage,
-        CreateOperator, CreateOperatorClass, CreateOperatorFamily, CreateRule, CreateSchema,
-        CreateSequence, CreateTable, CreateTableAs, CreateTextSearchDictionary,
-        CreateTextSearchParser, CreateTextSearchTemplate, CreateTrigger, CreateView,
-        DeleteStatement, DropCast, DropExtension, DropFunction, DropOperator, DropRule,
-        DropSequence, DropTable, DropTrigger, DropType, DropView, EngineFeatureValidation,
-        ExtensionMembershipChange, InsertStatement, MergeStatement, ObjectPrivilegeChange,
-        ParameterConstraints, RelationAlteration, RoleMembershipDeclaration, SelectStatement,
-        SemAst, SqliteMaintenance, UpdateStatement, VariableSet, cast::CreateCast,
+        AnalysisError, AnalysisProblem, Comment, CreateAccessMethod, CreateCollation,
+        CreateCompositeType, CreateConversion, CreateDomain, CreateEnum, CreateEventTrigger,
+        CreateExtension, CreateForeignDataWrapper, CreateForeignServer, CreateFunction,
+        CreateIndex, CreateLanguage, CreateOperator, CreateOperatorClass, CreateOperatorFamily,
+        CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
+        CreateTextSearchDictionary, CreateTextSearchParser, CreateTextSearchTemplate,
+        CreateTrigger, CreateView, DeleteStatement, DropCast, DropCollation, DropExtension,
+        DropFunction, DropOperator, DropRule, DropSequence, DropTable, DropTrigger, DropType,
+        DropView, EngineFeatureValidation, ExtensionMembershipChange, InsertStatement,
+        MergeStatement, ObjectPrivilegeChange, ParameterConstraints, RelationAlteration,
+        RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance, UpdateStatement,
+        VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -78,6 +79,12 @@ impl SemAst {
                 CreateTextSearchParser::analyze(ast, context)
                     .map(|statement| Self::CreateTextSearchParser(Box::new(statement)))
             }
+            AstStatementNode::CreateCollation(ast, if_not_exists) => {
+                CreateCollation::analyze(ast, *if_not_exists, context)
+                    .map(|statement| Self::CreateCollation(Box::new(statement)))
+            }
+            AstStatementNode::DropCollation(ast) => DropCollation::analyze(ast, context)
+                .map(|statement| Self::DropCollation(Box::new(statement))),
             AstStatementNode::CreateTextSearchDictionary(ast) => {
                 CreateTextSearchDictionary::analyze(ast, context)
                     .map(|statement| Self::CreateTextSearchDictionary(Box::new(statement)))
@@ -372,6 +379,10 @@ impl SemAst {
             AstStatementNode::CreateTextSearchParser(ast) => {
                 CreateTextSearchParser::analyze_and_apply(ast, context)
             }
+            AstStatementNode::CreateCollation(ast, if_not_exists) => {
+                CreateCollation::analyze_and_apply(ast, *if_not_exists, context)
+            }
+            AstStatementNode::DropCollation(ast) => DropCollation::analyze_and_apply(ast, context),
             AstStatementNode::CreateTextSearchDictionary(ast) => {
                 CreateTextSearchDictionary::analyze_and_apply(ast, context)
             }

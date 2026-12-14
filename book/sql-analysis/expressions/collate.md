@@ -2,7 +2,8 @@
 
 ## Overview
 
-PostgreSQL `COLLATE` names are resolved against the loaded collation catalog,
+PostgreSQL `COLLATE` names are resolved against the loaded catalog as updated by
+[CREATE and DROP COLLATION](../statements/collation.md),
 using schema qualification or the configured search path. Missing names are
 diagnosed. An annotation preserves its operand's type, nullability and output
 name; an explicit column alias still takes precedence. Known PostgreSQL operand
@@ -16,7 +17,7 @@ of PostgreSQL recursive CTE output collations is tracked in
 
 ## Dialect and engine-specific behavior
 
-PostgreSQL expression lookup uses the loaded collation catalog and configured
+PostgreSQL expression lookup uses the current collation catalog and configured
 search path. Unknown literals do not by themselves prove that an operand is
 non-collatable. The [type and cast rules](types-and-casts.md) apply
 independently.

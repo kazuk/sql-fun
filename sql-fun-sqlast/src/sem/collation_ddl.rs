@@ -4,7 +4,9 @@ use crate::{
     AstAndContextPair,
     ast::{
         self, Literal, ObjectKind,
-        option_declaration::{DeclarationOptionValue as Value, OptionDeclaration as Declaration},
+        option_declaration::{
+            DeclarationOption, DeclarationOptionValue as Value, OptionDeclaration as Declaration,
+        },
     },
     context::{
         ParseContext,
@@ -21,7 +23,6 @@ use crate::{
         search_path::{postgres_creation_schema, postgres_local_name},
     },
 };
-use std::collections::BTreeMap;
 
 /// PostgreSQL collation declaration and its application decision.
 #[derive(Debug, Clone)]
@@ -111,15 +112,8 @@ impl CreateCollation {
             }
             original.copy_as(&name)
         } else {
-            let options = declaration_options(ast)?;
-            let (provider, deterministic) = provider_settings(&options, context)?;
-            CollationDefinition::declared(
-                &name,
-                context.database_collation(),
-                provider,
-                deterministic,
-                &options,
-            )
+            let options = CollationOptions::analyze(ast, context)?;
+            CollationDefinition::declared(&name, context, &options)
         };
         if context.collation_definition(&name).is_some() {
             if !self.if_not_exists {
@@ -151,89 +145,186 @@ impl CreateCollation {
     }
 }
 
-fn declaration_options(
-    ast: &Declaration,
-) -> Result<BTreeMap<String, String>, Box<AnalysisProblem>> {
-    let mut options = BTreeMap::new();
-    for option in ast.options() {
-        let key = option.key();
-        if !matches!(
-            key,
-            "locale"
-                | "lc_collate"
-                | "lc_ctype"
-                | "provider"
-                | "deterministic"
-                | "rules"
-                | "version"
-        ) {
-            return Err(invalid(format!("unknown option {key}")));
-        }
-        let value = match option.value() {
-            Some(Value::Name(n)) => n.parts().join("."),
-            Some(Value::Literal(
-                Literal::String(s) | Literal::Numeric(s) | Literal::Keyword(s),
-            )) => s.clone(),
-            Some(Value::Literal(Literal::Boolean(b))) => b.to_string(),
-            Some(Value::Literal(Literal::Integer(i))) => i.to_string(),
-            None if key == "deterministic" => "true".into(),
-            _ => return Err(invalid(format!("missing or invalid {key}"))),
-        };
-        if options.insert(key.to_owned(), value).is_some() {
-            return Err(invalid(format!("duplicate option {key}")));
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Provider {
+    Libc,
+    Icu,
+    Builtin,
+}
+
+impl Provider {
+    fn parse(value: &str, context: &impl ParseContext) -> Result<Self, Box<AnalysisProblem>> {
+        match value.to_ascii_lowercase().as_str() {
+            "libc" => Ok(Self::Libc),
+            "icu" => Ok(Self::Icu),
+            "builtin" if context.postgres_version().is_none_or(|v| v.major() >= 17) => {
+                Ok(Self::Builtin)
+            }
+            _ => Err(invalid(format!("unknown provider {value}"))),
         }
     }
-    if options.contains_key("locale") {
-        if options.contains_key("lc_collate") || options.contains_key("lc_ctype") {
+}
+
+#[derive(Debug, derive_getters::Getters)]
+pub(super) struct CollationOptions {
+    #[getter(skip)]
+    provider: Provider,
+    #[getter(copy)]
+    deterministic: bool,
+    locale: Option<String>,
+    collate: Option<String>,
+    ctype: Option<String>,
+    rules: Option<String>,
+    version: Option<String>,
+}
+
+impl CollationOptions {
+    fn analyze(
+        ast: &Declaration,
+        context: &impl ParseContext,
+    ) -> Result<Self, Box<AnalysisProblem>> {
+        let mut result = Self {
+            provider: Provider::Libc,
+            deterministic: true,
+            locale: None,
+            collate: None,
+            ctype: None,
+            rules: None,
+            version: None,
+        };
+        let mut seen = std::collections::HashSet::new();
+        for option in ast.options() {
+            let key = option.key();
+            if !seen.insert(key) {
+                return Err(invalid(format!("duplicate option {key}")));
+            }
+            match key {
+                "deterministic" => result.deterministic = Self::boolean(option)?,
+                "provider" => result.provider = Provider::parse(&Self::string(option)?, context)?,
+                "locale" => result.locale = Some(Self::string(option)?),
+                "lc_collate" => result.collate = Some(Self::string(option)?),
+                "lc_ctype" => result.ctype = Some(Self::string(option)?),
+                "rules" => result.rules = Some(Self::string(option)?),
+                "version" => result.version = Some(Self::string(option)?),
+                _ => return Err(invalid(format!("unknown option {key}"))),
+            }
+        }
+        result.validate(context)?;
+        Ok(result)
+    }
+
+    // PostgreSQL defGetBoolean accepts integer nodes 0 and 1, but not their quoted spellings.
+    fn boolean(option: &DeclarationOption) -> Result<bool, Box<AnalysisProblem>> {
+        match option.value() {
+            None | Some(Value::Literal(Literal::Integer(1))) => return Ok(true),
+            Some(Value::Literal(Literal::Integer(0))) => return Ok(false),
+            Some(Value::Literal(Literal::Boolean(value))) => return Ok(*value),
+            _ => {}
+        }
+        match Self::string(option)?.to_ascii_lowercase().as_str() {
+            "true" | "on" => Ok(true),
+            "false" | "off" => Ok(false),
+            _ => Err(invalid("DETERMINISTIC requires a boolean".into())),
+        }
+    }
+
+    // defGetString renders a type name without modifiers and with one suffix for any array rank.
+    fn string(option: &DeclarationOption) -> Result<String, Box<AnalysisProblem>> {
+        match option.value() {
+            Some(Value::Name(name)) => {
+                let mut text = name.parts().join(".");
+                if option.is_array() {
+                    text.push_str("[]");
+                }
+                Ok(text)
+            }
+            Some(Value::Literal(Literal::String(s) | Literal::Numeric(s))) => Ok(s.clone()),
+            Some(Value::Literal(Literal::Boolean(b))) => Ok(b.to_string()),
+            Some(Value::Literal(Literal::Integer(i))) => Ok(i.to_string()),
+            _ => Err(invalid(format!("missing or invalid {}", option.key()))),
+        }
+    }
+
+    fn validate(&mut self, context: &impl ParseContext) -> Result<(), Box<AnalysisProblem>> {
+        if self.locale.is_some() && (self.collate.is_some() || self.ctype.is_some()) {
             return Err(invalid(
                 "LOCALE conflicts with LC_COLLATE or LC_CTYPE".into(),
             ));
         }
-    } else if !options.contains_key("lc_collate") || !options.contains_key("lc_ctype") {
-        return Err(invalid(
-            "expected LOCALE or both LC_COLLATE and LC_CTYPE".into(),
-        ));
-    }
-    Ok(options)
-}
-
-fn provider_settings(
-    options: &BTreeMap<String, String>,
-    context: &impl ParseContext,
-) -> Result<(&'static str, bool), Box<AnalysisProblem>> {
-    let major = context.postgres_version().map(|v| v.major());
-    let provider = match options
-        .get("provider")
-        .map_or("libc", String::as_str)
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "libc" => "c",
-        "icu" => "i",
-        "builtin" if major.is_none_or(|v| v >= 17) => "b",
-        other => return Err(invalid(format!("unknown provider {other}"))),
-    };
-    if provider != "c" && !options.contains_key("locale") {
-        return Err(invalid("this provider requires LOCALE".into()));
-    }
-    if options.contains_key("rules") && (provider != "i" || major.is_some_and(|v| v < 16)) {
-        return Err(invalid(
-            "RULES requires ICU and PostgreSQL 16 or later".into(),
-        ));
-    }
-    let deterministic = match options
-        .get("deterministic")
-        .map(|s| s.to_ascii_lowercase())
-        .as_deref()
-    {
-        None | Some("true" | "on" | "1") => true,
-        Some("false" | "off" | "0") if provider == "i" => false,
-        Some("false" | "off" | "0") => {
+        if self.provider == Provider::Libc {
+            if let Some(locale) = self.locale.take() {
+                self.collate = Some(locale.clone());
+                self.ctype = Some(locale);
+            } else if self.collate.is_none() || self.ctype.is_none() {
+                return Err(invalid(
+                    "expected LOCALE or both LC_COLLATE and LC_CTYPE".into(),
+                ));
+            }
+        } else if self.locale.is_none() {
+            return Err(invalid("this provider requires LOCALE".into()));
+        }
+        if self.rules.is_some()
+            && (self.provider != Provider::Icu
+                || context.postgres_version().is_some_and(|v| v.major() < 16))
+        {
+            return Err(invalid(
+                "RULES requires ICU and PostgreSQL 16 or later".into(),
+            ));
+        }
+        if !self.deterministic && self.provider != Provider::Icu {
             return Err(invalid("nondeterministic collations require ICU".into()));
         }
-        _ => return Err(invalid("DETERMINISTIC requires a boolean".into())),
-    };
-    Ok((provider, deterministic))
+        Ok(())
+    }
+
+    pub(super) const fn provider_code(&self) -> &'static str {
+        match self.provider {
+            Provider::Libc => "c",
+            Provider::Icu => "i",
+            Provider::Builtin => "b",
+        }
+    }
+
+    pub(super) fn encoding(&self, context: &impl ParseContext) -> i32 {
+        match self.provider {
+            Provider::Libc => context
+                .database_collation()
+                .map_or(-1, |database| database.encoding()),
+            Provider::Icu | Provider::Builtin => -1,
+        }
+    }
+}
+
+#[cfg(test)]
+mod option_tests {
+    use crate::{context::ConflictInfoRead, names::FullName, test_helpers::schema_creation};
+
+    #[test]
+    fn collation_options_preserve_postgres_value_forms() -> testresult::TestResult {
+        let context = schema_creation::postgres(
+            "CREATE COLLATION public.bad_zero (provider=icu, locale='und', deterministic='0');
+             CREATE COLLATION public.bad_one (locale='C', deterministic='1');
+             CREATE COLLATION public.bad_float (locale='C', deterministic=1.0);
+             CREATE COLLATION public.bad_array (locale='C', deterministic=\"true\"[]);
+             CREATE COLLATION public.zero (provider=icu, locale='und', deterministic=0, version=int[][]);
+             CREATE COLLATION public.one (locale='C', deterministic=1, version=1.0);
+             CREATE COLLATION public.bare (locale='C', deterministic, version=operator(pg_catalog.+));
+             CREATE COLLATION public.mixed (locale='C', deterministic='True', version='0');")?;
+        assert_eq!(context.problems().len(), 4, "{:?}", context.problems());
+        for (name, deterministic, version) in [
+            ("zero", false, "pg_catalog.int4[]"),
+            ("one", true, "1.0"),
+            ("bare", true, "pg_catalog.+"),
+            ("mixed", true, "0"),
+        ] {
+            let definition = context
+                .collation_definition(&FullName::with_schema("public", name))
+                .unwrap();
+            assert_eq!(definition.deterministic(), deterministic);
+            assert_eq!(definition.version().as_deref(), Some(version));
+        }
+        Ok(())
+    }
 }
 
 /// Preflighted PostgreSQL collation removal.

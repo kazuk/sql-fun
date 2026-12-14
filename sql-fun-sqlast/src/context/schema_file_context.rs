@@ -11,12 +11,12 @@ use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, CursorBindings, DiagnosticContext, ExtensionInfoRead, FrozenBaseContext,
-        GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan, NamedCatalogKind,
-        OperatorFamilyInfoRead, OperatorInfoRead, OperatorSignatureVisitor, OwnershipInfoRead,
-        ParameterTypeHints, ParseContext, RuleInfoRead, RuleInfoWrite, SearchPathRead,
-        SourceAccessService, TableInfoRead, TriggerInfoRead, TriggerInventoryMember,
-        TriggerInventoryScope, ViewInfoRead,
+        BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
+        FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan,
+        NamedCatalogKind, OperatorFamilyInfoRead, OperatorInfoRead, OperatorSignatureVisitor,
+        OwnershipInfoRead, ParameterTypeHints, ParseContext, RuleInfoRead, RuleInfoWrite,
+        SearchPathRead, SourceAccessService, TableInfoRead, TriggerInfoRead,
+        TriggerInventoryMember, TriggerInventoryScope, ViewInfoRead,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
             DependencyRemovalSource, OperatorFamilySortIdentity,
@@ -125,6 +125,32 @@ struct SchemaFileContextInner {
     parameter_type_hints: ParameterTypeHints,
 }
 
+// A local None masks an inherited definition. Inserting a new definition replaces the mask.
+#[derive(Clone, Debug, Default)]
+struct LocalCollations {
+    entries: std::collections::HashMap<FullName, Option<CollationDefinition>>,
+}
+
+impl LocalCollations {
+    fn install(&mut self, definition: &CollationDefinition) {
+        self.entries
+            .insert(definition.qualified_name(), Some(definition.clone()));
+    }
+    fn remove(&mut self, name: &FullName) {
+        self.entries.insert(name.clone(), None);
+    }
+    fn lookup<'a>(
+        &'a self,
+        name: &FullName,
+        base: &'a FrozenBaseContext,
+    ) -> Option<&'a CollationDefinition> {
+        match self.entries.get(name) {
+            Some(local) => local.as_ref(),
+            None => base.collation_definition(name),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct SchemaCatalog {
     dependencies: std::sync::Arc<DependencyLayer>,
@@ -164,8 +190,7 @@ pub(super) struct SchemaCatalog {
     functions: FunctionDefinitionCollection,
     function_view_rows: std::collections::HashMap<(FullName, SemOverloadVariant), bool>,
     extensions: TrieMap<CreateExtension>,
-    collations: std::collections::HashMap<FullName, CollationDefinition>,
-    dropped_collations: std::collections::HashSet<FullName>,
+    collations: LocalCollations,
     dropped_extensions: std::collections::HashSet<String>,
     installed_extensions: std::collections::HashMap<String, Option<String>>,
     extension_memberships:
@@ -290,8 +315,7 @@ impl SchemaCatalog {
             functions: FunctionDefinitionCollection::default(),
             function_view_rows: std::collections::HashMap::default(),
             extensions: TrieMap::default(),
-            collations: std::collections::HashMap::new(),
-            dropped_collations: std::collections::HashSet::new(),
+            collations: LocalCollations::default(),
             dropped_extensions: std::collections::HashSet::new(),
             installed_extensions: std::collections::HashMap::new(),
             extension_memberships: std::collections::HashMap::new(),
@@ -1738,10 +1762,8 @@ mod test_parameter_type_hint_write {
 
 impl ParseContext for SchemaFileContext {
     fn install_collation(mut self, definition: &CollationDefinition) -> Self {
-        let name = definition.qualified_name();
-        let catalog = &mut self.inner.catalog;
-        catalog.dropped_collations.remove(&name);
-        catalog.collations.insert(name, definition.clone());
+        self.inner.catalog.collations.install(definition);
+        self.record_named_extension_member(ObjectKind::COLLATION, &definition.qualified_name());
         self
     }
     fn apply_drop_collation(mut self, drop: &DropCollation) -> Result<Self, AnalysisError> {
@@ -2438,18 +2460,12 @@ mod test_search_path {
     }
 }
 
-impl crate::context::ConflictInfoRead for SchemaCatalog {
+impl ConflictInfoRead for SchemaCatalog {
     fn database_collation(&self) -> Option<&DatabaseCollation> {
         self.base.database_collation()
     }
     fn collation_definition(&self, name: &FullName) -> Option<&CollationDefinition> {
-        if self.dropped_collations.contains(name) {
-            return None;
-        }
-        if let Some(local) = self.collations.get(name) {
-            return Some(local);
-        }
-        self.base.collation_definition(name)
+        self.collations.lookup(name, &self.base)
     }
     fn operator_class_definition(
         &self,

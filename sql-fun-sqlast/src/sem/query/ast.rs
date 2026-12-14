@@ -7,10 +7,10 @@ use crate::{
     context::ParseContext,
     names::{FullName, OperatorName},
     sem::{
-        AnalysisError, AnalysisProblem, FunctionModifiers, QueryFrame, QueryFrameBound,
-        QueryGrouping, QueryLock, QueryName, QueryNameResolution, QueryOrder, QueryProblem,
-        QueryWindow, ResolvedOperator, ResultColumnCollection, ScalarAnalysisContext,
-        SelectDestination, SemScalarExpr,
+        AnalysisError, AnalysisProblem, FunctionModifiers, OperatorDefinition,
+        OperatorLookupService, QueryFrame, QueryFrameBound, QueryGrouping, QueryLock, QueryName,
+        QueryNameResolution, QueryOrder, QueryProblem, QueryWindow, ResolvedOperator,
+        ResultColumnCollection, ScalarAnalysisContext, SelectDestination, SemScalarExpr,
     },
 };
 
@@ -187,7 +187,6 @@ impl QueryOrder {
                     expression,
                     order.descending(),
                     order.nulls_first(),
-                    None,
                 ));
             } else {
                 orders.push(Self::from_ast(order, context, scope, columns, binding)?);
@@ -223,27 +222,28 @@ impl QueryOrder {
     ) -> Result<Self, AnalysisError> {
         let expression =
             SemScalarExpr::from_ast_clause(ast.expression(), context, scope, columns, binding)?;
-        let using = Self::from_ast_using_operator(ast, context)?;
-        Ok(Self::new(
-            expression,
-            ast.descending(),
-            ast.nulls_first(),
-            using,
-        ))
+        let mut order = Self::new(expression, ast.descending(), ast.nulls_first());
+        order.bind_using(ast, context)?;
+        Ok(order)
     }
-}
 
-impl QueryOrder {
-    pub(crate) fn from_ast_using_operator(
+    fn bind_using(
+        &mut self,
         ast: &Order,
         context: &mut impl ParseContext,
-    ) -> Result<Option<ResolvedOperator>, AnalysisError> {
+    ) -> Result<(), AnalysisError> {
         let Some(name) = &ast.using() else {
-            return Ok(None);
+            return Ok(());
         };
         let binding = match OperatorName::from_ast_name(name) {
             Ok(operator_name) => {
-                let binding = ResolvedOperator::resolve(context, &operator_name, true, true);
+                let definition =
+                    OperatorLookupService::new(context).visible(&operator_name, true, true);
+                let binding =
+                    ResolvedOperator::from_visible(context, &operator_name, definition.as_ref());
+                if let Some(OperatorDefinition::Binary(overloads)) = &definition {
+                    self.ordering = self.select_ordering(context, overloads);
+                }
                 Self::ast_checked_name(
                     context,
                     &name.parts().join("."),
@@ -256,7 +256,8 @@ impl QueryOrder {
                 ResolvedOperator::from_definition(context, &OperatorName::invalid(), None)
             }
         };
-        Ok(Some(binding))
+        self.using = Some(binding);
+        Ok(())
     }
 }
 
@@ -266,6 +267,30 @@ mod ordering_operator_tests {
         sem::QueryNameResolution,
         test_helpers::operator_names::{addition_context, analyze},
     };
+
+    #[test]
+    fn ordering_does_not_retry_with_a_binary_compatible_overload() -> testresult::TestResult {
+        use crate::{
+            names::SchemaName,
+            sem::ParseContext,
+            test_helpers::{heavy, schema_creation, statements::query_in_context},
+        };
+        let mut context = schema_creation::child(heavy::selected_root::selected_root()?);
+        context.set_search_path(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
+        let context = schema_creation::apply(context,
+            "CREATE FUNCTION public.before_key(varchar,varchar) RETURNS bool LANGUAGE SQL AS 'SELECT true';
+             CREATE OPERATOR public.< (LEFTARG=varchar, RIGHTARG=varchar, FUNCTION=public.before_key);")?;
+        let (query, context) = query_in_context(
+            "SELECT 'x'::varchar AS k ORDER BY k USING <, k USING OPERATOR(pg_catalog.<)",
+            context,
+        )?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let orders = query.query_clauses().unwrap().order();
+        assert!(orders[0].using().unwrap().resolution().is_resolved());
+        assert!(orders[0].ordering.is_none());
+        assert!(orders[1].ordering.is_some());
+        Ok(())
+    }
 
     #[test]
     fn cross_database_ordering_operator_retains_failed_binding() -> testresult::TestResult {

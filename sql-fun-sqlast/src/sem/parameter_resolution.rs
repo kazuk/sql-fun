@@ -2053,6 +2053,9 @@ impl<'a, C: ParseContext> Finalizer<'a, C> {
     }
 }
 impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for Finalizer<'_, C> {
+    fn finalize_order(&mut self, order: &mut QueryOrder) {
+        order.finalize_ordering(self.context);
+    }
     fn table_function(
         &mut self,
         expression: &mut SemScalarExpr,

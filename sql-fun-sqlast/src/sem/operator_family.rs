@@ -113,6 +113,26 @@ impl OperatorFamily {
         strategies
     }
 
+    pub(crate) fn supports_ordering(
+        &self,
+        declaration: &OperatorIdentity,
+        context: &impl ParseContext,
+    ) -> bool {
+        self.key.method() == "btree"
+            && self
+                .search_strategies(declaration, |left, right| {
+                    context.same_catalog_type(left, right)
+                })
+                .iter()
+                .any(|strategy| matches!(strategy, 1 | 5))
+            && self
+                .operator_at(
+                    OperatorFamilyStrategy::BTREE_EQUALITY,
+                    declaration.operands().right(),
+                )
+                .is_some()
+    }
+
     pub(crate) fn publish_validated_member(&mut self, slot: FamilySlot, member: FamilyMember) {
         self.members.insert(slot, member);
     }

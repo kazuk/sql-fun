@@ -10,10 +10,17 @@ use sql_fun_core::analysis_problem::{AnalysisProblem, TriggerProblem};
 use crate::{
     AstAndContextPair,
     ast::{ObjectKind, event_trigger::EventTrigger},
-    context::ParseContext,
+    context::{
+        ParseContext, SchemaFileContext,
+        dependency::{
+            DependencyDropAnalysis, DependencyIdentity, DependencyRemovalPlan,
+            DependencyRemovalSource,
+        },
+    },
     names::FullName,
     sem::{
-        AnalysisError, OwnershipIdentity, SemAst, TypeReference, search_path::postgres_local_name,
+        AnalysisError, DropDependencyBehavior, OwnershipIdentity, SemAst, SourcePathWithSpan,
+        TypeReference, search_path::postgres_local_name,
     },
 };
 
@@ -39,6 +46,14 @@ impl EventTriggerDefinition {
     pub const fn owner(&self) -> Option<&OwnerSpecification> {
         self.owner.as_ref()
     }
+    fn rename(&mut self, name: &str) {
+        name.clone_into(&mut self.name);
+    }
+
+    const fn change_mode(&mut self, mode: EventTriggerMode) {
+        self.mode = mode;
+    }
+
     pub(crate) fn change_owner(&mut self, owner: &OwnerSpecification) {
         self.owner = Some(owner.clone());
     }
@@ -75,6 +90,8 @@ pub struct EventTriggerChange {
     action: EventTriggerAction,
     target: Option<EventTriggerDefinition>,
     problem: Option<TriggerProblem>,
+    removals: Option<DependencyRemovalPlan>,
+    source: Option<SourcePathWithSpan>,
 }
 
 impl EventTriggerChange {
@@ -108,18 +125,117 @@ impl EventTriggerChange {
         syntax: &Change,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
-        let name = syntax.name();
-        let target = context.event_trigger(name).cloned();
-        let problem = syntax.action().validate(name, target.is_some(), context);
-        if let Some(problem) = &problem {
+        let mut statement = Self {
+            name: syntax.name().to_owned(),
+            action: syntax.action().clone(),
+            target: context.event_trigger(syntax.name()).cloned(),
+            problem: None,
+            source: context.get_source_path_with_span().cloned(),
+            removals: None,
+        };
+        statement.problem = statement.validate(context)?;
+        if let Some(problem) = statement.problem() {
             context.report_analysis_problem(AnalysisProblem::trigger(problem))?;
         }
-        Ok(Self {
-            name: name.to_owned(),
-            action: syntax.action().clone(),
-            target,
-            problem,
-        })
+        Ok(statement)
+    }
+
+    /// Dependency behavior of a DROP request, including the default RESTRICT.
+    #[must_use]
+    pub const fn behavior(&self) -> Option<DropDependencyBehavior> {
+        match &self.action {
+            EventTriggerAction::Drop(options) => {
+                Some(DropDependencyBehavior::from_ast(options.behavior()))
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn removals(&self) -> Option<&DependencyRemovalPlan> {
+        self.removals.as_ref()
+    }
+
+    pub(crate) const fn removal_source(&self) -> DependencyRemovalSource<'_> {
+        DependencyRemovalSource::from_event_trigger_drop(self.source.as_ref())
+    }
+
+    fn validate(
+        &mut self,
+        context: &impl ParseContext,
+    ) -> Result<Option<TriggerProblem>, AnalysisError> {
+        let object = FullName::from_local_name(self.name());
+        if self.target.is_none() {
+            if matches!(&self.action, EventTriggerAction::Drop(options) if options.if_exists()) {
+                return Ok(None);
+            }
+            return Ok(Some(TriggerProblem::options(
+                &object,
+                "event trigger does not exist",
+            )));
+        }
+        if let EventTriggerAction::Rename(new) = &self.action
+            && context.event_trigger(new).is_some()
+        {
+            return Ok(Some(TriggerProblem::options(
+                &FullName::from_local_name(new),
+                "event trigger already exists",
+            )));
+        }
+        if let Some(behavior) = self.behavior() {
+            return self.plan_drop(&object, behavior, context);
+        }
+        Ok(None)
+    }
+
+    fn plan_drop(
+        &mut self,
+        object: &FullName,
+        behavior: DropDependencyBehavior,
+        context: &impl ParseContext,
+    ) -> Result<Option<TriggerProblem>, AnalysisError> {
+        let root = SchemaFileContext::event_trigger_removal(self.name());
+        let plan = DependencyDropAnalysis::default().resolve_registered_roots(
+            context,
+            vec![root],
+            behavior.is_cascade(),
+        )?;
+        let plan = match plan {
+            Ok(plan) => plan,
+            Err(blocker) => {
+                let reason = match blocker {
+                    DependencyIdentity::Extension(_) => {
+                        "cannot drop an event trigger required by an extension"
+                    }
+                    _ => "cannot drop an event trigger required by another object",
+                };
+                return Ok(Some(TriggerProblem::options(object, reason)));
+            }
+        };
+        if plan
+            .blocking_removal(context, self.removal_source())?
+            .is_some()
+        {
+            return Ok(Some(TriggerProblem::options(
+                object,
+                "unsupported event trigger dependency removal",
+            )));
+        }
+        self.removals = Some(plan);
+        Ok(None)
+    }
+
+    fn apply(&self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
+        let (Some(target), None) = (self.target(), self.problem()) else {
+            return Ok(());
+        };
+        let mut updated = target.clone();
+        match &self.action {
+            EventTriggerAction::Mode(mode) => updated.change_mode(*mode),
+            EventTriggerAction::Rename(name) => updated.rename(name),
+            EventTriggerAction::Drop(_) => return context.remove_event_trigger(self),
+        }
+        context.replace_event_trigger(target.name(), &updated);
+        Ok(())
     }
 
     pub(crate) fn analyze_and_apply<C: ParseContext>(
@@ -127,59 +243,11 @@ impl EventTriggerChange {
         mut context: C,
     ) -> Result<AstAndContextPair<C>, AnalysisError> {
         let statement = Self::analyze(syntax, &mut context)?;
-        if let (Some(target), None) = (&statement.target, &statement.problem) {
-            statement.action.apply(target, &mut context);
-        }
+        statement.apply(&mut context)?;
         Ok(AstAndContextPair::new(
             SemAst::event_trigger_change(statement),
             context,
         ))
-    }
-}
-
-impl EventTriggerAction {
-    fn validate(
-        &self,
-        name: &str,
-        found: bool,
-        context: &impl ParseContext,
-    ) -> Option<TriggerProblem> {
-        let object = FullName::from_local_name(name);
-        match (found, self) {
-            (false, Self::Drop(options)) if options.if_exists() => None,
-            (false, _) => Some(TriggerProblem::options(
-                &object,
-                "event trigger does not exist",
-            )),
-            (_, Self::Rename(new)) if context.event_trigger(new).is_some() => {
-                Some(TriggerProblem::options(
-                    &FullName::from_local_name(new),
-                    "event trigger already exists",
-                ))
-            }
-            (_, Self::Drop(_)) => {
-                let member = OwnershipIdentity::named(ObjectKind::EVENT_TRIGGER, &object);
-                context
-                    .extension_membership(&member)
-                    .filter(|ext| context.active_extension() != Some(*ext))
-                    .map(|_| {
-                        TriggerProblem::options(
-                            &object,
-                            "cannot drop an event trigger required by an extension",
-                        )
-                    })
-            }
-            _ => None,
-        }
-    }
-    fn apply(&self, target: &EventTriggerDefinition, context: &mut impl ParseContext) {
-        let mut updated = target.clone();
-        match self {
-            Self::Mode(mode) => updated.mode = *mode,
-            Self::Rename(name) => updated.name.clone_from(name),
-            Self::Drop(_) => return context.remove_event_trigger(target.name()),
-        }
-        context.replace_event_trigger(target.name(), &updated);
     }
 }
 

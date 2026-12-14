@@ -1,4 +1,4 @@
-use crate::sem::EventTriggerDefinition;
+use crate::sem::{AnalysisError, EventTriggerChange, EventTriggerDefinition};
 
 /// Look up database-wide event trigger definitions.
 pub trait EventTriggerInfoRead {
@@ -13,7 +13,7 @@ pub trait EventTriggerInfoWrite {
     /// Replace a resolved definition, moving its dependencies on rename.
     fn replace_event_trigger(&mut self, old: &str, definition: &EventTriggerDefinition);
     /// Remove a resolved trigger and its dependencies.
-    fn remove_event_trigger(&mut self, name: &str);
+    fn remove_event_trigger(&mut self, change: &EventTriggerChange) -> Result<(), AnalysisError>;
     /// Apply a validated declaration to this catalog layer.
     fn register_event_trigger(&mut self, definition: &EventTriggerDefinition);
 }

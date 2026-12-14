@@ -390,6 +390,9 @@ an existing mapping. `DROP USER MAPPING` removes that pair only. With
 Other lookup failures and duplicate declarations produce
 [`invalid_user_mapping`](../diagnostics/invalid_user_mapping.md).
 
+For user mappings, `PUBLIC` and `"public"` both specify the mapping for all
+users. A mixed-case quoted name such as `"Public"` refers to a specific role.
+
 Offline analysis treats `USER` and `CURRENT_USER` as the same principal
 and keeps `SESSION_USER` separate. At execution time these may refer to
 the same role as each other or a named role. Duplicate detection and

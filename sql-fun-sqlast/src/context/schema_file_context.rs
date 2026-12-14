@@ -19,7 +19,7 @@ use crate::{
         TriggerInventoryScope, ViewInfoRead,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
-            DependencyRemovalSource, OpaqueIdentity, OperatorFamilySortIdentity,
+            DependencyRemovalSource, OperatorFamilySortIdentity,
         },
         ownership::{ConfiguredRoles, OwnershipCatalog},
         rule_info::rule_entry,
@@ -1119,7 +1119,7 @@ impl crate::context::AccessMethodInfoWrite for SchemaFileContext {
             ),
         );
         self.register_dependency(
-            DependencyIdentity::Opaque(OpaqueIdentity::new(definition.handler())),
+            DependencyIdentity::opaque(definition.handler()),
             DependentAccessMethod::registration(definition.name(), DependencyKind::Normal),
         );
         self.record_named_extension_member(
@@ -1135,7 +1135,7 @@ mod test_handler_dependency {
     use crate::{
         context::{
             AccessMethodInfoRead, BaseParseContext,
-            dependency::{DependencyIdentity, DependencyKind, OpaqueIdentity},
+            dependency::{DependencyIdentity, DependencyKind},
         },
         test_helpers::schema_creation::{apply, postgres},
     };
@@ -1145,15 +1145,15 @@ mod test_handler_dependency {
         let context =
             postgres(r#"CREATE ACCESS METHOD probe TYPE INDEX HANDLER public."Mixed.name";"#)?;
         let method = DependencyIdentity::AccessMethod("probe".into());
-        let [DependencyIdentity::Opaque(reference)] = context.dependency_targets(&method) else {
-            panic!("expected one opaque reference");
-        };
-        assert!(reference.parts().eq(["public", "Mixed.name"]));
-        assert_ne!(
-            reference,
-            &OpaqueIdentity::new(&["public.Mixed.name".into()])
+        let target = DependencyIdentity::opaque(&["public".into(), "Mixed.name".into()]);
+        assert_eq!(
+            context.dependency_targets(&method),
+            std::slice::from_ref(&target)
         );
-        let target = DependencyIdentity::Opaque(reference.clone());
+        assert_ne!(
+            target,
+            DependencyIdentity::opaque(&["public.Mixed.name".into()])
+        );
         let edges = context.registered_dependents(&target);
         assert_eq!(edges.len(), 1);
         assert_eq!(edges[0].dependent(), &method);

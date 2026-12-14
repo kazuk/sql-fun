@@ -19,6 +19,13 @@ source. You cannot copy the database default collation. With
 `IF NOT EXISTS`, an existing definition stays unchanged. The source of
 a copy must still resolve.
 
+A collation created by an extension script belongs to that extension.
+An existing collation skipped by `IF NOT EXISTS` keeps its original ownership.
+
+`DETERMINISTIC` accepts `true`, `false`, `on`, `off`, and the integers `1` and `0`.
+A bare `DETERMINISTIC` means true. Quoted digits such as `'0'` are strings and
+are rejected as Boolean settings.
+
 Use `LOCALE` or, for libc, supply both `LC_COLLATE` and `LC_CTYPE`.
 Only ICU accepts `DETERMINISTIC = false` and `RULES` (PostgreSQL 16 onward).
 The builtin provider requires PostgreSQL 17 or later. Analysis checks

@@ -2840,9 +2840,7 @@ impl CatalogDependent for DependentCollation {
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
         }
-        let catalog = &mut context.inner.catalog;
-        catalog.collations.remove(&self.0);
-        catalog.dropped_collations.insert(self.0.clone());
+        context.inner.catalog.collations.remove(&self.0);
         Ok(())
     }
 }
@@ -2859,6 +2857,48 @@ mod test_collation_removal {
         sem::{OwnershipIdentity, TypeDefinition},
         test_helpers::{conflict_masters::collation_removal_context, schema_creation},
     };
+
+    #[test]
+    fn extension_script_collation_is_protected_and_cascades_to_columns() -> testresult::TestResult {
+        let mut script = collation_removal_context();
+        script.enter_extension_script("locale_probe", Some("public"));
+        let installed = schema_creation::apply(
+            script,
+            "CREATE COLLATION public.script_locale (locale='C');
+             CREATE COLLATION IF NOT EXISTS public.locale_probe (locale='C');",
+        )?
+        .freeze();
+        let name = FullName::with_schema("public", "script_locale");
+        let member = OwnershipIdentity::named(ObjectKind::COLLATION, &name);
+        let project = schema_creation::apply(
+            schema_creation::child(installed),
+            "CREATE TABLE public.items (keep integer, payload text COLLATE public.script_locale);
+             DROP COLLATION public.script_locale CASCADE;",
+        )?;
+        assert_eq!(project.problems().len(), 1, "{:?}", project.problems());
+        assert_eq!(project.problems()[0].code(), "collation_drop_blocked");
+        assert_eq!(project.extension_membership(&member), Some("locale_probe"));
+        assert_eq!(
+            project.dependency_targets(&DependencyIdentity::Extension("locale_probe".into())),
+            [DependencyIdentity::collation(&name)]
+        );
+        let removed = schema_creation::apply(project, "DROP EXTENSION locale_probe CASCADE;")?;
+        assert_eq!(removed.problems().len(), 1);
+        assert!(removed.collation_definition(&name).is_none());
+        assert!(
+            removed
+                .collation_definition(&FullName::with_schema("public", "locale_probe"))
+                .is_some()
+        );
+        assert_eq!(
+            removed
+                .get_table_impl(&FullName::with_schema("public", "items"))
+                .unwrap()
+                .column_names(),
+            [ColumnName::from("keep")]
+        );
+        Ok(())
+    }
 
     // Exercise membership, dependency planning and removal across frozen layers.
     #[test]

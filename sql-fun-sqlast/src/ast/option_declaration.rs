@@ -20,6 +20,7 @@ pub(crate) struct OptionDeclaration {
 #[derive(Clone, Debug)]
 pub(crate) struct DeclarationOption {
     key: String,
+    is_array: bool,
     value: Option<DeclarationOptionValue>,
     // Relative to the statement being converted.
     location: Option<StringSpan>,
@@ -42,6 +43,10 @@ impl OptionDeclaration {
 }
 
 impl DeclarationOption {
+    pub(crate) const fn is_array(&self) -> bool {
+        self.is_array
+    }
+
     pub(crate) fn key(&self) -> &str {
         &self.key
     }
@@ -162,11 +167,16 @@ impl TryFromWithTokens<&syn::Node> for DeclarationOption {
         tokens: &IVec<ScanToken>,
     ) -> Result<Self, Self::Error> {
         let option = required(node.as_def_elem().as_inner(), "declaration option")?;
+        let mut is_array = false;
         let value = option
             .get_arg()
             .as_inner()
             .map(|node| {
                 if let Some(typ) = node.as_type_name().as_inner() {
+                    is_array = typ
+                        .get_array_bounds()
+                        .as_inner()
+                        .is_some_and(|bounds| !bounds.is_empty());
                     Name::try_from(typ.get_names()).map(DeclarationOptionValue::Name)
                 } else if let Some(list) = node.as_list().as_inner() {
                     Name::try_from(list.get_items()).map(DeclarationOptionValue::Name)
@@ -178,6 +188,7 @@ impl TryFromWithTokens<&syn::Node> for DeclarationOption {
             .transpose()?;
         Ok(Self {
             key: option.get_defname(),
+            is_array,
             value,
             location: anchored_token_span(option.get_location(), tokens),
         })

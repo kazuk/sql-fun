@@ -2,7 +2,10 @@ use crate::{
     ast::Dialect,
     context::{BaseParseContext, ParseContext},
     names::FullName,
-    sem::{CatalogNameLookup, CommonType, OperatorFamilyKey, TypeReference},
+    sem::{
+        CatalogNameLookup, CommonType, OperatorFamilyKey, TypeReference,
+        collation_ddl::CollationOptions,
+    },
 };
 
 /// Qualified collation identity, including encoding eligibility.
@@ -153,15 +156,11 @@ impl CollationDefinition {
             ..self.clone()
         }
     }
-    pub(crate) fn declared(
+    pub(super) fn declared(
         name: &FullName,
-        database: Option<&DatabaseCollation>,
-        provider: &str,
-        deterministic: bool,
-        options: &std::collections::BTreeMap<String, String>,
+        context: &impl ParseContext,
+        options: &CollationOptions,
     ) -> Self {
-        let locale = options.get("locale");
-        let libc = provider == "c";
         Self {
             schema: name
                 .schema()
@@ -169,21 +168,14 @@ impl CollationDefinition {
                 .as_str()
                 .into(),
             name: name.name().as_str().into(),
-            encoding: if libc {
-                database.map_or(-1, DatabaseCollation::encoding)
-            } else {
-                -1
-            },
-            provider: provider.to_owned(),
-            deterministic,
-            collate: options
-                .get("lc_collate")
-                .or(locale.filter(|_| libc))
-                .cloned(),
-            ctype: options.get("lc_ctype").or(locale.filter(|_| libc)).cloned(),
-            locale: locale.filter(|_| !libc).cloned(),
-            icu_rules: options.get("rules").cloned(),
-            version: options.get("version").cloned(),
+            encoding: options.encoding(context),
+            provider: options.provider_code().to_owned(),
+            deterministic: options.deterministic(),
+            collate: options.collate().clone(),
+            ctype: options.ctype().clone(),
+            locale: options.locale().clone(),
+            icu_rules: options.rules().clone(),
+            version: options.version().clone(),
         }
     }
 

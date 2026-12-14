@@ -14,10 +14,10 @@ use crate::{
         CreateTextSearchDictionary, CreateTextSearchParser, CreateTextSearchTemplate,
         CreateTrigger, CreateView, DeleteStatement, DropCast, DropCollation, DropExtension,
         DropFunction, DropOperator, DropRule, DropSequence, DropTable, DropTrigger, DropType,
-        DropView, EngineFeatureValidation, ExtensionMembershipChange, InsertStatement,
-        MergeStatement, ObjectPrivilegeChange, ParameterConstraints, RelationAlteration,
-        RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance, UpdateStatement,
-        VariableSet, cast::CreateCast,
+        DropView, EngineFeatureValidation, EventTriggerChange, ExtensionMembershipChange,
+        InsertStatement, MergeStatement, ObjectPrivilegeChange, ParameterConstraints,
+        RelationAlteration, RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance,
+        UpdateStatement, VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -134,6 +134,11 @@ impl SemAst {
             AstStatementNode::ForeignServer(ast) => Ok(Self::create_foreign_server(
                 CreateForeignServer::analyze(ast, context)?,
             )),
+            AstStatementNode::AlterEventTrigger(ast) | AstStatementNode::DropEventTrigger(ast) => {
+                Ok(Self::event_trigger_change(EventTriggerChange::analyze(
+                    ast, context,
+                )?))
+            }
             AstStatementNode::CreateEventTrigger(ast) => Ok(Self::CreateEventTrigger(Box::new(
                 CreateEventTrigger::analyze(ast, context)?,
             ))),
@@ -295,6 +300,9 @@ impl SemAst {
             }
             AstStatementNode::ForeignServer(ast) => {
                 CreateForeignServer::analyze_and_apply(ast, context)
+            }
+            AstStatementNode::AlterEventTrigger(ast) | AstStatementNode::DropEventTrigger(ast) => {
+                EventTriggerChange::analyze_and_apply(ast, context)
             }
             AstStatementNode::CreateEventTrigger(ast) => {
                 CreateEventTrigger::analyze_and_apply(ast, context)

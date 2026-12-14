@@ -11,7 +11,10 @@ use crate::{
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::FullName,
-    sem::{AnalysisError, EventTriggerDefinition, ExtensionMembershipChange, OwnershipIdentity},
+    sem::{
+        AnalysisError, EventTriggerDefinition, ExtensionMembershipChange, OwnershipIdentity,
+        SourcePathWithSpan,
+    },
 };
 
 impl crate::context::EventTriggerInfoRead for SchemaCatalog {
@@ -30,13 +33,56 @@ impl crate::context::EventTriggerInfoWrite for SchemaFileContext {
             .catalog
             .event_triggers
             .insert(name.to_owned(), Some(definition.clone()));
-        self.register_dependency(
-            DependencyIdentity::Routine(Arc::new(definition.function().clone())),
-            DependentEventTrigger::registration(name, DependencyKind::Normal),
-        );
+        self.register_callback(definition);
         self.record_named_extension_member(
             ObjectKind::EVENT_TRIGGER,
             &FullName::from_local_name(name),
+        );
+    }
+    fn replace_event_trigger(&mut self, old: &str, definition: &EventTriggerDefinition) {
+        let name = definition.name();
+        self.inner
+            .catalog
+            .event_triggers
+            .insert(name.to_owned(), Some(definition.clone()));
+        if old == name {
+            return;
+        }
+        self.inner
+            .catalog
+            .event_triggers
+            .insert(old.to_owned(), None);
+        self.clear_dependencies(&DependencyIdentity::EventTrigger(old.to_owned()));
+        self.register_callback(definition);
+        let new = FullName::from_local_name(name);
+        self.inner.catalog.rename_extension_member(
+            ObjectKind::EVENT_TRIGGER,
+            &FullName::from_local_name(old),
+            &new,
+        );
+        let member = OwnershipIdentity::named(ObjectKind::EVENT_TRIGGER, &new);
+        if let Some(extension) = self.extension_membership(&member) {
+            let change = ExtensionMembershipChange::created(
+                extension,
+                &member,
+                self.inner.catalog.source.as_ref(),
+            );
+            self.update_extension_dependencies(&change);
+        }
+    }
+    fn remove_event_trigger(&mut self, name: &str) {
+        self.clear_dependencies(&DependencyIdentity::EventTrigger(name.to_owned()));
+        let source = self.inner.catalog.source.clone();
+        self.mask_event_trigger(name, source.as_ref());
+    }
+}
+
+impl SchemaFileContext {
+    fn register_callback(&mut self, definition: &EventTriggerDefinition) {
+        let name = definition.name();
+        self.register_dependency(
+            DependencyIdentity::Routine(Arc::new(definition.function().clone())),
+            DependentEventTrigger::registration(name, DependencyKind::Normal),
         );
     }
 }
@@ -64,21 +110,23 @@ impl CatalogDependent for DependentEventTrigger {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let member = OwnershipIdentity::named(
-            ObjectKind::EVENT_TRIGGER,
-            &FullName::from_local_name(&self.0),
-        );
-        if let Some(extension) = context.extension_membership(&member) {
-            let change =
-                ExtensionMembershipChange::removed(extension, &member, source.source_span());
-            context.inner.catalog.apply_extension_membership(&change);
+        context.mask_event_trigger(&self.0, source.source_span());
+        Ok(())
+    }
+}
+
+impl SchemaFileContext {
+    fn mask_event_trigger(&mut self, name: &str, source: Option<&SourcePathWithSpan>) {
+        let member =
+            OwnershipIdentity::named(ObjectKind::EVENT_TRIGGER, &FullName::from_local_name(name));
+        if let Some(extension) = self.extension_membership(&member) {
+            let change = ExtensionMembershipChange::removed(extension, &member, source);
+            self.inner.catalog.apply_extension_membership(&change);
         }
-        context
-            .inner
+        self.inner
             .catalog
             .event_triggers
-            .insert(self.0.clone(), None);
-        Ok(())
+            .insert(name.to_owned(), None);
     }
 }
 
@@ -91,13 +139,98 @@ mod test_event_trigger_removal {
             dependency::DependencyIdentity,
         },
         names::FullName,
-        sem::{EventTriggerEvent, OwnershipIdentity},
+        sem::{EventTriggerEvent, OwnershipIdentity, SemAst},
         test_helpers::{
             event_trigger,
+            ownership::apply_ownership_sql,
             schema_creation::{apply, child},
             serial,
         },
     };
+
+    #[test]
+    fn inherited_event_trigger_changes_preserve_binding_and_isolate_snapshots()
+    -> testresult::TestResult {
+        use crate::sem::{EventTriggerMode, Role};
+        let (mut builtin, callback) = event_trigger::catalog("18");
+        builtin.insert_role(&Role::from("alice"));
+        let parent = apply(
+            child(builtin.freeze()),
+            "
+            CREATE EXTENSION ext;
+            CREATE EVENT TRIGGER audit ON sql_drop EXECUTE FUNCTION public.callback();
+            ALTER EXTENSION ext ADD EVENT TRIGGER audit;
+            ALTER EVENT TRIGGER audit OWNER TO alice;
+        ",
+        )?
+        .freeze();
+        let initial = parent.event_trigger("audit").unwrap();
+        assert_eq!(initial.mode(), EventTriggerMode::Origin);
+        assert_eq!(initial.owner().unwrap().name(), Some("alice"));
+        let mut layer = child(parent.clone());
+        for (command, mode) in [
+            ("DISABLE", EventTriggerMode::Disabled),
+            ("ENABLE REPLICA", EventTriggerMode::Replica),
+            ("ENABLE", EventTriggerMode::Origin),
+            ("ENABLE ALWAYS", EventTriggerMode::Always),
+        ] {
+            layer = apply(layer, &format!("ALTER EVENT TRIGGER audit {command}"))?;
+            let current = layer.event_trigger("audit").unwrap();
+            assert_eq!(current.mode(), mode);
+            assert_eq!(current.owner(), initial.owner());
+        }
+        let renamed = apply(
+            layer,
+            r#"
+            ALTER EVENT TRIGGER audit OWNER TO CURRENT_USER;
+            ALTER EVENT TRIGGER audit RENAME TO "New";
+            CREATE EVENT TRIGGER audit ON sql_drop EXECUTE FUNCTION public.callback();
+        "#,
+        )?;
+        assert!(renamed.problems().is_empty(), "{:?}", renamed.problems());
+        let snapshot = renamed.freeze();
+        let current = snapshot.event_trigger("New").unwrap();
+        assert_eq!(current.function(), &callback);
+        assert_eq!(current.mode(), EventTriggerMode::Always);
+        assert!(current.owner().unwrap().is_session_dependent());
+        let rejected = apply(
+            child(snapshot.clone()),
+            r#"
+            ALTER EVENT TRIGGER "New" OWNER TO unknown_role;
+            ALTER EVENT TRIGGER "New" RENAME TO audit;
+        "#,
+        )?;
+        let result =
+            apply_ownership_sql(rejected, r#"DROP EVENT TRIGGER IF EXISTS "New" CASCADE"#)?;
+        let SemAst::EventTriggerChange(change) = result.ast() else {
+            panic!("expected event trigger change")
+        };
+        assert_eq!(change.target(), Some(current));
+        assert!(!change.is_applicable());
+        assert!(change.problem().is_some());
+        let rejected = result.into_context();
+        assert_eq!(rejected.problems().len(), 3, "{:?}", rejected.problems());
+        assert_eq!(rejected.event_trigger("New"), Some(current));
+        let removed = apply(rejected, "DROP EXTENSION ext")?;
+        assert!(removed.event_trigger("New").is_none());
+        assert!(removed.event_trigger("audit").unwrap().owner().is_none());
+        let detached = apply(
+            child(snapshot.clone()),
+            r#"
+            ALTER EXTENSION ext DROP EVENT TRIGGER "New";
+            DROP EVENT TRIGGER "New" RESTRICT;
+            DROP EVENT TRIGGER IF EXISTS "New";
+        "#,
+        )?;
+        assert!(detached.problems().is_empty(), "{:?}", detached.problems());
+        assert!(detached.event_trigger("New").is_none());
+        let routine = DependencyIdentity::Routine(std::sync::Arc::new(callback));
+        assert_eq!(detached.direct_dependents(&routine).len(), 1);
+        assert_eq!(removed.direct_dependents(&routine).len(), 1);
+        assert_eq!(parent.event_trigger("audit"), Some(initial));
+        assert!(parent.event_trigger("New").is_none());
+        Ok(())
+    }
 
     #[test]
     fn inherited_trigger_cascades_through_extension_and_detachment_preserves_its_routine_edge()

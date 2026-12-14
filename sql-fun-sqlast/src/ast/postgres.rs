@@ -24,7 +24,7 @@ use crate::{
         do_statement::DoStatement,
         document::DocumentExpr,
         drop_cast::DropCast,
-        event_trigger::EventTrigger,
+        event_trigger::{Change as EventTriggerChange, EventTrigger},
         operator_family::{AlterOperatorFamily, CreateOperatorFamily},
         option_declaration::OptionDeclaration,
     },
@@ -821,6 +821,21 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
         if let Some(merge) = value.as_merge_stmt().as_inner() {
             return Ok(Self::merge(Merge::try_from_with_tokens(&merge, tokens)?));
         }
+        if let Some(alter) = value.as_alter_event_trig_stmt().as_inner() {
+            return Ok(Self::alter_event_trigger(EventTriggerChange::try_from(
+                &alter,
+            )?));
+        }
+        if let Some(rename) = value.as_rename_stmt().as_inner()
+            && matches!(
+                rename.get_rename_type().as_inner(),
+                Some(syn::ObjectType::ObjectEventTrigger)
+            )
+        {
+            return Ok(Self::alter_event_trigger(EventTriggerChange::try_from(
+                &rename,
+            )?));
+        }
         if let Some(trigger) = value.as_create_event_trig_stmt().as_inner() {
             return Ok(Self::CreateEventTrigger(EventTrigger::try_from(&trigger)?));
         }
@@ -947,6 +962,9 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
         }
         if let Some(drop) = value.as_drop_stmt().as_inner() {
             return match drop.get_remove_type().as_inner() {
+                Some(syn::ObjectType::ObjectEventTrigger) => Ok(Self::drop_event_trigger(
+                    EventTriggerChange::try_from(&drop)?,
+                )),
                 Some(syn::ObjectType::ObjectCast) => {
                     let cast = DropCast::try_from_with_tokens(&drop, tokens)?;
                     Ok(Self::drop_cast(cast))

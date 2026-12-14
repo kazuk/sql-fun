@@ -390,6 +390,8 @@ pub(crate) enum StatementNode {
     DefaultPrivileges(DefaultPrivileges),
     ObjectPrivileges(ObjectPrivileges),
     RoleMembership(RoleMembership),
+    AlterEventTrigger(event_trigger::Change),
+    DropEventTrigger(event_trigger::Change),
     CreateEventTrigger(event_trigger::EventTrigger),
     ForeignDataWrapper(ForeignDataWrapper),
     ForeignServer(ForeignServer),
@@ -448,6 +450,12 @@ impl StatementNode {
         Self::Merge(value)
     }
 
+    const fn alter_event_trigger(value: event_trigger::Change) -> Self {
+        Self::AlterEventTrigger(value)
+    }
+    const fn drop_event_trigger(value: event_trigger::Change) -> Self {
+        Self::DropEventTrigger(value)
+    }
     const fn create_trigger(value: CreateTrigger) -> Self {
         Self::CreateTrigger(value)
     }

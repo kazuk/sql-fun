@@ -13,3 +13,10 @@ ALTER EXTENSION lo ADD EVENT TRIGGER "Kept Trigger";
 ALTER EXTENSION lo DROP EVENT TRIGGER "Kept Trigger";
 ALTER EXTENSION lo ADD EVENT TRIGGER removed_trigger;
 DROP EXTENSION lo;
+CREATE EVENT TRIGGER before_rename ON sql_drop
+    EXECUTE FUNCTION public.event_trigger_callback();
+ALTER EXTENSION cube ADD EVENT TRIGGER before_rename;
+ALTER EVENT TRIGGER before_rename RENAME TO bound_trigger;
+CREATE EVENT TRIGGER temporary_trigger ON sql_drop
+    EXECUTE FUNCTION public.event_trigger_callback();
+DROP EVENT TRIGGER temporary_trigger;

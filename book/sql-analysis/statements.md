@@ -15,7 +15,8 @@ SQL parser can be analyzed or executed.
   [ALTER INDEX](statements/alter-index.md).
 - Write behavior: [CREATE/DROP RULE](statements/rules.md) and
   [CREATE/DROP TRIGGER](statements/triggers.md).
-- Event triggers: [CREATE EVENT TRIGGER](statements/create-event-trigger.md).
+- Event triggers: [CREATE EVENT TRIGGER](statements/create-event-trigger.md),
+  [ALTER EVENT TRIGGER and DROP EVENT TRIGGER](statements/alter-event-trigger.md).
 - Types, routines, and operators: [CREATE TYPE](statements/create-type.md),
   [CREATE CAST](statements/create-cast.md),
   [DROP CAST](statements/create-cast.md#drop-cast),
@@ -297,7 +298,8 @@ See [CREATE LANGUAGE](statements/create-language.md) and
 Event trigger membership uses the exact database-wide name. Detaching an event
 trigger preserves its definition. Removing the owning extension also removes
 the event trigger, including when a table drop cascades through an
-extension-owned sequence. See [CREATE EVENT TRIGGER](statements/create-event-trigger.md).
+extension-owned sequence. See [CREATE EVENT TRIGGER](statements/create-event-trigger.md),
+  [ALTER EVENT TRIGGER and DROP EVENT TRIGGER](statements/alter-event-trigger.md).
 
 Foreign-data wrappers and foreign servers use exact database-wide names in
 separate namespaces. Detaching either object from its extension preserves the

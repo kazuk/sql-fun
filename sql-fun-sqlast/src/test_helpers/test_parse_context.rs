@@ -718,6 +718,13 @@ impl<Constraints> crate::context::EventTriggerInfoRead for TestContext<Constrain
 }
 
 impl crate::context::EventTriggerInfoWrite for TestParseContext {
+    fn replace_event_trigger(&mut self, old: &str, definition: &EventTriggerDefinition) {
+        self.event_triggers.remove(old);
+        self.register_event_trigger(definition);
+    }
+    fn remove_event_trigger(&mut self, name: &str) {
+        self.event_triggers.remove(name);
+    }
     fn register_event_trigger(&mut self, definition: &EventTriggerDefinition) {
         self.event_triggers
             .insert(definition.name().to_owned(), definition.clone());
@@ -1069,6 +1076,12 @@ impl ParseContext for TestParseContext {
     }
     fn apply_alter_owner(mut self, alteration: &AlterOwner) -> Result<Self, AnalysisError> {
         if let Some(identity) = alteration.applied_identity() {
+            if identity.kind() == ObjectKind::EVENT_TRIGGER
+                && let Some(trigger) = self.event_triggers.get_mut(identity.name().name().as_str())
+            {
+                trigger.change_owner(alteration.owner());
+                return Ok(self);
+            }
             let definition = OwnedObjectDefinition::new(identity, Some(alteration.owner()));
             self.ownership.insert(&definition);
         }

@@ -3,6 +3,8 @@ mod tags;
 
 pub use event::EventTriggerEvent;
 
+use crate::ast::event_trigger::Change;
+use crate::sem::{EventTriggerAction, EventTriggerMode, OwnerSpecification};
 use sql_fun_core::analysis_problem::{AnalysisProblem, TriggerProblem};
 
 use crate::{
@@ -21,10 +23,26 @@ pub struct EventTriggerDefinition {
     name: String,
     event: EventTriggerEvent,
     tags: Option<Vec<String>>,
+    mode: EventTriggerMode,
+    owner: Option<OwnerSpecification>,
     function: OwnershipIdentity,
 }
 
 impl EventTriggerDefinition {
+    /// Current enablement, including any inherited ALTER.
+    #[must_use]
+    pub const fn mode(&self) -> EventTriggerMode {
+        self.mode
+    }
+    /// Explicit owner, if specified.
+    #[must_use]
+    pub const fn owner(&self) -> Option<&OwnerSpecification> {
+        self.owner.as_ref()
+    }
+    pub(crate) fn change_owner(&mut self, owner: &OwnerSpecification) {
+        self.owner = Some(owner.clone());
+    }
+
     /// Database-wide identifier.
     #[must_use]
     pub fn name(&self) -> &str {
@@ -47,6 +65,121 @@ impl EventTriggerDefinition {
     #[must_use]
     pub const fn function(&self) -> &OwnershipIdentity {
         &self.function
+    }
+}
+
+/// Resolved event trigger modification, including rejected requests and IF EXISTS misses.
+#[derive(Clone, Debug)]
+pub struct EventTriggerChange {
+    name: String,
+    action: EventTriggerAction,
+    target: Option<EventTriggerDefinition>,
+    problem: Option<TriggerProblem>,
+}
+
+impl EventTriggerChange {
+    /// Requested database-wide name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    /// Original action and options.
+    #[must_use]
+    pub const fn action(&self) -> &EventTriggerAction {
+        &self.action
+    }
+    /// Binding before application.
+    #[must_use]
+    pub const fn target(&self) -> Option<&EventTriggerDefinition> {
+        self.target.as_ref()
+    }
+    /// Reason for rejection, absent on an IF EXISTS miss.
+    #[must_use]
+    pub const fn problem(&self) -> Option<&TriggerProblem> {
+        self.problem.as_ref()
+    }
+    /// Whether this request changes a resolved object.
+    #[must_use]
+    pub const fn is_applicable(&self) -> bool {
+        self.target.is_some() && self.problem.is_none()
+    }
+
+    pub(crate) fn analyze(
+        syntax: &Change,
+        context: &mut impl ParseContext,
+    ) -> Result<Self, AnalysisError> {
+        let name = syntax.name();
+        let target = context.event_trigger(name).cloned();
+        let problem = syntax.action().validate(name, target.is_some(), context);
+        if let Some(problem) = &problem {
+            context.report_analysis_problem(AnalysisProblem::trigger(problem))?;
+        }
+        Ok(Self {
+            name: name.to_owned(),
+            action: syntax.action().clone(),
+            target,
+            problem,
+        })
+    }
+
+    pub(crate) fn analyze_and_apply<C: ParseContext>(
+        syntax: &Change,
+        mut context: C,
+    ) -> Result<AstAndContextPair<C>, AnalysisError> {
+        let statement = Self::analyze(syntax, &mut context)?;
+        if let (Some(target), None) = (&statement.target, &statement.problem) {
+            statement.action.apply(target, &mut context);
+        }
+        Ok(AstAndContextPair::new(
+            SemAst::event_trigger_change(statement),
+            context,
+        ))
+    }
+}
+
+impl EventTriggerAction {
+    fn validate(
+        &self,
+        name: &str,
+        found: bool,
+        context: &impl ParseContext,
+    ) -> Option<TriggerProblem> {
+        let object = FullName::from_local_name(name);
+        match (found, self) {
+            (false, Self::Drop(options)) if options.if_exists() => None,
+            (false, _) => Some(TriggerProblem::options(
+                &object,
+                "event trigger does not exist",
+            )),
+            (_, Self::Rename(new)) if context.event_trigger(new).is_some() => {
+                Some(TriggerProblem::options(
+                    &FullName::from_local_name(new),
+                    "event trigger already exists",
+                ))
+            }
+            (_, Self::Drop(_)) => {
+                let member = OwnershipIdentity::named(ObjectKind::EVENT_TRIGGER, &object);
+                context
+                    .extension_membership(&member)
+                    .filter(|ext| context.active_extension() != Some(*ext))
+                    .map(|_| {
+                        TriggerProblem::options(
+                            &object,
+                            "cannot drop an event trigger required by an extension",
+                        )
+                    })
+            }
+            _ => None,
+        }
+    }
+    fn apply(&self, target: &EventTriggerDefinition, context: &mut impl ParseContext) {
+        let mut updated = target.clone();
+        match self {
+            Self::Mode(mode) => updated.mode = *mode,
+            Self::Rename(name) => updated.name.clone_from(name),
+            Self::Drop(_) => return context.remove_event_trigger(target.name()),
+        }
+        context.replace_event_trigger(target.name(), &updated);
     }
 }
 
@@ -126,6 +259,8 @@ impl CreateEventTrigger {
                     name: syntax.name().to_owned(),
                     event,
                     tags: tags.map(<[String]>::to_vec),
+                    mode: EventTriggerMode::Origin,
+                    owner: None,
                     function: function.clone(),
                 })
             }

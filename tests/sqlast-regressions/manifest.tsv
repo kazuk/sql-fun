@@ -108,6 +108,7 @@ constraint-application-18	project	constraint-application-18.sql	2	18,19
 privilege-statements	project	privilege-statements.sql	17	17,18,19
 foreign-data-wrapper	project	foreign-data-wrapper.sql	18	17,18,19
 foreign-server	project	foreign-server.sql	4	17,18,19
+user-mapping	project	user-mapping.sql	11	17,18,19
 access-methods	project	access-methods.sql	3	17,18,19
 drop-function	project	drop-function.sql	9	17,18,19
 drop-operator	project	drop-operator.sql	11	17,18,19

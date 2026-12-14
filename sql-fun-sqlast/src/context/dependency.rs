@@ -1,6 +1,6 @@
 //! Direct, target-side catalog dependency registrations.
 
-use crate::sem::SequenceId;
+use crate::sem::{SequenceId, UserMappingIdentity};
 use crate::{
     context::{BaseParseContext, ParseContext, SchemaFileContext},
     identifier::CanonicalIdentifier,
@@ -100,6 +100,8 @@ pub enum DependencyIdentity {
     ForeignDataWrapper(String),
     /// A foreign server identified by its exact database-wide name.
     ForeignServer(String),
+    /// A mapping identified by server and local principal.
+    UserMapping(UserMappingIdentity),
     /// A PostgreSQL operator class qualified by name and index access method.
     OperatorClass(FullName, String),
     /// A PostgreSQL operator family qualified by name and index access method.
@@ -177,6 +179,9 @@ impl DependencyIdentity {
         Self::ForeignDataWrapper(name.to_owned())
     }
 
+    pub(crate) fn user_mapping(key: &UserMappingIdentity) -> Self {
+        Self::UserMapping(key.clone())
+    }
     pub(crate) fn foreign_server(name: &str) -> Self {
         Self::ForeignServer(name.to_owned())
     }
@@ -282,6 +287,9 @@ impl DependencyIdentity {
             | Self::ForeignServer(name) => {
                 return Some((&FullName::from_local_name(name)).into());
             }
+            Self::UserMapping(key) => {
+                return Some((&FullName::from_local_name(&key.display_name())).into());
+            }
             Self::Language(name) => return Some(name.into()),
             Self::Operator(identity) => {
                 return identity.name().full_name().as_ref().map(Into::into);
@@ -343,6 +351,7 @@ impl DependencyIdentity {
             | Self::EventTrigger(_)
             | Self::ForeignDataWrapper(_)
             | Self::ForeignServer(_)
+            | Self::UserMapping(_)
             | Self::Language(_)
             | Self::Sequence(_)
             | Self::Table(_)

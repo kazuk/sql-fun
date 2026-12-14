@@ -1,0 +1,100 @@
+[
+  {
+    "name": "duplicate",
+    "sql": "CREATE USER MAPPING FOR CURRENT_USER SERVER mapped",
+    "expected": {
+      "diagnostics": [
+        "invalid_user_mapping"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "skip-duplicate",
+    "sql": "CREATE USER MAPPING IF NOT EXISTS FOR USER SERVER mapped",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "session",
+    "sql": "CREATE USER MAPPING FOR SESSION_USER SERVER mapped",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-role",
+    "sql": "CREATE USER MAPPING FOR missing1577 SERVER mapped",
+    "expected": {
+      "diagnostics": [
+        "invalid_user_mapping"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-server",
+    "sql": "CREATE USER MAPPING IF NOT EXISTS FOR PUBLIC SERVER absent",
+    "expected": {
+      "diagnostics": [
+        "invalid_user_mapping"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-mapping",
+    "sql": "DROP USER MAPPING FOR PUBLIC SERVER mapped",
+    "expected": {
+      "diagnostics": [
+        "invalid_user_mapping"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "skip-role",
+    "sql": "DROP USER MAPPING IF EXISTS FOR missing1577 SERVER mapped",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "skip-server",
+    "sql": "DROP USER MAPPING IF EXISTS FOR PUBLIC SERVER absent",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "skip-mapping",
+    "sql": "DROP USER MAPPING IF EXISTS FOR PUBLIC SERVER mapped",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "restrict",
+    "sql": "DROP EXTENSION hstore RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "drop_extension_dependency"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cascade",
+    "sql": "DROP EXTENSION hstore CASCADE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  }
+]

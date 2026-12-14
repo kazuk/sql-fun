@@ -47,6 +47,7 @@ mod rule;
 mod sqlite;
 mod traversal;
 mod trigger;
+mod user_mapping;
 pub(crate) mod validation;
 
 pub use self::create_type::{EnumChange, EnumPosition, EnumValueAddition, EnumValueRename};
@@ -86,6 +87,7 @@ pub use self::{
         ForeignKeyMatchType, GeneratedColumnMode, IdentityColumnMode, ObjectKind, Validity,
     },
     public::{CommonTableExpression, Statement, StatementKind, WithClause},
+    user_mapping::UserMapping,
 };
 use crate::{
     StringSpan,
@@ -395,6 +397,7 @@ pub(crate) enum StatementNode {
     CreateEventTrigger(event_trigger::EventTrigger),
     ForeignDataWrapper(ForeignDataWrapper),
     ForeignServer(ForeignServer),
+    UserMapping(UserMapping),
     ForeignTable(ForeignTable),
     AlterRelation(AlterRelation),
 }

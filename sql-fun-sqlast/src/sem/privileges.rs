@@ -181,21 +181,35 @@ impl PrivilegeRole {
         context: &impl ParseContext,
         problems: &mut Vec<PrivilegeProblem>,
     ) -> Self {
+        let role = Self::lookup(ast, context);
+        if role == Self::Public && !public_allowed {
+            problems.push(PrivilegeProblem::PublicNotAllowed);
+        }
+        if let Some(name) = role.missing_name() {
+            problems.push(PrivilegeProblem::MissingRole(name.to_owned()));
+        }
+        role
+    }
+
+    pub(super) const fn missing_name(&self) -> Option<&str> {
+        match self {
+            Self::Role(role) if role.resolved_role().is_none() => role.name(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn lookup(ast: &PrivilegeGrantee, context: &impl ParseContext) -> Self {
         let specification = match ast.keyword() {
             Some("CURRENT_ROLE") => OwnerSpecification::current_role(),
             Some("CURRENT_USER") => OwnerSpecification::current_user(),
             Some("SESSION_USER") => OwnerSpecification::session_user(),
             _ => {
                 let Some(name) = ast.name() else {
-                    if !public_allowed {
-                        problems.push(PrivilegeProblem::PublicNotAllowed);
-                    }
                     return Self::Public;
                 };
                 if let Some(role) = context.role_by_name(name) {
                     OwnerSpecification::role(role)
                 } else {
-                    problems.push(PrivilegeProblem::MissingRole(name.to_owned()));
                     OwnerSpecification::named(name)
                 }
             }

@@ -555,6 +555,9 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::ForeignServerInfoRead for $context {
+            fn has_user_mapping(&self, key: &crate::sem::UserMappingIdentity) -> bool {
+                self.$catalog().has_user_mapping(key)
+            }
             fn foreign_server(&self, name: &str) -> Option<&crate::sem::ForeignServerDefinition> {
                 self.$catalog().foreign_server(name)
             }

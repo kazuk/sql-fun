@@ -948,6 +948,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A rejected user mapping operation.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidUserMapping": {
+                      "$ref": "#/$defs/UserMappingProblem"
+                    }
+                  },
+                  "required": [
+                    "InvalidUserMapping"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A rejected PostgreSQL base type definition.",
                   "type": "object",
                   "properties": {
@@ -4064,6 +4077,83 @@
                   },
                   "required": [
                     "DuplicateOption"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "UserMappingProblem": {
+              "description": "Failure to resolve or change a PostgreSQL user mapping.",
+              "oneOf": [
+                {
+                  "description": "Unknown named local role.",
+                  "type": "object",
+                  "properties": {
+                    "MissingRole": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "MissingRole"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Unknown server.",
+                  "type": "object",
+                  "properties": {
+                    "MissingServer": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "MissingServer"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The pair already has a mapping.",
+                  "type": "object",
+                  "properties": {
+                    "Duplicate": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "Duplicate"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The pair has no mapping.",
+                  "type": "object",
+                  "properties": {
+                    "Missing": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "Missing"
                   ],
                   "additionalProperties": false
                 }
@@ -8083,6 +8173,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A rejected user mapping operation.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidUserMapping": {
+                      "$ref": "#/$defs/UserMappingProblem"
+                    }
+                  },
+                  "required": [
+                    "InvalidUserMapping"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A rejected PostgreSQL base type definition.",
                   "type": "object",
                   "properties": {
@@ -11199,6 +11302,83 @@
                   },
                   "required": [
                     "DuplicateOption"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "UserMappingProblem": {
+              "description": "Failure to resolve or change a PostgreSQL user mapping.",
+              "oneOf": [
+                {
+                  "description": "Unknown named local role.",
+                  "type": "object",
+                  "properties": {
+                    "MissingRole": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "MissingRole"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Unknown server.",
+                  "type": "object",
+                  "properties": {
+                    "MissingServer": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "MissingServer"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The pair already has a mapping.",
+                  "type": "object",
+                  "properties": {
+                    "Duplicate": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "Duplicate"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The pair has no mapping.",
+                  "type": "object",
+                  "properties": {
+                    "Missing": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "Missing"
                   ],
                   "additionalProperties": false
                 }
@@ -14854,6 +15034,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A rejected user mapping operation.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidUserMapping": {
+                      "$ref": "#/$defs/UserMappingProblem"
+                    }
+                  },
+                  "required": [
+                    "InvalidUserMapping"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A rejected PostgreSQL base type definition.",
                   "type": "object",
                   "properties": {
@@ -17970,6 +18163,83 @@
                   },
                   "required": [
                     "DuplicateOption"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "UserMappingProblem": {
+              "description": "Failure to resolve or change a PostgreSQL user mapping.",
+              "oneOf": [
+                {
+                  "description": "Unknown named local role.",
+                  "type": "object",
+                  "properties": {
+                    "MissingRole": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "MissingRole"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Unknown server.",
+                  "type": "object",
+                  "properties": {
+                    "MissingServer": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "MissingServer"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The pair already has a mapping.",
+                  "type": "object",
+                  "properties": {
+                    "Duplicate": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "Duplicate"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The pair has no mapping.",
+                  "type": "object",
+                  "properties": {
+                    "Missing": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "Missing"
                   ],
                   "additionalProperties": false
                 }

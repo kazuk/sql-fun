@@ -17,7 +17,7 @@ use crate::{
         DropView, EngineFeatureValidation, EventTriggerChange, ExtensionMembershipChange,
         InsertStatement, MergeStatement, ObjectPrivilegeChange, ParameterConstraints,
         RelationAlteration, RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance,
-        UpdateStatement, VariableSet, cast::CreateCast,
+        UpdateStatement, UserMappingChange, VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -131,6 +131,9 @@ impl SemAst {
             AstStatementNode::DefaultPrivileges(_) => {
                 todo!("ALTER DEFAULT PRIVILEGES interpretation (#955)")
             }
+            AstStatementNode::UserMapping(ast) => Ok(Self::user_mapping(
+                UserMappingChange::analyze(ast, context)?,
+            )),
             AstStatementNode::ForeignServer(ast) => Ok(Self::create_foreign_server(
                 CreateForeignServer::analyze(ast, context)?,
             )),
@@ -297,6 +300,9 @@ impl SemAst {
                     Self::ObjectPrivileges(change),
                     context,
                 ))
+            }
+            AstStatementNode::UserMapping(ast) => {
+                UserMappingChange::analyze_and_apply(ast, context)
             }
             AstStatementNode::ForeignServer(ast) => {
                 CreateForeignServer::analyze_and_apply(ast, context)

@@ -15,11 +15,46 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, CreateForeignDataWrapper, ExtensionMembershipChange,
-        ForeignServerDefinition, OwnershipIdentity,
+        ForeignServerDefinition, OwnershipIdentity, UserMappingIdentity,
     },
 };
 
+/// Local overrides, including tombstones for mappings inherited from the base.
+#[derive(Debug, Default, Clone)]
+pub(super) struct UserMappings(std::collections::HashMap<UserMappingIdentity, bool>);
+impl UserMappings {
+    fn contains(&self, key: &UserMappingIdentity, base: &impl ForeignServerInfoRead) -> bool {
+        self.0
+            .get(key)
+            .copied()
+            .unwrap_or_else(|| base.has_user_mapping(key))
+    }
+    fn insert(&mut self, key: &UserMappingIdentity) {
+        self.0.insert(key.clone(), true);
+    }
+    fn remove(&mut self, key: &UserMappingIdentity) {
+        self.0.insert(key.clone(), false);
+    }
+}
+
+impl CatalogDependent for UserMappingIdentity {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        _source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        context.inner.catalog.user_mappings.remove(self);
+        Ok(())
+    }
+}
+
 impl crate::context::ForeignServerInfoRead for SchemaCatalog {
+    fn has_user_mapping(&self, key: &UserMappingIdentity) -> bool {
+        self.user_mappings.contains(key, &self.base)
+    }
     fn foreign_server(&self, name: &str) -> Option<&ForeignServerDefinition> {
         if let Some(definition) = self.foreign_servers.get(name) {
             definition.as_ref()
@@ -30,6 +65,21 @@ impl crate::context::ForeignServerInfoRead for SchemaCatalog {
 }
 
 impl crate::context::ForeignServerInfoWrite for SchemaFileContext {
+    fn register_user_mapping(&mut self, key: &UserMappingIdentity) {
+        self.inner.catalog.user_mappings.insert(key);
+        self.register_dependency(
+            DependencyIdentity::foreign_server(key.server()),
+            DependencyRegistration::new(
+                DependencyIdentity::user_mapping(key),
+                DependencyKind::Normal,
+                Arc::new(key.clone()),
+            ),
+        );
+    }
+    fn remove_user_mapping(&mut self, key: &UserMappingIdentity) {
+        self.inner.catalog.user_mappings.remove(key);
+        self.clear_dependencies(&DependencyIdentity::user_mapping(key));
+    }
     fn register_foreign_server(&mut self, definition: &ForeignServerDefinition) {
         self.inner
             .catalog

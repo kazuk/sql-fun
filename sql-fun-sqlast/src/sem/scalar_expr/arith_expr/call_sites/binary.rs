@@ -4,10 +4,24 @@ use crate::{
         AnalysisError, AnalysisProblem, BinaryOperatorDefinition, OperatorIdentity, ParseContext,
         ResolvedOperator, SemScalarExpr, TypeReference,
         parameter_resolution::ParameterResolution,
-        scalar_expr::arith_expr::{ArithExpr, call_sites::binary_is_not_null},
+        scalar_expr::arith_expr::ArithExpr,
         traversal::{SemanticVisitor, SemanticVisitorMut, optional, visit_optional},
     },
 };
+
+fn binary_is_not_null(left: &SemScalarExpr, right: &SemScalarExpr) -> Option<bool> {
+    if let Some(l) = left.is_not_null() {
+        if !l {
+            Some(false)
+        } else if let Some(r) = right.is_not_null() {
+            if r { Some(true) } else { Some(false) }
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BinaryOpCallSite {

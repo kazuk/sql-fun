@@ -11,18 +11,3 @@ pub use self::{
     left_unary::LeftUnaryCallSite,
     right_unary::RightUnaryCallSite,
 };
-use crate::sem::SemScalarExpr;
-
-fn binary_is_not_null(left: &SemScalarExpr, right: &SemScalarExpr) -> Option<bool> {
-    if let Some(l) = left.is_not_null() {
-        if !l {
-            Some(false)
-        } else if let Some(r) = right.is_not_null() {
-            if r { Some(true) } else { Some(false) }
-        } else {
-            None
-        }
-    } else {
-        None
-    }
-}

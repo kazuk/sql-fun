@@ -485,14 +485,23 @@ directly:
   before implementation begins. For each planned addition, check whether it
   changes what the reader needs to know or do. Recheck this when reviewing the
   final documentation diff.
-- Whenever work discovers an unimplemented SQL feature or limitation, either
-  leave it unimplemented and create or update a tracking GitHub issue **and**
-  update the corresponding user-facing SQL Analysis Reference page in the same
-  work, or complete the full relevant behavior within the authorized scope with
-  regression tests and documentation of the supported behavior. For a remaining
-  limitation, describe the specific observable behavior and link its issue;
-  a general partial-support disclaimer or internal-only note is insufficient.
-  No unimplemented note is required when no limitation remains.
+- When work discovers a SQL analysis limitation, describe the specific
+  observable behavior on the corresponding user-facing SQL Analysis Reference
+  page in the same work. A general partial-support disclaimer or internal-only
+  note is insufficient.
+  - For unfinished behavior, create or update a GitHub tracking issue and link
+    it from that description. This applies to behavior intended for future
+    implementation and whenever the maintainer has not decided its scope.
+  - Only the maintainer may explicitly designate a limitation as intentional,
+    including behavior outside sql-fun's static analysis scope. Agents must
+    never make this decision independently. Once the maintainer has made that
+    decision, the documented limitation requires no ongoing tracking issue or
+    issue link. A documentation-only PR may close the issue recording the
+    decision.
+  - If the full relevant behavior is implemented within the authorized scope
+    in the same work, include regression tests and document the supported
+    behavior. No tracking issue or limitation note is required when no
+    limitation remains.
 - When an implementation completes an existing limitation, update or remove its
   obsolete limitation text as part of that implementation.
 - Verify actual support against the current code and maintained tests, including

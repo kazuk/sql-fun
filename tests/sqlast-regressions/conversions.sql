@@ -13,3 +13,4 @@ CREATE EXTENSION callback_probe;
 ALTER EXTENSION callback_probe ADD FUNCTION public.callback(integer, integer, cstring, internal, integer, boolean);
 CREATE EXTENSION sibling_probe;
 ALTER EXTENSION sibling_probe ADD FUNCTION public.callback(integer);
+CREATE CONVERSION public.published FOR 'KOI8R' TO 'WIN1251' FROM pg_catalog.koi8r_to_win1251;

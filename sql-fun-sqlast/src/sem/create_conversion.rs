@@ -4,12 +4,11 @@ use ::sql_fun_core::analysis_problem::{ConversionProblem, DuplicateDefaultConver
 
 use crate::{
     AstAndContextPair,
-    ast::{ObjectKind, conversion::CreateConversion as Syntax},
+    ast::conversion::CreateConversion as Syntax,
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, DefaultConversionKey, EncodingPair, OwnershipIdentity,
-        SemAst, TypeReference,
+        AnalysisError, AnalysisProblem, DefaultConversionKey, EncodingPair, SemAst,
         search_path::{postgres_creation_schema, postgres_local_name},
     },
 };
@@ -19,7 +18,7 @@ use crate::{
 pub struct ConversionDefinition {
     name: FullName,
     encodings: EncodingPair,
-    routine: OwnershipIdentity,
+    callback: Vec<String>,
     default: bool,
 }
 
@@ -34,9 +33,9 @@ impl ConversionDefinition {
         self.encodings
     }
 
-    /// The exact routine overload that implements the conversion.
-    pub const fn routine(&self) -> &OwnershipIdentity {
-        &self.routine
+    /// Callback identifier components as written, without routine resolution.
+    pub fn callback(&self) -> &[String] {
+        &self.callback
     }
 
     pub(crate) fn default_key(&self) -> Option<DefaultConversionKey> {
@@ -69,12 +68,6 @@ pub enum ConversionFailure {
     UnknownDestinationEncoding(String),
     /// `SQL_ASCII` cannot be either endpoint of a conversion.
     SqlAscii,
-    /// The written routine name cannot identify a local object.
-    InvalidRoutineName(String),
-    /// No routine matches the fixed conversion function signature.
-    MissingRoutine(FullName),
-    /// The routine exists but does not return integer.
-    InvalidReturnType(FullName),
     /// The conversion name is occupied.
     DuplicateName(FullName),
     /// A default already exists for the ordered encoding pair in this schema.
@@ -92,9 +85,6 @@ impl From<&ConversionFailure> for ConversionProblem {
             ConversionFailure::UnknownDestinationEncoding(value) => {
                 Self::UnknownDestinationEncoding(value.clone())
             }
-            ConversionFailure::InvalidRoutineName(value) => Self::InvalidRoutineName(value.clone()),
-            ConversionFailure::MissingRoutine(value) => Self::MissingRoutine(value.into()),
-            ConversionFailure::InvalidReturnType(value) => Self::InvalidReturnType(value.into()),
             ConversionFailure::DuplicateName(value) => Self::DuplicateName(value.into()),
             ConversionFailure::SqlAscii => Self::SqlAscii,
             ConversionFailure::DuplicateDefault(key) => {
@@ -116,19 +106,13 @@ impl std::fmt::Display for ConversionFailure {
 
 impl std::error::Error for ConversionFailure {}
 
-/// Analyzed conversion declaration, including its bound routine and applicability.
+/// Analyzed conversion declaration, including its applicability.
 #[derive(Clone, Debug)]
 pub struct CreateConversion {
-    routine: Option<OwnershipIdentity>,
     applicability: Result<ConversionDefinition, ConversionFailure>,
 }
 
 impl CreateConversion {
-    /// Exact overload, when resolved, even if the declaration is inapplicable.
-    pub const fn routine(&self) -> Option<&OwnershipIdentity> {
-        self.routine.as_ref()
-    }
-
     /// Definition to publish or the reason the declaration cannot be applied.
     pub const fn applicability(&self) -> &Result<ConversionDefinition, ConversionFailure> {
         &self.applicability
@@ -138,23 +122,14 @@ impl CreateConversion {
         syntax: &Syntax,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
-        let routine = resolve_routine(syntax, context);
-        let identity = match &routine {
-            Ok((identity, _)) => Some(identity.clone()),
-            Err(_) => None,
-        };
         let applicability = resolve_target(syntax, context)
             .and_then(|name| conversion_encodings(syntax, context).map(|pair| (name, pair)))
             .and_then(|(name, encodings)| {
-                let (routine, correct_return_type) = routine?;
-                if !correct_return_type {
-                    return Err(ConversionFailure::InvalidReturnType(routine.name().clone()));
-                }
                 check_duplicate(&name, encodings, syntax.is_default(), context)?;
                 Ok(ConversionDefinition {
                     name,
                     encodings,
-                    routine,
+                    callback: syntax.function().parts().to_vec(),
                     default: syntax.is_default(),
                 })
             });
@@ -164,10 +139,7 @@ impl CreateConversion {
                 None,
             ))?;
         }
-        Ok(Self {
-            routine: identity,
-            applicability,
-        })
+        Ok(Self { applicability })
     }
 
     pub(crate) fn analyze_and_apply<C: ParseContext>(
@@ -204,33 +176,6 @@ fn conversion_encodings(
     let major = context.postgres_version().map(|version| version.major());
     let (source, destination) = syntax.encodings();
     EncodingPair::parse(source, destination, major)
-}
-
-fn resolve_routine(
-    syntax: &Syntax,
-    context: &impl ParseContext,
-) -> Result<(OwnershipIdentity, bool), ConversionFailure> {
-    let written = syntax.function().parts();
-    let name = postgres_local_name(written, context)
-        .map_err(|_| ConversionFailure::InvalidRoutineName(written.join(".")))?;
-    let builtin =
-        |name| TypeReference::concrete_type_ref(&FullName::with_schema("pg_catalog", name), false);
-    let arguments =
-        ["int4", "int4", "cstring", "internal", "int4", "bool"].map(|name| Some(builtin(name)));
-    let resolved = context
-        .find_exact_function(&name, &arguments)
-        .ok_or(ConversionFailure::MissingRoutine(name))?;
-    let identity = OwnershipIdentity::with_arguments(
-        ObjectKind::FUNCTION,
-        resolved.name(),
-        &resolved.overload().identity_arguments(),
-    );
-    let correct_return_type = resolved
-        .overload()
-        .ret_type()
-        .as_ref()
-        .is_some_and(|ty| ty.same_catalog_type(&builtin("int4"), context));
-    Ok((identity, correct_return_type))
 }
 
 fn check_duplicate(

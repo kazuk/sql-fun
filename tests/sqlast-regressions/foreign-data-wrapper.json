@@ -62,22 +62,18 @@
     }
   },
   {
-    "name": "invalid-handler-return",
+    "name": "opaque-handler-return",
     "sql": "CREATE FOREIGN DATA WRAPPER wrapper HANDLER pg_catalog.version",
     "expected": {
-      "diagnostics": [
-        "foreign_data_wrapper_invalid_definition"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
   {
-    "name": "invalid-handler-signature",
+    "name": "opaque-handler-signature",
     "sql": "CREATE FOREIGN DATA WRAPPER wrapper HANDLER pg_catalog.fdw_handler_in",
     "expected": {
-      "diagnostics": [
-        "foreign_data_wrapper_invalid_definition"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },
@@ -135,6 +131,32 @@
     "expected": {
       "diagnostics": [
         "foreign_data_wrapper_invalid_definition"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "opaque-missing-handler-with-nonvoid-validator",
+    "sql": "CREATE FOREIGN DATA WRAPPER wrapper HANDLER missing_handler VALIDATOR public.validator",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "handler-provider-restrict",
+    "sql": "DROP EXTENSION handler_provider RESTRICT",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "validator-provider-restrict",
+    "sql": "DROP EXTENSION validator_provider RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "drop_extension_dependency"
       ],
       "columns": []
     }

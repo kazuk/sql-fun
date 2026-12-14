@@ -22,14 +22,20 @@ An operator family can be added to or detached from an extension with
 families are removed and their names are available for reuse with the same
 access method.
 
-Removing a sort family also removes GiST and SP-GiST ordering registrations
-that reference it. Those references alone leave the containing family, any
-declaring operator class, and the operator itself available. Schema analysis
-also treats custom access methods' ordering references as automatic
-dependencies. A custom PostgreSQL handler can require a sort family and block
-a drop with `RESTRICT` in cases where analysis removes only the ordering
-registration. This difference is tracked in
-[#1565](https://github.com/kazuk/sql-fun/issues/1565).
+Schema analysis treats each `FOR ORDER BY` reference to a sort family as an
+automatic dependency. Removing the sort family removes the ordering
+registration. That reference alone leaves the containing operator family,
+any declaring operator class, and the operator itself available. This matches
+the behavior observed for GiST and SP-GiST on PostgreSQL 17–19.
+
+For custom index access methods, PostgreSQL's
+[native handler callbacks](https://www.postgresql.org/docs/18/index-functions.html)
+can adjust operator family member dependencies. SQL declarations alone cannot
+reveal those adjustments, so sql-fun assumes the same automatic dependency.
+The [PostgreSQL source](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/commands/opclasscmds.c#L1524-L1570)
+shows that a member can instead require the sort family. In that case,
+PostgreSQL may block a drop under `RESTRICT` or remove additional dependent
+objects under `CASCADE` where sql-fun removes only the ordering registration.
 
 A standalone `CREATE OPERATOR FAMILY` declaration in commands that render
 SQL reports `query_deparse`. Schema files can still declare the family.

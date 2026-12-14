@@ -482,6 +482,13 @@ pub(crate) fn model_definitions<C: BaseParseContext + ?Sized>(
     name: &FullName,
 ) -> Vec<OwnedObjectDefinition> {
     match kind {
+        ObjectKind::EVENT_TRIGGER => context
+            .event_trigger(name.name().as_str())
+            .map(|trigger| {
+                OwnedObjectDefinition::new(&OwnershipIdentity::named(kind, name), trigger.owner())
+            })
+            .into_iter()
+            .collect(),
         ObjectKind::TABLE => table_definitions(context, kind, name),
         ObjectKind::SEQUENCE => sequence_definitions(context, kind, name),
         ObjectKind::MATERIALIZED_VIEW | ObjectKind::VIEW => view_definitions(context, kind, name),

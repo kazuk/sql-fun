@@ -28,8 +28,8 @@ repeated tag values are accepted. A rejected declaration reports
 `ALTER EXTENSION … DROP EVENT TRIGGER` detaches it and preserves the declaration.
 A [drop of its owning extension] removes the trigger from subsequent analysis.
 Routine removal through `DROP FUNCTION` is tracked in [#1185][drop-function].
-Standalone `ALTER EVENT TRIGGER` and `DROP EVENT TRIGGER` are tracked in
-[#1571][standalone-ddl].
+See [ALTER EVENT TRIGGER and DROP EVENT TRIGGER](alter-event-trigger.md) for
+changes to an existing declaration.
 
 Schema analysis retains the event, tag filter and function binding. PostgreSQL
 checks the creator's privileges and executes event trigger functions at runtime.
@@ -37,4 +37,3 @@ checks the creator's privileges and executes event trigger functions at runtime.
 [drop of its owning extension]: drop-extension.md
 [trigger_invalid_definition]: ../../diagnostics/trigger_invalid_definition.md
 [drop-function]: https://github.com/kazuk/sql-fun/issues/1185
-[standalone-ddl]: https://github.com/kazuk/sql-fun/issues/1571

@@ -237,6 +237,10 @@ pub enum StatementKind {
     Table,
     /// ALTER DEFAULT PRIVILEGES syntax; interpretation is separate.
     DefaultPrivileges,
+    /// ALTER EVENT TRIGGER.
+    AlterEventTrigger,
+    /// DROP EVENT TRIGGER.
+    DropEventTrigger,
     /// CREATE EVENT TRIGGER.
     CreateEventTrigger,
     /// CREATE FOREIGN DATA WRAPPER syntax.
@@ -315,6 +319,8 @@ impl std::fmt::Display for StatementKind {
             Self::TableAs => "query-backed relation definition",
             Self::Table => "CREATE TABLE",
             Self::DefaultPrivileges => "ALTER DEFAULT PRIVILEGES",
+            Self::AlterEventTrigger => "ALTER EVENT TRIGGER",
+            Self::DropEventTrigger => "DROP EVENT TRIGGER",
             Self::CreateEventTrigger => "CREATE EVENT TRIGGER",
             Self::ForeignDataWrapper => "CREATE FOREIGN DATA WRAPPER",
             Self::ForeignServer => "CREATE SERVER",
@@ -565,6 +571,8 @@ impl StatementNode {
             Self::TableAs(_) => StatementKind::table_as(),
             Self::Table(_) => StatementKind::table(),
             Self::DefaultPrivileges(_) => StatementKind::default_privileges(),
+            Self::AlterEventTrigger(_) => StatementKind::AlterEventTrigger,
+            Self::DropEventTrigger(_) => StatementKind::DropEventTrigger,
             Self::CreateEventTrigger(_) => StatementKind::CreateEventTrigger,
             Self::ForeignDataWrapper(_) => StatementKind::foreign_data_wrapper(),
             Self::ForeignServer(_) => StatementKind::ForeignServer,

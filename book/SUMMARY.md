@@ -81,6 +81,7 @@
     - [CREATE RULE / DROP RULE](./sql-analysis/statements/rules.md)
     - [CREATE TRIGGER / DROP TRIGGER](./sql-analysis/statements/triggers.md)
     - [CREATE EVENT TRIGGER](./sql-analysis/statements/create-event-trigger.md)
+    - [ALTER EVENT TRIGGER and DROP EVENT TRIGGER](./sql-analysis/statements/alter-event-trigger.md)
     - [CREATE TYPE](./sql-analysis/statements/create-type.md)
     - [CREATE and DROP COLLATION](./sql-analysis/statements/collation.md)
     - [CREATE CONVERSION](./sql-analysis/statements/create-conversion.md)

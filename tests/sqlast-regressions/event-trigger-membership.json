@@ -88,5 +88,40 @@
     "name": "ddl-tags-added-in-postgres-17",
     "sql": "CREATE EVENT TRIGGER tag_probe_8 ON sql_drop WHEN TAG IN ('REINDEX', 'LOGIN') EXECUTE FUNCTION public.event_trigger_callback()",
     "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "rename-retires-old-name",
+    "sql": "ALTER EVENT TRIGGER before_rename ENABLE",
+    "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  },
+  {
+    "name": "rename-rejects-existing-name",
+    "sql": "ALTER EVENT TRIGGER bound_trigger RENAME TO \"Kept Trigger\"",
+    "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  },
+  {
+    "name": "extension-prevents-direct-drop",
+    "sql": "DROP EVENT TRIGGER IF EXISTS bound_trigger CASCADE",
+    "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  },
+  {
+    "name": "renamed-member-can-be-detached",
+    "sql": "ALTER EXTENSION cube DROP EVENT TRIGGER bound_trigger",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "explicit-drop-masks-name",
+    "sql": "DROP EVENT TRIGGER temporary_trigger",
+    "expected": {"diagnostics": ["trigger_invalid_definition"], "columns": []}
+  },
+  {
+    "name": "missing-drop-if-exists",
+    "sql": "DROP EVENT TRIGGER IF EXISTS temporary_trigger",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "symbolic-owner",
+    "sql": "ALTER EVENT TRIGGER bound_trigger OWNER TO SESSION_USER",
+    "expected": {"diagnostics": [], "columns": []}
   }
 ]

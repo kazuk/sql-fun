@@ -52,6 +52,8 @@ mod create_domain;
 mod create_enum_type;
 mod create_event_trigger;
 mod create_foreign_data_wrapper;
+pub use crate::ast::event_trigger::{EventTriggerAction, EventTriggerDrop, EventTriggerMode};
+pub use create_event_trigger::EventTriggerChange;
 pub use create_event_trigger::{CreateEventTrigger, EventTriggerDefinition, EventTriggerEvent};
 mod create_foreign_server;
 mod create_function;
@@ -468,6 +470,8 @@ pub enum SemAst {
     CreateOperatorFamily(Box<CreateOperatorFamily>),
     /// PostgreSQL operator family membership change.
     AlterOperatorFamily(Box<AlterOperatorFamily>),
+    /// An analyzed PostgreSQL event trigger modification or removal.
+    EventTriggerChange(Box<EventTriggerChange>),
     /// An analyzed PostgreSQL event trigger declaration.
     CreateEventTrigger(Box<CreateEventTrigger>),
     /// An analyzed PostgreSQL foreign-data wrapper declaration.
@@ -601,6 +605,10 @@ pub enum SemAst {
 }
 
 impl SemAst {
+    fn event_trigger_change(change: EventTriggerChange) -> Self {
+        Self::EventTriggerChange(Box::new(change))
+    }
+
     pub(crate) fn visit_references<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
@@ -658,6 +666,7 @@ impl SemAst {
             Self::CreateRule(rule) => rule.visit_references(visitor),
             Self::CreateTrigger(trigger) => trigger.visit_references(visitor),
             Self::CreateLanguage(language) => language.visit_references(visitor),
+            Self::EventTriggerChange(_) => Ok(()),
             Self::CreateEventTrigger(trigger) => {
                 if let Some(function) = trigger.function() {
                     visitor.schema_function(function.name())?;

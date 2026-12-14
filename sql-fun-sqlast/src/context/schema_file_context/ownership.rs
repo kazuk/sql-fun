@@ -1,8 +1,8 @@
 use crate::{
     ast::ObjectKind,
     context::{
-        GetSourcePathWithSpanOpt, OwnershipInfoRead, RoleInfoRead, SequenceInfoRead, TableInfoRead,
-        TypeInfoRead, ViewInfoRead,
+        EventTriggerInfoRead, GetSourcePathWithSpanOpt, OwnershipInfoRead, RoleInfoRead,
+        SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
@@ -113,11 +113,16 @@ impl OwnershipInfoRead for SchemaCatalog {
             return Vec::new();
         }
         let local_name = name.name().as_str();
-        if (kind == ObjectKind::FOREIGN_DATA_WRAPPER
+        if (kind == ObjectKind::EVENT_TRIGGER
             && self
-                .foreign_data_wrappers
+                .event_triggers
                 .get(local_name)
                 .is_some_and(Option::is_none))
+            || (kind == ObjectKind::FOREIGN_DATA_WRAPPER
+                && self
+                    .foreign_data_wrappers
+                    .get(local_name)
+                    .is_some_and(Option::is_none))
             || (kind == ObjectKind::FOREIGN_SERVER
                 && self
                     .foreign_servers
@@ -353,6 +358,7 @@ impl SchemaFileContext {
         };
         let owner = alteration.owner();
         match identity.kind() {
+            ObjectKind::EVENT_TRIGGER => self.change_event_trigger_owner(identity, owner),
             ObjectKind::TABLE => self.change_table_owner(identity, owner),
             ObjectKind::SEQUENCE => self.change_sequence_owner(identity, owner)?,
             ObjectKind::MATERIALIZED_VIEW | ObjectKind::VIEW => {
@@ -367,6 +373,23 @@ impl SchemaFileContext {
         }
         Ok(self)
     }
+    fn change_event_trigger_owner(
+        &mut self,
+        identity: &OwnershipIdentity,
+        owner: &OwnerSpecification,
+    ) {
+        let name = identity.name().name().as_str();
+        if let Some(mut definition) = self.event_trigger(name).cloned() {
+            definition.change_owner(owner);
+            self.inner
+                .catalog
+                .event_triggers
+                .insert(name.to_owned(), Some(definition));
+        } else {
+            self.retain_owner_override(identity, owner);
+        }
+    }
+
     fn change_table_owner(&mut self, identity: &OwnershipIdentity, owner: &OwnerSpecification) {
         let name = identity.name();
         if let Some(mut definition) = self.get_table_impl(name).cloned() {

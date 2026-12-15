@@ -85,7 +85,7 @@ table-foreign-keys	project	table-foreign-keys.sql	9	17,18,19
 operator-names	builtin	-	21	17,18,19
 create-cast	project	create-cast.sql	47	17,18,19
 create-language	project	create-language.sql	9	17,18,19
-create-operator	project	create-operator.sql	42	17,18,19
+create-operator	project	create-operator.sql	43	17,18,19
 serial-original	project	serial-original.sql	2	17,18,19
 serial-family	project	serial-family.sql	24	17,18,19
 identity-sequences	project	identity-sequences.sql	20	17,18,19

@@ -43,6 +43,24 @@ Only ALTER statements with recorded parallel safety changes contribute
 locations. Builtins may have no recorded source. Dependency lists cover
 recorded direct relationships and can be incomplete.
 
+## Aggregates
+
+Run `sql-fun list-object --kind aggregate` and copy the complete
+`aggregate:` ID into `sql-fun describe-object`. Keep the argument and
+result types in the ID to select the same overload.
+
+Read the arguments in child order. Attributes show the result type and
+recorded parallel safety, owner and privilege declarations. For a schema
+aggregate, inspect `support.value` for the state type, transition function,
+optional final and combine functions, and sort operator. You can pass each
+function ID to `describe-object`. The sort operator is a name only.
+
+A null final function in a present support record means no final function
+was recorded. For builtins, `support.status` can be `not_retained`, so you
+cannot tell which functions were used. Attributes are partial because the
+initial condition is unavailable. Source locations, ALTER history and direct
+relationships have the same coverage limits as [functions](#functions).
+
 ## Ordinary views
 
 For a `view:` resource ID, attributes include declared view options, CHECK

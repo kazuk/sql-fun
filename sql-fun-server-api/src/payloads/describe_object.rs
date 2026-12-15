@@ -1,5 +1,6 @@
 //! Shared description envelope for schema catalog objects.
 
+mod aggregate;
 mod function;
 mod index;
 mod privilege;
@@ -13,6 +14,9 @@ pub use self::privilege::{
     DescribePrivilegeRole, DescribeRevokeOptions,
 };
 
+pub use self::aggregate::{
+    DescribeAggregateAttributes, DescribeAggregateDefinition, DescribeAggregateSupport,
+};
 pub use self::function::{
     DescribeFunctionAttributes, DescribeFunctionColumn, DescribeFunctionDefinition,
     DescribeFunctionMode, DescribeFunctionParallelSafety, DescribeFunctionParameter,
@@ -348,6 +352,8 @@ pub enum DescribeDefinition {
     Table(DescribeTableDefinition),
     /// An ordinary view.
     View(DescribeViewDefinition),
+    /// An aggregate overload.
+    Aggregate(DescribeAggregateDefinition),
     /// A function overload.
     Function(DescribeFunctionDefinition),
     /// A sequence.

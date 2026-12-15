@@ -7,7 +7,8 @@ use crate::{
         TypeInfoRead, ViewInfoRead,
         dependency::{
             CatalogDependent, DependencyEdge, DependencyIdentity, DependencyKind,
-            DependencyRegistration, DependencyRemovalSource, OperatorFamilySortIdentity,
+            DependencyRegistration, DependencyRemovalSource, DependencyTargets,
+            OperatorFamilySortIdentity,
         },
         rule_info::DependentRule,
         schema_file_context::{
@@ -202,31 +203,7 @@ impl SchemaFileContext {
 
 pub(super) struct DependencyRegistrationVisitor<'a> {
     catalog: &'a SchemaCatalog,
-    targets: Vec<DependencyIdentity>,
-}
-
-impl DependencyRegistrationVisitor<'_> {
-    fn add_target(&mut self, target: DependencyIdentity) {
-        if !self.targets.contains(&target) {
-            self.targets.push(target);
-        }
-    }
-
-    fn into_targets(mut self) -> Vec<DependencyIdentity> {
-        // PostgreSQL drops a redundant relation address when an attribute of it is present.
-        let column_relations: Vec<_> = self
-            .targets
-            .iter()
-            .filter_map(|target| match target {
-                DependencyIdentity::TableColumn(id, _) => Some(DependencyIdentity::Table(*id)),
-                DependencyIdentity::ViewColumn(id, _) => Some(DependencyIdentity::View(*id)),
-                _ => None,
-            })
-            .collect();
-        self.targets
-            .retain(|target| !column_relations.contains(target));
-        self.targets
-    }
+    targets: DependencyTargets,
 }
 
 impl ColumnReferenceKind {
@@ -261,12 +238,12 @@ impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
     }
 
     fn schema_table(&mut self, id: TableId) -> Result<(), AnalysisError> {
-        self.add_target(DependencyIdentity::Table(id));
+        self.targets.insert(DependencyIdentity::Table(id));
         Ok(())
     }
 
     fn schema_view(&mut self, id: ViewId) -> Result<(), AnalysisError> {
-        self.add_target(DependencyIdentity::View(id));
+        self.targets.insert(DependencyIdentity::View(id));
         Ok(())
     }
 
@@ -275,12 +252,14 @@ impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
         id: TableId,
         column: &ColumnName,
     ) -> Result<(), AnalysisError> {
-        self.add_target(DependencyIdentity::TableColumn(id, column.clone()));
+        self.targets
+            .insert(DependencyIdentity::TableColumn(id, column.clone()));
         Ok(())
     }
 
     fn schema_view_column(&mut self, id: ViewId, column: &ColumnName) -> Result<(), AnalysisError> {
-        self.add_target(DependencyIdentity::ViewColumn(id, column.clone()));
+        self.targets
+            .insert(DependencyIdentity::ViewColumn(id, column.clone()));
         Ok(())
     }
 
@@ -290,12 +269,13 @@ impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
                 .catalog
                 .composite_attribute_dependency(base, &ColumnName::from(member))
         {
-            self.add_target(target);
+            self.targets.insert(target);
         }
     }
 
     fn schema_routine(&mut self, identity: &OwnershipIdentity) -> Result<(), AnalysisError> {
-        self.add_target(DependencyIdentity::Routine(identity.clone().into()));
+        self.targets
+            .insert(DependencyIdentity::Routine(identity.clone().into()));
         Ok(())
     }
 
@@ -304,30 +284,23 @@ impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
     }
 
     fn schema_sequence(&mut self, id: SequenceId) -> Result<(), AnalysisError> {
-        let target = DependencyIdentity::Sequence(id);
-        if !self.targets.contains(&target) {
-            self.targets.push(target);
-        }
+        self.targets.insert(DependencyIdentity::Sequence(id));
         Ok(())
     }
 
     fn schema_collation(&mut self, name: &FullName) {
-        DependencyIdentity::collect_collation(&mut self.targets, name);
+        self.targets.insert(DependencyIdentity::collation(name));
     }
 
     fn operator_overload(&mut self, operator: &OperatorIdentity) {
-        let target = DependencyIdentity::operator(operator);
-        if !self.targets.contains(&target) {
-            self.targets.push(target);
-        }
+        self.targets.insert(DependencyIdentity::operator(operator));
     }
 
     fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
         if !reference.is_dynamic()
             && let Some(target) = self.catalog.catalog_type_dependency(reference)
-            && !self.targets.contains(&target)
         {
-            self.targets.push(target);
+            self.targets.insert(target);
         }
         Ok(())
     }
@@ -368,13 +341,14 @@ impl SchemaCatalog {
     pub(super) fn semantic_dependency_targets(
         &self,
         visit: impl FnOnce(&mut DependencyRegistrationVisitor<'_>) -> Result<(), AnalysisError>,
-    ) -> Result<Vec<DependencyIdentity>, AnalysisError> {
+    ) -> Result<DependencyTargets, AnalysisError> {
         let mut visitor = DependencyRegistrationVisitor {
             catalog: self,
-            targets: Vec::new(),
+            targets: DependencyTargets::default(),
         };
         visit(&mut visitor)?;
-        Ok(visitor.into_targets())
+        visitor.targets.remove_redundant_relations();
+        Ok(visitor.targets)
     }
 
     pub(super) fn refresh_semantic_dependencies(
@@ -382,7 +356,7 @@ impl SchemaCatalog {
         registration: DependencyRegistration,
         visit: impl FnOnce(&mut DependencyRegistrationVisitor<'_>) -> Result<(), AnalysisError>,
     ) -> Result<(), AnalysisError> {
-        let targets = self.semantic_dependency_targets(visit)?;
+        let targets = self.semantic_dependency_targets(visit)?.into_vec();
         self.clear_dependency_sources(registration.dependent());
         for target in targets {
             self.register_dependency(target, registration.clone());
@@ -1136,18 +1110,11 @@ pub(crate) fn table_dependency_targets(
         .chain(columns)
         .chain(keys)
         .chain(inline);
-    let mut targets = Vec::new();
     let expressions = table_expressions(table)
         .into_iter()
-        .flat_map(|(_, expression)| expression.targets());
-    for target in
-        expressions.chain(declarations.flat_map(|owner| catalog.dependency_targets(&owner)))
-    {
-        if !targets.contains(target) {
-            targets.push(target.clone());
-        }
-    }
-    targets
+        .map(|(_, expression)| expression.targets());
+    let declarations = declarations.map(|owner| catalog.dependency_targets(&owner));
+    DependencyTargets::union(expressions.chain(declarations)).into_vec()
 }
 
 fn table_expression_edges(table: &CreateTable) -> Vec<DependencyEdge> {

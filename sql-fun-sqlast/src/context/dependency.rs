@@ -164,6 +164,49 @@ impl CastIdentity {
     }
 }
 
+/// Exact targets in first-visit order. Each expression owns a separate collection.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DependencyTargets(Vec<DependencyIdentity>);
+
+impl DependencyTargets {
+    pub(super) fn insert(&mut self, target: DependencyIdentity) {
+        if !self.0.contains(&target) {
+            self.0.push(target);
+        }
+    }
+
+    pub(super) fn union<'a>(groups: impl IntoIterator<Item = &'a [DependencyIdentity]>) -> Self {
+        let mut targets = Self::default();
+        for target in groups.into_iter().flatten() {
+            targets.insert(target.clone());
+        }
+        targets
+    }
+
+    // PostgreSQL drops a redundant relation address when an attribute of it is present.
+    // Apply this within a single visit, never across independent declarations.
+    pub(super) fn remove_redundant_relations(&mut self) {
+        let relations: Vec<_> = self
+            .0
+            .iter()
+            .filter_map(|target| match target {
+                DependencyIdentity::TableColumn(id, _) => Some(DependencyIdentity::Table(*id)),
+                DependencyIdentity::ViewColumn(id, _) => Some(DependencyIdentity::View(*id)),
+                _ => None,
+            })
+            .collect();
+        self.0.retain(|target| !relations.contains(target));
+    }
+
+    pub(crate) fn as_slice(&self) -> &[DependencyIdentity] {
+        &self.0
+    }
+
+    pub(super) fn into_vec(self) -> Vec<DependencyIdentity> {
+        self.0
+    }
+}
+
 impl DependencyIdentity {
     /// Construct an unresolved dependency key from written identifier components.
     #[must_use]
@@ -196,13 +239,6 @@ impl DependencyIdentity {
             Some(name)
         } else {
             None
-        }
-    }
-
-    pub(super) fn collect_collation(targets: &mut Vec<Self>, name: &FullName) {
-        let target = Self::collation(name);
-        if !targets.contains(&target) {
-            targets.push(target);
         }
     }
 

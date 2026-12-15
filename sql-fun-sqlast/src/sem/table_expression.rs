@@ -1,7 +1,7 @@
 //! Bound table expressions own their catalog-derived references.
 
 use crate::{
-    context::dependency::DependencyIdentity,
+    context::dependency::{DependencyIdentity, DependencyTargets},
     sem::{AnalysisError, SemScalarExpr},
 };
 use std::hash::{Hash, Hasher};
@@ -11,7 +11,7 @@ use std::hash::{Hash, Hasher};
 pub(crate) struct TableExpression {
     expression: SemScalarExpr,
     #[serde(skip)]
-    targets: Option<Vec<DependencyIdentity>>,
+    targets: Option<DependencyTargets>,
 }
 
 impl From<SemScalarExpr> for TableExpression {
@@ -48,7 +48,7 @@ impl TableExpression {
 
     pub(crate) fn prepare(
         &mut self,
-        collect: impl FnOnce(&SemScalarExpr) -> Result<Vec<DependencyIdentity>, AnalysisError>,
+        collect: impl FnOnce(&SemScalarExpr) -> Result<DependencyTargets, AnalysisError>,
     ) -> Result<(), AnalysisError> {
         if self.targets.is_none() {
             self.targets = Some(collect(&self.expression)?);
@@ -58,8 +58,9 @@ impl TableExpression {
 
     pub(crate) fn targets(&self) -> &[DependencyIdentity] {
         self.targets
-            .as_deref()
+            .as_ref()
             .expect("table expressions are prepared before publication")
+            .as_slice()
     }
 }
 
@@ -71,13 +72,13 @@ mod tests {
     fn serialized_expression_recollects_after_loading_and_editing() -> testresult::TestResult {
         let scalar = SemScalarExpr::Const(ScalarConstExpr::new_integer(1));
         let mut retained = TableExpression::from(scalar.clone());
-        retained.prepare(|_| Ok(Vec::new()))?;
+        retained.prepare(|_| Ok(Default::default()))?;
         let json = serde_json::to_value(&retained)?;
         assert_eq!(json, serde_json::to_value(scalar)?);
         let mut loaded: TableExpression = serde_json::from_value(json)?;
         assert_eq!(loaded, retained);
         assert!(loaded.targets.is_none());
-        loaded.prepare(|_| Ok(Vec::new()))?;
+        loaded.prepare(|_| Ok(Default::default()))?;
         assert!(loaded.targets().is_empty());
         *loaded.edit() = SemScalarExpr::Const(ScalarConstExpr::new_integer(2));
         assert!(loaded.targets.is_none());

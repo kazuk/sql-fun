@@ -226,9 +226,9 @@ impl SchemaCatalog {
         }
         self.clear_view_query_dependencies(id);
 
-        self.register_view_query_dependencies(id, targets, view.access_method());
+        self.register_view_query_dependencies(id, targets.into_vec(), view.access_method());
         for (column, targets) in defaults {
-            self.register_view_default_dependencies(id, column.clone(), targets);
+            self.register_view_default_dependencies(id, column.clone(), targets.into_vec());
         }
         Ok(())
     }

@@ -353,5 +353,83 @@
         }
       ]
     }
+  },
+  {
+    "name": "equality-cannot-sort",
+    "sql": "SELECT 1 AS k ORDER BY k USING =",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_ordering_operator"
+      ],
+      "columns": [
+        {
+          "name": "k",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "less-than-can-sort",
+    "sql": "SELECT 1 AS k ORDER BY k USING <",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "k",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "deferred-equality-cannot-sort",
+    "sql": "SELECT 1 AS k WHERE $1 ORDER BY $1 USING =",
+    "expected": {
+      "diagnostics": [
+        "query_invalid_ordering_operator"
+      ],
+      "columns": [
+        {
+          "name": "k",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "unresolved-sort-key",
+    "sql": "SELECT 1 AS k FROM (SELECT 2 AS n) AS t ORDER BY missing USING =",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_source"
+      ],
+      "columns": [
+        {
+          "name": "k",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
   }
 ]

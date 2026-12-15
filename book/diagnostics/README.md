@@ -233,6 +233,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [query_duplicate_window_definition](query_duplicate_window_definition.md)
 - [query_grouping_argument_not_grouped](query_grouping_argument_not_grouped.md)
 - [query_invalid_compound_order](query_invalid_compound_order.md)
+- [query_invalid_ordering_operator](query_invalid_ordering_operator.md)
 - [query_invalid_cte_placement](query_invalid_cte_placement.md)
 - [query_invalid_document](query_invalid_document.md)
 - [query_invalid_recursive_cte](query_invalid_recursive_cte.md)

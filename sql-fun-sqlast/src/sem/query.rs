@@ -9,9 +9,10 @@ use crate::{
     ast::Dialect,
     names::{AliasName, ColumnName, FullName, OperatorName, TableName},
     sem::{
-        AccessKind, AnalysisError, ArithExpr, BinaryOperatorDefinition, CteStatement,
-        InputTypeConstraint, InsertTarget, OperatorDefinition, OperatorIdentity, ParseContext,
-        QueryProblem, ResultColumnCollection, SelectStatement, SemScalarExpr, TypeReference,
+        AccessKind, AnalysisError, AnalysisProblem, ArithExpr, BinaryOperatorDefinition,
+        CteStatement, InputTypeConstraint, InsertTarget, OperatorDefinition, OperatorIdentity,
+        ParseContext, QueryProblem, ResultColumnCollection, SelectStatement, SemScalarExpr,
+        TypeReference,
         operators::BinaryCastCandidate,
         parameter_resolution::{ParameterResolution, Signature},
         traversal::{SemanticVisitor, SemanticVisitorMut},
@@ -130,6 +131,74 @@ impl QueryName {
     }
 }
 
+#[derive(Debug, Clone, Default, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+enum OrderingResolution {
+    Ineligible,
+    // Preserve the original optional identity representation for existing outcomes.
+    #[default]
+    #[serde(untagged)]
+    Unresolved,
+    #[serde(untagged)]
+    Eligible(Box<OperatorIdentity>),
+}
+
+impl OrderingResolution {
+    const fn unresolved() -> Self {
+        Self::Unresolved
+    }
+
+    fn resolve(
+        expression: &SemScalarExpr,
+        context: &mut impl ParseContext,
+        name: &OperatorName,
+        overloads: &[BinaryOperatorDefinition],
+    ) -> Result<Self, AnalysisError> {
+        let outcome = Self::select(expression, context, overloads);
+        outcome.report_problem(context, name)?;
+        Ok(outcome)
+    }
+
+    fn select(
+        expression: &SemScalarExpr,
+        context: &impl ParseContext,
+        overloads: &[BinaryOperatorDefinition],
+    ) -> Self {
+        let Some(key) = expression.get_type() else {
+            return Self::Unresolved;
+        };
+        let Some(identity) =
+            BinaryCastCandidate::selected_declaration(context, overloads, &key, &key)
+        else {
+            return Self::Unresolved;
+        };
+        if OperatorLookupService::new(context).supports_ordering(&identity, &key) {
+            Self::Eligible(Box::new(identity))
+        } else {
+            Self::Ineligible
+        }
+    }
+
+    fn report_problem(
+        &self,
+        context: &mut impl ParseContext,
+        name: &OperatorName,
+    ) -> Result<(), AnalysisError> {
+        if *self == Self::Ineligible {
+            context.report_analysis_problem(AnalysisProblem::query(
+                QueryProblem::invalid_ordering_operator(&name.to_string()),
+            ))?;
+        }
+        Ok(())
+    }
+
+    fn identity(&self) -> Option<&OperatorIdentity> {
+        match self {
+            Self::Eligible(identity) => Some(identity),
+            _ => None,
+        }
+    }
+}
+
 /// Ordering expression and its SQL ordering modifiers.
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct QueryOrder {
@@ -138,7 +207,7 @@ pub struct QueryOrder {
     nulls_first: Option<bool>,
     using: Option<ResolvedOperator>,
     #[serde(default)]
-    ordering: Option<Box<OperatorIdentity>>,
+    ordering: OrderingResolution,
 }
 impl QueryOrder {
     pub(crate) const fn new(
@@ -151,28 +220,20 @@ impl QueryOrder {
             descending,
             nulls_first,
             using: None,
-            ordering: None,
+            ordering: OrderingResolution::unresolved(),
         }
     }
-    pub(crate) fn finalize_ordering(&mut self, context: &impl ParseContext) {
+    pub(crate) fn finalize_ordering(
+        &mut self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
         if let Some(binding) = &self.using
             && let Some(overloads) = &binding.application_overloads
         {
-            self.ordering = self.select_ordering(context, overloads);
+            self.ordering =
+                OrderingResolution::resolve(&self.expression, context, &binding.name, overloads)?;
         }
-    }
-
-    fn select_ordering(
-        &self,
-        context: &impl ParseContext,
-        overloads: &[BinaryOperatorDefinition],
-    ) -> Option<Box<OperatorIdentity>> {
-        let key = self.expression.get_type()?;
-        BinaryCastCandidate::selected_declaration(context, overloads, &key, &key)
-            .filter(|identity| {
-                OperatorLookupService::new(context).supports_ordering(identity, &key)
-            })
-            .map(Box::new)
+        Ok(())
     }
 
     /// Resolved ordering expression.
@@ -198,7 +259,7 @@ impl QueryOrder {
         self.expression.walk(visitor)?;
         if let Some(operator) = &self.using {
             visitor.order_operator(&self.expression, operator)?;
-            visitor.finalize_order(self);
+            visitor.finalize_order(self)?;
         }
         Ok(())
     }
@@ -206,7 +267,7 @@ impl QueryOrder {
         self.expression.visit(visitor)?;
         if let Some(operator) = &self.using {
             visitor.order_operator(&self.expression, operator)?;
-            if let Some(identity) = &self.ordering {
+            if let Some(identity) = self.ordering.identity() {
                 visitor.operator_overload(identity);
             }
         }

@@ -5496,6 +5496,19 @@
                   "const": "InvalidCompoundOrder"
                 },
                 {
+                  "description": "The selected operator cannot sort the key.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidOrderingOperator": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidOrderingOperator"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A row expansion target does not have a composite type.",
                   "type": "string",
                   "const": "StarProjectionRequiresCompositeType"
@@ -12734,6 +12747,19 @@
                   "const": "InvalidCompoundOrder"
                 },
                 {
+                  "description": "The selected operator cannot sort the key.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidOrderingOperator": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidOrderingOperator"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A row expansion target does not have a composite type.",
                   "type": "string",
                   "const": "StarProjectionRequiresCompositeType"
@@ -19606,6 +19632,19 @@
                   "description": "A compound ORDER BY expression does not identify an output column.",
                   "type": "string",
                   "const": "InvalidCompoundOrder"
+                },
+                {
+                  "description": "The selected operator cannot sort the key.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidOrderingOperator": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "InvalidOrderingOperator"
+                  ],
+                  "additionalProperties": false
                 },
                 {
                   "description": "A row expansion target does not have a composite type.",

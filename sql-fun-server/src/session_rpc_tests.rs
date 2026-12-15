@@ -1262,3 +1262,64 @@ async fn describe_aggregate_selects_the_listed_builtin_overload() {
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_aggregate_links_to_polymorphic_declaration() {
+    let project = SchemaProject::new();
+    let builtin = project.home().join("postgres/17");
+    std::fs::write(
+        builtin.join("pg_type.json"),
+        r#"[
+        {"schema":"pg_catalog","name":"int4","collatable":false},
+        {"schema":"pg_catalog","name":"anyelement","collatable":false}
+    ]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        builtin.join("functions.json"),
+        r#"[{
+        "name":"step","overloads":[{"name":"step","args":["anyelement","anyelement"],
+        "ret":"anyelement","is_strict":false,"kind":"f","returns_set":false}]
+    }]"#,
+    )
+    .unwrap();
+    let request = project
+        .rpc_request("CREATE AGGREGATE public.fold(int4) (SFUNC = pg_catalog.step, STYPE = int4);");
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let init = connection.rpc("initialize_schema_context", &request).await;
+    let context = &init["result"]["context_handle"];
+    let list = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({
+                "context_handle":context,"object_kinds":["Aggregate"]
+            }),
+        )
+        .await;
+    let id = &list["result"]["items"][0]["resource_id"];
+    assert!(id.is_string(), "{init} {list}");
+    let aggregate = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({
+                "context_handle":context,"resource_id":id
+            }),
+        )
+        .await;
+    let transition =
+        &aggregate["result"]["definition"]["attributes"]["value"]["support"]["value"]["transition"];
+    assert!(transition.is_string(), "{aggregate}");
+    let reply = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({
+                "context_handle":context,"resource_id":transition
+            }),
+        )
+        .await;
+    assert_eq!(&reply["result"]["resource_id"], transition, "{reply}");
+    assert_eq!(reply["result"]["definition"]["kind"], "Function");
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}

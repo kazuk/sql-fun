@@ -17,8 +17,9 @@ use crate::{
     },
 };
 
+/// Resolved implementation bindings retained for an aggregate declaration.
 #[derive(Clone, Debug)]
-pub(super) struct AggregateSupport {
+pub struct AggregateSupport {
     state: Option<TypeReference>,
     transition: Option<ExactFunction>,
     final_function: Option<ExactFunction>,
@@ -27,6 +28,36 @@ pub(super) struct AggregateSupport {
 }
 
 impl AggregateSupport {
+    /// Retained aggregate state binding.
+    #[must_use]
+    pub const fn state(&self) -> Option<&TypeReference> {
+        self.state.as_ref()
+    }
+
+    /// Retained aggregate transition binding.
+    #[must_use]
+    pub const fn transition(&self) -> Option<&ExactFunction> {
+        self.transition.as_ref()
+    }
+
+    /// Retained aggregate final function binding.
+    #[must_use]
+    pub const fn final_function(&self) -> Option<&ExactFunction> {
+        self.final_function.as_ref()
+    }
+
+    /// Retained aggregate combine binding.
+    #[must_use]
+    pub const fn combine(&self) -> Option<&ExactFunction> {
+        self.combine.as_ref()
+    }
+
+    /// Retained aggregate sort operator binding.
+    #[must_use]
+    pub const fn sort_operator(&self) -> Option<&OperatorName> {
+        self.sort_operator.as_ref()
+    }
+
     pub(super) fn visit_references(
         &self,
         visitor: &mut impl SemanticVisitor,
@@ -45,35 +76,10 @@ impl AggregateSupport {
 }
 
 impl CreateFunction {
-    /// Whether the catalog retained aggregate implementation bindings.
+    /// Implementation bindings, when retained by the catalog.
     #[must_use]
-    pub const fn has_aggregate_support(&self) -> bool {
-        self.aggregate_support.is_some()
-    }
-    /// Retained aggregate state binding.
-    #[must_use]
-    pub fn aggregate_state(&self) -> Option<&TypeReference> {
-        self.aggregate_support.as_ref()?.state.as_ref()
-    }
-    /// Retained aggregate transition binding.
-    #[must_use]
-    pub fn aggregate_transition(&self) -> Option<&ExactFunction> {
-        self.aggregate_support.as_ref()?.transition.as_ref()
-    }
-    /// Retained aggregate final function binding.
-    #[must_use]
-    pub fn aggregate_final_function(&self) -> Option<&ExactFunction> {
-        self.aggregate_support.as_ref()?.final_function.as_ref()
-    }
-    /// Retained aggregate combine binding.
-    #[must_use]
-    pub fn aggregate_combine(&self) -> Option<&ExactFunction> {
-        self.aggregate_support.as_ref()?.combine.as_ref()
-    }
-    /// Retained aggregate sort operator binding.
-    #[must_use]
-    pub fn aggregate_sort_operator(&self) -> Option<&OperatorName> {
-        self.aggregate_support.as_ref()?.sort_operator.as_ref()
+    pub fn aggregate_support(&self) -> Option<&AggregateSupport> {
+        self.aggregate_support.as_deref()
     }
 
     pub(crate) fn from_aggregate(

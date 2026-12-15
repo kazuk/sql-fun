@@ -1249,6 +1249,50 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
 impl crate::context::TransformationInfoRead for SchemaCatalog {}
 impl crate::context::TransformationInfoWrite for SchemaFileContext {}
 
+fn defined_keys<K, V>(
+    entries: &std::collections::HashMap<K, Option<V>>,
+) -> impl Iterator<Item = &K> {
+    entries
+        .iter()
+        .filter(|(_, value)| value.is_some())
+        .map(|(key, _)| key)
+}
+
+impl SchemaCatalog {
+    fn visit_relation_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+        for (key, kind) in self.objects.iter() {
+            let name: FullName = key.parse().expect("canonical relation key");
+            if self.renamed_relations.contains(&name)
+                || self.view_tombstones.contains_key(&name)
+                || (*kind == Kind::index() && self.dropped_indexes.contains(&name))
+            {
+                continue;
+            }
+            visit(NamedCatalogKind::Relation(*kind), &name);
+        }
+    }
+
+    fn visit_extension_names(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+        for (name, _) in self.extensions.iter() {
+            if self.dropped_extensions.contains(&name) {
+                continue;
+            }
+            visit(
+                NamedCatalogKind::Extension,
+                &FullName::from_local_name(&name),
+            );
+        }
+        for name in self.installed_extensions.keys() {
+            if !self.extensions.contains(name) && !self.dropped_extensions.contains(name) {
+                visit(
+                    NamedCatalogKind::Extension,
+                    &FullName::from_local_name(name),
+                );
+            }
+        }
+    }
+}
+
 impl BaseParseContext for SchemaCatalog {
     fn local_operators(&self, visit: &mut OperatorSignatureVisitor<'_>) {
         // A layer can retain inherited siblings beside its own declarations.
@@ -1286,86 +1330,45 @@ impl BaseParseContext for SchemaCatalog {
                 &FullName::from_local_name(schema.name()),
             );
         }
-        for (key, kind) in self.objects.iter() {
-            let name: FullName = key.parse().expect("canonical relation key");
-            if self.renamed_relations.contains(&name)
-                || self.view_tombstones.contains_key(&name)
-                || (*kind == Kind::index() && self.dropped_indexes.contains(&name))
-            {
-                continue;
-            }
-            visit(NamedCatalogKind::Relation(*kind), &name);
-        }
-        for (name, _) in self.extensions.iter() {
-            if self.dropped_extensions.contains(&name) {
-                continue;
-            }
+        self.visit_relation_names(visit);
+        self.visit_extension_names(visit);
+        for name in defined_keys(&self.foreign_data_wrappers) {
             visit(
-                NamedCatalogKind::Extension,
-                &FullName::from_local_name(&name),
+                NamedCatalogKind::ForeignDataWrapper,
+                &FullName::from_local_name(name),
             );
         }
-        for name in self.installed_extensions.keys() {
-            if !self.extensions.contains(name) && !self.dropped_extensions.contains(name) {
-                visit(
-                    NamedCatalogKind::Extension,
-                    &FullName::from_local_name(name),
-                );
-            }
+        for name in defined_keys(&self.foreign_servers) {
+            visit(
+                NamedCatalogKind::ForeignServer,
+                &FullName::from_local_name(name),
+            );
         }
-        for (name, definition) in &self.foreign_data_wrappers {
-            if definition.is_some() {
-                visit(
-                    NamedCatalogKind::ForeignDataWrapper,
-                    &FullName::from_local_name(name),
-                );
-            }
+        for name in defined_keys(&self.access_methods) {
+            visit(
+                NamedCatalogKind::AccessMethod,
+                &FullName::from_local_name(name),
+            );
         }
-        for (name, definition) in &self.foreign_servers {
-            if definition.is_some() {
-                visit(
-                    NamedCatalogKind::ForeignServer,
-                    &FullName::from_local_name(name),
-                );
-            }
+        for name in defined_keys(&self.text_search_parsers) {
+            visit(NamedCatalogKind::TextSearchParser, name);
         }
-        for (name, definition) in &self.access_methods {
-            if definition.is_some() {
-                visit(
-                    NamedCatalogKind::AccessMethod,
-                    &FullName::from_local_name(name),
-                );
-            }
+        for name in defined_keys(&self.text_search_templates) {
+            visit(NamedCatalogKind::TextSearchTemplate, name);
         }
-        for (name, definition) in &self.text_search_parsers {
-            if definition.is_some() {
-                visit(NamedCatalogKind::TextSearchParser, name);
-            }
+        for name in defined_keys(&self.text_search_dictionaries) {
+            visit(NamedCatalogKind::TextSearchDictionary, name);
         }
-        for (name, definition) in &self.text_search_templates {
-            if definition.is_some() {
-                visit(NamedCatalogKind::TextSearchTemplate, name);
-            }
-        }
-        for (name, definition) in &self.text_search_dictionaries {
-            if definition.is_some() {
-                visit(NamedCatalogKind::TextSearchDictionary, name);
-            }
-        }
-        for (identity, definition) in &self.rules {
-            if definition.is_some()
-                && let Some(name) = identity.current_target(self)
-            {
+        for identity in defined_keys(&self.rules) {
+            if let Some(name) = identity.current_target(self) {
                 visit(NamedCatalogKind::Rule(name), identity.name());
             }
         }
-        for (identity, definition) in &self.triggers {
-            if definition.is_some() {
-                visit(
-                    NamedCatalogKind::Trigger(identity.current_relation(self)),
-                    identity.name(),
-                );
-            }
+        for identity in defined_keys(&self.triggers) {
+            visit(
+                NamedCatalogKind::Trigger(identity.current_relation(self)),
+                identity.name(),
+            );
         }
         for class in &self.operator_classes {
             visit(
@@ -1373,10 +1376,8 @@ impl BaseParseContext for SchemaCatalog {
                 &class.qualified_name(),
             );
         }
-        for (key, family) in &self.operator_families {
-            if family.is_some() {
-                visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
-            }
+        for key in defined_keys(&self.operator_families) {
+            visit(NamedCatalogKind::OperatorFamily(key.method()), key.name());
         }
         self.types.visit_names(|name| {
             if !self.renamed_types.contains(name) {

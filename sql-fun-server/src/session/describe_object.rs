@@ -83,6 +83,10 @@ fn describe(
             wire,
             &function::FunctionTarget::new(catalog, name, &routine),
         )),
+        (_, ResolvedTarget::Routine(RoutineKind::Aggregate, name, routine)) => Some(assemble(
+            wire,
+            &function::AggregateTarget::new(catalog, name, &routine),
+        )),
         (ResourceKey::Sequence(_), ResolvedTarget::Sequence(sequence)) => {
             Some(assemble(wire, &SequenceTarget::new(catalog, sequence)))
         }
@@ -121,6 +125,23 @@ mod test_sqlite_description {
         assert_eq!(response["resource_id"], id);
         assert_eq!(response["creation"]["status"], "not_retained");
         assert_eq!(response["definition"]["children"]["value"][0]["mode"], "In");
+    }
+
+    #[test]
+    fn describes_an_inherited_aggregate_in_a_sqlite_context() {
+        let project = SchemaProject::new();
+        std::fs::write(project.home().join("postgres/17/functions.json"), r#"[{
+            "name":"total","overloads":[{"name":"total","args":["int4"],"ret":"int4","is_strict":false,"kind":"a","returns_set":false}]
+        }]"#).unwrap();
+        let catalog = sqlite_schema(&project, "CREATE TABLE main.items (id INTEGER);");
+        let id = "aggregate:pg_catalog.total:1:I!pg_catalog.int4:pg_catalog.int4";
+        let Ok(response) = describe(catalog.base_context(), id) else {
+            panic!("expected an inherited aggregate");
+        };
+        let response = ::serde_json::to_value(response).unwrap();
+        assert_eq!(response["resource_id"], id);
+        assert_eq!(response["definition"]["kind"], "Aggregate");
+        assert!(describe(catalog.base_context(), &id.replace("aggregate:", "func:")).is_err());
     }
 
     #[test]

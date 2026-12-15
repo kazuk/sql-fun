@@ -1209,3 +1209,56 @@ async fn describe_sequence_round_trips_listed_identities_and_retained_metadata()
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_aggregate_selects_the_listed_builtin_overload() {
+    let project = SchemaProject::new();
+    std::fs::write(project.home().join("postgres/17/functions.json"), r#"[{
+        "name":"probe","overloads":[
+            {"name":"probe","args":["int4"],"ret":"int4","is_strict":false,"kind":"a","returns_set":false},
+            {"name":"probe","args":["int4[]"],"ret":"int4[]","is_strict":false,"kind":"a","returns_set":false}
+        ]
+    }]"#).unwrap();
+    let mut request = project.rpc_request("");
+    request["schema_level"] = ::serde_json::json!("builtin");
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let init = connection.rpc("initialize_schema_context", &request).await;
+    let context = &init["result"]["context_handle"];
+    let list = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({
+                "context_handle":context,"object_kinds":["Aggregate"]
+            }),
+        )
+        .await;
+    let items = list["result"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{list}");
+    for item in items {
+        let id = &item["resource_id"];
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({
+                    "context_handle":context,"resource_id":id
+                }),
+            )
+            .await;
+        let result = &reply["result"];
+        assert_eq!(&result["resource_id"], id, "{reply}");
+        assert_eq!(result["creation"]["status"], "not_retained");
+        let definition = &result["definition"];
+        assert_eq!(definition["kind"], "Aggregate");
+        let attributes = &definition["attributes"]["value"];
+        assert_eq!(attributes["support"]["status"], "not_retained");
+        let array = id.as_str().unwrap().contains("[]");
+        assert_eq!(attributes["return_type"]["array"], array);
+        assert_eq!(
+            definition["children"]["value"][0]["data_type"]["array"],
+            array
+        );
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}

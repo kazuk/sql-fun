@@ -111,6 +111,13 @@ Partial attributes can include volatility,
 parallel safety, language, owner and privilege declarations. See the
 [function example](../cli/describe-object.md#functions).
 
+An [aggregate](../cli/describe-object.md#aggregates) has kind `Aggregate`
+and uses the same signature fields as a function. When
+`attributes.value.support.status` is `present`, its `value` contains
+`state_type`, function resource IDs in `transition`, `final_function` and
+`combine`, and the name in `sort_operator`. Optional bindings can be null.
+A `not_retained` support record has no value.
+
 For tables, attributes include the retained owner, partition and row security
 settings, clustering, and replica identity. Children include ordered columns,
 constraints, recorded privilege declarations, and links to retained indexes,

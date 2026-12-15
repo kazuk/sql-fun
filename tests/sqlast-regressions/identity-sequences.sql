@@ -9,3 +9,8 @@ CREATE TABLE identity_source.items (
   ),
   serial_id serial
 );
+CREATE TABLE identity_destination.remote (unused integer, id text);
+CREATE TABLE identity_source.remote (
+  id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME identity_destination.remote_seq)
+);
+CREATE TABLE identity_destination.missing (other integer);

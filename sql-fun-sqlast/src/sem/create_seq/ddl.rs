@@ -18,6 +18,18 @@ use crate::{
 use ::sql_fun_core::analysis_problem::SequenceProblem;
 
 impl CreateSequence {
+    pub(crate) fn resolve_identity_owner(
+        &mut self,
+        context: &mut impl ParseContext,
+        table: TableName,
+        column: ColumnName,
+    ) -> Result<(), AnalysisError> {
+        self.owned_by = SequenceOwningColumn::new(table, column)
+            .resolve_with_kind(context, ColumnOwnershipKind::Internal)?;
+        self.rejected = self.owned_by.is_none();
+        Ok(())
+    }
+
     pub(crate) fn owned_column_from_ast_option(
         ast: &AstSyntaxOption,
     ) -> Result<Option<SequenceOwningColumn>, AnalysisError> {
@@ -102,6 +114,14 @@ impl SequenceOwningColumn {
         self,
         context: &mut impl ParseContext,
     ) -> Result<Option<SequenceOwnership>, AnalysisError> {
+        self.resolve_with_kind(context, ColumnOwnershipKind::Automatic)
+    }
+
+    fn resolve_with_kind(
+        self,
+        context: &mut impl ParseContext,
+        ownership: ColumnOwnershipKind,
+    ) -> Result<Option<SequenceOwnership>, AnalysisError> {
         let Some((relation, kind)) =
             expand_relation_search_path(context, self.table.full_name(), |key| {
                 context.object_kind(key).map(|kind| (key.clone(), kind))
@@ -115,12 +135,15 @@ impl SequenceOwningColumn {
                 .get_table_impl(&relation)
                 .filter(|table| table.has_column(&self.column))
                 .map(|table| {
-                    SequenceOwnership::TableColumn(
-                        table.id(),
-                        self.column.clone(),
-                        ColumnOwnershipKind::Automatic,
-                    )
+                    SequenceOwnership::TableColumn(table.id(), self.column.clone(), ownership)
                 }),
+            Kind::View if matches!(ownership, ColumnOwnershipKind::Internal) => {
+                // Internal view dependencies are tracked separately in #1639.
+                context.report_analysis_problem(AnalysisProblem::Sequence(
+                    SequenceProblem::OwnershipMismatch,
+                ))?;
+                return Ok(None);
+            }
             Kind::View => context
                 .get_view_impl(&relation)
                 .filter(|view| view.has_column(&self.column))

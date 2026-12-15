@@ -57,18 +57,34 @@ The default name is based on the table and column, such as
 clipping and suffixes for occupied names.
 
 Use `SEQUENCE NAME` within the identity options to specify a name. An
-unqualified name uses the table's schema. The sequence is bound to its
-identity column. See [sequences](sequences.md) for supported operations.
+unqualified name uses the table's schema. By default the identity column
+owns the sequence. See [sequences](sequences.md) for supported operations.
 
 For the Rust analysis API, a database qualifier must match the explicitly
 configured database name. The CLI analysis server uses database-independent
 schema metadata, so use a schema-qualified name on that path. See
 [qualified names](../expressions/names.md).
 
-sql-fun reports `sequence_ownership_mismatch` for an explicit name in another
-schema. PostgreSQL can accept that form when the other schema has a matching
-table and column, and bind the sequence to that column. This case is tracked
-in [#1595](https://github.com/kazuk/sql-fun/issues/1595).
+When an explicit sequence name specifies a different schema, PostgreSQL
+looks for a table with the same local name and a column with the same name
+in the sequence's schema. The search path does not supply a substitute.
+For example, given `b.items(id integer)`, this declaration creates a sequence
+owned by `b.items.id` while `a.items.id` remains the identity column.
+
+```sql
+CREATE TABLE a.items (
+  id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME b.custom_seq)
+);
+```
+
+Dropping `a.items` leaves `b.custom_seq` in place. Dropping `b.items`
+removes it. Although PostgreSQL 15–19 accept this declaration,
+`INSERT INTO a.items DEFAULT VALUES` fails with SQLSTATE `XX000`.
+sql-fun does not simulate runtime value generation.
+
+PostgreSQL also accepts a matching ordinary view column. sql-fun reports
+`sequence_ownership_mismatch` for that case
+([#1639](https://github.com/kazuk/sql-fun/issues/1639)).
 
 ### CHECK constraints
 

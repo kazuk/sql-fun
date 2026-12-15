@@ -283,6 +283,7 @@ crate::sem::definition::definition_struct!(ConstrainedExpr {
     analysis: [
         operator_declaration,
         binding_validation_pending,
+        conversion_routine,
         cast_binding,
         cast_element_result_may_be_null,
         types,

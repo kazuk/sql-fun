@@ -3,15 +3,16 @@
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, OperatorInfoRead, OwnershipInfoRead, ParseContext, SchemaFileContext,
+        AccessMethodInfoRead, BaseParseContext, OperatorInfoRead, OwnershipInfoRead, ParseContext,
+        SchemaFileContext,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::dependency::OwnedIndex,
     },
-    names::{ColumnName, OperatorName},
+    names::ColumnName,
     sem::{
-        AnalysisError, CreateIndex, IndexElement, MembershipExpr, OperatorIdentity,
-        OwnershipIdentity, SemScalarExpr, SequenceId, TableId, TypeCastExpr, TypeReference, ViewId,
-        cast_resolution::CastResolution, traversal::SemanticVisitor,
+        AccessMethodKind, AnalysisError, CreateIndex, IndexElement, MembershipExpr,
+        OperatorIdentity, OwnershipIdentity, SemScalarExpr, SequenceId, TableId, TypeCastExpr,
+        TypeReference, ViewId, cast_resolution::CastResolution, traversal::SemanticVisitor,
     },
 };
 use std::{collections::HashSet, sync::Arc};
@@ -33,14 +34,8 @@ impl SchemaFileContext {
     ) {
         let action = Arc::new(OwnedIndex::new(replacement.name().clone()));
         for edge in self.direct_dependencies(original) {
-            let target = match (edge.target(), replacement.owning_constraint()) {
-                (DependencyIdentity::Constraint(id, _), Some(constraint)) => {
-                    DependencyIdentity::Constraint(*id, constraint.to_owned())
-                }
-                (target, _) => target.clone(),
-            };
             self.register_dependency(
-                target,
+                edge.target().clone(),
                 DependencyRegistration::new(destination.clone(), edge.kind(), action.clone()),
             );
         }
@@ -70,7 +65,12 @@ impl SchemaFileContext {
             .iter()
             .filter_map(|ty| self.inner.catalog.catalog_type_dependency(ty))
             .collect();
-        let external = references.external;
+        let mut external = references.external;
+        if let Some(method) = self.access_method(index.access_method())
+            && method.kind() == AccessMethodKind::Index
+        {
+            external.push(DependencyIdentity::AccessMethod(method.name().to_owned()));
+        }
         let has_simple_column =
             index
                 .keys()
@@ -81,7 +81,7 @@ impl SchemaFileContext {
                 });
         let automatic = if let Some(owner) = owner {
             // The constraint owns its index and carries the key-column dependencies.
-            vec![owner]
+            std::iter::once(owner).chain(relation).collect()
         } else {
             let mut columns = references.columns;
             if !has_simple_column {
@@ -187,13 +187,8 @@ impl SemanticVisitor for IndexReferences<'_> {
         Ok(())
     }
 
-    fn operator_overload(
-        &mut self,
-        name: &OperatorName,
-        left: Option<&TypeReference>,
-        right: &TypeReference,
-    ) {
-        self.register_operator_reference(&OperatorIdentity::bound(name, left, right));
+    fn operator_overload(&mut self, operator: &OperatorIdentity) {
+        self.register_operator_reference(operator);
     }
 
     fn membership(&mut self, value: &MembershipExpr) -> Result<(), AnalysisError> {
@@ -248,7 +243,7 @@ impl SemanticVisitor for IndexReferences<'_> {
             && let Some(identity) = conversion.schema_function()
         {
             self.external
-                .push(DependencyIdentity::Routine(Arc::new(identity.clone())));
+                .push(DependencyIdentity::Routine(identity.clone()));
         }
         Ok(())
     }

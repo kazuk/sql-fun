@@ -31,9 +31,9 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, ColumnDefinition, ColumnRename, DeleteRowColumn,
         DeleteRowVersion, SemScalarExpr, TypeReference, ViewId, WildcardQualifiers,
-        definition::DefinitionRef,
         WildcardRewriteError,
         data_source::MergeRecordRole,
+        definition::DefinitionRef,
         query_access::AccessColumn as QueryAccessAccessColumn,
         scalar_expr::SemScalarExprNode,
         traversal::{ColumnReferenceKind, SemanticVisitor},

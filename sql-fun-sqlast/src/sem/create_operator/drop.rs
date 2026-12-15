@@ -193,7 +193,7 @@ impl DropOperator {
                     DependencyRemovalSource::from_operator_drop(self).with_dependents(&removals);
                 for edge in &removals {
                     if !edge.supports_removal_in(context, source)?
-                        || edge.dependent().requires_extension_removal(context)
+                        || source.blocks_extension_removal(edge.dependent(), context)
                     {
                         Self::reject(
                             context,
@@ -338,11 +338,11 @@ mod tests {
     use std::path::Path;
 
     use crate::{
-        context::{MutSourcePathWithSpan, OperatorInfoRead, ParseContext},
+        context::{MutSourcePathWithSpan, OperatorInfoRead, ParseContext, ViewInfoRead},
         names::{FullName, OperatorName, SchemaName},
         sem::{SemAst, create_operator::builtin},
         test_helpers::{
-            TestParseContext, ownership::apply_ownership_sql, schema_layer, source_span,
+            TestParseContext, ownership::apply_ownership_sql, schema_layer, serial, source_span,
         },
     };
 
@@ -418,6 +418,7 @@ mod tests {
         for name in ["int4", "bool"] {
             inventory.setup_type(builtin(name));
         }
+        serial::register_nextval(&mut inventory);
         let base = inventory.freeze();
         let mut context = schema_layer(Path::new("operators.sql"), &base);
         context.set_source_path_with_span(&source_span());
@@ -447,7 +448,7 @@ mod tests {
         let replaced = FullName::with_schema("public", "replaced_v");
         let restricted = apply_ownership_sql(
             schema_layer(Path::new("restrict.sql"), &parent),
-            "DROP OPERATOR public.%% (NONE, integer), public.%% (boolean, boolean)",
+            "DROP OPERATOR public.%% (NONE, integer), public.%% (integer, integer)",
         )?;
         assert!(matches!(restricted.ast(), SemAst::DropOperator(drop) if !drop.valid()));
         assert!(
@@ -462,9 +463,13 @@ mod tests {
                 .get_operator_op(&operator, true, true)
                 .is_some()
         );
-
-        let cascaded = apply_ownership_sql(
+        let cascade_layer = apply_ownership_sql(
             schema_layer(Path::new("cascade.sql"), &parent),
+            "CREATE OR REPLACE VIEW replaced_v AS SELECT true AS n",
+        )?
+        .into_context();
+        let cascaded = apply_ownership_sql(
+            cascade_layer,
             "DROP OPERATOR public.%% (integer, integer) CASCADE",
         )?;
         assert!(matches!(cascaded.ast(), SemAst::DropOperator(drop) if drop.applicable()));

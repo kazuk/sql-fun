@@ -736,14 +736,14 @@ impl TypeCastExpr {
     }
 }
 
-
 crate::sem::definition::definition_struct!(TypeCastExpr {
     plain: [],
     nested: [target_type, arg],
     analysis: [
         resolution,
         result_may_be_null,
-        sequence_reference,
+        oid_alias,
+        conversion_routine,
         element_result_may_be_null
     ],
 });
@@ -757,7 +757,8 @@ impl crate::sem::definition::Definition for ImplicitCastExpr {
         let Self {
             value,
             cast_target: _,
-            sequence_reference: _,
+            oid_alias: _,
+            conversion_routine: _,
             result_may_be_null: _,
             element_result_may_be_null: _,
         } = self;

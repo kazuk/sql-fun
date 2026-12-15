@@ -2,7 +2,7 @@ use crate::sem::TableId;
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
+        BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
         OperatorFamilyInfoRead, ParseContext, SchemaFileContext, TableInfoRead, TypeId,
         TypeInfoRead, ViewInfoRead,
         dependency::{
@@ -23,12 +23,11 @@ use crate::{
     },
     names::{ColumnName, FullName, OperatorName},
     sem::{
-        AccessMethodKind, AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop, Constraint,
-        ConstraintTarget, CreateCompositeType, CreateIndex, CreateRule, CreateTable,
-        DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
-        ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
-        RuleEvent, RuleIdentity, SequenceId, TableExpression, TypeDefinition, TypeReference,
-        ViewId,
+        AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop, Constraint, ConstraintTarget,
+        CreateCompositeType, CreateIndex, CreateRule, CreateTable, DropDependencyKind,
+        DropFunction, DropOperator, ExtensionMembershipChange, ForeignKeyColumnConstraint,
+        OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RuleEvent, RuleIdentity,
+        SequenceId, TableExpression, TypeDefinition, TypeReference, ViewId,
         traversal::{ColumnReferenceKind, SemanticVisitor},
     },
 };
@@ -4464,10 +4463,14 @@ impl SchemaFileContext {
         self.inner
             .catalog
             .rekey_dependency_target(&original, &destination);
-        self.rename_index_dependencies(&original, &destination, replacement);
+        if replacement.owning_constraint().is_some() {
+            self.store_created_index(replacement)?;
+        } else {
+            self.rename_index_dependencies(&original, &destination, replacement);
+            self.inner.catalog.store_index(replacement);
+        }
         self.clear_dependencies(&original);
         Arc::make_mut(&mut self.inner.catalog.dropped_indexes).insert(old.clone());
-        self.inner.catalog.store_index(replacement);
         Ok(())
     }
 

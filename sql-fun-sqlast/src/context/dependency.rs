@@ -279,7 +279,7 @@ impl DependencyIdentity {
     #[must_use]
     pub fn object_identity(&self) -> Cow<'_, Self> {
         match self {
-            Self::ViewDefault(id) | Self::ViewColumn(id, _) => Cow::Owned(Self::View(*id)),
+            Self::ViewColumnDefault(id, _) | Self::ViewColumn(id, _) => Cow::Owned(Self::View(*id)),
             Self::TableColumn(id, _) | Self::ColumnDefault(id, _) => Cow::Owned(Self::Table(*id)),
             Self::Column(owner, _) => Cow::Owned(Self::Relation(owner.clone())),
             _ => Cow::Borrowed(self),

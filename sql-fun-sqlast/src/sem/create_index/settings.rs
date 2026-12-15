@@ -112,61 +112,66 @@ fn real_setting(value: &str) -> Option<f64> {
     if unsigned.starts_with(['+', '-']) {
         return None;
     }
-    let mut exact_hex_subnormal = false;
-    let mut nonzero_hex = None;
-    let number = if let Some(hex) = radix_prefix(unsigned, ['x', 'X']) {
-        let (mantissa, exponent) = match hex.split_once(['p', 'P']) {
-            Some((mantissa, exponent)) => (mantissa, exponent.parse::<i32>().ok()?),
-            None => (hex, 0),
-        };
-        let mut number = 0.0;
-        let mut fraction = None;
-        let mut count = 0;
-        for character in mantissa.chars() {
-            if character == '.' && fraction.is_none() {
-                fraction = Some(1.0);
-                continue;
-            }
-            let digit = f64::from(character.to_digit(16)?);
-            count += 1;
-            if let Some(place) = &mut fraction {
-                *place /= 16.0;
-                number += digit * *place;
-            } else {
-                number = number * 16.0 + digit;
-            }
-        }
-        if count == 0 {
-            return None;
-        }
-        nonzero_hex = Some(number != 0.0);
-        let scaled = scale_binary(number, exponent);
-        exact_hex_subnormal = exponent
-            .checked_neg()
-            .is_some_and(|inverse| scale_binary(scaled, inverse) == number);
-        if negative { -scaled } else { scaled }
-    } else {
-        value.parse::<f64>().ok()?
-    };
+    if let Some(hex) = radix_prefix(unsigned, ['x', 'X']) {
+        let scaled = hexadecimal_setting(hex)?;
+        return Some(if negative { -scaled } else { scaled });
+    }
+    let number = value.parse::<f64>().ok()?;
     // PostgreSQL rejects strtod range errors, including nonzero underflow.
-    if !number.is_finite() || (number.is_subnormal() && !exact_hex_subnormal) {
+    if !number.is_finite() || number.is_subnormal() {
         return None;
     }
-    if number == 0.0 {
-        let nonzero = nonzero_hex.unwrap_or_else(|| {
-            unsigned
-                .split(['e', 'E'])
-                .next()
-                .unwrap_or("")
-                .chars()
-                .any(|character| character != '0' && character != '.')
-        });
-        if nonzero {
-            return None;
-        }
+    if number == 0.0
+        && unsigned
+            .split(['e', 'E'])
+            .next()
+            .unwrap_or("")
+            .chars()
+            .any(|character| character != '0' && character != '.')
+    {
+        return None;
     }
     Some(number)
 }
+
+fn hexadecimal_setting(hex: &str) -> Option<f64> {
+    let (mantissa, exponent) = match hex.split_once(['p', 'P']) {
+        Some((mantissa, exponent)) => (mantissa, exponent.parse::<i32>().ok()?),
+        None => (hex, 0),
+    };
+    let number = hexadecimal_mantissa(mantissa)?;
+    let scaled = scale_binary(number, exponent);
+    if !scaled.is_finite() || (scaled == 0.0 && number != 0.0) {
+        return None;
+    }
+    // A hexadecimal subnormal is accepted only when scaling was exact.
+    if scaled.is_subnormal() && scale_binary(scaled, exponent.checked_neg()?) != number {
+        return None;
+    }
+    Some(scaled)
+}
+
+fn hexadecimal_mantissa(mantissa: &str) -> Option<f64> {
+    let mut number = 0.0;
+    let mut fraction = None;
+    let mut count = 0;
+    for character in mantissa.chars() {
+        if character == '.' && fraction.is_none() {
+            fraction = Some(1.0);
+            continue;
+        }
+        let digit = f64::from(character.to_digit(16)?);
+        count += 1;
+        if let Some(place) = &mut fraction {
+            *place /= 16.0;
+            number += digit * *place;
+        } else {
+            number = number * 16.0 + digit;
+        }
+    }
+    if count == 0 { None } else { Some(number) }
+}
+
 fn scale_binary(mut number: f64, mut exponent: i32) -> f64 {
     // Chunking avoids overflowing the scale factor for a representable
     // subnormal result, such as 0x1p-1074.

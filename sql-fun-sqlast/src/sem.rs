@@ -296,7 +296,7 @@ pub use {
         create_comp_type::{CompositeFieldCollection, CreateCompositeType},
         create_domain::CreateDomain,
         create_enum_type::{CreateEnum, EnumLabelAlteration},
-        create_function::CreateFunction,
+        create_function::{AggregateSupport, CreateFunction},
         create_index::{
             CreateIndex, IndexElement, IndexElementWithOrder, IndexStorageValue,
             IndexTargetBinding, SortOrder,

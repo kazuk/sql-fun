@@ -240,7 +240,9 @@ impl OverloadVariant {
             .collect()
     }
 
-    pub(crate) fn declaration_arguments(&self) -> Cow<'_, [Option<TypeReference>]> {
+    /// Input types of the declaration selected before polymorphic specialization.
+    #[must_use]
+    pub fn declaration_arguments(&self) -> Cow<'_, [Option<TypeReference>]> {
         if let Some(arguments) = &self.declaration_arguments {
             Cow::Borrowed(arguments)
         } else {

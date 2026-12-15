@@ -258,7 +258,18 @@ impl CreateFunction {
         }
     }
 
-    /// return trure if function is returns set
+    /// Columns retained for the set-returning declaration, in result order.
+    #[must_use]
+    pub const fn result_columns(&self) -> Option<&ColumnCollection> {
+        // Builtin definitions share a name-level shape across overloads.
+        // Their individual output columns belong to OverloadVariant::returning_table.
+        if self.builtin_properties.is_some() {
+            return None;
+        }
+        self.returning_columdef.as_ref()
+    }
+
+    /// Whether the function has a retained table result.
     #[must_use]
     pub const fn is_table_function(&self) -> bool {
         self.returning_columdef.is_some()
@@ -408,7 +419,9 @@ impl CreateFunction {
         matches!(self.builtin_properties, Some((true, _)))
     }
 
-    pub(crate) fn catalog_returns_set(&self) -> bool {
+    /// Whether the catalog models a set or table result.
+    #[must_use]
+    pub fn catalog_returns_set(&self) -> bool {
         self.builtin_properties
             .map_or_else(|| self.is_table_function(), |(_, returns_set)| returns_set)
     }

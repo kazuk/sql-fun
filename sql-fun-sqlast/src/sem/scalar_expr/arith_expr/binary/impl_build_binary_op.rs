@@ -1,3 +1,6 @@
+use crate::sem::{
+    operators::BinaryCastCandidate, scalar_expr::arith_expr::binary::ResolvedBinaryOperator,
+};
 use crate::{
     names::OperatorName,
     sem::{AnalysisError, OperatorDefinition, ParseContext, SemScalarExpr},
@@ -71,14 +74,28 @@ impl super::ArithExpr {
     where
         TParseContext: ParseContext,
     {
-        // Ordinary operators need the domain/unknown exact-match phase too.
-        // Other literal policies remain with their existing semantic consumers.
+        let has_string = [&lexpr, &rexpr].into_iter().any(|operand| {
+            operand
+                .as_const()
+                .is_some_and(|value| value.as_string().is_some())
+        });
+        if has_string
+            && let Some(left) = lexpr.common_type_input()
+            && let Some(right) = rexpr.common_type_input()
+            && let Some(candidate) =
+                BinaryCastCandidate::resolve_with_unknown(context, &operator_def, &left, &right)
+        {
+            let (left, right) = candidate.wrap_implicit_cast(context, lexpr, rexpr)?;
+            return ResolvedBinaryOperator::new(Some(candidate.operator().clone()), left, right)
+                .into_call_site_expr(context, name);
+        }
+        // Preserve the existing domain policy for other literals.
         let has_domain = [&lexpr, &rexpr].into_iter().any(|operand| {
             operand
                 .get_type()
                 .is_some_and(|ty| ty.domain_base_type(context).is_some_and(|base| base != ty))
         });
-        let (lexpr, rexpr) = if has_domain {
+        let (lexpr, rexpr) = if has_domain && !has_string {
             SemScalarExpr::comparison_literal_operands(
                 context,
                 operator_def.binary_overloads(),

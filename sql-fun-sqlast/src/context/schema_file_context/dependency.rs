@@ -1435,7 +1435,7 @@ mod type_dependency_tests {
              CREATE RULE r AS ON INSERT TO items DO ALSO SELECT new.id OPERATOR(ops.@+@) 1;
              CREATE VIEW v AS SELECT (1 OPERATOR(ops.@+@) 2::smallint) OPERATOR(pg_catalog.+)
                  (1 OPERATOR(ops.@+@) 2::smallint) AS id;
-             ALTER VIEW v ALTER COLUMN id SET DEFAULT 1 OPERATOR(ops.@+@) 2;
+             ALTER VIEW v ALTER COLUMN id SET DEFAULT 1 OPERATOR(ops.@+@) '2';
              CREATE MATERIALIZED VIEW mv AS SELECT OPERATOR(ops.@+@) 1 AS id;",
         )?;
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());

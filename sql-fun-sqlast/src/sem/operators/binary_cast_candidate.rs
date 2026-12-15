@@ -1,9 +1,10 @@
 use crate::{
+    ast::Dialect,
     names::OperatorName,
     sem::{
-        AnalysisError, AnalysisProblem, BinaryOperatorDefinition, CastContext, OperatorDefinition,
-        OperatorIdentity, ParseContext, SemScalarExpr, TypeReference, overload_rank::OverloadRank,
-        type_system::SimpleInferContext,
+        AnalysisError, AnalysisProblem, BinaryOperatorDefinition, CastContext, CommonType,
+        OperatorDefinition, OperatorIdentity, ParseContext, SemScalarExpr, TypeReference,
+        overload_rank::OverloadRank, type_system::SimpleInferContext,
     },
 };
 
@@ -153,6 +154,57 @@ impl BinaryCastCandidate {
             [selected] => selected.operator().declaration().cloned(),
             _ => None,
         }
+    }
+
+    pub(crate) fn exact_pair<'a>(
+        context: &impl ParseContext,
+        overloads: &'a [BinaryOperatorDefinition],
+        ty: &TypeReference,
+    ) -> Option<&'a BinaryOperatorDefinition> {
+        overloads.iter().find(|op| {
+            ty.same_catalog_type(op.left_arg_type(), context)
+                && ty.same_catalog_type(op.right_arg_type(), context)
+        })
+    }
+
+    /// Try the visible (known, known) declaration before reducing a domain.
+    pub(crate) fn resolve_with_unknown(
+        context: &impl ParseContext,
+        operator: &OperatorDefinition,
+        left: &TypeReference,
+        right: &TypeReference,
+    ) -> Option<Self> {
+        if context.dialect() != Dialect::postgres() {
+            return None;
+        }
+        let unknown = CommonType::unknown();
+        let known = match (left == &unknown, right == &unknown) {
+            (true, false) => right,
+            (false, true) => left,
+            _ => return None,
+        };
+        let overloads = operator.binary_overloads()?;
+        let selected = if let Some(exact) = Self::exact_pair(context, overloads, known) {
+            exact
+        } else {
+            let base = known
+                .domain_base_type(context)
+                .filter(|base| base != known)?;
+            Self::exact_pair(context, overloads, &base)?
+        };
+        let conversion = |source: &TypeReference| {
+            if source.same_catalog_type(selected.left_arg_type(), context) {
+                CastContext::NoConversion
+            } else {
+                CastContext::Implicit
+            }
+        };
+        Some(Self::new(
+            conversion(left),
+            conversion(right),
+            OverloadRank::default(),
+            selected.clone(),
+        ))
     }
 
     pub(crate) fn resolve(

@@ -1,3 +1,4 @@
+use crate::sem::operators::BinaryCastCandidate;
 mod arith_expr;
 mod array;
 mod array_subquery;
@@ -2150,9 +2151,7 @@ impl SemScalarExpr {
         // PostgreSQL tries (domain, domain) before reducing a domain paired
         // with an unknown literal to its base. Retain the original signature.
         if overloads.is_some_and(|overloads| {
-            overloads.iter().any(|candidate| {
-                candidate.left_arg_type() == known && candidate.right_arg_type() == known
-            })
+            BinaryCastCandidate::exact_pair(context, overloads, known).is_some()
         }) {
             known.clone()
         } else {

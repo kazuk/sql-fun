@@ -140,9 +140,9 @@ type:pg_catalog.int4
 
 ```scrut
 $ cd "$SQL_FUN_API_FIXTURE/list-project"
-> "$SQL_FUN_BIN" describe-object table:public.missing 2>&1 |
-> grep -o 'code: -32054, message: resource not found'
-code: -32054, message: resource not found
+> "$SQL_FUN_BIN" describe-object table:public.missing 2>&1
+Error: JsonRpcError { code: -32054, message: resource not found, data: null }
+[1]
 ```
 
 ## Describe a listed view
@@ -265,9 +265,9 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 
 ```scrut
 $ cd "$SQL_FUN_API_FIXTURE/list-project"
-> "$SQL_FUN_BIN" describe-object index:public.old_index 2>&1 |
-> grep -o 'code: -32054, message: resource not found'
-code: -32054, message: resource not found
+> "$SQL_FUN_BIN" describe-object index:public.old_index 2>&1
+Error: JsonRpcError { code: -32054, message: resource not found, data: null }
+[1]
 ```
 
 ```scrut

@@ -772,340 +772,424 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
         value: &syn::Node,
         tokens: &IVec<ScanToken>,
     ) -> Result<Self, Self::Error> {
-        if let Some(grant) = value.as_grant_stmt().as_inner() {
-            let privileges = ObjectPrivileges::try_from_with_tokens(&grant, tokens)?;
-            return Ok(Self::object_privileges(privileges));
-        }
-        if let Some(grant) = value.as_grant_role_stmt().as_inner() {
-            return Ok(Self::role_membership(RoleMembership::try_from_with_tokens(
-                &grant, tokens,
-            )?));
-        }
-        if let Some(value) = value.as_alter_default_privileges_stmt().as_inner() {
-            let value = DefaultPrivileges::try_from_with_tokens(&value, tokens)?;
-            return Ok(Self::default_privileges(value));
-        }
-        if let Some(value) = value.as_create_fdw_stmt().as_inner() {
-            let wrapper = ForeignDataWrapper::try_from(&value)?;
-            return Ok(Self::foreign_data_wrapper(wrapper));
-        }
-        if let Some(stmt) = value.as_create_user_mapping_stmt().as_inner() {
-            return Ok(Self::UserMapping(UserMapping::try_from(&stmt)?));
-        }
-        if let Some(stmt) = value.as_drop_user_mapping_stmt().as_inner() {
-            return Ok(Self::UserMapping(UserMapping::try_from(&stmt)?));
-        }
-        if let Some(value) = value.as_create_foreign_server_stmt().as_inner() {
-            return Ok(Self::foreign_server(ForeignServer::try_from_with_tokens(
-                &value, tokens,
-            )?));
-        }
-        if let Some(value) = value.as_create_foreign_table_stmt().as_inner() {
-            let value = ForeignTable::try_from_with_tokens(&value, tokens)?;
-            return Ok(Self::foreign_table(value));
-        }
-        if let Some(statement) = value.as_do_stmt().as_inner() {
-            let statement = DoStatement::try_from_with_tokens(&statement, tokens)?;
-            return Ok(Self::do_statement(statement));
-        }
-        if let Some(notify) = value.as_notify_stmt().as_inner() {
-            let notify = Notify::try_from(&notify)?;
-            return Ok(Self::notify(notify));
-        }
-        if let Some(query) = value.as_select_stmt().as_inner() {
-            return Ok(Self::query(Query::try_from_with_tokens(&query, tokens)?));
-        }
-        if let Some(insert) = value.as_insert_stmt().as_inner() {
-            return Ok(Self::insert(Insert::try_from_with_tokens(&insert, tokens)?));
-        }
-        if let Some(update) = value.as_update_stmt().as_inner() {
-            return Ok(Self::update(Update::try_from_with_tokens(&update, tokens)?));
-        }
-        if let Some(delete) = value.as_delete_stmt().as_inner() {
-            return Ok(Self::delete(Delete::try_from_with_tokens(&delete, tokens)?));
-        }
-        if let Some(merge) = value.as_merge_stmt().as_inner() {
-            return Ok(Self::merge(Merge::try_from_with_tokens(&merge, tokens)?));
-        }
-        if let Some(alter) = value.as_alter_event_trig_stmt().as_inner() {
-            return Ok(Self::alter_event_trigger(EventTriggerChange::try_from(
-                &alter,
-            )?));
-        }
-        if let Some(rename) = value.as_rename_stmt().as_inner()
-            && matches!(
-                rename.get_rename_type().as_inner(),
-                Some(syn::ObjectType::ObjectEventTrigger)
-            )
-        {
-            return Ok(Self::alter_event_trigger(EventTriggerChange::try_from(
-                &rename,
-            )?));
-        }
-        if let Some(trigger) = value.as_create_event_trig_stmt().as_inner() {
-            return Ok(Self::CreateEventTrigger(EventTrigger::try_from(&trigger)?));
-        }
-        if let Some(trigger) = value.as_create_trig_stmt().as_inner() {
-            return Ok(Self::create_trigger(CreateTrigger::try_from_with_tokens(
-                &trigger, tokens,
-            )?));
-        }
-        if let Some(rule) = value.as_rule_stmt().as_inner() {
-            return Ok(Self::create_rule(CreateRule::try_from_with_tokens(
-                &rule, tokens,
-            )?));
-        }
-        if let Some(view) = value.as_view_stmt().as_inner() {
-            return Ok(Self::view(View::try_from_with_tokens(&view, tokens)?));
-        }
-        if let Some(membership) = value.as_alter_extension_contents_stmt().as_inner() {
-            return Ok(Self::extension_membership(
-                ExtensionMembership::try_from_with_tokens(&membership, tokens)?,
-            ));
-        }
-        if let Some(extension) = value.as_create_extension_stmt().as_inner() {
-            return Ok(Self::extension(Extension::try_from_with_tokens(
-                &extension, tokens,
-            )?));
-        }
-        if let Some(variable_set) = value.as_variable_set_stmt().as_inner() {
-            return Ok(Self::variable_set(VariableSet::try_from_with_tokens(
-                &variable_set,
-                tokens,
-            )?));
-        }
-        if let Some(language) = value.as_create_plang_stmt().as_inner() {
-            return Ok(Self::create_language(CreateLanguage::try_from(&language)?));
-        }
-        if let Some(cast) = value.as_create_cast_stmt().as_inner() {
-            return Ok(Self::create_cast(CreateCast::try_from_with_tokens(
-                &cast, tokens,
-            )?));
-        }
-        if let Some(conversion) = value.as_create_conversion_stmt().as_inner() {
-            return Ok(Self::CreateConversion((&conversion).try_into()?));
-        }
-        if let Some(method) = value.as_create_am_stmt().as_inner() {
-            return Ok(Self::create_access_method(
-                CreateAccessMethod::try_from_with_tokens(&method, tokens)?,
-            ));
-        }
-        if let Some(family) = value.as_create_op_family_stmt().as_inner() {
-            return Ok(Self::create_operator_family(
-                CreateOperatorFamily::try_from(&family)?,
-            ));
-        }
-        if let Some(operator) = value.as_alter_operator_stmt().as_inner() {
-            let operator = AlterOperator::try_from_with_tokens(&operator, tokens)?;
-            return Ok(Self::AlterOperator(Box::new(operator)));
-        }
-        if let Some(family) = value.as_alter_op_family_stmt().as_inner() {
-            return Ok(Self::alter_operator_family(
-                AlterOperatorFamily::try_from_with_tokens(&family, tokens)?,
-            ));
-        }
-        if let Some(class) = value.as_create_op_class_stmt().as_inner() {
-            let class = CreateOperatorClass::try_from_with_tokens(&class, tokens)?;
-            return Ok(Self::CreateOperatorClass(Box::new(class)));
-        }
-        if let Some(alter) = value.as_alter_enum_stmt().as_inner() {
-            return Ok(Self::AlterEnum(AlterEnum::try_from_with_tokens(
-                &alter, tokens,
-            )?));
-        }
-        if let Some(alter) = value.as_alter_type_stmt().as_inner() {
-            return Ok(Self::alter_type_settings(
-                AlterTypeSettings::try_from_with_tokens(&alter, tokens)?,
-            ));
-        }
-        if let Some(define) = value.as_define_stmt().as_inner() {
-            match define.get_kind().as_inner() {
-                Some(syn::ObjectType::ObjectAggregate) => {
-                    let aggregate = CreateAggregate::try_from_with_tokens(&define, tokens)?;
-                    return Ok(Self::CreateAggregate(Box::new(aggregate)));
-                }
-                Some(syn::ObjectType::ObjectOperator) => {
-                    let operator = CreateOperator::try_from_with_tokens(&define, tokens)?;
-                    return Ok(Self::CreateOperator(operator));
-                }
-                Some(syn::ObjectType::ObjectCollation) => {
-                    return Ok(Self::CreateCollation(
-                        OptionDeclaration::try_from_with_tokens(&define, tokens)?,
-                        define.get_if_not_exists(),
-                    ));
-                }
-                Some(syn::ObjectType::ObjectTstemplate) => {
-                    let template = OptionDeclaration::try_from_with_tokens(&define, tokens)?;
-                    return Ok(Self::CreateTextSearchTemplate(template));
-                }
-                Some(syn::ObjectType::ObjectTsparser) => {
-                    let parser = OptionDeclaration::try_from_with_tokens(&define, tokens)?;
-                    return Ok(Self::CreateTextSearchParser(parser));
-                }
-                Some(syn::ObjectType::ObjectTsdictionary) => {
-                    let dictionary = OptionDeclaration::try_from_with_tokens(&define, tokens)?;
-                    return Ok(Self::CreateTextSearchDictionary(dictionary));
-                }
-                Some(syn::ObjectType::ObjectType) => {
-                    let create_type = CreateType::try_from_with_tokens(&define, tokens)?;
-                    return Ok(Self::create_type(create_type));
-                }
-                _ => {}
+        match value.kind() {
+            syn::NodeKind::GrantStmt => {
+                let grant = statement_payload(value.as_grant_stmt())?;
+                let privileges = ObjectPrivileges::try_from_with_tokens(&grant, tokens)?;
+                Ok(Self::object_privileges(privileges))
             }
+            syn::NodeKind::GrantRoleStmt => {
+                let grant = statement_payload(value.as_grant_role_stmt())?;
+                Ok(Self::role_membership(RoleMembership::try_from_with_tokens(
+                    &grant, tokens,
+                )?))
+            }
+            syn::NodeKind::AlterDefaultPrivilegesStmt => {
+                let value = statement_payload(value.as_alter_default_privileges_stmt())?;
+                let value = DefaultPrivileges::try_from_with_tokens(&value, tokens)?;
+                Ok(Self::default_privileges(value))
+            }
+            syn::NodeKind::CreateFdwStmt => {
+                let value = statement_payload(value.as_create_fdw_stmt())?;
+                let wrapper = ForeignDataWrapper::try_from(&value)?;
+                Ok(Self::foreign_data_wrapper(wrapper))
+            }
+            syn::NodeKind::CreateUserMappingStmt => {
+                let stmt = statement_payload(value.as_create_user_mapping_stmt())?;
+                Ok(Self::user_mapping(UserMapping::try_from(&stmt)?))
+            }
+            syn::NodeKind::DropUserMappingStmt => {
+                let stmt = statement_payload(value.as_drop_user_mapping_stmt())?;
+                Ok(Self::user_mapping(UserMapping::try_from(&stmt)?))
+            }
+            syn::NodeKind::CreateForeignServerStmt => {
+                let value = statement_payload(value.as_create_foreign_server_stmt())?;
+                Ok(Self::foreign_server(ForeignServer::try_from_with_tokens(
+                    &value, tokens,
+                )?))
+            }
+            syn::NodeKind::CreateForeignTableStmt => {
+                let value = statement_payload(value.as_create_foreign_table_stmt())?;
+                let value = ForeignTable::try_from_with_tokens(&value, tokens)?;
+                Ok(Self::foreign_table(value))
+            }
+            syn::NodeKind::DoStmt => {
+                let statement = statement_payload(value.as_do_stmt())?;
+                let statement = DoStatement::try_from_with_tokens(&statement, tokens)?;
+                Ok(Self::do_statement(statement))
+            }
+            syn::NodeKind::NotifyStmt => {
+                let notify = statement_payload(value.as_notify_stmt())?;
+                let notify = Notify::try_from(&notify)?;
+                Ok(Self::notify(notify))
+            }
+            syn::NodeKind::SelectStmt => {
+                let query = statement_payload(value.as_select_stmt())?;
+                Ok(Self::query(Query::try_from_with_tokens(&query, tokens)?))
+            }
+            syn::NodeKind::InsertStmt => {
+                let insert = statement_payload(value.as_insert_stmt())?;
+                Ok(Self::insert(Insert::try_from_with_tokens(&insert, tokens)?))
+            }
+            syn::NodeKind::UpdateStmt => {
+                let update = statement_payload(value.as_update_stmt())?;
+                Ok(Self::update(Update::try_from_with_tokens(&update, tokens)?))
+            }
+            syn::NodeKind::DeleteStmt => {
+                let delete = statement_payload(value.as_delete_stmt())?;
+                Ok(Self::delete(Delete::try_from_with_tokens(&delete, tokens)?))
+            }
+            syn::NodeKind::MergeStmt => {
+                let merge = statement_payload(value.as_merge_stmt())?;
+                Ok(Self::merge(Merge::try_from_with_tokens(&merge, tokens)?))
+            }
+            syn::NodeKind::AlterEventTrigStmt => {
+                let alter = statement_payload(value.as_alter_event_trig_stmt())?;
+                Ok(Self::alter_event_trigger(EventTriggerChange::try_from(
+                    &alter,
+                )?))
+            }
+            syn::NodeKind::CreateEventTrigStmt => {
+                let trigger = statement_payload(value.as_create_event_trig_stmt())?;
+                Ok(Self::create_event_trigger(EventTrigger::try_from(
+                    &trigger,
+                )?))
+            }
+            syn::NodeKind::CreateTrigStmt => {
+                let trigger = statement_payload(value.as_create_trig_stmt())?;
+                Ok(Self::create_trigger(CreateTrigger::try_from_with_tokens(
+                    &trigger, tokens,
+                )?))
+            }
+            syn::NodeKind::RuleStmt => {
+                let rule = statement_payload(value.as_rule_stmt())?;
+                Ok(Self::create_rule(CreateRule::try_from_with_tokens(
+                    &rule, tokens,
+                )?))
+            }
+            syn::NodeKind::ViewStmt => {
+                let view = statement_payload(value.as_view_stmt())?;
+                Ok(Self::view(View::try_from_with_tokens(&view, tokens)?))
+            }
+            syn::NodeKind::AlterExtensionContentsStmt => {
+                let membership = statement_payload(value.as_alter_extension_contents_stmt())?;
+                Ok(Self::extension_membership(
+                    ExtensionMembership::try_from_with_tokens(&membership, tokens)?,
+                ))
+            }
+            syn::NodeKind::CreateExtensionStmt => {
+                let extension = statement_payload(value.as_create_extension_stmt())?;
+                Ok(Self::extension(Extension::try_from_with_tokens(
+                    &extension, tokens,
+                )?))
+            }
+            syn::NodeKind::VariableSetStmt => {
+                let variable_set = statement_payload(value.as_variable_set_stmt())?;
+                Ok(Self::variable_set(VariableSet::try_from_with_tokens(
+                    &variable_set,
+                    tokens,
+                )?))
+            }
+            syn::NodeKind::CreatePlangStmt => {
+                let language = statement_payload(value.as_create_plang_stmt())?;
+                Ok(Self::create_language(CreateLanguage::try_from(&language)?))
+            }
+            syn::NodeKind::CreateCastStmt => {
+                let cast = statement_payload(value.as_create_cast_stmt())?;
+                Ok(Self::create_cast(CreateCast::try_from_with_tokens(
+                    &cast, tokens,
+                )?))
+            }
+            syn::NodeKind::CreateConversionStmt => {
+                let conversion = statement_payload(value.as_create_conversion_stmt())?;
+                Ok(Self::create_conversion((&conversion).try_into()?))
+            }
+            syn::NodeKind::CreateAmStmt => {
+                let method = statement_payload(value.as_create_am_stmt())?;
+                Ok(Self::create_access_method(
+                    CreateAccessMethod::try_from_with_tokens(&method, tokens)?,
+                ))
+            }
+            syn::NodeKind::CreateOpFamilyStmt => {
+                let family = statement_payload(value.as_create_op_family_stmt())?;
+                Ok(Self::create_operator_family(
+                    CreateOperatorFamily::try_from(&family)?,
+                ))
+            }
+            syn::NodeKind::AlterOperatorStmt => {
+                let operator = statement_payload(value.as_alter_operator_stmt())?;
+                let operator = AlterOperator::try_from_with_tokens(&operator, tokens)?;
+                Ok(Self::alter_operator(operator))
+            }
+            syn::NodeKind::AlterOpFamilyStmt => {
+                let family = statement_payload(value.as_alter_op_family_stmt())?;
+                Ok(Self::alter_operator_family(
+                    AlterOperatorFamily::try_from_with_tokens(&family, tokens)?,
+                ))
+            }
+            syn::NodeKind::CreateOpClassStmt => {
+                let class = statement_payload(value.as_create_op_class_stmt())?;
+                let class = CreateOperatorClass::try_from_with_tokens(&class, tokens)?;
+                Ok(Self::create_operator_class(class))
+            }
+            syn::NodeKind::AlterEnumStmt => {
+                let alter = statement_payload(value.as_alter_enum_stmt())?;
+                Ok(Self::alter_enum(AlterEnum::try_from_with_tokens(
+                    &alter, tokens,
+                )?))
+            }
+            syn::NodeKind::AlterTypeStmt => {
+                let alter = statement_payload(value.as_alter_type_stmt())?;
+                Ok(Self::alter_type_settings(
+                    AlterTypeSettings::try_from_with_tokens(&alter, tokens)?,
+                ))
+            }
+            syn::NodeKind::DefineStmt => {
+                let define = statement_payload(value.as_define_stmt())?;
+                Self::from_define_stmt(&define, tokens)
+            }
+            syn::NodeKind::CreateEnumStmt => {
+                let enum_type = statement_payload(value.as_create_enum_stmt())?;
+                Ok(Self::enum_type(EnumType::try_from(&enum_type)?))
+            }
+            syn::NodeKind::CreateSeqStmt => {
+                let sequence = statement_payload(value.as_create_seq_stmt())?;
+                Ok(Self::sequence(Sequence::try_from_with_tokens(
+                    &sequence, tokens,
+                )?))
+            }
+            syn::NodeKind::AlterFunctionStmt => {
+                let alter = statement_payload(value.as_alter_function_stmt())?;
+                Ok(Self::alter_function(AlterFunction::try_from_with_tokens(
+                    &alter, tokens,
+                )?))
+            }
+            syn::NodeKind::DropStmt => {
+                let drop = statement_payload(value.as_drop_stmt())?;
+                Self::from_drop_stmt(&drop, tokens)
+            }
+            syn::NodeKind::AlterObjectSchemaStmt => {
+                let set_schema = statement_payload(value.as_alter_object_schema_stmt())?;
+                Self::from_set_schema_stmt(&set_schema)
+            }
+            syn::NodeKind::AlterSeqStmt => {
+                let alter_sequence = statement_payload(value.as_alter_seq_stmt())?;
+                Ok(Self::alter_sequence(AlterSequence::try_from_with_tokens(
+                    &alter_sequence,
+                    tokens,
+                )?))
+            }
+            syn::NodeKind::CommentStmt => {
+                let comment = statement_payload(value.as_comment_stmt())?;
+                Ok(Self::comment(Comment::try_from_with_tokens(
+                    &comment, tokens,
+                )?))
+            }
+            syn::NodeKind::AlterOwnerStmt => {
+                let alter_owner = statement_payload(value.as_alter_owner_stmt())?;
+                Ok(Self::alter_owner(AlterOwner::try_from_with_tokens(
+                    &alter_owner,
+                    tokens,
+                )?))
+            }
+            syn::NodeKind::CompositeTypeStmt => {
+                let composite_type = statement_payload(value.as_composite_type_stmt())?;
+                Ok(Self::composite_type(CompositeType::try_from_with_tokens(
+                    &composite_type,
+                    tokens,
+                )?))
+            }
+            syn::NodeKind::CreateStmt => {
+                let create_table = statement_payload(value.as_create_stmt())?;
+                Ok(Self::table(Table::try_from_with_tokens(
+                    &create_table,
+                    tokens,
+                )?))
+            }
+            syn::NodeKind::CreateFunctionStmt => {
+                let create_function = statement_payload(value.as_create_function_stmt())?;
+                Ok(Self::function(Function::try_from_with_tokens(
+                    &create_function,
+                    tokens,
+                )?))
+            }
+            syn::NodeKind::CreateSchemaStmt => {
+                let create_schema = statement_payload(value.as_create_schema_stmt())?;
+                Ok(Self::schema(Schema::try_from_with_tokens(
+                    &create_schema,
+                    tokens,
+                )?))
+            }
+            syn::NodeKind::CreateDomainStmt => {
+                let create_domain = statement_payload(value.as_create_domain_stmt())?;
+                Ok(Self::domain(Domain::try_from_with_tokens(
+                    &create_domain,
+                    tokens,
+                )?))
+            }
+            syn::NodeKind::RenameStmt => {
+                let rename = statement_payload(value.as_rename_stmt())?;
+                Self::from_rename_stmt(&rename, tokens)
+            }
+            syn::NodeKind::AlterTableStmt => {
+                let alter_table = statement_payload(value.as_alter_table_stmt())?;
+                Ok(Self::alter_relation(AlterRelation::try_from_with_tokens(
+                    &alter_table,
+                    tokens,
+                )?))
+            }
+            syn::NodeKind::CreateTableAsStmt => {
+                let create_table_as = statement_payload(value.as_create_table_as_stmt())?;
+                Ok(Self::table_as(TableAs::try_from_with_tokens(
+                    &create_table_as,
+                    tokens,
+                )?))
+            }
+            syn::NodeKind::IndexStmt => {
+                let create_index = statement_payload(value.as_index_stmt())?;
+                Ok(Self::index(DdlIndex::try_from_with_tokens(
+                    &create_index,
+                    tokens,
+                )?))
+            }
+            _ => unexpected_statement(),
         }
-        if let Some(enum_type) = value.as_create_enum_stmt().as_inner() {
-            return Ok(Self::enum_type(EnumType::try_from(&enum_type)?));
+    }
+}
+
+fn unexpected_statement<T>() -> Result<T, AnalysisError> {
+    AnalysisError::raise_unexpected_input("top-level PostgreSQL statement")
+}
+
+fn statement_payload<T>(payload: impl syn::Opt<T>) -> Result<T, AnalysisError> {
+    match payload.as_inner() {
+        Some(value) => Ok(value),
+        None => unexpected_statement(),
+    }
+}
+
+impl StatementNode {
+    fn from_define_stmt(
+        define: &syn::DefineStmt,
+        tokens: &IVec<ScanToken>,
+    ) -> Result<Self, AnalysisError> {
+        match define.get_kind().as_inner() {
+            Some(syn::ObjectType::ObjectAggregate) => {
+                let aggregate = CreateAggregate::try_from_with_tokens(define, tokens)?;
+                Ok(Self::create_aggregate(aggregate))
+            }
+            Some(syn::ObjectType::ObjectOperator) => {
+                let operator = CreateOperator::try_from_with_tokens(define, tokens)?;
+                Ok(Self::create_operator(operator))
+            }
+            Some(syn::ObjectType::ObjectCollation) => Ok(Self::create_collation(
+                OptionDeclaration::try_from_with_tokens(define, tokens)?,
+                define.get_if_not_exists(),
+            )),
+            Some(syn::ObjectType::ObjectTstemplate) => {
+                let template = OptionDeclaration::try_from_with_tokens(define, tokens)?;
+                Ok(Self::create_text_search_template(template))
+            }
+            Some(syn::ObjectType::ObjectTsparser) => {
+                let parser = OptionDeclaration::try_from_with_tokens(define, tokens)?;
+                Ok(Self::create_text_search_parser(parser))
+            }
+            Some(syn::ObjectType::ObjectTsdictionary) => {
+                let dictionary = OptionDeclaration::try_from_with_tokens(define, tokens)?;
+                Ok(Self::create_text_search_dictionary(dictionary))
+            }
+            Some(syn::ObjectType::ObjectType) => {
+                let create_type = CreateType::try_from_with_tokens(define, tokens)?;
+                Ok(Self::create_type(create_type))
+            }
+            _ => unexpected_statement(),
         }
-        if let Some(sequence) = value.as_create_seq_stmt().as_inner() {
-            return Ok(Self::sequence(Sequence::try_from_with_tokens(
-                &sequence, tokens,
-            )?));
+    }
+
+    fn from_drop_stmt(
+        drop: &syn::DropStmt,
+        tokens: &IVec<ScanToken>,
+    ) -> Result<Self, AnalysisError> {
+        match drop.get_remove_type().as_inner() {
+            Some(syn::ObjectType::ObjectEventTrigger) => Ok(Self::drop_event_trigger(
+                EventTriggerChange::try_from(drop)?,
+            )),
+            Some(syn::ObjectType::ObjectCast) => {
+                let cast = DropCast::try_from_with_tokens(drop, tokens)?;
+                Ok(Self::drop_cast(cast))
+            }
+            Some(syn::ObjectType::ObjectFunction) => Ok(Self::drop_function(
+                DropFunction::try_from_with_tokens(drop, tokens)?,
+            )),
+            Some(syn::ObjectType::ObjectOperator) => {
+                let operator = DropOperator::try_from_with_tokens(drop, tokens)?;
+                Ok(Self::drop_operator(operator))
+            }
+            Some(syn::ObjectType::ObjectTrigger) => {
+                Ok(Self::drop_trigger(DropTrigger::try_from(drop)?))
+            }
+            Some(syn::ObjectType::ObjectRule) => Ok(Self::drop_rule(DropRule::try_from(drop)?)),
+            Some(syn::ObjectType::ObjectType | syn::ObjectType::ObjectDomain) => Ok(
+                Self::drop_type(DropType::try_from_with_tokens(drop, tokens)?),
+            ),
+            Some(syn::ObjectType::ObjectExtension) => {
+                Ok(Self::drop_extension(DropExtension::try_from(drop)?))
+            }
+            Some(syn::ObjectType::ObjectCollation) => {
+                Ok(Self::drop_collation(DropCollation::try_from(drop)?))
+            }
+            Some(syn::ObjectType::ObjectSequence) => {
+                Ok(Self::drop_sequence(DropSequence::try_from(drop)?))
+            }
+            Some(syn::ObjectType::ObjectView) => Ok(Self::drop_view(DropView::try_from(drop)?)),
+            Some(syn::ObjectType::ObjectMatview) => Ok(Self::drop_materialized_view(
+                DropMaterializedView::try_from(drop)?,
+            )),
+            _ => Ok(Self::drop_table(DropTable::try_from(drop)?)),
         }
-        if let Some(alter) = value.as_alter_function_stmt().as_inner() {
-            return Ok(Self::alter_function(AlterFunction::try_from_with_tokens(
-                &alter, tokens,
-            )?));
+    }
+
+    fn from_set_schema_stmt(
+        set_schema: &syn::AlterObjectSchemaStmt,
+    ) -> Result<Self, AnalysisError> {
+        match set_schema.get_object_type().as_inner() {
+            Some(syn::ObjectType::ObjectSequence) => {
+                Ok(Self::alter_sequence(AlterSequence::try_from(set_schema)?))
+            }
+            _ => unexpected_statement(),
         }
-        if let Some(drop) = value.as_drop_stmt().as_inner() {
-            return match drop.get_remove_type().as_inner() {
-                Some(syn::ObjectType::ObjectEventTrigger) => Ok(Self::drop_event_trigger(
-                    EventTriggerChange::try_from(&drop)?,
-                )),
-                Some(syn::ObjectType::ObjectCast) => {
-                    let cast = DropCast::try_from_with_tokens(&drop, tokens)?;
-                    Ok(Self::drop_cast(cast))
-                }
-                Some(syn::ObjectType::ObjectFunction) => Ok(Self::drop_function(
-                    DropFunction::try_from_with_tokens(&drop, tokens)?,
-                )),
-                Some(syn::ObjectType::ObjectOperator) => {
-                    let operator = DropOperator::try_from_with_tokens(&drop, tokens)?;
-                    Ok(Self::drop_operator(operator))
-                }
-                Some(syn::ObjectType::ObjectTrigger) => {
-                    Ok(Self::drop_trigger(DropTrigger::try_from(&drop)?))
-                }
-                Some(syn::ObjectType::ObjectRule) => {
-                    Ok(Self::drop_rule(DropRule::try_from(&drop)?))
-                }
-                Some(syn::ObjectType::ObjectType | syn::ObjectType::ObjectDomain) => Ok(
-                    Self::DropType(DropType::try_from_with_tokens(&drop, tokens)?),
-                ),
-                Some(syn::ObjectType::ObjectExtension) => {
-                    Ok(Self::drop_extension(DropExtension::try_from(&drop)?))
-                }
-                Some(syn::ObjectType::ObjectCollation) => {
-                    Ok(Self::DropCollation(DropCollation::try_from(&drop)?))
-                }
-                Some(syn::ObjectType::ObjectSequence) => {
-                    Ok(Self::DropSequence(DropSequence::try_from(&drop)?))
-                }
-                Some(syn::ObjectType::ObjectView) => {
-                    Ok(Self::drop_view(DropView::try_from(&drop)?))
-                }
-                Some(syn::ObjectType::ObjectMatview) => Ok(Self::drop_materialized_view(
-                    DropMaterializedView::try_from(&drop)?,
-                )),
-                _ => Ok(Self::drop_table(DropTable::try_from(&drop)?)),
-            };
+    }
+
+    fn from_rename_stmt(
+        rename: &syn::RenameStmt,
+        tokens: &IVec<ScanToken>,
+    ) -> Result<Self, AnalysisError> {
+        match rename.get_rename_type().as_inner() {
+            Some(syn::ObjectType::ObjectEventTrigger) => Ok(Self::alter_event_trigger(
+                EventTriggerChange::try_from(rename)?,
+            )),
+            Some(
+                syn::ObjectType::ObjectTable
+                | syn::ObjectType::ObjectView
+                | syn::ObjectType::ObjectIndex
+                | syn::ObjectType::ObjectSequence
+                | syn::ObjectType::ObjectType
+                | syn::ObjectType::ObjectDomain,
+            ) => Ok(Self::alter_relation(AlterRelation::try_from_with_tokens(
+                rename, tokens,
+            )?)),
+            Some(syn::ObjectType::ObjectColumn)
+                if matches!(
+                    rename.get_relation_type().as_inner(),
+                    Some(syn::ObjectType::ObjectTable)
+                ) =>
+            {
+                Ok(Self::alter_relation(AlterRelation::try_from_with_tokens(
+                    rename, tokens,
+                )?))
+            }
+            _ => unexpected_statement(),
         }
-        if let Some(set_schema) = value.as_alter_object_schema_stmt().as_inner()
-            && matches!(
-                set_schema.get_object_type().as_inner(),
-                Some(syn::ObjectType::ObjectSequence)
-            )
-        {
-            return Ok(Self::alter_sequence(AlterSequence::try_from(&set_schema)?));
-        }
-        if let Some(alter_sequence) = value.as_alter_seq_stmt().as_inner() {
-            return Ok(Self::alter_sequence(AlterSequence::try_from_with_tokens(
-                &alter_sequence,
-                tokens,
-            )?));
-        }
-        if let Some(comment) = value.as_comment_stmt().as_inner() {
-            return Ok(Self::comment(Comment::try_from_with_tokens(
-                &comment, tokens,
-            )?));
-        }
-        if let Some(alter_owner) = value.as_alter_owner_stmt().as_inner() {
-            return Ok(Self::alter_owner(AlterOwner::try_from_with_tokens(
-                &alter_owner,
-                tokens,
-            )?));
-        }
-        if let Some(composite_type) = value.as_composite_type_stmt().as_inner() {
-            return Ok(Self::composite_type(CompositeType::try_from_with_tokens(
-                &composite_type,
-                tokens,
-            )?));
-        }
-        if let Some(create_table) = value.as_create_stmt().as_inner() {
-            return Ok(Self::table(Table::try_from_with_tokens(
-                &create_table,
-                tokens,
-            )?));
-        }
-        if let Some(create_function) = value.as_create_function_stmt().as_inner() {
-            return Ok(Self::function(Function::try_from_with_tokens(
-                &create_function,
-                tokens,
-            )?));
-        }
-        if let Some(create_schema) = value.as_create_schema_stmt().as_inner() {
-            return Ok(Self::schema(Schema::try_from_with_tokens(
-                &create_schema,
-                tokens,
-            )?));
-        }
-        if let Some(create_domain) = value.as_create_domain_stmt().as_inner() {
-            return Ok(Self::domain(Domain::try_from_with_tokens(
-                &create_domain,
-                tokens,
-            )?));
-        }
-        if let Some(rename) = value.as_rename_stmt().as_inner()
-            && (matches!(
-                rename.get_rename_type().as_inner(),
-                Some(
-                    syn::ObjectType::ObjectTable
-                        | syn::ObjectType::ObjectView
-                        | syn::ObjectType::ObjectIndex
-                        | syn::ObjectType::ObjectSequence
-                        | syn::ObjectType::ObjectType
-                        | syn::ObjectType::ObjectDomain
-                )
-            ) || (matches!(
-                rename.get_rename_type().as_inner(),
-                Some(syn::ObjectType::ObjectColumn)
-            ) && matches!(
-                rename.get_relation_type().as_inner(),
-                Some(syn::ObjectType::ObjectTable)
-            )))
-        {
-            return Ok(Self::alter_relation(AlterRelation::try_from_with_tokens(
-                &rename, tokens,
-            )?));
-        }
-        if let Some(alter_table) = value.as_alter_table_stmt().as_inner() {
-            return Ok(Self::alter_relation(AlterRelation::try_from_with_tokens(
-                &alter_table,
-                tokens,
-            )?));
-        }
-        if let Some(create_table_as) = value.as_create_table_as_stmt().as_inner() {
-            return Ok(Self::table_as(TableAs::try_from_with_tokens(
-                &create_table_as,
-                tokens,
-            )?));
-        }
-        if let Some(create_index) = value.as_index_stmt().as_inner() {
-            return Ok(Self::index(DdlIndex::try_from_with_tokens(
-                &create_index,
-                tokens,
-            )?));
-        }
-        AnalysisError::raise_unexpected_input("top-level PostgreSQL statement")
     }
 }
 

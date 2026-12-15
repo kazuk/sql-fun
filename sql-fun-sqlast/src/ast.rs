@@ -403,6 +403,69 @@ pub(crate) enum StatementNode {
 }
 
 impl StatementNode {
+    const fn user_mapping(value: UserMapping) -> Self {
+        Self::UserMapping(value)
+    }
+
+    const fn create_event_trigger(value: event_trigger::EventTrigger) -> Self {
+        Self::CreateEventTrigger(value)
+    }
+
+    const fn create_conversion(value: conversion::CreateConversion) -> Self {
+        Self::CreateConversion(value)
+    }
+
+    fn alter_operator(value: AlterOperator) -> Self {
+        Self::AlterOperator(Box::new(value))
+    }
+
+    fn create_operator_class(value: create_operator_class::CreateOperatorClass) -> Self {
+        Self::CreateOperatorClass(Box::new(value))
+    }
+
+    const fn alter_enum(value: AlterEnum) -> Self {
+        Self::AlterEnum(value)
+    }
+
+    fn create_aggregate(value: create_aggregate::CreateAggregate) -> Self {
+        Self::CreateAggregate(Box::new(value))
+    }
+
+    const fn create_operator(value: CreateOperator) -> Self {
+        Self::CreateOperator(value)
+    }
+
+    const fn create_collation(
+        value: option_declaration::OptionDeclaration,
+        if_not_exists: bool,
+    ) -> Self {
+        Self::CreateCollation(value, if_not_exists)
+    }
+
+    const fn create_text_search_template(value: option_declaration::OptionDeclaration) -> Self {
+        Self::CreateTextSearchTemplate(value)
+    }
+
+    const fn create_text_search_parser(value: option_declaration::OptionDeclaration) -> Self {
+        Self::CreateTextSearchParser(value)
+    }
+
+    const fn create_text_search_dictionary(value: option_declaration::OptionDeclaration) -> Self {
+        Self::CreateTextSearchDictionary(value)
+    }
+
+    const fn drop_type(value: DropType) -> Self {
+        Self::DropType(value)
+    }
+
+    const fn drop_collation(value: DropCollation) -> Self {
+        Self::DropCollation(value)
+    }
+
+    const fn drop_sequence(value: DropSequence) -> Self {
+        Self::DropSequence(value)
+    }
+
     fn do_statement(value: do_statement::DoStatement) -> Self {
         Self::Do(Box::new(value))
     }

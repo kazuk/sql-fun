@@ -51,7 +51,6 @@ impl ColumnAddition {
         analysis.declare_columns(ast, context)?;
         analysis.resolve_table_constraints(ast, context)?;
         analysis.resolve_column_constraints(context)?;
-        analysis.resolve_checks(context)?;
         analysis.analyze_attributes(ast, context, false)?;
         analysis.analyze_constraint_changes(ast, context)?;
         analysis.finish(context, source)
@@ -392,17 +391,54 @@ impl ColumnAdditions {
         self.0.push(addition);
     }
 
-    fn iter_mut(&mut self) -> impl Iterator<Item = &mut ColumnAddition> {
-        self.0.iter_mut()
+    fn resolve_constraints(
+        &mut self,
+        pending: &mut CreateTable,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        let declared = |addition: &&mut ColumnAddition| addition.definition.is_some();
+        // Keys precede REFERENCES so self references may bind later new keys.
+        for addition in self.0.iter_mut().filter(declared) {
+            addition.resolve_keys(pending, context)?;
+        }
+        for addition in self.0.iter_mut().filter(declared) {
+            addition.resolve_references(pending, context)?;
+        }
+        Ok(())
     }
 
-    fn declared_mut(&mut self) -> impl Iterator<Item = &mut ColumnAddition> {
-        self.iter_mut()
-            .filter(|addition| addition.definition.is_some())
+    fn resolve_checks_and_append_commands(
+        &mut self,
+        context: &mut impl ParseContext,
+        table: &TableName,
+        pending: Option<&CreateTable>,
+        names: &mut ConstraintNames,
+        commands: &mut Vec<AlterObjSubCommand>,
+    ) -> Result<(), AnalysisError> {
+        for addition in &mut self.0 {
+            if let Some(column) = &mut addition.definition {
+                let declaration = addition.requested.without_foreign_keys();
+                ColumnDefinition::resolve_ast_inline_checks(
+                    &declaration,
+                    context,
+                    table,
+                    pending,
+                    names,
+                    column,
+                )?;
+                if GeneratedSequences::integer_for_ast_column(&addition.requested, context)
+                    .is_none()
+                {
+                    column.validate_added_default(context, table)?;
+                }
+            }
+            commands.push(AlterObjSubCommand::add_column(addition));
+        }
+        Ok(())
     }
 
     fn retain_not_null_names(&mut self, pending: &CreateTable) {
-        for addition in self.declared_mut() {
+        for addition in &mut self.0 {
             let column = addition.name();
             if let Some(definition) = &mut addition.definition
                 && let Some(value) = pending.named_not_null(&column)
@@ -636,41 +672,17 @@ impl AdditionAnalysis {
         &mut self,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
-        let Some(pending) = &mut self.staged else {
-            return Ok(());
-        };
-        // Keys precede REFERENCES so self references may bind later new keys.
-        for addition in self.additions.declared_mut() {
-            addition.resolve_keys(pending, context)?;
+        if let Some(pending) = &mut self.staged {
+            self.additions.resolve_constraints(pending, context)?;
         }
-        for addition in self.additions.declared_mut() {
-            addition.resolve_references(pending, context)?;
-        }
-        Ok(())
-    }
-
-    fn resolve_checks(&mut self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
         let table = self.table().clone();
-        for addition in self.additions.iter_mut() {
-            if let Some(column) = &mut addition.definition {
-                let declaration = addition.requested.without_foreign_keys();
-                ColumnDefinition::resolve_ast_inline_checks(
-                    &declaration,
-                    context,
-                    &table,
-                    self.staged.as_ref(),
-                    &mut self.names,
-                    column,
-                )?;
-                if GeneratedSequences::integer_for_ast_column(&addition.requested, context)
-                    .is_none()
-                {
-                    column.validate_added_default(context, &table)?;
-                }
-            }
-            self.commands.push(AlterObjSubCommand::add_column(addition));
-        }
-        Ok(())
+        self.additions.resolve_checks_and_append_commands(
+            context,
+            &table,
+            self.staged.as_ref(),
+            &mut self.names,
+            &mut self.commands,
+        )
     }
 
     fn resolve_table_constraints(

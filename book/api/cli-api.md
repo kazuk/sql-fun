@@ -102,6 +102,15 @@ from `list_object`. Lookup uses the effective catalog, including inherited objec
 that are still visible. Each description records creation, applied ALTERs,
 typed attributes and children, and direct dependencies in both directions.
 The `definition` object contains `kind`, `attributes`, and `children`.
+For a `Function`, the signature consists of `attributes.value.qualified_name`,
+ordered parameters in `children.value` and `attributes.value.return_type`.
+Parameter modes are `In`, `Out`, `InOut`, `Variadic` and `Table`. A null type
+means no type was retained. When available, `result_columns` lists output names
+and types in order.
+Partial attributes can include volatility,
+parallel safety, language, owner and privilege declarations. See the
+[function example](../cli/describe-object.md#functions).
+
 For tables, attributes include the retained owner, partition and row security
 settings, clustering, and replica identity. Children include ordered columns,
 constraints, recorded privilege declarations, and links to retained indexes,

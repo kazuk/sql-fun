@@ -326,6 +326,107 @@ impl ColumnAddition {
     }
 }
 
+impl ColumnAddition {
+    fn resolve_keys(
+        &mut self,
+        pending: &mut CreateTable,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        for (position, definition) in self.requested.constraints().iter().enumerate() {
+            if definition.constraint().is_unique_key()
+                && (context.dialect() == Dialect::postgres() || definition.name().is_some())
+            {
+                let mut constraint = Constraint::from_ast_column_table(
+                    definition.constraint(),
+                    context,
+                    pending.name(),
+                    definition.name().as_deref().unwrap_or_default(),
+                    &[self.name()],
+                )?;
+                constraint.mark_inline_key();
+                constraint.retain_key_deferrability(Constraint::ast_inline_key_is_deferrable(
+                    definition,
+                    &self.requested.constraints()[position + 1..],
+                ));
+                if pending.constraint(constraint.name()).is_none() {
+                    pending.record_declared_constraint(&constraint)?;
+                }
+                self.constraints.push(constraint);
+            }
+        }
+        Ok(())
+    }
+    fn resolve_references(
+        &mut self,
+        pending: &mut CreateTable,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        for definition in self.requested.constraints() {
+            if let Some(mut constraint) = Constraint::from_ast_column_foreign_key(
+                definition.constraint(),
+                context,
+                pending,
+                definition.name().as_deref().unwrap_or_default(),
+                &[self.name()],
+            )? {
+                if context.dialect() == Dialect::postgres() {
+                    constraint.validate_added_column_types(context, pending)?;
+                    if !constraint.name().is_empty()
+                        && pending.constraint(constraint.name()).is_none()
+                    {
+                        pending.record_declared_constraint(&constraint)?;
+                    }
+                }
+                self.constraints.push(constraint);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct ColumnAdditions(Vec<ColumnAddition>);
+
+impl ColumnAdditions {
+    fn push(&mut self, addition: ColumnAddition) {
+        self.0.push(addition);
+    }
+
+    fn iter_mut(&mut self) -> impl Iterator<Item = &mut ColumnAddition> {
+        self.0.iter_mut()
+    }
+
+    fn declared_mut(&mut self) -> impl Iterator<Item = &mut ColumnAddition> {
+        self.iter_mut()
+            .filter(|addition| addition.definition.is_some())
+    }
+
+    fn retain_not_null_names(&mut self, pending: &CreateTable) {
+        for addition in self.declared_mut() {
+            let column = addition.name();
+            if let Some(definition) = &mut addition.definition
+                && let Some(value) = pending.named_not_null(&column)
+                && let Some(name) = value.name()
+            {
+                definition.name_unnamed_not_null(name);
+            }
+        }
+    }
+
+    fn collect_indexes(
+        &self,
+        table: &TableName,
+        indexes: &mut Vec<CreateIndex>,
+    ) -> Result<(), AnalysisError> {
+        for addition in &self.0 {
+            for constraint in &addition.constraints {
+                indexes.extend(constraint.addition_indexes(table)?);
+            }
+        }
+        Ok(())
+    }
+}
+
 // This pass state owns the prospective row and pending effects. ParseContext
 // remains the shared environment; nothing is published before applicability is final.
 struct AdditionAnalysis {
@@ -334,7 +435,7 @@ struct AdditionAnalysis {
     staged: Option<CreateTable>,
     constraint_drops: DependencyDropAnalysis,
     names: ConstraintNames,
-    additions: Vec<ColumnAddition>,
+    additions: ColumnAdditions,
     commands: Vec<AlterObjSubCommand>,
     serials: GeneratedSequences,
     indexes: Vec<CreateIndex>,
@@ -383,7 +484,7 @@ impl AdditionAnalysis {
             staged,
             constraint_drops: DependencyDropAnalysis::default(),
             names,
-            additions: Vec::new(),
+            additions: ColumnAdditions::default(),
             commands: Vec::new(),
             serials: GeneratedSequences::default(),
             indexes: Vec::new(),
@@ -539,63 +640,18 @@ impl AdditionAnalysis {
             return Ok(());
         };
         // Keys precede REFERENCES so self references may bind later new keys.
-        for addition in &mut self.additions {
-            if addition.definition.is_none() {
-                continue;
-            }
-            for (position, definition) in addition.requested.constraints().iter().enumerate() {
-                if definition.constraint().is_unique_key()
-                    && (context.dialect() == Dialect::postgres() || definition.name().is_some())
-                {
-                    let mut constraint = Constraint::from_ast_column_table(
-                        definition.constraint(),
-                        context,
-                        pending.name(),
-                        definition.name().as_deref().unwrap_or_default(),
-                        &[addition.name()],
-                    )?;
-                    constraint.mark_inline_key();
-                    constraint.retain_key_deferrability(Constraint::ast_inline_key_is_deferrable(
-                        definition,
-                        &addition.requested.constraints()[position + 1..],
-                    ));
-                    if pending.constraint(constraint.name()).is_none() {
-                        pending.record_declared_constraint(&constraint)?;
-                    }
-                    addition.constraints.push(constraint);
-                }
-            }
+        for addition in self.additions.declared_mut() {
+            addition.resolve_keys(pending, context)?;
         }
-        for addition in &mut self.additions {
-            if addition.definition.is_none() {
-                continue;
-            }
-            for definition in addition.requested.constraints() {
-                if let Some(mut constraint) = Constraint::from_ast_column_foreign_key(
-                    definition.constraint(),
-                    context,
-                    pending,
-                    definition.name().as_deref().unwrap_or_default(),
-                    &[addition.name()],
-                )? {
-                    if context.dialect() == Dialect::postgres() {
-                        constraint.validate_added_column_types(context, pending)?;
-                        if !constraint.name().is_empty()
-                            && pending.constraint(constraint.name()).is_none()
-                        {
-                            pending.record_declared_constraint(&constraint)?;
-                        }
-                    }
-                    addition.constraints.push(constraint);
-                }
-            }
+        for addition in self.additions.declared_mut() {
+            addition.resolve_references(pending, context)?;
         }
         Ok(())
     }
 
     fn resolve_checks(&mut self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
         let table = self.table().clone();
-        for addition in &mut self.additions {
+        for addition in self.additions.iter_mut() {
             if let Some(column) = &mut addition.definition {
                 let declaration = addition.requested.without_foreign_keys();
                 ColumnDefinition::resolve_ast_inline_checks(
@@ -628,15 +684,7 @@ impl AdditionAnalysis {
         let table = self.table().clone();
         if let Some(pending) = &mut self.staged {
             pending.name_explicit_not_null_constraints(context, table.full_name());
-            for addition in &mut self.additions {
-                let column = addition.name();
-                if let Some(definition) = &mut addition.definition
-                    && let Some(value) = pending.named_not_null(&column)
-                    && let Some(name) = value.name()
-                {
-                    definition.name_unnamed_not_null(name);
-                }
-            }
+            self.additions.retain_not_null_names(pending);
         }
         let mut constraints: Vec<_> = ast
             .commands()
@@ -668,39 +716,49 @@ impl AdditionAnalysis {
                     .push(AlterObjSubCommand::add_constraint(&constraint));
                 continue;
             }
-            let duplicate = !self.names.reserve(constraint.name())
-                || (!constraint.name().is_empty()
-                    && self.staged.as_ref().is_some_and(|pending| {
-                        pending.has_stored_constraint_name(constraint.name())
-                    }));
-            self.applicable &= valid && !duplicate;
-            if duplicate && valid {
-                context.report_problem(AnalysisProblem::creation(CreationProblem::constraint(
-                    table.full_name(),
-                    &FullName::from_local_name(constraint.name()),
-                    self.source.span(),
-                )))?;
-            }
-            if valid
-                && !duplicate
-                && let Some(pending) = &mut self.staged
-            {
-                if constraint.is_primary_key_constraint()
-                    && !pending.primary_key_columns().is_empty()
-                {
-                    self.applicable = false;
-                    let column = constraint.first_key().expect("primary key column");
-                    context.report_problem(AnalysisProblem::alter_column(
-                        &table,
-                        column,
-                        &AlterColumnProblem::add_primary_key(),
-                    ))?;
-                } else {
-                    pending.record_declared_constraint(&constraint)?;
-                }
-            }
+            self.stage_table_constraint(context, &table, &constraint, valid)?;
             self.commands
                 .push(AlterObjSubCommand::add_constraint(&constraint));
+        }
+        Ok(())
+    }
+
+    fn stage_table_constraint(
+        &mut self,
+        context: &mut impl ParseContext,
+        table: &TableName,
+        constraint: &Constraint,
+        valid: bool,
+    ) -> Result<(), AnalysisError> {
+        let duplicate = !self.names.reserve(constraint.name())
+            || (!constraint.name().is_empty()
+                && self
+                    .staged
+                    .as_ref()
+                    .is_some_and(|pending| pending.has_stored_constraint_name(constraint.name())));
+        self.applicable &= valid && !duplicate;
+        if duplicate && valid {
+            context.report_problem(AnalysisProblem::creation(CreationProblem::constraint(
+                table.full_name(),
+                &FullName::from_local_name(constraint.name()),
+                self.source.span(),
+            )))?;
+        }
+        if valid
+            && !duplicate
+            && let Some(pending) = &mut self.staged
+        {
+            if constraint.is_primary_key_constraint() && !pending.primary_key_columns().is_empty() {
+                self.applicable = false;
+                let column = constraint.first_key().expect("primary key column");
+                context.report_problem(AnalysisProblem::alter_column(
+                    table,
+                    column,
+                    &AlterColumnProblem::add_primary_key(),
+                ))?;
+            } else {
+                pending.record_declared_constraint(constraint)?;
+            }
         }
         Ok(())
     }
@@ -764,27 +822,11 @@ impl AdditionAnalysis {
         Ok(Some(constraint))
     }
 
-    fn finish(
-        mut self,
+    fn validate_indexes(
+        &mut self,
         context: &mut impl ParseContext,
         source: &SourcePathWithSpan,
-    ) -> Result<SemAst, AnalysisError> {
-        let sequences = self
-            .serials
-            .into_sequences(self.staged.as_ref().map(CreateTable::id));
-        let table = self.target.as_ref().unwrap_or(&self.requested);
-        for addition in &self.additions {
-            for constraint in &addition.constraints {
-                self.indexes.extend(constraint.addition_indexes(table)?);
-            }
-        }
-        for command in &self.commands {
-            if !command.added_constraint().is_some_and(|constraint| {
-                self.adopted_indexes.contains_constraint(constraint.name())
-            }) {
-                self.indexes.extend(command.addition_indexes(table)?);
-            }
-        }
+    ) -> Result<(), AnalysisError> {
         for (position, index) in self.indexes.iter().enumerate() {
             if !self.adopted_indexes.reuses_index_name(index.name())
                 && !self.constraint_drops.removes_index(index.name())
@@ -802,31 +844,61 @@ impl AdditionAnalysis {
                 )))?;
             }
         }
-        if context.dialect() == Dialect::postgres() {
-            let scope = ForeignKeyIndexScope::new(
-                table.full_name(),
-                self.staged.as_ref(),
-                &self.indexes,
-                Some(&self.constraint_drops),
-            )
-            .with_adoptions(&self.adopted_indexes);
-            for command in &mut self.commands {
-                match command {
-                    AlterObjSubCommand::AddConstraint(Constraint::Foreign(key)) => {
-                        key.resolve_supporting_index(context, &scope)?;
-                        self.applicable &= key.can_publish_to_postgres_catalog();
-                    }
-                    AlterObjSubCommand::AddColumn(addition) => {
-                        for constraint in &mut addition.constraints {
-                            if let Constraint::Foreign(key) = constraint {
-                                key.resolve_supporting_index(context, &scope)?;
-                                self.applicable &= key.can_publish_to_postgres_catalog();
-                            }
+        Ok(())
+    }
+
+    fn resolve_supporting_indexes(
+        &mut self,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        let table = self.target.as_ref().unwrap_or(&self.requested);
+
+        let scope = ForeignKeyIndexScope::new(
+            table.full_name(),
+            self.staged.as_ref(),
+            &self.indexes,
+            Some(&self.constraint_drops),
+        )
+        .with_adoptions(&self.adopted_indexes);
+        for command in &mut self.commands {
+            match command {
+                AlterObjSubCommand::AddConstraint(Constraint::Foreign(key)) => {
+                    key.resolve_supporting_index(context, &scope)?;
+                    self.applicable &= key.can_publish_to_postgres_catalog();
+                }
+                AlterObjSubCommand::AddColumn(addition) => {
+                    for constraint in &mut addition.constraints {
+                        if let Constraint::Foreign(key) = constraint {
+                            key.resolve_supporting_index(context, &scope)?;
+                            self.applicable &= key.can_publish_to_postgres_catalog();
                         }
                     }
-                    _ => {}
                 }
+                _ => {}
             }
+        }
+        Ok(())
+    }
+
+    fn finish(
+        mut self,
+        context: &mut impl ParseContext,
+        source: &SourcePathWithSpan,
+    ) -> Result<SemAst, AnalysisError> {
+        let sequences = std::mem::take(&mut self.serials)
+            .into_sequences(self.staged.as_ref().map(CreateTable::id));
+        let table = self.target.as_ref().unwrap_or(&self.requested);
+        self.additions.collect_indexes(table, &mut self.indexes)?;
+        for command in &self.commands {
+            if !command.added_constraint().is_some_and(|constraint| {
+                self.adopted_indexes.contains_constraint(constraint.name())
+            }) {
+                self.indexes.extend(command.addition_indexes(table)?);
+            }
+        }
+        self.validate_indexes(context, source)?;
+        if context.dialect() == Dialect::postgres() {
+            self.resolve_supporting_indexes(context)?;
         }
         if let Some(table) = &mut self.staged {
             table.retain_generated_sequences(sequences.clone());

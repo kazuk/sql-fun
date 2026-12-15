@@ -12,6 +12,7 @@ use crate::{
         AccessKind, AnalysisError, ArithExpr, BinaryOperatorDefinition, CteStatement,
         InputTypeConstraint, InsertTarget, OperatorDefinition, OperatorIdentity, ParseContext,
         QueryProblem, ResultColumnCollection, SelectStatement, SemScalarExpr, TypeReference,
+        operators::BinaryCastCandidate,
         parameter_resolution::{ParameterResolution, Signature},
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
@@ -167,7 +168,7 @@ impl QueryOrder {
         overloads: &[BinaryOperatorDefinition],
     ) -> Option<Box<OperatorIdentity>> {
         let key = self.expression.get_type()?;
-        ArithExpr::selected_binary_declaration(context, overloads, &key, &key)
+        BinaryCastCandidate::selected_declaration(context, overloads, &key, &key)
             .filter(|identity| {
                 OperatorLookupService::new(context).supports_ordering(identity, &key)
             })

@@ -2,12 +2,12 @@ use crate::{
     names::OperatorName,
     sem::{
         AnalysisError, AnalysisProblem, BinaryOperatorDefinition, CastContext, OperatorDefinition,
-        ParseContext, SemScalarExpr, TypeReference, overload_rank::OverloadRank,
+        OperatorIdentity, ParseContext, SemScalarExpr, TypeReference, overload_rank::OverloadRank,
         type_system::SimpleInferContext,
     },
 };
 
-pub struct BinaryCastCandidate {
+pub(crate) struct BinaryCastCandidate {
     left: CastContext,
     right: CastContext,
     priority: OverloadRank,
@@ -29,7 +29,7 @@ impl BinaryCastCandidate {
         }
     }
 
-    pub(crate) fn enumerate_from_context_resolved<TParseContext>(
+    fn enumerate_from_context_resolved<TParseContext>(
         context: &TParseContext,
         overloads: &[BinaryOperatorDefinition],
         left_type: &TypeReference,
@@ -130,7 +130,32 @@ impl BinaryCastCandidate {
         }
     }
 
-    pub(super) fn resolve(
+    fn best_candidates(
+        context: &impl ParseContext,
+        overloads: &[BinaryOperatorDefinition],
+        left: &TypeReference,
+        right: &TypeReference,
+    ) -> Vec<Self> {
+        let candidates = Self::enumerate_from_context_resolved(context, overloads, left, right);
+        if candidates.is_empty() {
+            return candidates;
+        }
+        Self::filter_best_candidate(candidates)
+    }
+
+    pub(crate) fn selected_declaration(
+        context: &impl ParseContext,
+        overloads: &[BinaryOperatorDefinition],
+        left: &TypeReference,
+        right: &TypeReference,
+    ) -> Option<OperatorIdentity> {
+        match Self::best_candidates(context, overloads, left, right).as_slice() {
+            [selected] => selected.operator().declaration().cloned(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn resolve(
         context: &mut impl ParseContext,
         name: &OperatorName,
         operator: &OperatorDefinition,
@@ -140,7 +165,7 @@ impl BinaryCastCandidate {
         let Some(overloads) = operator.binary_overloads() else {
             return AnalysisError::raise_unexpected_input("binary operator expected");
         };
-        let candidates = Self::enumerate_from_context_resolved(context, overloads, left, right);
+        let candidates = Self::best_candidates(context, overloads, left, right);
         if candidates.is_empty() {
             context.report_analysis_problem(
                 AnalysisProblem::binary_operator_overload_resolution_failed(
@@ -151,7 +176,6 @@ impl BinaryCastCandidate {
             )?;
             return Ok(candidates);
         }
-        let candidates = Self::filter_best_candidate(candidates);
         if candidates.len() > 1 {
             context.report_analysis_problem(
                 AnalysisProblem::binary_operator_overload_ambiguous(
@@ -165,7 +189,7 @@ impl BinaryCastCandidate {
     }
 
     // ANY/ALL compare scalar elements, but retain the whole array operand.
-    pub(super) fn wrap_array_implicit_cast(
+    pub(crate) fn wrap_array_implicit_cast(
         &self,
         context: &mut impl ParseContext,
         left: SemScalarExpr,
@@ -219,7 +243,7 @@ impl BinaryCastCandidate {
         Ok((lexpr, rexpr))
     }
 
-    pub fn filter_best_candidate(candidates: Vec<Self>) -> Vec<Self> {
+    fn filter_best_candidate(candidates: Vec<Self>) -> Vec<Self> {
         let priority = candidates
             .iter()
             .map(|v| v.priority)
@@ -240,8 +264,7 @@ mod tests {
     use crate::{
         sem::{
             BinaryOperatorDefinition, CastContext, CastDefinition, OperatorDefinition,
-            PgBuiltInType, TypeReference,
-            scalar_expr::arith_expr::binary::bin_cast_candidate::BinaryCastCandidate,
+            PgBuiltInType, TypeReference, operators::BinaryCastCandidate,
         },
         test_helpers::{TestParseContext, domain_casts},
     };

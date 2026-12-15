@@ -23,6 +23,11 @@ Stored PostgreSQL queries depend on the exact overload selected by
 conversion of its binary representation and serve as a less-than or greater-than
 operator in a B-tree family with a matching equality operator.
 
+PostgreSQL rejects `SELECT 1 AS k ORDER BY k USING =`. sql-fun can resolve
+the operator name without reporting that the operator cannot sort the key.
+In this case it records no ordering operator dependency
+([#1614](https://github.com/kazuk/sql-fun/issues/1614)).
+
 ## Dialect and engine-specific behavior
 
 PostgreSQL compound-query ORDER BY refers to compound output names or ordinals,

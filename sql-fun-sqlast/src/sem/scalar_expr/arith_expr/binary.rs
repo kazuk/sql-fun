@@ -1,4 +1,3 @@
-mod bin_cast_candidate;
 mod impl_build_binary_op;
 mod impl_build_op_all;
 mod impl_build_op_any;
@@ -8,13 +7,13 @@ use crate::sem::{
     scalar_expr::arith_expr::{BinaryOpCallSite, UndefinedOperatorCallSite},
 };
 
-use self::bin_cast_candidate::BinaryCastCandidate;
+use crate::sem::operators::BinaryCastCandidate;
 
 use crate::{
     names::OperatorName,
     sem::{
         AnalysisError, AnalysisProblem, BinaryOperatorDefinition, OperatorDefinition,
-        OperatorIdentity, SemScalarExpr, TypeReference, scalar_expr::arith_expr::ArithExpr,
+        SemScalarExpr, scalar_expr::arith_expr::ArithExpr,
     },
 };
 
@@ -61,23 +60,6 @@ impl ResolvedBinaryOperator {
 }
 
 impl ArithExpr {
-    pub(crate) fn selected_binary_declaration(
-        context: &impl ParseContext,
-        overloads: &[BinaryOperatorDefinition],
-        left: &TypeReference,
-        right: &TypeReference,
-    ) -> Option<OperatorIdentity> {
-        let candidates =
-            BinaryCastCandidate::enumerate_from_context_resolved(context, overloads, left, right);
-        if candidates.is_empty() {
-            return None;
-        }
-        match BinaryCastCandidate::filter_best_candidate(candidates).as_slice() {
-            [selected] => selected.operator().declaration().cloned(),
-            _ => None,
-        }
-    }
-
     pub(crate) fn resolve_overload_binary<TParseContext>(
         context: &mut TParseContext,
         name: &OperatorName,

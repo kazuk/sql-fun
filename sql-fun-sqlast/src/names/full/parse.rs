@@ -13,56 +13,7 @@ impl FullName {
         let mut chars = input.chars().peekable();
         let mut parts = Vec::new();
         loop {
-            if postgres {
-                while chars.peek().is_some_and(|c| c.is_ascii_whitespace()) {
-                    chars.next();
-                }
-            }
-            let mut part = String::new();
-            if chars.peek() == Some(&'"') {
-                chars.next();
-                loop {
-                    match chars.next() {
-                        Some('"') if chars.peek() == Some(&'"') => {
-                            chars.next();
-                            part.push('"');
-                        }
-                        Some('"') => break,
-                        Some(character) => part.push(character),
-                        None => return None,
-                    }
-                }
-            } else {
-                while let Some(&character) = chars.peek() {
-                    if character == '.' || (postgres && character.is_ascii_whitespace()) {
-                        break;
-                    }
-                    if !postgres && !(character.is_alphanumeric() || matches!(character, '_' | '$'))
-                    {
-                        return None;
-                    }
-                    part.push(if postgres {
-                        character.to_ascii_lowercase()
-                    } else {
-                        character
-                    });
-                    chars.next();
-                }
-                if part.is_empty() {
-                    return None;
-                }
-            }
-            if postgres {
-                if part.is_empty() {
-                    return None;
-                }
-                while chars.peek().is_some_and(|c| c.is_ascii_whitespace()) {
-                    chars.next();
-                }
-                // PostgreSQL's standard NAMEDATALEN includes the terminating byte.
-                part.truncate(part.floor_char_boundary(63));
-            }
-            parts.push(part);
+            parts.push(parse_component(&mut chars, postgres)?);
             match chars.next() {
                 None => break,
                 Some('.') if parts.len() < 3 => (),
@@ -76,4 +27,62 @@ impl FullName {
             _ => None,
         }
     }
+}
+
+type IdentifierChars<'a> = std::iter::Peekable<std::str::Chars<'a>>;
+
+fn skip_ascii_whitespace(chars: &mut IdentifierChars<'_>) {
+    while chars.next_if(char::is_ascii_whitespace).is_some() {}
+}
+
+fn parse_component(chars: &mut IdentifierChars<'_>, postgres: bool) -> Option<String> {
+    if postgres {
+        skip_ascii_whitespace(chars);
+    }
+    let mut part = if chars.next_if_eq(&'"').is_some() {
+        quoted_component(chars)?
+    } else {
+        unquoted_component(chars, postgres)?
+    };
+    if postgres {
+        if part.is_empty() {
+            return None;
+        }
+        skip_ascii_whitespace(chars);
+        // PostgreSQL's standard NAMEDATALEN includes the terminating byte.
+        part.truncate(part.floor_char_boundary(63));
+    }
+    Some(part)
+}
+
+fn quoted_component(chars: &mut IdentifierChars<'_>) -> Option<String> {
+    let mut part = String::new();
+    loop {
+        let character = chars.next()?;
+        if character == '"' && chars.next_if_eq(&'"').is_none() {
+            return Some(part);
+        }
+        part.push(character);
+    }
+}
+
+fn unquoted_component(chars: &mut IdentifierChars<'_>, postgres: bool) -> Option<String> {
+    let mut part = String::new();
+    while let Some(&character) = chars.peek() {
+        if character == '.' || (postgres && character.is_ascii_whitespace()) {
+            break;
+        }
+        if !postgres && !(character.is_alphanumeric() || matches!(character, '_' | '$')) {
+            return None;
+        }
+        part.push(character);
+        chars.next();
+    }
+    if part.is_empty() {
+        return None;
+    }
+    if postgres {
+        part.make_ascii_lowercase();
+    }
+    Some(part)
 }

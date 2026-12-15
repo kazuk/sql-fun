@@ -6,12 +6,13 @@ use crate::{
         OperatorFamilyInfoRead, ParseContext, SchemaFileContext, TableInfoRead, TypeId,
         TypeInfoRead, ViewInfoRead,
         dependency::{
-            CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
-            DependencyRemovalSource, OperatorFamilySortIdentity,
+            CatalogDependent, DependencyEdge, DependencyIdentity, DependencyKind,
+            DependencyRegistration, DependencyRemovalSource, OperatorFamilySortIdentity,
         },
         rule_info::DependentRule,
         schema_file_context::{
             SchemaCatalog,
+            sequence_info::ColumnDefault,
             table_info::{DependentColumn, NamedCheck, UnnamedCheck},
             type_info::CompositeAttribute,
             view_info::DependentView,
@@ -25,7 +26,8 @@ use crate::{
         ConstraintTarget, CreateCompositeType, CreateIndex, CreateRule, CreateTable,
         DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
         ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
-        RuleEvent, RuleIdentity, SemScalarExpr, SequenceId, TypeDefinition, TypeReference, ViewId,
+        RuleEvent, RuleIdentity, SequenceId, TableExpression, TypeDefinition, TypeReference,
+        ViewId,
         traversal::{ColumnReferenceKind, SemanticVisitor},
     },
 };
@@ -757,6 +759,9 @@ impl SchemaCatalog {
             | DependencyIdentity::GeneratedColumn(id, column) => {
                 Arc::new(DependentColumn::new(*id, column.clone()))
             }
+            DependencyIdentity::ColumnDefault(id, column) => {
+                Arc::new(ColumnDefault::new(*id, column.clone()))
+            }
             DependencyIdentity::InlineCheck(id, column, ordinal) => {
                 Arc::new(UnnamedCheck::new(*id, column.clone(), *ordinal))
             }
@@ -908,63 +913,63 @@ impl SchemaCatalog {
         }
     }
 
-    pub(super) fn sync_table_expression_dependencies(
-        &mut self,
-        table: &CreateTable,
-        previous: Option<&CreateTable>,
+    pub(super) fn prepare_table_expressions(
+        &self,
+        table: &mut CreateTable,
     ) -> Result<(), AnalysisError> {
-        let expressions = table_type_expressions(table);
-        if let Some(previous) = previous {
-            for (dependent, _) in table_type_expressions(previous) {
-                if !expressions.iter().any(|(current, _)| current == &dependent) {
-                    self.clear_expression_dependency_targets(&dependent, &[]);
-                }
-            }
-        }
-        for (dependent, expression) in expressions {
-            let mut visitor = DependencyRegistrationVisitor {
-                catalog: self,
-                targets: Vec::new(),
-            };
-            expression.visit(&mut visitor)?;
-            let targets: Vec<_> = visitor
-                .targets
-                .into_iter()
-                .filter(|target| {
-                    !matches!(
-                        target,
-                        DependencyIdentity::Table(_)
-                            | DependencyIdentity::View(_)
-                            | DependencyIdentity::TableColumn(..)
-                            | DependencyIdentity::ViewColumn(..)
-                            | DependencyIdentity::Column(..)
-                    )
-                })
-                .collect();
-            self.clear_expression_dependency_targets(&dependent, &targets);
-            for target in targets {
-                if !self.dependency_targets(&dependent).contains(&target) {
-                    self.register_column_reference(target, &dependent);
-                }
-            }
+        for expression in table.expressions_mut() {
+            expression.prepare(|bound| {
+                self.semantic_dependency_targets(|visitor| bound.visit(visitor))
+            })?;
         }
         Ok(())
     }
 
-    fn clear_expression_dependency_targets(
+    pub(super) fn register_created_expressions(
         &mut self,
-        dependent: &DependencyIdentity,
-        retained: &[DependencyIdentity],
-    ) {
-        for target in self.dependency_targets(dependent).to_vec() {
-            if matches!(
-                target,
-                DependencyIdentity::Type(_)
-                    | DependencyIdentity::Collation(_)
-                    | DependencyIdentity::Sequence(_)
-            ) && !retained.contains(&target)
+        name: &FullName,
+    ) -> Result<(), AnalysisError> {
+        // CREATE installs the table before its indexes. Prepare the effective
+        // definition after index creation, preserving any intervening edits.
+        let stored = self
+            .get_table_impl(name)
+            .ok_or_else(|| AnalysisError::unexpected_input_error("created table"))?;
+        if table_expressions(stored).is_empty() {
+            return Ok(());
+        }
+        let mut table = stored.clone();
+        self.prepare_table_expressions(&mut table)?;
+        self.publish_expression_edges(table_expression_edges(&table));
+        self.tables
+            .insert_create_table(&self.relation_identity(name), table);
+        Ok(())
+    }
+
+    pub(super) fn sync_table_expression_dependencies(
+        &mut self,
+        table: &mut CreateTable,
+        previous: &CreateTable,
+    ) -> Result<(), AnalysisError> {
+        self.prepare_table_expressions(table)?;
+        let current = table_expression_edges(table);
+        // Declaration owners (TableColumn, Table, foreign keys) keep their own
+        // registrations even when they reference the same object.
+        for edge in table_expression_edges(previous) {
+            if !current.contains(&edge) {
+                self.unregister_dependency(edge.target(), edge.dependent());
+            }
+        }
+        self.publish_expression_edges(current);
+        Ok(())
+    }
+
+    fn publish_expression_edges(&mut self, edges: Vec<DependencyEdge>) {
+        for edge in edges {
+            if !self
+                .dependency_targets(edge.dependent())
+                .contains(edge.target())
             {
-                self.unregister_dependency(&target, dependent);
+                self.register_column_reference(edge.target().clone(), edge.dependent());
             }
         }
     }
@@ -975,10 +980,7 @@ impl SchemaCatalog {
         for column in table.dependency_column_names() {
             self.clear_dependencies(&DependencyIdentity::TableColumn(id, column));
         }
-        for column in table.column_names() {
-            self.clear_dependencies(&DependencyIdentity::ColumnDefault(id, column));
-        }
-        for (dependent, _) in table_type_expressions(table) {
+        for (dependent, _) in table_expressions(table) {
             self.clear_dependencies(&dependent);
         }
         for (name, _) in table.catalog_foreign_keys() {
@@ -1114,7 +1116,62 @@ impl SchemaCatalog {
     }
 }
 
-fn table_type_expressions(table: &CreateTable) -> Vec<(DependencyIdentity, &SemScalarExpr)> {
+pub(crate) fn table_dependency_targets(
+    catalog: &(impl BaseParseContext + ?Sized),
+    table: &CreateTable,
+) -> Vec<DependencyIdentity> {
+    let id = table.id();
+    let columns = table
+        .column_names()
+        .into_iter()
+        .map(|column| DependencyIdentity::TableColumn(id, column));
+    let keys = table
+        .catalog_foreign_keys()
+        .map(|(name, _)| DependencyIdentity::Constraint(id, name.to_owned()));
+    let inline = table
+        .catalog_inline_foreign_keys()
+        .filter_map(ForeignKeyIdentity::inline)
+        .map(|key| key.dependency(id));
+    let declarations = std::iter::once(DependencyIdentity::Table(id))
+        .chain(columns)
+        .chain(keys)
+        .chain(inline);
+    let mut targets = Vec::new();
+    let expressions = table_expressions(table)
+        .into_iter()
+        .flat_map(|(_, expression)| expression.targets());
+    for target in
+        expressions.chain(declarations.flat_map(|owner| catalog.dependency_targets(&owner)))
+    {
+        if !targets.contains(target) {
+            targets.push(target.clone());
+        }
+    }
+    targets
+}
+
+fn table_expression_edges(table: &CreateTable) -> Vec<DependencyEdge> {
+    let mut edges = Vec::new();
+    for (owner, expression) in table_expressions(table) {
+        for target in expression.targets() {
+            // Retain bound row references for inspection. Table DDL already
+            // handles their removal separately from external dependencies.
+            if !matches!(
+                target,
+                DependencyIdentity::Table(_)
+                    | DependencyIdentity::View(_)
+                    | DependencyIdentity::TableColumn(..)
+                    | DependencyIdentity::ViewColumn(..)
+                    | DependencyIdentity::Column(..)
+            ) {
+                edges.push(DependencyEdge::normal(&owner, target));
+            }
+        }
+    }
+    edges
+}
+
+fn table_expressions(table: &CreateTable) -> Vec<(DependencyIdentity, &TableExpression)> {
     let id = table.id();
     let mut expressions: Vec<_> = table
         .table_check_expressions()
@@ -1125,14 +1182,14 @@ fn table_type_expressions(table: &CreateTable) -> Vec<(DependencyIdentity, &SemS
             )
         })
         .collect();
-    for name in table.column_names() {
-        let Some(column) = table.find_column(&name, false) else {
-            continue;
-        };
+    for (name, column) in table.declared_columns().named_columns() {
+        if let Some(default) = column.retained_default() {
+            expressions.push((DependencyIdentity::ColumnDefault(id, name.clone()), default));
+        }
         if let Some(generated) = column.generated_constraint() {
             expressions.push((
                 DependencyIdentity::GeneratedColumn(id, name.clone()),
-                generated.expression(),
+                generated.retained_expression(),
             ));
         }
         let mut unnamed = 0;
@@ -1149,7 +1206,7 @@ fn table_type_expressions(table: &CreateTable) -> Vec<(DependencyIdentity, &SemS
                 identity
             };
             if check.can_apply() {
-                expressions.push((dependent, check.expr()));
+                expressions.push((dependent, check.retained_expression()));
             }
         }
     }
@@ -1171,7 +1228,7 @@ mod type_dependency_tests {
         },
         names::{ColumnName, FullName},
         sem::{PgBuiltInType, TypeReference},
-        test_helpers::{checks, query, schema_creation},
+        test_helpers::{checks, oid_alias, query, schema_creation},
     };
 
     fn named_type(name: &str, array: bool) -> DependencyIdentity {
@@ -1792,6 +1849,9 @@ mod type_dependency_tests {
         assert_edge(&child, &first, &remaining, DependencyKind::Normal);
         assert!(child.direct_dependencies(&second).is_empty());
         assert!(child.direct_dependencies(&third).is_empty());
+        let targets = child.table_dependency_targets(id).unwrap();
+        assert!(targets.contains(&child.bind_type_dependency(&remaining)));
+        assert!(!targets.contains(&parent.bind_type_dependency(&named_type("mood", true))));
         assert_edge(&parent, &second, &remaining, DependencyKind::Normal);
         let table = child.get_table_impl(&name).unwrap();
         assert!(table.named_inline_constraints("kept").next().is_some());
@@ -1882,6 +1942,130 @@ mod type_dependency_tests {
         Ok(())
     }
 
+    #[rstest::rstest]
+    #[case::restrict("RESTRICT")]
+    #[case::cascade("CASCADE")]
+    fn dropped_expression_releases_sequence(#[case] behavior: &str) -> testresult::TestResult {
+        use crate::context::SequenceInfoRead;
+        let parent = schema_creation::apply(oid_alias::catalog(),
+            "CREATE SEQUENCE s;
+             CREATE TABLE t (a integer, g boolean GENERATED ALWAYS AS ('s'::regclass IS NOT NULL) STORED);",
+        )?.freeze();
+        let sequence = FullName::with_schema("public", "s");
+        let target =
+            DependencyIdentity::Sequence(parent.get_sequence_impl(&sequence).unwrap().id());
+        let id = parent
+            .get_table_impl(&FullName::with_schema("public", "t"))
+            .unwrap()
+            .id();
+        let owner = DependencyIdentity::GeneratedColumn(id, "g".into());
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "ALTER TABLE t ALTER COLUMN g DROP EXPRESSION;",
+        )?;
+        assert!(
+            !child
+                .table_dependency_targets(id)
+                .unwrap()
+                .contains(&target)
+        );
+        assert!(child.direct_dependencies(&owner).is_empty());
+        assert!(child.direct_dependents(&target).is_empty());
+        let child = schema_creation::apply(child, &format!("DROP SEQUENCE s {behavior}"))?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        assert!(child.get_sequence_impl(&sequence).is_none());
+        assert!(
+            child
+                .get_table_by_id(id)
+                .unwrap()
+                .1
+                .column_names()
+                .contains(&"g".into())
+        );
+        assert_edge(&parent, &owner, &target, DependencyKind::Normal);
+        assert!(
+            parent
+                .table_dependency_targets(id)
+                .unwrap()
+                .contains(&target)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn declaration_survives_rejected_and_applied_check_removal() -> testresult::TestResult {
+        let catalog = schema_creation::postgres(
+            "CREATE TYPE mood AS ENUM ('ok');
+             CREATE TABLE t (x mood[], CONSTRAINT c CHECK (NULL::mood[] IS NULL));",
+        )?;
+        assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
+        let id = catalog
+            .get_table_impl(&FullName::with_schema("public", "t"))
+            .unwrap()
+            .id();
+        let target = catalog.bind_type_dependency(&named_type("mood", true));
+        let check = DependencyIdentity::Constraint(id, "c".to_owned());
+        let column = DependencyIdentity::TableColumn(id, "x".into());
+        let catalog = schema_creation::apply(
+            catalog,
+            "ALTER TABLE t DROP CONSTRAINT c, ADD COLUMN x integer",
+        )?;
+        assert!(!catalog.problems().is_empty());
+        assert_edge(&catalog, &check, &target, DependencyKind::Normal);
+        assert_edge(&catalog, &column, &target, DependencyKind::Normal);
+        assert_eq!(
+            catalog
+                .table_dependency_targets(id)
+                .unwrap()
+                .iter()
+                .filter(|item| **item == target)
+                .count(),
+            1
+        );
+        let catalog = schema_creation::apply(catalog, "ALTER TABLE t DROP CONSTRAINT c")?;
+        assert!(catalog.direct_dependencies(&check).is_empty());
+        assert_edge(&catalog, &column, &target, DependencyKind::Normal);
+        assert!(
+            catalog
+                .table_dependency_targets(id)
+                .unwrap()
+                .contains(&target)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn table_default_replacement_tracks_the_selected_overload() -> testresult::TestResult {
+        use crate::context::OwnershipInfoRead;
+        let catalog = schema_creation::postgres(
+            "CREATE FUNCTION public.probe(x integer) RETURNS integer LANGUAGE sql AS 'SELECT x';
+             CREATE FUNCTION public.probe(x text) RETURNS integer LANGUAGE sql AS 'SELECT 0';
+             CREATE TABLE t (x integer);
+             ALTER TABLE t ALTER COLUMN x SET DEFAULT public.probe(1::integer);",
+        )?;
+        let id = catalog
+            .get_table_impl(&FullName::with_schema("public", "t"))
+            .unwrap()
+            .id();
+        let owner = DependencyIdentity::ColumnDefault(id, "x".into());
+        let probe = FullName::with_schema("public", "probe");
+        let [first, second]: [_; 2] = catalog.routine_definitions(&probe).try_into().unwrap();
+        let first = DependencyIdentity::Routine(first.ownership_identity(&probe).into());
+        let second = DependencyIdentity::Routine(second.ownership_identity(&probe).into());
+        assert_edge(&catalog, &owner, &first, DependencyKind::Normal);
+        let changed = schema_creation::apply(
+            catalog,
+            "ALTER TABLE t ALTER COLUMN x SET DEFAULT public.probe(NULL::text)",
+        )?;
+        assert!(changed.problems().is_empty(), "{:?}", changed.problems());
+        let targets = changed.table_dependency_targets(id).unwrap();
+        assert!(!targets.contains(&first));
+        assert!(targets.contains(&second));
+        assert!(changed.direct_dependents(&first).is_empty());
+        assert_edge(&changed, &owner, &second, DependencyKind::Normal);
+        Ok(())
+    }
+
     #[test]
     fn table_expression_dependencies_follow_inherited_edits() -> testresult::TestResult {
         let parent = schema_creation::postgres(
@@ -1925,6 +2109,20 @@ mod type_dependency_tests {
             );
             assert_edge(&parent, dependent, &target, DependencyKind::Normal);
         }
+        let bound = parent.bind_type_dependency(&target);
+        assert_eq!(
+            parent
+                .table_dependency_targets(id)
+                .unwrap()
+                .iter()
+                .filter(|item| **item == bound)
+                .count(),
+            1
+        );
+        assert!(child.table_dependency_targets(id).unwrap().contains(&bound));
+        let child =
+            schema_creation::apply(child, "ALTER TABLE t ALTER COLUMN renamed DROP EXPRESSION")?;
+        assert!(!child.table_dependency_targets(id).unwrap().contains(&bound));
         Ok(())
     }
 

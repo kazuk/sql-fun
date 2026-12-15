@@ -25,6 +25,8 @@ pub use create_language::{CreateLanguage, LanguageDefinition};
 mod client_type;
 mod column_addition;
 mod column_constraints;
+mod table_expression;
+pub(crate) use table_expression::TableExpression;
 mod column_drop;
 mod column_rename;
 mod common_type;

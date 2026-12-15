@@ -407,6 +407,14 @@ pub struct DependencyEdge {
 }
 
 impl DependencyEdge {
+    pub(super) fn normal(dependent: &DependencyIdentity, target: &DependencyIdentity) -> Self {
+        Self {
+            dependent: dependent.clone(),
+            target: target.clone(),
+            kind: DependencyKind::Normal,
+        }
+    }
+
     pub(crate) fn new(target: &DependencyIdentity, registration: &DependencyRegistration) -> Self {
         Self {
             target: target.clone(),

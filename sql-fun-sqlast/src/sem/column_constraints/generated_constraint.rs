@@ -1,3 +1,4 @@
+use crate::sem::TableExpression;
 use crate::{
     ast::{Expr as AstExpr, GeneratedColumnMode},
     names::{ColumnName, TableName},
@@ -12,13 +13,21 @@ use crate::{
 pub struct GeneratedColumnConstraint {
     table_name: TableName,
     column_name: ColumnName,
-    expr: SemScalarExpr,
+    expr: TableExpression,
     generated_when: Option<GeneratedColumnMode>,
 }
 
 impl GeneratedColumnConstraint {
     /// Analyzed generation expression, including any unresolved references.
     pub const fn expression(&self) -> &SemScalarExpr {
+        self.expr.expression()
+    }
+
+    pub(super) const fn retained_expression_mut(&mut self) -> &mut TableExpression {
+        &mut self.expr
+    }
+
+    pub(crate) const fn retained_expression(&self) -> &TableExpression {
         &self.expr
     }
 
@@ -37,7 +46,7 @@ impl GeneratedColumnConstraint {
         &mut self,
         visitor: &mut impl SemanticVisitorMut,
     ) -> Result<(), AnalysisError> {
-        self.expr.walk(visitor)
+        self.expr.edit().walk(visitor)
     }
 
     pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
@@ -60,7 +69,7 @@ impl GeneratedColumnConstraint {
         Self {
             table_name: table_name.clone(),
             column_name: column_name.clone(),
-            expr,
+            expr: expr.into(),
             generated_when,
         }
     }

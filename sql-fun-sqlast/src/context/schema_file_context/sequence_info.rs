@@ -15,9 +15,8 @@ use crate::{
     },
     names::{ColumnName, FullName, TableName},
     sem::{
-        AlterSequence, AlterTable, AnalysisError, CreateSequence, CreateTable, DropSequence,
-        ExtensionMembershipChange, Kind, OwnershipIdentity, TypeReference,
-        traversal::{SemanticVisitor, TypeReferences},
+        AlterSequence, AnalysisError, CreateSequence, DropSequence, ExtensionMembershipChange,
+        Kind, OwnershipIdentity,
     },
 };
 
@@ -534,118 +533,6 @@ impl SchemaCatalog {
             );
         }
     }
-
-    pub(super) fn register_table_defaults(
-        &mut self,
-        table: &CreateTable,
-    ) -> Result<(), AnalysisError> {
-        for column in table.column_names() {
-            self.sync_column_default(table, &column)?;
-        }
-        Ok(())
-    }
-
-    pub(super) fn sync_altered_defaults(
-        &mut self,
-        table: &CreateTable,
-        alteration: &AlterTable,
-    ) -> Result<(), AnalysisError> {
-        for command in alteration.commands() {
-            if let Some(column) = command.changed_default_column() {
-                self.sync_column_default(table, &column)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn sync_column_default(
-        &mut self,
-        table: &CreateTable,
-        column: &ColumnName,
-    ) -> Result<(), AnalysisError> {
-        let mut references = DefaultDependencies::default();
-        if let Some(definition) = table.find_column(column, false)
-            && let Some(expression) = definition.default_expression()
-        {
-            expression.visit(&mut references)?;
-        }
-        let targets: Vec<_> = references
-            .objects
-            .into_iter()
-            .chain(
-                references
-                    .types
-                    .into_types()
-                    .into_iter()
-                    .filter_map(|ty| self.catalog_type_dependency(&ty)),
-            )
-            .collect();
-        let dependent = DependencyIdentity::ColumnDefault(table.id(), column.clone());
-        for target in self.dependency_targets(&dependent).to_vec() {
-            if matches!(
-                target,
-                DependencyIdentity::Sequence(_)
-                    | DependencyIdentity::Type(_)
-                    | DependencyIdentity::Collation(_)
-            ) && !targets.contains(&target)
-            {
-                self.unregister_dependency(&target, &dependent);
-            }
-        }
-        for target in targets {
-            if !self.dependency_targets(&dependent).contains(&target) {
-                self.register_dependency(
-                    target,
-                    DependencyRegistration::new(
-                        dependent.clone(),
-                        DependencyKind::Normal,
-                        std::sync::Arc::new(ColumnDefault {
-                            table: table.id(),
-                            column: column.clone(),
-                        }),
-                    ),
-                );
-            }
-        }
-        Ok(())
-    }
-
-    pub(super) fn move_column_default(
-        &mut self,
-        definition: &CreateTable,
-        old: &ColumnName,
-        new: &ColumnName,
-    ) -> Result<(), AnalysisError> {
-        self.clear_dependency_sources(&DependencyIdentity::ColumnDefault(
-            definition.id(),
-            old.clone(),
-        ));
-        self.sync_column_default(definition, new)
-    }
-}
-
-#[derive(Default)]
-struct DefaultDependencies {
-    objects: Vec<DependencyIdentity>,
-    types: TypeReferences,
-}
-
-impl SemanticVisitor for DefaultDependencies {
-    fn schema_collation(&mut self, name: &FullName) {
-        DependencyIdentity::collect_collation(&mut self.objects, name);
-    }
-
-    fn schema_sequence(&mut self, id: SequenceId) -> Result<(), AnalysisError> {
-        let target = DependencyIdentity::Sequence(id);
-        if !self.objects.contains(&target) {
-            self.objects.push(target);
-        }
-        Ok(())
-    }
-
-    fn schema_type(&mut self, reference: &TypeReference) -> Result<(), AnalysisError> {
-        self.types.schema_type(reference)
-    }
 }
 
 #[derive(Debug)]
@@ -677,9 +564,15 @@ impl CatalogDependent for OwnedSequence {
 }
 
 #[derive(Debug)]
-struct ColumnDefault {
+pub(super) struct ColumnDefault {
     table: TableId,
     column: ColumnName,
+}
+
+impl ColumnDefault {
+    pub(super) const fn new(table: TableId, column: ColumnName) -> Self {
+        Self { table, column }
+    }
 }
 
 impl CatalogDependent for ColumnDefault {
@@ -1033,7 +926,7 @@ mod sequence_dependency_lifecycle_tests {
         assert!(parent.get_sequence_impl(&new).is_none());
         assert_eq!(parent.get_sequence_by_id(id).unwrap().0, &old);
         assert_eq!(
-            child.dependency_targets(&default),
+            serial::sequence_targets(child.dependency_targets(&default)),
             &[DependencyIdentity::Sequence(id)]
         );
 
@@ -1098,7 +991,7 @@ mod sequence_dependency_lifecycle_tests {
         assert_eq!(base.get_sequence_by_id(id).unwrap().0, &initial_name);
         assert!(child.get_sequence_impl(&initial_name).is_none());
         assert_eq!(
-            child.dependency_targets(&default),
+            serial::sequence_targets(child.dependency_targets(&default)),
             std::slice::from_ref(&target)
         );
         assert_eq!(
@@ -1144,7 +1037,7 @@ mod sequence_dependency_lifecycle_tests {
                 .is_none()
         );
         assert_eq!(
-            base.dependency_targets(&default),
+            serial::sequence_targets(base.dependency_targets(&default)),
             std::slice::from_ref(&target)
         );
         Ok(())
@@ -1196,11 +1089,11 @@ mod sequence_dependency_lifecycle_tests {
         );
         for dependent in [&own_default, &external, &implicit] {
             assert_eq!(
-                context.dependency_targets(dependent),
+                serial::sequence_targets(context.dependency_targets(dependent)),
                 std::slice::from_ref(&sequence)
             );
         }
-        assert!(context.dependency_targets(&late).is_empty());
+        assert!(serial::sequence_targets(context.dependency_targets(&late)).is_empty());
         let inbound = context.registered_dependents(&sequence);
         assert_eq!(inbound.len(), 3);
         assert!(
@@ -1243,7 +1136,7 @@ mod sequence_dependency_lifecycle_tests {
         assert!(child.dependency_targets(&external).is_empty());
         let renamed_default = ColumnDefault(items_id, id);
         assert_eq!(
-            child.dependency_targets(&renamed_default),
+            serial::sequence_targets(child.dependency_targets(&renamed_default)),
             std::slice::from_ref(&sequence)
         );
         assert_eq!(
@@ -1251,7 +1144,7 @@ mod sequence_dependency_lifecycle_tests {
             std::slice::from_ref(&source)
         );
         assert_eq!(
-            base.dependency_targets(&external),
+            serial::sequence_targets(base.dependency_targets(&external)),
             std::slice::from_ref(&sequence)
         );
 

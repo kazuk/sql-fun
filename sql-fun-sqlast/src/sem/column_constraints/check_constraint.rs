@@ -6,7 +6,8 @@ use crate::{
     names::{ColumnName, TableName},
     sem::{
         AnalysisError, CheckConstraint, ColumnConstraint, ColumnConstraintKind,
-        ColumnConstraintTrait, ColumnRename, SemScalarExpr, traversal::SemanticVisitorMut,
+        ColumnConstraintTrait, ColumnRename, SemScalarExpr, TableExpression,
+        traversal::SemanticVisitorMut,
     },
 };
 
@@ -15,7 +16,7 @@ use crate::{
 pub struct CheckColumnConstraint {
     table_name: TableName,
     column_name: ColumnName,
-    expr: SemScalarExpr,
+    expr: TableExpression,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     analysis: Option<Box<InlineCheckAnalysis>>,
 }
@@ -39,7 +40,7 @@ impl CheckColumnConstraint {
         &mut self,
         visitor: &mut impl SemanticVisitorMut,
     ) -> Result<(), AnalysisError> {
-        self.expr.walk(visitor)
+        self.expr.edit().walk(visitor)
     }
 
     pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
@@ -51,7 +52,7 @@ impl CheckColumnConstraint {
         Self {
             table_name: table_name.clone(),
             column_name: column_name.clone(),
-            expr,
+            expr: expr.into(),
             analysis: None,
         }
     }
@@ -105,6 +106,14 @@ impl CheckColumnConstraint {
 
     /// get constraint expression
     pub const fn expr(&self) -> &SemScalarExpr {
+        self.expr.expression()
+    }
+
+    pub(super) const fn retained_expression_mut(&mut self) -> &mut TableExpression {
+        &mut self.expr
+    }
+
+    pub(crate) const fn retained_expression(&self) -> &TableExpression {
         &self.expr
     }
 }

@@ -892,18 +892,6 @@ impl AlterObjSubCommand {
     pub(crate) fn resolved_owner(owner: &OwnerSpecification) -> Self {
         Self::ChangeOwner(owner.clone())
     }
-    pub(crate) fn changed_default_column(&self) -> Option<ColumnName> {
-        match self {
-            Self::SetTableColumnDefault(default) => Some(default.column_name().clone()),
-            Self::SetColumnDefault(column, _) | Self::DropColumnDefault(column) => {
-                Some(column.clone())
-            }
-            Self::AddColumn(addition) => addition.definition()?.name().clone(),
-            Self::AlterColumn(column, _) => Some(column.clone()),
-            _ => None,
-        }
-    }
-
     pub(crate) fn drop_column_default(column: &ColumnName) -> Self {
         Self::DropColumnDefault(column.clone())
     }

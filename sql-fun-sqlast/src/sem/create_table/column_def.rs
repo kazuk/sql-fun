@@ -1,4 +1,5 @@
 mod ddl;
+use crate::sem::TableExpression;
 use crate::{
     ast::Dialect,
     context::dependency::DependencyIdentity,
@@ -56,7 +57,7 @@ pub struct ColumnDefinition {
     #[deprecated = "query from constraints"]
     is_not_null: Option<bool>,
     #[deprecated = "query from constraints"]
-    default: Option<Box<SemScalarExpr>>,
+    default: Option<Box<TableExpression>>,
     constraints: Vec<ColumnConstraint>,
     #[serde(default, skip_serializing_if = "ColumnAttributes::is_empty")]
     attributes: ColumnAttributes,
@@ -119,10 +120,26 @@ impl ColumnDefinition {
     }
 
     #[expect(deprecated)]
+    pub(super) fn expressions_mut(&mut self) -> impl Iterator<Item = &mut TableExpression> {
+        self.constraints
+            .iter_mut()
+            .filter_map(ColumnConstraint::retained_expression_mut)
+            .chain(self.default.as_deref_mut())
+    }
+
     pub(crate) fn default_expression(&self) -> Option<&SemScalarExpr> {
+        self.retained_default().map(TableExpression::expression)
+    }
+
+    #[expect(deprecated)]
+    pub(crate) fn retained_default(&self) -> Option<&TableExpression> {
         self.constraints
             .iter()
-            .find_map(|constraint| constraint.as_default().map(DefaultColumnConstraint::expr))
+            .find_map(|constraint| {
+                constraint
+                    .as_default()
+                    .map(DefaultColumnConstraint::retained_expression)
+            })
             .or(self.default.as_deref())
     }
 
@@ -556,7 +573,7 @@ impl ColumnDefinition {
     /// apply default expression to column
     #[expect(deprecated)]
     pub fn set_default(&mut self, scalar_expr: &SemScalarExpr) {
-        self.default = Some(Box::new(scalar_expr.clone()));
+        self.default = Some(Box::new(scalar_expr.clone().into()));
     }
 
     /// apply not null constraint to column

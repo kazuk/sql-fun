@@ -4,6 +4,7 @@ pub use self::{
     check::CheckConstraint, foreign::ForeignKeyConstraint, primary::PrimaryKeyConstraint,
     unique::UniqueConstraint,
 };
+use crate::sem::TableExpression;
 use crate::{
     ast::{Column as AstColumn, ColumnConstraint as AstColumnConstraint, Dialect},
     names::{ColumnName, FullName, TableName},
@@ -89,6 +90,13 @@ impl Constraint {
             None
         }
     }
+    pub(super) fn retained_check_mut(&mut self) -> Option<&mut TableExpression> {
+        match self {
+            Self::Check(check) if check.can_apply() => Some(check.retained_expression_mut()),
+            _ => None,
+        }
+    }
+
     pub(crate) fn walk_check(
         &mut self,
         visitor: &mut impl SemanticVisitorMut,

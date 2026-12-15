@@ -1,5 +1,5 @@
 //! Minimal catalog for serial declaration and schema transition tests.
-use crate::context::TableInfoRead;
+use crate::context::{TableInfoRead, dependency::DependencyIdentity};
 use crate::{
     context::{BaseParseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext},
     names::{ColumnName, FullName, SchemaName},
@@ -52,12 +52,20 @@ pub(crate) fn register_nextval(base: &mut TestParseContext) {
         &FunctionOverloadCollection::new(&[overload]),
     );
 }
+/// Isolate sequence bindings from the routine invoked by a default expression.
+pub(crate) fn sequence_targets(targets: &[DependencyIdentity]) -> Vec<DependencyIdentity> {
+    targets
+        .iter()
+        .filter(|target| matches!(target, DependencyIdentity::Sequence(_)))
+        .cloned()
+        .collect()
+}
+
 pub(crate) fn assert_view_sequence_cascade(
     parent: &dyn BaseParseContext,
     child: &dyn BaseParseContext,
     view: &FullName,
 ) {
-    use crate::context::dependency::DependencyIdentity;
     let sequence = FullName::with_schema("public", "counter");
     let table = FullName::with_schema("public", "sequence_consumer");
     let id = ColumnName::from("id");
@@ -77,10 +85,7 @@ pub(crate) fn assert_view_sequence_cascade(
     assert!(child.get_sequence_impl(&sequence).is_none());
 
     for (target, dependent) in [(&view_column, &sequence_id), (&sequence_id, &default_id)] {
-        assert_eq!(
-            parent.dependency_targets(dependent),
-            std::slice::from_ref(target)
-        );
+        assert!(parent.dependency_targets(dependent).contains(target));
         assert_eq!(
             parent.registered_dependents(target)[0].dependent(),
             dependent

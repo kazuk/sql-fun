@@ -29,6 +29,9 @@ impl SchemaFileContext {
         definition.stage_alter(alteration)?;
         definition.rename_relation(&original, destination);
         definition.rename_expressions(&original, destination)?;
+        self.inner
+            .catalog
+            .prepare_table_expressions(&mut definition)?;
         let updates = RenameUpdates::prepare(self, &original, destination)?;
         // All fallible work precedes the commit. A frozen parent is never changed.
         let key = self.inner.catalog.relation_identity(original.full_name());
@@ -126,6 +129,10 @@ impl RenameUpdates {
                 if &name != change.original().full_name() {
                     let mut table = table.clone();
                     change.table(&mut table)?;
+                    context
+                        .inner
+                        .catalog
+                        .prepare_table_expressions(&mut table)?;
                     self.tables.push((name.clone(), table));
                 }
             }

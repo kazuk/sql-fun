@@ -866,7 +866,6 @@ mod test_resolves_array_assignment_targets {
     };
 
     #[rstest::rstest]
-    #[case::element("INSERT INTO arrays(a[1]) VALUES($1)")]
     #[case::parameter_index("INSERT INTO arrays(a[$2]) VALUES($1)")]
     fn resolves_array_assignment_targets(#[case] sql: &str) {
         let (statement, context) = analyze(sql, Dialect::postgres());

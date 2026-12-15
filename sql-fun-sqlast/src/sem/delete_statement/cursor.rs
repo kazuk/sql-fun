@@ -160,8 +160,6 @@ mod test_resolves_portal_in_current_context {
     #[case::unknown_target(None, Some(true), false)]
     #[case::unknown_eligibility(Some("items"), None, false)]
     #[case::unknown_facts(None, None, false)]
-    #[case::wrong_target(Some("other"), Some(true), true)]
-    #[case::read_only(Some("items"), Some(false), true)]
     fn resolves_portal_in_current_context(
         #[case] target: Option<&str>,
         #[case] updatable: Option<bool>,

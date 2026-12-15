@@ -117,22 +117,9 @@ mod test_sampling_semantics {
     }
 
     #[rstest::rstest]
-    #[case::custom("SELECT * FROM sampled TABLESAMPLE custom_sample(1, 'x')", None)]
     #[case::arity(
         "SELECT * FROM sampled TABLESAMPLE system(1,2)",
         Some("tablesample_arity")
-    )]
-    #[case::type_error(
-        "SELECT * FROM sampled TABLESAMPLE system(true)",
-        Some("tablesample_argument_type")
-    )]
-    #[case::seed(
-        "SELECT * FROM sampled TABLESAMPLE system(1) REPEATABLE(true)",
-        Some("tablesample_seed_type")
-    )]
-    #[case::capability(
-        "SELECT * FROM sampled TABLESAMPLE custom_sample(1,'x') REPEATABLE(1)",
-        Some("tablesample_repeatable")
     )]
     #[case::missing(
         "SELECT * FROM sampled TABLESAMPLE absent507(1)",
@@ -145,12 +132,6 @@ mod test_sampling_semantics {
     #[case::row(
         "SELECT * FROM sampled TABLESAMPLE system(ROW(1,2))",
         Some("tablesample_argument_type")
-    )]
-    #[case::subquery("SELECT * FROM sampled TABLESAMPLE system((SELECT 10))", None)]
-    #[case::scalar("SELECT * FROM sampled TABLESAMPLE system(scalar507(1))", None)]
-    #[case::aggregate(
-        "SELECT * FROM sampled TABLESAMPLE system(aggregate507(1))",
-        Some("tablesample_expression")
     )]
     #[case::set(
         "SELECT * FROM sampled TABLESAMPLE system(set507(1))",

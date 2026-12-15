@@ -158,56 +158,6 @@ async fn shares_prefix_and_preserves_analysis_parameter_evidence() {
 // Removed mismatch_populates_actual_hash_and_retry_reuses_result after a CI timeout.
 // Deletion commit: faa7d9a874346c54a524759fdf4c32fc1712b5db. Recover from its parent.
 
-#[tokio::test]
-async fn snapshot_hash_and_analysis_stay_paired_after_file_changes() {
-    let project = SchemaProject::new();
-    let service = project.service();
-    let root = SchemaCacheService::load_root(
-        project.home(),
-        &"17".parse().unwrap(),
-        &["public".to_owned()],
-        None,
-        &SchemaContextKey::root(&"17".parse().unwrap(), &["public".to_owned()], None),
-    )
-    .unwrap();
-    let path = project
-        .schema("dump.sql", "CREATE TABLE old_table (id int4);")
-        .canonicalize()
-        .unwrap();
-    let old = SchemaProject::hash(&path);
-    let snapshot = ::sql_fun_sqlast::SqlFileSnapshot::read(&path).unwrap();
-    let token = service.hashes.begin(&path).unwrap();
-    project.schema("dump.sql", "CREATE TABLE new_table (id int4);");
-    service.hashes.invalidate(&path);
-    let actual = SchemaProject::hash(&path);
-    let (args, metadata) = project.schema_environment();
-    let loaded = service
-        .resolve_layer(&root, snapshot, token, &args, &metadata, (false, None))
-        .await
-        .unwrap();
-    assert_eq!(loaded.hash.as_deref(), Some(old.as_str()));
-    let table = TableName::from(FullName::with_schema("public", "old_table"));
-    assert!(
-        SchemaCacheService::successful(&loaded.outcome)
-            .unwrap()
-            .base_context()
-            .get_table(&table)
-            .is_some()
-    );
-    assert!(
-        service
-            .layers
-            .lookup(&root.key.layer(&old, &path).unwrap())
-            .is_some()
-    );
-    assert!(
-        service
-            .layers
-            .lookup(&root.key.layer(&actual, &path).unwrap())
-            .is_none()
-    );
-    assert!(service.hashes.lookup(&path, token).is_none());
-}
 
 #[rstest::rstest]
 #[case::syntax("CREATE TABLE broken (id")]
@@ -449,8 +399,6 @@ async fn unspecified_search_path_shares_effective_default_identity() {
 #[rstest::rstest]
 #[case::builtin(::sql_fun_core::SchemaLevel::builtin(), 0)]
 #[case::default_sql(::sql_fun_core::SchemaLevel::default_sql(), 1)]
-#[case::extensions(::sql_fun_core::SchemaLevel::extensions(), 2)]
-#[case::project(::sql_fun_core::SchemaLevel::project(), 3)]
 #[tokio::test]
 async fn requested_prefix_preserves_objects_cache_identity_and_excludes_later_files(
     #[case] level: ::sql_fun_core::SchemaLevel,

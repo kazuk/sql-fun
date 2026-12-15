@@ -23,10 +23,11 @@ Stored PostgreSQL queries depend on the exact overload selected by
 conversion of its binary representation and serve as a less-than or greater-than
 operator in a B-tree family with a matching equality operator.
 
-PostgreSQL rejects `SELECT 1 AS k ORDER BY k USING =`. sql-fun can resolve
-the operator name without reporting that the operator cannot sort the key.
-In this case it records no ordering operator dependency
-([#1614](https://github.com/kazuk/sql-fun/issues/1614)).
+For example, `SELECT 1 AS k ORDER BY k USING =` fails because equality
+cannot order integers. Use `USING <` for ascending order. Once the key type
+and overload are known, sql-fun checks that overload against the supplied
+catalog. If it cannot sort the key, sql-fun reports an error and records no
+ordering operator dependency. It does not try a different overload.
 
 ## Dialect and engine-specific behavior
 
@@ -43,6 +44,8 @@ does not establish complete aggregate, window or SQL ordering legality checking.
 
 ## Diagnostics
 
+- [query_invalid_ordering_operator](../../diagnostics/query_invalid_ordering_operator.md)
+  reports a selected operator that cannot sort the key.
 - [query_position_out_of_range](../../diagnostics/query_position_out_of_range.md):
   an output position is zero or outside the result list.
 - [query_invalid_compound_order](../../diagnostics/query_invalid_compound_order.md):

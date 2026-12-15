@@ -148,6 +148,8 @@ pub enum QueryProblem {
     PositionOutOfRange(i64),
     /// A compound ORDER BY expression does not identify an output column.
     InvalidCompoundOrder,
+    /// The selected operator cannot sort the key.
+    InvalidOrderingOperator(String),
     /// A row expansion target does not have a composite type.
     StarProjectionRequiresCompositeType,
     /// Row expansion appears outside a projection target.
@@ -293,6 +295,11 @@ impl QueryProblem {
     pub const fn invalid_compound_order() -> Self {
         Self::InvalidCompoundOrder
     }
+    /// The selected operator cannot sort the key.
+    #[must_use]
+    pub fn invalid_ordering_operator(name: &str) -> Self {
+        Self::InvalidOrderingOperator(name.to_owned())
+    }
     /// Diagnostic row expansion of a scalar value.
     #[must_use]
     pub const fn star_projection_requires_composite_type() -> Self {
@@ -332,6 +339,7 @@ impl QueryProblem {
             Self::ReferenceNotFound(_) => "query_reference_not_found",
             Self::AmbiguousReference(_) => "query_reference_ambiguous",
             Self::PositionOutOfRange(_) => "query_position_out_of_range",
+            Self::InvalidOrderingOperator(_) => "query_invalid_ordering_operator",
             Self::InvalidCompoundOrder => "query_invalid_compound_order",
             Self::StarProjectionRequiresCompositeType => {
                 "query_star_projection_requires_composite_type"
@@ -367,6 +375,9 @@ impl QueryProblem {
             Self::PositionOutOfRange(position) => {
                 format!("ORDER/GROUP BY position {position} is outside the select list")
             }
+            Self::InvalidOrderingOperator(name) => format!(
+                "operator {name} is not a valid ordering operator. Use a less-than or greater-than member of a B-tree operator family."
+            ),
             Self::InvalidCompoundOrder => {
                 "compound ORDER BY must refer to a result column".to_owned()
             }

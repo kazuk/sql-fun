@@ -2115,9 +2115,6 @@ impl<'a, C: ParseContext> Finalizer<'a, C> {
     }
 }
 impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for Finalizer<'_, C> {
-    fn finalize_order(&mut self, order: &mut QueryOrder) {
-        order.finalize_ordering(self.context);
-    }
     fn table_function(
         &mut self,
         expression: &mut SemScalarExpr,
@@ -2238,7 +2235,9 @@ impl<'cache> ParameterResolution<'cache> {
             };
             expand_root = expanded_arrays;
             if !expanded_arrays && !expanded_root {
-                query.walk(&mut FinishInference)?;
+                query.walk(&mut FinishInference {
+                    context: collector.context,
+                })?;
                 return collector
                     .parameters
                     .complete(collector.context, constraints);
@@ -2266,21 +2265,26 @@ mod test_uses_clause_specific_constraints {
     #[rstest::rstest]
     #[case::inherited_numeric(
         "SELECT sum(1) OVER (w RANGE $7 PRECEDING) WINDOW w AS (ORDER BY 1)",
-        PgBuiltInType::int4()
+        PgBuiltInType::int4(), &[]
     )]
     #[case::range_date(
         "SELECT sum(1) OVER (ORDER BY $8::date RANGE $7 PRECEDING)",
-        crate::sem::TypeReference::from_master_type_name("interval")
+        crate::sem::TypeReference::from_master_type_name("interval"), &[]
     )]
-    #[case::using("SELECT 1 ORDER BY $7 USING <", PgBuiltInType::int4())]
-    fn uses_clause_specific_constraints(#[case] sql: &str, #[case] ty: SemTypeReference) {
+    // The fixture declares integer < but supplies no B-tree family membership.
+    #[case::using("SELECT 1 ORDER BY $7 USING <", PgBuiltInType::int4(), &["query_invalid_ordering_operator"])]
+    fn uses_clause_specific_constraints(
+        #[case] sql: &str,
+        #[case] ty: SemTypeReference,
+        #[case] problems: &[&str],
+    ) {
         let (_, context) = resolve(sql, Dialect::postgres(), true).unwrap();
-        assert_eq!(
-            context.reported_problem_count(),
-            0,
-            "{:?}",
-            context.reported_problems()
-        );
+        let codes = context
+            .reported_problems()
+            .iter()
+            .map(|problem| problem.code())
+            .collect::<Vec<_>>();
+        assert_eq!(codes, problems);
         let domain = context
             .parameter_constraints()
             .parameter(7)
@@ -2370,7 +2374,9 @@ impl<'cache> ParameterResolution<'cache> {
                 insert.truncate_implicit_targets();
             }
             if !expanded_arrays && !expanded {
-                insert.walk(&mut FinishInference)?;
+                insert.walk(&mut FinishInference {
+                    context: collector.context,
+                })?;
                 return Ok((
                     collector
                         .parameters
@@ -2482,7 +2488,9 @@ impl<'cache> ParameterResolution<'cache> {
             update.walk(&mut finalizer)?;
             let expanded_arrays = finalizer.expanded_arrays;
             if !expanded_arrays {
-                update.walk(&mut FinishInference)?;
+                update.walk(&mut FinishInference {
+                    context: collector.context,
+                })?;
                 return collector
                     .parameters
                     .complete(collector.context, constraints);
@@ -2601,7 +2609,9 @@ impl<'cache> ParameterResolution<'cache> {
             delete.walk(&mut finalizer)?;
             let expanded_arrays = finalizer.expanded_arrays;
             if !expanded_arrays {
-                delete.walk(&mut FinishInference)?;
+                delete.walk(&mut FinishInference {
+                    context: collector.context,
+                })?;
                 return collector
                     .parameters
                     .complete(collector.context, constraints);
@@ -2680,7 +2690,9 @@ impl<'cache> ParameterResolution<'cache> {
             merge.walk(&mut finalizer)?;
             let expanded_arrays = finalizer.expanded_arrays;
             if !expanded_arrays {
-                merge.walk(&mut FinishInference)?;
+                merge.walk(&mut FinishInference {
+                    context: collector.context,
+                })?;
                 return collector
                     .parameters
                     .complete(collector.context, constraints);
@@ -2801,7 +2813,9 @@ impl<'cache> ParameterResolution<'cache> {
             expression.walk(&mut finalizer)?;
             let expanded_arrays = finalizer.expanded_arrays;
             if !expanded_arrays {
-                expression.walk(&mut FinishInference)?;
+                expression.walk(&mut FinishInference {
+                    context: collector.context,
+                })?;
                 return collector
                     .parameters
                     .complete(collector.context, constraints);
@@ -2856,8 +2870,14 @@ pub(crate) fn inference_runs() -> usize {
 }
 
 // Runs once, after star expansion and every other inference revisit has finished.
-struct FinishInference;
-impl crate::sem::traversal::SemanticVisitorMut for FinishInference {
+struct FinishInference<'a, C> {
+    context: &'a mut C,
+}
+impl<C: ParseContext> crate::sem::traversal::SemanticVisitorMut for FinishInference<'_, C> {
+    fn finalize_order(&mut self, order: &mut QueryOrder) -> Result<(), AnalysisError> {
+        order.finalize_ordering(self.context)
+    }
+
     fn expression(&mut self, expression: &mut SemScalarExpr) -> Result<(), AnalysisError> {
         expression.finish_inference();
         Ok(())

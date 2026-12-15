@@ -165,6 +165,7 @@ have owned stage codes.
 | `query_duplicate_window_definition` | Error | query | `sql-fun-core/src/analysis_problem/query.rs:188` |
 | `query_grouping_argument_not_grouped` | Error | query | `sql-fun-core/src/analysis_problem/query.rs:184` |
 | `query_invalid_compound_order` | Error | query | `sql-fun-core/src/analysis_problem/query.rs:192` |
+| `query_invalid_ordering_operator` | Error | query | `sql-fun-core/src/analysis_problem/query.rs:152` |
 | `query_invalid_cte_placement` | Error | query | `sql-fun-core/src/analysis_problem/query.rs:187` |
 | `query_invalid_grouping_placement` | Error | query | `sql-fun-core/src/analysis_problem/query.rs:185` |
 | `query_invalid_star_projection_placement` | Error | query | `sql-fun-core/src/analysis_problem/query.rs:196` |

@@ -82,7 +82,7 @@ set-operations	project	set-operations.sql	76	17,18,19
 output-function-params	project	output-function-params.sql	15	17,18,19
 composite-domains	project	composite-domains.sql	19	17,18,19
 table-foreign-keys	project	table-foreign-keys.sql	9	17,18,19
-operator-names	builtin	-	21	17,18,19
+operator-names	builtin	-	25	17,18,19
 create-cast	project	create-cast.sql	47	17,18,19
 create-language	project	create-language.sql	9	17,18,19
 create-operator	project	create-operator.sql	43	17,18,19

@@ -1,3 +1,4 @@
+use crate::sem::query::OrderingResolution;
 use crate::{
     ast::{
         Call, Dialect, Expr, Frame, FrameBound, FrameExclusion, FrameMode, Grouping, Into, Literal,
@@ -241,10 +242,18 @@ impl QueryOrder {
                     OperatorLookupService::new(context).visible(&operator_name, true, true);
                 let binding =
                     ResolvedOperator::from_visible(context, &operator_name, definition.as_ref());
-                if let Some(definition) = &definition
+                // Parameter-free queries skip inference. Otherwise FinishInference
+                // checks the retained overloads once the key type is stable.
+                if binding.application_overloads.is_none()
+                    && let Some(definition) = &definition
                     && let Some(overloads) = definition.binary_overloads()
                 {
-                    self.ordering = self.select_ordering(context, overloads);
+                    self.ordering = OrderingResolution::resolve(
+                        &self.expression,
+                        context,
+                        &operator_name,
+                        overloads,
+                    )?;
                 }
                 Self::ast_checked_name(
                     context,
@@ -282,14 +291,19 @@ mod ordering_operator_tests {
         let context = schema_creation::apply(context,
             "CREATE FUNCTION public.before_key(varchar,varchar) RETURNS bool LANGUAGE SQL AS 'SELECT true';
              CREATE OPERATOR public.< (LEFTARG=varchar, RIGHTARG=varchar, FUNCTION=public.before_key);")?;
-        let (query, _) = query_in_context(
+        let (query, context) = query_in_context(
             "SELECT 'x'::varchar AS k ORDER BY k USING <, k USING OPERATOR(pg_catalog.<)",
             context,
         )?;
         let orders = query.query_clauses().unwrap().order();
         assert!(orders[0].using().unwrap().resolution().is_resolved());
-        assert!(orders[0].ordering.is_none());
-        assert!(orders[1].ordering.is_some());
+        assert_eq!(context.problems().len(), 1);
+        assert_eq!(
+            context.problems()[0].code(),
+            "query_invalid_ordering_operator"
+        );
+        assert!(orders[0].ordering.identity().is_none());
+        assert!(orders[1].ordering.identity().is_some());
         Ok(())
     }
 

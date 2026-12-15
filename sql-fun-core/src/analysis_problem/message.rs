@@ -343,6 +343,9 @@ impl DiagnosticMessage for QueryProblem {
             Self::ReferenceNotFound(name) => format!("clause reference not found: {name}"),
             Self::AmbiguousReference(name) => format!("ambiguous clause reference: {name}"),
             Self::PositionOutOfRange(position) => format!("ORDER/GROUP BY position {position} is outside the select list"),
+            Self::InvalidOrderingOperator(name) => format!(
+                "operator {name} is not a valid ordering operator. Use a less-than or greater-than member of a B-tree operator family."
+            ),
             Self::InvalidCompoundOrder => "compound ORDER BY must refer to a result column".to_owned(),
             Self::StarProjectionRequiresCompositeType => {
                 "row expansion requires a composite value".to_owned()

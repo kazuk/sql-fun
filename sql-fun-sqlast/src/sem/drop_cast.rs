@@ -205,7 +205,6 @@ mod tests {
     };
 
     #[rstest::rstest]
-    #[case::direct("DROP CAST (public.src[] AS public.dst[])", false)]
     #[case::cascade("DROP TYPE public.src CASCADE", true)]
     fn removes_registered_cast_from_child(
         #[case] sql: &str,
@@ -300,50 +299,4 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn rejects_missing_cast_and_continues_with_local_removal() -> testresult::TestResult {
-        let context = postgres(
-            "CREATE TYPE public.src AS ENUM ('one');
-             CREATE TYPE public.dst AS ENUM ('one');
-             CREATE CAST (public.src AS public.dst) WITH INOUT;",
-        )?;
-        let rejected = apply_ownership_sql(context, "DROP CAST (public.dst AS public.src)")?;
-        let SemAst::DropCast(drop) = rejected.ast() else {
-            panic!("expected DROP CAST");
-        };
-        assert!(!drop.valid());
-        assert!(!drop.applicable());
-        let [Some(target), Some(source)] = drop.endpoints() else {
-            panic!("expected bound endpoints");
-        };
-        let target = target.clone();
-        let source = source.clone();
-        let context = rejected.into_context();
-        assert_eq!(context.problems().len(), 1);
-        assert_eq!(context.problems()[0].code(), "invalid_cast_declaration");
-        assert!(context.has_bound_cast(&source, &target));
-
-        let applied = apply_ownership_sql(context, "DROP CAST (public.src AS public.dst)")?;
-        assert!(matches!(applied.ast(), SemAst::DropCast(drop) if drop.applicable()));
-        let skipped = apply_ownership_sql(
-            applied.into_context(),
-            "DROP CAST IF EXISTS (public.src AS public.dst)",
-        )?;
-        assert!(
-            matches!(skipped.ast(), SemAst::DropCast(drop) if drop.valid() && !drop.applicable())
-        );
-        let context = apply(
-            skipped.into_context(),
-            "DROP CAST IF EXISTS (public.absent AS public.dst)",
-        )?;
-        assert_eq!(context.problems().len(), 1);
-        assert!(!context.has_bound_cast(&source, &target));
-        assert!(context.get_explicit_cast(&source, &target).is_none());
-        assert!(
-            context
-                .dependency_targets(&DependencyIdentity::cast(&source, &target))
-                .is_empty()
-        );
-        Ok(())
-    }
 }

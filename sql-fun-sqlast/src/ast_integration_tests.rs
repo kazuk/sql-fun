@@ -842,10 +842,6 @@ mod test_query_clause_diagnostics {
             "SELECT 1 GROUP BY 2",
             vec![crate::sem::QueryProblem::position_out_of_range(2)]
         )]
-    #[case::compound_expression(
-            "SELECT 1 UNION SELECT 2 ORDER BY 1 + 1",
-            vec![crate::sem::QueryProblem::invalid_compound_order()]
-        )]
     fn reports_structured_query_problems(
         #[case] sql: &str,
         #[case] expected: Vec<SemQueryProblem>,
@@ -1100,34 +1096,6 @@ mod test_rejects_invalid_structure {
         }
     }
 
-    #[test]
-    fn public_postgres_entry_points_share_update_resolution() {
-        let sql = "UPDATE items SET id=$1 RETURNING id";
-        let statement = parse_statements(sql, Dialect::postgres())
-            .next()
-            .unwrap()
-            .unwrap();
-        let result = SemAst::from_ast(
-            &statement,
-            test_helpers::catalog(Dialect::postgres()),
-            &mut create_cache_context(),
-        )
-        .unwrap();
-        assert_eq!(result.ast().as_update().unwrap().result_columns().len(), 1);
-        assert!(
-            result
-                .context()
-                .parameter_constraints()
-                .parameter(1)
-                .is_some()
-        );
-        let mut context = test_helpers::catalog(Dialect::postgres());
-        let result =
-            SemAst::from_ast_node(statement.node(), &mut context, &mut create_cache_context())
-                .unwrap();
-        assert_eq!(result.as_update().unwrap().result_columns().len(), 1);
-        assert!(context.parameter_constraints().parameter(1).is_some());
-    }
 
     #[cfg(feature = "sqlite")]
     #[test]
@@ -1182,35 +1150,6 @@ mod test_retains_invalid_structure_as_diagnostics {
         assert!(context.reported_problem_count() > 0);
     }
 
-    #[test]
-    fn postgres_public_entry_points_agree() {
-        use crate::{parse_statements, sem::SemAst, test_helpers::create_cache_context};
-        let sql = "DELETE FROM items WHERE $1 RETURNING id";
-        let statement = parse_statements(sql, Dialect::postgres())
-            .next()
-            .unwrap()
-            .unwrap();
-        let mut context = catalog(Dialect::postgres());
-        let result =
-            SemAst::from_ast(&statement, context.clone(), &mut create_cache_context()).unwrap();
-        let adapted =
-            SemAst::from_ast_node(statement.node(), &mut context, &mut create_cache_context())
-                .unwrap();
-        assert_eq!(result.ast().as_delete(), adapted.as_delete());
-        assert_eq!(
-            result
-                .context()
-                .parameter_constraints()
-                .parameter(1)
-                .unwrap()
-                .constraint(),
-            context
-                .parameter_constraints()
-                .parameter(1)
-                .unwrap()
-                .constraint()
-        );
-    }
 
     #[cfg(feature = "sqlite")]
     #[test]

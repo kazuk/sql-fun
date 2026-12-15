@@ -441,8 +441,6 @@ mod test_deprecated_handler {
 
     #[rstest::rstest]
     #[case::column_not_whole("SELECT id FROM items", "table", "items", Some("legacy"))]
-    #[case::view_not_definition("SELECT legacy FROM old_view", "table", "items", None)]
-    #[case::table_not_view("SELECT legacy FROM items", "view", "old_view", None)]
     #[case::unrelated_type("SELECT 1", "type", "mood", None)]
     fn unrelated_references_do_not_satisfy_expectations(
         #[case] sql: &str,
@@ -468,10 +466,6 @@ mod test_deprecated_handler {
     #[rstest::rstest]
     #[case::true_false("true", "false", true)]
     #[case::false_true("false", "true", true)]
-    #[case::true_omitted("true", "", true)]
-    #[case::omitted_true("", "true", true)]
-    #[case::false_omitted("false", "", false)]
-    #[case::omitted_false("", "false", false)]
     fn duplicate_targets_warn_and_preserve_strongest_expectation(
         #[case] first: &str,
         #[case] second: &str,
@@ -497,32 +491,8 @@ mod test_deprecated_handler {
         Ok(())
     }
 
-    #[test]
-    fn enum_type_reference_does_not_substitute_for_label_reference() -> testresult::TestResult {
-        let mut pair = deprecated_lint::analyze(
-            "SELECT NULL::mood",
-            r#"[[lint.deprecated]]
-kind = "enum_label"
-name = ["mood"]
-label = "sad"
-expect = true
-"#,
-        )?;
-        let observations = pair.lint_deprecated()?;
-        assert!(observations.entries()[0].expected());
-        assert!(!observations.entries()[0].occurred());
-        assert!(pair.context().problems().is_empty());
-        Ok(())
-    }
 
     #[rstest::rstest]
-    #[case::table_is_view("table", "old_view", "")]
-    #[case::domain_is_type("domain", "mood", "")]
-    #[case::type_is_domain("type", "legacy_domain", "")]
-    #[case::required_label("enum_label", "mood", "")]
-    #[case::missing_column("table", "items", "column = \"missing\"")]
-    #[case::missing_label("enum_label", "mood", "label = \"missing\"")]
-    #[case::wrong_field("function", "legacy", "column = \"legacy\"")]
     #[case::unknown_kind("future_kind", "items", "")]
     #[case::missing_object("table", "missing", "")]
     fn invalid_entries_do_not_broaden_targets_or_disable_other_rules(

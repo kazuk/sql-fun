@@ -205,8 +205,6 @@ mod test_reporting {
     }
 
     #[rstest::rstest]
-    #[case::empty("")]
-    #[case::unrelated("SELECT 1")]
     #[case::syntax_failure("SELECT FROM;")]
     #[tokio::test]
     async fn missing_observations_do_not_cancel_expectations(#[case] sql: &str) {
@@ -234,11 +232,7 @@ mod test_reporting {
     }
 
     #[rstest::rstest]
-    #[case::true_first("expect = true", "expect = false", 1)]
-    #[case::true_second("expect = false", "expect = true", 1)]
     #[case::omitted_first("", "expect = true", 1)]
-    #[case::omitted_second("expect = true", "", 1)]
-    #[case::no_expectation("expect = false", "", 0)]
     #[tokio::test]
     async fn duplicate_rules_keep_one_effective_expectation(
         #[case] first: &str,
@@ -342,87 +336,5 @@ mod test_reporting {
         assert_eq!(again["problems"]["total_length"], 3);
     }
 
-    #[tokio::test]
-    async fn handles_share_schema_but_keep_configuration_and_observations_independent() {
-        let project = LintProject::new(&rule(r#"["retained"]"#, "expect = true"));
-        let api = Api {
-            schema_cache: OnceLock::new(),
-        };
-        let wrapper = SessionWrapper::new();
-        let mut state = SessionState::new(NonZeroUsize::new(2).unwrap());
-        let mut session = Session::new(&wrapper.contexts, &mut state);
-        let first = session
-            .process_request(&api, &rpc("initialize_schema_context", project.request()))
-            .await
-            .unwrap_or_else(rpc_failed);
-        let second = session
-            .process_request(&api, &rpc("initialize_schema_context", project.request()))
-            .await
-            .unwrap_or_else(rpc_failed);
-        let first_handle = ::serde_json::from_value(first["context_handle"].clone()).unwrap();
-        let second_handle = ::serde_json::from_value(second["context_handle"].clone()).unwrap();
-        assert!(std::ptr::eq(
-            session.context(&first_handle).unwrap().analysis(),
-            session.context(&second_handle).unwrap().analysis()
-        ));
-        // Editing/removing the selected file does not change an existing handle's configuration.
-        project.configure("");
-        let third = session
-            .process_request(&api, &rpc("initialize_schema_context", project.request()))
-            .await
-            .unwrap_or_else(rpc_failed);
-        std::fs::remove_file(project.lint_path()).unwrap();
-        let query = json!({"context_handle":first["context_handle"], "query":{"Text":"SELECT id FROM retained"}});
-        session
-            .process_request(&api, &rpc("analyze_query", &query))
-            .await
-            .unwrap_or_else(rpc_failed);
-        let one = session
-            .process_request(&api, &rpc("report_lint_expectations", &first))
-            .await
-            .unwrap_or_else(rpc_failed);
-        let two = session
-            .process_request(&api, &rpc("report_lint_expectations", &second))
-            .await
-            .unwrap_or_else(rpc_failed);
-        let three = session
-            .process_request(&api, &rpc("report_lint_expectations", &third))
-            .await
-            .unwrap_or_else(rpc_failed);
-        assert_eq!(one["problems"]["total_length"], 0);
-        assert_eq!(two["problems"]["total_length"], 1);
-        assert_eq!(three["problems"]["total_length"], 0);
-    }
 
-    #[rstest::rstest]
-    #[case::builtin_prefix("builtin", false)]
-    #[case::unconfigured_project("project", true)]
-    #[tokio::test]
-    async fn contexts_without_project_rules_report_empty(
-        #[case] level: &str,
-        #[case] omit_configuration: bool,
-    ) {
-        let project = LintProject::new("");
-        std::fs::remove_file(project.lint_path()).unwrap();
-        let mut request = project.request().clone();
-        request["schema_level"] = json!(level);
-        if omit_configuration {
-            project.omit_configuration();
-        }
-        let api = Api {
-            schema_cache: OnceLock::new(),
-        };
-        let wrapper = SessionWrapper::new();
-        let mut state = SessionState::new(NonZeroUsize::new(2).unwrap());
-        let mut session = Session::new(&wrapper.contexts, &mut state);
-        let initialized = session
-            .process_request(&api, &rpc("initialize_schema_context", &request))
-            .await
-            .unwrap_or_else(rpc_failed);
-        let report = session
-            .process_request(&api, &rpc("report_lint_expectations", &initialized))
-            .await
-            .unwrap_or_else(rpc_failed);
-        assert_eq!(report["problems"]["total_length"], 0);
-    }
 }

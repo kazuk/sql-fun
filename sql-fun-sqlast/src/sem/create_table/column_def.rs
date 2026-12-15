@@ -7,7 +7,7 @@ use crate::{
         AnalysisError, CatalogNameLookup, CollateColumnConstraint, ColumnConstraint, ColumnDrop,
         ColumnNullabilityConstraint, ColumnRename, ConstraintAction, ConstraintNames,
         DeclarationCollation, DefaultColumnConstraint, DropDependencyKind,
-        GeneratedColumnConstraint, IdentityColumnConstraint, ParseContext, SemScalarExpr,
+        GeneratedColumnConstraint, IdentityColumnConstraint, ParseContext, SemScalarExpr, TableId,
         TypeReference, WithTypmod,
         traversal::{ColumnRenamer, SemanticVisitor, SemanticVisitorMut},
     },
@@ -677,86 +677,140 @@ impl ColumnDefinition {
                 .as_ref()
                 .is_some_and(|name| change.matches_name(context, name));
         let table_id = context.get_table_impl(owner).map(|table| table.id());
-        let mut unnamed = 0;
+        let mut dependencies = ColumnDropDependencies {
+            owner,
+            owned,
+            sqlite,
+            table_id,
+            column: self.name().as_ref(),
+            unnamed: 0,
+        };
         for (index, constraint) in self.constraints.iter().enumerate() {
             let anonymous = format!(
                 "{}#{index}",
-                self.name().as_ref().map_or("", ColumnName::as_str)
+                dependencies.column.map_or("", ColumnName::as_str)
             );
             if removed {
-                if (constraint.as_primary_key().is_some() || constraint.as_unique().is_some())
-                    && let (Some(id), Some(column)) = (table_id, self.name())
-                {
-                    change.bound_constraint_dependency(
-                        owner.clone(),
-                        &anonymous,
-                        DependencyIdentity::TableColumn(id, column.clone()),
-                        !sqlite,
-                    );
-                }
-                if !sqlite
-                    && let Some(key) = constraint.as_foreign_key()
-                    && let Some(id) = table_id
-                    && let Some(identity) = key.dependency_identity(id)
-                {
-                    change.bound_constraint_dependency(owner.clone(), &anonymous, identity, true);
-                }
+                dependencies.removed_constraint(change, constraint, &anonymous);
                 continue;
             }
-            if let Some(check) = constraint.as_check() {
-                if owned && change.expression_dependency(context, check.expr())? {
-                    if let Some(name) = check.name() {
-                        change.dependency(
-                            owner.clone(),
-                            name,
-                            DropDependencyKind::constraint(),
-                            !sqlite,
-                        );
-                    } else if let (Some(id), Some(column)) = (table_id, self.name()) {
-                        change.bound_constraint_dependency(
-                            owner.clone(),
-                            &anonymous,
-                            DependencyIdentity::InlineCheck(id, column.clone(), unnamed),
-                            !sqlite,
-                        );
-                    }
-                }
-                if check.name().is_none() {
-                    unnamed += 1;
-                }
-            }
-            if let Some(generated) = constraint.as_generated()
-                && owned
-                && change.expression_dependency(context, generated.expression())?
-            {
-                change.dependency(
-                    owner.clone(),
-                    self.name().as_ref().map_or("", ColumnName::as_str),
-                    DropDependencyKind::generated_column(),
-                    false,
-                );
-            }
-            if let Some(key) = constraint.as_foreign_key()
-                && !sqlite
-                && key.primary_key_table(context).as_ref() == Some(change.table())
-                && key
-                    .primary_key_column()
-                    .is_some_and(|column| change.matches_name(context, column))
-            {
-                if let Some(id) = table_id
-                    && let Some(identity) = key.dependency_identity(id)
-                {
-                    change.bound_constraint_dependency(owner.clone(), &anonymous, identity, owned);
-                } else {
+            dependencies.expression_constraints(context, change, constraint, &anonymous)?;
+            dependencies.referencing_key(context, change, constraint, &anonymous);
+        }
+        Ok(())
+    }
+}
+
+struct ColumnDropDependencies<'a> {
+    owner: &'a NamesFullName,
+    owned: bool,
+    sqlite: bool,
+    table_id: Option<TableId>,
+    column: Option<&'a ColumnName>,
+    unnamed: usize,
+}
+
+impl ColumnDropDependencies<'_> {
+    fn removed_constraint(
+        &self,
+        change: &mut ColumnDrop,
+        constraint: &ColumnConstraint,
+        anonymous: &str,
+    ) {
+        if (constraint.as_primary_key().is_some() || constraint.as_unique().is_some())
+            && let (Some(id), Some(column)) = (self.table_id, self.column)
+        {
+            change.bound_constraint_dependency(
+                self.owner.clone(),
+                anonymous,
+                DependencyIdentity::TableColumn(id, column.clone()),
+                !self.sqlite,
+            );
+        }
+        if !self.sqlite
+            && let Some(key) = constraint.as_foreign_key()
+            && let Some(id) = self.table_id
+            && let Some(identity) = key.dependency_identity(id)
+        {
+            change.bound_constraint_dependency(self.owner.clone(), anonymous, identity, true);
+        }
+    }
+
+    fn expression_constraints(
+        &mut self,
+        context: &impl ParseContext,
+        change: &mut ColumnDrop,
+        constraint: &ColumnConstraint,
+        anonymous: &str,
+    ) -> Result<(), AnalysisError> {
+        if let Some(check) = constraint.as_check() {
+            if self.owned && change.expression_dependency(context, check.expr())? {
+                if let Some(name) = check.name() {
                     change.dependency(
-                        owner.clone(),
-                        &anonymous,
+                        self.owner.clone(),
+                        name,
                         DropDependencyKind::constraint(),
-                        owned,
+                        !self.sqlite,
+                    );
+                } else if let (Some(id), Some(column)) = (self.table_id, self.column) {
+                    change.bound_constraint_dependency(
+                        self.owner.clone(),
+                        anonymous,
+                        DependencyIdentity::InlineCheck(id, column.clone(), self.unnamed),
+                        !self.sqlite,
                     );
                 }
             }
+            if check.name().is_none() {
+                self.unnamed += 1;
+            }
         }
+        if let Some(generated) = constraint.as_generated()
+            && self.owned
+            && change.expression_dependency(context, generated.expression())?
+        {
+            change.dependency(
+                self.owner.clone(),
+                self.column.map_or("", ColumnName::as_str),
+                DropDependencyKind::generated_column(),
+                false,
+            );
+        }
+
         Ok(())
+    }
+
+    fn referencing_key(
+        &self,
+        context: &impl ParseContext,
+        change: &mut ColumnDrop,
+        constraint: &ColumnConstraint,
+        anonymous: &str,
+    ) {
+        if let Some(key) = constraint.as_foreign_key()
+            && !self.sqlite
+            && key.primary_key_table(context).as_ref() == Some(change.table())
+            && key
+                .primary_key_column()
+                .is_some_and(|column| change.matches_name(context, column))
+        {
+            if let Some(id) = self.table_id
+                && let Some(identity) = key.dependency_identity(id)
+            {
+                change.bound_constraint_dependency(
+                    self.owner.clone(),
+                    anonymous,
+                    identity,
+                    self.owned,
+                );
+            } else {
+                change.dependency(
+                    self.owner.clone(),
+                    anonymous,
+                    DropDependencyKind::constraint(),
+                    self.owned,
+                );
+            }
+        }
     }
 }

@@ -1435,42 +1435,58 @@ impl ScalarAnalysisContext<'_> {
         if let Some(expression) = self.resolve_declared_column(context, alias, column)? {
             return Ok((expression, context));
         }
-        if let Some(alias) = alias {
-            if self.qualified_only && context.dialect() == Dialect::sqlite() {
-                let normalized = AliasName::from(alias.as_str().to_ascii_lowercase().as_str());
-                if let Some((source, _)) = self.from_clause.resolve_alias(&normalized) {
-                    let canonical = source
-                        .canonical_relation_column(context, column)
-                        .unwrap_or_else(|| column.clone());
-                    return self.resolve_source_column_ref(context, &normalized, &canonical);
-                }
-            }
-            if let Some(value) = self.resolve_returning_image_column(context, alias, column)? {
-                return Ok((value, context));
-            }
+        match alias {
+            Some(alias) => self.resolve_alias_column(context, alias, column),
+            None => self.resolve_unqualified_column(context, column),
+        }
+    }
 
-            match self.from_clause.namespace().resolve_name(alias) {
-                Err(()) => {
-                    let expression = QualifiedColumnFailure::ambiguous(
-                        context,
-                        &FullName::from_local_name(alias.as_str()),
-                        column,
-                    )?;
-                    return Ok((expression, context));
-                }
-                Ok(Some(source)) => return self.bind_source(context, &source, column),
-                Ok(None) => {
-                    if self.notify_unbound_row_image(context, alias)? {
-                        return Ok((UndefinedAliasColumnRef::unreported(alias, column), context));
-                    }
-                    if let Some(parent) = &self.parent {
-                        return parent.resolve_column(context, Some(alias), column);
-                    }
-                    return self.resolve_source_column_ref(context, alias, column);
-                }
+    fn resolve_alias_column<'context, TContext: ParseContext>(
+        &self,
+        context: &'context mut TContext,
+        alias: &AliasName,
+        column: &ColumnName,
+    ) -> Result<(SemScalarExpr, &'context mut TContext), AnalysisError> {
+        if self.qualified_only && context.dialect() == Dialect::sqlite() {
+            let normalized = AliasName::from(alias.as_str().to_ascii_lowercase().as_str());
+            if let Some((source, _)) = self.from_clause.resolve_alias(&normalized) {
+                let canonical = source
+                    .canonical_relation_column(context, column)
+                    .unwrap_or_else(|| column.clone());
+                return self.resolve_source_column_ref(context, &normalized, &canonical);
             }
         }
+        if let Some(value) = self.resolve_returning_image_column(context, alias, column)? {
+            return Ok((value, context));
+        }
 
+        match self.from_clause.namespace().resolve_name(alias) {
+            Err(()) => {
+                let expression = QualifiedColumnFailure::ambiguous(
+                    context,
+                    &FullName::from_local_name(alias.as_str()),
+                    column,
+                )?;
+                Ok((expression, context))
+            }
+            Ok(Some(source)) => self.bind_source(context, &source, column),
+            Ok(None) => {
+                if self.notify_unbound_row_image(context, alias)? {
+                    return Ok((UndefinedAliasColumnRef::unreported(alias, column), context));
+                }
+                if let Some(parent) = &self.parent {
+                    return parent.resolve_column(context, Some(alias), column);
+                }
+                self.resolve_source_column_ref(context, alias, column)
+            }
+        }
+    }
+
+    fn resolve_unqualified_column<'context, TContext: ParseContext>(
+        &self,
+        context: &'context mut TContext,
+        column: &ColumnName,
+    ) -> Result<(SemScalarExpr, &'context mut TContext), AnalysisError> {
         if self.qualified_only {
             let expr = ColumnReferenceExpr::undefined_column_resolved(context, column)?;
             return Ok((expr, context));
@@ -1491,52 +1507,57 @@ impl ScalarAnalysisContext<'_> {
             let expr = ColumnReferenceExpr::ambiguous_column_resolved(context, column)?;
             return Ok((expr, context));
         };
-        let alias = match find_alias_result {
-            ::sql_fun_core::LookupResult::Found(alias) => alias,
+        match find_alias_result {
+            ::sql_fun_core::LookupResult::Found(alias) => self.bind_source(context, &alias, column),
             ::sql_fun_core::LookupResult::Unknown => {
                 let expr = ColumnReferenceExpr::undefined_column_resolved(context, column)?;
-                return Ok((expr, context));
+                Ok((expr, context))
             }
-            ::sql_fun_core::LookupResult::NotFound => {
-                if let Some(columns) = &self.output_aliases {
-                    match columns.resolve_output(column, context) {
-                        Ok(Some(index)) => {
-                            return Ok((
-                                columns.output_reference(index).expect("bound output"),
-                                context,
-                            ));
-                        }
-                        Err(()) => {
-                            let expression =
-                                ColumnReferenceExpr::ambiguous_column_resolved(context, column)?;
-                            return Ok((expression, context));
-                        }
-                        Ok(None) => {}
-                    }
-                }
-                let alias = AliasName::from(column.as_str());
-                if self
-                    .from_clause
-                    .namespace()
-                    .resolve_name(&alias)
-                    .is_ok_and(|source| source.is_none())
-                    && self.notify_unbound_row_image(context, &alias)?
-                {
+            ::sql_fun_core::LookupResult::NotFound => self.resolve_missing_column(context, column),
+        }
+    }
+
+    fn resolve_missing_column<'context, TContext: ParseContext>(
+        &self,
+        context: &'context mut TContext,
+        column: &ColumnName,
+    ) -> Result<(SemScalarExpr, &'context mut TContext), AnalysisError> {
+        if let Some(columns) = &self.output_aliases {
+            match columns.resolve_output(column, context) {
+                Ok(Some(index)) => {
                     return Ok((
-                        WholeRowExpr::not_found_after_notification(&FullName::from_local_name(
-                            alias.as_str(),
-                        )),
+                        columns.output_reference(index).expect("bound output"),
                         context,
                     ));
                 }
-                if let Some(parent) = &self.parent {
-                    return parent.resolve_column(context, None, column);
+                Err(()) => {
+                    let expression =
+                        ColumnReferenceExpr::ambiguous_column_resolved(context, column)?;
+                    return Ok((expression, context));
                 }
-                let expr = ColumnReferenceExpr::undefined_column_resolved(context, column)?;
-                return Ok((expr, context));
+                Ok(None) => {}
             }
-        };
-        self.bind_source(context, &alias, column)
+        }
+        let alias = AliasName::from(column.as_str());
+        if self
+            .from_clause
+            .namespace()
+            .resolve_name(&alias)
+            .is_ok_and(|source| source.is_none())
+            && self.notify_unbound_row_image(context, &alias)?
+        {
+            return Ok((
+                WholeRowExpr::not_found_after_notification(&FullName::from_local_name(
+                    alias.as_str(),
+                )),
+                context,
+            ));
+        }
+        if let Some(parent) = &self.parent {
+            return parent.resolve_column(context, None, column);
+        }
+        let expr = ColumnReferenceExpr::undefined_column_resolved(context, column)?;
+        Ok((expr, context))
     }
 }
 

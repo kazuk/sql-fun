@@ -1183,6 +1183,22 @@ impl InsertConflict {
         table: &InsertDestination,
         name: &TableName,
     ) -> Result<Vec<Self>, ResolutionFailure> {
+        let mut conflicts = Vec::new();
+        let mut clause = Some(ast);
+        while let Some(current) = clause {
+            conflicts.push(Self::resolve_clause(current, context, scope, table, name)?);
+            clause = current.next().as_deref();
+        }
+        Ok(conflicts)
+    }
+
+    fn resolve_clause(
+        ast: &Conflict,
+        context: &mut impl ParseContext,
+        scope: &ScalarAnalysisContext<'_>,
+        table: &InsertDestination,
+        name: &TableName,
+    ) -> Result<Self, ResolutionFailure> {
         if context.dialect() == Dialect::sqlite()
             && ast.next().is_some()
             && ast.inference().is_empty()
@@ -1208,25 +1224,7 @@ impl InsertConflict {
                 )?);
             }
         }
-        let predicate =
-            SemScalarExpr::from_ast_optional(ast.inference_predicate(), context, scope)?;
-        if context.dialect() == Dialect::postgres()
-            && let Some(value) = &predicate
-            && let Some(ty) = value.get_type()
-            && ty != PgBuiltInType::bool()
-            && !value
-                .as_const()
-                .is_some_and(|value| value.is_null() || value.as_string().is_some())
-            && context
-                .get_implicit_cast(&ty, &PgBuiltInType::bool())
-                .is_none()
-        {
-            context.report_analysis_problem(AnalysisProblem::insert(
-                InsertProblemKind::conflict_predicate(),
-                "ON CONFLICT predicate must have boolean type",
-            ))?;
-        }
-
+        let predicate = Self::resolve_inference_predicate(ast, context, scope)?;
         let mut conflict = Self::new(inference, predicate, ast.constraint().as_deref());
         let mut modifiers = Vec::new();
         for item in ast.inference() {
@@ -1247,47 +1245,73 @@ impl InsertConflict {
             conflict.set_arbiter(InsertArbiterLookup::named(&lookup));
         }
         if !ast.inference().is_empty() {
-            let arbiters = if conflict.modifiers_are_bound() {
-                match if context
-                    .get_view(&ViewName::from_full_name(name.full_name()))
-                    .is_some()
-                {
-                    ViewWriteEvaluation::new(context)
-                        .infer_arbiters(name, &conflict)?
-                        .ok_or_else(ResolutionFailure::reported)?
-                } else {
-                    context.infer_conflict_arbiters(name, &conflict)?
-                }
-                .into_result()
-                {
-                    Ok(arbiters) => arbiters,
-                    Err(problem) => {
-                        context.report_analysis_problem(*problem)?;
-                        Vec::new()
-                    }
-                }
+            conflict.bind_inferred_arbiters(context, name)?;
+        }
+        Ok(conflict)
+    }
+
+    fn resolve_inference_predicate(
+        ast: &Conflict,
+        context: &mut impl ParseContext,
+        scope: &ScalarAnalysisContext<'_>,
+    ) -> Result<Option<SemScalarExpr>, ResolutionFailure> {
+        let predicate =
+            SemScalarExpr::from_ast_optional(ast.inference_predicate(), context, scope)?;
+        if context.dialect() == Dialect::postgres()
+            && let Some(value) = &predicate
+            && let Some(ty) = value.get_type()
+            && ty != PgBuiltInType::bool()
+            && !value
+                .as_const()
+                .is_some_and(|value| value.is_null() || value.as_string().is_some())
+            && context
+                .get_implicit_cast(&ty, &PgBuiltInType::bool())
+                .is_none()
+        {
+            context.report_analysis_problem(AnalysisProblem::insert(
+                InsertProblemKind::conflict_predicate(),
+                "ON CONFLICT predicate must have boolean type",
+            ))?;
+        }
+
+        Ok(predicate)
+    }
+
+    fn bind_inferred_arbiters(
+        &mut self,
+        context: &mut impl ParseContext,
+        name: &TableName,
+    ) -> Result<(), ResolutionFailure> {
+        let arbiters = if self.modifiers_are_bound() {
+            match if context
+                .get_view(&ViewName::from_full_name(name.full_name()))
+                .is_some()
+            {
+                ViewWriteEvaluation::new(context)
+                    .infer_arbiters(name, self)?
+                    .ok_or_else(ResolutionFailure::reported)?
             } else {
-                Vec::new()
-            };
-            conflict.set_arbiter(InsertArbiterLookup::inferred(&arbiters));
-            if arbiters.is_empty() && conflict.modifiers_are_bound() {
-                context.report_analysis_problem(AnalysisProblem::insert(
-                    InsertProblemKind::conflict_target(),
-                    "ON CONFLICT target has no matching unique key",
-                ))?;
+                context.infer_conflict_arbiters(name, self)?
             }
+            .into_result()
+            {
+                Ok(arbiters) => arbiters,
+                Err(problem) => {
+                    context.report_analysis_problem(*problem)?;
+                    Vec::new()
+                }
+            }
+        } else {
+            Vec::new()
+        };
+        self.set_arbiter(InsertArbiterLookup::inferred(&arbiters));
+        if arbiters.is_empty() && self.modifiers_are_bound() {
+            context.report_analysis_problem(AnalysisProblem::insert(
+                InsertProblemKind::conflict_target(),
+                "ON CONFLICT target has no matching unique key",
+            ))?;
         }
-        let mut conflicts = vec![conflict];
-        if let Some(next) = &ast.next() {
-            conflicts.extend(Self::from_ast_insert(
-                next.as_ref(),
-                context,
-                scope,
-                table,
-                name,
-            )?);
-        }
-        Ok(conflicts)
+        Ok(())
     }
 }
 

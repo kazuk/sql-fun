@@ -54,6 +54,24 @@
     }
   },
   {
+    "name": "domain-mixed-after-exact-miss",
+    "sql": "SELECT 1::public.cube OPERATOR(public.@%+) '2' AS result",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "result",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int8",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
     "name": "left-string",
     "sql": "SELECT '2' OPERATOR(public.%%) 1 AS result",
     "expected": {

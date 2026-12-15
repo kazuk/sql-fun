@@ -89,13 +89,13 @@ impl super::ArithExpr {
             return ResolvedBinaryOperator::new(Some(candidate.operator().clone()), left, right)
                 .into_call_site_expr(context, name);
         }
-        // Preserve the existing domain policy for other literals.
+        // After an exact miss, retain domain literal coercion for mixed signatures.
         let has_domain = [&lexpr, &rexpr].into_iter().any(|operand| {
             operand
                 .get_type()
                 .is_some_and(|ty| ty.domain_base_type(context).is_some_and(|base| base != ty))
         });
-        let (lexpr, rexpr) = if has_domain && !has_string {
+        let (lexpr, rexpr) = if has_domain {
             SemScalarExpr::comparison_literal_operands(
                 context,
                 operator_def.binary_overloads(),

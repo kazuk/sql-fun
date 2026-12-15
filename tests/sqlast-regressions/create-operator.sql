@@ -37,6 +37,7 @@ ALTER OPERATOR public.@#@# (integer, integer) SET (JOIN = "Planner"."JoinFn");
 
 -- Supply the prerequisite declarations for the audited extension ALTERs.
 CREATE DOMAIN public.cube AS integer;
+CREATE OPERATOR public.@%+ (LEFTARG=integer, RIGHTARG=bigint, FUNCTION=pg_catalog.int48pl);
 CREATE DOMAIN public.seg AS integer;
 CREATE FUNCTION public.cube_cmp(cube, cube) RETURNS boolean
 LANGUAGE sql AS 'SELECT true';

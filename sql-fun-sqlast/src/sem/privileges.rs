@@ -571,88 +571,117 @@ impl ObjectPrivilegeChange {
         context: &mut impl ParseContext,
         problems: &mut Vec<PrivilegeProblem>,
     ) -> Result<Vec<OwnershipIdentity>, AnalysisError> {
-        let mut identities = Vec::new();
+        let mut targets = ResolvedTargets::default();
         match ast {
             PrivilegeTargets::Objects(objects) => {
-                for target in objects {
-                    if let PrivilegeTarget::Name(name) = target
-                        && kind == ObjectKind::TABLE
-                    {
-                        let name = FullName::from_ast_name(name)?;
-                        let Some(identity) = Self::relation_target(&name, context) else {
-                            problems.push(PrivilegeProblem::MissingRelation((&name).into()));
-                            continue;
-                        };
-                        if !identities.contains(&identity) {
-                            identities.push(identity);
-                        }
-                        continue;
-                    }
-                    let requested = match target {
-                        PrivilegeTarget::Name(name) => RequestedIdentity::new(
-                            &OwnershipIdentity::named(kind, &FullName::from_ast_name(name)?),
-                            &[],
-                        ),
-                        PrivilegeTarget::Routine(routine) => {
-                            RequestedIdentity::from_ast_object_target(routine, kind, context)?
-                        }
-                        PrivilegeTarget::LargeObjectId(_) => {
-                            unreachable!("large objects have no catalog kind")
-                        }
-                    };
-                    let outcome = requested.resolve(context);
-                    let Some(identity) = outcome.identity() else {
-                        problems.extend(outcome.privilege_problem());
-                        continue;
-                    };
-                    if !identities.contains(identity) {
-                        identities.push(identity.clone());
-                    }
-                }
+                targets.resolve_objects(objects, kind, context, problems)?
             }
             PrivilegeTargets::AllInSchemas(schemas) => {
-                for schema in schemas {
-                    let name = FullName::from_local_name(schema);
-                    if RequestedIdentity::new(
-                        &OwnershipIdentity::named(ObjectKind::SCHEMA, &name),
-                        &[],
-                    )
-                    .resolve(context)
-                    .identity()
-                    .is_none()
-                    {
-                        problems.push(PrivilegeProblem::MissingSchema(schema.clone()));
-                        continue;
-                    }
-                    for name in match kind {
-                        ObjectKind::TABLE => context.relation_names(),
-                        ObjectKind::SEQUENCE => context.sequence_names(),
-                        _ => context.routine_names(),
-                    } {
-                        if name
-                            .schema()
-                            .is_some_and(|name| name.canonical().as_str() == schema.as_str())
-                        {
-                            if kind == ObjectKind::TABLE {
-                                if let Some(identity) = Self::relation_target(&name, context)
-                                    && identity.kind() != ObjectKind::SEQUENCE
-                                    && !identities.contains(&identity)
-                                {
-                                    identities.push(identity);
-                                }
-                                continue;
-                            }
-                            for definition in context.ownership_definitions(kind, &name) {
-                                if !identities.contains(definition.identity()) {
-                                    identities.push(definition.identity().clone());
-                                }
-                            }
-                        }
-                    }
-                }
+                targets.resolve_schemas(schemas, kind, context, problems)
             }
         }
-        Ok(identities)
+        Ok(targets.0)
+    }
+}
+
+#[derive(Default)]
+struct ResolvedTargets(Vec<OwnershipIdentity>);
+
+impl ResolvedTargets {
+    fn insert(&mut self, identity: OwnershipIdentity) {
+        if !self.0.contains(&identity) {
+            self.0.push(identity);
+        }
+    }
+
+    fn resolve_objects(
+        &mut self,
+        objects: &[PrivilegeTarget],
+        kind: ObjectKind,
+        context: &mut impl ParseContext,
+        problems: &mut Vec<PrivilegeProblem>,
+    ) -> Result<(), AnalysisError> {
+        for target in objects {
+            if let PrivilegeTarget::Name(name) = target
+                && kind == ObjectKind::TABLE
+            {
+                let name = FullName::from_ast_name(name)?;
+                let Some(identity) = ObjectPrivilegeChange::relation_target(&name, context) else {
+                    problems.push(PrivilegeProblem::MissingRelation((&name).into()));
+                    continue;
+                };
+                self.insert(identity);
+                continue;
+            }
+            let requested = match target {
+                PrivilegeTarget::Name(name) => RequestedIdentity::new(
+                    &OwnershipIdentity::named(kind, &FullName::from_ast_name(name)?),
+                    &[],
+                ),
+                PrivilegeTarget::Routine(routine) => {
+                    RequestedIdentity::from_ast_object_target(routine, kind, context)?
+                }
+                PrivilegeTarget::LargeObjectId(_) => {
+                    unreachable!("large objects have no catalog kind")
+                }
+            };
+            let outcome = requested.resolve(context);
+            let Some(identity) = outcome.identity() else {
+                problems.extend(outcome.privilege_problem());
+                continue;
+            };
+            self.insert(identity.clone());
+        }
+        Ok(())
+    }
+
+    fn resolve_schemas(
+        &mut self,
+        schemas: &[String],
+        kind: ObjectKind,
+        context: &mut impl ParseContext,
+        problems: &mut Vec<PrivilegeProblem>,
+    ) {
+        for schema in schemas {
+            let name = FullName::from_local_name(schema);
+            if RequestedIdentity::new(&OwnershipIdentity::named(ObjectKind::SCHEMA, &name), &[])
+                .resolve(context)
+                .identity()
+                .is_none()
+            {
+                problems.push(PrivilegeProblem::MissingSchema(schema.clone()));
+                continue;
+            }
+
+            self.expand_schema(schema, kind, context);
+        }
+    }
+
+    fn expand_schema(&mut self, schema: &str, kind: ObjectKind, context: &impl ParseContext) {
+        let names = match kind {
+            ObjectKind::TABLE => context.relation_names(),
+            ObjectKind::SEQUENCE => context.sequence_names(),
+            _ => context.routine_names(),
+        };
+        for name in names {
+            if !name
+                .schema()
+                .is_some_and(|part| part.canonical().as_str() == schema)
+            {
+                continue;
+            }
+            if kind == ObjectKind::TABLE {
+                if let Some(identity) = ObjectPrivilegeChange::relation_target(&name, context)
+                    && identity.kind() != ObjectKind::SEQUENCE
+                {
+                    self.insert(identity);
+                }
+                continue;
+            }
+            for definition in context.ownership_definitions(kind, &name) {
+                self.insert(definition.identity().clone());
+            }
+        }
     }
 }
 

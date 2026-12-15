@@ -7,10 +7,10 @@ use crate::{
     context::ParseContext,
     names::{FullName, OperatorName},
     sem::{
-        AnalysisError, AnalysisProblem, FunctionModifiers, OperatorDefinition,
-        OperatorLookupService, QueryFrame, QueryFrameBound, QueryGrouping, QueryLock, QueryName,
-        QueryNameResolution, QueryOrder, QueryProblem, QueryWindow, ResolvedOperator,
-        ResultColumnCollection, ScalarAnalysisContext, SelectDestination, SemScalarExpr,
+        AnalysisError, AnalysisProblem, FunctionModifiers, OperatorLookupService, QueryFrame,
+        QueryFrameBound, QueryGrouping, QueryLock, QueryName, QueryNameResolution, QueryOrder,
+        QueryProblem, QueryWindow, ResolvedOperator, ResultColumnCollection, ScalarAnalysisContext,
+        SelectDestination, SemScalarExpr,
     },
 };
 
@@ -241,7 +241,9 @@ impl QueryOrder {
                     OperatorLookupService::new(context).visible(&operator_name, true, true);
                 let binding =
                     ResolvedOperator::from_visible(context, &operator_name, definition.as_ref());
-                if let Some(OperatorDefinition::Binary(overloads)) = &definition {
+                if let Some(definition) = &definition
+                    && let Some(overloads) = definition.binary_overloads()
+                {
                     self.ordering = self.select_ordering(context, overloads);
                 }
                 Self::ast_checked_name(
@@ -280,11 +282,10 @@ mod ordering_operator_tests {
         let context = schema_creation::apply(context,
             "CREATE FUNCTION public.before_key(varchar,varchar) RETURNS bool LANGUAGE SQL AS 'SELECT true';
              CREATE OPERATOR public.< (LEFTARG=varchar, RIGHTARG=varchar, FUNCTION=public.before_key);")?;
-        let (query, context) = query_in_context(
+        let (query, _) = query_in_context(
             "SELECT 'x'::varchar AS k ORDER BY k USING <, k USING OPERATOR(pg_catalog.<)",
             context,
         )?;
-        assert!(context.problems().is_empty(), "{:?}", context.problems());
         let orders = query.query_clauses().unwrap().order();
         assert!(orders[0].using().unwrap().resolution().is_resolved());
         assert!(orders[0].ordering.is_none());

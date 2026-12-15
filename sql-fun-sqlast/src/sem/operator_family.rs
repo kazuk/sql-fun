@@ -124,7 +124,7 @@ impl OperatorFamily {
                     context.same_catalog_type(left, right)
                 })
                 .iter()
-                .any(|strategy| matches!(strategy, 1 | 5))
+                .any(|strategy| OperatorFamilyStrategy(*strategy).is_ordering())
             && self
                 .operator_at(
                     OperatorFamilyStrategy::BTREE_EQUALITY,
@@ -191,12 +191,18 @@ impl OperatorFamily {
 }
 
 /// Operator strategy number in an index access method's family.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) struct OperatorFamilyStrategy(i32);
 
 impl OperatorFamilyStrategy {
+    const BTREE_LESS: Self = Self(1);
     pub(crate) const BTREE_EQUALITY: Self = Self(3);
+    const BTREE_GREATER: Self = Self(5);
     pub(crate) const HASH_EQUALITY: Self = Self(1);
+
+    const fn is_ordering(self) -> bool {
+        matches!(self, Self::BTREE_LESS | Self::BTREE_GREATER)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

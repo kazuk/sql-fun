@@ -147,10 +147,7 @@ mod test_analyze_create_table {
         ast::{CreateTableMode, Dialect},
         context::BaseParseContext,
         names::{FullName, SchemaName, TableName},
-        sem::{
-            SemAst, SourcePathWithSpan, TypeReference,
-            create_table::CreateTable as CreateTableCreateTable,
-        },
+        sem::{SemAst, SourcePathWithSpan, create_table::CreateTable as CreateTableCreateTable},
         test_helpers::{
             TestParseContext, column_definition::parse_create_table, sem_builder, source_span,
             test_context,
@@ -350,7 +347,7 @@ mod test_preserves_explicit_creation_mode {
     use crate::{
         ast::CreateTableMode,
         names::SchemaName,
-        sem::{SourcePathWithSpan, TypeReference, create_table::CreateTable},
+        sem::{SourcePathWithSpan, create_table::CreateTable},
         test_helpers::{
             TestParseContext, column_definition::parse_create_table, sem_builder, source_span,
             test_context,

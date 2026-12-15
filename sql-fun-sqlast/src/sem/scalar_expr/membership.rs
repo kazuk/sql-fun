@@ -622,30 +622,9 @@ impl MembershipExpr {
         values: &[SemScalarExpr],
         mut parameters: Option<&mut ParameterResolution<'_>>,
     ) -> Result<(), AnalysisError> {
-        // PostgreSQL groups multiple non-Var scalar RHS values under one
-        // common-type selection, including the LHS as its first type input.
-        let common_indices =
-            if context.dialect() == Dialect::postgres() && !self.left.is_row_constructor() {
-                values
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(index, value)| {
-                        if !contains_variable(value) {
-                            Some(index)
-                        } else {
-                            None
-                        }
-                    })
-                    .collect::<Vec<_>>()
-            } else {
-                Vec::new()
-            };
+        let group = CommonListGroup::new(context, &self.left, values);
         let mut target = None;
-        if common_indices.len() > 1 {
-            let mut inputs = vec![self.left.clone()];
-            for index in &common_indices {
-                inputs.push(values[*index].clone());
-            }
+        if let Some(inputs) = group.inputs(&self.left, values) {
             let types: Option<Vec<_>> = inputs
                 .iter()
                 .map(SemScalarExpr::common_type_input)
@@ -660,21 +639,12 @@ impl MembershipExpr {
                 }
             } else if let Some(parameters) = parameters.as_deref_mut() {
                 let common = parameters.membership_common(context, &inputs)?;
-                // The type projection retains its source operands and graph
-                // relationships; it is not a synthetic SQL value or binding.
-                let left = self.left.clone();
-                self.compare(context, &left, &common, Some(parameters))?;
-                for (index, right) in values.iter().enumerate() {
-                    if !common_indices.contains(&index) {
-                        self.compare(context, &left, right, Some(&mut *parameters))?;
-                    }
-                }
-                return Ok(());
+                return self.compare_projected_list(context, values, &group, &common, parameters);
             }
         }
         let left = self.left.clone();
         for (index, value) in values.iter().enumerate() {
-            let right = if common_indices.contains(&index)
+            let right = if group.contains(index)
                 && let Some(target) = &target
             {
                 SemScalarExpr::wrap_resolved_implicit_cast(context, target, value)?
@@ -685,6 +655,26 @@ impl MembershipExpr {
         }
         Ok(())
     }
+
+    fn compare_projected_list(
+        &mut self,
+        context: &mut impl ParseContext,
+        values: &[SemScalarExpr],
+        group: &CommonListGroup,
+        common: &SemScalarExpr,
+        parameters: &mut ParameterResolution<'_>,
+    ) -> Result<(), AnalysisError> {
+        // The projection retains the grouped operands and their graph relationships.
+        let left = self.left.clone();
+        self.compare(context, &left, common, Some(parameters))?;
+        for (index, right) in values.iter().enumerate() {
+            if !group.contains(index) {
+                self.compare(context, &left, right, Some(parameters))?;
+            }
+        }
+        Ok(())
+    }
+
     fn compare(
         &mut self,
         context: &mut impl ParseContext,
@@ -893,6 +883,40 @@ impl SemScalarExprNode for MembershipExpr {
 
 #[cfg(test)]
 mod tests;
+
+// RHS positions in source order eligible for PostgreSQL scalar-array comparison.
+struct CommonListGroup(Vec<usize>);
+
+impl CommonListGroup {
+    fn new(context: &impl ParseContext, left: &SemScalarExpr, values: &[SemScalarExpr]) -> Self {
+        if context.dialect() != Dialect::postgres() || left.is_row_constructor() {
+            return Self(Vec::new());
+        }
+        Self(
+            values
+                .iter()
+                .enumerate()
+                .filter(|(_, value)| !contains_variable(value))
+                .map(|(index, _)| index)
+                .collect(),
+        )
+    }
+
+    fn contains(&self, index: usize) -> bool {
+        self.0.binary_search(&index).is_ok()
+    }
+
+    fn inputs(&self, left: &SemScalarExpr, values: &[SemScalarExpr]) -> Option<Vec<SemScalarExpr>> {
+        if self.0.len() < 2 {
+            return None;
+        }
+        // PostgreSQL considers the left operand first when selecting a common type.
+        let mut inputs = Vec::with_capacity(self.0.len() + 1);
+        inputs.push(left.clone());
+        inputs.extend(self.0.iter().map(|&index| values[index].clone()));
+        Some(inputs)
+    }
+}
 
 // PostgreSQL's common-list grouping distinguishes references to the current
 // query from references local to nested queries. Reuse completed source aliases;

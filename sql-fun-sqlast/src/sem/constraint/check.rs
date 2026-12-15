@@ -7,8 +7,8 @@ use crate::{
     },
     names::TableName,
     sem::{
-        AnalysisError, AnalysisProblem, ColumnRename, CreateTable, ParseContext, PgBuiltInType,
-        ScalarAnalysisContext, SemScalarExpr, TruthTestExpr,
+        AnalysisError, AnalysisProblem, CheckColumnConstraint, ColumnRename, CreateTable,
+        ParseContext, PgBuiltInType, ScalarAnalysisContext, SemScalarExpr, TruthTestExpr,
         problem::CheckProblem,
         traversal::{ColumnRenamer, SemanticVisitorMut},
     },
@@ -27,6 +27,23 @@ pub struct CheckConstraint {
     applicable: bool,
 }
 impl CheckConstraint {
+    pub(crate) fn from_foreign_inline(check: &CheckColumnConstraint) -> Self {
+        Self {
+            name: check.name().unwrap_or_default().to_owned(),
+            table: None,
+            expression: Box::new(check.expr().clone().into()),
+            no_inherit: check.no_inherit(),
+            not_valid: false,
+            validated: true,
+            enforced: check.enforced(),
+            applicable: check.can_apply(),
+        }
+    }
+    pub(crate) fn same_inherited_check(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.expression == other.expression
+            && self.enforced.unwrap_or(true) == other.enforced.unwrap_or(true)
+    }
     pub(crate) fn analyze(
         context: &mut impl ParseContext,
         table: Option<TableId>,
@@ -94,7 +111,6 @@ impl CheckConstraint {
         }
         self.reject(context, CheckProblem::DuplicateName(self.name.clone()))
     }
-    #[cfg(test)]
     pub(crate) const fn disallow(&mut self) {
         self.applicable = false;
     }

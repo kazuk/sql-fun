@@ -53,5 +53,43 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "serial-primary-key",
+    "sql": "CREATE FOREIGN TABLE illegal (id serial PRIMARY KEY) SERVER srv",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "inherited-check",
+    "sql": "SELECT * FROM merged",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "i",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "conflicting-check",
+    "sql": "CREATE FOREIGN TABLE bad () INHERITS (p, incompatible) SERVER srv",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
   }
 ]

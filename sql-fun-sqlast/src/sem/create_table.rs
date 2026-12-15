@@ -387,6 +387,51 @@ impl ColumnCollection {
         }
     }
 
+    pub(crate) fn copy_foreign_columns(
+        &mut self,
+        source: &Self,
+        options: Option<u32>,
+        overrides: &[ColumnName],
+    ) -> Option<String> {
+        for (name, column) in source.named_columns() {
+            let copy = column.foreign_copy(options);
+            if options.is_none()
+                && let Some(existing) = self.get_column_mut(name)
+            {
+                if let Some(error) =
+                    existing.merge_foreign_parent(&copy, name, overrides.contains(name))
+                {
+                    return Some(error);
+                }
+            } else {
+                self.0.push(copy);
+            }
+        }
+        None
+    }
+    /// PostgreSQL checks duplicates within the expanded declaration before
+    /// merging it into the inherited prefix, preserving the parent's ordinal.
+    pub(crate) fn merge_foreign_declarations(
+        &mut self,
+        declared: Self,
+        overrides: &[ColumnName],
+        failures: &mut Vec<String>,
+    ) {
+        let mut seen = HashSet::new();
+        for column in declared.0 {
+            let Some(name) = column.name() else { continue };
+            if !seen.insert(name.clone()) {
+                failures.push(format!("duplicate column {name}"));
+                self.0.push(column);
+                continue;
+            }
+            if let Some(parent) = self.get_column_mut(name) {
+                failures.extend(parent.merge_foreign_declaration(column, overrides));
+            } else {
+                self.0.push(column);
+            }
+        }
+    }
     /// append column definition
     pub fn push(&mut self, column: &ColumnDefinition) {
         self.0.push(column.clone());

@@ -31,6 +31,22 @@ pub(crate) struct GeneratedSequences {
 }
 
 impl GeneratedSequences {
+    pub(crate) fn foreign_name_conflict(
+        &self,
+        context: &mut impl ParseContext,
+        relation: &FullName,
+    ) -> Result<Option<String>, AnalysisError> {
+        let mut seen = std::collections::HashSet::new();
+        for seq in self.implicit.iter().chain(&self.explicit) {
+            if seq.name() == relation
+                || !seen.insert(seq.name())
+                || !context.permits_relation_creation(seq.name(), Kind::sequence(), false, false)?
+            {
+                return Ok(Some(format!("conflicting sequence {}", seq.name())));
+            }
+        }
+        Ok(None)
+    }
     pub(crate) fn into_foreign_sequences(mut self, id: ForeignTableId) -> Vec<CreateSequence> {
         self.implicit.append(&mut self.explicit);
         for sequence in &mut self.implicit {

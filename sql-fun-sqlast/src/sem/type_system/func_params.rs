@@ -118,7 +118,9 @@ impl FunctionParam {
         Ok(())
     }
 
-    pub(crate) fn name(&self) -> Option<&String> {
+    /// Retained parameter name, if declared.
+    #[must_use]
+    pub fn name(&self) -> Option<&String> {
         match self {
             Self::In(p) => p.name(),
             Self::Out(p) => p.name(),

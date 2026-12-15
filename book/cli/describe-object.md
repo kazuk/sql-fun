@@ -21,6 +21,28 @@ partially retained collections. An existing object whose kind does not yet
 have a description provider produces an explicit error. Description providers
 are tracked in [#1065](https://github.com/kazuk/sql-fun/issues/1065).
 
+## Functions
+
+List the overloads and copy the complete `func:` ID for the one you want.
+For example, given `public.overloaded(int4[])` returning `int4[]`, run
+
+```sh
+sql-fun list-object --kind function --name-prefix overloaded
+sql-fun describe-object 'func:public.overloaded:1:I!pg_catalog.int4[]:pg_catalog.int4[]'
+```
+
+Read the parameters in child order, including OUT and TABLE columns.
+Each parameter reports its mode, retained name and type, and whether a
+default expression was recorded. For an anonymous row result, inspect the
+output parameters for its fields.
+
+Attributes include the result type and available function options. The
+strictness, non-null result and set-returning flags describe what analysis
+knows. A false flag does not establish an explicit SQL declaration.
+Only ALTER statements with recorded parallel safety changes contribute
+locations. Builtins may have no recorded source. Dependency lists cover
+recorded direct relationships and can be incomplete.
+
 ## Ordinary views
 
 For a `view:` resource ID, attributes include declared view options, CHECK

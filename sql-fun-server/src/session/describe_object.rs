@@ -1,5 +1,6 @@
 //! Resolve catalog identities and dispatch to kind-specific description providers.
 
+mod function;
 mod index;
 mod privilege;
 mod sequence;
@@ -15,7 +16,9 @@ use crate::json_rpc::JsonRpcError;
 use crate::session::{
     describe_resolution::{ResolvedTarget, resolve},
     facade::Session,
-    resource_id::{ResourceKey, operator_id, resource_name, resource_type, routine_id},
+    resource_id::{
+        ResourceKey, RoutineKind, operator_id, resource_name, resource_type, routine_id,
+    },
 };
 use ::sql_fun_server_api::{
     SqlFunServerApiError,
@@ -76,6 +79,10 @@ fn describe(
         (ResourceKey::Index(_), ResolvedTarget::Index(index)) => {
             Some(assemble(wire, &IndexTarget::new(catalog, index)))
         }
+        (_, ResolvedTarget::Routine(RoutineKind::Function, name, routine)) => Some(assemble(
+            wire,
+            &function::FunctionTarget::new(catalog, name, &routine),
+        )),
         (ResourceKey::Sequence(_), ResolvedTarget::Sequence(sequence)) => {
             Some(assemble(wire, &SequenceTarget::new(catalog, sequence)))
         }
@@ -97,6 +104,24 @@ mod test_sqlite_description {
         context::{BaseParseContext, NamedCatalogKind},
         sem::Kind,
     };
+
+    #[test]
+    fn describes_an_inherited_function_in_a_sqlite_context() {
+        // #1448 tracks SQLite initialization through the public RPC.
+        let project = SchemaProject::new();
+        std::fs::write(project.home().join("postgres/17/functions.json"), r#"[{
+            "name":"abs","overloads":[{"name":"abs","args":["int4"],"ret":"int4","is_strict":true,"kind":"f","returns_set":false}]
+        }]"#).unwrap();
+        let catalog = sqlite_schema(&project, "CREATE TABLE main.items (id INTEGER);");
+        let id = "func:pg_catalog.abs:1:I!pg_catalog.int4:pg_catalog.int4";
+        let Ok(response) = describe(catalog.base_context(), id) else {
+            panic!("expected an inherited function");
+        };
+        let response = ::serde_json::to_value(response).unwrap();
+        assert_eq!(response["resource_id"], id);
+        assert_eq!(response["creation"]["status"], "not_retained");
+        assert_eq!(response["definition"]["children"]["value"][0]["mode"], "In");
+    }
 
     #[test]
     fn describes_the_canonical_catalog_identity_for_a_quoted_view() {

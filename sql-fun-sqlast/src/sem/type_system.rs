@@ -171,7 +171,9 @@ impl OverloadVariant {
         None
     }
 
-    pub(crate) fn identity_arguments(&self) -> Vec<Option<TypeReference>> {
+    /// Input argument types identifying this overload.
+    #[must_use]
+    pub fn identity_arguments(&self) -> Vec<Option<TypeReference>> {
         self.params
             .iter()
             .filter_map(FunctionParam::identity_argument)

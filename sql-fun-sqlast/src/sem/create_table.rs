@@ -33,6 +33,11 @@ mod column_def;
 pub struct ColumnCollection(Vec<ColumnDefinition>);
 
 impl ColumnCollection {
+    /// Retained columns in declaration order, including unnamed outputs.
+    pub fn columns(&self) -> impl Iterator<Item = &ColumnDefinition> {
+        self.0.iter()
+    }
+
     pub(crate) fn visit_references<V: SemanticVisitor>(
         &self,
         visitor: &mut V,
@@ -752,7 +757,7 @@ impl CreateTable {
 
     /// Retained columns in catalog order.
     pub fn columns(&self) -> impl Iterator<Item = &ColumnDefinition> {
-        self.columns.0.iter()
+        self.columns.columns()
     }
 
     /// Retained named table constraints in name order.

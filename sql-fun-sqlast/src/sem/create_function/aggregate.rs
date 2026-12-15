@@ -100,14 +100,14 @@ impl CreateFunction {
         } else {
             None
         };
-        let mut bindings = AggregateSupport {
+        let bindings = AggregateSupport {
             state: state.clone(),
             transition: None,
             final_function: None,
             combine: None,
             sort_operator: None,
         };
-        let mut result = state.clone();
+        let result = state.clone();
         if state.is_none() || inputs.iter().any(Option::is_none) {
             outcome.reject(
                 &name,
@@ -122,89 +122,21 @@ impl CreateFunction {
                 context,
             )?;
         }
-        let mut parallel_safety = None;
-        let mut seen = std::collections::HashSet::new();
-        for option in ast.options() {
-            if !seen.insert(option.key()) {
-                outcome.reject(
-                    &name,
-                    format!("duplicate aggregate option {}", option.key()),
-                    context,
-                )?;
-            }
-            match option.key() {
-                "sfunc" | "combinefunc" | "finalfunc" => {
-                    let mut arguments = vec![state.clone()];
-                    match option.key() {
-                        "sfunc" => arguments.extend(inputs.iter().cloned()),
-                        "combinefunc" => arguments.push(state.clone()),
-                        _ => {}
-                    }
-                    if arguments.iter().all(Option::is_some) {
-                        let resolved = support_function(option, &arguments, context)?;
-                        let return_type = match &resolved {
-                            Some(function) => function.overload().ret_type().clone(),
-                            None => None,
-                        };
-                        if return_type.is_none()
-                            || (option.key() != "finalfunc"
-                                && !context.same_catalog_signature(
-                                    std::slice::from_ref(&return_type),
-                                    std::slice::from_ref(&state),
-                                ))
-                        {
-                            outcome.reject(
-                                &name,
-                                format!("invalid aggregate support function for {}", option.key()),
-                                context,
-                            )?;
-                        }
-                        match option.key() {
-                            "finalfunc" => {
-                                result = return_type;
-                                bindings.final_function = resolved;
-                            }
-                            "sfunc" => bindings.transition = resolved,
-                            _ => bindings.combine = resolved,
-                        }
-                    }
-                }
-                "sortop" => {
-                    if let [Some(input)] = inputs.as_slice() {
-                        bindings.sort_operator = resolve_sort_operator(option, input, context);
-                        if bindings.sort_operator.is_none() {
-                            outcome.reject(
-                                &name,
-                                "unresolved aggregate sort operator".to_owned(),
-                                context,
-                            )?;
-                        }
-                    } else {
-                        outcome.reject(
-                            &name,
-                            "aggregate sort operator requires one input".to_owned(),
-                            context,
-                        )?;
-                    }
-                }
-                "parallel" => {
-                    parallel_safety = match option_name(option).as_ref().map(|name| name.parts()) {
-                        Some([mode]) if mode == "safe" => Some(ParallelSafety::Safe),
-                        Some([mode]) if mode == "restricted" => Some(ParallelSafety::Restricted),
-                        Some([mode]) if mode == "unsafe" => Some(ParallelSafety::Unsafe),
-                        _ => None,
-                    };
-                    if parallel_safety.is_none() {
-                        outcome.reject(
-                            &name,
-                            "invalid aggregate PARALLEL mode".to_owned(),
-                            context,
-                        )?;
-                    }
-                }
-                _ => {}
-            }
-        }
+        let mut analysis = AggregateOptions {
+            name: &name,
+            inputs: &inputs,
+            outcome: &mut outcome,
+            bindings,
+            result,
+            parallel_safety: None,
+        };
+        analysis.apply(ast.options(), context)?;
+        let AggregateOptions {
+            bindings,
+            result,
+            parallel_safety,
+            ..
+        } = analysis;
         let overload = OverloadVariant::new(&result, &params, false, false);
         let mut definition = Self::new(&name, &FunctionOverloadCollection::new(&[overload]), &None)
             .with_replace(ast.replace());
@@ -222,6 +154,128 @@ impl CreateFunction {
         definition.aggregate_support = Some(Box::new(bindings));
         definition.outcome = outcome;
         Ok(definition)
+    }
+}
+
+struct AggregateOptions<'a> {
+    name: &'a FullName,
+    inputs: &'a [Option<TypeReference>],
+    outcome: &'a mut FunctionDeclarationOutcome,
+    bindings: AggregateSupport,
+    result: Option<TypeReference>,
+    parallel_safety: Option<ParallelSafety>,
+}
+
+impl AggregateOptions<'_> {
+    fn apply(
+        &mut self,
+        options: &[AggregateOption],
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        let mut seen = std::collections::HashSet::new();
+        for option in options {
+            if !seen.insert(option.key()) {
+                self.outcome.reject(
+                    self.name,
+                    format!("duplicate aggregate option {}", option.key()),
+                    context,
+                )?;
+            }
+            match option.key() {
+                "sfunc" | "combinefunc" | "finalfunc" => self.bind_function(option, context)?,
+                "sortop" => self.bind_sort_operator(option, context)?,
+                "parallel" => self.set_parallel_safety(option, context)?,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn bind_function(
+        &mut self,
+        option: &AggregateOption,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        let mut arguments = vec![self.bindings.state.clone()];
+        match option.key() {
+            "sfunc" => arguments.extend(self.inputs.iter().cloned()),
+            "combinefunc" => arguments.push(self.bindings.state.clone()),
+            _ => {}
+        }
+        if arguments.iter().all(Option::is_some) {
+            let resolved = support_function(option, &arguments, context)?;
+            let return_type = match &resolved {
+                Some(function) => function.overload().ret_type().clone(),
+                None => None,
+            };
+            if return_type.is_none()
+                || (option.key() != "finalfunc"
+                    && !context.same_catalog_signature(
+                        std::slice::from_ref(&return_type),
+                        std::slice::from_ref(&self.bindings.state),
+                    ))
+            {
+                self.outcome.reject(
+                    self.name,
+                    format!("invalid aggregate support function for {}", option.key()),
+                    context,
+                )?;
+            }
+            match option.key() {
+                "finalfunc" => {
+                    self.result = return_type;
+                    self.bindings.final_function = resolved;
+                }
+                "sfunc" => self.bindings.transition = resolved,
+                _ => self.bindings.combine = resolved,
+            }
+        }
+        Ok(())
+    }
+
+    fn bind_sort_operator(
+        &mut self,
+        option: &AggregateOption,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if let [Some(input)] = self.inputs {
+            self.bindings.sort_operator = resolve_sort_operator(option, input, context);
+            if self.bindings.sort_operator.is_none() {
+                self.outcome.reject(
+                    self.name,
+                    "unresolved aggregate sort operator".to_owned(),
+                    context,
+                )?;
+            }
+        } else {
+            self.outcome.reject(
+                self.name,
+                "aggregate sort operator requires one input".to_owned(),
+                context,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn set_parallel_safety(
+        &mut self,
+        option: &AggregateOption,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        self.parallel_safety = match option_name(option).as_ref().map(|name| name.parts()) {
+            Some([mode]) if mode == "safe" => Some(ParallelSafety::Safe),
+            Some([mode]) if mode == "restricted" => Some(ParallelSafety::Restricted),
+            Some([mode]) if mode == "unsafe" => Some(ParallelSafety::Unsafe),
+            _ => None,
+        };
+        if self.parallel_safety.is_none() {
+            self.outcome.reject(
+                self.name,
+                "invalid aggregate PARALLEL mode".to_owned(),
+                context,
+            )?;
+        }
+        Ok(())
     }
 }
 

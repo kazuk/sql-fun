@@ -1335,7 +1335,7 @@ crate::sem::definition::definition_struct!(QueryName {
 crate::sem::definition::definition_struct!(QueryOrder {
     plain: [descending, nulls_first],
     nested: [expression, using],
-    analysis: [],
+    analysis: [ordering],
 });
 crate::sem::definition::definition_struct!(QueryFrame {
     plain: [mode, exclusion],

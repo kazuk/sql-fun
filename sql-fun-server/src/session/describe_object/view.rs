@@ -142,14 +142,17 @@ impl DescribeTarget for ViewTarget<'_> {
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
         let relation = DependencyIdentity::View(self.view.id());
-        let defaults = DependencyIdentity::ViewDefault(self.view.id());
+        let defaults = self
+            .view
+            .default_identities()
+            .flat_map(|id| self.catalog.dependency_targets(&id));
         related_references(
             self.catalog,
             &relation,
             self.catalog
                 .dependency_targets(&relation)
                 .iter()
-                .chain(self.catalog.dependency_targets(&defaults)),
+                .chain(defaults),
         )
     }
 
@@ -161,6 +164,11 @@ impl DescribeTarget for ViewTarget<'_> {
             self.catalog
                 .registered_dependents(&relation)
                 .iter()
+                .chain(
+                    self.view
+                        .column_dependencies()
+                        .flat_map(|id| self.catalog.registered_dependents(&id)),
+                )
                 .map(DependencyRegistration::dependent),
         )
     }

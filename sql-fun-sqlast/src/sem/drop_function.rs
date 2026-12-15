@@ -124,7 +124,7 @@ impl DropFunction {
                     DependencyRemovalSource::from_function_drop(&cause).with_dependents(&removals);
                 for edge in &removals {
                     if !edge.supports_removal_in(context, source)?
-                        || edge.dependent().requires_extension_removal(context)
+                        || source.blocks_extension_removal(edge.dependent(), context)
                     {
                         return AnalysisError::raise_unexpected_input(
                             "unsupported DROP FUNCTION dependent removal",

@@ -13,6 +13,12 @@ signatures can be visible from multiple schemas on the search path. When two
 schemas declare the same signature, the earlier declaration takes precedence.
 Use `OPERATOR(schema.symbol)` to search a specific schema.
 
+When one operand is a bare string literal and the other has a known type,
+PostgreSQL analysis first looks for an overload accepting that type on both
+sides. For example, if `public.%%` accepts both `(integer, integer)` and
+`(integer, text)`, `1 OPERATOR(public.%%) '2'` selects the integer pair.
+Use `1 OPERATOR(public.%%) '2'::text` to select the mixed signature.
+
 ### BETWEEN
 
 Analysis supports `BETWEEN`, `NOT BETWEEN`, and their explicit `ASYMMETRIC`

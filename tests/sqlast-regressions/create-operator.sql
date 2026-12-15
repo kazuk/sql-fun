@@ -13,6 +13,10 @@ CREATE OPERATOR public.%% (
     PROCEDURE = pg_catalog.int4pl
 );
 
+CREATE FUNCTION public.operator_mixed(integer, text) RETURNS text LANGUAGE sql AS 'SELECT $2';
+CREATE OPERATOR public.%% (LEFTARG=integer, RIGHTARG=text, FUNCTION=public.operator_mixed);
+CREATE OPERATOR public.@%@ (LEFTARG=integer, RIGHTARG=text, FUNCTION=public.operator_mixed);
+
 CREATE OPERATOR public.%% (
     RIGHTARG = integer,
     FUNCTION = pg_catalog.int4um

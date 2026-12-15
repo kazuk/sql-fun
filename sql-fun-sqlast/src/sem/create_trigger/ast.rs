@@ -614,23 +614,47 @@ impl SemCreateTrigger {
             return Self::ast_invalid(target, "at least one event is required");
         }
         if context.dialect() == Dialect::sqlite() {
-            if ast.replace()
-                || ast.constraint().is_some()
-                || !ast.transitions().is_empty()
-                || granularity != TriggerGranularity::Row
-                || ast.events().len() != 1
-                || ast.events().iter().any(SemTriggerEvent::ast_is_truncate)
-            {
-                return Self::ast_invalid(target, "unsupported SQLite trigger option combination");
-            }
-            if (timing == TriggerTiming::InsteadOf) != view.is_some() {
-                return Self::ast_invalid(
-                    target,
-                    "SQLite views require INSTEAD OF triggers; tables require BEFORE or AFTER",
-                );
-            }
+            return Self::validate_sqlite(ast, target, timing, granularity, view.is_some());
+        }
+        Self::validate_postgres(ast, target, timing, granularity, view.is_some())?;
+        if ast.transitions().is_empty() {
             return Ok(());
         }
+        Self::validate_transition_tables(ast, target, timing, view.is_some())
+    }
+
+    fn validate_sqlite(
+        ast: &CreateTrigger,
+        target: &FullName,
+        timing: TriggerTiming,
+        granularity: TriggerGranularity,
+        is_view: bool,
+    ) -> Result<(), ResolutionFailure> {
+        if ast.replace()
+            || ast.constraint().is_some()
+            || !ast.transitions().is_empty()
+            || granularity != TriggerGranularity::Row
+            || ast.events().len() != 1
+            || ast.events().iter().any(SemTriggerEvent::ast_is_truncate)
+        {
+            return Self::ast_invalid(target, "unsupported SQLite trigger option combination");
+        }
+        if (timing == TriggerTiming::InsteadOf) != is_view {
+            return Self::ast_invalid(
+                target,
+                "SQLite views require INSTEAD OF triggers; tables require BEFORE or AFTER",
+            );
+        }
+        Ok(())
+    }
+
+    fn validate_postgres(
+        ast: &CreateTrigger,
+        target: &FullName,
+        timing: TriggerTiming,
+        granularity: TriggerGranularity,
+        is_view: bool,
+    ) -> Result<(), ResolutionFailure> {
         if ast.temporary() || ast.if_not_exists() {
             return Self::ast_invalid(
                 target,
@@ -638,7 +662,7 @@ impl SemCreateTrigger {
             );
         }
         if timing == TriggerTiming::InsteadOf
-            && (view.is_none()
+            && (!is_view
                 || granularity != TriggerGranularity::Row
                 || ast.predicate().is_some()
                 || ast.events().iter().any(SemTriggerEvent::ast_has_columns))
@@ -648,21 +672,21 @@ impl SemCreateTrigger {
                 "INSTEAD OF requires a row trigger on a view without WHEN or UPDATE OF",
             );
         }
-        if view.is_some()
+        if is_view
             && timing != TriggerTiming::InsteadOf
             && granularity != TriggerGranularity::Statement
         {
             return Self::ast_invalid(target, "BEFORE/AFTER view triggers must be statement-level");
         }
         if ast.events().iter().any(SemTriggerEvent::ast_is_truncate)
-            && (granularity != TriggerGranularity::Statement || view.is_some())
+            && (granularity != TriggerGranularity::Statement || is_view)
         {
             return Self::ast_invalid(target, "TRUNCATE requires a statement trigger on a table");
         }
         if let Some(constraint) = &ast.constraint()
             && (timing != TriggerTiming::After
                 || granularity != TriggerGranularity::Row
-                || view.is_some()
+                || is_view
                 || (constraint.initially_deferred() && !constraint.deferrable())
                 || ast.replace())
         {
@@ -671,30 +695,34 @@ impl SemCreateTrigger {
                 "invalid constraint trigger timing, target, deferrability or replacement",
             );
         }
-        if !ast.transitions().is_empty() {
-            if timing != TriggerTiming::After
-                || view.is_some()
-                || ast.constraint().is_some()
-                || ast.events().len() != 1
-                || ast.events().iter().any(SemTriggerEvent::ast_has_columns)
-                || ast.events().iter().any(SemTriggerEvent::ast_is_truncate)
+        Ok(())
+    }
+
+    fn validate_transition_tables(
+        ast: &CreateTrigger,
+        target: &FullName,
+        timing: TriggerTiming,
+        is_view: bool,
+    ) -> Result<(), ResolutionFailure> {
+        if timing != TriggerTiming::After
+            || is_view
+            || ast.constraint().is_some()
+            || ast.events().len() != 1
+            || ast.events().iter().any(SemTriggerEvent::ast_has_columns)
+            || ast.events().iter().any(SemTriggerEvent::ast_is_truncate)
+        {
+            return Self::ast_invalid(target, "invalid transition-table combination");
+        }
+        let mut names = std::collections::HashSet::new();
+        let mut kinds = std::collections::HashSet::new();
+        for transition in ast.transitions() {
+            if !transition.table()
+                || !names.insert(transition.name())
+                || !kinds.insert(transition.is_new())
+                || (transition.is_new() && !Self::ast_has_new(ast))
+                || (!transition.is_new() && !Self::ast_has_old(ast))
             {
-                return Self::ast_invalid(target, "invalid transition-table combination");
-            }
-            let mut names = std::collections::HashSet::new();
-            let mut kinds = std::collections::HashSet::new();
-            for transition in ast.transitions() {
-                if !transition.table()
-                    || !names.insert(transition.name())
-                    || !kinds.insert(transition.is_new())
-                    || (transition.is_new() && !Self::ast_has_new(ast))
-                    || (!transition.is_new() && !Self::ast_has_old(ast))
-                {
-                    return Self::ast_invalid(
-                        target,
-                        "invalid or duplicate transition-table binding",
-                    );
-                }
+                return Self::ast_invalid(target, "invalid or duplicate transition-table binding");
             }
         }
         Ok(())

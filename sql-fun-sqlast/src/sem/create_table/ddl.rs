@@ -5,7 +5,8 @@ use crate::{
     AstAndContextPair,
     ast::{
         ColumnConstraint as AstColumnConstraint, Dialect as AstDialect, DropTable as AstDropTable,
-        Table as AstTable, TableConstraint as AstTableConstraint,
+        ForeignReference as AstForeignReference, Table as AstTable,
+        TableConstraint as AstTableConstraint,
     },
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
@@ -14,11 +15,40 @@ use crate::{
         CheckConstraint, ColumnConstraint, ColumnDefinition, Constraint, ConstraintNames,
         CreateTable, DropTable, EngineFeatureValidation, ForeignKeyColumnConstraint,
         ForeignKeyIndexScope, ForeignKeyTarget, Kind, ScalarAnalysisContext, SemAst,
-        SourcePathWithSpan, create_table::generated_sequences::GeneratedSequences,
+        SourcePathWithSpan, TypeReference, create_table::generated_sequences::GeneratedSequences,
         problem::CreationProblem,
     },
 };
 use sql_fun_core::analysis_problem::QueryAnalysisStage;
+
+struct InlineForeignKey<'a> {
+    column: &'a str,
+    reference: &'a AstForeignReference,
+    constraint: &'a AstTableConstraint,
+    following: &'a [AstTableConstraint],
+}
+
+impl<'a> InlineForeignKey<'a> {
+    fn iter(ast: &'a AstTable) -> impl Iterator<Item = Self> {
+        ast.columns().iter().flat_map(|column| {
+            column
+                .constraints()
+                .iter()
+                .enumerate()
+                .filter_map(move |(position, constraint)| {
+                    let AstColumnConstraint::ForeignKey(reference) = constraint.constraint() else {
+                        return None;
+                    };
+                    Some(Self {
+                        column: column.name(),
+                        reference,
+                        constraint,
+                        following: &column.constraints()[position + 1..],
+                    })
+                })
+        })
+    }
+}
 
 impl CreateTable {
     pub(crate) fn from_ast_and_apply<TContext: ParseContext>(
@@ -117,7 +147,10 @@ mod test_analyze_create_table {
         ast::{CreateTableMode, Dialect},
         context::BaseParseContext,
         names::{FullName, SchemaName, TableName},
-        sem::{SemAst, SourcePathWithSpan, create_table::CreateTable as CreateTableCreateTable},
+        sem::{
+            SemAst, SourcePathWithSpan, TypeReference,
+            create_table::CreateTable as CreateTableCreateTable,
+        },
         test_helpers::{
             TestParseContext, column_definition::parse_create_table, sem_builder, source_span,
             test_context,
@@ -301,24 +334,7 @@ impl CreateTable {
         }
         Self::resolve_ast_foreign_keys(ast, context, &mut table)?;
         if context.dialect() == AstDialect::postgres() {
-            let has_inline_foreign_keys = ast.columns().iter().any(|column| {
-                column.constraints().iter().any(|constraint| {
-                    matches!(constraint.constraint(), AstColumnConstraint::ForeignKey(_))
-                })
-            });
-            if table.foreign_keys().next().is_some() || has_inline_foreign_keys {
-                let identity =
-                    context.creation_name(table.name().full_name(), table.temporary())?;
-                let indexes = table.declared_indexes(&identity)?;
-                let definition = table.clone();
-                let scope = ForeignKeyIndexScope::new(&identity, Some(&definition), &indexes, None);
-                for constraint in table.constraints.values_mut() {
-                    if let Constraint::Foreign(key) = constraint {
-                        key.resolve_supporting_index(context, &scope)?;
-                    }
-                }
-                table.resolve_postgres_inline_foreign_keys(ast, context, &scope)?;
-            }
+            table.resolve_postgres_foreign_key_indexes(ast, context)?;
             table.apply_primary_key_nullability();
         }
         Self::resolve_ast_inline_checks(ast, context, &mut table, names)?;
@@ -334,7 +350,7 @@ mod test_preserves_explicit_creation_mode {
     use crate::{
         ast::CreateTableMode,
         names::SchemaName,
-        sem::{SourcePathWithSpan, create_table::CreateTable},
+        sem::{SourcePathWithSpan, TypeReference, create_table::CreateTable},
         test_helpers::{
             TestParseContext, column_definition::parse_create_table, sem_builder, source_span,
             test_context,
@@ -367,99 +383,114 @@ mod test_preserves_explicit_creation_mode {
 }
 
 impl CreateTable {
+    fn resolve_postgres_foreign_key_indexes(
+        &mut self,
+        ast: &AstTable,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if self.foreign_keys().next().is_none() && InlineForeignKey::iter(ast).next().is_none() {
+            return Ok(());
+        }
+        let identity = context.creation_name(self.name().full_name(), self.temporary())?;
+        let indexes = self.declared_indexes(&identity)?;
+        let definition = self.clone();
+        let scope = ForeignKeyIndexScope::new(&identity, Some(&definition), &indexes, None);
+        for constraint in self.constraints.values_mut() {
+            if let Constraint::Foreign(key) = constraint {
+                key.resolve_supporting_index(context, &scope)?;
+            }
+        }
+
+        self.resolve_postgres_inline_foreign_keys(ast, context, &scope)
+    }
+
+    fn referenced_column_type(
+        &self,
+        context: &impl ParseContext,
+        target: &ForeignKeyTarget,
+        column: Option<&ColumnName>,
+    ) -> Option<TypeReference> {
+        let id = target.id()?;
+        let column = column?;
+        let definition = if id == self.id() {
+            self
+        } else {
+            context.get_table_by_id(id)?.1
+        };
+        definition.get_column_def(column)?.get_type_cloned()
+    }
+
     fn resolve_postgres_inline_foreign_keys(
         &mut self,
         ast: &AstTable,
         context: &mut impl ParseContext,
         scope: &ForeignKeyIndexScope<'_>,
     ) -> Result<(), AnalysisError> {
-        let mut slot = 0;
-        for column in ast.columns() {
-            let name = ColumnName::from(column.name().as_str());
-            for (position, constraint) in column.constraints().iter().enumerate() {
-                let AstColumnConstraint::ForeignKey(reference) = constraint.constraint() else {
-                    continue;
-                };
-                let requested = TableName::from(FullName::from_ast_name(reference.table())?);
-                let explicit = Constraint::referenced_columns_from_ast(reference);
-                if explicit.as_ref().is_some_and(|columns| columns.len() != 1) {
-                    return AnalysisError::raise_unexpected_input(
-                        "foreign key target column count != 1",
-                    );
-                }
-                let (target, columns, _) = ForeignKeyTarget::resolve_declared_reference(
-                    context,
-                    &requested,
-                    explicit.as_deref(),
-                    self,
-                    true,
-                )?;
-                let referenced_column = match columns.as_deref() {
-                    Some([column]) => Some(column),
-                    Some(columns) if !columns.is_empty() => {
-                        context.report_analysis_problem(
-                            AnalysisProblem::inline_foreign_key_target_arity(&requested),
-                        )?;
-                        None
-                    }
-                    _ => None,
-                };
-                let target_type = if let Some(target) = target.id()
-                    && let Some(referenced_column) = referenced_column
-                {
-                    let definition = if target == self.id() {
-                        Some(&*self)
-                    } else {
-                        context.get_table_by_id(target).map(|(_, table)| table)
-                    };
-                    if let Some(definition) = definition
-                        && let Some(column) = definition.get_column_def(referenced_column)
-                    {
-                        column.get_type_cloned()
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                };
-                let mut key = ForeignKeyColumnConstraint::new(
-                    self.name(),
-                    &name,
-                    target.id(),
-                    referenced_column,
-                    target_type.as_ref(),
-                    reference.match_type().as_ref(),
-                    reference.delete_action().clone(),
-                    reference.update_action().clone(),
-                    reference.deferrability().clone(),
-                    reference.validity().clone(),
+        for (slot, inline) in InlineForeignKey::iter(ast).enumerate() {
+            let name = ColumnName::from(inline.column);
+            let reference = inline.reference;
+            let requested = TableName::from(FullName::from_ast_name(reference.table())?);
+            let explicit = Constraint::referenced_columns_from_ast(reference);
+            if explicit.as_ref().is_some_and(|columns| columns.len() != 1) {
+                return AnalysisError::raise_unexpected_input(
+                    "foreign key target column count != 1",
                 );
-                key.retain_name(constraint.name().as_deref());
-                key.retain_postgres_deferrability(&column.constraints()[position + 1..]);
-                key.retain_catalog_binding(slot, explicit.is_none());
-                key.resolve_supporting_index(context, scope)?;
-                slot += 1;
-                if let Some(declaration) = self.get_column_def(&name)
-                    && let Some(source) = declaration.get_type()
-                    && let Some(target_type) = &target_type
-                    && let Some(target) = target.relation(context)
-                    && let Some(referenced_column) = referenced_column
-                    && source != target_type
-                {
+            }
+            let (target, columns, _) = ForeignKeyTarget::resolve_declared_reference(
+                context,
+                &requested,
+                explicit.as_deref(),
+                self,
+                true,
+            )?;
+            let referenced_column = match columns.as_deref() {
+                Some([column]) => Some(column),
+                Some(columns) if !columns.is_empty() => {
                     context.report_analysis_problem(
-                        AnalysisProblem::foreign_key_column_type_mismatch(
-                            self.name(),
-                            &name,
-                            source,
-                            &target,
-                            referenced_column,
-                            target_type,
-                        ),
+                        AnalysisProblem::inline_foreign_key_target_arity(&requested),
                     )?;
+                    None
                 }
-                if let Some(declaration) = self.columns.get_column_mut(&name) {
-                    declaration.push_constraint(ColumnConstraint::foreign_key(key));
-                }
+                _ => None,
+            };
+            let target_type = self.referenced_column_type(context, &target, referenced_column);
+            let mut key = ForeignKeyColumnConstraint::new(
+                self.name(),
+                &name,
+                target.id(),
+                referenced_column,
+                target_type.as_ref(),
+                reference.match_type().as_ref(),
+                reference.delete_action().clone(),
+                reference.update_action().clone(),
+                reference.deferrability().clone(),
+                reference.validity().clone(),
+            );
+            key.retain_name(inline.constraint.name().as_deref());
+            key.retain_postgres_deferrability(inline.following);
+            key.retain_catalog_binding(slot, explicit.is_none());
+            key.resolve_supporting_index(context, scope)?;
+
+            if let Some(declaration) = self.get_column_def(&name)
+                && let Some(source) = declaration.get_type()
+                && let Some(target_type) = &target_type
+                && let Some(target) = target.relation(context)
+                && let Some(referenced_column) = referenced_column
+                && source != target_type
+            {
+                context.report_analysis_problem(
+                    AnalysisProblem::foreign_key_column_type_mismatch(
+                        self.name(),
+                        &name,
+                        source,
+                        &target,
+                        referenced_column,
+                        target_type,
+                    ),
+                )?;
+            }
+            if let Some(declaration) = self.columns.get_column_mut(&name) {
+                declaration.push_constraint(ColumnConstraint::foreign_key(key));
             }
         }
         Ok(())

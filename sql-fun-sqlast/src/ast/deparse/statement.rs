@@ -49,6 +49,9 @@ impl SqlEmit for StatementNode {
             Self::CreateTextSearchParser(_) => writer.unsupported("CREATE TEXT SEARCH PARSER"),
             Self::CreateCollation(..) => writer.unsupported("CREATE COLLATION"),
             Self::DropCollation(_) => writer.unsupported("DROP COLLATION"),
+            Self::CreateTextSearchConfiguration(_) => {
+                writer.unsupported("CREATE TEXT SEARCH CONFIGURATION")
+            }
             Self::CreateTextSearchDictionary(_) => {
                 writer.unsupported("CREATE TEXT SEARCH DICTIONARY")
             }

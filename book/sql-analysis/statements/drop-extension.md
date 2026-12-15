@@ -78,9 +78,15 @@ An extension drop removes its [text search parser members](../statements.md#post
 A callback survives if it is outside the removal. Use
 `ALTER EXTENSION ... DROP TEXT SEARCH PARSER` before dropping the extension
 to preserve the parser and its callback dependencies.
-Schema analysis does not yet track configurations that use a removed parser.
-It cannot account for those configurations when applying RESTRICT or CASCADE
-([#1541](https://github.com/kazuk/sql-fun/issues/1541)).
+A parser name in a configuration declaration creates no dependency in
+schema analysis.
+
+Dropping an extension removes its member text search configurations.
+A stored view referencing a member by name through `regconfig` blocks
+`RESTRICT`. `CASCADE` removes the view as well. Detaching the configuration
+with `ALTER EXTENSION ... DROP TEXT SEARCH CONFIGURATION` preserves both.
+The system-required builtin `pg_catalog.simple` can be attached, but prevents
+removal of its owning extension even with `CASCADE`.
 
 An extension drop removes its text search templates. RESTRICT rejects the
 drop if a dictionary outside the removal uses one of those templates.

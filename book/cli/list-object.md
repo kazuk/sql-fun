@@ -24,6 +24,7 @@ datasource or schema file overrides the ordinary project selection.
 
 Use `--kind text-search-parser` to list PostgreSQL text search parsers
 declared in the selected schema layer.
+Use `--kind text-search-configuration` to list configurations in that layer.
 
 Each result includes a SQL-qualified name and a resource ID. An overload may
 also include a display hint. `--json` writes an array of records with

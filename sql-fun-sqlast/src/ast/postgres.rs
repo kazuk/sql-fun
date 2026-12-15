@@ -1094,6 +1094,10 @@ impl StatementNode {
                 let parser = OptionDeclaration::try_from_with_tokens(define, tokens)?;
                 Ok(Self::create_text_search_parser(parser))
             }
+            Some(syn::ObjectType::ObjectTsconfiguration) => {
+                let configuration = OptionDeclaration::try_from_with_tokens(define, tokens)?;
+                Ok(Self::create_text_search_configuration(configuration))
+            }
             Some(syn::ObjectType::ObjectTsdictionary) => {
                 let dictionary = OptionDeclaration::try_from_with_tokens(define, tokens)?;
                 Ok(Self::create_text_search_dictionary(dictionary))

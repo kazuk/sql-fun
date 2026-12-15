@@ -12,13 +12,14 @@ use crate::{
         CreateExtension, CreateForeignDataWrapper, CreateForeignServer, CreateFunction,
         CreateIndex, CreateLanguage, CreateOperator, CreateOperatorClass, CreateOperatorFamily,
         CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
-        CreateTextSearchDictionary, CreateTextSearchParser, CreateTextSearchTemplate,
-        CreateTrigger, CreateView, DeleteStatement, DropCast, DropCollation, DropExtension,
-        DropFunction, DropOperator, DropRule, DropSequence, DropTable, DropTrigger, DropType,
-        DropView, EngineFeatureValidation, EventTriggerChange, ExtensionMembershipChange,
-        InsertStatement, MergeStatement, ObjectPrivilegeChange, ParameterConstraints,
-        RelationAlteration, RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance,
-        UpdateStatement, UserMappingChange, VariableSet, cast::CreateCast,
+        CreateTextSearchConfiguration, CreateTextSearchDictionary, CreateTextSearchParser,
+        CreateTextSearchTemplate, CreateTrigger, CreateView, DeleteStatement, DropCast,
+        DropCollation, DropExtension, DropFunction, DropOperator, DropRule, DropSequence,
+        DropTable, DropTrigger, DropType, DropView, EngineFeatureValidation, EventTriggerChange,
+        ExtensionMembershipChange, InsertStatement, MergeStatement, ObjectPrivilegeChange,
+        ParameterConstraints, RelationAlteration, RoleMembershipDeclaration, SelectStatement,
+        SemAst, SqliteMaintenance, UpdateStatement, UserMappingChange, VariableSet,
+        cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -86,6 +87,10 @@ impl SemAst {
             }
             AstStatementNode::DropCollation(ast) => DropCollation::analyze(ast, context)
                 .map(|statement| Self::DropCollation(Box::new(statement))),
+            AstStatementNode::CreateTextSearchConfiguration(ast) => {
+                CreateTextSearchConfiguration::analyze(ast, context)
+                    .map(|statement| Self::CreateTextSearchConfiguration(Box::new(statement)))
+            }
             AstStatementNode::CreateTextSearchDictionary(ast) => {
                 CreateTextSearchDictionary::analyze(ast, context)
                     .map(|statement| Self::CreateTextSearchDictionary(Box::new(statement)))
@@ -408,6 +413,9 @@ impl SemAst {
                 CreateCollation::analyze_and_apply(ast, *if_not_exists, context)
             }
             AstStatementNode::DropCollation(ast) => DropCollation::analyze_and_apply(ast, context),
+            AstStatementNode::CreateTextSearchConfiguration(ast) => {
+                CreateTextSearchConfiguration::analyze_and_apply(ast, context)
+            }
             AstStatementNode::CreateTextSearchDictionary(ast) => {
                 CreateTextSearchDictionary::analyze_and_apply(ast, context)
             }

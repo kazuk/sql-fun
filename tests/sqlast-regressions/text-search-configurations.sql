@@ -1,0 +1,13 @@
+CREATE TEXT SEARCH CONFIGURATION public."Original" (COPY = pg_catalog.english);
+CREATE TEXT SEARCH CONFIGURATION public.snapshot (COPY = public."Original");
+CREATE VIEW public.config_view AS SELECT 'public."Original"'::regconfig AS cfg;
+CREATE VIEW public.numeric_view AS SELECT '4294967295'::regconfig AS cfg;
+ALTER EXTENSION lo ADD TEXT SEARCH CONFIGURATION public."Original";
+DROP EXTENSION lo CASCADE;
+CREATE TEXT SEARCH CONFIGURATION public.keep (PARSER = unknown_schema.opaque);
+CREATE VIEW public.keep_view AS SELECT 'keep'::regconfig AS cfg;
+ALTER EXTENSION hstore ADD TEXT SEARCH CONFIGURATION public.keep;
+ALTER EXTENSION hstore DROP TEXT SEARCH CONFIGURATION public.keep;
+ALTER EXTENSION hstore ADD TEXT SEARCH CONFIGURATION public.keep;
+ALTER EXTENSION cube ADD TEXT SEARCH CONFIGURATION pg_catalog.simple;
+ALTER EXTENSION pg_trgm ADD TEXT SEARCH CONFIGURATION pg_catalog.english;

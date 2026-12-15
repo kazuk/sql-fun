@@ -54,6 +54,7 @@ fn parse_kind(value: &str) -> Result<ListObjectKind, String> {
         "access-method" => Ok(ListObjectKind::AccessMethod),
         "text-search-template" => Ok(ListObjectKind::TextSearchTemplate),
         "text-search-parser" => Ok(ListObjectKind::TextSearchParser),
+        "text-search-configuration" => Ok(ListObjectKind::TextSearchConfiguration),
         "text-search-dictionary" => Ok(ListObjectKind::TextSearchDictionary),
         "cast" => Ok(ListObjectKind::Cast),
         "rule" => Ok(ListObjectKind::Rule),

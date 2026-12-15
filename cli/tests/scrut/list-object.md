@@ -393,3 +393,31 @@ column
 materialized-view:public.indexed_view
 id
 ```
+
+## Inspect a quoted aggregate and its transition function
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> cat > sqlfun.develop.sql <<'SQL'
+> CREATE FUNCTION public.step(int4, int4) RETURNS int4 LANGUAGE SQL AS 'SELECT $1';
+> CREATE AGGREGATE public."sum:items"(int4)
+>   (SFUNC = public.step, STYPE = int4, PARALLEL = SAFE);
+> SQL
+> function_id=$("$SQL_FUN_BIN" list-object --kind function --json | jq -er '.[0].resource_id')
+> aggregate_id=$("$SQL_FUN_BIN" list-object --kind aggregate --json | jq -er '.[0].resource_id')
+> "$SQL_FUN_BIN" describe-object "$aggregate_id" |
+>   jq -r --arg function_id "$function_id" '
+>     .creation.status, .definition.kind, .definition.children.value[0].mode,
+>     (.definition.attributes.value |
+>       .parallel_safety, .support.status,
+>       (.support.value.transition == $function_id),
+>       .support.value.state_type.resource_id, .support.value.final_function)'
+present
+Aggregate
+In
+Safe
+present
+true
+type:pg_catalog.int4
+null
+```

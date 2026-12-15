@@ -7035,11 +7035,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata16"
+              "$ref": "#/$defs/DescribeMetadata18"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata16"
+              "$ref": "#/$defs/DescribeMetadata18"
             }
           },
           "required": [
@@ -7241,6 +7241,20 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeViewDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "An aggregate overload.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "Aggregate"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeAggregateDefinition",
                   "required": [
                     "kind"
                   ]
@@ -8788,6 +8802,411 @@
                       "const": "present"
                     },
                     "value": {
+                      "$ref": "#/$defs/DescribeAggregateAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeAggregateAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeAggregateAttributes": {
+              "description": "Retained aggregate attributes.",
+              "type": "object",
+              "properties": {
+                "qualified_name": {
+                  "description": "Qualified aggregate name.",
+                  "type": "string"
+                },
+                "return_type": {
+                  "description": "Result of this overload.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTypeReference"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "parallel_safety": {
+                  "description": "Recorded parallel safety.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeFunctionParallelSafety"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "owner": {
+                  "description": "Recorded owner.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "privilege_declarations": {
+                  "description": "Privileges in declaration order.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribePrivilegeDeclaration"
+                  }
+                },
+                "support": {
+                  "description": "Bindings for the implementation, when retained.",
+                  "$ref": "#/$defs/DescribeMetadata8"
+                }
+              },
+              "required": [
+                "qualified_name",
+                "privilege_declarations",
+                "support"
+              ]
+            },
+            "DescribeFunctionParallelSafety": {
+              "description": "Function parallel safety.",
+              "oneOf": [
+                {
+                  "description": "SQL SAFE.",
+                  "type": "string",
+                  "const": "Safe"
+                },
+                {
+                  "description": "SQL RESTRICTED.",
+                  "type": "string",
+                  "const": "Restricted"
+                },
+                {
+                  "description": "SQL UNSAFE.",
+                  "type": "string",
+                  "const": "Unsafe"
+                }
+              ]
+            },
+            "DescribeMetadata8": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeAggregateSupport"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeAggregateSupport"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeAggregateSupport": {
+              "description": "Retained aggregate support.",
+              "type": "object",
+              "properties": {
+                "state_type": {
+                  "description": "Transition state type.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTypeReference"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "transition": {
+                  "description": "Transition function resource ID.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "final_function": {
+                  "description": "Final function resource ID.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "combine": {
+                  "description": "Combine function resource ID.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "sort_operator": {
+                  "description": "Recorded sort operator name.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "DescribeMetadata9": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/DescribeFunctionParameter"
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/DescribeFunctionParameter"
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeFunctionParameter": {
+              "description": "Retained function parameter.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Retained parameter name.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "mode": {
+                  "description": "Parameter mode.",
+                  "$ref": "#/$defs/DescribeFunctionMode"
+                },
+                "data_type": {
+                  "description": "Retained parameter type.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTypeReference"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "has_default": {
+                  "description": "Whether a default expression is retained.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "mode",
+                "has_default"
+              ]
+            },
+            "DescribeFunctionMode": {
+              "description": "Function Mode.",
+              "oneOf": [
+                {
+                  "description": "SQL IN.",
+                  "type": "string",
+                  "const": "In"
+                },
+                {
+                  "description": "SQL OUT.",
+                  "type": "string",
+                  "const": "Out"
+                },
+                {
+                  "description": "SQL INOUT.",
+                  "type": "string",
+                  "const": "InOut"
+                },
+                {
+                  "description": "SQL VARIADIC.",
+                  "type": "string",
+                  "const": "Variadic"
+                },
+                {
+                  "description": "SQL TABLE.",
+                  "type": "string",
+                  "const": "Table"
+                }
+              ]
+            },
+            "DescribeAggregateDefinition": {
+              "description": "Typed definition of an aggregate.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "The retained subset of the aggregate's properties.",
+                  "$ref": "#/$defs/DescribeMetadata7"
+                },
+                "children": {
+                  "description": "Parameters in declaration order, including variadic inputs.",
+                  "$ref": "#/$defs/DescribeMetadata9"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata10": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
                       "$ref": "#/$defs/DescribeFunctionAttributes"
                     }
                   },
@@ -8978,174 +9397,17 @@
                 }
               ]
             },
-            "DescribeFunctionParallelSafety": {
-              "description": "Function parallel safety.",
-              "oneOf": [
-                {
-                  "description": "SQL SAFE.",
-                  "type": "string",
-                  "const": "Safe"
-                },
-                {
-                  "description": "SQL RESTRICTED.",
-                  "type": "string",
-                  "const": "Restricted"
-                },
-                {
-                  "description": "SQL UNSAFE.",
-                  "type": "string",
-                  "const": "Unsafe"
-                }
-              ]
-            },
-            "DescribeMetadata8": {
-              "description": "Retention state of a description category.",
-              "oneOf": [
-                {
-                  "description": "The complete retained value.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "present"
-                    },
-                    "value": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/$defs/DescribeFunctionParameter"
-                      }
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "value"
-                  ]
-                },
-                {
-                  "description": "The category is known to have no value.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "absent"
-                    }
-                  },
-                  "required": [
-                    "status"
-                  ]
-                },
-                {
-                  "description": "The category has no retained data.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "not_retained"
-                    }
-                  },
-                  "required": [
-                    "status"
-                  ]
-                },
-                {
-                  "description": "The retained subset of an incompletely recorded category.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "partial"
-                    },
-                    "value": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/$defs/DescribeFunctionParameter"
-                      }
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "value"
-                  ]
-                }
-              ]
-            },
-            "DescribeFunctionParameter": {
-              "description": "Retained function parameter.",
-              "type": "object",
-              "properties": {
-                "name": {
-                  "description": "Retained parameter name.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "mode": {
-                  "description": "Parameter mode.",
-                  "$ref": "#/$defs/DescribeFunctionMode"
-                },
-                "data_type": {
-                  "description": "Retained parameter type.",
-                  "anyOf": [
-                    {
-                      "$ref": "#/$defs/DescribeTypeReference"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "has_default": {
-                  "description": "Whether a default expression is retained.",
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "mode",
-                "has_default"
-              ]
-            },
-            "DescribeFunctionMode": {
-              "description": "Function Mode.",
-              "oneOf": [
-                {
-                  "description": "SQL IN.",
-                  "type": "string",
-                  "const": "In"
-                },
-                {
-                  "description": "SQL OUT.",
-                  "type": "string",
-                  "const": "Out"
-                },
-                {
-                  "description": "SQL INOUT.",
-                  "type": "string",
-                  "const": "InOut"
-                },
-                {
-                  "description": "SQL VARIADIC.",
-                  "type": "string",
-                  "const": "Variadic"
-                },
-                {
-                  "description": "SQL TABLE.",
-                  "type": "string",
-                  "const": "Table"
-                }
-              ]
-            },
             "DescribeFunctionDefinition": {
               "description": "Typed definition of a function.",
               "type": "object",
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the function's properties.",
-                  "$ref": "#/$defs/DescribeMetadata7"
+                  "$ref": "#/$defs/DescribeMetadata10"
                 },
                 "children": {
                   "description": "Parameters in declaration order, including output columns.",
-                  "$ref": "#/$defs/DescribeMetadata8"
+                  "$ref": "#/$defs/DescribeMetadata9"
                 }
               },
               "required": [
@@ -9153,7 +9415,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata9": {
+            "DescribeMetadata11": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -9246,7 +9508,7 @@
                 "privilege_declarations"
               ]
             },
-            "DescribeMetadata10": {
+            "DescribeMetadata12": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -9317,11 +9579,11 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the sequence's properties.",
-                  "$ref": "#/$defs/DescribeMetadata9"
+                  "$ref": "#/$defs/DescribeMetadata11"
                 },
                 "children": {
                   "description": "A sequence has no child definitions.",
-                  "$ref": "#/$defs/DescribeMetadata10"
+                  "$ref": "#/$defs/DescribeMetadata12"
                 }
               },
               "required": [
@@ -9329,7 +9591,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata11": {
+            "DescribeMetadata13": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -9400,7 +9662,7 @@
               "properties": {
                 "relation": {
                   "description": "Indexed table or materialized view.",
-                  "$ref": "#/$defs/DescribeMetadata12"
+                  "$ref": "#/$defs/DescribeMetadata14"
                 },
                 "unique": {
                   "description": "Whether the index enforces uniqueness.",
@@ -9436,7 +9698,7 @@
                 "settings"
               ]
             },
-            "DescribeMetadata12": {
+            "DescribeMetadata14": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -9594,7 +9856,7 @@
                 "target"
               ]
             },
-            "DescribeMetadata13": {
+            "DescribeMetadata15": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -9763,10 +10025,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata11"
+                  "$ref": "#/$defs/DescribeMetadata13"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata13"
+                  "$ref": "#/$defs/DescribeMetadata15"
                 }
               },
               "required": [
@@ -9774,7 +10036,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata14": {
+            "DescribeMetadata16": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10221,7 +10483,7 @@
                 "relation"
               ]
             },
-            "DescribeMetadata15": {
+            "DescribeMetadata17": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10400,10 +10662,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata14"
+                  "$ref": "#/$defs/DescribeMetadata16"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata15"
+                  "$ref": "#/$defs/DescribeMetadata17"
                 }
               },
               "required": [
@@ -10411,7 +10673,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata16": {
+            "DescribeMetadata18": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

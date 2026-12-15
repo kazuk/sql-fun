@@ -32,6 +32,7 @@ pub use self::{
         ColumnAccess, ParameterDescribe, QueryKind, RelationName, ResultSetColumn,
     },
     describe_object::{
+        DescribeAggregateAttributes, DescribeAggregateDefinition, DescribeAggregateSupport,
         DescribeArrayType, DescribeBaseType, DescribeBuiltinType, DescribeCheckConstraint,
         DescribeColumnDeclaration, DescribeColumnReference, DescribeColumnStatistics,
         DescribeCompositeFields, DescribeConstraintReference, DescribeDeclaredPrivilege,

@@ -549,11 +549,11 @@ mod rename_tests {
                 column.clone(),
             );
             assert_eq!(
-                child.dependency_targets(&default),
+                serial::sequence_targets(child.dependency_targets(&default)),
                 std::slice::from_ref(&destination)
             );
             assert_eq!(
-                parent.dependency_targets(&default),
+                serial::sequence_targets(parent.dependency_targets(&default)),
                 std::slice::from_ref(&destination)
             );
         }

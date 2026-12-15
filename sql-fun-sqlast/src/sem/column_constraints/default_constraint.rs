@@ -1,3 +1,4 @@
+use crate::sem::TableExpression;
 use crate::{
     ast::Expr as AstExpr,
     names::{ColumnName, TableName},
@@ -13,7 +14,7 @@ use crate::{
 pub struct DefaultColumnConstraint {
     table_name: TableName,
     column_name: ColumnName,
-    expr: SemScalarExpr,
+    expr: TableExpression,
 }
 
 impl DefaultColumnConstraint {
@@ -27,7 +28,7 @@ impl DefaultColumnConstraint {
         &mut self,
         visitor: &mut impl SemanticVisitorMut,
     ) -> Result<(), AnalysisError> {
-        self.expr.walk(visitor)
+        self.expr.edit().walk(visitor)
     }
 
     pub(crate) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
@@ -36,6 +37,14 @@ impl DefaultColumnConstraint {
 
     /// get default value expression
     pub const fn expr(&self) -> &SemScalarExpr {
+        self.expr.expression()
+    }
+
+    pub(super) const fn retained_expression_mut(&mut self) -> &mut TableExpression {
+        &mut self.expr
+    }
+
+    pub(crate) const fn retained_expression(&self) -> &TableExpression {
         &self.expr
     }
 }
@@ -46,7 +55,7 @@ impl DefaultColumnConstraint {
         Self {
             table_name: table_name.clone(),
             column_name: column_name.clone(),
-            expr,
+            expr: expr.into(),
         }
     }
 }
@@ -96,7 +105,7 @@ impl DefaultColumnConstraint {
     }
 
     pub(crate) fn bind_serial_sequence(&mut self, id: SequenceId) -> Result<(), AnalysisError> {
-        self.expr.walk(&mut BindSerialSequence(id))
+        self.expr.edit().walk(&mut BindSerialSequence(id))
     }
 }
 

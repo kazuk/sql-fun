@@ -2,6 +2,7 @@ use crate::context::{
     ExtensionInfoRead, ObjectInfoRead, OwnershipInfoRead, RoleInfoRead, ViewDeleteInfoRead,
     ViewInsertInfoRead, ViewMergeInfoRead, ViewUpdateInfoRead,
 };
+use crate::{context::schema_file_context::table_dependency_targets, sem::TableId};
 use std::path::Path;
 
 use ::sql_fun_core::SqlFunArgs;
@@ -128,6 +129,13 @@ pub trait BaseParseContext:
     /// Targets on which the given dependent is directly registered.
     fn dependency_targets(&self, _dependent: &DependencyIdentity) -> &[DependencyIdentity] {
         &[]
+    }
+
+    /// Exact outgoing targets of a visible table, including its expressions and declarations.
+    /// Returns None for an identity absent from this catalog layer and its parents.
+    fn table_dependency_targets(&self, id: TableId) -> Option<Vec<DependencyIdentity>> {
+        let (_, table) = self.get_table_by_id(id)?;
+        Some(table_dependency_targets(self, table))
     }
 
     /// Bind a named type dependency to the visible declaration.

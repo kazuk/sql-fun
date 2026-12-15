@@ -1,4 +1,5 @@
 use crate::sem::CommonType;
+use crate::sem::TableExpression;
 use crate::sem::TableId;
 use crate::{
     ast::{
@@ -18,7 +19,7 @@ use crate::{
 pub struct CheckConstraint {
     name: String,
     table: Option<TableId>,
-    expression: Box<SemScalarExpr>,
+    expression: Box<TableExpression>,
     no_inherit: bool,
     not_valid: bool,
     validated: bool,
@@ -35,7 +36,7 @@ impl CheckConstraint {
         let mut result = Self {
             name: name.to_owned(),
             table,
-            expression: Box::new(expression.clone()),
+            expression: Box::new(expression.clone().into()),
             no_inherit: false,
             not_valid: false,
             validated: true,
@@ -48,8 +49,8 @@ impl CheckConstraint {
             placement: false,
             parameter: false,
         };
-        result.expression.walk(&mut validator)?;
-        validator.boolean_input(&mut result.expression)?;
+        result.expression.edit().walk(&mut validator)?;
+        validator.boolean_input(result.expression.edit())?;
         result.applicable = validator.valid;
         let placement = validator.placement;
         let parameter = validator.parameter;
@@ -119,6 +120,14 @@ impl CheckConstraint {
     }
     /// Analyzed CHECK expression, preserving resolved and failed references.
     pub const fn expression(&self) -> &SemScalarExpr {
+        self.expression.expression()
+    }
+
+    pub(super) fn retained_expression_mut(&mut self) -> &mut TableExpression {
+        &mut self.expression
+    }
+
+    pub(crate) const fn retained_expression(&self) -> &TableExpression {
         &self.expression
     }
     /// Whether NO INHERIT was declared.
@@ -138,13 +147,13 @@ impl CheckConstraint {
         self.applicable
     }
     pub(crate) fn rename_column(&mut self, rename: &ColumnRename) -> Result<(), AnalysisError> {
-        self.expression.walk(&mut ColumnRenamer::new(rename))
+        self.expression.edit().walk(&mut ColumnRenamer::new(rename))
     }
     pub(crate) fn walk(
         &mut self,
         visitor: &mut impl SemanticVisitorMut,
     ) -> Result<(), AnalysisError> {
-        self.expression.walk(visitor)
+        self.expression.edit().walk(visitor)
     }
 }
 

@@ -1006,7 +1006,7 @@ mod registered_view_drop_tests {
                 &sequence_id
             );
             assert_eq!(
-                catalog.dependency_targets(&default_id),
+                serial::sequence_targets(catalog.dependency_targets(&default_id)),
                 std::slice::from_ref(&sequence_id)
             );
         }

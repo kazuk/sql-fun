@@ -87,7 +87,7 @@ mod text_search_template_info;
 mod type_info;
 mod view_info;
 
-pub(crate) use self::dependency::IndexRenameTargetUpdate;
+pub(crate) use self::dependency::{IndexRenameTargetUpdate, table_dependency_targets};
 
 use self::{
     func_info::FunctionDefinitionCollection, ownership::LargeObjectDeclarations,
@@ -1502,10 +1502,7 @@ impl SchemaFileContext {
     ) -> Result<(), AnalysisError> {
         if let Some(mut table) = self.get_table_impl(target).cloned() {
             table.dissociate_trigger(name);
-            self.inner
-                .catalog
-                .tables
-                .insert_create_table(target, &table);
+            self.inner.catalog.tables.insert_create_table(target, table);
         } else if let Some(mut view) = self.get_view_impl(target).cloned() {
             view.dissociate_trigger(name);
             self.inner.catalog.views.insert(target, &view);
@@ -1574,10 +1571,7 @@ impl crate::context::TriggerInfoWrite for SchemaFileContext {
     ) -> Result<Self, AnalysisError> {
         if let Some(mut table) = self.get_table_impl(target).cloned() {
             table.associate_trigger(name);
-            self.inner
-                .catalog
-                .tables
-                .insert_create_table(target, &table);
+            self.inner.catalog.tables.insert_create_table(target, table);
         } else if let Some(mut view) = self.get_view_impl(target).cloned() {
             view.associate_trigger(name);
             self.inner.catalog.views.insert(target, &view);

@@ -91,7 +91,7 @@ impl SchemaFileContext {
         table.stage_column_removal(column);
         source.record_table_history(&mut table);
         let catalog = &mut self.inner.catalog;
-        catalog.sync_table_expression_dependencies(&table, Some(&previous))?;
+        catalog.sync_table_expression_dependencies(&mut table, &previous)?;
         catalog.clear_dependencies(&DependencyIdentity::ColumnDefault(id, column.clone()));
         catalog.clear_dependencies(&DependencyIdentity::GeneratedColumn(id, column.clone()));
         catalog.clear_dependencies(&DependencyIdentity::TableColumn(id, column.clone()));
@@ -130,7 +130,7 @@ impl CatalogDependent for UnnamedCheck {
         table.remove_unnamed_check(&self.1, self.2);
         source.record_table_history(&mut table);
         let catalog = &mut context.inner.catalog;
-        catalog.sync_table_expression_dependencies(&table, Some(&previous))?;
+        catalog.sync_table_expression_dependencies(&mut table, &previous)?;
         catalog.store_table(&name, &table);
         Ok(())
     }
@@ -193,15 +193,14 @@ impl TableDefinitionCollection {
             .cloned()
     }
 
-    pub(super) fn insert_create_table(&mut self, name: &FullName, create_table: &CreateTable) {
+    pub(super) fn insert_create_table(&mut self, name: &FullName, mut definition: CreateTable) {
         if let Some(previous) = self.get(name) {
             let previous_id = previous.id();
             if self.names_by_id.get(&previous_id) == Some(name) {
                 self.names_by_id.remove(&previous_id);
             }
         }
-        self.names_by_id.insert(create_table.id(), name.clone());
-        let mut definition = create_table.clone();
+        self.names_by_id.insert(definition.id(), name.clone());
         definition.publish_generated_sequences();
         self.definitions.insert(&name.to_string(), definition);
         if !self.names.contains(name) {
@@ -496,10 +495,10 @@ impl SchemaFileContext {
                 previous_table.declared_columns(),
                 table.declared_columns(),
             );
-            self.inner
-                .catalog
-                .sync_table_expression_dependencies(&table, Some(&previous_table))?;
         }
+        self.inner
+            .catalog
+            .sync_table_expression_dependencies(&mut table, &previous_table)?;
         self.inner.catalog.store_table(&key, &table);
         if let Some(owner) = alter_table.applied_owner() {
             self.change_dependent_sequence_owners(&TableName::from(key.clone()), owner);
@@ -513,9 +512,6 @@ impl SchemaFileContext {
         }
         self.apply_registered_constraint_changes(alter_table, table.id())?;
         self.register_new_foreign_keys(&table, Some(&previous_table));
-        self.inner
-            .catalog
-            .sync_altered_defaults(&table, alter_table)?;
         Ok(())
     }
 }
@@ -764,11 +760,11 @@ impl TableInfoWrite for SchemaFileContext {
 
     fn register_created_table_dependencies(
         &mut self,
-        _name: &FullName,
+        name: &FullName,
         table: &CreateTable,
     ) -> Result<(), AnalysisError> {
+        self.inner.catalog.register_created_expressions(name)?;
         self.register_new_foreign_keys(table, None);
-        self.inner.catalog.register_table_defaults(table)?;
         if self.dialect() == Dialect::postgres() {
             if let Some(method) = table.access_method() {
                 self.register_dependency(
@@ -777,9 +773,6 @@ impl TableInfoWrite for SchemaFileContext {
                 );
             }
             self.inner.catalog.register_table_column_types(table);
-            self.inner
-                .catalog
-                .sync_table_expression_dependencies(table, None)?;
         }
         Ok(())
     }

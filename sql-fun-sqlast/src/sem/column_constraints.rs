@@ -28,6 +28,7 @@ pub use self::{
     primary_key_constraint::PrimaryKeyColumnConstraint,
     unique_constraint::UniqueColumnConstraint,
 };
+use crate::sem::TableExpression;
 use crate::{
     names::{ColumnName, TableName},
     sem::{AnalysisError, ColumnRename, traversal::SemanticVisitor, traversal::SemanticVisitorMut},
@@ -106,6 +107,15 @@ impl ColumnConstraint {
             Self::AttrDeferred(value) => value.rename_column(rename, owned),
             Self::AttrImmediate(value) => value.rename_column(rename, owned),
             Self::Collate(value) => value.rename_column(rename, owned),
+        }
+    }
+
+    pub(super) fn retained_expression_mut(&mut self) -> Option<&mut TableExpression> {
+        match self {
+            Self::Default(value) => Some(value.retained_expression_mut()),
+            Self::Generated(value) => Some(value.retained_expression_mut()),
+            Self::Check(value) if value.can_apply() => Some(value.retained_expression_mut()),
+            _ => None,
         }
     }
 

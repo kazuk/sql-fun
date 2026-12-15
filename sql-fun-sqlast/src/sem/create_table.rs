@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::sem::ColumnConstraintTrait;
+use crate::sem::TableExpression;
 mod ddl;
 mod generated_sequences;
 pub use self::column_def::{ColumnCollation, ColumnDefinition};
@@ -223,6 +224,12 @@ impl ColumnCollection {
                 column.declaration_collation().lookup()?.resolved_name()?,
             ))
         })
+    }
+
+    pub(crate) fn named_columns(&self) -> impl Iterator<Item = (&ColumnName, &ColumnDefinition)> {
+        self.0
+            .iter()
+            .filter_map(|column| Some((column.name().as_ref()?, column)))
     }
 
     pub(crate) fn named_types(&self) -> impl Iterator<Item = (&ColumnName, &TypeReference)> {
@@ -1533,10 +1540,22 @@ impl CreateTable {
         }
     }
 
-    pub(crate) fn table_check_expressions(&self) -> impl Iterator<Item = (&str, &SemScalarExpr)> {
+    pub(crate) fn expressions_mut(&mut self) -> impl Iterator<Item = &mut TableExpression> {
+        self.constraints
+            .values_mut()
+            .filter_map(Constraint::retained_check_mut)
+            .chain(
+                self.columns
+                    .0
+                    .iter_mut()
+                    .flat_map(ColumnDefinition::expressions_mut),
+            )
+    }
+
+    pub(crate) fn table_check_expressions(&self) -> impl Iterator<Item = (&str, &TableExpression)> {
         self.constraints.iter().filter_map(|(name, constraint)| {
             let check = constraint.as_check().filter(|check| check.can_apply())?;
-            Some((name.as_str(), check.expression()))
+            Some((name.as_str(), check.retained_expression()))
         })
     }
 

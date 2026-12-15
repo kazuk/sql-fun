@@ -118,7 +118,7 @@ impl SchemaCatalog {
                 .collect();
             self.sync_table_column_collations(previous, definition);
         }
-        self.tables.insert_create_table(&name, definition);
+        self.tables.insert_create_table(&name, definition.clone());
         self.objects.insert(&name.to_string(), Kind::table());
     }
     pub(super) fn store_view(

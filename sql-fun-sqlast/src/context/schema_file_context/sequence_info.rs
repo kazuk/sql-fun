@@ -810,6 +810,98 @@ mod sequence_dependency_lifecycle_tests {
     }
 
     #[test]
+    fn cross_schema_identity_follows_the_existing_column() -> testresult::TestResult {
+        let mut context = serial::context();
+        for sql in [
+            "CREATE SCHEMA other",
+            "CREATE TABLE other.items (unused integer, id text)",
+            "CREATE TABLE items (
+                id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME other.custom_seq),
+                local_id integer GENERATED ALWAYS AS IDENTITY
+            )",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        assert!(context.problems().is_empty());
+        let remote = FullName::with_schema("other", "custom_seq");
+        let local = FullName::with_schema("public", "items_local_id_seq");
+        let owner = context
+            .get_table_impl(&FullName::with_schema("other", "items"))
+            .unwrap()
+            .id();
+        let sequence = context.get_sequence_impl(&remote).unwrap();
+        let id = sequence.id();
+        let column = ColumnName::from("id");
+        assert_eq!(sequence.identity_owner(), Some((owner, &column)));
+        let edges = context.registered_dependents(&DependencyIdentity::TableColumn(owner, column));
+        assert!(edges.iter().any(|edge| {
+            edge.dependent() == &DependencyIdentity::Sequence(id)
+                && edge.kind() == DependencyKind::Internal
+        }));
+        assert!(context.get_sequence_impl(&local).is_some());
+        let context = apply_ownership_sql(context, "DROP TABLE items")?.into_context();
+        assert!(context.get_sequence_impl(&local).is_none());
+        assert_eq!(context.get_sequence_impl(&remote).unwrap().id(), id);
+        let context = apply_ownership_sql(context, "DROP TABLE other.items")?.into_context();
+        assert!(context.problems().is_empty());
+        assert!(context.get_sequence_impl(&remote).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn missing_cross_schema_owner_rejects_all_staged_sequences() -> testresult::TestResult {
+        use crate::{
+            ast::StatementNode,
+            sem::{ConstraintNames, CreateTable},
+            test_helpers::ownership::ownership_statement,
+        };
+
+        let mut context =
+            apply_ownership_sql(serial::context(), "CREATE SCHEMA other")?.into_context();
+        let StatementNode::Table(syntax) = ownership_statement(
+            "CREATE TABLE items (
+                s serial,
+                id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME other.custom_seq)
+            )",
+        )?
+        else {
+            panic!("CREATE TABLE");
+        };
+        context.begin_parameter_type_analysis();
+        let table = CreateTable::from_ast_inner(
+            &syntax,
+            &mut context,
+            &source_span(),
+            &mut ConstraintNames::default(),
+        )?;
+        let problems = context.analysis_state_mut().take_problems();
+        assert_eq!(problems[0].code(), "table_not_found");
+        let table = context.finish_analysis(Ok(table))?;
+        assert!(!table.declarations_can_apply());
+        let remote = FullName::with_schema("other", "custom_seq");
+        let rejected = table
+            .staged_generated_sequences()
+            .find(|seq| seq.name() == &remote)
+            .unwrap();
+        assert!(!rejected.can_apply());
+        assert!(rejected.owning_table_id().is_none());
+        assert!(context.problems().is_empty());
+        let context = context.apply_create_table(&table)?;
+        let name = FullName::with_schema("public", "items");
+        assert!(context.get_table_impl(&name).is_none());
+        assert!(context.get_sequence_impl(&remote).is_none());
+        assert!(
+            context
+                .get_sequence_impl(&FullName::with_schema("public", "items_s_seq"))
+                .is_none()
+        );
+        let context = apply_ownership_sql(context, "CREATE TABLE items (s serial)")?.into_context();
+        assert!(context.problems().is_empty());
+        assert!(context.get_table_impl(&name).is_some());
+        Ok(())
+    }
+
+    #[test]
     fn identity_dependency_survives_column_rename_and_rejected_ddl() -> testresult::TestResult {
         let metadata = ::serde_json::from_value(::serde_json::json!({
             "engine": "PostgreSQL", "dialect": "postgres", "version": "18",

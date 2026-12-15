@@ -8,7 +8,9 @@ Catalog creation participates in the shared relation namespace. ALTER SEQUENCE
 resolves its sequence target and updates the retained OWNED BY association,
 including clearing it for OWNED BY NONE on non-identity sequences. An
 identity sequence keeps its owning column and rejects all OWNED BY requests.
-The owning column and sequence must be in the same schema. Analysis also
+The owning column and sequence must be in the same schema. With a
+[cross-schema identity sequence name](create-table.md), the matching column
+in the sequence's schema owns the sequence and controls its removal. Analysis also
 checks for conflicting role owners when both are known.
 
 Catalog consumers can inspect the direct dependency from a sequence to its

@@ -140,11 +140,51 @@
     }
   },
   {
-    "name": "rejects_cross_schema_sequence_name",
+    "name": "missing_cross_schema_owner",
     "sql": "CREATE TABLE identity_source.cross_schema (id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME identity_destination.cross_seq))",
     "expected": {
       "diagnostics": [
-        "sequence_ownership_mismatch"
+        "table_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing_cross_schema_column",
+    "sql": "CREATE TABLE identity_source.missing (id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME identity_destination.other_seq))",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_table"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cross_schema_drop",
+    "sql": "DROP SEQUENCE identity_destination.remote_seq CASCADE",
+    "expected": {
+      "diagnostics": [
+        "drop_identity_sequence"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cross_schema_detach",
+    "sql": "ALTER SEQUENCE identity_destination.remote_seq OWNED BY NONE",
+    "expected": {
+      "diagnostics": [
+        "alter_identity_sequence_ownership"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "conflict_before_owner_lookup",
+    "sql": "CREATE TABLE identity_source.absent (id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME identity_destination.remote_seq))",
+    "expected": {
+      "diagnostics": [
+        "conflicting_creation"
       ],
       "columns": []
     }

@@ -9,7 +9,7 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CreateSequence, SourcePathWithSpan,
+        AnalysisError, AnalysisProblem, CreateSequence, Kind, SourcePathWithSpan,
         create_seq::ColumnOwnershipKind, search_path::postgres_local_name,
     },
 };
@@ -84,7 +84,16 @@ impl GeneratedSequences {
         let owner = context.creation_name(table.full_name(), temporary)?;
         let (name, definitions) = match Self::identity_name(context, &owner, identity)? {
             IdentitySequenceName::Rejected => return Ok(false),
-            IdentitySequenceName::Explicit(name) => (name, &mut self.explicit),
+            IdentitySequenceName::Explicit(name) => {
+                if let Some(schema) = name.schema()
+                    && Some(schema) != owner.schema()
+                {
+                    let target = TableName::from(owner.replace_schema(schema));
+                    return self
+                        .stage_cross_schema_identity(context, &name, target, column, temporary);
+                }
+                (name, &mut self.explicit)
+            }
             IdentitySequenceName::Implicit => {
                 let name = self.next_name(context, &TableName::from(owner), column.name());
                 (name, &mut self.implicit)
@@ -98,6 +107,29 @@ impl GeneratedSequences {
             ColumnOwnershipKind::Internal,
         );
         Ok(true)
+    }
+
+    fn stage_cross_schema_identity(
+        &mut self,
+        context: &mut impl ParseContext,
+        name: &FullName,
+        target: TableName,
+        column: &AstColumn,
+        temporary: bool,
+    ) -> Result<bool, AnalysisError> {
+        // PostgreSQL creates the sequence before looking up its owning column.
+        if !context.permits_relation_creation(name, Kind::sequence(), false, false)? {
+            return Ok(false);
+        }
+        let mut sequence = CreateSequence::new(name).with_temporary(temporary);
+        sequence.resolve_identity_owner(
+            context,
+            target,
+            ColumnName::from(column.name().as_str()),
+        )?;
+        let applicable = sequence.can_apply();
+        self.explicit.push(sequence);
+        Ok(applicable)
     }
 
     fn identity_name(
@@ -128,10 +160,7 @@ impl GeneratedSequences {
         owner: &FullName,
         requested: &AstName,
     ) -> Result<Option<FullName>, AnalysisError> {
-        let Some(requested) = postgres_local_name(requested.parts(), context)
-            .ok()
-            .filter(|name| name.schema().is_none() || name.schema() == owner.schema())
-        else {
+        let Ok(requested) = postgres_local_name(requested.parts(), context) else {
             context.report_analysis_problem(AnalysisProblem::Sequence(
                 SequenceProblem::OwnershipMismatch,
             ))?;
@@ -139,7 +168,7 @@ impl GeneratedSequences {
         };
         Ok(Some(FullName::new(
             &owner.catalog().cloned(),
-            &owner.schema().cloned(),
+            &requested.schema().or(owner.schema()).cloned(),
             requested.name(),
         )))
     }

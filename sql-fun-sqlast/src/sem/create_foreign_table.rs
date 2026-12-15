@@ -171,9 +171,8 @@ impl CreateForeignTable {
             column_options: vec![],
         };
         table.resolve_columns(ast, context, &mut failures)?;
-        if (!table.resolve_checks(ast, context)? || !table.columns.declarations_can_apply())
-            && failures.is_empty()
-        {
+        table.resolve_checks(ast, context, &mut failures)?;
+        if !table.columns.declarations_can_apply() && failures.is_empty() {
             failures.push("invalid column or constraint".into());
         }
         for reason in &failures {
@@ -264,7 +263,7 @@ impl ForeignTableDefinition {
         inherited.merge_foreign_declarations(declared, &overrides, failures);
         self.columns = inherited;
         self.resolve_column_constraints(ast, context, &target, failures)?;
-        failures.extend(self.resolve_not_null(ast, &target)?);
+        self.resolve_not_null(ast, &target, failures);
         Ok(())
     }
     fn resolve_column_constraints(
@@ -311,7 +310,8 @@ impl ForeignTableDefinition {
         &mut self,
         ast: &ForeignTable,
         target: &TableName,
-    ) -> Result<Option<String>, AnalysisError> {
+        failures: &mut Vec<String>,
+    ) {
         for constraint in ast
             .elements()
             .iter()
@@ -322,18 +322,20 @@ impl ForeignTableDefinition {
                 constraint.constraint(),
                 AstConstraint::Nullability(true, ..)
             ) {
-                return Ok(Some("unsupported foreign table constraint".into()));
+                failures.push("unsupported foreign table constraint".into());
+                continue;
             }
             let keys = Constraint::columns_from_ast(constraint);
             let [key] = keys.as_slice() else {
-                return Ok(Some("invalid NOT NULL constraint".into()));
+                failures.push("invalid NOT NULL constraint".into());
+                continue;
             };
             let Some(column) = self.columns.get_column_mut(key) else {
-                return Ok(Some(format!("unknown column {key}")));
+                failures.push(format!("unknown column {key}"));
+                continue;
             };
             column.apply_attribute_nullability(target, true);
         }
-        Ok(None)
     }
     fn copy_source(
         &mut self,
@@ -388,7 +390,8 @@ impl ForeignTableDefinition {
         &mut self,
         ast: &ForeignTable,
         context: &mut impl ParseContext,
-    ) -> Result<bool, AnalysisError> {
+        failures: &mut Vec<String>,
+    ) -> Result<(), AnalysisError> {
         let target = TableName::from(self.name.clone());
         let scope = ScalarAnalysisContext::declared_columns(
             Cow::Owned(self.columns.check_scope_columns()),
@@ -420,9 +423,31 @@ impl ForeignTableDefinition {
         };
         for check in &mut self.checks.items {
             check.bind_foreign_row();
+            row.valid = true;
             check.walk(&mut row)?;
+            if !row.valid {
+                check.disallow();
+            }
         }
-        for (_, column) in self.columns.named_columns() {
+        self.validate_generated_columns(context, failures)?;
+        for expr in self.columns.expressions_mut() {
+            row.valid = true;
+            expr.edit().walk(&mut row)?;
+            if !row.valid {
+                failures.push("invalid column expression".into());
+            }
+        }
+        self.checks.merge_and_validate(failures);
+        Ok(())
+    }
+
+    fn validate_generated_columns(
+        &mut self,
+        context: &impl ParseContext,
+        failures: &mut Vec<String>,
+    ) -> Result<(), AnalysisError> {
+        let mut invalid = Vec::new();
+        for (name, column) in self.columns.named_columns() {
             if let Some(generated) = column.generated_constraint() {
                 let mut validation = GenerationScope {
                     columns: &self.columns,
@@ -432,14 +457,18 @@ impl ForeignTableDefinition {
                 generated.expression().visit(&mut validation)?;
                 if !validation.valid || !column.accepts_expression(context, generated.expression())
                 {
-                    return Ok(false);
+                    invalid.push(name.clone());
                 }
             }
         }
-        for expr in self.columns.expressions_mut() {
-            expr.edit().walk(&mut row)?;
+        for name in invalid {
+            self.columns
+                .get_column_mut(&name)
+                .expect("generated column")
+                .reject_declaration();
+            failures.push(format!("invalid generated expression on {name}"));
         }
-        Ok(row.valid && self.checks.merge_and_validate())
+        Ok(())
     }
 }
 
@@ -468,20 +497,49 @@ mod tests {
         )?;
         let result = apply_ownership_sql(
             context,
-            "CREATE FOREIGN TABLE f(id serial PRIMARY KEY, extra integer) SERVER srv",
+            "CREATE FOREIGN TABLE f(id serial PRIMARY KEY, extra integer,
+              bad integer GENERATED ALWAYS AS (bad) STORED,
+              good integer GENERATED ALWAYS AS (extra) STORED,
+              UNIQUE(extra), UNIQUE(id), CHECK(extra), CHECK(id),
+              CONSTRAINT c CHECK(extra IS NULL), CONSTRAINT c CHECK(id IS NULL),
+              CHECK(extra IS NOT NULL)
+            ) SERVER srv",
         )?;
         let SemAst::CreateForeignTable(statement) = result.ast() else {
             panic!("foreign statement")
         };
-        assert!(matches!(statement.as_ref(), CreateForeignTable::Reject(..)));
+
         assert!(statement.definition().is_none());
         let table = statement.analyzed_definition().unwrap();
         assert_eq!(table.server().unwrap().name(), "srv");
         assert_eq!(
             table.columns().names(),
-            ["id", "extra"].map(ColumnName::from)
+            ["id", "extra", "bad", "good"].map(ColumnName::from)
         );
         assert!(!table.columns().get_at(0).unwrap().declaration_can_apply());
+        let CreateForeignTable::Reject(_, failures) = statement.as_ref() else {
+            panic!("expected rejected foreign table")
+        };
+        assert_eq!(
+            failures
+                .iter()
+                .filter(|s| s.contains("unsupported foreign"))
+                .count(),
+            2
+        );
+        assert!(!table.columns().get_at(2).unwrap().declaration_can_apply());
+        let good = table.columns().get_at(3).unwrap();
+        assert!(good.declaration_can_apply());
+        assert!(matches!(good.generated_constraint().unwrap().expression(),
+            crate::sem::SemScalarExpr::ColumnRef(crate::sem::ColumnReferenceExpr::ForeignColumn(id, _)) if *id == table.id()));
+        assert_eq!(
+            table
+                .checks()
+                .iter()
+                .map(crate::sem::CheckConstraint::can_apply)
+                .collect::<Vec<_>>(),
+            [false, false, true, false, true]
+        );
         let catalog = result.context();
         assert!(catalog.foreign_table(table.name()).is_none());
         assert!(catalog.get_type_impl(table.name()).is_none());
@@ -667,12 +725,14 @@ impl ForeignChecks {
             );
         }
     }
-    fn merge_and_validate(&mut self) -> bool {
+    fn merge_and_validate(&mut self, failures: &mut Vec<String>) {
         let mut names = ConstraintNames::default();
         let mut duplicates = Vec::new();
-        for (index, check) in self.items.iter().enumerate() {
+        for index in 0..self.items.len() {
+            let check = &self.items[index];
             if !check.can_apply() {
-                return false;
+                failures.push(format!("invalid CHECK #{}", index + 1));
+                continue;
             }
             if names.reserve(check.name()) {
                 continue;
@@ -683,13 +743,13 @@ impl ForeignChecks {
                     .any(|prior| prior.same_inherited_check(check))
             {
                 self.items[index].disallow();
-                return false;
+                failures.push(format!("conflicting CHECK #{}", index + 1));
+                continue;
             }
             duplicates.push(index);
         }
         for index in duplicates.into_iter().rev() {
             self.items.remove(index);
         }
-        true
     }
 }

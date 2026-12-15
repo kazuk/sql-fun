@@ -210,15 +210,12 @@ impl InsertStatement {
     }
 }
 
-impl InsertStatement {
-    pub(crate) fn from_ast_definition(
+impl InsertDestination {
+    fn from_insert_target(
         ast: &Insert,
         context: &mut impl ParseContext,
         outer: Option<&ScalarAnalysisContext<'_>>,
     ) -> Result<Self, ResolutionFailure> {
-        if let Some(conflict) = &ast.conflict() {
-            InsertConflict::require_ast_conflict_action(conflict);
-        }
         let name = FullName::from_ast_name(ast.relation().name())?;
         let name = if let Some(scope) = outer {
             scope.trigger_relation_name(context, &name)?
@@ -227,9 +224,9 @@ impl InsertStatement {
         };
         let requested = TableName::from(name);
         let destination = if outer.is_some_and(ScalarAnalysisContext::in_rule_definition) {
-            InsertDestination::resolve_rule_target(context, &requested)?
+            Self::resolve_rule_target(context, &requested)?
         } else {
-            InsertDestination::resolve(context, &requested)?
+            Self::resolve(context, &requested)?
         };
         let Some(table) = destination else {
             if context
@@ -263,6 +260,20 @@ impl InsertStatement {
                 return Err(ResolutionFailure::reported());
             }
         }
+        Ok(table)
+    }
+}
+
+impl InsertStatement {
+    pub(crate) fn from_ast_definition(
+        ast: &Insert,
+        context: &mut impl ParseContext,
+        outer: Option<&ScalarAnalysisContext<'_>>,
+    ) -> Result<Self, ResolutionFailure> {
+        if let Some(conflict) = &ast.conflict() {
+            InsertConflict::require_ast_conflict_action(conflict);
+        }
+        let table = InsertDestination::from_insert_target(ast, context, outer)?;
         let name = table.name().clone();
         let with = WithClause::from_ast(ast.with(), context, outer)?;
         let empty = FromClause::default();
@@ -296,31 +307,13 @@ impl InsertStatement {
             outer.validate_rule_sources(context, &from)?;
         }
         let scope = ScalarAnalysisContext::nested(&with, &from, outer);
-        let implicit_width = if context.dialect() == Dialect::postgres() {
-            if ast.source().is_some() {
-                if source
-                    .as_query()
-                    .is_some_and(SelectStatement::has_pending_stars)
-                {
-                    None
-                } else {
-                    Some(source.width())
-                }
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        let pending_source = source
-            .as_query()
-            .is_some_and(SelectStatement::has_pending_stars);
+        let mode = InsertTargetMode::for_source(context, &source, ast.source().is_some());
         let columns = InsertTargetCollection::resolve(
             context,
             ast.columns(),
             &InsertTargetBinding::new(&table, &alias, &scope),
             &scope,
-            InsertTargetMode::new(ast.source().is_some(), implicit_width, pending_source),
+            mode,
         )?;
         columns.validate_source(
             context,
@@ -738,6 +731,22 @@ pub(crate) struct InsertTargetMode {
 }
 
 impl InsertTargetMode {
+    fn for_source(context: &impl ParseContext, source: &InsertSource, present: bool) -> Self {
+        let pending = source
+            .as_query()
+            .is_some_and(SelectStatement::has_pending_stars);
+        let width = if context.dialect() == Dialect::postgres() && present && !pending {
+            Some(source.width())
+        } else {
+            None
+        };
+        Self::new(present, width, pending)
+    }
+
+    const fn has_resolved_source(self) -> bool {
+        self.source_is_present && !self.pending_source
+    }
+
     pub(crate) const fn new(
         source_is_present: bool,
         implicit_width: Option<usize>,
@@ -760,100 +769,120 @@ impl InsertTargetCollection {
         expression_scope: &ScalarAnalysisContext<'_>,
         mode: InsertTargetMode,
     ) -> Result<Self, ResolutionFailure> {
-        let table = destination.table;
-        let alias = destination.alias;
-        let scope = destination.scope;
-        let mut columns = Self::default();
-        if assignments.is_empty() {
-            let mut index = 0;
-            while let Some(column) = table.get_column_at(index) {
-                index += 1;
-                if context.dialect() == Dialect::sqlite()
-                    && column
-                        .constraints()
-                        .iter()
-                        .any(|constraint| constraint.as_generated().is_some())
-                {
-                    continue;
-                }
-                let name = column.name().as_ref().expect("catalog column name");
-                let destination = scope.resolve_column(context, Some(alias.name()), name)?.0;
-                columns.push(InsertTarget::new(column, destination));
-            }
-            // PostgreSQL permits the first N implicit columns, unlike SQLite.
-            if context.dialect() == Dialect::postgres()
-                && let Some(width) = mode.implicit_width
-            {
-                columns.truncate(width);
-            }
-            if context.dialect() == Dialect::postgres()
-                && mode.source_is_present
-                && !mode.pending_source
-                && let Some(support) = table.view_support()
-            {
-                let mut seen = Vec::new();
-                for target in columns.as_slice() {
-                    let name = target.column().name().as_ref().expect("named destination");
-                    let key = support.assignment_column(name);
-                    if seen.contains(&key) {
-                        context.report_analysis_problem(AnalysisProblem::insert(
-                            InsertProblemKind::duplicate_target(),
-                            "underlying column is assigned more than once",
-                        ))?;
-                    }
-                    seen.push(key);
-                }
-            }
+        let columns = if assignments.is_empty() {
+            Self::implicit_targets(context, destination, mode)?
         } else {
-            let mut seen: Vec<&Assignment> = Vec::new();
-            for assignment in assignments {
-                if context.dialect() == Dialect::postgres()
-                    && seen.iter().any(|previous| {
-                        Self::ast_overlaps_mapped(assignment, previous, |name| {
-                            table.view_support().map_or_else(
-                                || name.clone(),
-                                |support| support.assignment_column(name).clone(),
-                            )
-                        })
-                    })
-                {
-                    context.report_analysis_problem(AnalysisProblem::insert(
-                        InsertProblemKind::duplicate_target(),
-                        &format!("column {} is assigned more than once", assignment.name()),
-                    ))?;
-                }
-                seen.push(assignment);
-                let column_name = ColumnName::from(assignment.name().as_str());
-                let Some(column) = table.get_column_def(&column_name) else {
-                    context.report_analysis_problem(AnalysisProblem::column_not_found_in_table(
-                        table.name(),
-                        &column_name,
-                    ))?;
-                    return Err(ResolutionFailure::reported());
-                };
-                let destination = scope
-                    .resolve_column(context, Some(alias.name()), &column_name)?
-                    .0;
-                let destination = IndirectionExpr::from_ast_sequence(
-                    assignment.indirection(),
-                    context,
-                    expression_scope,
-                    destination,
-                )?;
-                columns.push(InsertTarget::new(column, destination));
-            }
-        }
+            Self::explicit_targets(context, assignments, destination, expression_scope)?
+        };
         for target in columns.as_slice() {
-            if mode.source_is_present
-                && !mode.pending_source
+            if mode.has_resolved_source()
                 && let Some(name) = target.column().name()
-                && !table.can_assign(name)
+                && !destination.table.can_assign(name)
             {
                 context.report_analysis_problem(AnalysisProblem::insert(
                     InsertProblemKind::read_only_target(),
                     &format!("view column {name} does not accept assignments"),
                 ))?;
             }
+        }
+        Ok(columns)
+    }
+
+    fn implicit_targets(
+        context: &mut impl ParseContext,
+        destination: &InsertTargetBinding<'_, '_>,
+        mode: InsertTargetMode,
+    ) -> Result<Self, ResolutionFailure> {
+        let table = destination.table;
+        let alias = destination.alias;
+        let scope = destination.scope;
+        let mut columns = Self::default();
+        let mut index = 0;
+        while let Some(column) = table.get_column_at(index) {
+            index += 1;
+            if context.dialect() == Dialect::sqlite()
+                && column
+                    .constraints()
+                    .iter()
+                    .any(|constraint| constraint.as_generated().is_some())
+            {
+                continue;
+            }
+            let name = column.name().as_ref().expect("catalog column name");
+            let destination = scope.resolve_column(context, Some(alias.name()), name)?.0;
+            columns.push(InsertTarget::new(column, destination));
+        }
+        // PostgreSQL permits the first N implicit columns, unlike SQLite.
+        if context.dialect() == Dialect::postgres()
+            && let Some(width) = mode.implicit_width
+        {
+            columns.truncate(width);
+        }
+        if context.dialect() == Dialect::postgres()
+            && mode.has_resolved_source()
+            && let Some(support) = table.view_support()
+        {
+            let mut seen = Vec::new();
+            for target in columns.as_slice() {
+                let name = target.column().name().as_ref().expect("named destination");
+                let key = support.assignment_column(name);
+                if seen.contains(&key) {
+                    context.report_analysis_problem(AnalysisProblem::insert(
+                        InsertProblemKind::duplicate_target(),
+                        "underlying column is assigned more than once",
+                    ))?;
+                }
+                seen.push(key);
+            }
+        }
+        Ok(columns)
+    }
+
+    fn explicit_targets(
+        context: &mut impl ParseContext,
+        assignments: &[Assignment],
+        destination: &InsertTargetBinding<'_, '_>,
+        expression_scope: &ScalarAnalysisContext<'_>,
+    ) -> Result<Self, ResolutionFailure> {
+        let table = destination.table;
+        let alias = destination.alias;
+        let scope = destination.scope;
+        let mut columns = Self::default();
+        for (position, assignment) in assignments.iter().enumerate() {
+            if context.dialect() == Dialect::postgres()
+                && assignments[..position].iter().any(|previous| {
+                    Self::ast_overlaps_mapped(assignment, previous, |name| {
+                        table.view_support().map_or_else(
+                            || name.clone(),
+                            |support| support.assignment_column(name).clone(),
+                        )
+                    })
+                })
+            {
+                context.report_analysis_problem(AnalysisProblem::insert(
+                    InsertProblemKind::duplicate_target(),
+                    &format!("column {} is assigned more than once", assignment.name()),
+                ))?;
+            }
+
+            let column_name = ColumnName::from(assignment.name().as_str());
+            let Some(column) = table.get_column_def(&column_name) else {
+                context.report_analysis_problem(AnalysisProblem::column_not_found_in_table(
+                    table.name(),
+                    &column_name,
+                ))?;
+                return Err(ResolutionFailure::reported());
+            };
+            let destination = scope
+                .resolve_column(context, Some(alias.name()), &column_name)?
+                .0;
+            let destination = IndirectionExpr::from_ast_sequence(
+                assignment.indirection(),
+                context,
+                expression_scope,
+                destination,
+            )?;
+            columns.push(InsertTarget::new(column, destination));
         }
         Ok(columns)
     }

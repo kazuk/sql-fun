@@ -17,14 +17,14 @@ use ::sql_fun_sqlast::{
     sem::{ExactFunction, FunctionParam, FunctionVolatility, OwnershipIdentity, ParallelSafety},
 };
 
-pub(super) struct FunctionTarget<'a> {
+struct RoutineTarget<'a> {
     catalog: &'a dyn BaseParseContext,
     name: &'a FullName,
     routine: &'a ResolvedRoutine,
 }
 
-impl<'a> FunctionTarget<'a> {
-    pub(super) const fn new(
+impl<'a> RoutineTarget<'a> {
+    const fn new(
         catalog: &'a dyn BaseParseContext,
         name: &'a FullName,
         routine: &'a ResolvedRoutine,
@@ -81,27 +81,6 @@ impl<'a> FunctionTarget<'a> {
         DependencyIdentity::Routine(identity.into())
     }
 
-    fn result_columns(&self) -> Option<Vec<DescribeFunctionColumn>> {
-        let outputs = self.routine.overload().returning_table();
-        let columns = if outputs.is_empty() {
-            self.routine.definition().result_columns()?
-        } else {
-            &outputs
-        };
-        Some(
-            columns
-                .columns()
-                .map(|column| {
-                    let name = column.name().as_ref().map(|name| name.as_str().to_owned());
-                    let data_type = column
-                        .get_type()
-                        .map(|ty| type_reference(self.catalog, ty, column.requested_type()));
-                    DescribeFunctionColumn::new(name, data_type)
-                })
-                .collect(),
-        )
-    }
-
     fn parameter(&self, param: &FunctionParam) -> DescribeFunctionParameter {
         let mode = match param {
             FunctionParam::In(_) => DescribeFunctionMode::In,
@@ -119,11 +98,6 @@ impl<'a> FunctionTarget<'a> {
             param.default_expression().is_some(),
         )
     }
-}
-
-impl DescribeTarget for FunctionTarget<'_> {
-    type Attributes = DescribeFunctionAttributes;
-    type Children = Vec<DescribeFunctionParameter>;
 
     fn creation(&self) -> DescribeMetadata<DescribeLocation> {
         let Some(source) = self.routine.definition().source() else {
@@ -144,44 +118,15 @@ impl DescribeTarget for FunctionTarget<'_> {
         )
     }
 
-    fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
-        let definition = self.routine.definition();
-        let overload = self.routine.overload();
-        let volatility = definition.volatility().map(|value| match value {
-            FunctionVolatility::Immutable => DescribeFunctionVolatility::Immutable,
-            FunctionVolatility::Stable => DescribeFunctionVolatility::Stable,
-            FunctionVolatility::Volatile => DescribeFunctionVolatility::Volatile,
-        });
-        let language = if let Some(lookup) = definition.language() {
-            lookup.identity().map(|id| id.name().to_string())
-        } else {
-            None
-        };
-        // The catalog does not retain the complete set of declaration options.
-        Ok(DescribeMetadata::Partial(DescribeFunctionAttributes::new(
-            self.name.to_string(),
-            self.return_type(),
-            self.result_columns(),
-            overload.is_strict(),
-            overload.returns_not_null(),
-            definition.catalog_returns_set(),
-            volatility,
-            self.parallel(),
-            language,
-            self.owner(),
-            self.privileges(),
-        )))
-    }
-
-    fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
-        Ok(DescribeMetadata::Present(
+    fn children(&self) -> DescribeMetadata<Vec<DescribeFunctionParameter>> {
+        DescribeMetadata::Present(
             self.routine
                 .overload()
                 .params()
                 .iter()
                 .map(|p| self.parameter(p))
                 .collect(),
-        ))
+        )
     }
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
@@ -205,7 +150,94 @@ impl DescribeTarget for FunctionTarget<'_> {
     }
 }
 
-pub(super) struct AggregateTarget<'a>(FunctionTarget<'a>);
+pub(super) struct FunctionTarget<'a>(RoutineTarget<'a>);
+
+impl<'a> FunctionTarget<'a> {
+    pub(super) const fn new(
+        catalog: &'a dyn BaseParseContext,
+        name: &'a FullName,
+        routine: &'a ResolvedRoutine,
+    ) -> Self {
+        Self(RoutineTarget::new(catalog, name, routine))
+    }
+
+    fn result_columns(&self) -> Option<Vec<DescribeFunctionColumn>> {
+        let outputs = self.0.routine.overload().returning_table();
+        let columns = if outputs.is_empty() {
+            self.0.routine.definition().result_columns()?
+        } else {
+            &outputs
+        };
+        Some(
+            columns
+                .columns()
+                .map(|column| {
+                    let name = column.name().as_ref().map(|name| name.as_str().to_owned());
+                    let data_type = column
+                        .get_type()
+                        .map(|ty| type_reference(self.0.catalog, ty, column.requested_type()));
+                    DescribeFunctionColumn::new(name, data_type)
+                })
+                .collect(),
+        )
+    }
+}
+
+impl DescribeTarget for FunctionTarget<'_> {
+    type Attributes = DescribeFunctionAttributes;
+    type Children = Vec<DescribeFunctionParameter>;
+
+    fn creation(&self) -> DescribeMetadata<DescribeLocation> {
+        self.0.creation()
+    }
+
+    fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
+        self.0.alterations()
+    }
+
+    fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
+        let definition = self.0.routine.definition();
+        let overload = self.0.routine.overload();
+        let volatility = definition.volatility().map(|value| match value {
+            FunctionVolatility::Immutable => DescribeFunctionVolatility::Immutable,
+            FunctionVolatility::Stable => DescribeFunctionVolatility::Stable,
+            FunctionVolatility::Volatile => DescribeFunctionVolatility::Volatile,
+        });
+        let language = if let Some(lookup) = definition.language() {
+            lookup.identity().map(|id| id.name().to_string())
+        } else {
+            None
+        };
+        // The catalog does not retain the complete set of declaration options.
+        Ok(DescribeMetadata::Partial(DescribeFunctionAttributes::new(
+            self.0.name.to_string(),
+            self.0.return_type(),
+            self.result_columns(),
+            overload.is_strict(),
+            overload.returns_not_null(),
+            definition.catalog_returns_set(),
+            volatility,
+            self.0.parallel(),
+            language,
+            self.0.owner(),
+            self.0.privileges(),
+        )))
+    }
+
+    fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
+        Ok(self.0.children())
+    }
+
+    fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+        self.0.dependencies()
+    }
+
+    fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+        self.0.dependents()
+    }
+}
+
+pub(super) struct AggregateTarget<'a>(RoutineTarget<'a>);
 
 impl<'a> AggregateTarget<'a> {
     pub(super) const fn new(
@@ -213,36 +245,43 @@ impl<'a> AggregateTarget<'a> {
         name: &'a FullName,
         routine: &'a ResolvedRoutine,
     ) -> Self {
-        Self(FunctionTarget::new(catalog, name, routine))
+        Self(RoutineTarget::new(catalog, name, routine))
     }
 
     fn support(&self) -> DescribeMetadata<DescribeAggregateSupport> {
-        let definition = self.0.routine.definition();
-        if !definition.has_aggregate_support() {
+        let Some(support) = self.0.routine.definition().aggregate_support() else {
             return DescribeMetadata::NotRetained;
-        }
+        };
         let catalog = self.0.catalog;
-        let id = |function: &ExactFunction| {
-            let overload = function.overload();
-            routine_id(
+        let mut complete = true;
+        let mut id = |binding: Option<&ExactFunction>| {
+            let function = binding?;
+            let arguments = function.overload().declaration_arguments();
+            let Some(declaration) = catalog.find_exact_function(function.name(), &arguments) else {
+                complete = false;
+                return None;
+            };
+            let overload = declaration.overload();
+            Some(routine_id(
                 ListObjectKind::Function,
-                function.name(),
+                declaration.name(),
                 overload.params(),
                 overload.ret_type().as_ref(),
                 catalog,
-            )
+            ))
         };
-        DescribeMetadata::Present(DescribeAggregateSupport::new(
-            definition
-                .aggregate_state()
-                .map(|ty| type_reference(catalog, ty, None)),
-            definition.aggregate_transition().map(id),
-            definition.aggregate_final_function().map(id),
-            definition.aggregate_combine().map(id),
-            definition
-                .aggregate_sort_operator()
-                .map(ToString::to_string),
-        ))
+        let bindings = DescribeAggregateSupport::new(
+            support.state().map(|ty| type_reference(catalog, ty, None)),
+            id(support.transition()),
+            id(support.final_function()),
+            id(support.combine()),
+            support.sort_operator().map(ToString::to_string),
+        );
+        if complete {
+            DescribeMetadata::Present(bindings)
+        } else {
+            DescribeMetadata::Partial(bindings)
+        }
     }
 }
 
@@ -272,7 +311,7 @@ impl DescribeTarget for AggregateTarget<'_> {
     }
 
     fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
-        self.0.children()
+        Ok(self.0.children())
     }
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {

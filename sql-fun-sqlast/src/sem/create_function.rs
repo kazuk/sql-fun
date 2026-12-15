@@ -1,4 +1,5 @@
 mod aggregate;
+pub use self::aggregate::AggregateSupport;
 use crate::sem::{AnalysisError, traversal::SemanticVisitor};
 mod ddl;
 use crate::{

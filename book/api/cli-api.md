@@ -116,6 +116,8 @@ and uses the same signature fields as a function. When
 `attributes.value.support.status` is `present`, its `value` contains
 `state_type`, function resource IDs in `transition`, `final_function` and
 `combine`, and the name in `sort_operator`. Optional bindings can be null.
+A `partial` support record includes the available bindings. A null function
+ID in that case can also mean its declaration could not be found.
 A `not_retained` support record has no value.
 
 For tables, attributes include the retained owner, partition and row security

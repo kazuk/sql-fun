@@ -1,7 +1,18 @@
-use crate::{names::FullName, sem::TextSearchConfigurationDefinition};
+use crate::{
+    names::FullName,
+    sem::{TextSearchConfigurationDefinition, TextSearchConfigurationId},
+};
 
 /// Reads from the effective text search configuration catalog.
 pub trait TextSearchConfigurationInfoRead {
+    /// Resolve a publication only while it remains visible.
+    fn text_search_configuration_by_id(
+        &self,
+        _id: TextSearchConfigurationId,
+    ) -> Option<&TextSearchConfigurationDefinition> {
+        None
+    }
+
     /// Look up a text search configuration by its qualified name.
     fn text_search_configuration(
         &self,

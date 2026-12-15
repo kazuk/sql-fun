@@ -1,5 +1,5 @@
 use crate::sem::TableId;
-use crate::sem::{ForeignTableId, TextSearchConfigurationDefinition};
+use crate::sem::{ForeignTableId, TextSearchConfigurationId};
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
@@ -290,14 +290,13 @@ impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
 
     fn schema_text_search_configuration(
         &mut self,
-        definition: &TextSearchConfigurationDefinition,
+        id: TextSearchConfigurationId,
     ) -> Result<(), AnalysisError> {
         self.targets
-            .insert(DependencyIdentity::TextSearchConfiguration(
-                definition.clone(),
-            ));
+            .insert(DependencyIdentity::TextSearchConfiguration(id));
         Ok(())
     }
+
     fn schema_sequence(&mut self, id: SequenceId) -> Result<(), AnalysisError> {
         self.targets.insert(DependencyIdentity::Sequence(id));
         Ok(())

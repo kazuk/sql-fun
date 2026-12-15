@@ -2,9 +2,9 @@
 
 Code: `invalid_text_search_configuration`. Severity: Error.
 
-Supply one `PARSER` or `COPY` option in a PostgreSQL text search configuration
-declaration. Check the target schema and make sure a `COPY` source is visible
-at the point of declaration.
+Specify `PARSER` or `COPY` in a PostgreSQL text search configuration
+declaration. Mixing the two is invalid. Check the target schema and make
+sure every `COPY` source is visible at the point of declaration.
 
 ```sql
 CREATE TEXT SEARCH CONFIGURATION public.custom (COPY = pg_catalog.english);

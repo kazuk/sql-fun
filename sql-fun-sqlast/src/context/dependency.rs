@@ -1,6 +1,6 @@
 //! Direct, target-side catalog dependency registrations.
 
-use crate::sem::{ForeignTableId, TextSearchConfigurationDefinition};
+use crate::sem::{ForeignTableId, TextSearchConfigurationId};
 use crate::sem::{SequenceId, UserMappingIdentity};
 use crate::{
     context::{BaseParseContext, ParseContext, SchemaFileContext},
@@ -94,7 +94,7 @@ pub enum DependencyIdentity {
     /// A PostgreSQL encoding conversion by qualified name.
     Conversion(FullName),
     /// A PostgreSQL text search configuration.
-    TextSearchConfiguration(TextSearchConfigurationDefinition),
+    TextSearchConfiguration(TextSearchConfigurationId),
     /// A PostgreSQL text search dictionary.
     TextSearchDictionary(FullName),
     /// A PostgreSQL text search template.
@@ -352,7 +352,9 @@ impl DependencyIdentity {
                 }
             }
             Self::Routine(identity) => Some(identity.name()),
-            Self::TextSearchConfiguration(definition) => Some(definition.name()),
+            Self::TextSearchConfiguration(id) => {
+                Some(context.text_search_configuration_by_id(*id)?.name())
+            }
             Self::OperatorClass(name, _)
             | Self::Collation(name)
             | Self::Conversion(name)

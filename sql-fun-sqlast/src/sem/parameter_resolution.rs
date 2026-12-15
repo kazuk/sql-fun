@@ -1060,8 +1060,23 @@ impl<'cache> ParameterResolution<'cache> {
         arguments: &[SemScalarExpr],
         comparison: bool,
     ) -> Result<(usize, InputTypeConstraint), AnalysisError> {
-        use crate::sem::MinMaxExpr;
         self.bindings.common_type(context, self.cache, arguments);
+        let Some(choices) = self.common_type_choices(context, arguments) else {
+            return Ok(self.unresolved_common_type(context, operation, arguments, comparison));
+        };
+        let inputs = self.common_type_inputs(context, arguments, &choices);
+        let (candidate, types) = self.select_common_candidate(context, operation, &inputs);
+        let (result, domain) =
+            self.common_result(context, operation, candidate, &types, comparison)?;
+        self.constrain_common_inputs(context, operation, &inputs, result, &domain);
+        Ok((result, domain))
+    }
+
+    fn common_type_choices(
+        &mut self,
+        context: &mut impl ParseContext,
+        arguments: &[SemScalarExpr],
+    ) -> Option<InputTypeConstraint> {
         let mut choices = std::collections::HashSet::new();
         for argument in arguments {
             if let Some(ty) = SemScalarExpr::common_type_input(argument)
@@ -1076,38 +1091,55 @@ impl<'cache> ParameterResolution<'cache> {
                 choices.extend(types.iter().map(|ty| ty.as_ref().clone()));
             }
         }
-        if choices.is_empty()
-            && arguments
-                .iter()
-                .all(|argument| argument.constraint_node().is_none())
-        {
-            let domain = InputTypeConstraint::exact(&PgBuiltInType::text());
-            return Ok((self.graph.node(&domain), domain));
-        }
         if choices.is_empty() {
-            let nodes: Vec<_> = arguments
-                .iter()
-                .map(|argument| {
-                    argument.constraint_node().unwrap_or_else(|| {
-                        self.graph
-                            .node(&InputTypeConstraint::exact(&CommonType::unknown()))
-                    })
-                })
-                .collect();
-            let node = self
-                .graph
-                .common_type(context, &nodes, comparison, operation);
-            return Ok((node, InputTypeConstraint::any()));
+            return None;
         }
         for target in choices.clone() {
             choices.extend(self.cache.cast_sources(context, &target, false));
         }
-        let choices = InputTypeConstraint::types(choices).bind_if_known(context);
-        let mut nodes = Vec::new();
-        let mut domains = Vec::new();
+        Some(InputTypeConstraint::types(choices).bind_if_known(context))
+    }
+
+    fn unresolved_common_type(
+        &mut self,
+        context: &mut impl ParseContext,
+        operation: &str,
+        arguments: &[SemScalarExpr],
+        comparison: bool,
+    ) -> (usize, InputTypeConstraint) {
+        if arguments
+            .iter()
+            .all(|argument| argument.constraint_node().is_none())
+        {
+            let domain = InputTypeConstraint::exact(&PgBuiltInType::text());
+            return (self.graph.node(&domain), domain);
+        }
+
+        let nodes: Vec<_> = arguments
+            .iter()
+            .map(|argument| {
+                argument.constraint_node().unwrap_or_else(|| {
+                    self.graph
+                        .node(&InputTypeConstraint::exact(&CommonType::unknown()))
+                })
+            })
+            .collect();
+        let node = self
+            .graph
+            .common_type(context, &nodes, comparison, operation);
+        (node, InputTypeConstraint::any())
+    }
+
+    fn common_type_inputs(
+        &mut self,
+        context: &mut impl ParseContext,
+        arguments: &[SemScalarExpr],
+        choices: &InputTypeConstraint,
+    ) -> Vec<(usize, InputTypeConstraint)> {
+        let mut inputs = Vec::with_capacity(arguments.len());
         for argument in arguments {
             let node = if let Some(node) = argument.constraint_node() {
-                self.graph.restrict_in_catalog(node, &choices, context);
+                self.graph.restrict_in_catalog(node, choices, context);
                 node
             } else {
                 self.graph.node(
@@ -1124,15 +1156,23 @@ impl<'cache> ParameterResolution<'cache> {
                         .unwrap_or_else(InputTypeConstraint::any),
                 )
             };
-            domains.push(self.graph.domain(node).clone());
-            nodes.push(node);
+            inputs.push((node, self.graph.domain(node).clone()));
         }
-        let mut candidate = nodes[0];
-        let mut candidate_types = domains[0].clone();
+        inputs
+    }
+
+    fn select_common_candidate(
+        &mut self,
+        context: &mut impl ParseContext,
+        operation: &str,
+        inputs: &[(usize, InputTypeConstraint)],
+    ) -> (usize, InputTypeConstraint) {
+        let mut candidate = inputs[0].0;
+        let mut candidate_types = inputs[0].1.clone();
         // A chain of binary selection relations keeps growth polynomial in the
         // type universe instead of enumerating every argument tuple. Conversion
         // checks relate each original input to the final candidate below.
-        for (input, domain) in nodes.iter().zip(&domains).skip(1) {
+        for (input, domain) in inputs.iter().skip(1) {
             let mut alternatives = Vec::new();
             let mut targets = Vec::new();
             for left in candidate_types.admissible_types().unwrap_or(&[]) {
@@ -1162,6 +1202,18 @@ impl<'cache> ParameterResolution<'cache> {
                 .overload(&[candidate, *input, next], &alternatives, operation);
             candidate = next;
         }
+        (candidate, candidate_types)
+    }
+
+    fn common_result(
+        &mut self,
+        context: &mut impl ParseContext,
+        operation: &str,
+        candidate: usize,
+        candidate_types: &InputTypeConstraint,
+        comparison: bool,
+    ) -> Result<(usize, InputTypeConstraint), AnalysisError> {
+        use crate::sem::MinMaxExpr;
         let mut alternatives = Vec::new();
         let mut targets = Vec::new();
         let mut unordered = None;
@@ -1204,7 +1256,18 @@ impl<'cache> ParameterResolution<'cache> {
         let result = self.graph.node(&domain);
         self.graph
             .overload(&[candidate, result], &alternatives, operation);
-        for (node, input) in nodes.iter().zip(&domains) {
+        Ok((result, domain))
+    }
+
+    fn constrain_common_inputs(
+        &mut self,
+        context: &impl ParseContext,
+        operation: &str,
+        inputs: &[(usize, InputTypeConstraint)],
+        result: usize,
+        domain: &InputTypeConstraint,
+    ) {
+        for (node, input) in inputs {
             let mut alternatives = Vec::new();
             for target in domain.admissible_types().unwrap_or(&[]) {
                 let sources = input
@@ -1221,7 +1284,6 @@ impl<'cache> ParameterResolution<'cache> {
             self.graph
                 .overload(&[*node, result], &alternatives, operation);
         }
-        Ok((result, domain))
     }
 
     pub(crate) fn array(

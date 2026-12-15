@@ -53,10 +53,6 @@ pub(super) struct ResolvedRoutine {
     overload_index: usize,
 }
 
-#[expect(
-    dead_code,
-    reason = "concrete routine adapters land in follow-up issues"
-)]
 impl ResolvedRoutine {
     pub(super) const fn definition(&self) -> &CreateFunction {
         &self.definition

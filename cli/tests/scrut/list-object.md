@@ -259,8 +259,17 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >     any(.resource_id == $function_id),
 >     any(.resource_id == "table:public.entries"),
 >     any(.kind == "column" and .name == "id")'
+> "$SQL_FUN_BIN" describe-object "$function_id" |
+>   jq -r --arg index_id "$index_id" '
+>     .definition.kind, .definition.children.value[0].mode,
+>     .definition.attributes.value.volatility,
+>     (.dependents.value | any(.resource_id == $index_id))'
 true
 true
+true
+Function
+In
+Immutable
 true
 ```
 

@@ -137,17 +137,12 @@ impl SequenceOwningColumn {
                 .map(|table| {
                     SequenceOwnership::TableColumn(table.id(), self.column.clone(), ownership)
                 }),
-            Kind::View if matches!(ownership, ColumnOwnershipKind::Internal) => {
-                // Internal view dependencies are tracked separately in #1639.
-                context.report_analysis_problem(AnalysisProblem::Sequence(
-                    SequenceProblem::OwnershipMismatch,
-                ))?;
-                return Ok(None);
-            }
             Kind::View => context
                 .get_view_impl(&relation)
                 .filter(|view| view.has_column(&self.column))
-                .map(|view| SequenceOwnership::ViewColumn(view.id(), self.column.clone())),
+                .map(|view| {
+                    SequenceOwnership::ViewColumn(view.id(), self.column.clone(), ownership)
+                }),
             _ => {
                 context.report_analysis_problem(AnalysisProblem::Sequence(
                     SequenceProblem::OwningWrongKind(relation.to_string().into()),
@@ -174,13 +169,7 @@ impl SequenceOwnership {
         sequence: &FullName,
         owner: Option<&OwnerSpecification>,
     ) -> Result<bool, AnalysisError> {
-        let (relation, relation_owner) = match self {
-            Self::ViewColumn(id, _) => Self::view_owner(context, *id)?,
-            Self::Relation(id) | Self::TableColumn(id, ..) => Self::table_owner(context, *id)?,
-            Self::PendingGeneratedColumn(..) => {
-                return AnalysisError::raise_unexpected_none("bound generated sequence owner");
-            }
-        };
+        let (relation, relation_owner) = self.bound_owner(context)?;
         let same_schema =
             sequence.catalog() == relation.catalog() && sequence.schema() == relation.schema();
         let different_owners = owner.is_some_and(|owner| owner.conflicts_with(relation_owner));
@@ -191,6 +180,19 @@ impl SequenceOwnership {
             SequenceProblem::OwnershipMismatch,
         ))?;
         Ok(false)
+    }
+
+    fn bound_owner<'a>(
+        &self,
+        context: &'a impl ParseContext,
+    ) -> Result<(&'a FullName, Option<&'a OwnerSpecification>), AnalysisError> {
+        match self {
+            Self::ViewColumn(id, ..) => Self::view_owner(context, *id),
+            Self::Relation(id) | Self::TableColumn(id, ..) => Self::table_owner(context, *id),
+            Self::PendingGeneratedColumn(..) => {
+                AnalysisError::raise_unexpected_none("bound generated sequence owner")
+            }
+        }
     }
 
     fn view_owner(
@@ -215,6 +217,23 @@ impl SequenceOwnership {
 }
 
 impl CreateSequence {
+    pub(crate) fn identity_owner<'a>(
+        &self,
+        context: &'a impl ParseContext,
+    ) -> Result<Option<(&'a FullName, &ColumnName)>, AnalysisError> {
+        let Some(owner) = self
+            .owned_by
+            .as_ref()
+            .filter(|_| self.is_identity_sequence())
+        else {
+            return Ok(None);
+        };
+        let Some(column) = owner.column() else {
+            return AnalysisError::raise_unexpected_none("identity sequence owner column");
+        };
+        Ok(Some((owner.bound_owner(context)?.0, column)))
+    }
+
     pub(crate) fn permits_role_owner_change(
         &self,
         context: &mut impl ParseContext,

@@ -12,3 +12,7 @@ rejects the drop with both `RESTRICT` and `CASCADE`.
 ## How to address it
 
 Change the identity declaration on the owning column to remove the dependency.
+
+For a [cross-schema identity sequence](../sql-analysis/statements/create-table.md)
+owned by a view column, dropping the declaring table leaves the sequence
+in place. Dropping the owning view also removes the sequence.

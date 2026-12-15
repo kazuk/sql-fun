@@ -784,7 +784,7 @@ impl AlterSequence {
                 continue;
             }
             if let Some(sequence) = &sequence
-                && sequence.identity_owner().is_some()
+                && sequence.is_identity_sequence()
             {
                 context.report_analysis_problem(AnalysisProblem::Sequence(
                     SequenceProblem::AlterIdentityOwnership(sequence.name().into()),

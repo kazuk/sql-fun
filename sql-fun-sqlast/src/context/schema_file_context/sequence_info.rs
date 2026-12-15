@@ -85,7 +85,12 @@ impl SequenceInfoRead for SchemaCatalog {
                 .column_dependencies()
                 .flat_map(|column| self.registered_dependents(&column))
                 .filter_map(|edge| match edge.dependent() {
-                    DependencyIdentity::Sequence(id) if edge.kind() == DependencyKind::Owned => {
+                    DependencyIdentity::Sequence(id)
+                        if matches!(
+                            edge.kind(),
+                            DependencyKind::Owned | DependencyKind::Internal
+                        ) =>
+                    {
                         self.get_sequence_by_id(*id).map(|(_, sequence)| sequence)
                     }
                     _ => None,
@@ -523,7 +528,7 @@ impl SchemaCatalog {
                 target,
                 DependencyRegistration::new(
                     sequence,
-                    if definition.identity_owner().is_some() {
+                    if definition.is_identity_sequence() {
                         DependencyKind::Internal
                     } else {
                         DependencyKind::Owned
@@ -659,7 +664,7 @@ mod sequence_dependency_lifecycle_tests {
     use crate::{
         context::{
             BaseParseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext,
-            SequenceInfoRead, TableInfoRead,
+            SequenceInfoRead, TableInfoRead, ViewInfoRead,
             dependency::{
                 DependencyDropAnalysis, DependencyIdentity, DependencyKind, DependencyRemovalSource,
             },
@@ -725,7 +730,9 @@ mod sequence_dependency_lifecycle_tests {
         let sequence = context.get_sequence_impl(&remote).unwrap();
         let id = sequence.id();
         let column = ColumnName::from("id");
-        assert_eq!(sequence.identity_owner(), Some((owner, &column)));
+        assert!(sequence.is_identity_sequence());
+        assert_eq!(sequence.owning_table_id(), Some(owner));
+        assert_eq!(sequence.owning_column(), Some(&column));
         let edges = context.registered_dependents(&DependencyIdentity::TableColumn(owner, column));
         assert!(edges.iter().any(|edge| {
             edge.dependent() == &DependencyIdentity::Sequence(id)
@@ -738,6 +745,57 @@ mod sequence_dependency_lifecycle_tests {
         let context = apply_ownership_sql(context, "DROP TABLE other.items")?.into_context();
         assert!(context.problems().is_empty());
         assert!(context.get_sequence_impl(&remote).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn view_identity_dependency_ends_with_the_view() -> testresult::TestResult {
+        let mut context = serial::context();
+        for sql in [
+            "CREATE SCHEMA other",
+            "CREATE VIEW other.items AS SELECT 0 AS unused, 1 AS id",
+            "CREATE TABLE items (id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME other.custom_seq))",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        assert!(context.problems().is_empty());
+        for sql in [
+            "ALTER SEQUENCE other.custom_seq OWNED BY NONE",
+            "DROP SEQUENCE other.custom_seq CASCADE",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        assert_eq!(
+            context
+                .problems()
+                .iter()
+                .map(|problem| problem.code())
+                .collect::<Vec<_>>(),
+            [
+                "alter_identity_sequence_ownership",
+                "drop_identity_sequence"
+            ]
+        );
+        let view = context
+            .get_view_impl(&FullName::with_schema("other", "items"))
+            .unwrap();
+        let column = ColumnName::from("id");
+        let target = DependencyIdentity::ViewColumn(view.id(), column.clone());
+        let name = FullName::with_schema("other", "custom_seq");
+        let sequence = DependencyIdentity::Sequence(context.get_sequence_impl(&name).unwrap().id());
+        assert!(context.registered_dependents(&target).iter().any(|edge| {
+            edge.dependent() == &sequence && edge.kind() == DependencyKind::Internal
+        }));
+
+        let context = apply_ownership_sql(context, "DROP VIEW other.items")?.into_context();
+        assert_eq!(context.problems().len(), 2);
+        assert!(context.get_sequence_impl(&name).is_none());
+        assert!(context.registered_dependents(&target).is_empty());
+        assert!(context.dependency_targets(&sequence).is_empty());
+        let table = context
+            .get_table_impl(&FullName::with_schema("public", "items"))
+            .unwrap();
+        assert!(table.get_column_def(&column).unwrap().has_identity());
         Ok(())
     }
 
@@ -841,8 +899,9 @@ mod sequence_dependency_lifecycle_tests {
         );
         let identity = child.get_sequence_impl(&identity_name).unwrap();
         assert_eq!(identity.id(), identity_id);
+        assert!(identity.is_identity_sequence());
         assert_eq!(
-            identity.identity_owner(),
+            identity.owning_table_id().zip(identity.owning_column()),
             Some((table, &ColumnName::from("renamed")))
         );
         assert!(identity.alter_statements().is_empty());

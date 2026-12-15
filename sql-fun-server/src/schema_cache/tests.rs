@@ -158,6 +158,7 @@ async fn shares_prefix_and_preserves_analysis_parameter_evidence() {
 // Removed mismatch_populates_actual_hash_and_retry_reuses_result after a CI timeout.
 // Deletion commit: faa7d9a874346c54a524759fdf4c32fc1712b5db. Recover from its parent.
 
+// Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
 
 #[rstest::rstest]
 #[case::syntax("CREATE TABLE broken (id")]
@@ -399,6 +400,7 @@ async fn unspecified_search_path_shares_effective_default_identity() {
 #[rstest::rstest]
 #[case::builtin(::sql_fun_core::SchemaLevel::builtin(), 0)]
 #[case::default_sql(::sql_fun_core::SchemaLevel::default_sql(), 1)]
+// Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
 #[tokio::test]
 async fn requested_prefix_preserves_objects_cache_identity_and_excludes_later_files(
     #[case] level: ::sql_fun_core::SchemaLevel,

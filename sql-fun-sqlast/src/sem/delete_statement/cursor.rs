@@ -160,6 +160,7 @@ mod test_resolves_portal_in_current_context {
     #[case::unknown_target(None, Some(true), false)]
     #[case::unknown_eligibility(Some("items"), None, false)]
     #[case::unknown_facts(None, None, false)]
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     fn resolves_portal_in_current_context(
         #[case] target: Option<&str>,
         #[case] updatable: Option<bool>,

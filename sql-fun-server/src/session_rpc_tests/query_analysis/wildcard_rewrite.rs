@@ -25,6 +25,7 @@ const SCHEMA: &str =
 )]
 #[case::insert("INSERT INTO entries(id) VALUES (1) RETURNING *", 2, false)]
 #[case::update("UPDATE entries SET value = 1 RETURNING entries.*", 2, false)]
+// Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
 #[tokio::test(flavor = "multi_thread")]
 async fn expands_server_sql_at_the_responsible_query_level(
     #[case] sql: &str,

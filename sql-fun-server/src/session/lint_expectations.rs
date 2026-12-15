@@ -205,6 +205,7 @@ mod test_reporting {
     }
 
     #[rstest::rstest]
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     #[case::syntax_failure("SELECT FROM;")]
     #[tokio::test]
     async fn missing_observations_do_not_cancel_expectations(#[case] sql: &str) {
@@ -232,7 +233,9 @@ mod test_reporting {
     }
 
     #[rstest::rstest]
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     #[case::omitted_first("", "expect = true", 1)]
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     #[tokio::test]
     async fn duplicate_rules_keep_one_effective_expectation(
         #[case] first: &str,
@@ -336,5 +339,7 @@ mod test_reporting {
         assert_eq!(again["problems"]["total_length"], 3);
     }
 
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
 
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
 }

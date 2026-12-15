@@ -842,6 +842,7 @@ mod test_query_clause_diagnostics {
             "SELECT 1 GROUP BY 2",
             vec![crate::sem::QueryProblem::position_out_of_range(2)]
         )]
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     fn reports_structured_query_problems(
         #[case] sql: &str,
         #[case] expected: Vec<SemQueryProblem>,
@@ -1063,14 +1064,13 @@ mod test_public_postgres_entry_points_share_insert_resolution {
 mod test_rejects_invalid_structure {
     use crate::{
         ast::Dialect,
-        context::ParseContext,
         parse_statements,
         sem::SemAst,
-        test_helpers::{create_cache_context, update as test_helpers, update::catalog},
+        test_helpers::{create_cache_context, update::catalog},
     };
 
     #[cfg(feature = "sqlite")]
-    use crate::sem::SemAst as SemSemAst;
+    use crate::{context::ParseContext, sem::SemAst as SemSemAst};
 
     #[rstest::rstest]
     #[case::missing_relation("UPDATE absent SET id=1", false)]
@@ -1096,6 +1096,7 @@ mod test_rejects_invalid_structure {
         }
     }
 
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
 
     #[cfg(feature = "sqlite")]
     #[test]
@@ -1132,11 +1133,10 @@ mod test_retains_invalid_structure_as_diagnostics {
     #[cfg(feature = "sqlite")]
     use crate::sem::SemAst as SemSemAst;
     #[cfg(feature = "sqlite")]
-    use crate::{parse_statements, test_helpers::create_cache_context};
+    use crate::{context::ParseContext, parse_statements, test_helpers::create_cache_context};
 
     use crate::{
         ast::Dialect,
-        context::ParseContext,
         test_helpers::{delete as test_helpers, delete::catalog},
     };
 
@@ -1150,6 +1150,7 @@ mod test_retains_invalid_structure_as_diagnostics {
         assert!(context.reported_problem_count() > 0);
     }
 
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
 
     #[cfg(feature = "sqlite")]
     #[test]

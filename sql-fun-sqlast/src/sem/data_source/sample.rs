@@ -117,10 +117,12 @@ mod test_sampling_semantics {
     }
 
     #[rstest::rstest]
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     #[case::arity(
         "SELECT * FROM sampled TABLESAMPLE system(1,2)",
         Some("tablesample_arity")
     )]
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     #[case::missing(
         "SELECT * FROM sampled TABLESAMPLE absent507(1)",
         Some("tablesample_method_not_found")
@@ -133,6 +135,7 @@ mod test_sampling_semantics {
         "SELECT * FROM sampled TABLESAMPLE system(ROW(1,2))",
         Some("tablesample_argument_type")
     )]
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     #[case::set(
         "SELECT * FROM sampled TABLESAMPLE system(set507(1))",
         Some("tablesample_expression")

@@ -173,6 +173,7 @@ async fn failed_initialization_registers_no_collection() {
     assert_eq!(session.collection_count(), 0);
 }
 
+// Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
 
 #[rstest::rstest]
 #[case::empty("")]

@@ -866,6 +866,7 @@ mod test_resolves_array_assignment_targets {
     };
 
     #[rstest::rstest]
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     #[case::parameter_index("INSERT INTO arrays(a[$2]) VALUES($1)")]
     fn resolves_array_assignment_targets(#[case] sql: &str) {
         let (statement, context) = analyze(sql, Dialect::postgres());

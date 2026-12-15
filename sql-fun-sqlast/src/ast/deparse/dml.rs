@@ -170,44 +170,11 @@ impl Assignment {
                         "tuple assignment is missing one or more target columns",
                     );
                 };
-                let expected_source = Self::render_source(source, writer)?;
-                for (offset, member) in group.iter().enumerate() {
-                    let Some(member_value) = &member.value else {
-                        return writer.invalid(
-                            "tuple assignment",
-                            "tuple assignment is missing a source expression",
-                        );
-                    };
-                    let Some((member_source, member_column, member_count)) =
-                        member_value.multi_assignment_data()
-                    else {
-                        return writer.invalid(
-                            "tuple assignment",
-                            "tuple assignment targets must form one complete group",
-                        );
-                    };
-                    if member_column != (offset + 1) as i32 || member_count != count as i32 {
-                        return writer.invalid(
-                            "tuple assignment",
-                            "tuple assignment columns must be consecutive and have matching widths",
-                        );
-                    }
-                    if Self::render_source(member_source, writer)? != expected_source {
-                        return writer.invalid(
-                            "tuple assignment",
-                            "tuple assignment targets must share one source expression",
-                        );
-                    }
+                TupleAssignment {
+                    targets: group,
+                    source,
                 }
-                writer.sql("(");
-                for (offset, member) in group.iter().enumerate() {
-                    if offset != 0 {
-                        writer.sql(", ");
-                    }
-                    member.emit_target(writer)?;
-                }
-                writer.sql(") = ");
-                source.emit(writer)?;
+                .emit(writer)?;
                 index = end;
             } else {
                 assignment.emit(writer)?;
@@ -217,10 +184,80 @@ impl Assignment {
         Ok(())
     }
 
+    fn validate_tuple_member(
+        &self,
+        writer: &SqlWriter,
+        column: i32,
+        width: i32,
+        expected_source: &str,
+    ) -> Result<(), DeparseError> {
+        let Some(member_value) = &self.value else {
+            return writer.invalid(
+                "tuple assignment",
+                "tuple assignment is missing a source expression",
+            );
+        };
+        let Some((member_source, member_column, member_count)) =
+            member_value.multi_assignment_data()
+        else {
+            return writer.invalid(
+                "tuple assignment",
+                "tuple assignment targets must form one complete group",
+            );
+        };
+        if member_column != column || member_count != width {
+            return writer.invalid(
+                "tuple assignment",
+                "tuple assignment columns must be consecutive and have matching widths",
+            );
+        }
+        if Self::render_source(member_source, writer)? != expected_source {
+            return writer.invalid(
+                "tuple assignment",
+                "tuple assignment targets must share one source expression",
+            );
+        }
+
+        Ok(())
+    }
+
     fn render_source(source: &Expr, writer: &SqlWriter) -> Result<String, DeparseError> {
         let mut scratch = SqlWriter::new(writer.dialect());
         source.emit(&mut scratch)?;
         Ok(scratch.sql)
+    }
+}
+
+struct TupleAssignment<'a> {
+    targets: &'a [Assignment],
+    source: &'a Expr,
+}
+
+impl TupleAssignment<'_> {
+    fn validate(&self, writer: &SqlWriter) -> Result<(), DeparseError> {
+        let expected_source = Assignment::render_source(self.source, writer)?;
+        for (offset, member) in self.targets.iter().enumerate() {
+            member.validate_tuple_member(
+                writer,
+                (offset + 1) as i32,
+                self.targets.len() as i32,
+                &expected_source,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        self.validate(writer)?;
+        writer.sql("(");
+        for (offset, member) in self.targets.iter().enumerate() {
+            if offset != 0 {
+                writer.sql(", ");
+            }
+            member.emit_target(writer)?;
+        }
+        writer.sql(") = ");
+        self.source.emit(writer)
     }
 }
 

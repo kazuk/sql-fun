@@ -13,11 +13,28 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, ExtensionMembershipChange, OwnershipIdentity,
-        TextSearchConfigurationDefinition,
+        TextSearchConfigurationDefinition, TextSearchConfigurationId,
     },
 };
 
 impl TextSearchConfigurationInfoRead for SchemaCatalog {
+    fn text_search_configuration_by_id(
+        &self,
+        id: TextSearchConfigurationId,
+    ) -> Option<&TextSearchConfigurationDefinition> {
+        if let Some(local) = self
+            .text_search_configurations
+            .values()
+            .flatten()
+            .find(|entry| entry.id() == id)
+        {
+            return Some(local);
+        }
+        let inherited = self.base.text_search_configuration_by_id(id)?;
+        self.text_search_configuration(inherited.name())
+            .filter(|entry| entry.id() == id)
+    }
+
     fn text_search_configuration(
         &self,
         name: &FullName,
@@ -46,24 +63,30 @@ impl TextSearchConfigurationInfoWrite for SchemaFileContext {
 }
 
 #[derive(Debug)]
-pub(super) struct DependentTextSearchConfiguration(TextSearchConfigurationDefinition);
+pub(super) struct DependentTextSearchConfiguration {
+    id: TextSearchConfigurationId,
+    protected: bool,
+}
 
 impl DependentTextSearchConfiguration {
     pub(super) fn registration(
-        name: &TextSearchConfigurationDefinition,
+        definition: &TextSearchConfigurationDefinition,
         kind: DependencyKind,
     ) -> DependencyRegistration {
         DependencyRegistration::new(
-            DependencyIdentity::TextSearchConfiguration(name.clone()),
+            DependencyIdentity::TextSearchConfiguration(definition.id()),
             kind,
-            Arc::new(Self(name.clone())),
+            Arc::new(Self {
+                id: definition.id(),
+                protected: definition.is_protected(),
+            }),
         )
     }
 }
 
 impl CatalogDependent for DependentTextSearchConfiguration {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
-        !self.0.is_protected()
+        !self.protected
     }
 
     fn remove(
@@ -71,7 +94,11 @@ impl CatalogDependent for DependentTextSearchConfiguration {
         context: &mut SchemaFileContext,
         source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_CONFIGURATION, self.0.name());
+        let Some(definition) = context.text_search_configuration_by_id(self.id) else {
+            return Ok(());
+        };
+        let name = definition.name().clone();
+        let member = OwnershipIdentity::named(ObjectKind::TEXT_SEARCH_CONFIGURATION, &name);
         if let Some(extension) = context.extension_membership(&member) {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
@@ -81,7 +108,7 @@ impl CatalogDependent for DependentTextSearchConfiguration {
             .inner
             .catalog
             .text_search_configurations
-            .insert(self.0.name().clone(), None);
+            .insert(name, None);
         Ok(())
     }
 }
@@ -110,7 +137,7 @@ mod tests {
         let parent = parent.freeze();
         let name = FullName::with_schema("public", "src");
         let old = parent.text_search_configuration(&name).unwrap();
-        let member = DependencyIdentity::TextSearchConfiguration(old.clone());
+        let member = DependencyIdentity::TextSearchConfiguration(old.id());
         let owner = DependencyIdentity::Extension("owner_probe".into());
         let edges = parent.direct_dependencies(&member);
         assert_eq!(edges.len(), 1);
@@ -133,7 +160,10 @@ mod tests {
             "ALTER EXTENSION owner_probe DROP TEXT SEARCH CONFIGURATION public.src;",
         )?;
         assert!(detached.problems().is_empty());
-        assert_eq!(detached.text_search_configuration(&name), Some(old));
+        assert_eq!(
+            detached.text_search_configuration(&name).unwrap().id(),
+            old.id()
+        );
         assert!(detached.direct_dependencies(&member).is_empty());
         assert!(detached.direct_dependents(&owner).is_empty());
         assert!(detached.direct_dependents(&member).is_empty());
@@ -152,8 +182,26 @@ mod tests {
             "CREATE TEXT SEARCH CONFIGURATION public.src (COPY = public.snapshot);",
         )?;
         assert!(recreated.problems().is_empty());
-        assert_ne!(recreated.text_search_configuration(&name).unwrap(), old);
-        assert_eq!(parent.text_search_configuration(&name), Some(old));
+        assert_ne!(
+            recreated.text_search_configuration(&name).unwrap().id(),
+            old.id()
+        );
+        assert!(
+            recreated
+                .text_search_configuration_by_id(old.id())
+                .is_none()
+        );
+        assert_eq!(
+            parent
+                .text_search_configuration_by_id(old.id())
+                .unwrap()
+                .id(),
+            old.id()
+        );
+        assert_eq!(
+            parent.text_search_configuration(&name).unwrap().id(),
+            old.id()
+        );
         assert_eq!(parent.direct_dependencies(&member), edges);
         Ok(())
     }

@@ -181,8 +181,9 @@ pub use self::{
     },
     create_rule::{CreateRule, RuleDependencies, RuleEvent, RuleIdentity, RuleReferences},
     create_text_search_configuration::{
-        ConfigurationSource, CreateTextSearchConfiguration, TextSearchConfigurationDefinition,
-        TextSearchConfigurationFailure,
+        ConfigurationCopy, ConfigurationSource, CreateTextSearchConfiguration,
+        TextSearchConfigurationDefinition, TextSearchConfigurationFailure,
+        TextSearchConfigurationId,
     },
     create_text_search_dictionary::{
         CreateTextSearchDictionary, TextSearchDictionaryDefinition, TextSearchDictionaryFailure,

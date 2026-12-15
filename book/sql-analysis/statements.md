@@ -506,7 +506,9 @@ CREATE TEXT SEARCH CONFIGURATION public.custom (COPY = pg_catalog.english);
 ALTER EXTENSION my_extension ADD TEXT SEARCH CONFIGURATION public.custom;
 ```
 
-`COPY` requires an existing configuration. The copy remains available if
+You can repeat `COPY` or repeat `PARSER` within a declaration. The last
+value takes effect. Every `COPY` source must exist. Mixing the two options
+is invalid. The copy remains available if
 the source is later removed. With `PARSER`, analysis checks identifier syntax
 only. It does not verify parser existence or track parser dependencies.
 Analysis does not evaluate full-text function arguments or reproduce text

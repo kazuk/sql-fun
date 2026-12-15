@@ -1,4 +1,4 @@
-use crate::sem::{ForeignTableId, TextSearchConfigurationDefinition};
+use crate::sem::{ForeignTableId, TextSearchConfigurationId};
 use std::sync::Arc;
 
 use crate::{
@@ -39,7 +39,7 @@ pub(super) enum CatalogReference {
     Namespace(Arc<FullName>),
     Role(Arc<FullName>),
     Database(Arc<FullName>),
-    TextSearchConfiguration(Arc<TextSearchConfigurationDefinition>),
+    TextSearchConfiguration(TextSearchConfigurationId),
     TextSearchDictionary(Arc<FullName>),
 }
 
@@ -394,9 +394,7 @@ impl OidAliasBinding {
             OidAliasKind::Database => Self::resolve_database(context, name),
             OidAliasKind::Configuration => expand_search_path_inst(context, &name, |key| {
                 let definition = context.text_search_configuration(key)?;
-                Some(CatalogReference::TextSearchConfiguration(Arc::new(
-                    definition.clone(),
-                )))
+                Some(CatalogReference::TextSearchConfiguration(definition.id()))
             }),
             OidAliasKind::Dictionary => expand_search_path_inst(context, &name, |key| {
                 let definition = context.text_search_dictionary(key)?;
@@ -507,8 +505,8 @@ impl OidAliasBinding {
             Self::Bound(CatalogReference::Namespace(name)) => visitor.schema_namespace(name),
             Self::Bound(CatalogReference::Role(name)) => visitor.catalog_role(name),
             Self::Bound(CatalogReference::Database(name)) => visitor.catalog_database(name),
-            Self::Bound(CatalogReference::TextSearchConfiguration(name)) => {
-                visitor.schema_text_search_configuration(name)
+            Self::Bound(CatalogReference::TextSearchConfiguration(id)) => {
+                visitor.schema_text_search_configuration(*id)
             }
             Self::Bound(CatalogReference::TextSearchDictionary(name)) => {
                 visitor.schema_text_search_dictionary(name)

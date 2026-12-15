@@ -144,5 +144,36 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "repeated-copy",
+    "sql": "CREATE TEXT SEARCH CONFIGURATION another (COPY = public.keep, COPY = public.snapshot)",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "repeated-parser",
+    "sql": "CREATE TEXT SEARCH CONFIGURATION another (PARSER = first_parser, PARSER = second_parser)",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-earlier-copy",
+    "sql": "CREATE TEXT SEARCH CONFIGURATION another (COPY = missing, COPY = public.keep)",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_configuration",
+        "query_deparse"
+      ],
+      "columns": []
+    }
   }
 ]

@@ -27,10 +27,10 @@ use crate::{
         OperatorClassDefinition, OperatorDefinition, OperatorFamily, OverloadVariant,
         OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, Role, RuleIdentity,
         SamplingMethodLookup, SourcePathWithSpan, TextSearchConfigurationDefinition,
-        TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
-        TriggerIdentity, TypeDefinition, TypeReference, UserMappingIdentity, VariableSet,
-        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
-        ViewUpdateSupport, WithClause,
+        TextSearchConfigurationId, TextSearchDictionaryDefinition, TextSearchParserDefinition,
+        TextSearchTemplateDefinition, TriggerIdentity, TypeDefinition, TypeReference,
+        UserMappingIdentity, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike,
+        ViewMergeSupport, ViewUpdateSupport, WithClause,
         ownership::model_definitions,
         problem::TriggerProblem,
         search_path::{expand_search_path_inst, search_schemas},
@@ -664,6 +664,15 @@ impl<Constraints> crate::context::TextSearchParserInfoRead for TestContext<Const
 }
 
 impl<Constraints> crate::context::TextSearchConfigurationInfoRead for TestContext<Constraints> {
+    fn text_search_configuration_by_id(
+        &self,
+        id: TextSearchConfigurationId,
+    ) -> Option<&TextSearchConfigurationDefinition> {
+        self.text_search_configurations
+            .values()
+            .find(|item| item.id() == id)
+    }
+
     fn text_search_configuration(
         &self,
         name: &FullName,

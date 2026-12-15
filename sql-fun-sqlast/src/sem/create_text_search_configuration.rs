@@ -3,7 +3,7 @@
 use crate::{
     AstAndContextPair, StringSpan,
     ast::Literal,
-    ast::option_declaration::{DeclarationOptionValue, OptionDeclaration},
+    ast::option_declaration::{DeclarationOption, DeclarationOptionValue, OptionDeclaration},
     context::ParseContext,
     names::FullName,
     sem::{
@@ -17,11 +17,15 @@ use crate::{
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Catalog identity of a PostgreSQL text search configuration.
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+/// Analysis-local identity of a single configuration publication.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct TextSearchConfigurationId(u64);
+
+/// Catalog entry for a PostgreSQL text search configuration.
+#[derive(Clone, Debug)]
 pub struct TextSearchConfigurationDefinition {
     name: FullName,
-    serial: u64,
+    id: TextSearchConfigurationId,
     protected: bool,
 }
 
@@ -34,6 +38,11 @@ impl TextSearchConfigurationDefinition {
 
     pub(crate) const fn is_protected(&self) -> bool {
         self.protected
+    }
+
+    /// Stable across catalog layers until the configuration is removed.
+    pub const fn id(&self) -> TextSearchConfigurationId {
+        self.id
     }
 
     /// Qualified configuration name.
@@ -53,7 +62,7 @@ pub enum TextSearchConfigurationFailure {
     InvalidName,
     /// The creation schema could not be resolved.
     MissingCreationSchema,
-    /// Expected a single PARSER or COPY option.
+    /// Expected PARSER or COPY options of one kind.
     InvalidSource,
     /// The COPY source was not found.
     SourceNotFound,
@@ -65,7 +74,8 @@ pub enum TextSearchConfigurationFailure {
 #[derive(Clone, Debug)]
 pub struct CreateTextSearchConfiguration {
     name: Option<FullName>,
-    source: Option<ConfigurationSource>,
+    requested: Vec<String>,
+    sources: Vec<ConfigurationSource>,
     definition: Result<TextSearchConfigurationDefinition, TextSearchConfigurationFailure>,
 }
 
@@ -75,9 +85,19 @@ impl CreateTextSearchConfiguration {
         self.name.as_ref()
     }
 
-    /// Source selected by this declaration.
-    pub const fn source(&self) -> Option<&ConfigurationSource> {
-        self.source.as_ref()
+    /// Target as written, including unresolved names.
+    pub fn requested(&self) -> &[String] {
+        &self.requested
+    }
+
+    /// Analyzed source options in declaration order.
+    pub fn sources(&self) -> &[ConfigurationSource] {
+        &self.sources
+    }
+
+    /// Last supplied source, effective for an applicable declaration.
+    pub fn source(&self) -> Option<&ConfigurationSource> {
+        self.sources.last()
     }
 
     /// The reason the declaration cannot be applied, if rejected.
@@ -100,9 +120,14 @@ impl CreateTextSearchConfiguration {
         syntax: &OptionDeclaration,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
-        let mut name = None;
-        let mut source = None;
-        let definition = match resolve_definition(syntax, context, &mut name, &mut source) {
+        let target = resolve_target(syntax, context);
+        let name = target.as_ref().ok().cloned();
+        let (sources, validation) = analyze_sources(syntax, context);
+        let applicability = target.and_then(|target| {
+            validation?;
+            finish_definition(target, context)
+        });
+        let definition = match applicability {
             Ok(definition) => Ok(definition),
             Err((failure, problem)) => {
                 context.report_analysis_problem(*problem)?;
@@ -111,7 +136,8 @@ impl CreateTextSearchConfiguration {
         };
         Ok(Self {
             name,
-            source,
+            requested: syntax.name().parts().to_vec(),
+            sources,
             definition,
         })
     }
@@ -131,14 +157,89 @@ impl CreateTextSearchConfiguration {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use crate::{
+        ast::Dialect,
+        context::TextSearchConfigurationInfoRead,
+        names::FullName,
+        parse_statements,
+        sem::{ConfigurationSource, SemAst, TextSearchConfigurationFailure},
+        test_helpers::{create_cache_context, schema_creation::postgres},
+    };
+
+    #[rstest::rstest]
+    #[case::bad_target(
+        "absent",
+        "original",
+        TextSearchConfigurationFailure::MissingCreationSchema
+    )]
+    #[case::bad_copy("public", "missing", TextSearchConfigurationFailure::SourceNotFound)]
+    #[case::both(
+        "absent",
+        "missing",
+        TextSearchConfigurationFailure::MissingCreationSchema
+    )]
+    fn rejected_declarations_retain_independent_outcomes(
+        #[case] schema: &str,
+        #[case] source: &str,
+        #[case] failure: TextSearchConfigurationFailure,
+    ) -> testresult::TestResult {
+        let context =
+            postgres("CREATE TEXT SEARCH CONFIGURATION public.original (PARSER = opaque);")?;
+        let original = context
+            .text_search_configuration(&FullName::with_schema("public", "original"))
+            .unwrap()
+            .id();
+        let sql =
+            format!("CREATE TEXT SEARCH CONFIGURATION {schema}.attempt (COPY = public.{source})");
+        let syntax = parse_statements(&sql, Dialect::postgres())
+            .next()
+            .unwrap()?;
+        let result = SemAst::apply_ast_node(syntax.node(), context, &mut create_cache_context())?;
+        let SemAst::CreateTextSearchConfiguration(statement) = result.ast() else {
+            panic!("expected configuration")
+        };
+        assert_eq!(statement.requested(), [schema, "attempt"]);
+        let target = FullName::with_schema(schema, "attempt");
+        assert_eq!(
+            statement.name(),
+            if schema == "public" {
+                Some(&target)
+            } else {
+                None
+            }
+        );
+        assert_eq!(statement.failure(), Some(failure));
+        let Some(ConfigurationSource::Copy(copy)) = statement.source() else {
+            panic!("expected COPY")
+        };
+        assert_eq!(copy.requested(), ["public", source]);
+        assert_eq!(
+            copy.resolution(),
+            if source == "original" {
+                Ok(original)
+            } else {
+                Err(TextSearchConfigurationFailure::SourceNotFound)
+            }
+        );
+        assert!(statement.definition().is_none());
+        assert!(
+            result
+                .into_context()
+                .text_search_configuration(&target)
+                .is_none()
+        );
+        Ok(())
+    }
+}
+
 type Rejection = (TextSearchConfigurationFailure, Box<AnalysisProblem>);
 
-fn resolve_definition(
+fn resolve_target(
     syntax: &OptionDeclaration,
     context: &impl ParseContext,
-    resolved_name: &mut Option<FullName>,
-    source: &mut Option<ConfigurationSource>,
-) -> Result<TextSearchConfigurationDefinition, Rejection> {
+) -> Result<FullName, Rejection> {
     let target = postgres_local_name(syntax.name().parts(), context).map_err(|error| {
         TextSearchConfigurationFailure::from_name_error(
             &error,
@@ -153,9 +254,13 @@ fn resolve_definition(
         );
         TextSearchConfigurationFailure::MissingCreationSchema.problem(message, None)
     })?;
-    let name = target.replace_schema(&schema);
-    *resolved_name = Some(name.clone());
-    *source = Some(select_source(syntax, context)?);
+    Ok(target.replace_schema(&schema))
+}
+
+fn finish_definition(
+    name: FullName,
+    context: &impl ParseContext,
+) -> Result<TextSearchConfigurationDefinition, Rejection> {
     if context.text_search_configuration(&name).is_some() {
         let span = context.get_span().copied().unwrap_or_default();
         return Err((
@@ -169,7 +274,7 @@ fn resolve_definition(
     }
     Ok(TextSearchConfigurationDefinition {
         name,
-        serial: next_serial(),
+        id: TextSearchConfigurationId::allocate(),
         protected: false,
     })
 }
@@ -194,16 +299,18 @@ impl TextSearchConfigurationFailure {
     }
 }
 
-fn next_serial() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let mut current = NEXT.load(Ordering::Relaxed);
-    loop {
-        let next = current
-            .checked_add(1)
-            .expect("configuration identity counter exhausted");
-        match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
-            Ok(_) => return current,
-            Err(observed) => current = observed,
+impl TextSearchConfigurationId {
+    fn allocate() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("configuration identity counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => return Self(current),
+                Err(observed) => current = observed,
+            }
         }
     }
 }
@@ -213,49 +320,109 @@ fn next_serial() -> u64 {
 pub enum ConfigurationSource {
     /// Unresolved identifier components supplied by PARSER.
     Parser(Vec<String>),
-    /// Configuration selected when COPY was analyzed.
-    Copy(TextSearchConfigurationDefinition),
+    /// Requested COPY source and its completed lookup.
+    Copy(ConfigurationCopy),
 }
 
-fn select_source(
+/// A COPY request, including unsuccessful lookups.
+#[derive(Clone, Debug)]
+pub struct ConfigurationCopy {
+    requested: Vec<String>,
+    resolution: Result<TextSearchConfigurationId, TextSearchConfigurationFailure>,
+}
+
+impl ConfigurationCopy {
+    /// Supplied identifier components.
+    pub fn requested(&self) -> &[String] {
+        &self.requested
+    }
+
+    /// Publication selected during analysis or the lookup failure.
+    pub const fn resolution(
+        &self,
+    ) -> Result<TextSearchConfigurationId, TextSearchConfigurationFailure> {
+        self.resolution
+    }
+}
+
+fn analyze_sources(
     syntax: &OptionDeclaration,
     context: &impl ParseContext,
-) -> Result<ConfigurationSource, Rejection> {
-    let invalid = || {
-        TextSearchConfigurationFailure::InvalidSource
-            .problem("expected one PARSER or COPY identifier", None)
-    };
-    let [option] = syntax.options() else {
-        return Err(invalid());
-    };
-    if option.is_array() {
-        return Err(invalid());
-    }
-    let parts = match option.value() {
-        Some(DeclarationOptionValue::Name(name)) => name.parts().to_vec(),
-        Some(DeclarationOptionValue::Literal(Literal::String(name))) => vec![name.to_string()],
-        _ => return Err(invalid()),
-    };
-    match option.key() {
-        "parser" => Ok(ConfigurationSource::Parser(parts)),
-        "copy" => {
-            let name = postgres_local_name(&parts, context).map_err(|error| {
-                TextSearchConfigurationFailure::from_name_error(
-                    &error,
-                    TextSearchConfigurationFailure::InvalidName,
-                )
-                .problem(error.to_string(), option.location())
-            })?;
-            expand_search_path_inst(context, &name, |key| context.text_search_configuration(key))
-                .cloned()
-                .map(ConfigurationSource::Copy)
-                .ok_or_else(|| {
-                    TextSearchConfigurationFailure::SourceNotFound.problem(
-                        format!("text search configuration {name} does not exist"),
-                        option.location(),
-                    )
+) -> (Vec<ConfigurationSource>, Result<(), Rejection>) {
+    let mut sources = Vec::new();
+    let mut first_error = None;
+    for option in syntax.options() {
+        let Some(parts) = identifier(option) else {
+            first_error.get_or_insert_with(|| invalid_source(option.location()));
+            continue;
+        };
+        let source = match option.key() {
+            "parser" => ConfigurationSource::Parser(parts),
+            "copy" => {
+                let resolution =
+                    resolve_copy(&parts, option.location(), context).map_err(|error| {
+                        let failure = error.0;
+                        first_error.get_or_insert(error);
+                        failure
+                    });
+                ConfigurationSource::Copy(ConfigurationCopy {
+                    requested: parts,
+                    resolution,
                 })
-        }
-        _ => Err(invalid()),
+            }
+            _ => {
+                first_error.get_or_insert_with(|| invalid_source(option.location()));
+                continue;
+            }
+        };
+        sources.push(source);
     }
+    let has_parser = sources
+        .iter()
+        .any(|source| matches!(source, ConfigurationSource::Parser(_)));
+    let has_copy = sources
+        .iter()
+        .any(|source| matches!(source, ConfigurationSource::Copy(_)));
+    if has_parser == has_copy {
+        first_error.get_or_insert_with(|| invalid_source(None));
+    }
+    (sources, first_error.map_or(Ok(()), Err))
+}
+
+fn invalid_source(location: Option<StringSpan>) -> Rejection {
+    TextSearchConfigurationFailure::InvalidSource
+        .problem("specify PARSER or COPY, without mixing them", location)
+}
+
+fn identifier(option: &DeclarationOption) -> Option<Vec<String>> {
+    if option.is_array() {
+        return None;
+    }
+    match option.value()? {
+        DeclarationOptionValue::Name(name) => Some(name.parts().to_vec()),
+        DeclarationOptionValue::Literal(Literal::String(name)) => Some(vec![name.to_string()]),
+        _ => None,
+    }
+}
+
+fn resolve_copy(
+    parts: &[String],
+    location: Option<StringSpan>,
+    context: &impl ParseContext,
+) -> Result<TextSearchConfigurationId, Rejection> {
+    let name = postgres_local_name(parts, context).map_err(|error| {
+        TextSearchConfigurationFailure::from_name_error(
+            &error,
+            TextSearchConfigurationFailure::InvalidName,
+        )
+        .problem(error.to_string(), location)
+    })?;
+    expand_search_path_inst(context, &name, |key| context.text_search_configuration(key))
+        .map(TextSearchConfigurationDefinition::id)
+        .ok_or_else(|| {
+            TextSearchConfigurationFailure::SourceNotFound.problem(
+                format!("text search configuration {name} does not exist"),
+                location,
+            )
+        })
 }

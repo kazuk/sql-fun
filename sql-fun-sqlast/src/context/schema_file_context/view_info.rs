@@ -215,7 +215,7 @@ impl SchemaCatalog {
         let previous_defaults: Vec<_> = self
             .get_view_impl(name)
             .into_iter()
-            .flat_map(Self::view_default_identities)
+            .flat_map(ViewLike::default_identities)
             .collect();
         for default in previous_defaults {
             self.clear_dependency_sources(&default);
@@ -293,15 +293,8 @@ impl SchemaCatalog {
         self.clear_dependency_sources_matching(&relation, |kind| kind == DependencyKind::Normal);
     }
 
-    fn view_default_identities(view: &ViewLike) -> impl Iterator<Item = DependencyIdentity> + '_ {
-        view.ordinary_definition()
-            .into_iter()
-            .flat_map(CreateView::column_defaults)
-            .map(|(column, _)| DependencyIdentity::view_column_default(view.id(), column.clone()))
-    }
-
     pub(super) fn clear_view_default_dependencies(&mut self, view: &ViewLike) {
-        for default in Self::view_default_identities(view) {
+        for default in view.default_identities() {
             self.clear_dependency_sources(&default);
         }
     }

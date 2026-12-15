@@ -223,7 +223,16 @@ impl ViewLike {
         }
     }
 
-    pub(crate) fn column_dependencies(&self) -> impl Iterator<Item = DependencyIdentity> + '_ {
+    /// Dependency identities for defaults on this view’s columns.
+    pub fn default_identities(&self) -> impl Iterator<Item = DependencyIdentity> + '_ {
+        self.ordinary_definition()
+            .into_iter()
+            .flat_map(CreateView::column_defaults)
+            .map(|(column, _)| DependencyIdentity::view_column_default(self.id(), column.clone()))
+    }
+
+    /// Dependency identities for the result columns of this view.
+    pub fn column_dependencies(&self) -> impl Iterator<Item = DependencyIdentity> + '_ {
         self.result_columns()
             .column_names()
             .map(|column| DependencyIdentity::ViewColumn(self.id, column.clone()))

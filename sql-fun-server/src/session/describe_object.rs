@@ -312,7 +312,7 @@ fn reference(
         DependencyIdentity::Table(id) | DependencyIdentity::ColumnDefault(id, _) => {
             ("table", catalog.get_table_by_id(*id)?.0)
         }
-        DependencyIdentity::View(id) | DependencyIdentity::ViewDefault(id) => {
+        DependencyIdentity::View(id) | DependencyIdentity::ViewColumnDefault(id, _) => {
             let (name, view) = catalog.get_view_by_id(*id)?;
             let kind = if view.is_materialized() {
                 "materialized-view"
@@ -343,6 +343,21 @@ fn reference(
             (kind, name)
         }
         DependencyIdentity::GeneratedColumn(..)
+        | DependencyIdentity::Opaque(_)
+        | DependencyIdentity::Extension(_)
+        | DependencyIdentity::Collation(_)
+        | DependencyIdentity::AccessMethod(_)
+        | DependencyIdentity::Language(_)
+        | DependencyIdentity::EventTrigger(_)
+        | DependencyIdentity::Conversion(_)
+        | DependencyIdentity::TextSearchDictionary(_)
+        | DependencyIdentity::TextSearchTemplate(_)
+        | DependencyIdentity::TextSearchParser(_)
+        | DependencyIdentity::ForeignDataWrapper(_)
+        | DependencyIdentity::ForeignServer(_)
+        | DependencyIdentity::UserMapping(_)
+        | DependencyIdentity::OperatorFamily(_)
+        | DependencyIdentity::OperatorFamilySortMembers(_)
         | DependencyIdentity::InlineCheck(..)
         | DependencyIdentity::Cast(_)
         | DependencyIdentity::OperatorClass(..)

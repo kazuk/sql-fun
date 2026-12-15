@@ -78,43 +78,7 @@ impl TypeTokens {
             }
             let raw = &input[token.start as usize..token.end as usize];
             let result = if kind == Token::Uident {
-                let mut escape = '\\';
-                // UESCAPE belongs to this identifier, including intervening comments.
-                while source
-                    .peek()
-                    .is_some_and(|next| matches!(next.token(), Token::SqlComment | Token::CComment))
-                {
-                    source.next();
-                }
-                if source
-                    .peek()
-                    .is_some_and(|next| next.token() == Token::Uescape)
-                {
-                    source.next();
-                    while source.peek().is_some_and(|next| {
-                        matches!(next.token(), Token::SqlComment | Token::CComment)
-                    }) {
-                        source.next();
-                    }
-                    let next = source
-                        .next()
-                        .ok_or_else(|| invalid("missing UESCAPE character"))?;
-                    if next.token() != Token::Sconst {
-                        return Err(invalid("invalid UESCAPE character"));
-                    }
-                    let end = continued_literal_end(input, next.end as usize, &mut source);
-                    let decoded = escape_literal(&input[next.start as usize..end])?;
-                    let mut chars = decoded.chars();
-                    escape = chars.next().ok_or_else(|| invalid("empty UESCAPE"))?;
-                    if chars.next().is_some()
-                        || !escape.is_ascii()
-                        || escape.is_ascii_hexdigit()
-                        || escape.is_ascii_whitespace()
-                        || matches!(escape, '+' | '\'' | '"')
-                    {
-                        return Err(invalid("invalid UESCAPE character"));
-                    }
-                }
+                let escape = identifier_escape(input, &mut source)?;
                 TypeToken::identifier(postgres_identifier(&unicode_identifier(raw, escape)?)?)
             } else if kind == Token::Ident {
                 let name = if raw.starts_with('"') {
@@ -254,6 +218,49 @@ fn unicode_code(first: char, chars: &mut std::str::Chars<'_>) -> Result<u32, Ana
     Ok(value)
 }
 
+type ScanTokens = std::iter::Peekable<std::vec::IntoIter<::pg_query::protobuf::ScanToken>>;
+
+fn skip_comments(source: &mut ScanTokens) {
+    use ::pg_query::protobuf::Token;
+    while source
+        .next_if(|next| matches!(next.token(), Token::SqlComment | Token::CComment))
+        .is_some()
+    {}
+}
+
+fn identifier_escape(input: &str, source: &mut ScanTokens) -> Result<char, AnalysisError> {
+    use ::pg_query::protobuf::Token;
+    // UESCAPE belongs to this identifier, including intervening comments.
+    skip_comments(source);
+    if source
+        .next_if(|next| next.token() == Token::Uescape)
+        .is_none()
+    {
+        return Ok('\\');
+    }
+    skip_comments(source);
+    let next = source
+        .next()
+        .ok_or_else(|| invalid("missing UESCAPE character"))?;
+    if next.token() != Token::Sconst {
+        return Err(invalid("invalid UESCAPE character"));
+    }
+    let end = continued_literal_end(input, next.end as usize, source);
+    let decoded = escape_literal(&input[next.start as usize..end])?;
+    let mut chars = decoded.chars();
+    let escape = chars.next().ok_or_else(|| invalid("empty UESCAPE"))?;
+    if chars.next().is_some()
+        || !escape.is_ascii()
+        || escape.is_ascii_hexdigit()
+        || escape.is_ascii_whitespace()
+        || matches!(escape, '+' | '\'' | '"')
+    {
+        return Err(invalid("invalid UESCAPE character"));
+    }
+
+    Ok(escape)
+}
+
 fn escape_literal(raw: &str) -> Result<String, AnalysisError> {
     let escaped = raw.starts_with(['e', 'E']);
     let raw = if escaped { &raw[1..] } else { raw };
@@ -279,67 +286,66 @@ fn escape_literal(raw: &str) -> Result<String, AnalysisError> {
                 return Err(invalid("invalid UESCAPE string continuation"));
             }
         } else if escaped && character == '\\' {
-            let next = chars
-                .next()
-                .ok_or_else(|| invalid("incomplete escape string"))?;
-            let byte = match next {
-                'b' => 8,
-                'f' => 12,
-                'n' => b'\n',
-                'r' => b'\r',
-                't' => b'\t',
-                '0'..='7' => {
-                    let mut value = next.to_digit(8).unwrap_or(0);
-                    for _ in 0..2 {
-                        let Some(character) = chars.peek() else {
-                            break;
-                        };
-                        let Some(digit) = character.to_digit(8) else {
-                            break;
-                        };
-                        chars.next();
-                        value = value * 8 + digit;
-                    }
-                    (value & 255) as u8
-                }
-                'x' => {
-                    let mut value = 0;
-                    let mut count = 0;
-                    for _ in 0..2 {
-                        let Some(character) = chars.peek() else {
-                            break;
-                        };
-                        let Some(digit) = character.to_digit(16) else {
-                            break;
-                        };
-                        chars.next();
-                        value = value * 16 + digit;
-                        count += 1;
-                    }
-                    if count == 0 { b'x' } else { value as u8 }
-                }
-                'u' | 'U' => {
-                    let mut value = 0;
-                    for _ in 0..if next == 'u' { 4 } else { 8 } {
-                        let digit = next_hex_digit(&mut chars)?;
-                        value = value * 16 + digit;
-                    }
-                    let value = char::from_u32(value)
-                        .ok_or_else(|| invalid("invalid Unicode escape string"))?;
-                    output.extend_from_slice(value.encode_utf8(&mut [0; 4]).as_bytes());
-                    continue;
-                }
-                value => {
-                    output.extend_from_slice(value.encode_utf8(&mut [0; 4]).as_bytes());
-                    continue;
-                }
-            };
-            output.push(byte);
+            append_escape(&mut chars, &mut output)?;
         } else {
             output.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes());
         }
     }
     Err(invalid("unterminated UESCAPE string"))
+}
+
+fn append_escape(
+    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
+    output: &mut Vec<u8>,
+) -> Result<(), AnalysisError> {
+    let next = chars
+        .next()
+        .ok_or_else(|| invalid("incomplete escape string"))?;
+    let byte = match next {
+        'b' => 8,
+        'f' => 12,
+        'n' => b'\n',
+        'r' => b'\r',
+        't' => b'\t',
+        '0'..='7' => escape_byte(chars, 8, next.to_digit(8)).unwrap_or(0),
+        'x' => escape_byte(chars, 16, None).unwrap_or(b'x'),
+        'u' | 'U' => {
+            let mut value = 0;
+            for _ in 0..if next == 'u' { 4 } else { 8 } {
+                let digit = next_hex_digit(chars)?;
+                value = value * 16 + digit;
+            }
+            let value =
+                char::from_u32(value).ok_or_else(|| invalid("invalid Unicode escape string"))?;
+            output.extend_from_slice(value.encode_utf8(&mut [0; 4]).as_bytes());
+            return Ok(());
+        }
+        value => {
+            output.extend_from_slice(value.encode_utf8(&mut [0; 4]).as_bytes());
+            return Ok(());
+        }
+    };
+    output.push(byte);
+    Ok(())
+}
+
+// Octal escapes already consumed their first digit. Both forms allow two more.
+fn escape_byte(
+    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
+    radix: u32,
+    mut value: Option<u32>,
+) -> Option<u8> {
+    for _ in 0..2 {
+        let Some(character) = chars.peek() else {
+            break;
+        };
+        let Some(digit) = character.to_digit(radix) else {
+            break;
+        };
+        chars.next();
+        value = Some(value.unwrap_or(0) * radix + digit);
+    }
+    value.map(|number| (number & 255) as u8)
 }
 
 fn next_hex_digit(chars: &mut impl Iterator<Item = char>) -> Result<u32, AnalysisError> {
@@ -370,11 +376,7 @@ fn skip_literal_continuation_trivia(chars: &mut std::iter::Peekable<std::str::Ch
     }
 }
 
-fn continued_literal_end(
-    input: &str,
-    mut end: usize,
-    source: &mut std::iter::Peekable<std::vec::IntoIter<::pg_query::protobuf::ScanToken>>,
-) -> usize {
+fn continued_literal_end(input: &str, mut end: usize, source: &mut ScanTokens) -> usize {
     use ::pg_query::protobuf::Token;
     // Unlike the statement lexer, pg_query::scan emits line comments as tokens.
     // Rejoin only the string continuations accepted by PostgreSQL's quote rule.

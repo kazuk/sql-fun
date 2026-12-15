@@ -16,6 +16,25 @@ use crate::{
     },
 };
 
+impl ForeignKeyConstraint {
+    fn temporal_key_name(
+        &self,
+        context: &impl ParseContext,
+        pending_target: Option<&CreateTable>,
+        primary_only: bool,
+    ) -> Option<String> {
+        let id = self.target_table_id()?;
+        let columns = self.target_columns()?;
+        let table = match pending_target {
+            Some(table) => table,
+            None => context.get_table_by_id(id)?.1,
+        };
+        table
+            .matching_temporal_key(columns, primary_only)
+            .map(str::to_owned)
+    }
+}
+
 impl Constraint {
     pub(crate) fn added_ast_constraint(ast: &AstAlterCommand) -> Option<&AstTableConstraint> {
         let definition = match ast {
@@ -472,25 +491,8 @@ impl Constraint {
             key.bind_temporal_key(None);
             return Ok(());
         }
-        let identity =
-            if let (Some(id), Some(columns)) = (key.target_table_id(), key.target_columns()) {
-                let target = if let Some(pending) = pending
-                    && pending.id() == id
-                {
-                    Some(pending)
-                } else {
-                    context.get_table_by_id(id).map(|(_, table)| table)
-                };
-                if let Some(table) = target {
-                    table
-                        .matching_temporal_key(columns, primary_only)
-                        .map(str::to_owned)
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
+        let pending_target = pending.filter(|table| key.target_table_id() == Some(table.id()));
+        let identity = key.temporal_key_name(context, pending_target, primary_only);
         if !source_period && !target_period {
             if identity.is_some() {
                 context.report_analysis_problem(AnalysisProblem::ForeignKeyPeriodMismatch)?;
@@ -500,12 +502,9 @@ impl Constraint {
             return Ok(());
         }
         if identity.is_none() && key.reference_validation_passed() {
-            let target = if let Some(pending) = pending
-                && key.target_table_id() == Some(pending.id())
-            {
-                Some(pending.name().clone())
-            } else {
-                key.target_table(context)
+            let target = match pending_target {
+                Some(table) => Some(table.name().clone()),
+                None => key.target_table(context),
             };
             if let Some(target) = target {
                 context.report_analysis_problem(AnalysisProblem::ForeignKeyTemporalKeyMissing(

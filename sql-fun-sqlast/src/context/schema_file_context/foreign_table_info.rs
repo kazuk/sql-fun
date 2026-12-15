@@ -2,8 +2,9 @@ use crate::context::schema_file_context::{SchemaCatalog, SchemaFileContext};
 use crate::sem::Kind;
 use crate::sem::TypeReference;
 use crate::{
+    ast::ObjectKind,
     context::{
-        ForeignTableInfoRead, ForeignTableInfoWrite, TypeInfoRead,
+        ExtensionInfoRead, ForeignTableInfoRead, ForeignTableInfoWrite, TypeInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -12,7 +13,8 @@ use crate::{
     names::FullName,
     sem::{
         AnalysisError, CompositeFieldCollection, CompositeFieldDefinition, CreateCompositeType,
-        ForeignTableDefinition, ForeignTableId, TypeDefinition,
+        ExtensionMembershipChange, ForeignTableDefinition, ForeignTableId, OwnershipIdentity,
+        TypeDefinition,
     },
 };
 use std::sync::Arc;
@@ -108,6 +110,7 @@ impl ForeignTableInfoWrite for SchemaFileContext {
                 ),
             );
         }
+        self.record_named_extension_member(ObjectKind::FOREIGN_TABLE, table.name());
         Ok(())
     }
 }
@@ -119,13 +122,19 @@ impl CatalogDependent for ForeignTableId {
     fn remove(
         &self,
         context: &mut SchemaFileContext,
-        _source: DependencyRemovalSource<'_>,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
         let catalog = &mut context.inner.catalog;
         let Some(table) = catalog.foreign_table_by_id(*self) else {
             return Ok(());
         };
         let name = table.name().clone();
+        let member = OwnershipIdentity::named(ObjectKind::FOREIGN_TABLE, &name);
+        if let Some(extension) = catalog.extension_membership(&member) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &member, source.source_span());
+            catalog.apply_extension_membership(&change);
+        }
         if let Some(id) = catalog.type_id_impl(&name) {
             catalog.remove_named_type(id)?;
         }
@@ -139,13 +148,17 @@ impl CatalogDependent for ForeignTableId {
 #[cfg(test)]
 mod tests {
     use crate::{
+        ast::ObjectKind,
         context::{
-            BaseParseContext, ForeignTableInfoRead, ParseContext, TypeInfoRead,
-            dependency::DependencyIdentity,
+            BaseParseContext, ExtensionInfoRead, ForeignServerInfoRead, ForeignTableInfoRead,
+            ObjectInfoRead, ParseContext, TypeInfoRead, dependency::DependencyIdentity,
         },
-        names::FullName,
+        names::{FullName, SchemaName},
+        sem::OwnershipIdentity,
         test_helpers::{
-            ownership::ownership_context, schema_creation::child, statements::schema_postgres,
+            ownership::{apply_ownership_sql, ownership_context},
+            schema_creation::child,
+            statements::schema_postgres,
         },
     };
 
@@ -154,10 +167,12 @@ mod tests {
         let parent = schema_postgres(
             "
 CREATE EXTENSION wrappers;
+CREATE EXTENSION tables;
 CREATE FOREIGN DATA WRAPPER wrapper;
 ALTER EXTENSION wrappers ADD FOREIGN DATA WRAPPER wrapper;
 CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
 CREATE FOREIGN TABLE remote_data(i integer NOT NULL) SERVER srv;
+ALTER EXTENSION tables ADD FOREIGN TABLE remote_data;
 ",
             ownership_context(),
         )?
@@ -173,11 +188,22 @@ CREATE FOREIGN TABLE remote_data(i integer NOT NULL) SERVER srv;
                 .iter()
                 .any(|edge| edge.dependent() == &dependent)
         );
+        let member = OwnershipIdentity::named(ObjectKind::FOREIGN_TABLE, &name);
+        let restricted =
+            apply_ownership_sql(child(parent.clone()), "DROP EXTENSION wrappers RESTRICT")?
+                .into_context();
+        assert_eq!(restricted.problems().len(), 1);
+        assert_eq!(restricted.extension_membership(&member), Some("tables"));
+        assert!(restricted.foreign_server("srv").is_some());
+        assert!(restricted.dependency_targets(&dependent).contains(&target));
         let removed = schema_postgres("DROP EXTENSION wrappers CASCADE", child(parent.clone()))?;
+        assert!(!removed.extension_exists("tables"));
+        assert_eq!(removed.extension_membership(&member), None);
         assert!(removed.foreign_table_by_id(id).is_none());
         assert!(removed.foreign_table(&name).is_none());
         assert!(removed.get_type_impl(&name).is_none());
         assert!(removed.dependency_targets(&dependent).is_empty());
+        assert_eq!(parent.extension_membership(&member), Some("tables"));
         assert!(parent.foreign_table_by_id(id).is_some());
         assert!(parent.get_type_impl(&name).is_some());
         let recreated = schema_postgres(
@@ -186,6 +212,91 @@ CREATE FOREIGN TABLE remote_data(i integer NOT NULL) SERVER srv;
         )?;
         assert_ne!(recreated.foreign_table(&name).unwrap().id(), id);
         assert!(recreated.foreign_table_by_id(id).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn script_member_detaches_and_rejoins_before_direct_drop() -> testresult::TestResult {
+        let mut context = schema_postgres(
+            "CREATE FOREIGN DATA WRAPPER w; CREATE SERVER srv FOREIGN DATA WRAPPER w;",
+            ownership_context(),
+        )?;
+        context.enter_extension_script("tables", Some("public"));
+        let parent =
+            schema_postgres("CREATE FOREIGN TABLE f(i int) SERVER srv;", context)?.freeze();
+        let name = FullName::with_schema("public", "f");
+        let member = OwnershipIdentity::named(ObjectKind::FOREIGN_TABLE, &name);
+        let table = DependencyIdentity::ForeignTable(parent.foreign_table(&name).unwrap().id());
+        let extension = DependencyIdentity::Extension("tables".to_owned());
+        assert_eq!(parent.extension_membership(&member), Some("tables"));
+        assert!(parent.dependency_targets(&table).contains(&extension));
+        assert!(parent.dependency_targets(&extension).contains(&table));
+        let detached = schema_postgres(
+            "ALTER EXTENSION tables DROP FOREIGN TABLE public.f",
+            child(parent),
+        )?;
+        assert_eq!(detached.extension_membership(&member), None);
+        assert!(!detached.dependency_targets(&table).contains(&extension));
+        assert!(!detached.dependency_targets(&extension).contains(&table));
+        assert!(
+            detached
+                .dependency_targets(&table)
+                .contains(&DependencyIdentity::foreign_server("srv"))
+        );
+        assert!(detached.get_type_impl(&name).is_some());
+        let array = FullName::with_schema("public", "_f");
+        assert!(detached.array_type_by_catalog_name(&array).is_some());
+        let attached = schema_postgres(
+            "ALTER EXTENSION tables ADD FOREIGN TABLE f; CREATE VIEW v AS SELECT i FROM f;",
+            detached,
+        )?
+        .freeze();
+        let rejected =
+            apply_ownership_sql(child(attached.clone()), "DROP EXTENSION tables RESTRICT")?
+                .into_context();
+        assert_eq!(rejected.problems().len(), 1);
+        assert_eq!(rejected.extension_membership(&member), Some("tables"));
+        let removed = schema_postgres("DROP EXTENSION tables CASCADE", child(attached))?;
+        assert!(removed.foreign_server("srv").is_some());
+        assert!(removed.array_type_by_catalog_name(&array).is_none());
+        assert!(removed.foreign_table(&name).is_none());
+        assert!(removed.get_type_impl(&name).is_none());
+        assert_eq!(removed.extension_membership(&member), None);
+        assert!(
+            removed
+                .object_kind(&FullName::with_schema("public", "v"))
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn foreign_table_membership_respects_relation_shadowing() -> testresult::TestResult {
+        let mut context = schema_postgres(
+            "CREATE EXTENSION ext; CREATE FOREIGN DATA WRAPPER w;
+             CREATE SERVER srv FOREIGN DATA WRAPPER w;
+             CREATE SCHEMA remote; CREATE TABLE public.f(i int);
+             CREATE FOREIGN TABLE remote.f(i int) SERVER srv;",
+            ownership_context(),
+        )?;
+        context.set_search_path(&[SchemaName::from("public"), SchemaName::from("remote")]);
+        let parent = context.freeze();
+        let member = OwnershipIdentity::named(
+            ObjectKind::FOREIGN_TABLE,
+            &FullName::with_schema("remote", "f"),
+        );
+        let rejected = apply_ownership_sql(
+            child(parent.clone()),
+            "ALTER EXTENSION ext ADD FOREIGN TABLE f",
+        )?
+        .into_context();
+        assert_eq!(rejected.problems().len(), 1);
+        assert_eq!(rejected.extension_membership(&member), None);
+        let attached = schema_postgres(
+            "ALTER EXTENSION ext ADD FOREIGN TABLE remote.f",
+            child(parent),
+        )?;
+        assert_eq!(attached.extension_membership(&member), Some("ext"));
         Ok(())
     }
 }

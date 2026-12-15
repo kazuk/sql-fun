@@ -8,5 +8,15 @@
     "name": "server_removed_by_cross_extension_cascade_is_unavailable_to_membership_lookup",
     "sql": "ALTER EXTENSION cube ADD SERVER \"Project.Server\"",
     "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  },
+  {
+    "name": "removed_foreign_table_is_unavailable_to_membership_lookup",
+    "sql": "ALTER EXTENSION cube ADD FOREIGN TABLE remote_schema.remote_data",
+    "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  },
+  {
+    "name": "same_named_local_table_is_not_a_foreign_table",
+    "sql": "ALTER EXTENSION cube ADD FOREIGN TABLE remote_data",
+    "expected": {"diagnostics": ["ownership_invalid_target_kind"], "columns": []}
   }
 ]

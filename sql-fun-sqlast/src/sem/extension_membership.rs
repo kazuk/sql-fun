@@ -149,6 +149,9 @@ impl ExtensionMembershipChange {
             ObjectKind::CAST => return Self::resolve_cast(ast, context),
             ObjectKind::DOMAIN | ObjectKind::TYPE => return Self::resolve_type(ast, context),
             ObjectKind::TABLE => return Self::resolve_relation(ast, context, Kind::Table),
+            ObjectKind::FOREIGN_TABLE => {
+                return Self::resolve_relation(ast, context, Kind::ForeignTable);
+            }
             ObjectKind::VIEW => return Self::resolve_relation(ast, context, Kind::View),
             ObjectKind::MATERIALIZED_VIEW => {
                 return Self::resolve_relation(ast, context, Kind::MaterializedView);

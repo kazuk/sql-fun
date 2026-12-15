@@ -334,9 +334,12 @@ removes its mappings, including when the server is removed through its
 foreign-data wrapper. Dropping the last mapping releases that dependency.
 
 Foreign tables depending on a removed server block `RESTRICT`.
-`CASCADE` removes these tables and their row types. Direct extension membership
-for foreign tables remains separate work
-([#1537](https://github.com/kazuk/sql-fun/issues/1537)).
+`CASCADE` removes these tables and their row types. A foreign table created by an
+extension script or attached with `ALTER EXTENSION ... ADD FOREIGN TABLE`
+is removed with its extension. Its server survives unless separately removed.
+Use `ALTER EXTENSION ... DROP FOREIGN TABLE` to detach the table while keeping
+its row type and server dependency. If a server cascade reaches a foreign
+table that still belongs to another extension, it removes that extension too.
 
 Analysis retains the `HANDLER` name without resolving it to a
 function, so dropping that function cannot trigger wrapper removal through

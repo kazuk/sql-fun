@@ -402,6 +402,7 @@ impl ObjectKind {
     pub(crate) const EVENT_TRIGGER: Self = Self(15);
     pub(crate) const FOREIGN_DATA_WRAPPER: Self = Self(17);
     pub(crate) const FOREIGN_SERVER: Self = Self(18);
+    pub(crate) const FOREIGN_TABLE: Self = Self(19);
     pub(crate) const FUNCTION: Self = Self(20);
     pub(crate) const LANGUAGE: Self = Self(22);
     pub(crate) const LARGE_OBJECT: Self = Self(23);

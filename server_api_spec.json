@@ -1107,6 +1107,36 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "Invalid PostgreSQL text search configuration declaration.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidTextSearchConfiguration": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "anyOf": [
+                            {
+                              "$ref": "#/$defs/StringSpan"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "InvalidTextSearchConfiguration"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "Invalid PostgreSQL text search dictionary declaration.",
                   "type": "object",
                   "properties": {
@@ -6861,6 +6891,11 @@
                     "const": "TextSearchParser"
                   },
                   {
+                    "description": "A text search configuration definition.",
+                    "type": "string",
+                    "const": "TextSearchConfiguration"
+                  },
+                  {
                     "description": "A text search dictionary definition.",
                     "type": "string",
                     "const": "TextSearchDictionary"
@@ -8354,6 +8389,36 @@
                   },
                   "required": [
                     "InvalidConversionDeclaration"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Invalid PostgreSQL text search configuration declaration.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidTextSearchConfiguration": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "anyOf": [
+                            {
+                              "$ref": "#/$defs/StringSpan"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "InvalidTextSearchConfiguration"
                   ],
                   "additionalProperties": false
                 },
@@ -15241,6 +15306,36 @@
                   },
                   "required": [
                     "InvalidConversionDeclaration"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Invalid PostgreSQL text search configuration declaration.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidTextSearchConfiguration": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "anyOf": [
+                            {
+                              "$ref": "#/$defs/StringSpan"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "InvalidTextSearchConfiguration"
                   ],
                   "additionalProperties": false
                 },

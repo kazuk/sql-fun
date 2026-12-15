@@ -101,13 +101,15 @@ SELECT 'public."Item List"'::regclass,
 
 SQL NULL, numeric OIDs, and runtime expression values leave the object
 reference unresolved. Names absent from the selected catalog also remain
-unresolved, including builtin dictionaries absent from the catalog and
-`regconfig` names, for which the analysis catalog has no configuration
-definitions. An unvalidated type modifier in a type literal or routine or
+unresolved, including builtin dictionaries absent from the catalog.
+An unvalidated type modifier in a type literal or routine or
 operator signature leaves the object reference unresolved. Catalog coverage
 gaps are tracked in [#1557](https://github.com/kazuk/sql-fun/issues/1557).
-Text search configuration catalog support is tracked in
-[#1189](https://github.com/kazuk/sql-fun/issues/1189).
+
+A static name such as `'pg_catalog.english'::regconfig` binds to the visible
+text search configuration. A stored view retains that dependency. Numeric
+input is checked for syntax and range only. It never establishes a dependency,
+even if the number happens to identify a configuration in PostgreSQL.
 
 Table, view, materialized view, and sequence bindings retain catalog identities
 that survive supported renames. Indexes and composite backing relations are

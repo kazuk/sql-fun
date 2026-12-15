@@ -1,0 +1,148 @@
+[
+  {
+    "name": "cascade-removes-view",
+    "sql": "SELECT 1 AS value FROM public.config_view",
+    "expected": {
+      "diagnostics": [
+        "relation_not_found"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "numeric-view-survives",
+    "sql": "SELECT 1 AS value FROM public.numeric_view",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "reattached-view-survives",
+    "sql": "SELECT 1 AS value FROM public.keep_view",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "reject-restrict",
+    "sql": "DROP EXTENSION hstore RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "drop_extension_dependency"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "copy-survives",
+    "sql": "CREATE TEXT SEARCH CONFIGURATION another (COPY = public.snapshot)",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "source-removed",
+    "sql": "CREATE TEXT SEARCH CONFIGURATION another (COPY = public.\"Original\")",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_configuration",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "numeric-range",
+    "sql": "SELECT '4294967296'::regconfig AS value",
+    "expected": {
+      "diagnostics": [
+        "invalid_oid_alias_literal"
+      ],
+      "columns": [
+        {
+          "name": "value",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "regconfig",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "opaque-parser",
+    "sql": "CREATE TEXT SEARCH CONFIGURATION another (PARSER = missing)",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "conflicting-options",
+    "sql": "CREATE TEXT SEARCH CONFIGURATION another (PARSER = missing, COPY = public.keep)",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_configuration",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "protected-builtin",
+    "sql": "DROP EXTENSION cube CASCADE",
+    "expected": {
+      "diagnostics": [
+        "drop_extension_unsupported_removal"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "removable-builtin",
+    "sql": "DROP EXTENSION pg_trgm RESTRICT",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  }
+]

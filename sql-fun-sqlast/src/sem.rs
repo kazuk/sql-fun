@@ -35,6 +35,7 @@ pub(crate) mod conflict_masters;
 mod constraint;
 mod create_access_method;
 mod create_operator_class;
+mod create_text_search_configuration;
 mod create_text_search_dictionary;
 mod create_text_search_parser;
 mod create_text_search_template;
@@ -179,6 +180,10 @@ pub use self::{
         ServerWrapperResolution,
     },
     create_rule::{CreateRule, RuleDependencies, RuleEvent, RuleIdentity, RuleReferences},
+    create_text_search_configuration::{
+        ConfigurationSource, CreateTextSearchConfiguration, TextSearchConfigurationDefinition,
+        TextSearchConfigurationFailure,
+    },
     create_text_search_dictionary::{
         CreateTextSearchDictionary, TextSearchDictionaryDefinition, TextSearchDictionaryFailure,
     },
@@ -468,6 +473,8 @@ pub enum SemAst {
     CreateCollation(Box<CreateCollation>),
     /// PostgreSQL DROP COLLATION.
     DropCollation(Box<DropCollation>),
+    /// PostgreSQL CREATE TEXT SEARCH CONFIGURATION declaration.
+    CreateTextSearchConfiguration(Box<CreateTextSearchConfiguration>),
     /// PostgreSQL CREATE TEXT SEARCH DICTIONARY declaration.
     CreateTextSearchDictionary(Box<CreateTextSearchDictionary>),
     /// PostgreSQL operator class declaration.

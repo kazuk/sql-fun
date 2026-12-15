@@ -38,10 +38,10 @@ use crate::{
         OperatorDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
         OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
         ParameterConstraints, Role, RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr,
-        SourceFileHandle, SourcePathWithSpan, TextSearchDictionaryDefinition,
-        TextSearchParserDefinition, TextSearchTemplateDefinition, TriggerIdentity, TypeReference,
-        VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
-        ViewTombstone, ViewUpdateSupport,
+        SourceFileHandle, SourcePathWithSpan, TextSearchConfigurationDefinition,
+        TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
+        TriggerIdentity, TypeReference, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
+        ViewLike, ViewMergeSupport, ViewTombstone, ViewUpdateSupport,
         cast::CreateCast,
         conflict_info::infer_from_catalog,
         conflict_masters::{
@@ -84,6 +84,7 @@ mod table_info;
 mod table_rename;
 #[cfg(test)]
 mod table_rename_tests;
+mod text_search_configuration_info;
 mod text_search_dictionary_info;
 mod text_search_template_info;
 mod type_info;
@@ -179,6 +180,8 @@ pub(super) struct SchemaCatalog {
     text_search_parsers: std::collections::HashMap<FullName, Option<TextSearchParserDefinition>>,
     text_search_templates:
         std::collections::HashMap<FullName, Option<TextSearchTemplateDefinition>>,
+    text_search_configurations:
+        std::collections::HashMap<FullName, Option<TextSearchConfigurationDefinition>>,
     text_search_dictionaries:
         std::collections::HashMap<FullName, Option<TextSearchDictionaryDefinition>>,
     operator_classes: Vec<OperatorClassDefinition>,
@@ -306,6 +309,7 @@ impl SchemaCatalog {
             conversions: conversion_info::ConversionLayer::default(),
             text_search_templates: Default::default(),
             text_search_parsers: Default::default(),
+            text_search_configurations: Default::default(),
             text_search_dictionaries: Default::default(),
             operator_classes: Default::default(),
             removed_operator_classes: Default::default(),
@@ -1359,6 +1363,9 @@ impl BaseParseContext for SchemaCatalog {
         }
         for name in defined_keys(&self.text_search_templates) {
             visit(NamedCatalogKind::TextSearchTemplate, name);
+        }
+        for name in defined_keys(&self.text_search_configurations) {
+            visit(NamedCatalogKind::TextSearchConfiguration, name);
         }
         for name in defined_keys(&self.text_search_dictionaries) {
             visit(NamedCatalogKind::TextSearchDictionary, name);

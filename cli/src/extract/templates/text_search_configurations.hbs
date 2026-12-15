@@ -1,0 +1,3 @@
+{{#each this}}
+CREATE TEXT SEARCH CONFIGURATION {{ident schema}}.{{ident name}} (PARSER = {{ident parser_schema}}.{{ident parser_name}});
+{{/each}}

@@ -296,6 +296,7 @@
   - [ignored_domain_cast](diagnostics/ignored_domain_cast.md)
   - [unverified_binary_cast_compatibility](diagnostics/unverified_binary_cast_compatibility.md)
   - [opaque_do_body](diagnostics/opaque_do_body.md)
+  - [invalid_text_search_configuration](diagnostics/invalid_text_search_configuration.md)
   - [invalid_text_search_dictionary](diagnostics/invalid_text_search_dictionary.md)
   - [invalid_conversion_declaration](diagnostics/invalid_conversion_declaration.md)
   - [invalid_text_search_parser](diagnostics/invalid_text_search_parser.md)

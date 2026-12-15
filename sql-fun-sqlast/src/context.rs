@@ -30,6 +30,7 @@ mod search_path;
 mod sequence_info;
 mod source;
 mod table_info;
+mod text_search_configuration_info;
 mod text_search_dictionary_info;
 mod text_search_parser_info;
 mod text_search_template_info;
@@ -72,6 +73,9 @@ pub use self::{
     },
     table_info::{
         AlterTableApplication, AlterTableApplicationError, TableInfoRead, TableInfoWrite,
+    },
+    text_search_configuration_info::{
+        TextSearchConfigurationInfoRead, TextSearchConfigurationInfoWrite,
     },
     text_search_dictionary_info::{TextSearchDictionaryInfoRead, TextSearchDictionaryInfoWrite},
     text_search_parser_info::{TextSearchParserInfoRead, TextSearchParserInfoWrite},
@@ -131,6 +135,7 @@ pub trait ParseContext:
     + TextSearchTemplateInfoWrite
     + TextSearchParserInfoWrite
     + ConversionInfoWrite
+    + TextSearchConfigurationInfoWrite
     + TextSearchDictionaryInfoWrite
     + OperatorFamilyInfoWrite
     + TriggerInfoWrite

@@ -50,6 +50,10 @@ impl Renderer {
             ("domains", include_str!("templates/domains.hbs")),
             ("tables", include_str!("templates/tables.hbs")),
             (
+                "text_search_configurations",
+                include_str!("templates/text_search_configurations.hbs"),
+            ),
+            (
                 "access_methods",
                 include_str!("templates/access_methods.hbs"),
             ),

@@ -350,6 +350,7 @@ pub(crate) enum StatementNode {
     CreateConversion(conversion::CreateConversion),
     CreateCollation(option_declaration::OptionDeclaration, bool),
     DropCollation(DropCollation),
+    CreateTextSearchConfiguration(option_declaration::OptionDeclaration),
     CreateTextSearchDictionary(option_declaration::OptionDeclaration),
     AlterOperator(Box<AlterOperator>),
     DropOperator(DropOperator),
@@ -448,6 +449,12 @@ impl StatementNode {
 
     const fn create_text_search_parser(value: option_declaration::OptionDeclaration) -> Self {
         Self::CreateTextSearchParser(value)
+    }
+
+    const fn create_text_search_configuration(
+        value: option_declaration::OptionDeclaration,
+    ) -> Self {
+        Self::CreateTextSearchConfiguration(value)
     }
 
     const fn create_text_search_dictionary(value: option_declaration::OptionDeclaration) -> Self {

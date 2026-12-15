@@ -668,6 +668,14 @@ macro_rules! forward_catalog_reads {
             }
         }
 
+        impl crate::context::TextSearchConfigurationInfoRead for $context {
+            fn text_search_configuration(
+                &self,
+                name: &crate::names::FullName,
+            ) -> Option<&crate::sem::TextSearchConfigurationDefinition> {
+                self.$catalog().text_search_configuration(name)
+            }
+        }
         impl crate::context::TextSearchDictionaryInfoRead for $context {
             fn text_search_dictionary(
                 &self,

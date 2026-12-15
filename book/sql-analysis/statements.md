@@ -299,8 +299,8 @@ object to belong to the named extension and leaves its definition available.
 Subsequent statements see the revised membership.
 
 Analysis stops on TRANSFORM targets
-([#1187](https://github.com/kazuk/sql-fun/issues/1187)) and on foreign tables,
-text search configurations, and array types whose PostgreSQL catalog identities
+([#1187](https://github.com/kazuk/sql-fun/issues/1187)) and on foreign tables
+and array types whose PostgreSQL catalog identities
 are unavailable
 ([#1189](https://github.com/kazuk/sql-fun/issues/1189)).
 `sql-fun test` can analyze standalone membership statements against the
@@ -495,6 +495,28 @@ shipped catalog ([#1541](https://github.com/kazuk/sql-fun/issues/1541)).
 ([#1185](https://github.com/kazuk/sql-fun/issues/1185)).
 Query SQL rendering for parser declarations is unsupported.
 
+## PostgreSQL text search configurations
+
+Schema analysis registers configurations declared in builtin, extension and
+project SQL. For example, a project can copy a bundled configuration and
+attach the new configuration to an installed extension.
+
+```sql
+CREATE TEXT SEARCH CONFIGURATION public.custom (COPY = pg_catalog.english);
+ALTER EXTENSION my_extension ADD TEXT SEARCH CONFIGURATION public.custom;
+```
+
+`COPY` requires an existing configuration. The copy remains available if
+the source is later removed. With `PARSER`, analysis checks identifier syntax
+only. It does not verify parser existence or track parser dependencies.
+Analysis does not evaluate full-text function arguments or reproduce text
+search execution. Token mappings and dictionary dependencies are outside
+this analysis. Mapping statements such as `ALTER TEXT SEARCH CONFIGURATION
+... ADD MAPPING` are unsupported
+([#1652](https://github.com/kazuk/sql-fun/issues/1652)).
+
+Query SQL rendering for configuration declarations is unsupported.
+
 ## PostgreSQL text search dictionaries
 
 Schema analysis registers valid `CREATE TEXT SEARCH DICTIONARY` declarations
@@ -525,7 +547,7 @@ owning extension also removes the dictionary from subsequent schema analysis.
 Other dictionaries using the same template remain available unless the cascade
 also reaches them. Analysis does not yet follow configuration mappings that
 use a removed dictionary. See
-[#1541](https://github.com/kazuk/sql-fun/issues/1541).
+[#1652](https://github.com/kazuk/sql-fun/issues/1652).
 
 Query SQL rendering for dictionary declarations is unsupported.
 

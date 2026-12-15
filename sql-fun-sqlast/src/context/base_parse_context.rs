@@ -15,8 +15,9 @@ use crate::{
         EventTriggerInfoRead, ForeignDataWrapperInfoRead, ForeignServerInfoRead, FunctionInfoRead,
         GetSourcePathWithSpanOpt, IndexInfoRead, OperatorFamilyInfoRead, OperatorInfoRead,
         RuleInfoRead, SearchPathRead, SequenceInfoRead, TableInfoRead,
-        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
-        TransformationInfoRead, TriggerInfoRead, TypeInfoRead, ViewInfoRead,
+        TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead, TextSearchParserInfoRead,
+        TextSearchTemplateInfoRead, TransformationInfoRead, TriggerInfoRead, TypeInfoRead,
+        ViewInfoRead,
         dependency::{DependencyEdge, DependencyIdentity, DependencyRegistration},
     },
     names::{FullName, OperatorName, TableName, ViewName},
@@ -52,6 +53,8 @@ pub enum NamedCatalogKind<'a> {
     TextSearchTemplate,
     /// A PostgreSQL text search parser.
     TextSearchParser,
+    /// A text search configuration.
+    TextSearchConfiguration,
     /// A text search dictionary.
     TextSearchDictionary,
     /// A rule scoped to its owning relation.
@@ -94,6 +97,7 @@ pub trait BaseParseContext:
     + TextSearchTemplateInfoRead
     + TextSearchParserInfoRead
     + ConversionInfoRead
+    + TextSearchConfigurationInfoRead
     + TextSearchDictionaryInfoRead
     + OperatorFamilyInfoRead
     + TriggerInfoRead

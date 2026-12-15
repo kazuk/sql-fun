@@ -215,6 +215,13 @@ impl ExtensionMembershipChange {
                     context.text_search_template(name).map(|item| item.name())
                 }));
             }
+            ObjectKind::TEXT_SEARCH_CONFIGURATION => {
+                return Ok(Self::resolve_catalog_name(ast, context, |name| {
+                    context
+                        .text_search_configuration(name)
+                        .map(|item| item.name())
+                }));
+            }
             ObjectKind::TEXT_SEARCH_DICTIONARY => {
                 return Ok(Self::resolve_catalog_name(ast, context, |name| {
                     context.text_search_dictionary(name).map(|item| item.name())

@@ -194,6 +194,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [sqlite_vacuum_destination_not_text](sqlite_vacuum_destination_not_text.md)
 - [invalid_language_declaration](invalid_language_declaration.md)
 - [invalid_operator_declaration](invalid_operator_declaration.md)
+- [invalid_text_search_configuration](invalid_text_search_configuration.md)
 - [invalid_text_search_dictionary](invalid_text_search_dictionary.md)
 - [invalid_conversion_declaration](invalid_conversion_declaration.md)
 - [invalid_text_search_parser](invalid_text_search_parser.md)

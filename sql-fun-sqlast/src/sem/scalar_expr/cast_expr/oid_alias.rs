@@ -1,4 +1,4 @@
-use crate::sem::ForeignTableId;
+use crate::sem::{ForeignTableId, TextSearchConfigurationDefinition};
 use std::sync::Arc;
 
 use crate::{
@@ -39,6 +39,7 @@ pub(super) enum CatalogReference {
     Namespace(Arc<FullName>),
     Role(Arc<FullName>),
     Database(Arc<FullName>),
+    TextSearchConfiguration(Arc<TextSearchConfigurationDefinition>),
     TextSearchDictionary(Arc<FullName>),
 }
 
@@ -391,13 +392,18 @@ impl OidAliasBinding {
                 .role_by_name(local)
                 .map(|_| CatalogReference::Role(Arc::new(name))),
             OidAliasKind::Database => Self::resolve_database(context, name),
+            OidAliasKind::Configuration => expand_search_path_inst(context, &name, |key| {
+                let definition = context.text_search_configuration(key)?;
+                Some(CatalogReference::TextSearchConfiguration(Arc::new(
+                    definition.clone(),
+                )))
+            }),
             OidAliasKind::Dictionary => expand_search_path_inst(context, &name, |key| {
                 let definition = context.text_search_dictionary(key)?;
                 Some(CatalogReference::TextSearchDictionary(Arc::new(
                     definition.name().clone(),
                 )))
             }),
-            // The analysis catalog has no text search configuration lookup.
             _ => None,
         })
     }
@@ -501,6 +507,9 @@ impl OidAliasBinding {
             Self::Bound(CatalogReference::Namespace(name)) => visitor.schema_namespace(name),
             Self::Bound(CatalogReference::Role(name)) => visitor.catalog_role(name),
             Self::Bound(CatalogReference::Database(name)) => visitor.catalog_database(name),
+            Self::Bound(CatalogReference::TextSearchConfiguration(name)) => {
+                visitor.schema_text_search_configuration(name)
+            }
             Self::Bound(CatalogReference::TextSearchDictionary(name)) => {
                 visitor.schema_text_search_dictionary(name)
             }

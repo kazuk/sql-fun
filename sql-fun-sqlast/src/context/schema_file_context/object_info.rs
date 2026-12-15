@@ -6,8 +6,8 @@ use crate::{
     context::{
         AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
         ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, SequenceInfoRead, TableInfoRead,
-        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
-        TypeInfoRead, ViewInfoRead,
+        TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead, TextSearchParserInfoRead,
+        TextSearchTemplateInfoRead, TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
@@ -23,6 +23,7 @@ use crate::{
             language_info::DependentLanguage,
             sequence_info::OwnedSequence,
             table_info::DependentTable,
+            text_search_configuration_info::DependentTextSearchConfiguration,
             text_search_dictionary_info::DependentTextSearchDictionary,
             text_search_parser_info::DependentTextSearchParser,
             text_search_template_info::DependentTextSearchTemplate,
@@ -286,6 +287,12 @@ impl SchemaFileContext {
                 self.text_search_template(name)?.name(),
                 DependencyKind::ExtensionMember,
             )),
+            ObjectKind::TEXT_SEARCH_CONFIGURATION => {
+                Some(DependentTextSearchConfiguration::registration(
+                    self.text_search_configuration(name)?,
+                    DependencyKind::ExtensionMember,
+                ))
+            }
             ObjectKind::TEXT_SEARCH_DICTIONARY => {
                 Some(DependentTextSearchDictionary::registration(
                     self.text_search_dictionary(name)?.name(),

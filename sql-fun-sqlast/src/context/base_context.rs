@@ -701,6 +701,7 @@ impl crate::context::ConversionInfoRead for BaseContext {}
 
 impl crate::context::TextSearchTemplateInfoRead for BaseContext {}
 impl crate::context::TextSearchParserInfoRead for BaseContext {}
+impl crate::context::TextSearchConfigurationInfoRead for BaseContext {}
 impl crate::context::TextSearchDictionaryInfoRead for BaseContext {}
 impl crate::context::OperatorFamilyInfoRead for BaseContext {
     fn operator_families(&self) -> Vec<&OperatorFamily> {

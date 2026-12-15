@@ -752,6 +752,31 @@ impl TypeName {
     }
 }
 
+fn sqlite_type_quote(byte: u8) -> Option<char> {
+    match byte {
+        b'"' | b'\'' | b'`' | b'[' => Some(char::from(byte)),
+        _ => None,
+    }
+}
+
+fn sqlite_quoted_name_end(bytes: &[u8], start: usize) -> Result<usize, AnalysisError> {
+    let opening = bytes[start];
+    let closing = if opening == b'[' { b']' } else { opening };
+    let mut cursor = start + 1;
+    while let Some(&byte) = bytes.get(cursor) {
+        cursor += 1;
+        if byte != closing {
+            continue;
+        }
+        if opening != b'[' && bytes.get(cursor) == Some(&closing) {
+            cursor += 1;
+            continue;
+        }
+        return Ok(cursor);
+    }
+    AnalysisError::raise_unexpected_input("SQLite type name quoting")
+}
+
 fn decode_sqlite_type_name_parts(
     raw: &str,
 ) -> Result<(String, Vec<SqliteTypeNamePart>), AnalysisError> {
@@ -769,38 +794,10 @@ fn decode_sqlite_type_name_parts(
             break;
         }
 
-        let quote = match bytes[cursor] {
-            b'"' => Some('"'),
-            b'\'' => Some('\''),
-            b'`' => Some('`'),
-            b'[' => Some('['),
-            _ => None,
-        };
-        let name = if let Some(quote) = quote {
+        let quote = sqlite_type_quote(bytes[cursor]);
+        let name = if quote.is_some() {
             let start = cursor;
-            cursor += 1;
-            let mut closed = false;
-            while cursor < bytes.len() {
-                if quote == '[' {
-                    if bytes[cursor] == b']' {
-                        cursor += 1;
-                        closed = true;
-                        break;
-                    }
-                } else if bytes[cursor] == quote as u8 {
-                    if bytes.get(cursor + 1) == Some(&(quote as u8)) {
-                        cursor += 2;
-                        continue;
-                    }
-                    cursor += 1;
-                    closed = true;
-                    break;
-                }
-                cursor += 1;
-            }
-            if !closed {
-                return AnalysisError::raise_unexpected_input("SQLite type name quoting");
-            }
+            cursor = sqlite_quoted_name_end(bytes, start)?;
             ::turso_parser::ast::Name::from_string(&raw[start..cursor])
                 .as_str()
                 .to_owned()
@@ -808,7 +805,7 @@ fn decode_sqlite_type_name_parts(
             let start = cursor;
             while cursor < bytes.len()
                 && !bytes[cursor].is_ascii_whitespace()
-                && !matches!(bytes[cursor], b'"' | b'\'' | b'`' | b'[')
+                && sqlite_type_quote(bytes[cursor]).is_none()
                 && bytes.get(cursor..cursor + 2) != Some(b"/*")
                 && bytes.get(cursor..cursor + 2) != Some(b"--")
             {
@@ -843,35 +840,8 @@ fn sqlite_type_modifier_opening(raw: &str) -> Result<Option<usize>, AnalysisErro
     let mut cursor = 0;
     while cursor < bytes.len() {
         match bytes[cursor] {
-            b'"' | b'\'' | b'`' => {
-                let quote = bytes[cursor];
-                cursor += 1;
-                let mut closed = false;
-                while cursor < bytes.len() {
-                    if bytes[cursor] == quote {
-                        if bytes.get(cursor + 1) == Some(&quote) {
-                            cursor += 2;
-                            continue;
-                        }
-                        cursor += 1;
-                        closed = true;
-                        break;
-                    }
-                    cursor += 1;
-                }
-                if !closed {
-                    return AnalysisError::raise_unexpected_input("SQLite type name quoting");
-                }
-            }
-            b'[' => {
-                cursor += 1;
-                while cursor < bytes.len() && bytes[cursor] != b']' {
-                    cursor += 1;
-                }
-                if cursor == bytes.len() {
-                    return AnalysisError::raise_unexpected_input("SQLite type name quoting");
-                }
-                cursor += 1;
+            byte if sqlite_type_quote(byte).is_some() => {
+                cursor = sqlite_quoted_name_end(bytes, cursor)?;
             }
             b'/' if bytes.get(cursor + 1) == Some(&b'*') => {
                 cursor += 2;

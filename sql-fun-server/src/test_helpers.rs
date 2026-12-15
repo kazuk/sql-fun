@@ -92,3 +92,27 @@ fn assert_source_location(location: &::serde_json::Value, expected: &str, file: 
     let end = usize::try_from(location["end"].as_u64().unwrap()).unwrap();
     assert_eq!(sql[start..end].trim().trim_end_matches(';'), expected);
 }
+
+/// Minimal PostgreSQL catalog for sequence-backed column defaults.
+pub(crate) fn sequence_default_project() -> SchemaProject {
+    let project = SchemaProject::new();
+    let builtin = project.home().join("postgres/17");
+    let types = ["int4", "int8", "text", "regclass"]
+        .map(|name| ::serde_json::json!({"schema":"pg_catalog", "name":name, "collatable":false}));
+    std::fs::write(
+        builtin.join("pg_type.json"),
+        ::serde_json::to_vec(&types).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(builtin.join("functions.json"), r#"[{"name":"nextval","overloads":[{
+        "name":"nextval","args":["regclass"],"ret":"int8","kind":"f","is_strict":true,"returns_set":false
+    }]}]"#).unwrap();
+    std::fs::write(
+        builtin.join("casts.json"),
+        r#"{"text":{"regclass":{
+        "context":"i","func":"regclass(text)","is_prefferd":false,"method":"f"
+    }}}"#,
+    )
+    .unwrap();
+    project
+}

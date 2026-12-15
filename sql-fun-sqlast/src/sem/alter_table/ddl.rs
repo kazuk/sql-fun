@@ -558,58 +558,14 @@ impl AlterObjSubCommand {
             ast.missing_ok(),
         )?;
         let mut problems = Vec::new();
-        let binding = match staged.as_ref() {
-            None => {
-                if !if_exists {
-                    problems.push(AlterColumnProblem::missing_relation());
-                }
-                ColumnAttributeBinding::missing_relation()
+        let binding = if let Some(definition) = staged.as_ref() {
+            action.bind_column(ast, definition, &column, context, &mut problems)?
+        } else {
+            if !if_exists {
+                problems.push(AlterColumnProblem::missing_relation());
             }
-            Some(definition) => match definition.get_column_def(&column) {
-                None => {
-                    problems.push(AlterColumnProblem::missing_column());
-                    ColumnAttributeBinding::missing_column()
-                }
-                Some(definition) => ColumnAttributeBinding::resolved(definition),
-            },
+            ColumnAttributeBinding::missing_relation()
         };
-        if let Some(definition) = binding.definition() {
-            if ColumnAttributeAction::ast_operation_drops_not_null(&ast.operation()) {
-                if definition.has_inline_primary_key()
-                    || staged
-                        .as_ref()
-                        .is_some_and(|table| table.primary_key_columns().contains(&&column))
-                {
-                    problems.push(AlterColumnProblem::primary_key());
-                }
-                if definition.has_identity() {
-                    problems.push(AlterColumnProblem::identity());
-                }
-                if staged.as_ref().is_some_and(|table| {
-                    table.replica_identity().requires_not_null(&column, context)
-                }) {
-                    problems.push(AlterColumnProblem::replica_identity());
-                }
-            }
-            if ColumnAttributeAction::ast_operation_drops_expression(&ast.operation()) {
-                if definition.has_virtual_generation() {
-                    problems.push(AlterColumnProblem::virtual_generated());
-                } else if !definition.has_stored_generation() && !ast.missing_ok() {
-                    problems.push(AlterColumnProblem::not_stored_generated());
-                }
-            }
-            if ColumnAttributeAction::ast_operation_sets_statistics(&ast.operation()) {
-                if definition.has_virtual_generation() {
-                    problems.push(AlterColumnProblem::virtual_generated());
-                }
-                ColumnAttributeAction::validate_ast_statistics(
-                    ast.definition(),
-                    context,
-                    &mut problems,
-                )?;
-            }
-            problems.extend(action.validate_options());
-        }
         for problem in &problems {
             context
                 .report_analysis_problem(AnalysisProblem::alter_column(table, &column, problem))?;

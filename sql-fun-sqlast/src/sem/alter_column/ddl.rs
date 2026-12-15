@@ -4,12 +4,16 @@ use crate::{
     ast::{
         AlterCommand as AstAlterCommand, Expr as AstExpr, Literal as AstLiteral,
         SyntaxOption as AstSyntaxOption, SyntaxValue as AstSyntaxValue,
-        ddl::{AlterDefinition as AstAlterDefinition, AlterOperation as AstAlterOperation},
+        ddl::{
+            AlterDefinition as AstAlterDefinition, AlterOperation as AstAlterOperation,
+            PostgresAlterCommand as AstPostgresAlterCommand,
+        },
     },
     context::ParseContext,
-    names::FullName,
+    names::{ColumnName, FullName},
     sem::{
-        AnalysisError, ColumnAttributeAction, ColumnAttributeOption, problem::AlterColumnProblem,
+        AnalysisError, ColumnAttributeAction, ColumnAttributeBinding, ColumnAttributeOption,
+        CreateTable, problem::AlterColumnProblem,
     },
 };
 
@@ -186,5 +190,49 @@ impl ColumnAttributeOption {
             AstSyntaxValue::Expression(value) => Self::value_from_ast_expression(value),
             AstSyntaxValue::Type(value) => Ok(FullName::from_ast_name(value.name())?.to_string()),
         }
+    }
+}
+
+impl ColumnAttributeAction {
+    pub(crate) fn bind_column(
+        &self,
+        ast: &AstPostgresAlterCommand,
+        table: &CreateTable,
+        column: &ColumnName,
+        context: &mut impl ParseContext,
+        problems: &mut Vec<AlterColumnProblem>,
+    ) -> Result<ColumnAttributeBinding, AnalysisError> {
+        let Some(definition) = table.get_column_def(column) else {
+            problems.push(AlterColumnProblem::missing_column());
+            return Ok(ColumnAttributeBinding::missing_column());
+        };
+        if Self::ast_operation_drops_not_null(&ast.operation()) {
+            if definition.has_inline_primary_key() || table.primary_key_columns().contains(&column)
+            {
+                problems.push(AlterColumnProblem::primary_key());
+            }
+            if definition.has_identity() {
+                problems.push(AlterColumnProblem::identity());
+            }
+            if table.replica_identity().requires_not_null(column, context) {
+                problems.push(AlterColumnProblem::replica_identity());
+            }
+        }
+        if Self::ast_operation_drops_expression(&ast.operation()) {
+            if definition.has_virtual_generation() {
+                problems.push(AlterColumnProblem::virtual_generated());
+            } else if !definition.has_stored_generation() && !ast.missing_ok() {
+                problems.push(AlterColumnProblem::not_stored_generated());
+            }
+        }
+        if Self::ast_operation_sets_statistics(&ast.operation()) {
+            if definition.has_virtual_generation() {
+                problems.push(AlterColumnProblem::virtual_generated());
+            }
+            Self::validate_ast_statistics(ast.definition(), context, problems)?;
+        }
+
+        problems.extend(self.validate_options());
+        Ok(ColumnAttributeBinding::resolved(definition))
     }
 }

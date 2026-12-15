@@ -226,6 +226,12 @@ impl ColumnCollection {
         })
     }
 
+    fn expressions_mut(&mut self) -> impl Iterator<Item = &mut TableExpression> {
+        self.0
+            .iter_mut()
+            .flat_map(ColumnDefinition::expressions_mut)
+    }
+
     pub(crate) fn named_columns(&self) -> impl Iterator<Item = (&ColumnName, &ColumnDefinition)> {
         self.0
             .iter()
@@ -1544,12 +1550,7 @@ impl CreateTable {
         self.constraints
             .values_mut()
             .filter_map(Constraint::retained_check_mut)
-            .chain(
-                self.columns
-                    .0
-                    .iter_mut()
-                    .flat_map(ColumnDefinition::expressions_mut),
-            )
+            .chain(self.columns.expressions_mut())
     }
 
     pub(crate) fn table_check_expressions(&self) -> impl Iterator<Item = (&str, &TableExpression)> {

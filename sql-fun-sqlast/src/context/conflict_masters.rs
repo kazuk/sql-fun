@@ -112,6 +112,11 @@ impl ConflictMasters {
         if !(0..=34).contains(&database.encoding()) || database.encoding_name().is_empty() {
             return Err("invalid database encoding");
         }
+        self.validate_collations(database)?;
+        self.validate_operator_classes()
+    }
+
+    fn validate_collations(&self, database: &DatabaseCollation) -> Result<(), &'static str> {
         let mut identities = HashSet::new();
         let mut has_default = false;
         for collation in &self.collations {
@@ -141,6 +146,10 @@ impl ConflictMasters {
         if !has_default {
             return Err("missing default collation definition");
         }
+        Ok(())
+    }
+
+    fn validate_operator_classes(&self) -> Result<(), &'static str> {
         if self.operator_classes.is_empty() {
             return Err("missing operator-class definitions");
         }

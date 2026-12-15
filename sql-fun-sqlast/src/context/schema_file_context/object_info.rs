@@ -40,6 +40,12 @@ impl ObjectInfoRead for SchemaCatalog {
         names.retain(|name| !self.renamed_relations.contains(name));
         self.tables.append_names(&mut names);
         self.views.append_names(&mut names);
+        names.extend(
+            self.foreign_tables
+                .values()
+                .flatten()
+                .map(|table| table.name().clone()),
+        );
         names.retain(|name| !self.renamed_relations.contains(name));
         names.retain(|name| !self.view_tombstones.contains_key(name));
         names

@@ -187,6 +187,14 @@ impl SequenceOwnership {
         context: &'a impl ParseContext,
     ) -> Result<(&'a FullName, Option<&'a OwnerSpecification>), AnalysisError> {
         match self {
+            Self::ForeignColumn(id, ..) => {
+                let Some(table) = context.foreign_table_by_id(*id) else {
+                    return AnalysisError::raise_unexpected_none(
+                        "bound sequence owning foreign table",
+                    );
+                };
+                Ok((table.name(), None))
+            }
             Self::ViewColumn(id, ..) => Self::view_owner(context, *id),
             Self::Relation(id) | Self::TableColumn(id, ..) => Self::table_owner(context, *id),
             Self::PendingGeneratedColumn(..) => {

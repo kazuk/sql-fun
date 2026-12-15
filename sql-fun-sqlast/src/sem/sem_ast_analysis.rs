@@ -1,5 +1,6 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use crate::sem::CreateForeignTable;
 use crate::{
     AstAndContextPair, CacheContext,
     ast::{Statement as AstStatement, StatementNode as AstStatementNode},
@@ -148,9 +149,9 @@ impl SemAst {
             AstStatementNode::ForeignDataWrapper(ast) => Ok(Self::CreateForeignDataWrapper(
                 Box::new(CreateForeignDataWrapper::analyze(ast, context)?),
             )),
-            AstStatementNode::ForeignTable(_) => {
-                todo!("CREATE FOREIGN TABLE interpretation (#956)")
-            }
+            AstStatementNode::ForeignTable(ast) => Ok(Self::CreateForeignTable(Box::new(
+                CreateForeignTable::analyze(ast, context)?,
+            ))),
             AstStatementNode::Query(query) => Ok(Self::select(&SelectStatement::from_ast(
                 query, context, cache,
             )?)),
@@ -298,6 +299,16 @@ impl SemAst {
                 };
                 Ok(AstAndContextPair::new(
                     Self::ObjectPrivileges(change),
+                    context,
+                ))
+            }
+            AstStatementNode::ForeignTable(ast) => {
+                let statement = CreateForeignTable::analyze(ast, &mut context)?;
+                if let Some(definition) = statement.definition() {
+                    context.register_foreign_table(definition)?;
+                }
+                Ok(AstAndContextPair::new(
+                    Self::CreateForeignTable(Box::new(statement)),
                     context,
                 ))
             }
@@ -495,8 +506,8 @@ impl SemAst {
     /// # Panics
     ///
     /// CREATE TRIGGER analysis is not implemented yet (#602 / #555).
-    /// ALTER DEFAULT PRIVILEGES and CREATE FOREIGN TABLE interpretation remains
-    /// unimplemented (#955 / #956), after syntax-version checks succeed.
+    /// ALTER DEFAULT PRIVILEGES interpretation remains
+    /// unimplemented (#955), after syntax-version checks succeed.
     /// CREATE ACCESS METHOD analysis is unimplemented (#1223).
     /// CREATE TEXT SEARCH TEMPLATE analysis and application are unimplemented (#1236).
     /// ALTER OPERATOR SET analysis is unimplemented (#1232).

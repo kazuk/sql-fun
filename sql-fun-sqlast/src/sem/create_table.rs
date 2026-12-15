@@ -226,7 +226,7 @@ impl ColumnCollection {
         })
     }
 
-    fn expressions_mut(&mut self) -> impl Iterator<Item = &mut TableExpression> {
+    pub(crate) fn expressions_mut(&mut self) -> impl Iterator<Item = &mut TableExpression> {
         self.0
             .iter_mut()
             .flat_map(ColumnDefinition::expressions_mut)

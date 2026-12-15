@@ -2,14 +2,14 @@ use crate::sem::TableId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
-    names::{ColumnName, FullName, TableName, ViewName},
+    names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CreateTrigger, DataSourceRowsFromFunc, SelectStatement,
         SemScalarExpr, ViewId, WithClause,
         data_source::{
             AliasSpec, CteDataSource, DataSource, DataSourceRowFunctions, JoinExprDataSource,
             JoinKind, SubQueryDataSource, TableDataSource, UndefinedTableFuncDataSource,
-            ViewDataSource, join_expr::JoinUsingClause,
+            ViewDataSource, foreign_table::ForeignTableDataSource, join_expr::JoinUsingClause,
         },
         problem::DeleteProblemKind,
         search_path::expand_relation_search_path,
@@ -26,6 +26,7 @@ impl DataSource {
         let target = match self {
             Self::Table(table) => table.name(context)?,
             Self::View(view) => view.name(context)?,
+            Self::ForeignTable(view) => view.name(context)?,
             _ => return None,
         };
         CreateTrigger::column(context, target, column)?
@@ -316,8 +317,10 @@ impl DataSource {
     fn from_relation_name(context: &impl ParseContext, name: &FullName, alias: &AliasSpec) -> Self {
         if let Some(table) = context.get_table_impl(name) {
             Self::bound_table(table.id(), alias)
+        } else if let Some(table) = context.foreign_table(name) {
+            Self::ForeignTable(ForeignTableDataSource::new(table.id(), alias))
         } else {
-            match context.get_view(&ViewName::from_full_name(name)) {
+            match context.get_view_impl(name) {
                 Some(view) => Self::bound_view(view.id(), alias),
                 None => Self::unknown(&name.to_string(), alias),
             }

@@ -5,6 +5,8 @@
 pub enum Kind {
     /// Table.
     Table,
+    /// Foreign table.
+    ForeignTable,
     /// Ordinary view.
     View,
     /// Materialized view.
@@ -42,7 +44,10 @@ impl Kind {
         Self::Index
     }
     pub(crate) const fn creates_row_type(self) -> bool {
-        matches!(self, Self::Table | Self::View | Self::MaterializedView)
+        matches!(
+            self,
+            Self::Table | Self::ForeignTable | Self::View | Self::MaterializedView
+        )
     }
     pub(crate) const fn permits_sqlite_noop(self, existing: Self) -> bool {
         match self {
@@ -56,6 +61,7 @@ impl std::fmt::Display for Kind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Table => "table",
+            Self::ForeignTable => "foreign table",
             Self::View => "view",
             Self::MaterializedView => "materialized view",
             Self::Sequence => "sequence",

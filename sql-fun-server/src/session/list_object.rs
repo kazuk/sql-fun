@@ -212,7 +212,7 @@ const fn named_kind(kind: NamedCatalogKind<'_>) -> ListObjectKind {
         NamedCatalogKind::OperatorFamily(..) => Wire::OperatorFamily,
         NamedCatalogKind::Schema => Wire::Schema,
         NamedCatalogKind::Type | NamedCatalogKind::Relation(Kind::CompositeType) => Wire::Type,
-        NamedCatalogKind::Relation(Kind::Table) => Wire::Table,
+        NamedCatalogKind::Relation(Kind::Table | Kind::ForeignTable) => Wire::Table,
         NamedCatalogKind::Relation(Kind::View) => Wire::View,
         NamedCatalogKind::Relation(Kind::MaterializedView) => Wire::MaterializedView,
         NamedCatalogKind::Relation(Kind::Sequence) => Wire::Sequence,

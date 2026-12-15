@@ -1,5 +1,6 @@
 //! Shared-reference and mutable semantic-tree traversal without name resolution.
 
+use crate::sem::ForeignTableId;
 use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -138,6 +139,9 @@ pub(crate) trait SemanticVisitor {
         Ok(())
     }
 
+    fn schema_foreign_table(&mut self, _id: ForeignTableId) -> Result<(), AnalysisError> {
+        Ok(())
+    }
     fn schema_view(&mut self, _id: ViewId) -> Result<(), AnalysisError> {
         Ok(())
     }

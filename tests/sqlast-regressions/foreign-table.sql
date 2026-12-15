@@ -1,0 +1,4 @@
+CREATE FOREIGN DATA WRAPPER wrapper;
+CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
+CREATE TABLE parent (id integer NOT NULL);
+CREATE FOREIGN TABLE remote_data (title text) INHERITS (parent) SERVER srv;

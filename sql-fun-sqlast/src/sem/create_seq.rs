@@ -1,5 +1,6 @@
 mod ddl;
 
+use crate::sem::ForeignTableId;
 use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
@@ -21,6 +22,7 @@ pub(crate) enum SequenceOwnership {
     Relation(TableId),
     TableColumn(TableId, ColumnName, ColumnOwnershipKind),
     PendingGeneratedColumn(ColumnName, ColumnOwnershipKind),
+    ForeignColumn(ForeignTableId, ColumnName, ColumnOwnershipKind),
     ViewColumn(ViewId, ColumnName, ColumnOwnershipKind),
 }
 
@@ -40,7 +42,9 @@ impl SequenceOwnership {
     pub(crate) const fn table_id(&self) -> Option<TableId> {
         match self {
             Self::Relation(id) | Self::TableColumn(id, ..) => Some(*id),
-            Self::ViewColumn(..) | Self::PendingGeneratedColumn(..) => None,
+            Self::ForeignColumn(..) | Self::ViewColumn(..) | Self::PendingGeneratedColumn(..) => {
+                None
+            }
         }
     }
 
@@ -54,6 +58,7 @@ impl SequenceOwnership {
     pub(crate) const fn column(&self) -> Option<&ColumnName> {
         match self {
             Self::TableColumn(_, column, _)
+            | Self::ForeignColumn(_, column, _)
             | Self::ViewColumn(_, column, _)
             | Self::PendingGeneratedColumn(column, _) => Some(column),
             Self::Relation(_) => None,
@@ -151,6 +156,9 @@ impl CreateSequence {
 
     /// Current name of the owning table in the effective catalog.
     pub fn owned_by<'a>(&self, context: &'a impl ParseContext) -> Option<&'a FullName> {
+        if let Some(id) = self.foreign_owner() {
+            return Some(context.foreign_table_by_id(id)?.name());
+        }
         Some(context.get_table_by_id(self.owning_table_id()?)?.0)
     }
 
@@ -191,6 +199,7 @@ impl CreateSequence {
             Some(
                 SequenceOwnership::TableColumn(_, _, ColumnOwnershipKind::Internal)
                     | SequenceOwnership::ViewColumn(_, _, ColumnOwnershipKind::Internal)
+                    | SequenceOwnership::ForeignColumn(_, _, ColumnOwnershipKind::Internal)
             )
         )
     }
@@ -199,6 +208,18 @@ impl CreateSequence {
         self.owned_by = Some(SequenceOwnership::PendingGeneratedColumn(column, kind));
     }
 
+    pub(crate) fn bind_foreign_owner(&mut self, id: ForeignTableId) {
+        if let Some(SequenceOwnership::PendingGeneratedColumn(column, kind)) = &self.owned_by {
+            self.owned_by = Some(SequenceOwnership::ForeignColumn(id, column.clone(), *kind));
+        }
+    }
+    pub(crate) const fn foreign_owner(&self) -> Option<ForeignTableId> {
+        if let Some(SequenceOwnership::ForeignColumn(id, _, _)) = &self.owned_by {
+            Some(*id)
+        } else {
+            None
+        }
+    }
     pub(crate) fn bind_generated_owner(&mut self, id: Option<TableId>) {
         if let Some(SequenceOwnership::PendingGeneratedColumn(column, kind)) = &self.owned_by {
             self.owned_by = id.map(|id| SequenceOwnership::TableColumn(id, column.clone(), *kind));

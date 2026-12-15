@@ -1,3 +1,5 @@
+use crate::sem::ForeignTableDefinition;
+use crate::sem::ForeignTableId;
 use crate::sem::{SequenceId, TableId};
 use crate::{
     AstAndContextPair, StringSpan,
@@ -54,6 +56,7 @@ pub struct TestContext<Constraints> {
     text_search_dictionaries: HashMap<FullName, TextSearchDictionaryDefinition>,
     event_triggers: HashMap<String, EventTriggerDefinition>,
     foreign_data_wrappers: HashMap<String, CreateForeignDataWrapper>,
+    foreign_tables: HashMap<FullName, ForeignTableDefinition>,
     foreign_servers: HashMap<String, ForeignServerDefinition>,
     user_mappings: std::collections::HashSet<UserMappingIdentity>,
     triggers: HashMap<TriggerIdentity, Option<CreateTrigger>>,
@@ -708,6 +711,24 @@ impl<Constraints> crate::context::ForeignServerInfoRead for TestContext<Constrai
     }
 }
 
+impl<Constraints> crate::context::ForeignTableInfoRead for TestContext<Constraints> {
+    fn foreign_table(&self, key: &FullName) -> Option<&ForeignTableDefinition> {
+        self.foreign_tables.get(key)
+    }
+    fn foreign_table_by_id(&self, id: ForeignTableId) -> Option<&ForeignTableDefinition> {
+        self.foreign_tables.values().find(|table| table.id() == id)
+    }
+}
+impl crate::context::ForeignTableInfoWrite for TestParseContext {
+    fn register_foreign_table(
+        &mut self,
+        table: &ForeignTableDefinition,
+    ) -> Result<(), AnalysisError> {
+        self.foreign_tables
+            .insert(table.name().clone(), table.clone());
+        Ok(())
+    }
+}
 impl crate::context::ForeignServerInfoWrite for TestParseContext {
     fn register_user_mapping(&mut self, key: &UserMappingIdentity) {
         self.user_mappings.insert(key.clone());
@@ -1149,6 +1170,7 @@ impl ParseContext for TestParseContext {
             text_search_dictionaries: self.text_search_dictionaries,
             event_triggers: self.event_triggers,
             foreign_data_wrappers: self.foreign_data_wrappers,
+            foreign_tables: self.foreign_tables,
             foreign_servers: self.foreign_servers,
             user_mappings: self.user_mappings,
             masters: self.masters,

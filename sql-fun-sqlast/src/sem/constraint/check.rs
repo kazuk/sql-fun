@@ -110,7 +110,12 @@ impl CheckConstraint {
     pub fn name(&self) -> &str {
         &self.name
     }
-    /// Completed target binding; None records a missing target.
+    // The enclosing foreign definition owns this check. A copied check must
+    // never retain a binding to the local LIKE or inheritance source.
+    pub(crate) const fn bind_foreign_row(&mut self) {
+        self.table = None;
+    }
+    /// Local table binding, absent for foreign rows and missing targets.
     pub const fn table_id(&self) -> Option<TableId> {
         self.table
     }

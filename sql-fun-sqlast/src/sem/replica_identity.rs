@@ -553,7 +553,10 @@ fn relation_behavior<'a>(
                 return definition;
             }
         }
-        Some(Kind::View | Kind::Sequence | Kind::CompositeType | Kind::Index) | None => {}
+        Some(
+            Kind::ForeignTable | Kind::View | Kind::Sequence | Kind::CompositeType | Kind::Index,
+        )
+        | None => {}
     }
     &IneligibleReplicaIdentityTarget
 }

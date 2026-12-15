@@ -175,7 +175,7 @@ mod utility_version_tests {
     #[rstest::rstest]
     #[case("ALTER DEFAULT PRIVILEGES GRANT SELECT ON LARGE OBJECTS TO PUBLIC")]
     #[case("CREATE FOREIGN TABLE f (LIKE missing) SERVER absent")]
-    fn incompatible_syntax_returns_before_unimplemented_interpretation(#[case] sql: &str) {
+    fn incompatible_syntax_returns_before_interpretation(#[case] sql: &str) {
         let statement = parse_statements(sql, Dialect::postgres())
             .next()
             .unwrap()
@@ -189,11 +189,10 @@ mod utility_version_tests {
         );
     }
 
-    #[rstest::rstest]
-    #[case::privileges("ALTER DEFAULT PRIVILEGES GRANT SELECT ON LARGE OBJECTS TO PUBLIC")]
-    #[case::foreign("CREATE FOREIGN TABLE f (LIKE missing) SERVER absent")]
+    #[test]
     #[should_panic(expected = "interpretation")]
-    fn compatible_syntax_retains_semantic_todo(#[case] sql: &str) {
+    fn compatible_privileges_syntax_retains_semantic_todo() {
+        let sql = "ALTER DEFAULT PRIVILEGES GRANT SELECT ON LARGE OBJECTS TO PUBLIC";
         let statement = parse_statements(sql, Dialect::postgres())
             .next()
             .unwrap()

@@ -333,9 +333,12 @@ External user mappings on an extension-owned server block
 removes its mappings, including when the server is removed through its
 foreign-data wrapper. Dropping the last mapping releases that dependency.
 
-Extension removal analysis does not yet account for foreign tables
-([#956](https://github.com/kazuk/sql-fun/issues/956)) that depend on a
-server. Analysis retains the `HANDLER` name without resolving it to a
+Foreign tables depending on a removed server block `RESTRICT`.
+`CASCADE` removes these tables and their row types. Direct extension membership
+for foreign tables remains separate work
+([#1537](https://github.com/kazuk/sql-fun/issues/1537)).
+
+Analysis retains the `HANDLER` name without resolving it to a
 function, so dropping that function cannot trigger wrapper removal through
 this reference. Analysis resolves the `VALIDATOR` function and tracks its
 dependency, but direct `DROP FUNCTION` analysis does not yet follow it
@@ -352,12 +355,37 @@ Recognizing the syntax does not establish that SQL analysis is complete.
 
 `ALTER DEFAULT PRIVILEGES` does not yet resolve named roles and schemas,
 validate privileges and grantees, or change the analysis catalog
-([#955](https://github.com/kazuk/sql-fun/issues/955)). `CREATE FOREIGN TABLE` does
-not yet validate its definition, resolve its foreign server, expand `LIKE`
-columns, or publish a foreign-table definition for later analysis
-([#956](https://github.com/kazuk/sql-fun/issues/956)). For engine-compatible
-forms, analysis can still terminate without a structured semantic diagnostic.
-These limitations do not make the corresponding SQL invalid in PostgreSQL.
+([#955](https://github.com/kazuk/sql-fun/issues/955)). Analysis of engine-compatible
+forms can still terminate without a structured semantic diagnostic.
+
+Declare the wrapper and server in the supplied schema before the foreign table.
+
+```sql
+CREATE FOREIGN DATA WRAPPER remote_wrapper;
+CREATE SERVER inventory FOREIGN DATA WRAPPER remote_wrapper;
+CREATE FOREIGN TABLE products (id integer NOT NULL, title text)
+  SERVER inventory OPTIONS (table_name 'catalog');
+SELECT * FROM products;
+```
+
+Analysis resolves the server, column types and inherited columns and makes
+the table and its row type available to subsequent statements.
+`IF NOT EXISTS` preserves an existing relation. From PostgreSQL 18,
+`LIKE` expands columns at the position of each clause. Use
+`INCLUDING DEFAULTS`, `INCLUDING GENERATED` and `INCLUDING CONSTRAINTS`
+to copy defaults, generation expressions and checks. Copying does not create
+local indexes or identity sequences. A local source table whose generated
+expression references another column can already fail during schema setup
+with `column_not_found_in_source`, preventing the copy
+([#1646](https://github.com/kazuk/sql-fun/issues/1646)).
+
+Analysis checks for duplicate options within each list. It does not run
+wrapper-specific validators, connect to the server or discover remote columns.
+See [query_analysis](../diagnostics/query_analysis.md).
+
+`CREATE FOREIGN TABLE ... PARTITION OF` is valid PostgreSQL syntax.
+It can terminate analysis before the partition is registered
+([#1645](https://github.com/kazuk/sql-fun/issues/1645)).
 
 Standalone PostgreSQL `NOTIFY` retains its channel and optional payload during
 syntax conversion, but semantic analysis is unimplemented and can terminate

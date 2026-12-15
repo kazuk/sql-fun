@@ -1,3 +1,4 @@
+use crate::sem::ForeignTableId;
 use crate::{
     ast::Dialect,
     context::ParseContext,
@@ -23,6 +24,8 @@ enum RowLookup {
     Source(Box<RowSource>),
     #[serde(skip)]
     Table(TableId, Box<RowSource>),
+    #[serde(skip)]
+    ForeignTable(ForeignTableId, Box<RowSource>),
     #[serde(skip)]
     View(Box<ViewRowSource>),
     Failed(RowFailure),
@@ -68,7 +71,9 @@ impl WholeRowExpr {
 
     pub(super) fn rename_relation(&mut self, old: &TableName, new: &TableName) {
         let source = match &mut self.lookup {
-            RowLookup::Source(source) | RowLookup::Table(_, source) => source,
+            RowLookup::Source(source)
+            | RowLookup::ForeignTable(_, source)
+            | RowLookup::Table(_, source) => source,
             RowLookup::View(view) => &mut view.source,
             RowLookup::Failed(_) => return,
         };
@@ -118,14 +123,25 @@ impl WholeRowExpr {
     pub const fn view_id(&self) -> Option<ViewId> {
         match &self.lookup {
             RowLookup::View(view) => Some(view.id),
-            RowLookup::Source(_) | RowLookup::Table(_, _) | RowLookup::Failed(_) => None,
+            RowLookup::Source(_)
+            | RowLookup::ForeignTable(..)
+            | RowLookup::Table(_, _)
+            | RowLookup::Failed(_) => None,
         }
     }
 
     pub(crate) const fn is_nominal_relation(&self) -> bool {
-        self.table_id().is_some() || self.view_id().is_some()
+        self.table_id().is_some()
+            || self.view_id().is_some()
+            || matches!(self.lookup, RowLookup::ForeignTable(..))
     }
 
+    pub(crate) fn with_foreign_id(mut self, id: ForeignTableId) -> Self {
+        if let RowLookup::Source(source) = self.lookup {
+            self.lookup = RowLookup::ForeignTable(id, source);
+        }
+        self
+    }
     pub(crate) fn with_view_id(mut self, id: Option<ViewId>) -> Self {
         if let Some(id) = id
             && let RowLookup::Source(source) = self.lookup
@@ -142,13 +158,16 @@ impl WholeRowExpr {
     pub const fn table_id(&self) -> Option<TableId> {
         match &self.lookup {
             RowLookup::Table(id, _) => Some(*id),
-            RowLookup::Source(_) => None,
+            RowLookup::Source(_) | RowLookup::ForeignTable(..) => None,
             RowLookup::View(_) | RowLookup::Failed(_) => None,
         }
     }
 
     /// Current name of the bound table in the effective catalog.
     pub fn relation<'a>(&self, context: &'a impl ParseContext) -> Option<&'a FullName> {
+        if let RowLookup::ForeignTable(id, _) = self.lookup {
+            return Some(context.foreign_table_by_id(id)?.name());
+        }
         Some(context.get_table_by_id(self.table_id()?)?.0)
     }
     /// Query levels between this reference and its selected source.
@@ -186,6 +205,8 @@ impl WholeRowExpr {
             visitor.schema_table(id)?;
         } else if let Some(id) = self.view_id() {
             visitor.schema_view(id)?;
+        } else if let RowLookup::ForeignTable(id, _) = self.lookup {
+            visitor.schema_foreign_table(id)?;
         }
         let kind = if self.is_nominal_relation() {
             ColumnReferenceKind::WholeRowField
@@ -217,7 +238,9 @@ impl RowLookup {
     }
     const fn source_ref(&self) -> Option<&RowSource> {
         match self {
-            Self::Source(source) | Self::Table(_, source) => Some(source),
+            Self::Source(source) | Self::ForeignTable(_, source) | Self::Table(_, source) => {
+                Some(source)
+            }
             Self::View(view) => Some(&view.source),
             Self::Failed(_) => None,
         }
@@ -225,7 +248,7 @@ impl RowLookup {
     const fn failure(&self) -> Option<&RowFailure> {
         match self {
             Self::Failed(problem) => Some(problem),
-            Self::Source(_) | Self::Table(_, _) | Self::View(_) => None,
+            Self::Source(_) | Self::ForeignTable(..) | Self::Table(_, _) | Self::View(_) => None,
         }
     }
 }

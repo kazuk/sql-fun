@@ -6,6 +6,7 @@ use self::{
     },
 };
 use crate::context::trigger_info::DependentTrigger;
+use crate::sem::ForeignTableDefinition;
 use crate::sem::TableId;
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
@@ -67,6 +68,7 @@ mod creation_tests;
 mod dependency;
 mod event_trigger_info;
 mod foreign_data_info;
+mod foreign_table_info;
 mod func_info;
 mod language_info;
 #[cfg(test)]
@@ -167,6 +169,7 @@ pub(super) struct SchemaCatalog {
     languages: std::collections::HashMap<FullName, Option<LanguageDefinition>>,
     event_triggers: std::collections::HashMap<String, Option<EventTriggerDefinition>>,
     foreign_data_wrappers: std::collections::HashMap<String, Option<CreateForeignDataWrapper>>,
+    foreign_tables: std::collections::HashMap<FullName, Option<ForeignTableDefinition>>,
     foreign_servers: std::collections::HashMap<String, Option<ForeignServerDefinition>>,
     user_mappings: foreign_data_info::UserMappings,
     configured_roles: ConfiguredRoles,
@@ -294,6 +297,7 @@ impl SchemaCatalog {
             languages: Default::default(),
             event_triggers: Default::default(),
             foreign_data_wrappers: Default::default(),
+            foreign_tables: Default::default(),
             foreign_servers: Default::default(),
             user_mappings: Default::default(),
             configured_roles: metadata.into(),

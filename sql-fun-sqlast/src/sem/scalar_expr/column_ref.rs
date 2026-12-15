@@ -1,3 +1,4 @@
+use crate::sem::ForeignTableId;
 use crate::sem::TableId;
 mod cte_column_ref;
 mod invalid_column_ref;
@@ -64,6 +65,9 @@ pub enum ColumnReferenceExpr {
     TableColumn(TableColumnRef),
     /// Column declaration in a row scope awaiting a table binding.
     PendingTableColumn(SubQueryColumnRef),
+    /// Bound foreign column.
+    #[serde(skip)]
+    ForeignColumn(ForeignTableId, SubQueryColumnRef),
     /// PostgreSQL system attribute, separate from declared table columns.
     #[serde(skip)]
     SystemColumn(SystemColumnRef),
@@ -114,7 +118,8 @@ impl ColumnReferenceExpr {
         match self {
             Self::TableColumn(value) => Some(value.namespace_reference()),
             Self::ViewColumn(value) => Some(value.namespace_reference()),
-            Self::PendingTableColumn(value)
+            Self::ForeignColumn(_, value)
+            | Self::PendingTableColumn(value)
             | Self::XmlTableColumn(value)
             | Self::JsonTableColumn(value)
             | Self::SubQueryColumn(value) => Some(value.namespace_reference()),
@@ -127,7 +132,8 @@ impl ColumnReferenceExpr {
         match self {
             Self::TableColumn(value) => value.mark_unqualified(),
             Self::ViewColumn(value) => value.mark_unqualified(),
-            Self::PendingTableColumn(value)
+            Self::ForeignColumn(_, value)
+            | Self::PendingTableColumn(value)
             | Self::XmlTableColumn(value)
             | Self::JsonTableColumn(value)
             | Self::SubQueryColumn(value) => value.mark_unqualified(),
@@ -155,7 +161,8 @@ impl ColumnReferenceExpr {
         match self {
             Self::TableColumn(value) => value.set_projection_name(name),
             Self::ViewColumn(value) => value.set_projection_name(name),
-            Self::PendingTableColumn(value)
+            Self::ForeignColumn(_, value)
+            | Self::PendingTableColumn(value)
             | Self::XmlTableColumn(value)
             | Self::JsonTableColumn(value)
             | Self::SubQueryColumn(value) => value.set_projection_name(name),
@@ -183,7 +190,8 @@ impl ColumnReferenceExpr {
             Self::ViewColumn(value) => value.projection_reference(),
             Self::TableFuncColumn(value) => value.projection_reference(),
             Self::CteColumn(value) => value.projection_reference(),
-            Self::PendingTableColumn(value)
+            Self::ForeignColumn(_, value)
+            | Self::PendingTableColumn(value)
             | Self::XmlTableColumn(value)
             | Self::JsonTableColumn(value)
             | Self::SubQueryColumn(value) => value.projection_reference(),
@@ -210,6 +218,9 @@ impl ColumnReferenceExpr {
             }
             Self::SubQueryColumn(value) => {
                 Self::SubQueryColumn(value.with_reference_name(alias, column))
+            }
+            Self::ForeignColumn(id, value) => {
+                Self::ForeignColumn(id, value.with_reference_name(alias, column))
             }
             Self::PendingTableColumn(value) => {
                 Self::PendingTableColumn(value.with_reference_name(alias, column))
@@ -248,7 +259,8 @@ impl ColumnReferenceExpr {
             Self::CteColumn(value) => value.canonicalize_grouping_key(),
             Self::TableColumn(value) => value.canonicalize_grouping_key(),
             Self::ViewColumn(value) => value.canonicalize_grouping_key(),
-            Self::PendingTableColumn(value)
+            Self::ForeignColumn(_, value)
+            | Self::PendingTableColumn(value)
             | Self::XmlTableColumn(value)
             | Self::JsonTableColumn(value)
             | Self::SubQueryColumn(value) => value.canonicalize_grouping_key(),
@@ -383,7 +395,8 @@ impl ColumnReferenceExpr {
             Self::CteColumn(value) => {
                 Some((value.binding_alias().as_str(), value.get_column_name()))
             }
-            Self::PendingTableColumn(value)
+            Self::ForeignColumn(_, value)
+            | Self::PendingTableColumn(value)
             | Self::XmlTableColumn(value)
             | Self::JsonTableColumn(value)
             | Self::SubQueryColumn(value) => {
@@ -421,7 +434,8 @@ impl ColumnReferenceExpr {
             Self::SystemColumn(r) => r.get_type(),
             Self::ViewColumn(r) => r.get_type(),
             Self::TableFuncColumn(r) => r.get_type(),
-            Self::PendingTableColumn(r)
+            Self::ForeignColumn(_, r)
+            | Self::PendingTableColumn(r)
             | Self::XmlTableColumn(r)
             | Self::JsonTableColumn(r)
             | Self::SubQueryColumn(r) => r.get_type(),
@@ -445,7 +459,8 @@ impl ColumnReferenceExpr {
             Self::SystemColumn(r) => r.is_not_null(),
             Self::ViewColumn(r) => r.is_not_null(),
             Self::TableFuncColumn(r) => r.is_not_null(),
-            Self::PendingTableColumn(r)
+            Self::ForeignColumn(_, r)
+            | Self::PendingTableColumn(r)
             | Self::XmlTableColumn(r)
             | Self::JsonTableColumn(r)
             | Self::SubQueryColumn(r) => r.is_not_null(),
@@ -469,7 +484,8 @@ impl ColumnReferenceExpr {
             Self::SystemColumn(r) => r.get_column_def(),
             Self::ViewColumn(r) => r.get_column_def(),
             Self::TableFuncColumn(r) => r.get_column_def(),
-            Self::PendingTableColumn(r)
+            Self::ForeignColumn(_, r)
+            | Self::PendingTableColumn(r)
             | Self::XmlTableColumn(r)
             | Self::JsonTableColumn(r)
             | Self::SubQueryColumn(r) => r.get_column_def(),
@@ -493,7 +509,8 @@ impl ColumnReferenceExpr {
             Self::SystemColumn(r) => r.get_column_name(),
             Self::ViewColumn(r) => r.get_column_name(),
             Self::TableFuncColumn(r) => r.get_column_name(),
-            Self::PendingTableColumn(r)
+            Self::ForeignColumn(_, r)
+            | Self::PendingTableColumn(r)
             | Self::XmlTableColumn(r)
             | Self::JsonTableColumn(r)
             | Self::SubQueryColumn(r) => r.get_column_name(),
@@ -630,6 +647,7 @@ impl ColumnReferenceExpr {
         kind: ColumnReferenceKind,
     ) -> Result<(), AnalysisError> {
         match self {
+            Self::ForeignColumn(id, _) => visitor.schema_foreign_table(*id)?,
             Self::TableColumn(value) => {
                 if let Some(column) = value.bound_column() {
                     visitor.bound_table_column(value.table_id(), column, kind)?;

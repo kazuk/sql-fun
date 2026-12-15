@@ -656,6 +656,7 @@ impl DataSource {
             Self::Table(table) => table.projection_column_names(context),
             Self::CteQuery(cte) => cte.projection_column_names(with),
             Self::View(view) => view.projection_column_names(context),
+            Self::ForeignTable(view) => view.projection_column_names(context),
             Self::JoinExpr(join) => join.projection_column_names(context, with),
             Self::Group(group) => group.projection_column_names(self, context, with),
             Self::Unknown(_, _) | Self::UndefinedTableFunc(_) => Ok(Vec::new()),

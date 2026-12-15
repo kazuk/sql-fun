@@ -831,3 +831,77 @@ impl ColumnDropDependencies<'_> {
         }
     }
 }
+
+impl ColumnDefinition {
+    pub(crate) fn permits_foreign_declaration(&self) -> bool {
+        let mut values = 0;
+        for constraint in self.constraints() {
+            match constraint {
+                ColumnConstraint::PrimaryKey(_)
+                | ColumnConstraint::Unique(_)
+                | ColumnConstraint::ForeignKey(_)
+                | ColumnConstraint::Exclusion(_) => return false,
+                ColumnConstraint::Default(_)
+                | ColumnConstraint::Generated(_)
+                | ColumnConstraint::Identity(_) => values += 1,
+                _ => {}
+            }
+        }
+        values <= 1
+    }
+    pub(crate) fn merge_foreign_parent(
+        &mut self,
+        column: &Self,
+        name: &ColumnName,
+        overridden: bool,
+    ) -> Option<String> {
+        if self.get_type() != column.get_type()
+            || self.declaration_collation() != column.declaration_collation()
+            || self.has_generation() != column.has_generation()
+        {
+            return Some(format!("incompatible inherited column {name}"));
+        }
+        if column.is_not_null() == Some(true) {
+            self.set_not_null(Some(true));
+        }
+        if !overridden && let Some(default) = column.default_expression() {
+            if self
+                .default_expression()
+                .is_some_and(|prior| prior != default)
+            {
+                return Some(format!("conflicting defaults for {name}"));
+            }
+            if self.default_expression().is_none() {
+                self.set_default(default);
+            }
+        }
+        None
+    }
+    pub(crate) fn foreign_copy(&self, options: Option<u32>) -> Self {
+        let mask = options.unwrap_or(u32::MAX);
+        let mut column = self.clone();
+        column.attributes = ColumnAttributes::default();
+        if options.is_none()
+            && column
+                .constraints()
+                .iter()
+                .any(|c| matches!(c,ColumnConstraint::Nullability(n) if n.no_inherit()))
+        {
+            column.set_not_null(None);
+        }
+        column.constraints.retain(|c| match c {
+            ColumnConstraint::Nullability(n) => options.is_some() || !n.no_inherit(),
+            ColumnConstraint::Collate(_) => true,
+            ColumnConstraint::Check(check) => {
+                mask & 4 != 0 && (options.is_some() || !check.no_inherit())
+            }
+            ColumnConstraint::Default(_) => mask & 8 != 0,
+            ColumnConstraint::Generated(_) => mask & 16 != 0,
+            _ => false,
+        });
+        if mask & 8 == 0 {
+            column.replace_default(None);
+        }
+        column
+    }
+}

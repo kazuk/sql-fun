@@ -554,6 +554,20 @@ macro_rules! forward_catalog_reads {
             }
         }
 
+        impl crate::context::ForeignTableInfoRead for $context {
+            fn foreign_table(
+                &self,
+                key: &crate::names::FullName,
+            ) -> Option<&crate::sem::ForeignTableDefinition> {
+                crate::context::ForeignTableInfoRead::foreign_table(self.$catalog(), key)
+            }
+            fn foreign_table_by_id(
+                &self,
+                id: crate::sem::ForeignTableId,
+            ) -> Option<&crate::sem::ForeignTableDefinition> {
+                crate::context::ForeignTableInfoRead::foreign_table_by_id(self.$catalog(), id)
+            }
+        }
         impl crate::context::ForeignServerInfoRead for $context {
             fn has_user_mapping(&self, key: &crate::sem::UserMappingIdentity) -> bool {
                 self.$catalog().has_user_mapping(key)

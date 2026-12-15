@@ -1,9 +1,10 @@
 use crate::{
-    ast::Dialect,
+    ast::{Dialect, Insert},
     names::{ColumnName, FullName, TableName, ViewName},
     sem::{
-        AnalysisError, ColumnDefinition, Constraint, CreateTable, ParseContext, ViewId,
-        ViewInsertSupport, ViewLike, ViewMergeSupport, search_path::expand_relation_search_path,
+        AnalysisError, AnalysisProblem, ColumnDefinition, Constraint, CreateTable, ParseContext,
+        ResolutionFailure, ScalarAnalysisContext, ViewId, ViewInsertSupport, ViewLike,
+        ViewMergeSupport, problem::InsertProblemKind, search_path::expand_relation_search_path,
     },
 };
 
@@ -17,6 +18,58 @@ pub(crate) struct InsertDestination {
     merge_view_support: Option<ViewMergeSupport>,
 }
 impl InsertDestination {
+    pub(super) fn from_insert_target(
+        ast: &Insert,
+        context: &mut impl ParseContext,
+        outer: Option<&ScalarAnalysisContext<'_>>,
+    ) -> Result<Self, ResolutionFailure> {
+        let name = FullName::from_ast_name(ast.relation().name())?;
+        let name = if let Some(scope) = outer {
+            scope.trigger_relation_name(context, &name)?
+        } else {
+            name
+        };
+        let requested = TableName::from(name);
+        let destination = if outer.is_some_and(ScalarAnalysisContext::in_rule_definition) {
+            Self::resolve_rule_target(context, &requested)?
+        } else {
+            Self::resolve(context, &requested)?
+        };
+        let Some(table) = destination else {
+            if context
+                .resolve_relation_name(requested.full_name())
+                .is_none()
+            {
+                context.report_analysis_problem(AnalysisProblem::relation_not_found(&requested))?;
+            }
+            return Err(ResolutionFailure::reported());
+        };
+        if !table.is_writable() {
+            context.report_analysis_problem(AnalysisProblem::insert(
+                InsertProblemKind::read_only_target(),
+                "destination view does not support INSERT",
+            ))?;
+            return Err(ResolutionFailure::reported());
+        }
+        if let Some(support) = table.view_support() {
+            if !ast.returning().is_empty() && !support.supports_returning() {
+                context.report_analysis_problem(AnalysisProblem::insert(
+                    InsertProblemKind::view_operation(),
+                    "destination view does not support INSERT RETURNING",
+                ))?;
+                return Err(ResolutionFailure::reported());
+            }
+            if ast.conflict().is_some() && !support.supports_on_conflict() {
+                context.report_analysis_problem(AnalysisProblem::insert(
+                    InsertProblemKind::view_operation(),
+                    "destination view does not support ON CONFLICT",
+                ))?;
+                return Err(ResolutionFailure::reported());
+            }
+        }
+        Ok(table)
+    }
+
     pub(crate) const fn is_base_table(&self) -> bool {
         self.table.is_some()
     }

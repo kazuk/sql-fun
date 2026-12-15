@@ -388,6 +388,7 @@ impl OwnershipIdentity {
             ObjectKind::EVENT_TRIGGER => "event trigger",
             ObjectKind::FOREIGN_DATA_WRAPPER => "foreign data wrapper",
             ObjectKind::FOREIGN_SERVER => "foreign server",
+            ObjectKind::FOREIGN_TABLE => "foreign table",
             ObjectKind::FUNCTION => "function",
             ObjectKind::LANGUAGE => "language",
             ObjectKind::LARGE_OBJECT => "large object",

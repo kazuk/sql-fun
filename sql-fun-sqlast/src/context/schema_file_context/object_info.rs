@@ -1,12 +1,14 @@
+use std::sync::Arc;
+
 use crate::{
     StringSpan,
     ast::{Dialect, ObjectKind},
     context::{
         AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
-        ExtensionInfoRead, ObjectInfoRead, SequenceInfoRead, TableInfoRead,
+        ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, SequenceInfoRead, TableInfoRead,
         TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
         TypeInfoRead, ViewInfoRead,
-        dependency::{DependencyKind, DependencyRegistration},
+        dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,
             cast_info::DependentCast,
@@ -229,6 +231,14 @@ impl SchemaFileContext {
     ) -> Option<DependencyRegistration> {
         let name = member.name();
         match member.kind() {
+            ObjectKind::FOREIGN_TABLE => {
+                let id = self.foreign_table(name)?.id();
+                Some(DependencyRegistration::new(
+                    DependencyIdentity::ForeignTable(id),
+                    DependencyKind::ExtensionMember,
+                    Arc::new(id),
+                ))
+            }
             ObjectKind::TABLE => Some(DependentTable::extension_registration(
                 self.get_table_impl(name)?.id(),
             )),

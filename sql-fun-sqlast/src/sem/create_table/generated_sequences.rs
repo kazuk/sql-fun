@@ -1,5 +1,6 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use crate::sem::ForeignTableId;
 use crate::sem::{SequenceId, TableId};
 use crate::{
     ast::{
@@ -30,6 +31,13 @@ pub(crate) struct GeneratedSequences {
 }
 
 impl GeneratedSequences {
+    pub(crate) fn into_foreign_sequences(mut self, id: ForeignTableId) -> Vec<CreateSequence> {
+        self.implicit.append(&mut self.explicit);
+        for sequence in &mut self.implicit {
+            sequence.bind_foreign_owner(id);
+        }
+        self.implicit
+    }
     pub(crate) fn into_sequences(mut self, id: Option<TableId>) -> Vec<CreateSequence> {
         self.implicit.append(&mut self.explicit);
         for sequence in &mut self.implicit {
@@ -67,7 +75,7 @@ impl GeneratedSequences {
         (name, id)
     }
 
-    pub(super) fn stage_identity(
+    pub(crate) fn stage_identity(
         &mut self,
         context: &mut impl ParseContext,
         table: &TableName,

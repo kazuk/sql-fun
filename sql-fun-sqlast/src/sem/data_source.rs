@@ -5,6 +5,7 @@ mod column_candidates;
 mod cte;
 mod declared_output;
 mod deferred_fun;
+mod foreign_table;
 mod function_columns;
 mod group;
 mod join_expr;
@@ -76,6 +77,9 @@ pub enum DataSource {
     /// from a table
     #[serde(skip)]
     Table(TableDataSource),
+    /// Bound foreign relation.
+    #[serde(skip)]
+    ForeignTable(foreign_table::ForeignTableDataSource),
     /// from a view
     #[serde(skip)]
     View(ViewDataSource),
@@ -134,7 +138,7 @@ impl DataSource {
             Self::RangeTableSample(sample) => {
                 sample.source().projection_is_table_dependent(context)
             }
-            Self::Table(_) => true,
+            Self::Table(_) | Self::ForeignTable(_) => true,
             Self::JoinExpr(join) => join.projection_is_table_dependent(context),
             Self::Group(group) => group.projection_is_table_dependent(context),
             Self::MergeRecord(record) => record.projection_is_table_dependent(context),
@@ -165,6 +169,10 @@ impl DataSource {
             Self::Table(tableds) => {
                 let column_ref = tableds.create_column_ref(context, alias, column, nullability)?;
                 Ok((SemScalarExpr::ColumnRef(column_ref), context))
+            }
+            Self::ForeignTable(source) => {
+                let reference = source.create_column_ref(context, alias, column, nullability)?;
+                Ok((SemScalarExpr::column_reference(reference), context))
             }
             Self::View(viewds) => {
                 let reference = viewds.create_column_ref(context, alias, column, nullability)?;
@@ -220,6 +228,7 @@ impl DataSource {
             Self::CteQuery(d) => d.push_alias_names(names),
             Self::Table(d) => d.push_alias_names(names),
             Self::View(d) => d.push_alias_names(names),
+            Self::ForeignTable(d) => d.push_alias_names(names),
             Self::JoinExpr(d) => d.push_alias_names(names),
             Self::MergeRecord(d) => d.push_alias_names(names),
             Self::Group(d) => d.push_alias_names(names),
@@ -251,6 +260,7 @@ impl DataSource {
             Self::CteQuery(d) => d.resolve_alias(self, name),
             Self::Table(d) => d.resolve_alias(self, name),
             Self::View(d) => d.resolve_alias(self, name),
+            Self::ForeignTable(d) => d.resolve_alias(self, name),
             Self::JoinExpr(d) => d.resolve_alias(self, name),
             Self::MergeRecord(d) => d.resolve_alias(self, name),
             Self::Group(d) => d.resolve_alias(self, name),
@@ -312,6 +322,7 @@ impl DataSource {
             Self::CteQuery(d) => d.get_aliases_for_column(column, with_clause, &mut result),
             Self::Table(d) => d.get_aliases_for_column(column, context, &mut result),
             Self::View(d) => d.get_aliases_for_column(column, context, &mut result),
+            Self::ForeignTable(d) => d.get_aliases_for_column(column, context, &mut result),
             Self::JoinExpr(d) => return d.column_candidates(column, context, with_clause),
             Self::MergeRecord(d) => return d.column_candidates(column, context, with_clause),
             Self::Group(d) => return d.column_candidates(column, context, with_clause),
@@ -391,6 +402,7 @@ impl DataSource {
             Self::CteQuery(v) => v.walk(visitor)?,
             Self::Table(v) => v.walk(visitor)?,
             Self::View(v) => v.walk(visitor)?,
+            Self::ForeignTable(v) => v.walk(visitor)?,
             Self::JoinExpr(v) => v.walk(visitor)?,
             Self::MergeRecord(v) => v.walk(visitor)?,
             Self::Group(v) => v.walk(visitor)?,
@@ -411,6 +423,7 @@ impl DataSource {
             Self::CteQuery(v) => v.visit(visitor)?,
             Self::Table(v) => v.visit(visitor)?,
             Self::View(v) => v.visit(visitor)?,
+            Self::ForeignTable(v) => v.visit(visitor)?,
             Self::JoinExpr(v) => v.visit(visitor)?,
             Self::MergeRecord(v) => v.visit(visitor)?,
             Self::Group(v) => v.visit(visitor)?,

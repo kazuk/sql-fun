@@ -325,7 +325,10 @@ impl FullName {
 
 impl FullName {
     pub(crate) fn from_ast_name(ast: &Name) -> Result<Self, AnalysisError> {
-        match ast.parts() {
+        Self::from_identifier_parts(ast.parts())
+    }
+    pub(crate) fn from_identifier_parts(parts: &[String]) -> Result<Self, AnalysisError> {
+        match parts {
             [local] => Ok(Self::from_local_name(local)),
             [schema, local] => Ok(Self::with_schema(schema, local)),
             [catalog, schema, local] => Ok(Self::with_catalog(catalog, schema, local)),

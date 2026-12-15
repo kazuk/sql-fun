@@ -1,0 +1,57 @@
+[
+  {
+    "name": "inherited-order",
+    "sql": "SELECT r.* FROM remote_data r",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "title",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "missing-server",
+    "sql": "CREATE FOREIGN TABLE f () SERVER absent",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "guarded-skip",
+    "sql": "CREATE FOREIGN TABLE IF NOT EXISTS remote_data () SERVER absent",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "duplicate-option",
+    "sql": "CREATE FOREIGN TABLE f (i int OPTIONS (a '1', a '2')) SERVER srv",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  }
+]

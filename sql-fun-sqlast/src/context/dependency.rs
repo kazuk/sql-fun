@@ -1,5 +1,6 @@
 //! Direct, target-side catalog dependency registrations.
 
+use crate::sem::ForeignTableId;
 use crate::sem::{SequenceId, UserMappingIdentity};
 use crate::{
     context::{BaseParseContext, ParseContext, SchemaFileContext},
@@ -52,6 +53,8 @@ pub enum DependencyIdentity {
     Table(TableId),
     /// A bound ordinary or materialized view.
     View(ViewId),
+    /// A bound foreign table.
+    ForeignTable(ForeignTableId),
     /// A bound sequence.
     Sequence(SequenceId),
     /// A column qualified by its relation, including a composite backing relation.
@@ -357,6 +360,7 @@ impl DependencyIdentity {
             Self::OperatorFamilySortMembers(identity) => Some(identity.referencing_family().name()),
             Self::Rule(identity) => Some(identity.name()),
             Self::Trigger(identity) => Some(identity.name()),
+            Self::ForeignTable(id) => Some(context.foreign_table_by_id(*id)?.name()),
             Self::View(id) | Self::ViewColumn(id, _) | Self::ViewColumnDefault(id, _) => {
                 Some(context.get_view_by_id(*id)?.0)
             }
@@ -410,6 +414,7 @@ impl DependencyIdentity {
             | Self::Type(_)
             | Self::Routine(_)
             | Self::ViewColumn(..)
+            | Self::ForeignTable(_)
             | Self::View(_)
             | Self::Rule(_)
             | Self::Trigger(_)

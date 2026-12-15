@@ -57,6 +57,8 @@ mod create_foreign_data_wrapper;
 pub use crate::ast::event_trigger::{EventTriggerAction, EventTriggerDrop, EventTriggerMode};
 pub use create_event_trigger::EventTriggerChange;
 pub use create_event_trigger::{CreateEventTrigger, EventTriggerDefinition, EventTriggerEvent};
+mod create_foreign_table;
+pub use create_foreign_table::{CreateForeignTable, ForeignTableDefinition, ForeignTableId};
 mod create_foreign_server;
 mod create_function;
 mod create_operator;
@@ -480,7 +482,9 @@ pub enum SemAst {
     CreateEventTrigger(Box<CreateEventTrigger>),
     /// An analyzed PostgreSQL foreign-data wrapper declaration.
     CreateForeignDataWrapper(Box<CreateForeignDataWrapper>),
-    /// PostgreSQL foreign server declaration.
+    /// Analyzed foreign relation.
+    CreateForeignTable(Box<CreateForeignTable>),
+    /// Foreign server declaration.
     CreateForeignServer(Box<CreateForeignServer>),
     /// Analyzed user mapping operation.
     UserMapping(Box<UserMappingChange>),

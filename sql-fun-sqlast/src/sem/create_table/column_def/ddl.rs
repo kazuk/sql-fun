@@ -1,6 +1,7 @@
 //! Analysis owned by the semantic definitions in this module.
 
 use crate::names::LocalName;
+use crate::sem::GeneratedColumnConstraint;
 use crate::{
     ast::{Column as AstColumn, ColumnConstraint as AstColumnConstraint, Dialect as AstDialect},
     context::ParseContext,
@@ -249,6 +250,16 @@ impl ColumnDefinition {
         name: &ColumnName,
         column: &mut Self,
     ) -> Result<(), AnalysisError> {
+        Self::resolve_constraints_in(ast, context, table, name, column, None)
+    }
+    pub(crate) fn resolve_constraints_in(
+        ast: &AstColumn,
+        context: &mut impl ParseContext,
+        table: &TableName,
+        name: &ColumnName,
+        column: &mut Self,
+        scope: Option<&ScalarAnalysisContext<'_>>,
+    ) -> Result<(), AnalysisError> {
         for (position, constraint) in ast.constraints().iter().enumerate() {
             if let Some(name) = constraint.name() {
                 LocalName::from(name.as_str()).lint_identifier_length(context)?;
@@ -262,7 +273,18 @@ impl ColumnDefinition {
                 continue;
             }
             let mut resolved =
-                ColumnConstraint::from_ast(constraint.constraint(), context, table, name)?;
+                if let (Some(scope), AstColumnConstraint::Generated(expression, mode)) =
+                    (scope, constraint.constraint())
+                {
+                    ColumnConstraint::generated(GeneratedColumnConstraint::new(
+                        table,
+                        name,
+                        SemScalarExpr::from_ast_in(expression, context, scope)?,
+                        mode.clone(),
+                    ))
+                } else {
+                    ColumnConstraint::from_ast(constraint.constraint(), context, table, name)?
+                };
             if let ColumnConstraint::Nullability(nullability) = &mut resolved {
                 nullability.retain_declaration(
                     constraint.name().as_deref(),
@@ -435,6 +457,26 @@ impl ColumnDefinition {
 }
 
 impl ColumnDefinition {
+    pub(crate) fn accepts_expression(
+        &self,
+        context: &impl ParseContext,
+        expression: &SemScalarExpr,
+    ) -> bool {
+        if context.dialect() == AstDialect::postgres() {
+            match (
+                SemScalarExpr::common_type_input(expression),
+                self.get_type(),
+            ) {
+                (Some(source), Some(target)) => {
+                    source == CommonType::unknown()
+                        || source.assignment_match_context(target, context).is_some()
+                }
+                _ => false,
+            }
+        } else {
+            true
+        }
+    }
     pub(crate) fn validate_added_default(
         &mut self,
         context: &mut impl ParseContext,
@@ -448,20 +490,7 @@ impl ColumnDefinition {
             valid: true,
         };
         expression.visit(&mut validation)?;
-        let assignable = if context.dialect() == AstDialect::postgres() {
-            match (
-                SemScalarExpr::common_type_input(expression),
-                self.get_type(),
-            ) {
-                (Some(source), Some(target)) => {
-                    source == CommonType::unknown()
-                        || source.assignment_match_context(target, context).is_some()
-                }
-                _ => false,
-            }
-        } else {
-            true
-        };
+        let assignable = self.accepts_expression(context, expression);
         if !validation.valid || !assignable {
             self.reject_declaration();
             context.report_problem(AnalysisProblem::alter_column(

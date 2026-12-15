@@ -501,7 +501,9 @@ impl SchemaCatalog {
     pub(super) fn register_sequence_owner(&mut self, definition: &CreateSequence) {
         let sequence = DependencyIdentity::Sequence(definition.id());
         let next = if let Some(column) = definition.owning_column() {
-            if let Some(view) = definition.owning_view_id() {
+            if let Some(id) = definition.foreign_owner() {
+                Some(DependencyIdentity::ForeignTable(id))
+            } else if let Some(view) = definition.owning_view_id() {
                 Some(DependencyIdentity::ViewColumn(view, column.clone()))
             } else {
                 definition
@@ -514,7 +516,9 @@ impl SchemaCatalog {
         let current = self.dependency_targets(&sequence).iter().find(|target| {
             matches!(
                 target,
-                DependencyIdentity::TableColumn(..) | DependencyIdentity::ViewColumn(..)
+                DependencyIdentity::ForeignTable(_)
+                    | DependencyIdentity::TableColumn(..)
+                    | DependencyIdentity::ViewColumn(..)
             )
         });
         if current == next.as_ref() {

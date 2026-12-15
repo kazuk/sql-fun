@@ -13,6 +13,8 @@ mod diagnostic;
 mod event_trigger_info;
 mod foreign_data_wrapper_info;
 pub use event_trigger_info::{EventTriggerInfoRead, EventTriggerInfoWrite};
+mod foreign_table_info;
+pub use foreign_table_info::{ForeignTableInfoRead, ForeignTableInfoWrite};
 mod foreign_server_info;
 mod frozen_base_context;
 mod function_info;
@@ -123,6 +125,7 @@ pub trait ParseContext:
     + EventTriggerInfoWrite
     + ForeignDataWrapperInfoWrite
     + ForeignServerInfoWrite
+    + ForeignTableInfoWrite
     + TransformationInfoWrite
     + AccessMethodInfoWrite
     + TextSearchTemplateInfoWrite

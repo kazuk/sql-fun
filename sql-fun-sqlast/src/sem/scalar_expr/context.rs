@@ -69,7 +69,7 @@ impl<'a> ScalarAnalysisContext<'a> {
         )
     }
 
-    fn declared_columns(
+    pub(crate) fn declared_columns(
         columns: Cow<'a, ColumnCollection>,
         identity: &TableName,
         id: Option<TableId>,

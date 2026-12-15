@@ -1,3 +1,4 @@
+use crate::sem::ForeignTableId;
 use std::sync::Arc;
 
 use crate::{
@@ -28,6 +29,7 @@ pub(super) enum OidAliasBinding {
 pub(super) enum CatalogReference {
     Table(TableId),
     View(ViewId),
+    ForeignTable(ForeignTableId),
     Sequence(SequenceId),
     Relation(Arc<FullName>),
     Routine(Arc<OwnershipIdentity>),
@@ -423,6 +425,9 @@ impl OidAliasBinding {
             return Self::Unresolved;
         };
         expand_relation_search_path(context, &name, |key| match context.object_kind(key)? {
+            Kind::ForeignTable => Some(CatalogReference::ForeignTable(
+                context.foreign_table(key)?.id(),
+            )),
             Kind::Table => Some(CatalogReference::Table(context.get_table_impl(key)?.id())),
             Kind::View | Kind::MaterializedView => {
                 Some(CatalogReference::View(context.get_view_impl(key)?.id()))
@@ -479,6 +484,7 @@ impl OidAliasBinding {
     pub(super) fn visit(&self, visitor: &mut impl SemanticVisitor) -> Result<(), AnalysisError> {
         match self {
             Self::Bound(CatalogReference::Table(id)) => visitor.schema_table(*id),
+            Self::Bound(CatalogReference::ForeignTable(id)) => visitor.schema_foreign_table(*id),
             Self::Bound(CatalogReference::View(id)) => visitor.schema_view(*id),
             Self::Bound(CatalogReference::Sequence(id)) => visitor.schema_sequence(*id),
             Self::Bound(CatalogReference::Relation(name)) => visitor.schema_relation_identity(name),

@@ -1,3 +1,4 @@
+use crate::context::ForeignTableInfoRead;
 use crate::context::{
     ExtensionInfoRead, ObjectInfoRead, OwnershipInfoRead, RoleInfoRead, ViewDeleteInfoRead,
     ViewInsertInfoRead, ViewMergeInfoRead, ViewUpdateInfoRead,
@@ -87,6 +88,7 @@ pub trait BaseParseContext:
     + EventTriggerInfoRead
     + ForeignDataWrapperInfoRead
     + ForeignServerInfoRead
+    + ForeignTableInfoRead
     + TransformationInfoRead
     + AccessMethodInfoRead
     + TextSearchTemplateInfoRead
@@ -543,8 +545,9 @@ fn relation_name_at(
     context: &(impl BaseParseContext + ?Sized),
     key: &FullName,
 ) -> Option<FullName> {
-    if context.get_table(&TableName::from(key.clone())).is_some()
-        || context.get_view(&ViewName::from_full_name(key)).is_some()
+    if context.get_table_impl(key).is_some()
+        || context.get_view_impl(key).is_some()
+        || context.foreign_table(key).is_some()
     {
         Some(key.clone())
     } else {

@@ -1,3 +1,4 @@
+use crate::sem::ForeignTableId;
 use crate::sem::TableId;
 use crate::{
     ast::Dialect,
@@ -27,6 +28,7 @@ struct SourceBinding<'a> {
 enum NamespaceRelation {
     Table(TableId),
     View(ViewId),
+    ForeignTable(ForeignTableId),
 }
 
 impl<'a> SourceBinding<'a> {
@@ -447,6 +449,7 @@ impl DataSource {
         }
         match self {
             Self::Table(table) => Some(NamespaceRelation::Table(table.table_id())),
+            Self::ForeignTable(table) => Some(NamespaceRelation::ForeignTable(table.table_id())),
             Self::View(view) => Some(NamespaceRelation::View(view.view_id())),
             Self::RangeTableSample(sample) => sample.source().unaliased_relation(alias),
             _ => None,

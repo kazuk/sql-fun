@@ -251,6 +251,7 @@ impl DataSource {
         match self {
             Self::Table(table) => table.qualified_source(self, context, name, Some(alias)),
             Self::View(view) => view.qualified_source(self, context, name, Some(alias)),
+            Self::ForeignTable(view) => view.qualified_source(self, context, name, Some(alias)),
             Self::Group(group) => group.sqlite_qualified_group_source(context, name, alias),
             _ => None,
         }
@@ -265,6 +266,7 @@ impl DataSource {
             Self::RangeTableSample(sample) => sample.source().qualified_source(context, name),
             Self::Table(table) => Ok(table.qualified_source(self, context, name, None)),
             Self::View(view) => Ok(view.qualified_source(self, context, name, None)),
+            Self::ForeignTable(view) => Ok(view.qualified_source(self, context, name, None)),
             Self::JoinExpr(join) => join.qualified_source(context, name),
             Self::Group(group) => group.qualified_source(context, name),
             Self::MergeRecord(record) => record.qualified_source(context, name),
@@ -331,6 +333,11 @@ impl QualifiedSource<'_> {
             &fields,
         )
         .with_view_id(self.source.whole_row_view_id());
+        let row = if let DataSource::ForeignTable(table) = self.source {
+            row.with_foreign_id(table.table_id())
+        } else {
+            row
+        };
         Ok(SemScalarExpr::whole_row(&row))
     }
 }
@@ -545,6 +552,7 @@ impl DataSource {
             Self::RangeTableSample(sample) => sample.source().whole_row_relation(context),
             Self::Table(table) => table.name(context),
             Self::View(view) => view.name(context),
+            Self::ForeignTable(view) => view.name(context),
             _ => None,
         }
     }
@@ -574,6 +582,7 @@ impl DataSource {
         match self {
             Self::Table(source) => source.typed_projection_record(alias, context, index),
             Self::View(source) => source.typed_projection_record(alias, context, index),
+            Self::ForeignTable(source) => source.typed_projection_record(alias, context, index),
             Self::CallTableFunc(source) => source.typed_projection_record(alias, context, index),
             _ => None,
         }
@@ -583,6 +592,7 @@ impl DataSource {
         match self {
             Self::Table(source) => source.name(context),
             Self::View(source) => source.name(context),
+            Self::ForeignTable(source) => source.name(context),
             _ => None,
         }
     }
@@ -595,6 +605,7 @@ impl DataSource {
         match self {
             Self::Table(source) => source.unaliased_projection_relation(context, alias),
             Self::View(source) => source.unaliased_projection_relation(context, alias),
+            Self::ForeignTable(source) => source.unaliased_projection_relation(context, alias),
             _ => None,
         }
     }
@@ -628,6 +639,9 @@ impl DataSource {
                 Ok(source.bind_projection_ordinal(context, alias, column, ordinal, nullable))
             }
             Self::View(source) => {
+                Ok(source.bind_projection_ordinal(context, alias, column, ordinal, nullable))
+            }
+            Self::ForeignTable(source) => {
                 Ok(source.bind_projection_ordinal(context, alias, column, ordinal, nullable))
             }
             Self::JsonTable(source) => source

@@ -1,3 +1,4 @@
+use crate::sem::ForeignTableId;
 use crate::sem::TableId;
 use crate::{
     ast::{Dialect, ObjectKind},
@@ -242,6 +243,10 @@ impl SemanticVisitor for DependencyRegistrationVisitor<'_> {
         Ok(())
     }
 
+    fn schema_foreign_table(&mut self, id: ForeignTableId) -> Result<(), AnalysisError> {
+        self.targets.insert(DependencyIdentity::ForeignTable(id));
+        Ok(())
+    }
     fn schema_view(&mut self, id: ViewId) -> Result<(), AnalysisError> {
         self.targets.insert(DependencyIdentity::View(id));
         Ok(())

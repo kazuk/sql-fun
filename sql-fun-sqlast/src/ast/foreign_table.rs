@@ -194,6 +194,20 @@ enum ForeignElement {
 #[derive(Clone, Debug)]
 pub struct ForeignTableElement(ForeignElement);
 impl ForeignTableElement {
+    pub(crate) const fn column(&self) -> Option<&Column> {
+        match &self.0 {
+            ForeignElement::Column(value) => Some(&value.column),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn constraint(&self) -> Option<&TableConstraint> {
+        match &self.0 {
+            ForeignElement::Constraint(value) => Some(value),
+            _ => None,
+        }
+    }
+
     /// Element kind, independent of the PostgreSQL parser tree.
     pub const fn kind(&self) -> ForeignTableElementKind {
         self.0.kind()
@@ -307,6 +321,13 @@ pub struct ForeignTable {
     options: Vec<FdwOption>,
 }
 impl ForeignTable {
+    pub(crate) const fn is_partition(&self) -> bool {
+        self.extras.partition_bound.is_some()
+    }
+    pub(crate) fn parents(&self) -> impl Iterator<Item = &[String]> {
+        self.extras.inherits.iter().map(|name| name.0.as_slice())
+    }
+
     /// Relation identifier components, without SQL quote delimiters.
     pub fn name(&self) -> &[String] {
         &self.name.0

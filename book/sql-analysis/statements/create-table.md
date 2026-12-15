@@ -24,6 +24,12 @@ declaration collations are checked separately from the column type; see
 [types and casts](../expressions/types-and-casts.md) and
 [COLLATE](../expressions/collate.md).
 
+A valid PostgreSQL generated expression that refers to another column in the
+same table, such as `g integer GENERATED ALWAYS AS (id + 1) STORED`, can
+report `column_not_found_in_source` for `id` during schema initialization.
+This can prevent later statements from using the table
+([#1646](https://github.com/kazuk/sql-fun/issues/1646)).
+
 ### PostgreSQL serial columns
 
 Schema loading accepts `smallserial`/`serial2`, `serial`/`serial4`, and

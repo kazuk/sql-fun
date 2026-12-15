@@ -649,6 +649,7 @@ impl GetSourcePathWithSpanOpt for BaseContext {
 impl crate::context::EventTriggerInfoRead for BaseContext {}
 
 impl crate::context::ForeignDataWrapperInfoRead for BaseContext {}
+impl crate::context::ForeignTableInfoRead for BaseContext {}
 impl crate::context::ForeignServerInfoRead for BaseContext {}
 
 impl crate::context::AccessMethodInfoRead for BaseContext {

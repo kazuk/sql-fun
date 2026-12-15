@@ -1261,6 +1261,40 @@ pub(crate) enum Literal {
     Keyword(String),
 }
 
+impl Literal {
+    fn valid_numeric(value: &str, is_postgres: bool) -> bool {
+        let value = value.strip_prefix(['+', '-']).unwrap_or(value);
+        if !is_postgres && (value.starts_with("0x") || value.starts_with("0X")) {
+            return Self::digit_run(&value[2..], false, u8::is_ascii_hexdigit);
+        }
+        let decimal = |text: &str| Self::digit_run(text, is_postgres, u8::is_ascii_digit);
+        let mantissa = if let Some((mantissa, exponent)) = value.split_once(['e', 'E']) {
+            if !decimal(exponent.strip_prefix(['+', '-']).unwrap_or(exponent)) {
+                return false;
+            }
+            mantissa
+        } else {
+            value
+        };
+        if let Some((integer, fraction)) = mantissa.split_once('.') {
+            (!integer.is_empty() || !fraction.is_empty())
+                && (integer.is_empty() || decimal(integer))
+                && (fraction.is_empty() || decimal(fraction))
+        } else {
+            decimal(mantissa)
+        }
+    }
+
+    fn digit_run(text: &str, is_postgres: bool, is_digit: fn(&u8) -> bool) -> bool {
+        if is_postgres {
+            return !text.is_empty() && text.as_bytes().iter().all(is_digit);
+        }
+        // SQLite accepts underscores only between digits.
+        text.split('_')
+            .all(|part| !part.is_empty() && part.as_bytes().iter().all(is_digit))
+    }
+}
+
 #[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct Vacuum {
     database: Option<Name>,

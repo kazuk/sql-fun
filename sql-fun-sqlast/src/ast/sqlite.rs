@@ -899,7 +899,7 @@ fn parse_sqlite_type_modifiers(raw: &str) -> Result<SqliteTypeModifiers, Analysi
             return AnalysisError::raise_unexpected_input("SQLite numeric type modifier");
         }
         let spelling = format!("{sign}{}", &raw[start..cursor]);
-        if !valid_sqlite_numeric(&spelling) {
+        if !Literal::valid_numeric(&spelling, false) {
             return AnalysisError::raise_unexpected_input("SQLite numeric type modifier");
         }
         let mut trailing_trivia = sign_trivia;
@@ -935,78 +935,6 @@ fn parse_sqlite_type_modifiers(raw: &str) -> Result<SqliteTypeModifiers, Analysi
             }
             _ => return AnalysisError::raise_unexpected_input("SQLite type modifiers"),
         }
-    }
-}
-
-fn valid_sqlite_numeric(value: &str) -> bool {
-    fn strip_sign(value: &str) -> &str {
-        if let Some(unsigned) = value.strip_prefix('+') {
-            unsigned
-        } else if let Some(unsigned) = value.strip_prefix('-') {
-            unsigned
-        } else {
-            value
-        }
-    }
-
-    fn valid_digit_run(value: &str, is_digit: impl Fn(u8) -> bool) -> bool {
-        let bytes = value.as_bytes();
-        !bytes.is_empty()
-            && bytes.iter().enumerate().all(|(index, byte)| {
-                if *byte == b'_' {
-                    index > 0
-                        && index + 1 < bytes.len()
-                        && is_digit(bytes[index - 1])
-                        && is_digit(bytes[index + 1])
-                } else {
-                    is_digit(*byte)
-                }
-            })
-    }
-
-    let value = strip_sign(value);
-    if value.is_empty() {
-        return false;
-    }
-    let hexadecimal = if let Some(hexadecimal) = value.strip_prefix("0x") {
-        Some(hexadecimal)
-    } else {
-        value.strip_prefix("0X")
-    };
-    if let Some(hexadecimal) = hexadecimal {
-        return valid_digit_run(hexadecimal, |byte| byte.is_ascii_hexdigit());
-    }
-
-    let exponent_at = value.char_indices().find_map(|(index, character)| {
-        if matches!(character, 'e' | 'E') {
-            Some(index)
-        } else {
-            None
-        }
-    });
-    if exponent_at.is_some_and(|index| {
-        value[index + 1..]
-            .bytes()
-            .any(|byte| matches!(byte, b'e' | b'E'))
-    }) {
-        return false;
-    }
-    let (mantissa, exponent) = exponent_at.map_or((value, None), |index| {
-        (&value[..index], Some(&value[index + 1..]))
-    });
-    if let Some(exponent) = exponent {
-        let exponent = strip_sign(exponent);
-        if !valid_digit_run(exponent, |byte| byte.is_ascii_digit()) {
-            return false;
-        }
-    }
-
-    if let Some((integer, fraction)) = mantissa.split_once('.') {
-        (integer.is_empty() || valid_digit_run(integer, |byte| byte.is_ascii_digit()))
-            && (fraction.is_empty() || valid_digit_run(fraction, |byte| byte.is_ascii_digit()))
-            && (!integer.is_empty() || !fraction.is_empty())
-    } else {
-        valid_digit_run(mantissa, |byte| byte.is_ascii_digit())
     }
 }
 

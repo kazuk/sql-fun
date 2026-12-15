@@ -468,50 +468,31 @@ impl JoinExprDataSource {
         } else {
             Vec::new()
         };
-        let mut output = Vec::new();
+        let mut projection = JoinProjection {
+            keys,
+            output: Vec::new(),
+        };
         if dialect == Dialect::postgres() {
-            for name in &keys {
-                let left_index = left.iter().position(|column| column == name);
-                let right_index = right.iter().position(|column| column == name);
-                if self.kind.is_full() {
-                    if let (Some(left), Some(right)) = (left_index, right_index) {
-                        output.push(JoinColumnInput::both(left, right));
-                    }
-                } else if self.kind.uses_right_join_column() {
-                    if let Some(right) = right_index {
-                        output.push(JoinColumnInput::right(right));
-                    }
-                } else if let Some(left) = left_index {
-                    output.push(JoinColumnInput::left(left));
-                }
-            }
-            output.extend(
-                left.iter()
-                    .enumerate()
-                    .filter(|(_, name)| !keys.contains(name))
-                    .map(|(index, _)| JoinColumnInput::left(index)),
+            projection.output.extend(
+                projection
+                    .keys
+                    .iter()
+                    .filter_map(|name| JoinColumnInput::for_key(&self.kind, name, left, right)),
             );
+            projection.append_non_keys(left, JoinColumnInput::left);
         } else {
-            for (index, name) in left.iter().enumerate() {
-                if self.kind.is_full() && keys.contains(name) {
-                    if let Some(left) = left.iter().position(|column| column == name)
-                        && let Some(right) = right.iter().position(|column| column == name)
-                    {
-                        output.push(JoinColumnInput::both(left, right));
+            projection
+                .output
+                .extend(left.iter().enumerate().filter_map(|(index, name)| {
+                    if self.kind.is_full() && projection.keys.contains(name) {
+                        JoinColumnInput::for_key(&self.kind, name, left, right)
+                    } else {
+                        Some(JoinColumnInput::left(index))
                     }
-                } else {
-                    output.push(JoinColumnInput::left(index));
-                }
-            }
+                }));
         }
-        output.extend(
-            right
-                .iter()
-                .enumerate()
-                .filter(|(_, name)| !keys.contains(name))
-                .map(|(index, _)| JoinColumnInput::right(index)),
-        );
-        JoinProjection { keys, output }
+        projection.append_non_keys(right, JoinColumnInput::right);
+        projection
     }
 }
 
@@ -583,6 +564,16 @@ pub(crate) struct JoinProjection {
     output: Vec<JoinColumnInput>,
 }
 impl JoinProjection {
+    fn append_non_keys(&mut self, columns: &[ColumnName], input: fn(usize) -> JoinColumnInput) {
+        self.output.extend(
+            columns
+                .iter()
+                .enumerate()
+                .filter(|(_, name)| !self.keys.contains(name))
+                .map(|(index, _)| input(index)),
+        );
+    }
+
     pub(crate) const fn keys(&self) -> &[ColumnName] {
         self.keys.as_slice()
     }
@@ -604,6 +595,22 @@ enum JoinColumnInput {
     Both(usize, usize),
 }
 impl JoinColumnInput {
+    fn for_key(
+        kind: &JoinKind,
+        name: &ColumnName,
+        left: &[ColumnName],
+        right: &[ColumnName],
+    ) -> Option<Self> {
+        let position = |columns: &[ColumnName]| columns.iter().position(|column| column == name);
+        if kind.is_full() {
+            Some(Self::both(position(left)?, position(right)?))
+        } else if kind.uses_right_join_column() {
+            position(right).map(Self::right)
+        } else {
+            position(left).map(Self::left)
+        }
+    }
+
     const fn left(index: usize) -> Self {
         Self::Left(index)
     }

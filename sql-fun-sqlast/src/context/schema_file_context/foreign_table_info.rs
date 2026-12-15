@@ -44,6 +44,9 @@ impl ForeignTableInfoWrite for SchemaFileContext {
         &mut self,
         table: &ForeignTableDefinition,
     ) -> Result<(), AnalysisError> {
+        let Ok(server) = table.server() else {
+            return AnalysisError::raise_unexpected_none("foreign table server binding");
+        };
         let catalog = &mut self.inner.catalog;
         let targets =
             catalog.semantic_dependency_targets(|visitor| table.visit_references(visitor))?;
@@ -90,7 +93,7 @@ impl ForeignTableInfoWrite for SchemaFileContext {
             .into_iter()
             .chain(table.parents().iter().cloned())
             .chain(std::iter::once(DependencyIdentity::foreign_server(
-                table.server().name(),
+                server.name(),
             )))
         {
             if target == DependencyIdentity::ForeignTable(table.id()) {

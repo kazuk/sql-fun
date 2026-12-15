@@ -877,6 +877,29 @@ impl ColumnDefinition {
         }
         None
     }
+    pub(super) fn merge_foreign_declaration(
+        &mut self,
+        mut local: Self,
+        overrides: &[ColumnName],
+    ) -> Option<String> {
+        let name = local.name().as_ref()?;
+        if self.get_type() != local.get_type()
+            || self.declaration_collation() != local.declaration_collation()
+        {
+            return Some(format!("incompatible inherited column {name}"));
+        }
+        if overrides.contains(name) || local.default_expression().is_some() {
+            self.replace_default(None);
+        }
+        if local.is_not_null() == Some(true) {
+            self.set_not_null(Some(true));
+        }
+        if local.has_generation() {
+            self.drop_generation_expression();
+        }
+        self.constraints.append(&mut local.constraints);
+        None
+    }
     pub(crate) fn foreign_copy(&self, options: Option<u32>) -> Self {
         let mask = options.unwrap_or(u32::MAX);
         let mut column = self.clone();
@@ -892,9 +915,7 @@ impl ColumnDefinition {
         column.constraints.retain(|c| match c {
             ColumnConstraint::Nullability(n) => options.is_some() || !n.no_inherit(),
             ColumnConstraint::Collate(_) => true,
-            ColumnConstraint::Check(check) => {
-                mask & 4 != 0 && (options.is_some() || !check.no_inherit())
-            }
+            // CHECK constraints are merged with table-level declarations after rebinding.
             ColumnConstraint::Default(_) => mask & 8 != 0,
             ColumnConstraint::Generated(_) => mask & 16 != 0,
             _ => false,

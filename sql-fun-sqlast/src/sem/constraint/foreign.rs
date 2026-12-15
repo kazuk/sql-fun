@@ -290,6 +290,23 @@ impl ForeignKeyConstraint {
             temporal_key: None,
         }
     }
+    pub(super) fn temporal_key_name(
+        &self,
+        context: &impl ParseContext,
+        pending_target: Option<&CreateTable>,
+        primary_only: bool,
+    ) -> Option<String> {
+        let id = self.target_table_id()?;
+        let columns = self.target_columns()?;
+        let table = match pending_target {
+            Some(table) => table,
+            None => context.get_table_by_id(id)?.1,
+        };
+        table
+            .matching_temporal_key(columns, primary_only)
+            .map(str::to_owned)
+    }
+
     pub(crate) fn bind_temporal_key(&mut self, key: Option<String>) {
         self.references_valid &= key.is_some();
         self.temporal_key = Some(key);

@@ -1,7 +1,7 @@
 use crate::{
     Api,
     schema_cache::test_helpers::SchemaProject,
-    test_helpers::{assert_layered_source_locations, heavy},
+    test_helpers::{assert_layered_source_locations, heavy, sequence_default_project},
 };
 use std::sync::{Arc, OnceLock};
 
@@ -650,6 +650,100 @@ async fn describe_table_reports_retained_index_and_foreign_key_relationships() {
     assert_eq!(definition["target_table"], "table:public.parent");
     assert_eq!(definition["target_columns"], ::serde_json::json!(["id"]));
     assert_eq!(definition["actions"]["delete"], "cascade");
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_table_dependencies_follow_default_changes() {
+    let project = sequence_default_project();
+    let mut sql = String::from(
+        "CREATE SEQUENCE public.a;
+         CREATE SEQUENCE public.b;
+         CREATE TABLE public.parent(id int4 CONSTRAINT parent_key PRIMARY KEY);
+         CREATE TABLE public.child(
+             id int4, x bigint DEFAULT nextval('public.a'), y bigint DEFAULT nextval('public.a'),
+             CONSTRAINT fk FOREIGN KEY(id) REFERENCES public.parent(id)
+         );",
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let mut listed_id = None;
+    let nextval = "func:pg_catalog.nextval:1:I!pg_catalog.regclass:pg_catalog.int8";
+    let key = "index:public.parent_key";
+    let a = "sequence:public.a";
+    let b = "sequence:public.b";
+    // Each context replays the complete dump, including the rejected statement.
+    for (ddl, problems, expected) in [
+        ("", 0, vec![nextval, key, a]),
+        (
+            "ALTER TABLE public.child ALTER COLUMN x SET DEFAULT nextval('public.b');",
+            0,
+            vec![nextval, key, a, b],
+        ),
+        (
+            "ALTER TABLE public.child ALTER COLUMN missing SET DEFAULT nextval('public.a');",
+            1,
+            vec![nextval, key, a, b],
+        ),
+        (
+            "ALTER TABLE public.child ALTER COLUMN y SET DEFAULT 0;",
+            1,
+            vec![nextval, key, b],
+        ),
+        ("DROP SEQUENCE public.b CASCADE;", 1, vec![key]),
+    ] {
+        sql.push_str(ddl);
+        let init = connection
+            .rpc("initialize_schema_context", &project.rpc_request(&sql))
+            .await;
+        assert_eq!(
+            init["result"]["problems"]["total_length"], problems,
+            "{init}"
+        );
+        let context = &init["result"]["context_handle"];
+        if listed_id.is_none() {
+            let list = connection
+                .rpc(
+                    "list_object",
+                    &::serde_json::json!({
+                        "context_handle":context, "object_kinds":["Table"]
+                    }),
+                )
+                .await;
+            let child = list["result"]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["resource_id"] == "table:public.child")
+                .unwrap();
+            listed_id = Some(child["resource_id"].clone());
+        }
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({
+                    "context_handle":context, "resource_id":listed_id
+                }),
+            )
+            .await;
+        let result = &reply["result"];
+        assert_eq!(
+            &result["resource_id"],
+            listed_id.as_ref().unwrap(),
+            "{reply}"
+        );
+        let dependencies = &result["dependencies"];
+        assert_eq!(dependencies["status"], "partial", "{reply}");
+        let mut actual: Vec<_> = dependencies["value"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["resource_id"].as_str().unwrap())
+            .collect();
+        actual.sort_unstable();
+        assert_eq!(actual, expected, "{ddl}");
+    }
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }

@@ -135,6 +135,14 @@ mod node {
         }
     }
 
+    pub(crate) use self::inner::NodeKind;
+
+    impl Node {
+        pub(crate) fn kind(&self) -> NodeKind {
+            <NodeKind as ::core::convert::From<&inner::Node>>::from(&self.0)
+        }
+    }
+
     mod inner {
         #[allow(unused_imports)]
         use super::*;
@@ -142,6 +150,8 @@ mod node {
         /// `Node`
         #[derive(Debug, Clone)]
         #[cfg_attr(feature = "syn_serde", derive(serde::Serialize, serde::Deserialize))]
+        #[derive(::strum::EnumDiscriminants)]
+        #[strum_discriminants(name(NodeKind))]
         #[allow(clippy::too_many_lines)]
         pub enum Node {
             /// empty default variant
@@ -10018,6 +10028,9 @@ mod node {
 #[allow(unused_imports)]
 pub use self::node::{Node, NodeList, NodeListOpt, NodeOpt};
 
+#[allow(unused_imports)]
+pub(crate) use self::node::NodeKind;
+
 // from message type
 
 #[cfg(test)]
@@ -10155,6 +10168,14 @@ mod a_const {
         }
     }
 
+    pub(crate) use self::inner::AConstKind;
+
+    impl AConst {
+        pub(crate) fn kind(&self) -> AConstKind {
+            <AConstKind as ::core::convert::From<&inner::AConst>>::from(&self.0)
+        }
+    }
+
     mod inner {
         #[allow(unused_imports)]
         use super::*;
@@ -10162,6 +10183,8 @@ mod a_const {
         /// `AConst`
         #[derive(Debug, Clone)]
         #[cfg_attr(feature = "syn_serde", derive(serde::Serialize, serde::Deserialize))]
+        #[derive(::strum::EnumDiscriminants)]
+        #[strum_discriminants(name(AConstKind))]
         #[allow(clippy::too_many_lines)]
         pub enum AConst {
             /// empty default variant
@@ -10384,6 +10407,9 @@ mod a_const {
 
 #[allow(unused_imports)]
 pub use self::a_const::{AConst, AConstList, AConstListOpt, AConstOpt};
+
+#[allow(unused_imports)]
+pub(crate) use self::a_const::AConstKind;
 
 // from enum def
 #[allow(dead_code)]

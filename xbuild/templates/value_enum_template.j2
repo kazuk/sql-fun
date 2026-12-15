@@ -149,6 +149,14 @@ impl From<::pg_query::protobuf::{{ enum_type_name }}> for {{ enum_type_name }} {
   }
 }
 
+pub(crate) use self::inner::{{ enum_type_name }}Kind;
+
+impl {{ enum_type_name }} {
+    pub(crate) fn kind(&self) -> {{ enum_type_name }}Kind {
+        <{{ enum_type_name }}Kind as ::core::convert::From<&inner::{{ enum_type_name }}>>::from(&self.0)
+    }
+}
+
 mod inner {
 #[allow(unused_imports)]
 use super::*;
@@ -156,6 +164,8 @@ use super::*;
 /// `{{ enum_type_name }}`
 #[derive(Debug, Clone)]
 #[cfg_attr(feature="syn_serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(::strum::EnumDiscriminants)]
+#[strum_discriminants(name({{ enum_type_name }}Kind))]
 #[allow(clippy::too_many_lines)]
 pub enum {{ enum_type_name }} {
   /// empty default variant
@@ -259,3 +269,6 @@ impl From<::pg_query::protobuf::{{ enum_module_name }}::{{ internal_enum_type_na
 
 #[allow(unused_imports)]
 pub use self::{{ enum_module_name }}::{ {{ enum_type_name }}, {{ enum_type_name }}Opt, {{ enum_type_name }}List, {{ enum_type_name }}ListOpt };
+
+#[allow(unused_imports)]
+pub(crate) use self::{{ enum_module_name }}::{{ enum_type_name }}Kind;

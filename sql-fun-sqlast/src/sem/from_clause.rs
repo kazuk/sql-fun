@@ -228,9 +228,11 @@ mod test_source_nullability_is_retained_across_postgres_versions {
         },
     };
 
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
 
     #[rstest::rstest]
     #[case::update_only("WHEN MATCHED THEN UPDATE SET id=s.sid", Some(true), Some(true))]
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     fn postgres18_row_images_keep_action_nullability(
         #[case] action: &str,
         #[case] old_not_null: Option<bool>,

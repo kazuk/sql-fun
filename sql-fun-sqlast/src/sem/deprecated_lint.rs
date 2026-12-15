@@ -441,6 +441,7 @@ mod test_deprecated_handler {
 
     #[rstest::rstest]
     #[case::column_not_whole("SELECT id FROM items", "table", "items", Some("legacy"))]
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     #[case::unrelated_type("SELECT 1", "type", "mood", None)]
     fn unrelated_references_do_not_satisfy_expectations(
         #[case] sql: &str,
@@ -466,6 +467,7 @@ mod test_deprecated_handler {
     #[rstest::rstest]
     #[case::true_false("true", "false", true)]
     #[case::false_true("false", "true", true)]
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     fn duplicate_targets_warn_and_preserve_strongest_expectation(
         #[case] first: &str,
         #[case] second: &str,
@@ -491,8 +493,10 @@ mod test_deprecated_handler {
         Ok(())
     }
 
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
 
     #[rstest::rstest]
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     #[case::unknown_kind("future_kind", "items", "")]
     #[case::missing_object("table", "missing", "")]
     fn invalid_entries_do_not_broaden_targets_or_disable_other_rules(

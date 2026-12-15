@@ -120,10 +120,11 @@ mod tests {
         test_helpers::extension_initialization_request,
     };
     use sql_fun_sqlast::{
-        context::{BaseParseContext, SearchPathRead},
+        context::BaseParseContext,
         names::{FullName, TableName},
     };
 
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     #[tokio::test]
     async fn extension_initialization_interleaves_updates_and_prerequisites() {
         let project = SchemaProject::new();

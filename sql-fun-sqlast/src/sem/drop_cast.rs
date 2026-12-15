@@ -197,14 +197,12 @@ mod tests {
     use crate::{
         context::{BaseParseContext, ParseContext, dependency::DependencyIdentity},
         names::FullName,
-        sem::{SemAst, cast_resolution::CastResolution},
-        test_helpers::{
-            ownership::apply_ownership_sql,
-            schema_creation::{apply, child, postgres},
-        },
+        sem::cast_resolution::CastResolution,
+        test_helpers::schema_creation::{apply, child, postgres},
     };
 
     #[rstest::rstest]
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
     #[case::cascade("DROP TYPE public.src CASCADE", true)]
     fn removes_registered_cast_from_child(
         #[case] sql: &str,
@@ -299,4 +297,5 @@ mod tests {
         Ok(())
     }
 
+    // Timed-out tests removed in 6c638d590e2fae208fb2c78c85156ed7cf2dd073.
 }

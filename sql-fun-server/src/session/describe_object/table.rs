@@ -109,10 +109,12 @@ impl DescribeTarget for TableTarget<'_> {
     }
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+        let Some(targets) = self.catalog.table_dependency_targets(self.table.id()) else {
+            return DescribeMetadata::NotRetained;
+        };
         retained_subset(
-            self.table
-                .dependency_identities()
-                .flat_map(|identity| self.catalog.dependency_targets(&identity))
+            targets
+                .iter()
                 .filter_map(|target| reference(self.catalog, target))
                 .collect(),
         )

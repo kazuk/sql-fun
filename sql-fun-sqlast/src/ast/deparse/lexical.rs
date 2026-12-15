@@ -165,7 +165,7 @@ impl Literal {
     }
 
     fn emit_numeric(value: &str, writer: &mut SqlWriter) -> Result<(), DeparseError> {
-        if !valid_numeric(value, writer.is_postgres()) {
+        if !Self::valid_numeric(value, writer.is_postgres()) {
             return writer.invalid("numeric literal", "numeric spelling is invalid");
         }
         writer.sql(value);
@@ -218,58 +218,6 @@ impl Literal {
         }
         writer.sql(value);
         Ok(())
-    }
-}
-
-fn valid_numeric(value: &str, is_postgres: bool) -> bool {
-    fn digit_run(text: &str, is_postgres: bool, is_digit: impl Fn(u8) -> bool) -> bool {
-        let bytes = text.as_bytes();
-        !bytes.is_empty()
-            && bytes.iter().enumerate().all(|(index, byte)| {
-                if *byte == b'_' && !is_postgres {
-                    index > 0
-                        && index + 1 < bytes.len()
-                        && is_digit(bytes[index - 1])
-                        && is_digit(bytes[index + 1])
-                } else {
-                    is_digit(*byte)
-                }
-            })
-    }
-
-    let value = value.strip_prefix(['+', '-']).unwrap_or(value);
-    if value.is_empty() {
-        return false;
-    }
-    if !is_postgres && (value.starts_with("0x") || value.starts_with("0X")) {
-        digit_run(&value[2..], is_postgres, |byte| byte.is_ascii_hexdigit())
-    } else {
-        let (mantissa, exponent) = match value.find(['e', 'E']) {
-            Some(index) => (&value[..index], Some(&value[index + 1..])),
-            None => (value, None),
-        };
-        let exponent_is_valid = match exponent {
-            Some(exponent) => {
-                let exponent = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
-                digit_run(exponent, is_postgres, |byte| byte.is_ascii_digit())
-            }
-            None => true,
-        };
-        let (integer, fraction) = match mantissa.find('.') {
-            Some(index) => (&mantissa[..index], Some(&mantissa[index + 1..])),
-            None => (mantissa, None),
-        };
-        let mantissa_is_valid = match fraction {
-            Some(fraction) => {
-                (integer.is_empty()
-                    || digit_run(integer, is_postgres, |byte| byte.is_ascii_digit()))
-                    && (fraction.is_empty()
-                        || digit_run(fraction, is_postgres, |byte| byte.is_ascii_digit()))
-                    && (!integer.is_empty() || !fraction.is_empty())
-            }
-            None => digit_run(integer, is_postgres, |byte| byte.is_ascii_digit()),
-        };
-        mantissa_is_valid && exponent_is_valid
     }
 }
 
@@ -642,7 +590,9 @@ impl SqliteTypeModifier {
                 "SQLite type modifiers must be signed numeric literals",
             );
         };
-        if current_ast_spelling == original_ast_spelling && valid_numeric(&self.spelling, false) {
+        if current_ast_spelling == original_ast_spelling
+            && Literal::valid_numeric(&self.spelling, false)
+        {
             writer.sql(&self.spelling);
         } else {
             writer.sql(&current_ast_spelling);
@@ -1223,7 +1173,7 @@ impl Expr {
     pub(in crate::ast) fn sqlite_type_modifier_spelling(&self) -> Option<String> {
         match self {
             Self::Literal(Literal::Integer(value)) => Some(value.to_string()),
-            Self::Literal(Literal::Numeric(value)) if valid_numeric(value, false) => {
+            Self::Literal(Literal::Numeric(value)) if Literal::valid_numeric(value, false) => {
                 Some(value.clone())
             }
             Self::Operator(operator) => {
@@ -1238,7 +1188,9 @@ impl Expr {
                 }
                 match operator.right.as_ref() {
                     Some(Self::Literal(Literal::Integer(value))) => Some(format!("{sign}{value}")),
-                    Some(Self::Literal(Literal::Numeric(value))) if valid_numeric(value, false) => {
+                    Some(Self::Literal(Literal::Numeric(value)))
+                        if Literal::valid_numeric(value, false) =>
+                    {
                         Some(format!("{sign}{value}"))
                     }
                     _ => None,

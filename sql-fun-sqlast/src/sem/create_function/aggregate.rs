@@ -45,6 +45,37 @@ impl AggregateSupport {
 }
 
 impl CreateFunction {
+    /// Whether the catalog retained aggregate implementation bindings.
+    #[must_use]
+    pub const fn has_aggregate_support(&self) -> bool {
+        self.aggregate_support.is_some()
+    }
+    /// Retained aggregate state binding.
+    #[must_use]
+    pub fn aggregate_state(&self) -> Option<&TypeReference> {
+        self.aggregate_support.as_ref()?.state.as_ref()
+    }
+    /// Retained aggregate transition binding.
+    #[must_use]
+    pub fn aggregate_transition(&self) -> Option<&ExactFunction> {
+        self.aggregate_support.as_ref()?.transition.as_ref()
+    }
+    /// Retained aggregate final function binding.
+    #[must_use]
+    pub fn aggregate_final_function(&self) -> Option<&ExactFunction> {
+        self.aggregate_support.as_ref()?.final_function.as_ref()
+    }
+    /// Retained aggregate combine binding.
+    #[must_use]
+    pub fn aggregate_combine(&self) -> Option<&ExactFunction> {
+        self.aggregate_support.as_ref()?.combine.as_ref()
+    }
+    /// Retained aggregate sort operator binding.
+    #[must_use]
+    pub fn aggregate_sort_operator(&self) -> Option<&OperatorName> {
+        self.aggregate_support.as_ref()?.sort_operator.as_ref()
+    }
+
     pub(crate) fn from_aggregate(
         ast: &CreateAggregate,
         context: &mut impl ParseContext,

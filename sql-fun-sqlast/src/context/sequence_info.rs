@@ -34,7 +34,7 @@ pub trait SequenceInfoRead {
                 self.get_sequence_by_id(id)
                     .map(|(_, definition)| definition)
             })
-            .filter(|definition| definition.identity_owner().is_none())
+            .filter(|definition| !definition.is_identity_sequence())
             .collect()
     }
 

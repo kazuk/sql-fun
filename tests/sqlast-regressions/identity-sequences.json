@@ -188,5 +188,71 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "view_owner_missing_column",
+    "sql": "CREATE TABLE identity_source.no_id (id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME identity_destination.no_id_seq))",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_table"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "view_owner_drop",
+    "sql": "DROP SEQUENCE identity_destination.view_seq",
+    "expected": {
+      "diagnostics": [
+        "drop_identity_sequence"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "view_owner_drop_cascade",
+    "sql": "DROP SEQUENCE identity_destination.view_seq CASCADE",
+    "expected": {
+      "diagnostics": [
+        "drop_identity_sequence"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "view_owner_detach",
+    "sql": "ALTER SEQUENCE identity_destination.view_seq OWNED BY NONE",
+    "expected": {
+      "diagnostics": [
+        "alter_identity_sequence_ownership"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "view_owner_reassign",
+    "sql": "ALTER SEQUENCE identity_destination.view_seq OWNED BY identity_destination.view_owner.unused",
+    "expected": {
+      "diagnostics": [
+        "alter_identity_sequence_ownership"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "view_owner_survives_table_drop",
+    "sql": "ALTER SEQUENCE identity_destination.kept_seq RESTART",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "view_drop_frees_sequence_name",
+    "sql": "CREATE SEQUENCE identity_destination.removed_seq",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

@@ -158,10 +158,7 @@ impl DropSequence {
         let Some((name, sequence)) = context.get_sequence_by_id(id) else {
             return AnalysisError::raise_unexpected_none("resolved DROP SEQUENCE target");
         };
-        if let Some((table, column)) = sequence.identity_owner() {
-            let Some((owner, _)) = context.get_table_by_id(table) else {
-                return AnalysisError::raise_unexpected_none("identity sequence owner");
-            };
+        if let Some((owner, column)) = sequence.identity_owner(context)? {
             let problem = DropSequenceProblem::IdentityDependency(
                 name.into(),
                 owner.into(),

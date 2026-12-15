@@ -14,3 +14,21 @@ CREATE TABLE identity_source.remote (
   id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME identity_destination.remote_seq)
 );
 CREATE TABLE identity_destination.missing (other integer);
+
+CREATE VIEW identity_destination.view_owner AS SELECT 0 AS unused, 1 AS id;
+CREATE TABLE identity_source.view_owner (
+  id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME identity_destination.view_seq)
+);
+CREATE VIEW identity_destination.no_id AS SELECT 0 AS unused;
+
+CREATE VIEW identity_destination.kept AS SELECT 1 AS id;
+CREATE TABLE identity_source.kept (
+  id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME identity_destination.kept_seq)
+);
+DROP TABLE identity_source.kept;
+
+CREATE VIEW identity_destination.removed AS SELECT 1 AS id;
+CREATE TABLE identity_source.removed (
+  id integer GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME identity_destination.removed_seq)
+);
+DROP VIEW identity_destination.removed;

@@ -66,8 +66,8 @@ schema metadata, so use a schema-qualified name on that path. See
 [qualified names](../expressions/names.md).
 
 When an explicit sequence name specifies a different schema, PostgreSQL
-looks for a table with the same local name and a column with the same name
-in the sequence's schema. The search path does not supply a substitute.
+looks for a table or ordinary view in the sequence's schema with the same
+local name and a column with the same name. The search path does not supply a substitute.
 For example, given `b.items(id integer)`, this declaration creates a sequence
 owned by `b.items.id` while `a.items.id` remains the identity column.
 
@@ -82,9 +82,12 @@ removes it. Although PostgreSQL 15–19 accept this declaration,
 `INSERT INTO a.items DEFAULT VALUES` fails with SQLSTATE `XX000`.
 sql-fun does not simulate runtime value generation.
 
-PostgreSQL also accepts a matching ordinary view column. sql-fun reports
-`sequence_ownership_mismatch` for that case
-([#1639](https://github.com/kazuk/sql-fun/issues/1639)).
+An ordinary view named `b.items` with an output column named `id` also
+works in place of the matching table. The column name must match, even if
+its position differs. The identity declaration stays on `a.items.id`.
+Dropping `a.items` leaves the sequence in place. Dropping the view removes
+the sequence. You cannot drop the sequence directly, even with `CASCADE`,
+or change its ownership with `OWNED BY`.
 
 ### CHECK constraints
 

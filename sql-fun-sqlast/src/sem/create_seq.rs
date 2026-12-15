@@ -21,7 +21,7 @@ pub(crate) enum SequenceOwnership {
     Relation(TableId),
     TableColumn(TableId, ColumnName, ColumnOwnershipKind),
     PendingGeneratedColumn(ColumnName, ColumnOwnershipKind),
-    ViewColumn(ViewId, ColumnName),
+    ViewColumn(ViewId, ColumnName, ColumnOwnershipKind),
 }
 
 #[derive(Clone, Debug)]
@@ -46,7 +46,7 @@ impl SequenceOwnership {
 
     pub(crate) const fn view_id(&self) -> Option<ViewId> {
         match self {
-            Self::ViewColumn(id, _) => Some(*id),
+            Self::ViewColumn(id, ..) => Some(*id),
             _ => None,
         }
     }
@@ -54,7 +54,7 @@ impl SequenceOwnership {
     pub(crate) const fn column(&self) -> Option<&ColumnName> {
         match self {
             Self::TableColumn(_, column, _)
-            | Self::ViewColumn(_, column)
+            | Self::ViewColumn(_, column, _)
             | Self::PendingGeneratedColumn(column, _) => Some(column),
             Self::Relation(_) => None,
         }
@@ -185,13 +185,14 @@ impl CreateSequence {
         }
     }
 
-    pub(crate) const fn identity_owner(&self) -> Option<(TableId, &ColumnName)> {
-        match &self.owned_by {
-            Some(SequenceOwnership::TableColumn(id, column, ColumnOwnershipKind::Internal)) => {
-                Some((*id, column))
-            }
-            _ => None,
-        }
+    pub(crate) const fn is_identity_sequence(&self) -> bool {
+        matches!(
+            self.owned_by,
+            Some(
+                SequenceOwnership::TableColumn(_, _, ColumnOwnershipKind::Internal)
+                    | SequenceOwnership::ViewColumn(_, _, ColumnOwnershipKind::Internal)
+            )
+        )
     }
 
     pub(crate) fn stage_generated_owner(&mut self, column: ColumnName, kind: ColumnOwnershipKind) {

@@ -37,7 +37,7 @@ impl DiagnosticMessage for DropSequenceProblem {
             }
             Self::IdentityDependency(sequence, table, column) => {
                 format!(
-                    "cannot drop identity sequence {sequence} because column {column:?} of table {table} requires it."
+                    "cannot drop identity sequence {sequence} because column {column:?} of relation {table} requires it."
                 )
             }
             Self::ExtensionMember(name) => {

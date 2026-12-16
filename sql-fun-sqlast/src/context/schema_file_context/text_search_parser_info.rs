@@ -300,9 +300,16 @@ mod tests {
         parser: &DependencyIdentity,
         callbacks: &[DependencyIdentity],
     ) {
-        assert_eq!(catalog.dependency_targets(parser), callbacks);
+        let DependencyIdentity::TextSearchParser(name) = parser else {
+            unreachable!()
+        };
+        let mut expected = callbacks.to_vec();
+        expected.push(DependencyIdentity::Schema(
+            name.schema().unwrap().as_str().into(),
+        ));
+        assert_eq!(catalog.dependency_targets(parser), expected);
         let edges = catalog.direct_dependencies(parser);
-        assert_eq!(edges.len(), callbacks.len());
+        assert_eq!(edges.len(), expected.len());
         for edge in edges {
             assert_eq!(edge.kind(), DependencyKind::Normal);
             assert!(catalog.direct_dependents(edge.target()).contains(&edge));

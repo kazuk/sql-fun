@@ -226,6 +226,7 @@ impl SchemaCatalog {
         }
         self.clear_view_query_dependencies(id);
 
+        self.register_namespace(name, DependentView::extension_registration(id));
         self.register_view_query_dependencies(id, targets.into_vec(), view.access_method());
         for (column, targets) in defaults {
             self.register_view_default_dependencies(id, column.clone(), targets.into_vec());
@@ -363,7 +364,8 @@ mod test_query_type_dependencies {
         view: &DependencyIdentity,
         target: &DependencyIdentity,
     ) {
-        let outgoing = context.direct_dependencies(view);
+        let mut outgoing = context.direct_dependencies(view);
+        outgoing.retain(|edge| !matches!(edge.target(), DependencyIdentity::Schema(_)));
         let incoming = dependent_views(context, target);
         assert_eq!(outgoing.len(), 1);
         assert_eq!(incoming, outgoing);
@@ -999,7 +1001,10 @@ mod registered_view_drop_tests {
             assert!(catalog.get_sequence_impl(&counter).is_some());
             assert_eq!(
                 catalog.dependency_targets(&sequence_id),
-                std::slice::from_ref(&owner_id)
+                &[
+                    DependencyIdentity::Schema("public".into()),
+                    owner_id.clone()
+                ]
             );
             assert_eq!(
                 catalog.registered_dependents(&owner_id)[0].dependent(),

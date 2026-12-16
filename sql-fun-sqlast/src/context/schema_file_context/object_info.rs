@@ -15,7 +15,7 @@ use crate::{
             conversion_info::DependentConversion,
             dependency::{
                 DependentAccessMethod, DependentCollation, DependentNamedType, DependentOperator,
-                DependentOperatorClass, DependentOperatorFamily,
+                DependentOperatorClass, DependentOperatorFamily, DependentSchema,
             },
             event_trigger_info::DependentEventTrigger,
             foreign_data_info::DependentForeignData,
@@ -175,10 +175,35 @@ impl SchemaCatalog {
         self.objects.insert(&name.to_string(), kind);
         Ok(())
     }
+    pub(super) fn register_namespace(
+        &mut self,
+        name: &FullName,
+        registration: DependencyRegistration,
+    ) {
+        if Dialect::from(self.metadata()) == Dialect::postgres()
+            && let Some(schema) = name.schema()
+        {
+            self.register_dependency(
+                DependencyIdentity::Schema(schema.as_str().to_owned()),
+                registration.into_normal(),
+            );
+        }
+    }
+
+    pub(super) fn register_installation_schema(&mut self, name: &str, schema: Option<&str>) {
+        if let Some(schema) = schema {
+            self.register_dependency(
+                DependencyIdentity::Schema(schema.to_owned()),
+                DependencyRegistration::extension_removal(name, DependencyKind::Normal),
+            );
+        }
+    }
+
     pub(super) fn store_sequence(&mut self, name: &FullName, definition: &CreateSequence) {
         self.renamed_relations.remove(name);
         self.view_tombstones.remove(name);
         self.sequences.insert(name, definition);
+        self.register_namespace(name, OwnedSequence::extension_registration(definition.id()));
         self.register_sequence_owner(definition);
         self.objects.insert(&name.to_string(), Kind::sequence());
     }
@@ -233,6 +258,7 @@ impl SchemaFileContext {
     ) -> Option<DependencyRegistration> {
         let name = member.name();
         match member.kind() {
+            ObjectKind::SCHEMA => Some(DependentSchema::registration(name.name().as_str())),
             ObjectKind::FOREIGN_TABLE => {
                 let id = self.foreign_table(name)?.id();
                 Some(DependencyRegistration::new(
@@ -317,16 +343,38 @@ impl SchemaFileContext {
             .catalog
             .installed_extensions
             .insert(name.to_owned(), schema.map(str::to_owned));
+        self.inner
+            .catalog
+            .register_installation_schema(name, schema);
         self.inner.active_extension = Some(name.to_owned());
     }
 
     pub(super) fn record_named_extension_member(&mut self, kind: ObjectKind, name: &FullName) {
-        if self.inner.active_extension.is_some() {
-            self.record_extension_member(&OwnershipIdentity::named(kind, name));
-        }
+        self.record_extension_member(&OwnershipIdentity::named(kind, name));
     }
 
     pub(super) fn record_extension_member(&mut self, member: &OwnershipIdentity) {
+        // Views, routines and sequences rebuild their namespace edge with their
+        // other dependencies on replacement or ownership changes.
+        if matches!(
+            member.kind(),
+            ObjectKind::TABLE
+                | ObjectKind::FOREIGN_TABLE
+                | ObjectKind::TYPE
+                | ObjectKind::DOMAIN
+                | ObjectKind::OPERATOR
+                | ObjectKind::OPERATOR_CLASS
+                | ObjectKind::OPERATOR_FAMILY
+                | ObjectKind::COLLATION
+                | ObjectKind::CONVERSION
+                | ObjectKind::TEXT_SEARCH_PARSER
+                | ObjectKind::TEXT_SEARCH_TEMPLATE
+                | ObjectKind::TEXT_SEARCH_DICTIONARY
+                | ObjectKind::TEXT_SEARCH_CONFIGURATION
+        ) && let Some(action) = self.member_dependency(member)
+        {
+            self.inner.catalog.register_namespace(member.name(), action);
+        }
         if let Some(extension) = &self.inner.active_extension {
             let change = ExtensionMembershipChange::created(
                 extension,

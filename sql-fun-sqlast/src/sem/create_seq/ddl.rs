@@ -336,7 +336,10 @@ mod owning_column_tests {
         let view_column = DependencyIdentity::ViewColumn(id, ColumnName::from("output"));
         assert_eq!(
             context.dependency_targets(&sequence),
-            std::slice::from_ref(&view_column)
+            &[
+                DependencyIdentity::Schema("public".into()),
+                view_column.clone()
+            ]
         );
 
         let context = apply_ownership_sql(
@@ -347,7 +350,10 @@ mod owning_column_tests {
         assert_eq!(context.problems()[0].code(), "column_not_found_in_table");
         assert_eq!(
             context.dependency_targets(&sequence),
-            std::slice::from_ref(&view_column)
+            &[
+                DependencyIdentity::Schema("public".into()),
+                view_column.clone()
+            ]
         );
 
         let context =
@@ -356,7 +362,10 @@ mod owning_column_tests {
         assert_eq!(context.problems()[1].code(), "sequence_ownership_mismatch");
         assert_eq!(
             context.dependency_targets(&sequence),
-            std::slice::from_ref(&view_column)
+            &[
+                DependencyIdentity::Schema("public".into()),
+                view_column.clone()
+            ]
         );
 
         let context =
@@ -377,7 +386,10 @@ mod owning_column_tests {
 
         let context =
             apply_ownership_sql(context, "ALTER SEQUENCE counter OWNED BY NONE")?.into_context();
-        assert!(context.dependency_targets(&sequence).is_empty());
+        assert_eq!(
+            context.dependency_targets(&sequence),
+            &[DependencyIdentity::Schema("public".into())]
+        );
         assert!(context.registered_dependents(&view_column).is_empty());
         Ok(())
     }

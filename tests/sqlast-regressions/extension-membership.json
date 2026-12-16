@@ -1,5 +1,20 @@
 [
   {
+    "name": "member_schema_external_table_blocks_restrict",
+    "sql": "DROP EXTENSION schema_probe RESTRICT",
+    "expected": {"diagnostics": ["drop_extension_dependency"], "columns": []}
+  },
+  {
+    "name": "member_schema_external_table_permits_cascade",
+    "sql": "DROP EXTENSION schema_probe CASCADE",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "system_required_schema_blocks_cascade",
+    "sql": "DROP EXTENSION pinned_probe CASCADE",
+    "expected": {"diagnostics": ["drop_extension_unsupported_removal"], "columns": []}
+  },
+  {
     "name": "released_function_remains_callable",
     "sql": "SELECT public.former_member() AS value",
     "expected": {
@@ -128,5 +143,30 @@
     "name": "transform_missing_routine",
     "sql": "CREATE TRANSFORM FOR bigint LANGUAGE sql (FROM SQL WITH FUNCTION public.no_such_transform(internal))",
     "expected": {"diagnostics": ["query_analysis"], "columns": []}
+  },
+  {
+    "name": "recreated_schema_does_not_restore_remote_data",
+    "sql": "ALTER EXTENSION member_probe ADD FOREIGN TABLE search_objects.remote_data",
+    "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  },
+  {
+    "name": "recreated_schema_does_not_restore_simple",
+    "sql": "ALTER EXTENSION member_probe ADD TEXT SEARCH TEMPLATE search_objects.simple",
+    "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  },
+  {
+    "name": "recreated_schema_does_not_restore_words",
+    "sql": "ALTER EXTENSION member_probe ADD TEXT SEARCH DICTIONARY search_objects.words",
+    "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  },
+  {
+    "name": "recreated_schema_does_not_restore_tokens",
+    "sql": "ALTER EXTENSION member_probe ADD TEXT SEARCH PARSER search_objects.tokens",
+    "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
+  },
+  {
+    "name": "recreated_schema_does_not_restore_config",
+    "sql": "ALTER EXTENSION member_probe ADD TEXT SEARCH CONFIGURATION search_objects.config",
+    "expected": {"diagnostics": ["ownership_target_not_found"], "columns": []}
   }
 ]

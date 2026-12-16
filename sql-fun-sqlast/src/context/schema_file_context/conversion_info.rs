@@ -191,10 +191,13 @@ mod tests {
         assert_eq!(child.default_conversion(&default_key), Some(&member));
         assert_eq!(
             child.dependency_targets(&conversion),
-            std::slice::from_ref(&replacement)
+            &[
+                replacement.clone(),
+                DependencyIdentity::Schema("public".into())
+            ]
         );
         assert_eq!(
-            child.direct_dependencies(&conversion),
+            child.direct_dependencies(&conversion)[..1],
             child.direct_dependents(&replacement)
         );
         assert!(child.direct_dependents(&conversion).is_empty());
@@ -288,7 +291,7 @@ mod tests {
         assert_eq!(child.default_conversion(&key), Some(&name));
         assert_eq!(
             child.dependency_targets(&conversion),
-            std::slice::from_ref(&target)
+            &[target.clone(), DependencyIdentity::Schema("public".into())]
         );
         Ok(())
     }
@@ -322,10 +325,10 @@ mod tests {
         assert_eq!(child.extension_membership(&identity), None);
         assert_eq!(
             child.dependency_targets(&conversion),
-            std::slice::from_ref(&routine)
+            &[routine.clone(), DependencyIdentity::Schema("public".into())]
         );
         assert_eq!(
-            child.direct_dependencies(&conversion),
+            child.direct_dependencies(&conversion)[..1],
             child.direct_dependents(&routine)
         );
         assert_eq!(
@@ -344,7 +347,10 @@ mod tests {
             "DROP EXTENSION conversion_probe;
              CREATE DEFAULT CONVERSION public.reuse FOR 'KOI8-R' TO 'WIN1251' FROM public.callback;"
         )?;
-        assert_eq!(child.dependency_targets(&conversion), &[routine]);
+        assert_eq!(
+            child.dependency_targets(&conversion),
+            &[routine, DependencyIdentity::Schema("public".into())]
+        );
         assert!(child.conversion(&name).is_some());
         assert_eq!(child.extension_membership(&identity), None);
         assert!(

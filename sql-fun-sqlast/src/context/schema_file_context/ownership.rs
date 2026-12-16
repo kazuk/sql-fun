@@ -73,9 +73,12 @@ impl OwnershipInfoRead for SchemaCatalog {
         names
     }
 
+    fn schema_is_system_required(&self, name: &str) -> bool {
+        self.base.schema_is_system_required(name)
+    }
     fn schema_definition(&self, name: &str) -> Option<&CreateSchema> {
         if let Some(definition) = self.schemas.get(name) {
-            Some(definition)
+            definition.as_ref()
         } else {
             self.base.schema_definition(name)
         }
@@ -483,7 +486,7 @@ impl SchemaFileContext {
             self.inner
                 .catalog
                 .schemas
-                .insert(name.name().as_str(), definition);
+                .insert(name.name().as_str(), Some(definition));
         } else {
             self.retain_owner_override(identity, owner);
         }
@@ -702,7 +705,7 @@ impl SchemaFileContext {
             self.inner
                 .catalog
                 .schemas
-                .insert(name.name().as_str(), definition);
+                .insert(name.name().as_str(), Some(definition));
         }
     }
 

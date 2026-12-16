@@ -45,6 +45,8 @@ impl OpaqueIdentity {
 pub enum DependencyIdentity {
     /// An inspectable reference with no catalog object to remove.
     Opaque(OpaqueIdentity),
+    /// An exact PostgreSQL namespace.
+    Schema(String),
     /// An installed database extension.
     Extension(String),
     /// A relation identified by its canonical name.
@@ -306,6 +308,7 @@ impl DependencyIdentity {
 
     pub(crate) fn is_system_required(&self, context: &impl ParseContext) -> bool {
         match self {
+            Self::Schema(name) => context.schema_is_system_required(name),
             Self::Operator(identity) => context.operator_is_system_required(identity),
             Self::Language(name) => LanguageDefinition::is_system_required(name),
             Self::Collation(name) => context
@@ -323,7 +326,8 @@ impl DependencyIdentity {
         context: &impl ParseContext,
     ) -> Option<sql_fun_core::analysis_problem::FullName> {
         let name = match self {
-            Self::Extension(name)
+            Self::Schema(name)
+            | Self::Extension(name)
             | Self::AccessMethod(name)
             | Self::EventTrigger(name)
             | Self::ForeignDataWrapper(name)
@@ -393,7 +397,8 @@ impl DependencyIdentity {
     pub(crate) const fn relation_name(&self) -> Option<&FullName> {
         match self {
             Self::Relation(name) | Self::Column(name, _) | Self::Index(name) => Some(name),
-            Self::Extension(_)
+            Self::Schema(_)
+            | Self::Extension(_)
             | Self::Opaque(_)
             | Self::AccessMethod(_)
             | Self::EventTrigger(_)
@@ -815,6 +820,11 @@ impl DependencyRegistration {
 
     fn removal_target(&self) -> &DependencyIdentity {
         self.removal_target.as_ref().unwrap_or(&self.dependent)
+    }
+
+    pub(super) const fn into_normal(mut self) -> Self {
+        self.kind = DependencyKind::Normal;
+        self
     }
 
     pub(crate) fn with_dependent(mut self, dependent: DependencyIdentity) -> Self {

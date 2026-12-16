@@ -47,8 +47,14 @@ An extension drop also removes its [encoding conversion members](create-conversi
 Detaching a conversion before dropping the extension preserves the conversion
 and its default encoding pair.
 
-Schemas created by extension scripts can remain visible after the drop
-([#1539][schemas]). A drop that would need to remove a dependent default on a
+Dropping an extension removes its member schemas. RESTRICT rejects the
+drop if a schema contains an object outside the removal set. CASCADE also
+removes those objects, their tracked dependents in other schemas and other
+extensions installed in the removed schema. Recreating the schema leaves
+the removed objects unavailable. A system-required schema such as
+`pg_catalog` blocks the entire drop even with CASCADE.
+
+A drop that would need to remove a dependent default on a
 surviving view can be rejected ([#1197][views]).
 
 Membership lookup includes collations from the loaded catalog and earlier
@@ -103,5 +109,4 @@ the extension to preserve the template and the dictionaries that use it.
   that analysis cannot apply.
 
 [index-modifiers]: https://github.com/kazuk/sql-fun/issues/547
-[schemas]: https://github.com/kazuk/sql-fun/issues/1539
 [views]: https://github.com/kazuk/sql-fun/issues/1197

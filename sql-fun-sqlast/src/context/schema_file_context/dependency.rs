@@ -169,6 +169,10 @@ impl SchemaFileContext {
             .clear_dependency_sources_matching(action.dependent(), |kind| {
                 kind == DependencyKind::Normal
             });
+        let schema = self.extension_schema(name).map(str::to_owned);
+        self.inner
+            .catalog
+            .register_installation_schema(name, schema.as_deref());
         for requirement in requires {
             self.register_dependency(
                 DependencyIdentity::Extension(requirement.clone()),
@@ -1577,8 +1581,8 @@ mod type_dependency_tests {
         let prefix = operator(&scalar);
         assert_edge(&parent, &binary, &array, DependencyKind::Normal);
         assert_edge(&parent, &prefix, &scalar, DependencyKind::Normal);
-        assert_eq!(parent.direct_dependencies(&binary).len(), 1);
-        assert_eq!(parent.direct_dependencies(&prefix).len(), 1);
+        assert_eq!(parent.direct_dependencies(&binary).len(), 2);
+        assert_eq!(parent.direct_dependencies(&prefix).len(), 2);
 
         let child = schema_creation::apply(
             schema_creation::child(parent.clone()),
@@ -2747,7 +2751,10 @@ mod type_dependency_tests {
             "CREATE OR REPLACE FUNCTION f(integer DEFAULT 7) RETURNS integer LANGUAGE SQL AS 'SELECT $1';",
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
-        assert!(child.direct_dependencies(routine.dependent()).is_empty());
+        assert_eq!(
+            child.dependency_targets(routine.dependent()),
+            &[DependencyIdentity::Schema("public".into())]
+        );
         assert!(
             !child
                 .direct_dependents(&array)
@@ -3141,6 +3148,202 @@ impl CatalogDependent for DependentOperator {
 }
 
 #[derive(Debug)]
+pub(super) struct DependentSchema(String);
+
+impl DependentSchema {
+    pub(super) fn registration(name: &str) -> DependencyRegistration {
+        DependencyRegistration::new(
+            DependencyIdentity::Schema(name.to_owned()),
+            DependencyKind::ExtensionMember,
+            Arc::new(Self(name.to_owned())),
+        )
+    }
+}
+
+impl CatalogDependent for DependentSchema {
+    fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
+        true
+    }
+
+    fn remove(
+        &self,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
+    ) -> Result<(), AnalysisError> {
+        let member =
+            OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(&self.0));
+        if let Some(extension) = context.extension_membership(&member) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &member, source.source_span());
+            context.inner.catalog.apply_extension_membership(&change);
+        }
+        context.inner.catalog.schemas.insert(&self.0, None);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_schema_removal {
+    use crate::{
+        context::{
+            BaseParseContext, ExtensionInfoRead, OwnershipInfoRead, ParseContext, TableInfoRead,
+            ViewInfoRead, dependency::DependencyIdentity,
+        },
+        names::FullName,
+        test_helpers::schema_creation::{apply, child, postgres},
+    };
+
+    #[test]
+    fn pinned_schema_rejects_the_entire_removal() -> testresult::TestResult {
+        use crate::{
+            ast::ObjectKind,
+            sem::OwnershipIdentity,
+            test_helpers::{heavy::selected_root::selected_root, language::graph},
+        };
+        let installed = apply(
+            child(selected_root()?),
+            "CREATE SCHEMA information_schema; CREATE EXTENSION mixed;
+            CREATE SCHEMA peer;
+            ALTER EXTENSION mixed ADD SCHEMA peer;
+            ALTER EXTENSION mixed ADD SCHEMA pg_catalog;",
+        )?;
+        assert!(
+            installed.problems().is_empty(),
+            "{:?}",
+            installed.problems()
+        );
+        let parent = installed.freeze();
+        assert!(!parent.schema_is_system_required("information_schema"));
+        let nodes = [
+            DependencyIdentity::Extension("mixed".into()),
+            DependencyIdentity::Schema("peer".into()),
+            DependencyIdentity::Schema("pg_catalog".into()),
+        ];
+        for sql in [
+            "DROP EXTENSION mixed RESTRICT",
+            "DROP EXTENSION mixed CASCADE",
+        ] {
+            let rejected = apply(child(parent.clone()), sql)?;
+            assert_eq!(rejected.problems().len(), 1);
+            assert!(rejected.extension_exists("mixed"));
+            for name in ["peer", "pg_catalog"] {
+                let member =
+                    OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(name));
+                assert!(rejected.schema_definition(name).is_some());
+                assert_eq!(rejected.extension_membership(&member), Some("mixed"));
+            }
+            assert_eq!(graph(&rejected, &nodes), graph(&parent, &nodes));
+        }
+        let populated = apply(child(parent), "CREATE TABLE pg_catalog.probe (id integer)")?;
+        let id = populated
+            .get_table_impl(&FullName::with_schema("pg_catalog", "probe"))
+            .unwrap()
+            .id();
+        let table = DependencyIdentity::Table(id);
+        assert!(populated.dependency_targets(&table).contains(&nodes[2]));
+        assert!(
+            populated
+                .registered_dependents(&nodes[2])
+                .iter()
+                .any(|edge| edge.dependent() == &table)
+        );
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::installation("CREATE EXTENSION guest WITH SCHEMA app")]
+    #[case::ownership(
+        "CREATE EXTENSION guest WITH SCHEMA public;
+        CREATE TABLE app.guest_table (id integer);
+        ALTER EXTENSION guest ADD TABLE app.guest_table"
+    )]
+    fn cascade_reaches_another_extension(#[case] guest: &str) -> testresult::TestResult {
+        let owner = postgres(
+            "CREATE EXTENSION host WITH SCHEMA public;
+            CREATE SCHEMA app;
+            ALTER EXTENSION host ADD SCHEMA app",
+        )?;
+        let installed = apply(owner, guest)?;
+        assert!(
+            installed.problems().is_empty(),
+            "{:?}",
+            installed.problems()
+        );
+        let parent = installed.freeze();
+        let rejected = apply(child(parent.clone()), "DROP EXTENSION host RESTRICT")?;
+        assert_eq!(rejected.problems()[0].code(), "drop_extension_dependency");
+        assert!(rejected.extension_exists("guest"));
+        assert!(rejected.extension_exists("host"));
+        assert!(rejected.schema_definition("app").is_some());
+        let removed = apply(child(parent), "DROP EXTENSION host CASCADE")?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        assert!(!removed.extension_exists("guest"));
+        assert!(!removed.extension_exists("host"));
+        assert!(removed.schema_definition("app").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn schema_removal_preserves_frozen_parent_and_detachment() -> testresult::TestResult {
+        let installed = postgres(
+            "CREATE EXTENSION bundle;
+            CREATE SCHEMA app;
+            CREATE TABLE app.before_join (id integer);
+            ALTER EXTENSION bundle ADD SCHEMA app;
+            CREATE TABLE app.after_join (id integer);
+            CREATE VIEW public.consumer AS SELECT id FROM app.before_join;
+            CREATE TABLE public.survivor (id integer);",
+        )?;
+        assert!(
+            installed.problems().is_empty(),
+            "{:?}",
+            installed.problems()
+        );
+        let parent = installed.freeze();
+        let schema = DependencyIdentity::Schema("app".into());
+        let before = FullName::with_schema("app", "before_join");
+        let table = DependencyIdentity::Table(parent.get_table_impl(&before).unwrap().id());
+        let restricted = apply(child(parent.clone()), "DROP EXTENSION bundle")?;
+        assert_eq!(restricted.problems()[0].code(), "drop_extension_dependency");
+        assert!(restricted.dependency_targets(&table).contains(&schema));
+        let detached = apply(
+            child(parent.clone()),
+            "ALTER EXTENSION bundle DROP SCHEMA app; DROP EXTENSION bundle",
+        )?;
+        assert!(detached.problems().is_empty());
+        assert!(detached.dependency_targets(&table).contains(&schema));
+        assert!(detached.get_table_impl(&before).is_some());
+        let removed = apply(child(parent.clone()), "DROP EXTENSION bundle CASCADE")?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        assert!(!removed.extension_exists("bundle"));
+        assert!(removed.schema_definition("app").is_none());
+        assert!(removed.registered_dependents(&schema).is_empty());
+        assert!(removed.dependency_targets(&table).is_empty());
+        let fresh = apply(removed, "CREATE SCHEMA app")?;
+        assert!(fresh.schema_definition("app").is_some());
+        assert!(fresh.get_table_impl(&before).is_none());
+        assert!(
+            fresh
+                .get_table_impl(&FullName::with_schema("app", "after_join"))
+                .is_none()
+        );
+        assert!(
+            fresh
+                .get_view_impl(&FullName::with_schema("public", "consumer"))
+                .is_none()
+        );
+        assert!(
+            fresh
+                .get_table_impl(&FullName::with_schema("public", "survivor"))
+                .is_some()
+        );
+        assert!(parent.get_table_impl(&before).is_some());
+        assert!(parent.extension_exists("bundle"));
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
 pub(super) struct DependentCollation(FullName);
 
 impl DependentCollation {
@@ -3218,7 +3421,10 @@ mod test_collation_removal {
         assert_eq!(project.extension_membership(&member), Some("locale_probe"));
         assert_eq!(
             project.dependency_targets(&DependencyIdentity::Extension("locale_probe".into())),
-            [DependencyIdentity::collation(&name)]
+            [
+                DependencyIdentity::Schema("public".into()),
+                DependencyIdentity::collation(&name)
+            ]
         );
         let removed = schema_creation::apply(project, "DROP EXTENSION locale_probe CASCADE;")?;
         assert_eq!(removed.problems().len(), 1);
@@ -3727,7 +3933,7 @@ mod test_access_method_removal {
         assert!(view.owner().is_some());
         let identity = DependencyIdentity::View(view.id());
         let method = DependencyIdentity::AccessMethod("view_method".into());
-        assert_eq!(updated.direct_dependencies(&identity)[0].target(), &method);
+        assert!(updated.dependency_targets(&identity).contains(&method));
         let rejected = apply(updated, "DROP EXTENSION method_probe RESTRICT;")?;
         assert_eq!(rejected.problems()[0].code(), "drop_extension_dependency");
         let removed = apply(
@@ -4004,7 +4210,13 @@ mod test_operator_family_removal {
             );
             let targets = recreated.dependency_targets(identity);
             if identity == &family {
-                assert_eq!(targets, &[DependencyIdentity::AccessMethod("btree".into())]);
+                assert_eq!(
+                    targets,
+                    &[
+                        DependencyIdentity::AccessMethod("btree".into()),
+                        DependencyIdentity::Schema("public".into())
+                    ]
+                );
             } else {
                 assert!(targets.is_empty(), "{identity:?}");
             }
@@ -4678,7 +4890,7 @@ impl SchemaCatalog {
         target: DependencyIdentity,
         registration: DependencyRegistration,
     ) {
-        // PostgreSQL omits ordinary dependency records for pinned objects.
+        // This exception applies only to collations. Keep logical namespace edges even for pinned schemas.
         if registration.kind() == DependencyKind::Normal
             && let Some(name) = target.collation_name()
             && self

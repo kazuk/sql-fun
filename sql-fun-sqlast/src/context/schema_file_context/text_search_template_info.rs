@@ -204,7 +204,10 @@ mod tests {
         let replacement =
             DependencyIdentity::Routine(replacement.callbacks().next().unwrap().clone().into());
         assert_normal_edge(&recreated, &template, &replacement);
-        assert_eq!(recreated.dependency_targets(&template), &[replacement]);
+        assert_eq!(
+            recreated.dependency_targets(&template),
+            &[replacement, DependencyIdentity::Schema("public".into())]
+        );
         for callback in &callbacks {
             assert!(recreated.direct_dependents(callback).is_empty());
             let DependencyIdentity::Routine(routine) = callback else {
@@ -350,7 +353,7 @@ mod tests {
         let name = FullName::with_schema("public", "probe");
         let template = DependencyIdentity::TextSearchTemplate(name.clone());
         let definition = catalog.text_search_template(&name).unwrap();
-        assert_eq!(catalog.direct_dependencies(&template).len(), 2);
+        assert_eq!(catalog.direct_dependencies(&template).len(), 3);
         for (callback, (expected, arity)) in definition.callbacks().zip([(init, 1), (lexize, 4)]) {
             assert_eq!(
                 callback.name(),

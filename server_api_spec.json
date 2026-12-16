@@ -10723,7 +10723,7 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "description": "The retained server properties.",
+                  "description": "Always partial because the catalog retains only the wrapper binding.",
                   "$ref": "#/$defs/DescribeMetadata18"
                 },
                 "children": {

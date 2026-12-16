@@ -1738,7 +1738,7 @@ async fn describe_foreign_servers_by_listed_id() {
             result["definition"],
             ::serde_json::json!({
                 "kind":"ForeignServer", "children":{"status":"absent"},
-                "attributes":{"status":"present","value":{"wrapper":wrapper}}
+                "attributes":{"status":"partial","value":{"wrapper":wrapper}}
             })
         );
         for category in ["creation", "alterations", "dependents"] {

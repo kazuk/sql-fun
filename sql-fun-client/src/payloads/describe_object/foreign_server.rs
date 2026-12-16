@@ -4,7 +4,7 @@ use crate::payloads::{DescribeDefinition, DescribeMetadata};
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize, ::derive_getters::Getters)]
 pub struct DescribeForeignServerDefinition {
-    /// The retained server properties.
+    /// Always partial because the catalog retains only the wrapper binding.
     attributes: DescribeMetadata<DescribeForeignServerAttributes>,
     /// A foreign server has no child definitions.
     children: DescribeMetadata<()>,

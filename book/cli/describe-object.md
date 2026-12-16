@@ -28,6 +28,7 @@ For a PostgreSQL server named `"My.Server"`, copy the ID from
 `sql-fun describe-object 'foreign-server:My%2EServer'`. Server names are
 database-wide. A dot inside the name stays encoded in the ID.
 
+The `definition.attributes.status` field is always `partial`.
 Read `definition.attributes.value.wrapper` for the resolved foreign data
 wrapper name. The catalog does not retain server OPTIONS, TYPE, VERSION,
 or CREATE and ALTER locations. Omitted options do not imply that the server

@@ -76,3 +76,11 @@ CREATE TEXT SEARCH PARSER search_objects.tokens (
 CREATE TEXT SEARCH CONFIGURATION search_objects.config (PARSER = search_objects.tokens);
 DROP EXTENSION search_bundle CASCADE;
 CREATE SCHEMA search_objects;
+CREATE EXTENSION transform_bundle;
+CREATE TRANSFORM FOR smallint LANGUAGE sql (FROM SQL WITH FUNCTION public.transform_from(internal));
+CREATE TRANSFORM FOR smallint LANGUAGE internal (FROM SQL WITH FUNCTION public.transform_from(internal));
+CREATE TRANSFORM FOR bigint LANGUAGE internal (FROM SQL WITH FUNCTION public.transform_from(internal));
+ALTER EXTENSION transform_bundle ADD TRANSFORM FOR int2 LANGUAGE internal;
+ALTER EXTENSION transform_bundle ADD TRANSFORM FOR smallint LANGUAGE sql;
+ALTER EXTENSION transform_bundle DROP TRANSFORM FOR int2 LANGUAGE sql;
+DROP EXTENSION transform_bundle RESTRICT;

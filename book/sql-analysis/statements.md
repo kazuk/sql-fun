@@ -319,8 +319,8 @@ Removing extension membership leaves the transform and its functions available.
 The offline catalog omits builtins with `internal` arguments, so direct
 references such as `pg_catalog.varchar_support(internal)` cannot resolve
 ([#1662](https://github.com/kazuk/sql-fun/issues/1662)).
-Cascading removal of transforms remains unsupported
-([#1545](https://github.com/kazuk/sql-fun/issues/1545)).
+Dropping the owning extension removes its transforms. See
+[DROP EXTENSION](statements/drop-extension.md) for how to keep a transform.
 
 Analysis stops on foreign tables
 and array types whose PostgreSQL catalog identities

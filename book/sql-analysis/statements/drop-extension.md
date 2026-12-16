@@ -31,6 +31,13 @@ Schema analysis applies the removal of members such as sequences, tables,
 views, types, routines, casts, operators, operator classes, operator families,
 collations and [event triggers](create-event-trigger.md).
 
+Dropping an extension removes its transforms even with RESTRICT. Each
+transform is identified by its type and language. A transform that shares
+only the type or language with a removed member can still be used if its
+own dependencies survive. To keep a transform, detach it first with
+`ALTER EXTENSION … DROP TRANSFORM FOR … LANGUAGE …` and ensure its type,
+language and conversion functions survive the drop.
+
 When an extension owns a collation, later statements can no longer resolve it
 after a successful drop. RESTRICT rejects a drop if an external table column,
 composite field, domain or stored view expression depends on the collation.

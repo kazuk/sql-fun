@@ -25,6 +25,14 @@ use crate::{
 };
 
 impl SemAst {
+    const fn routine_drop(statement: DropFunction) -> Self {
+        if statement.is_procedure() {
+            Self::DropProcedure(statement)
+        } else {
+            Self::DropFunction(statement)
+        }
+    }
+
     pub(crate) fn from_ast_node(
         ast: &AstStatementNode,
         context: &mut impl ParseContext,
@@ -50,7 +58,7 @@ impl SemAst {
                 AlterFunction::analyze(ast, context).map(Self::AlterFunction)
             }
             AstStatementNode::DropFunction(ast) => {
-                DropFunction::analyze(ast, context).map(Self::DropFunction)
+                DropFunction::analyze(ast, context).map(Self::routine_drop)
             }
             AstStatementNode::DropType(ast) => DropType::analyze(ast, context).map(Self::DropType),
             AstStatementNode::DropCast(ast) => {
@@ -374,7 +382,7 @@ impl SemAst {
                 let statement = DropFunction::analyze(ast, &mut context)?;
                 let context = context.apply_drop_function(&statement)?;
                 Ok(AstAndContextPair::new(
-                    Self::DropFunction(statement),
+                    Self::routine_drop(statement),
                     context,
                 ))
             }

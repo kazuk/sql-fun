@@ -63,10 +63,12 @@ where
         Ok(self)
     }
 
-    /// Apply an analyzed DROP FUNCTION to this catalog.
+    /// Apply an analyzed DROP FUNCTION or DROP PROCEDURE to this catalog.
     fn apply_drop_function(self, statement: &DropFunction) -> Result<Self, AnalysisError> {
         if statement.applicable() {
-            return AnalysisError::raise_unexpected_input("catalog does not support DROP FUNCTION");
+            return AnalysisError::raise_unexpected_input(
+                "catalog does not support routine removal",
+            );
         }
         Ok(self)
     }

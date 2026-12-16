@@ -2272,6 +2272,8 @@ pub(crate) struct AlterFunction {
 
 #[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct DropFunction {
+    #[getter(copy)]
+    procedure: bool,
     targets: Vec<ObjectTarget>,
     #[getter(copy)]
     if_exists: bool,

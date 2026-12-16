@@ -173,3 +173,26 @@ A missing or ambiguous target, a conflicting destination signature, or
 [repeated security clauses](../../diagnostics/alter_procedure_duplicate_attribute.md)
 leaves the entire procedure unchanged. Analysis does not execute the procedure
 or inspect its body.
+
+## DROP PROCEDURE
+
+Use the same [signature rules as ALTER PROCEDURE](#alter-procedure).
+For example, if both `p(IN integer, OUT text)` and `p(integer, text)` exist,
+`p(integer, text)` is ambiguous. Explicit modes distinguish them.
+
+```sql
+DROP PROCEDURE public.p(IN integer, OUT text) RESTRICT;
+DROP PROCEDURE IF EXISTS public.p(IN integer, IN text), public.refresh();
+```
+
+Analysis resolves the entire list before removing any procedure. Repeating
+a target removes it once. `IF EXISTS` skips missing procedures and unknown
+argument types. An ambiguous target or an explicit signature that identifies
+a function still rejects the entire statement.
+
+The default `RESTRICT` blocks removal when recorded dependents require
+`CASCADE`. Even with `CASCADE`, an extension can
+[prevent removal](../../diagnostics/drop_procedure_dependency.md) of a member.
+A procedure declared with `DEPENDS ON EXTENSION` can be dropped independently
+unless it is also a member. Dropping it leaves the extension and argument
+types available. Analysis does not infer dependencies from procedure bodies.

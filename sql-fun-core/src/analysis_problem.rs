@@ -618,6 +618,8 @@ pub enum AnalysisProblem {
     Creation(CreationProblem),
     /// A dependent view prevents DROP FUNCTION.
     DropFunctionDependency(FullName),
+    /// A dependency prevents DROP PROCEDURE.
+    DropProcedureDependency,
     /// A PostgreSQL DROP TYPE or DROP DOMAIN validation failure.
     DropType(DropTypeProblem),
     /// A PostgreSQL table removal diagnostic.
@@ -782,6 +784,12 @@ pub enum AnalysisProblem {
 }
 
 impl AnalysisProblem {
+    /// Report a dependency that blocks procedure removal.
+    #[must_use]
+    pub const fn drop_procedure_dependency() -> Self {
+        Self::DropProcedureDependency
+    }
+
     /// Report conflicting or redundant procedure security clauses.
     #[must_use]
     pub const fn alter_procedure_duplicate_attribute() -> Self {
@@ -1187,6 +1195,7 @@ impl AnalysisProblem {
             Self::DropTable(problem) => problem.code(),
             Self::DropExtension(problem) => problem.code(),
             Self::DropFunctionDependency(_) => "drop_function_dependency",
+            Self::DropProcedureDependency => "drop_procedure_dependency",
             Self::Ownership(problem) => problem.code(),
             Self::Privilege(_) => "invalid_privilege_declaration",
             Self::Rule(_) => "rule_invalid_definition",
@@ -1324,6 +1333,7 @@ impl AnalysisProblem {
             | Self::DropType(_)
             | Self::DropTable(_)
             | Self::DropExtension(_)
+            | Self::DropProcedureDependency
             | Self::DropFunctionDependency(_)
             | Self::ForeignDataWrapper(_)
             | Self::InvalidForeignServer(_)
@@ -1528,6 +1538,7 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::DropType(problem) => problem.diagnostic_message(),
             Self::DropTable(problem) => problem.diagnostic_message(),
             Self::DropExtension(problem) => problem.diagnostic_message(),
+            Self::DropProcedureDependency => "cannot drop procedure because other objects depend on it".to_owned(),
             Self::DropFunctionDependency(view) => {
                 format!("cannot drop function because view {view} depends on it")
             }

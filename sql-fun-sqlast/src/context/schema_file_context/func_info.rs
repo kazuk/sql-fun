@@ -372,7 +372,7 @@ impl FunctionInfoWrite for SchemaFileContext {
         for identity in statement.targets() {
             let Some(definition) = self.exact_routine_definition(identity) else {
                 return AnalysisError::raise_unexpected_input(
-                    "DROP FUNCTION definition missing from catalog",
+                    "routine drop definition missing from catalog",
                 );
             };
             removals.push((
@@ -833,6 +833,83 @@ mod test_parallel_safety_catalog_transition {
         assert_eq!(definition.parallel_safety(), Some(ParallelSafety::Safe));
         assert_eq!(definition.volatility(), Some(FunctionVolatility::Stable));
         assert_eq!(definition.parallel_changes().len(), 1);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_drop_procedure {
+    use crate::{
+        context::{
+            BaseParseContext, OwnershipInfoRead, ParseContext, dependency::DependencyIdentity,
+        },
+        names::FullName,
+        sem::SemAst,
+        test_helpers::{
+            ownership::{apply_ownership_sql, ownership_context},
+            schema_layer,
+        },
+    };
+    use std::path::Path;
+
+    #[test]
+    fn inherited_membership_blocks_the_whole_list_until_detached() -> testresult::TestResult {
+        let mut context = ownership_context();
+        for sql in [
+            "CREATE EXTENSION ext",
+            "CREATE PROCEDURE public.p() LANGUAGE sql AS 'SELECT 1'",
+            "CREATE PROCEDURE public.q() LANGUAGE sql AS 'SELECT 1'",
+            "ALTER PROCEDURE public.p DEPENDS ON EXTENSION ext",
+            "ALTER EXTENSION ext ADD PROCEDURE public.q()",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        let parent = context.freeze();
+        let name = FullName::with_schema("public", "p");
+        let identity = parent.routine_definitions(&name)[0].ownership_identity(&name);
+        let root = DependencyIdentity::routine(&identity.clone().into());
+        let child = schema_layer(Path::new("drop.sql"), &parent);
+        let denied = apply_ownership_sql(child, "DROP PROCEDURE public.p, public.q CASCADE")?;
+        let SemAst::DropProcedure(statement) = denied.ast() else {
+            panic!("expected procedure drop")
+        };
+        assert!(!statement.applicable());
+        assert_eq!(statement.targets().len(), 2);
+        assert!(
+            denied
+                .context()
+                .exact_routine_definition(&identity)
+                .is_some()
+        );
+        let detached = apply_ownership_sql(
+            denied.into_context(),
+            "ALTER EXTENSION ext DROP PROCEDURE public.q()",
+        )?;
+        let dropped = apply_ownership_sql(
+            detached.into_context(),
+            "DROP PROCEDURE public.p, public.q RESTRICT",
+        )?
+        .into_context();
+        assert!(dropped.exact_routine_definition(&identity).is_none());
+        assert!(
+            dropped
+                .routine_definitions(&FullName::with_schema("public", "q"))
+                .is_empty()
+        );
+        assert!(dropped.dependency_targets(&root).is_empty());
+        assert!(!parent.dependency_targets(&root).is_empty());
+        assert!(parent.exact_routine_definition(&identity).is_some());
+        let recreated = apply_ownership_sql(
+            dropped,
+            "CREATE PROCEDURE public.p() LANGUAGE sql AS 'SELECT 1'",
+        )?;
+        let result = apply_ownership_sql(recreated.into_context(), "DROP EXTENSION ext")?;
+        assert!(
+            result
+                .context()
+                .exact_routine_definition(&identity)
+                .is_some()
+        );
         Ok(())
     }
 }

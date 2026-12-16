@@ -1,0 +1,100 @@
+[
+  {
+    "name": "removed",
+    "sql": "DROP PROCEDURE public.p(integer)",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "sibling",
+    "sql": "DROP PROCEDURE public.p(text) RESTRICT",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "empty",
+    "sql": "DROP PROCEDURE public.p()",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "ambiguous",
+    "sql": "DROP PROCEDURE IF EXISTS public.p",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_ambiguous"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "wrong_kind",
+    "sql": "DROP PROCEDURE IF EXISTS public.f(integer)",
+    "expected": {
+      "diagnostics": [
+        "ownership_invalid_target_kind"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "bare_function",
+    "sql": "DROP PROCEDURE IF EXISTS public.f",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing_type",
+    "sql": "DROP PROCEDURE IF EXISTS public.p(absent_type)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "mixed",
+    "sql": "DROP PROCEDURE public.p(), public.absent",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "ambiguous_modes",
+    "sql": "DROP PROCEDURE public.overlap(integer, text)",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_ambiguous"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "inputs",
+    "sql": "DROP PROCEDURE public.overlap(IN integer, IN text)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "outputs",
+    "sql": "DROP PROCEDURE public.overlap(IN integer, OUT text)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  }
+]

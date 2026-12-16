@@ -33,9 +33,6 @@ pub struct TextSearchConfigurationDefinition {
 impl TextSearchConfigurationDefinition {
     pub(crate) fn for_snapshot(&self, builtin: bool) -> Self {
         let mut entry = self.clone();
-        if builtin {
-            entry.mappings.mark_incomplete();
-        }
         entry.protected = builtin && self.name == FullName::with_schema("pg_catalog", "simple");
         entry
     }

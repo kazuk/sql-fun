@@ -1,0 +1,3 @@
+{{#each this}}
+CREATE TEXT SEARCH DICTIONARY {{ident schema}}.{{ident name}} (TEMPLATE = {{ident template_schema}}.{{ident template_name}}{{#if options}}, {{sql options}}{{/if}});
+{{/each}}

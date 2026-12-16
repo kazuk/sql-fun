@@ -39,16 +39,10 @@ impl MappingOperation {
         Self::Drop(if_exists)
     }
 
-    fn check_token(
-        self,
-        token: &str,
-        prior: Option<&[FullName]>,
-        unchecked: &mut Vec<String>,
-    ) -> Result<(), MappingFailure> {
+    fn check_token(self, token: &str, prior: &[FullName]) -> Result<(), MappingFailure> {
         match (self, prior) {
-            (Self::Add, Some([_, ..])) => return Err(MappingFailure::already_mapped(token)),
-            (Self::Drop(false), Some([])) => return Err(MappingFailure::not_mapped(token)),
-            (Self::Add | Self::Drop(false), None) => unchecked.push(token.to_owned()),
+            (Self::Add, [_, ..]) => return Err(MappingFailure::already_mapped(token)),
+            (Self::Drop(false), []) => return Err(MappingFailure::not_mapped(token)),
             _ => {}
         }
         Ok(())
@@ -94,30 +88,16 @@ impl From<&MappingState> for DictionaryReferences {
     }
 }
 
-/// Known lists and explicit deletions over a possibly incomplete baseline.
+/// Ordered dictionary lists for mapped tokens.
 #[derive(Clone, Debug, Default)]
 pub struct MappingState {
-    incomplete: bool,
     entries: HashMap<String, Vec<FullName>>,
 }
 
 impl MappingState {
-    pub(super) const fn mark_incomplete(&mut self) {
-        self.incomplete = true;
-    }
-
-    /// Whether all dictionary uses are known.
-    pub const fn is_complete(&self) -> bool {
-        !self.incomplete
-    }
-
-    /// None means unknown. An empty slice means known absent.
-    pub fn lookup(&self, token: &str) -> Option<&[FullName]> {
-        match self.entries.get(token) {
-            Some(list) => Some(list),
-            None if self.incomplete => None,
-            None => Some(&[]),
-        }
+    /// Ordered dictionaries for the token, empty if unmapped.
+    pub fn lookup(&self, token: &str) -> &[FullName] {
+        self.entries.get(token).map_or(&[], Vec::as_slice)
     }
 
     pub(crate) fn dictionaries(&self) -> DictionaryReferences {
@@ -129,7 +109,6 @@ impl MappingState {
         operation: MappingOperation,
         tokens: &[String],
         dictionaries: &[FullName],
-        unchecked: &mut Vec<String>,
     ) -> Result<(), MappingFailure> {
         if operation.replaces_dictionary() {
             for (token, list) in &mut self.entries {
@@ -144,10 +123,14 @@ impl MappingState {
             return Ok(());
         }
         for token in tokens {
-            operation.check_token(token, self.lookup(token), unchecked)?;
+            operation.check_token(token, self.lookup(token))?;
         }
         for token in tokens {
-            self.entries.insert(token.clone(), dictionaries.to_vec());
+            if dictionaries.is_empty() {
+                self.entries.remove(token);
+            } else {
+                self.entries.insert(token.clone(), dictionaries.to_vec());
+            }
         }
         Ok(())
     }
@@ -223,7 +206,6 @@ pub struct AlterTextSearchConfiguration {
     tokens: Vec<String>,
     target: Result<TextSearchConfigurationId, MappingFailure>,
     dictionaries: Vec<Result<FullName, MappingFailure>>,
-    unchecked: Vec<String>,
     outcome: Result<TextSearchConfigurationDefinition, MappingFailure>,
 }
 
@@ -246,11 +228,7 @@ impl AlterTextSearchConfiguration {
     pub fn dictionaries(&self) -> &[Result<FullName, MappingFailure>] {
         &self.dictionaries
     }
-    /// Tokens whose prior mapping presence could not be checked.
-    pub fn unchecked_tokens(&self) -> &[String] {
-        &self.unchecked
-    }
-    /// Updated definition on assumed SQL success, or a known rejection.
+    /// Updated definition or the reason the edit was rejected.
     pub const fn outcome(&self) -> &Result<TextSearchConfigurationDefinition, MappingFailure> {
         &self.outcome
     }
@@ -269,14 +247,13 @@ impl AlterTextSearchConfiguration {
             .as_ref()
             .map(|definition| definition.id())
             .map_err(Clone::clone);
-        let mut unchecked = Vec::new();
         let outcome = target.and_then(|definition| {
             let names = dictionaries
                 .iter()
                 .cloned()
                 .collect::<Result<Vec<_>, _>>()?;
             let mut mappings = definition.mappings().clone();
-            mappings.edit(operation, syntax.tokens(), &names, &mut unchecked)?;
+            mappings.edit(operation, syntax.tokens(), &names)?;
             Ok(definition.with_mappings(mappings))
         });
         if let Err(failure) = &outcome {
@@ -290,7 +267,6 @@ impl AlterTextSearchConfiguration {
             tokens: syntax.tokens().to_vec(),
             target: binding,
             dictionaries,
-            unchecked,
             outcome,
         })
     }
@@ -370,8 +346,8 @@ mod tests {
         assert!(context.problems().is_empty());
         assert_eq!(context.direct_dependents(&dictionary), edges);
         let state = context.text_search_configuration(&src).unwrap().mappings();
-        assert_eq!(state.lookup("word"), Some([d].as_slice()));
-        assert_eq!(state.lookup("missing"), Some([].as_slice()));
+        assert_eq!(state.lookup("word"), [d].as_slice());
+        assert!(state.lookup("missing").is_empty());
         let syntax = parse_statements(
             "ALTER TEXT SEARCH CONFIGURATION src DROP MAPPING IF EXISTS FOR word, missing",
             Dialect::postgres(),
@@ -394,15 +370,16 @@ mod tests {
     }
 
     #[test]
-    fn unknown_baseline_retains_edits_and_copy_dependencies() -> testresult::TestResult {
+    fn builtin_snapshot_retains_edits_and_copy_dependencies() -> testresult::TestResult {
         let mut builtin = mapping_context();
         builtin.enter_builtin_snapshot();
         let builtin = apply(
-            builtin,
-            "CREATE TEXT SEARCH CONFIGURATION public.src (PARSER = opaque);",
+            with_mapping_dictionaries(builtin)?,
+            "CREATE TEXT SEARCH CONFIGURATION public.src (PARSER = opaque);
+             ALTER TEXT SEARCH CONFIGURATION src ADD MAPPING FOR initial WITH e;",
         )?
         .freeze();
-        let context = with_mapping_dictionaries(child(builtin.clone()))?;
+        let context = child(builtin.clone());
         let context = apply(context, "CREATE EXTENSION owner_probe;")?;
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let src = FullName::with_schema("public", "src");
@@ -419,7 +396,6 @@ mod tests {
         };
         assert!(matches!(edit.operation(), MappingOperation::Add));
         assert_eq!(edit.target(), &Ok(original.id()));
-        assert_eq!(edit.unchecked_tokens(), ["word", "custom"]);
         let d = FullName::with_schema("public", "d");
         let e = FullName::with_schema("public", "e");
         assert_eq!(
@@ -437,37 +413,35 @@ mod tests {
         let source = parent.text_search_configuration(&src).unwrap();
         assert_eq!(
             source.mappings().lookup("word"),
-            Some([e.clone(), e.clone(), e.clone()].as_slice())
+            [e.clone(), e.clone(), e.clone()].as_slice()
         );
         assert_eq!(
             source.mappings().lookup("custom"),
-            Some([d.clone(), e.clone(), d.clone()].as_slice())
+            [d.clone(), e.clone(), d.clone()].as_slice()
         );
         let dictionary = DependencyIdentity::TextSearchDictionary(d);
         assert_eq!(parent.direct_dependents(&dictionary).len(), 2);
-        assert_eq!(original.mappings().lookup("word"), None);
+        assert!(original.mappings().lookup("word").is_empty());
         let context = apply(
             child(parent.clone()),
             "
             ALTER TEXT SEARCH CONFIGURATION src ADD MAPPING FOR fresh, word WITH d;
             ALTER TEXT SEARCH CONFIGURATION src DROP MAPPING FOR custom;
             ALTER TEXT SEARCH CONFIGURATION src ALTER MAPPING REPLACE e WITH d;
-            ALTER TEXT SEARCH CONFIGURATION src ALTER MAPPING FOR word WITH e;",
+            ALTER TEXT SEARCH CONFIGURATION src ALTER MAPPING FOR word, initial WITH e;",
         )?;
         assert_eq!(context.problems().len(), 1, "{:?}", context.problems());
         let edited = context.text_search_configuration(&src).unwrap();
         assert_eq!(edited.id(), original.id());
-        assert_eq!(edited.mappings().lookup("fresh"), None);
-        assert_eq!(edited.mappings().lookup("custom"), Some([].as_slice()));
-        assert_eq!(edited.mappings().lookup("word"), Some([e].as_slice()));
+        assert!(edited.mappings().lookup("fresh").is_empty());
+        assert!(edited.mappings().lookup("custom").is_empty());
+        assert_eq!(edited.mappings().lookup("word"), [e].as_slice());
         assert_eq!(context.direct_dependents(&dictionary).len(), 1);
         let snapshot = FullName::with_schema("public", "snapshot");
-        assert!(
-            !context
-                .text_search_configuration(&snapshot)
-                .unwrap()
-                .mappings()
-                .is_complete()
+        let copied = context.text_search_configuration(&snapshot).unwrap();
+        assert_eq!(
+            copied.mappings().lookup("initial"),
+            [FullName::with_schema("public", "e")]
         );
         let context = apply(
             context,

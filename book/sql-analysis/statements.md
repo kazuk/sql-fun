@@ -544,23 +544,18 @@ Token aliases follow SQL identifier quoting and case rules. Analysis does
 not check whether a parser recognizes an alias. Dictionary names must
 resolve when the statement is analyzed.
 
-- `ADD MAPPING` records an ordered dictionary list for each token. A known
+- `ADD MAPPING` records an ordered dictionary list for each token. An
   existing mapping rejects the statement.
 - `ALTER MAPPING FOR ... WITH` sets the list even for an unmapped token.
 - `ALTER MAPPING ... REPLACE ... WITH` replaces every occurrence in the
-  selected lists, or in all known lists when `FOR` is omitted.
-- `DROP MAPPING` removes the selected mappings. A known absent mapping
+  selected lists, or in all lists when `FOR` is omitted.
+- `DROP MAPPING` removes the selected mappings. An absent mapping
   rejects the statement unless you specify `IF EXISTS`.
 
 A configuration created with `PARSER` starts empty. `COPY` takes an
-independent snapshot of the source mappings, including gaps in coverage.
-The shipped catalogs omit initial builtin mappings
-([#1658](https://github.com/kazuk/sql-fun/issues/1658)).
-For an unknown prior mapping, analysis assumes the statement succeeds.
-For example, after `ADD MAPPING` on a copy of a builtin configuration,
-a second `ADD` for the same token reports a conflict even though analysis
-could not check the first addition. A known error on any token leaves
-all mappings unchanged.
+independent snapshot of the source mappings. A token without a registered
+mapping is unmapped, including in a copy of a builtin configuration.
+An error on any token leaves all mappings unchanged.
 
 Query SQL rendering for configuration declarations and mapping changes
 is unsupported.
@@ -582,8 +577,11 @@ callback or checking files it may load. References to builtin templates
 omitted from the shipped catalog still fail to resolve
 ([#1241](https://github.com/kazuk/sql-fun/issues/1241)).
 
-The shipped catalog also omits builtin dictionary definitions, including
-`pg_catalog.simple`. Membership statements can resolve dictionaries declared
+Extracted catalogs include builtin dictionaries and initial mappings.
+Missing builtin templates prevent their registration, so references to
+dictionaries such as `pg_catalog.simple` fail and dependent mappings remain
+absent ([#1241](https://github.com/kazuk/sql-fun/issues/1241)).
+Membership statements can resolve dictionaries declared
 by analyzed schemas or extension scripts. See
 [#1189](https://github.com/kazuk/sql-fun/issues/1189) for catalog lookup coverage.
 
@@ -594,12 +592,10 @@ while keeping its definition and template. A successful cascade that removes the
 owning extension also removes the dictionary from subsequent schema analysis.
 Other dictionaries using the same template remain available unless the cascade
 also reaches them. A configuration depends on each
-dictionary in its known mappings until its last use is removed. Removing
+dictionary in its mappings until its last use is removed. Removing
 a dictionary through an extension cascade also removes dependent
-configurations, including copies that still use it. Unknown initial mappings
-can hide dependencies, so a successful analysis cannot rule out additional
-conflicts or cascade effects
-([#1658](https://github.com/kazuk/sql-fun/issues/1658)).
+configurations, including copies that still use it. Failed mapping declarations
+create no dictionary dependencies.
 
 Query SQL rendering for dictionary declarations is unsupported.
 

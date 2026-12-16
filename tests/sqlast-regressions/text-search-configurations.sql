@@ -15,6 +15,6 @@ CREATE FUNCTION public.lexize(internal, internal, internal, internal)
   RETURNS internal AS 'callback_fixture' LANGUAGE C;
 CREATE TEXT SEARCH TEMPLATE public.probe (LEXIZE = lexize);
 CREATE TEXT SEARCH DICTIONARY public.d (TEMPLATE = probe);
-ALTER TEXT SEARCH CONFIGURATION public.snapshot ADD MAPPING FOR word WITH d;
+ALTER TEXT SEARCH CONFIGURATION public.snapshot ALTER MAPPING FOR word WITH d;
 ALTER TEXT SEARCH CONFIGURATION public.snapshot DROP MAPPING FOR asciiword;
 ALTER TEXT SEARCH CONFIGURATION public.keep ALTER MAPPING FOR "Opaque" WITH d;

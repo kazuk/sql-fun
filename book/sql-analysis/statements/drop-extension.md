@@ -6,6 +6,10 @@ Schema analysis removes a dropped extension from the catalog used by subsequent
 statements. A later CREATE EXTENSION can reuse its name. Extension names are
 database-wide, and the statement can list multiple names.
 
+After a project drops an inherited extension, `describe-object` can still
+return the inherited declaration for its old resource ID. See
+[#1669](https://github.com/kazuk/sql-fun/issues/1669).
+
 ```sql
 DROP EXTENSION IF EXISTS earthdistance, cube RESTRICT;
 ```

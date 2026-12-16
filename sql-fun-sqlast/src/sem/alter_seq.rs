@@ -532,7 +532,7 @@ mod rename_tests {
         );
         assert_eq!(
             child.dependency_targets(&destination),
-            std::slice::from_ref(&owner)
+            &[DependencyIdentity::Schema("public".into()), owner.clone()]
         );
         assert_eq!(
             child.registered_dependents(&owner)[0].dependent(),
@@ -593,9 +593,9 @@ mod rename_tests {
                 .same_catalog_identity(before)
         );
         let replacement = next.get_sequence_impl(&old).unwrap().id();
-        assert!(
-            next.dependency_targets(&DependencyIdentity::Sequence(replacement))
-                .is_empty()
+        assert_eq!(
+            next.dependency_targets(&DependencyIdentity::Sequence(replacement)),
+            &[DependencyIdentity::Schema("public".into())]
         );
         assert_eq!(next.registered_dependents(&destination).len(), 2);
         assert_eq!(next.get_sequence_by_id(id).unwrap().0, &final_name);
@@ -624,7 +624,10 @@ mod rename_tests {
         let new_name = FullName::with_schema("public", "detached_seq");
         let original = parent.get_sequence_impl(&old_name).unwrap();
         let key = DependencyIdentity::Sequence(original.id());
-        assert!(parent.dependency_targets(&key).is_empty());
+        assert_eq!(
+            parent.dependency_targets(&key),
+            &[DependencyIdentity::Schema("public".into())]
+        );
         assert!(parent.registered_dependents(&key).is_empty());
 
         let mut child = schema_layer(Path::new("detach-rename.sql"), &parent);
@@ -640,7 +643,10 @@ mod rename_tests {
         let replacement = child.get_sequence_impl(&old_name).unwrap();
         assert!(renamed.same_catalog_identity(original));
         assert!(!replacement.same_catalog_identity(original));
-        assert!(child.dependency_targets(&key).is_empty());
+        assert_eq!(
+            child.dependency_targets(&key),
+            &[DependencyIdentity::Schema("public".into())]
+        );
         assert!(child.registered_dependents(&key).is_empty());
         let child_serial = child.serial_sequences_for_table(child.get_table_impl(&table).unwrap());
         assert_eq!(child_serial.len(), 1);
@@ -897,7 +903,10 @@ mod owning_column_tests {
         };
         assert!(!edit.can_apply());
         assert_eq!(context.problems()[0].code(), "sequence_ownership_mismatch");
-        assert_eq!(context.dependency_targets(&identity), &[previous]);
+        assert_eq!(
+            context.dependency_targets(&identity),
+            &[DependencyIdentity::Schema("public".into()), previous]
+        );
         let sequence = context.get_sequence_impl(&name).unwrap();
         assert_eq!(sequence.alter_statements().len(), 2);
         assert_eq!(

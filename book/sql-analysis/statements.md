@@ -298,6 +298,12 @@ ADD requires an object without an extension membership. DROP requires the
 object to belong to the named extension and leaves its definition available.
 Subsequent statements see the revised membership.
 
+Use `ALTER EXTENSION ... ADD SCHEMA` to attach an existing schema other
+than the extension’s installation schema. Attaching a schema leaves its
+contents under their current ownership. Use `ALTER EXTENSION ... DROP SCHEMA`
+to detach it while preserving the schema and its contents. See
+[DROP EXTENSION](statements/drop-extension.md) for removal behavior.
+
 For `TRANSFORM FOR type LANGUAGE language`, declare the transform before
 changing its membership. Equivalent type names such as `integer` and
 `pg_catalog.int4` identify the same type. The language name must match exactly

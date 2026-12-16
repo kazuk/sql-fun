@@ -442,11 +442,12 @@ impl SchemaCatalog {
         let edge = DependencyRegistration::new(
             dependent.clone(),
             DependencyKind::Normal,
-            std::sync::Arc::new(DependentRoutine::new(identity)),
+            std::sync::Arc::new(DependentRoutine::new(identity.clone())),
         );
         self.clear_dependency_sources_matching(&dependent, |kind| {
             kind != DependencyKind::ExtensionMember
         });
+        self.register_namespace(identity.name(), edge.clone());
         for reference in references.into_types() {
             self.register_type_action(&reference, edge.clone());
         }

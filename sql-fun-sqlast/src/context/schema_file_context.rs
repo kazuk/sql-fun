@@ -205,7 +205,7 @@ pub(super) struct SchemaCatalog {
     extension_memberships:
         std::collections::HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
     variables: TrieMap<SemScalarExpr>,
-    schemas: TrieMap<CreateSchema>,
+    schemas: TrieMap<Option<CreateSchema>>,
     sequences: SequenceInfoCollection,
     // Compound targets (signatures, columns, casts) use checked SQL target spelling.
     comments: TrieMap<(ObjectKind, String)>,
@@ -1333,7 +1333,11 @@ impl BaseParseContext for SchemaCatalog {
     }
 
     fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
-        for (_, schema) in self.schemas.iter() {
+        for schema in self
+            .schemas
+            .iter()
+            .filter_map(|(_, schema)| schema.as_ref())
+        {
             visit(
                 NamedCatalogKind::Schema,
                 &FullName::from_local_name(schema.name()),
@@ -2106,6 +2110,9 @@ impl ParseContext for SchemaFileContext {
             .catalog
             .extensions
             .insert(name, create_extension.clone());
+        self.inner
+            .catalog
+            .register_installation_schema(name, create_extension.schema());
         Ok(self)
     }
 
@@ -2133,7 +2140,7 @@ impl ParseContext for SchemaFileContext {
         self.inner
             .catalog
             .schemas
-            .insert(name, create_schema.clone());
+            .insert(name, Some(create_schema.clone()));
         self.record_named_extension_member(ObjectKind::SCHEMA, &FullName::from_local_name(name));
         Ok(self)
     }

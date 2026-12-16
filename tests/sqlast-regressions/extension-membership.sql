@@ -45,3 +45,34 @@ CREATE TRANSFORM FOR integer LANGUAGE sql (FROM SQL WITH FUNCTION public.transfo
 ALTER EXTENSION member_probe ADD TRANSFORM FOR pg_catalog.int4 LANGUAGE sql;
 ALTER EXTENSION member_probe DROP TRANSFORM FOR integer LANGUAGE sql;
 ALTER EXTENSION other_probe ADD TRANSFORM FOR int LANGUAGE sql;
+CREATE EXTENSION schema_probe;
+CREATE SCHEMA enclosed;
+CREATE TABLE enclosed.payload (id integer);
+ALTER EXTENSION schema_probe ADD SCHEMA enclosed;
+CREATE EXTENSION pinned_probe;
+ALTER EXTENSION pinned_probe ADD SCHEMA pg_catalog;
+CREATE EXTENSION search_bundle;
+CREATE SCHEMA search_objects;
+CREATE FOREIGN DATA WRAPPER schema_wrapper;
+CREATE SERVER schema_server FOREIGN DATA WRAPPER schema_wrapper;
+CREATE FOREIGN TABLE search_objects.remote_data (id integer) SERVER schema_server;
+CREATE FUNCTION public.schema_lexize(internal, internal, internal, internal)
+  RETURNS internal AS 'dsimple_lexize' LANGUAGE internal;
+CREATE FUNCTION public.schema_start(internal, int4)
+  RETURNS internal AS 'prsd_start' LANGUAGE internal;
+CREATE FUNCTION public.schema_token(internal, internal, internal)
+  RETURNS internal AS 'prsd_nexttoken' LANGUAGE internal;
+CREATE FUNCTION public.schema_end(internal)
+  RETURNS void AS 'prsd_end' LANGUAGE internal;
+CREATE FUNCTION public.schema_types(internal)
+  RETURNS internal AS 'prsd_lextype' LANGUAGE internal;
+CREATE TEXT SEARCH TEMPLATE search_objects.simple (LEXIZE = public.schema_lexize);
+ALTER EXTENSION search_bundle ADD SCHEMA search_objects;
+CREATE TEXT SEARCH DICTIONARY search_objects.words (TEMPLATE = search_objects.simple);
+CREATE TEXT SEARCH PARSER search_objects.tokens (
+  START = public.schema_start, GETTOKEN = public.schema_token,
+  END = public.schema_end, LEXTYPES = public.schema_types
+);
+CREATE TEXT SEARCH CONFIGURATION search_objects.config (PARSER = search_objects.tokens);
+DROP EXTENSION search_bundle CASCADE;
+CREATE SCHEMA search_objects;

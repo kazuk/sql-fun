@@ -21,9 +21,9 @@ use crate::{
     names::{FullName, OperatorName, SchemaName, TableName},
     sem::{
         AnalysisError, CastDefinition, CatalogNameLookup, CollationDefinition,
-        ConflictArbiterInference, CreateFunction, CreateIndex, CreateSequence, CreateTable,
-        CreateTrigger, DatabaseCollation, FunctionOverloadCollection, InsertConflict, Kind,
-        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
+        ConflictArbiterInference, CreateFunction, CreateIndex, CreateSchema, CreateSequence,
+        CreateTable, CreateTrigger, DatabaseCollation, FunctionOverloadCollection, InsertConflict,
+        Kind, OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
         OperatorIdentity, OperatorLinks, OverloadVariant, OwnedObjectDefinition, Role,
         SourcePathWithSpan, TriggerIdentity, TypeCategory as SemTypeCategory, TypeDefinition,
         TypeReference, ViewDeleteSupport, ViewInsertSupport, ViewLike, ViewMergeSupport,
@@ -44,6 +44,7 @@ use std::{fs::File, io::BufReader, path::Path};
 /// Builtin schema information initialized from the selected metadata.
 #[derive(Debug)]
 pub struct BaseContext {
+    bootstrap_schemas: std::collections::HashMap<String, CreateSchema>,
     configured_roles: ConfiguredRoles,
     context_args: SqlFunArgs,
     metadata: SqlFunMetadata,
@@ -304,6 +305,14 @@ impl BaseContext {
             })
             .collect();
         Ok(Self {
+            bootstrap_schemas: if Dialect::from(metadata) == Dialect::postgres() {
+                ["pg_catalog", "pg_toast"]
+                    .into_iter()
+                    .map(|name| (name.to_owned(), CreateSchema::new(name, &[])))
+                    .collect()
+            } else {
+                Default::default()
+            },
             configured_roles: metadata.into(),
             context_args: context_args.clone(),
             metadata: metadata.clone(),
@@ -779,6 +788,9 @@ impl BaseParseContext for BaseContext {
     }
 
     fn local_named_objects(&self, visit: &mut dyn FnMut(NamedCatalogKind<'_>, &FullName)) {
+        for name in self.bootstrap_schemas.keys() {
+            visit(NamedCatalogKind::Schema, &FullName::from_local_name(name));
+        }
         for class in self.masters.operator_classes() {
             visit(
                 NamedCatalogKind::OperatorClass(class.access_method()),
@@ -886,6 +898,15 @@ impl crate::context::RoleInfoRead for BaseContext {
     }
 }
 impl crate::context::OwnershipInfoRead for BaseContext {
+    fn schema_definition(&self, name: &str) -> Option<&CreateSchema> {
+        self.bootstrap_schemas.get(name)
+    }
+
+    fn schema_is_system_required(&self, name: &str) -> bool {
+        // pg_namespace.dat bootstrap OIDs 11 and 99. initdb also ships unpinned schemas.
+        self.bootstrap_schemas.contains_key(name) && matches!(name, "pg_catalog" | "pg_toast")
+    }
+
     fn routine_names(&self) -> Vec<FullName> {
         self.functions.routine_names()
     }

@@ -427,7 +427,10 @@ mod drop_sequence_tests {
                 .id(),
         );
         assert!(parent.registered_dependents(&sequence).is_empty());
-        assert!(parent.dependency_targets(&sequence).is_empty());
+        assert_eq!(
+            parent.dependency_targets(&sequence),
+            &[DependencyIdentity::Schema("public".into())]
+        );
         assert_eq!(
             parent
                 .serial_sequences_for_table(parent.get_table_impl(&table).unwrap())
@@ -1144,7 +1147,7 @@ mod sequence_dependency_lifecycle_tests {
         let late = ColumnDefault(consumers_id, ColumnName::from("late"));
         assert_eq!(
             context.dependency_targets(&sequence),
-            std::slice::from_ref(&source)
+            &[DependencyIdentity::Schema("public".into()), source.clone()]
         );
         assert_eq!(
             context.registered_dependents(&source)[0].kind(),
@@ -1178,7 +1181,7 @@ mod sequence_dependency_lifecycle_tests {
         assert_eq!(child.problems().len(), 1);
         assert_eq!(
             child.dependency_targets(&sequence),
-            std::slice::from_ref(&source)
+            &[DependencyIdentity::Schema("public".into()), source.clone()]
         );
         for sql in [
             "ALTER SEQUENCE items_id_seq OWNED BY items.other",
@@ -1193,7 +1196,10 @@ mod sequence_dependency_lifecycle_tests {
         let reassigned = TableColumn(items_id, ColumnName::from("renamed"));
         assert_eq!(
             child.dependency_targets(&sequence),
-            std::slice::from_ref(&reassigned)
+            &[
+                DependencyIdentity::Schema("public".into()),
+                reassigned.clone()
+            ]
         );
         assert!(child.registered_dependents(&source).is_empty());
         assert!(child.dependency_targets(&external).is_empty());
@@ -1204,7 +1210,7 @@ mod sequence_dependency_lifecycle_tests {
         );
         assert_eq!(
             base.dependency_targets(&sequence),
-            std::slice::from_ref(&source)
+            &[DependencyIdentity::Schema("public".into()), source.clone()]
         );
         assert_eq!(
             serial::sequence_targets(base.dependency_targets(&external)),
@@ -1215,7 +1221,10 @@ mod sequence_dependency_lifecycle_tests {
         detached.set_source_path_with_span(&source_span());
         let detached = apply_ownership_sql(detached, "ALTER SEQUENCE items_id_seq OWNED BY NONE")?
             .into_context();
-        assert!(detached.dependency_targets(&sequence).is_empty());
+        assert_eq!(
+            detached.dependency_targets(&sequence),
+            &[DependencyIdentity::Schema("public".into())]
+        );
         assert_eq!(detached.registered_dependents(&sequence).len(), 3);
 
         let targets = [reassigned, renamed_default];

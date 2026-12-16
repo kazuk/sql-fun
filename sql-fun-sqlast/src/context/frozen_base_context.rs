@@ -190,6 +190,9 @@ macro_rules! forward_catalog_reads {
                 )
             }
 
+            fn schema_is_system_required(&self, name: &str) -> bool {
+                crate::context::OwnershipInfoRead::schema_is_system_required(self.$catalog(), name)
+            }
             fn schema_definition(&self, name: &str) -> Option<&crate::sem::CreateSchema> {
                 crate::context::OwnershipInfoRead::schema_definition(self.$catalog(), name)
             }

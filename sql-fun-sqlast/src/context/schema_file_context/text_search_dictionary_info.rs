@@ -335,12 +335,18 @@ mod tests {
         dictionary: &DependencyIdentity,
         template: &DependencyIdentity,
     ) {
+        let DependencyIdentity::TextSearchDictionary(name) = dictionary else {
+            unreachable!()
+        };
         assert_eq!(
             catalog.dependency_targets(dictionary),
-            std::slice::from_ref(template)
+            &[
+                template.clone(),
+                DependencyIdentity::Schema(name.schema().unwrap().as_str().into())
+            ]
         );
         let edges = catalog.direct_dependencies(dictionary);
-        assert_eq!(edges.len(), 1);
+        assert_eq!(edges.len(), 2);
         assert_eq!(edges[0].kind(), DependencyKind::Normal);
         assert!(catalog.direct_dependents(template).contains(&edges[0]));
     }

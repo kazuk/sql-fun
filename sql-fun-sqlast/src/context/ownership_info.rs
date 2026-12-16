@@ -36,6 +36,11 @@ pub trait OwnershipInfoRead {
         Vec::new()
     }
 
+    /// Whether this namespace has a pinned PostgreSQL bootstrap identity.
+    fn schema_is_system_required(&self, _name: &str) -> bool {
+        false
+    }
+
     /// Retained schema DDL by exact global schema name.
     fn schema_definition(&self, _name: &str) -> Option<&CreateSchema> {
         None

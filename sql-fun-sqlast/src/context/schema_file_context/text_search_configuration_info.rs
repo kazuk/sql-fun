@@ -165,8 +165,8 @@ mod tests {
         let member = DependencyIdentity::TextSearchConfiguration(old.id());
         let owner = DependencyIdentity::Extension("owner_probe".into());
         let edges = parent.direct_dependencies(&member);
-        assert_eq!(edges.len(), 1);
-        assert_eq!(parent.direct_dependents(&owner), edges);
+        assert_eq!(edges.len(), 2);
+        assert_eq!(parent.direct_dependents(&owner), edges[1..]);
         let reverse = parent.direct_dependents(&member);
         assert_eq!(reverse.len(), 1);
         assert_eq!(parent.direct_dependencies(&owner), reverse);
@@ -177,7 +177,7 @@ mod tests {
         )?;
         assert!(!failed.problems().is_empty());
         assert_eq!(failed.direct_dependencies(&member), edges);
-        assert_eq!(failed.direct_dependents(&owner), edges);
+        assert_eq!(failed.direct_dependents(&owner), edges[1..]);
         assert_eq!(failed.direct_dependents(&member), reverse);
 
         let detached = apply(
@@ -189,7 +189,10 @@ mod tests {
             detached.text_search_configuration(&name).unwrap().id(),
             old.id()
         );
-        assert!(detached.direct_dependencies(&member).is_empty());
+        assert_eq!(
+            detached.dependency_targets(&member),
+            &[DependencyIdentity::Schema("public".into())]
+        );
         assert!(detached.direct_dependents(&owner).is_empty());
         assert!(detached.direct_dependents(&member).is_empty());
 

@@ -2,6 +2,7 @@
 
 mod extension;
 mod foreign_data_wrapper;
+mod foreign_server;
 mod function;
 mod index;
 mod operator;
@@ -12,8 +13,9 @@ mod type_definition;
 mod view;
 
 use self::{
-    extension::ExtensionTarget, foreign_data_wrapper::ForeignDataWrapperTarget, index::IndexTarget,
-    sequence::SequenceTarget, table::TableTarget, type_definition::TypeTarget, view::ViewTarget,
+    extension::ExtensionTarget, foreign_data_wrapper::ForeignDataWrapperTarget,
+    foreign_server::ForeignServerTarget, index::IndexTarget, sequence::SequenceTarget,
+    table::TableTarget, type_definition::TypeTarget, view::ViewTarget,
 };
 use crate::json_rpc::JsonRpcError;
 use crate::session::{
@@ -102,6 +104,9 @@ fn describe(
         (ResourceKey::ForeignDataWrapper(_), ResolvedTarget::ForeignDataWrapper(wrapper)) => Some(
             assemble(wire, &ForeignDataWrapperTarget::new(catalog, wrapper)),
         ),
+        (ResourceKey::ForeignServer(_), ResolvedTarget::ForeignServer(server)) => {
+            Some(assemble(wire, &ForeignServerTarget::new(catalog, server)))
+        }
         (ResourceKey::Extension(_), ResolvedTarget::Extension(name, definition)) => Some(assemble(
             wire,
             &ExtensionTarget::new(catalog, name, definition),
@@ -151,12 +156,16 @@ mod test_sqlite_description {
     }
 
     #[test]
-    fn sqlite_catalog_has_no_postgres_extension_or_wrapper() {
+    fn sqlite_catalog_has_no_postgres_extension_wrapper_or_server() {
         let project = SchemaProject::new();
         let catalog = sqlite_schema(&project, "CREATE TABLE main.items (id INTEGER);");
         catalog.base_context().local_named_objects(&mut |kind, _| {
-            assert!(!matches!(kind, NamedCatalogKind::ForeignDataWrapper));
+            assert!(!matches!(
+                kind,
+                NamedCatalogKind::ForeignDataWrapper | NamedCatalogKind::ForeignServer
+            ));
         });
+        assert!(describe(catalog.base_context(), "foreign-server:plain").is_err());
         assert!(describe(catalog.base_context(), "extension:plain").is_err());
         assert!(describe(catalog.base_context(), "foreign-data-wrapper:plain").is_err());
     }

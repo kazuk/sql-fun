@@ -1,6 +1,10 @@
 use crate::{ast::DropBehavior, error::AnalysisError, syn};
 
 impl DropBehavior {
+    pub(super) const fn is_cascade(self) -> bool {
+        matches!(self, Self::Cascade)
+    }
+
     pub(super) const fn cascade() -> Self {
         Self::Cascade
     }

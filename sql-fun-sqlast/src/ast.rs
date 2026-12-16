@@ -335,6 +335,7 @@ pub(crate) enum StatementNode {
     AlterFunction(AlterFunction),
     AlterProcedure(AlterProcedure),
     DropFunction(DropFunction),
+    DropProcedure(DropProcedure),
     CreateTrigger(CreateTrigger),
     CreateRule(CreateRule),
     DropTrigger(DropTrigger),
@@ -569,6 +570,10 @@ impl StatementNode {
 
     const fn alter_function(value: AlterFunction) -> Self {
         Self::AlterFunction(value)
+    }
+
+    const fn drop_procedure(value: DropProcedure) -> Self {
+        Self::DropProcedure(value)
     }
 
     const fn drop_function(value: DropFunction) -> Self {
@@ -2272,13 +2277,30 @@ pub(crate) struct AlterFunction {
 
 #[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct DropFunction {
-    #[getter(copy)]
-    procedure: bool,
     targets: Vec<ObjectTarget>,
     #[getter(copy)]
     if_exists: bool,
     #[getter(copy)]
     behavior: DropBehavior,
+}
+
+#[derive(Clone, Debug, derive_getters::Getters)]
+pub(crate) struct DropProcedure {
+    targets: Vec<ObjectTarget>,
+    #[getter(copy)]
+    if_exists: bool,
+    #[getter(copy)]
+    behavior: DropBehavior,
+}
+
+impl DropProcedure {
+    const fn new(targets: Vec<ObjectTarget>, if_exists: bool, behavior: DropBehavior) -> Self {
+        Self {
+            targets,
+            if_exists,
+            behavior,
+        }
+    }
 }
 
 // Unresolved PostgreSQL DROP RULE syntax; the ON relation is always explicit.

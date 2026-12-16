@@ -186,8 +186,12 @@ SOURCE_WITNESS = {
         "ownership_target": 2
     },
     "sql-fun-sqlast/src/sem/drop_function.rs": {
-        "OwnershipLookup": 11,
-        "ownership_target": 3
+        "OwnershipLookup": 8,
+        "ownership_target": 2
+    },
+    "sql-fun-sqlast/src/sem/drop_procedure.rs": {
+        "OwnershipLookup": 3,
+        "ownership_target": 1
     },
     "sql-fun-core/src/analysis_problem.rs": {
         "ArgumentTypeMismatch": 5,

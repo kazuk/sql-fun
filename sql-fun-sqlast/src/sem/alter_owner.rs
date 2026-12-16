@@ -24,6 +24,10 @@ pub enum OwnershipLookup {
     ArgumentTypeNotFound(OwnershipArgumentFailure),
 }
 impl OwnershipLookup {
+    pub(crate) const fn is_missing(&self) -> bool {
+        matches!(self, Self::NotFound(_) | Self::ArgumentTypeNotFound(_))
+    }
+
     pub(crate) fn resolved(identity: &OwnershipIdentity) -> Self {
         Self::Resolved(identity.clone())
     }

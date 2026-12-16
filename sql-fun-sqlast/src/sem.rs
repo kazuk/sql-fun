@@ -90,7 +90,9 @@ mod delete_statement;
 mod deprecated_lint;
 mod dml_target;
 pub(crate) mod drop_function;
+mod drop_procedure;
 pub use dml_target::{DmlTarget, DmlViewTarget};
+pub use drop_procedure::DropProcedure;
 mod drop_cast;
 mod drop_extension;
 mod drop_sequence;
@@ -598,7 +600,7 @@ pub enum SemAst {
     /// Analyzed PostgreSQL DROP FUNCTION.
     DropFunction(DropFunction),
     /// PostgreSQL DROP PROCEDURE.
-    DropProcedure(DropFunction),
+    DropProcedure(DropProcedure),
     /// PostgreSQL DROP VIEW.
     DropView(DropView),
     /// PostgreSQL sequence removal.
@@ -641,6 +643,19 @@ pub enum SemAst {
 }
 
 impl SemAst {
+    pub(crate) const fn drop_procedure(statement: DropProcedure) -> Self {
+        Self::DropProcedure(statement)
+    }
+
+    /// The analyzed procedure drop, including unsuccessful target lookups.
+    pub const fn as_drop_procedure(&self) -> Option<&DropProcedure> {
+        if let Self::DropProcedure(statement) = self {
+            Some(statement)
+        } else {
+            None
+        }
+    }
+
     pub(crate) const fn alter_procedure(statement: AlterProcedure) -> Self {
         Self::AlterProcedure(statement)
     }

@@ -1,7 +1,7 @@
 use crate::{
     names::FullName,
     sem::{
-        AlterFunction, AlterProcedure, AnalysisError, CreateFunction, DropFunction,
+        AlterFunction, AlterProcedure, AnalysisError, CreateFunction, DropFunction, DropProcedure,
         FunctionOverloadCollection, FunctionTombstone, OverloadVariant, OwnershipIdentity,
     },
 };
@@ -63,12 +63,20 @@ where
         Ok(self)
     }
 
-    /// Apply an analyzed DROP FUNCTION or DROP PROCEDURE to this catalog.
-    fn apply_drop_function(self, statement: &DropFunction) -> Result<Self, AnalysisError> {
+    /// Apply a validated procedure removal plan.
+    fn apply_drop_procedure(self, statement: &DropProcedure) -> Result<Self, AnalysisError> {
         if statement.applicable() {
             return AnalysisError::raise_unexpected_input(
-                "catalog does not support routine removal",
+                "catalog does not support DROP PROCEDURE",
             );
+        }
+        Ok(self)
+    }
+
+    /// Apply an analyzed DROP FUNCTION to this catalog.
+    fn apply_drop_function(self, statement: &DropFunction) -> Result<Self, AnalysisError> {
+        if statement.applicable() {
+            return AnalysisError::raise_unexpected_input("catalog does not support DROP FUNCTION");
         }
         Ok(self)
     }

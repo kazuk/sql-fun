@@ -1,8 +1,9 @@
 use crate::ast::{
     AlterFunction, AlterOwner, AlterProcedure, AlterSequence, CastTarget, Comment, Dialect,
-    DropBehavior, DropExtension, DropFunction, DropSequence, DropTable, DropType, EnumType, Expr,
-    Extension, Literal, Name, ObjectArgument, ObjectKind, ObjectTarget, ProcedureChange, Role,
-    Sequence, SyntaxOption, SyntaxValue, VariableSet, VariableSetKind, View, ViewCheckOption,
+    DropBehavior, DropExtension, DropFunction, DropProcedure, DropSequence, DropTable, DropType,
+    EnumType, Expr, Extension, Literal, Name, ObjectArgument, ObjectKind, ObjectTarget,
+    ProcedureChange, Role, Sequence, SyntaxOption, SyntaxValue, VariableSet, VariableSetKind, View,
+    ViewCheckOption,
     create_cast::{CastContext, CastMethod, CreateCast},
     create_transform::CreateTransform,
     ddl::FunctionOption,
@@ -1011,38 +1012,48 @@ mod test_alter_function_emit {
     }
 }
 
-impl SqlEmit for DropFunction {
+fn emit_routine_drop(
+    writer: &mut SqlWriter,
+    keyword: &str,
+    targets: &[ObjectTarget],
+    if_exists: bool,
+    behavior: DropBehavior,
+) -> Result<(), DeparseError> {
+    writer.postgres_only(keyword)?;
+    writer.sql(keyword);
+    if if_exists {
+        writer.sql(" IF EXISTS");
+    }
+    let mut separator = " ";
+    for target in targets {
+        writer.sql(separator);
+        target.emit_named_target(writer)?;
+        separator = ", ";
+    }
+    if behavior.is_cascade() {
+        writer.sql(" CASCADE");
+    }
+    Ok(())
+}
+
+impl SqlEmit for DropProcedure {
     fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
-        let keyword = if self.procedure() {
-            "DROP PROCEDURE"
-        } else {
-            "DROP FUNCTION"
-        };
-        writer.postgres_only(keyword)?;
-        writer.sql(keyword);
-        if self.if_exists {
-            writer.sql(" IF EXISTS");
-        }
-        let mut separator = " ";
-        for target in &self.targets {
-            writer.sql(separator);
-            target.emit_named_target(writer)?;
-            separator = ", ";
-        }
-        if self.behavior == DropBehavior::Cascade {
-            writer.sql(" CASCADE");
-        }
-        Ok(())
+        emit_routine_drop(
+            writer,
+            "DROP PROCEDURE",
+            self.targets(),
+            self.if_exists(),
+            self.behavior(),
+        )
     }
 }
 
 #[cfg(test)]
-mod test_drop_function_emit {
+mod test_drop_procedure_emit {
     use crate::{
         ast::{Dialect, StatementKind},
         parse_statements,
     };
-
     #[test]
     fn drop_procedure_round_trip() -> testresult::TestResult {
         let dialect = Dialect::postgres();
@@ -1052,6 +1063,26 @@ mod test_drop_function_emit {
         assert_eq!(statement.deparse_sql(dialect)?, sql);
         Ok(())
     }
+}
+
+impl SqlEmit for DropFunction {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        emit_routine_drop(
+            writer,
+            "DROP FUNCTION",
+            self.targets(),
+            self.if_exists(),
+            self.behavior(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod test_drop_function_emit {
+    use crate::{
+        ast::{Dialect, StatementKind},
+        parse_statements,
+    };
 
     #[test]
     fn renders_function_signatures() -> testresult::TestResult {

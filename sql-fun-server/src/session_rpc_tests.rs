@@ -1,7 +1,10 @@
 use crate::{
     Api,
     schema_cache::test_helpers::SchemaProject,
-    test_helpers::{assert_layered_source_locations, heavy, project_with_database_name, sequence_default_project},
+    test_helpers::{
+        assert_layered_source_locations, foreign_data_wrapper_project, heavy,
+        project_with_database_name, sequence_default_project,
+    },
 };
 use std::sync::{Arc, OnceLock};
 
@@ -1300,6 +1303,102 @@ async fn describe_extension_round_trips_declarations_and_membership() {
             assert_eq!(reply["result"]["resource_id"], id, "{reply}");
         } else {
             assert_eq!(reply["error"]["code"], -32054, "{reply}");
+        }
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_foreign_data_wrapper_by_listed_id() {
+    let project = foreign_data_wrapper_project();
+    let request = project.rpc_request(
+        r#"
+        CREATE FUNCTION public.check_options(text[], oid) RETURNS int4 LANGUAGE SQL AS 'SELECT 1';
+        CREATE FOREIGN DATA WRAPPER "My.W""rap" HANDLER public."a.b"
+            VALIDATOR check_options OPTIONS ("Mode" 'read', empty '');
+        CREATE SERVER remote FOREIGN DATA WRAPPER "My.W""rap";
+        CREATE FOREIGN DATA WRAPPER plain NO HANDLER;
+        CREATE FOREIGN DATA WRAPPER rejected VALIDATOR missing;
+        "#,
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection.rpc("list_object",
+        &::serde_json::json!({"context_handle": context, "object_kinds": ["ForeignDataWrapper"]})).await;
+    let items = listed["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{initialized} {listed}"));
+    assert_eq!(items.len(), 2, "{initialized} {listed}");
+    for item in items {
+        let id = &item["resource_id"];
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle": context, "resource_id": id}),
+            )
+            .await;
+        let result = &reply["result"];
+        assert_eq!(&result["resource_id"], id, "{reply}");
+        let definition = &result["definition"];
+        assert_eq!(definition["kind"], "ForeignDataWrapper");
+        assert_eq!(definition["children"]["status"], "absent");
+        assert_eq!(definition["attributes"]["status"], "present");
+        for category in ["creation", "alterations"] {
+            assert_eq!(result[category]["status"], "not_retained");
+        }
+        let attributes = &definition["attributes"]["value"];
+        if id == "foreign-data-wrapper:plain" {
+            assert_eq!(
+                attributes,
+                &::serde_json::json!({
+                    "handler":{"kind":"explicit_none"}, "validator":{"kind":"omitted"}, "options":[]
+                })
+            );
+            assert_eq!(result["dependencies"]["status"], "not_retained");
+            assert_eq!(result["dependents"]["status"], "not_retained");
+        } else {
+            assert_eq!(id, "foreign-data-wrapper:My%2EW%22rap");
+            assert_eq!(
+                attributes,
+                &::serde_json::json!({
+                    "handler":{"kind":"named","components":["public","a.b"]},
+                    "validator":{"kind":"named","components":["public","check_options"]},
+                    "options":[{"name":"Mode","value":"read"},{"name":"empty","value":""}]
+                })
+            );
+            assert_eq!(
+                result["dependents"]["value"][0]["resource_id"], "foreign-server:remote",
+                "{reply}"
+            );
+            let edges = &result["dependencies"]["value"];
+            assert_eq!(edges.as_array().unwrap().len(), 1);
+            assert!(
+                edges[0]["resource_id"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("func:public.check_options"),
+                "{reply}"
+            );
+        }
+    }
+    for id in [
+        "foreign-data-wrapper:inherited",
+        "foreign-data-wrapper:rejected",
+        "foreign-data-wrapper:public.plain",
+    ] {
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle": context, "resource_id": id}),
+            )
+            .await;
+        if id == "foreign-data-wrapper:inherited" {
+            assert_eq!(reply["result"]["resource_id"], id, "{reply}");
+        } else {
+            assert!(reply["error"].is_object(), "{reply}");
         }
     }
     connection.end_requests().await;

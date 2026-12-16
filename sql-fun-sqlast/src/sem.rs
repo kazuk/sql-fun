@@ -12,7 +12,7 @@ mod alter_table;
 mod analysis_state;
 mod ast;
 pub(crate) mod transform;
-pub use transform::{TransformDefinition, TransformIdentity};
+pub use transform::{CreateTransform, TransformDefinition, TransformIdentity, TransformRoutine};
 pub(crate) mod cast;
 pub(crate) mod cast_resolution;
 pub use cast::CreateCast;
@@ -458,8 +458,8 @@ pub enum SemAst {
     Do,
     /// An analyzed PostgreSQL operator declaration.
     CreateOperator(Box<CreateOperator>),
-    /// A validated PostgreSQL transform declaration.
-    CreateTransform(Box<TransformDefinition>),
+    /// An analyzed PostgreSQL transform declaration.
+    CreateTransform(Box<CreateTransform>),
     /// A PostgreSQL cast declaration.
     CreateCast(Box<CreateCast>),
     /// PostgreSQL procedural language declaration.
@@ -705,9 +705,7 @@ impl SemAst {
             Self::CreateIndex(index) => index.visit_references(visitor),
             Self::CreateFunction(function) => function.visit_references(visitor),
             Self::CreateOperator(operator) => operator.visit_references(visitor),
-            Self::CreateTransform(transform) => {
-                visitor.schema_type(transform.identity().data_type())
-            }
+            Self::CreateTransform(transform) => visitor.schema_type(transform.data_type()),
             Self::CreateCast(cast) => {
                 let (source, target, _) = cast.entry();
                 visitor.schema_type(source)?;

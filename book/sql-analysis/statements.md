@@ -473,10 +473,10 @@ either order. If an option is repeated, every occurrence must resolve and
 the last binding is used.
 
 SQL analysis resolves callback identities without executing the routines.
-The shipped catalog omits builtin text search template definitions and
-callbacks such as `pg_catalog.dsimple_lexize`. Analysis cannot resolve an
-omitted callback or detect a collision with an omitted builtin template
-([#1241](https://github.com/kazuk/sql-fun/issues/1241)).
+You can use builtin callbacks such as `pg_catalog.dsimple_init` and
+`pg_catalog.dsimple_lexize` in a new template. A declaration that reuses a
+builtin template name in the same schema, such as `pg_catalog.simple`,
+reports a duplicate.
 
 Use `ALTER EXTENSION ... ADD TEXT SEARCH TEMPLATE` to attach an existing
 template to an extension. `ALTER EXTENSION ... DROP TEXT SEARCH TEMPLATE`
@@ -573,14 +573,11 @@ selects the template. Dictionary names must be unique within their schema.
 A template without `INIT` rejects dictionary options. For a template with
 `INIT`, PostgreSQL checks the remaining options when it runs that callback.
 Offline analysis records the dictionary and its template without running the
-callback or checking files it may load. References to builtin templates
-omitted from the shipped catalog still fail to resolve
-([#1241](https://github.com/kazuk/sql-fun/issues/1241)).
+callback or checking files it may load.
 
-Extracted catalogs include builtin dictionaries and initial mappings.
-Missing builtin templates prevent their registration, so references to
-dictionaries such as `pg_catalog.simple` fail and dependent mappings remain
-absent ([#1241](https://github.com/kazuk/sql-fun/issues/1241)).
+You can use builtin templates such as `pg_catalog.simple` in dictionary
+declarations. Builtin dictionaries and initial configuration mappings are
+available for analysis, including when you copy a builtin configuration.
 Membership statements can resolve dictionaries declared
 by analyzed schemas or extension scripts. See
 [#1189](https://github.com/kazuk/sql-fun/issues/1189) for catalog lookup coverage.

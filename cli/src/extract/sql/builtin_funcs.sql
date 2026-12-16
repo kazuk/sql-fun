@@ -20,12 +20,21 @@ with base as (
         and d.refclassid = 'pg_catalog.pg_extension'::regclass
         and d.deptype = 'e'
     )
-    and rt.typname not in ('trigger', 'internal')
-    and not exists (
-      select 1
-      from unnest(p.proargtypes::oid[]) as t(oid)
-      join pg_catalog.pg_type at on at.oid = t.oid
-      where at.typname = 'internal'
+    and (
+      exists (
+        select 1 from pg_catalog.pg_ts_template t
+        where t.oid < 16384 and t.tmplnamespace = n.oid
+          and p.oid in (t.tmplinit, t.tmpllexize)
+      )
+      or (
+        rt.typname not in ('trigger', 'internal')
+        and not exists (
+          select 1
+          from unnest(p.proargtypes::oid[]) as t(oid)
+          join pg_catalog.pg_type at on at.oid = t.oid
+          where at.typname = 'internal'
+        )
+      )
     )
 ),
 args as (

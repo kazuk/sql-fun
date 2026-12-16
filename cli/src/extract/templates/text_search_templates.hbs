@@ -1,0 +1,3 @@
+{{#each this}}
+CREATE TEXT SEARCH TEMPLATE {{ident schema}}.{{ident name}} ({{#if init}}INIT = {{sql init}}, {{/if}}LEXIZE = {{sql lexize}});
+{{/each}}

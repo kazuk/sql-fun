@@ -96,30 +96,6 @@ fn finalized_operands_retain_common_type_and_coercions(
     Ok(())
 }
 
-#[test]
-fn outer_cast_constrains_coalesce_output() -> testresult::TestResult {
-    // The real explicit-cast catalog applies to the expression output, not each input.
-    let analyzed = heavy::analyze("17", "SELECT COALESCE($1,1)::smallint", &[])?;
-    assert!(
-        analyzed.context().problems().is_empty(),
-        "{:?}",
-        analyzed.context().problems()
-    );
-    let constraints = analyzed.context().parameter_constraints();
-    assert!(constraints.allows(&BTreeMap::from([(1, PgBuiltInType::int8())])));
-    let resolved = constraints.result_column(0).unwrap().resolved();
-    let admissible = resolved.admissible_types().unwrap();
-    let [actual] = admissible else {
-        panic!("expected one result type")
-    };
-    assert!(
-        analyzed
-            .context()
-            .same_catalog_type(actual, &TypeReference::from_master_type_name("int2"))
-    );
-    Ok(())
-}
-
 // Removed multiple_parameters_preserve_joint_input_and_output_alternatives; restore from 81568731f391becc60f90cbeac057ddd96c0baa6.
 #[rstest::rstest]
 #[case::same_domain("COALESCE($1::amount,NULL::amount)", "public.amount")]

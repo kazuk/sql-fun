@@ -25,6 +25,7 @@ use crate::{
         document::DocumentExpr,
         drop_cast::DropCast,
         event_trigger::{Change as EventTriggerChange, EventTrigger},
+        mapping::Mapping,
         operator_family::{AlterOperatorFamily, CreateOperatorFamily},
         option_declaration::OptionDeclaration,
     },
@@ -915,6 +916,11 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                 Ok(Self::create_operator_family(
                     CreateOperatorFamily::try_from(&family)?,
                 ))
+            }
+            syn::NodeKind::AlterTsconfigurationStmt => {
+                let stmt = statement_payload(value.as_alter_tsconfiguration_stmt())?;
+                let mapping = Mapping::try_from(&stmt)?;
+                Ok(Self::alter_text_search_configuration(mapping))
             }
             syn::NodeKind::AlterOperatorStmt => {
                 let operator = statement_payload(value.as_alter_operator_stmt())?;

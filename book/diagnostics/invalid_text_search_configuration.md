@@ -12,3 +12,7 @@ CREATE TEXT SEARCH CONFIGURATION public.custom (COPY = pg_catalog.english);
 
 Analysis checks the syntax of a parser identifier only. PostgreSQL can still
 reject an unknown parser when executing the declaration.
+
+For mapping changes, check that the configuration and every dictionary are
+visible. Use `ALTER MAPPING FOR ... WITH` to overwrite an existing mapping.
+Use `DROP MAPPING IF EXISTS` if an absent mapping is acceptable.

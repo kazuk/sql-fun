@@ -175,5 +175,79 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "known-conflict",
+    "sql": "ALTER TEXT SEARCH CONFIGURATION public.snapshot ADD MAPPING FOR word WITH d",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_configuration",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "unknown-prior",
+    "sql": "ALTER TEXT SEARCH CONFIGURATION public.snapshot ADD MAPPING FOR email WITH d",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "known-deletion",
+    "sql": "ALTER TEXT SEARCH CONFIGURATION public.snapshot DROP MAPPING FOR asciiword",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_configuration",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "known-empty",
+    "sql": "ALTER TEXT SEARCH CONFIGURATION public.keep DROP MAPPING FOR opaque",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_configuration",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "opaque-token",
+    "sql": "ALTER TEXT SEARCH CONFIGURATION public.keep DROP MAPPING FOR \"Opaque\"",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-allowed",
+    "sql": "ALTER TEXT SEARCH CONFIGURATION public.keep DROP MAPPING IF EXISTS FOR email",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-dictionary",
+    "sql": "ALTER TEXT SEARCH CONFIGURATION public.keep ALTER MAPPING REPLACE d WITH absent",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_configuration",
+        "query_deparse"
+      ],
+      "columns": []
+    }
   }
 ]

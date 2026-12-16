@@ -7,7 +7,7 @@ use crate::{
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, SemAst,
+        AnalysisError, AnalysisProblem, MappingState, SemAst,
         problem::CreationProblem,
         search_path::{
             DatabaseNameError, expand_search_path_inst, postgres_creation_schema,
@@ -27,17 +27,35 @@ pub struct TextSearchConfigurationDefinition {
     name: FullName,
     id: TextSearchConfigurationId,
     protected: bool,
+    mappings: MappingState,
 }
 
 impl TextSearchConfigurationDefinition {
     pub(crate) fn for_snapshot(&self, builtin: bool) -> Self {
         let mut entry = self.clone();
+        if builtin {
+            entry.mappings.mark_incomplete();
+        }
         entry.protected = builtin && self.name == FullName::with_schema("pg_catalog", "simple");
         entry
     }
 
     pub(crate) const fn is_protected(&self) -> bool {
         self.protected
+    }
+
+    /// Mapping facts retained for subsequent schema statements.
+    pub const fn mappings(&self) -> &MappingState {
+        &self.mappings
+    }
+
+    pub(super) fn with_mappings(&self, mappings: MappingState) -> Self {
+        Self {
+            name: self.name.clone(),
+            id: self.id,
+            protected: self.protected,
+            mappings,
+        }
     }
 
     /// Stable across catalog layers until the configuration is removed.
@@ -123,10 +141,8 @@ impl CreateTextSearchConfiguration {
         let target = resolve_target(syntax, context);
         let name = target.as_ref().ok().cloned();
         let (sources, validation) = analyze_sources(syntax, context);
-        let applicability = target.and_then(|target| {
-            validation?;
-            finish_definition(target, context)
-        });
+        let applicability =
+            target.and_then(|target| finish_definition(target, context, validation?));
         let definition = match applicability {
             Ok(definition) => Ok(definition),
             Err((failure, problem)) => {
@@ -260,6 +276,7 @@ fn resolve_target(
 fn finish_definition(
     name: FullName,
     context: &impl ParseContext,
+    mappings: MappingState,
 ) -> Result<TextSearchConfigurationDefinition, Rejection> {
     if context.text_search_configuration(&name).is_some() {
         let span = context.get_span().copied().unwrap_or_default();
@@ -276,6 +293,7 @@ fn finish_definition(
         name,
         id: TextSearchConfigurationId::allocate(),
         protected: false,
+        mappings,
     })
 }
 
@@ -348,7 +366,8 @@ impl ConfigurationCopy {
 fn analyze_sources(
     syntax: &OptionDeclaration,
     context: &impl ParseContext,
-) -> (Vec<ConfigurationSource>, Result<(), Rejection>) {
+) -> (Vec<ConfigurationSource>, Result<MappingState, Rejection>) {
+    let mut mappings = MappingState::default();
     let mut sources = Vec::new();
     let mut first_error = None;
     for option in syntax.options() {
@@ -359,8 +378,12 @@ fn analyze_sources(
         let source = match option.key() {
             "parser" => ConfigurationSource::Parser(parts),
             "copy" => {
-                let resolution =
-                    resolve_copy(&parts, option.location(), context).map_err(|error| {
+                let resolution = resolve_copy(&parts, option.location(), context)
+                    .map(|source| {
+                        mappings = source.mappings().clone();
+                        source.id()
+                    })
+                    .map_err(|error| {
                         let failure = error.0;
                         first_error.get_or_insert(error);
                         failure
@@ -386,7 +409,7 @@ fn analyze_sources(
     if has_parser == has_copy {
         first_error.get_or_insert_with(|| invalid_source(None));
     }
-    (sources, first_error.map_or(Ok(()), Err))
+    (sources, first_error.map_or(Ok(mappings), Err))
 }
 
 fn invalid_source(location: Option<StringSpan>) -> Rejection {
@@ -405,11 +428,11 @@ fn identifier(option: &DeclarationOption) -> Option<Vec<String>> {
     }
 }
 
-fn resolve_copy(
+fn resolve_copy<'a>(
     parts: &[String],
     location: Option<StringSpan>,
-    context: &impl ParseContext,
-) -> Result<TextSearchConfigurationId, Rejection> {
+    context: &'a impl ParseContext,
+) -> Result<&'a TextSearchConfigurationDefinition, Rejection> {
     let name = postgres_local_name(parts, context).map_err(|error| {
         TextSearchConfigurationFailure::from_name_error(
             &error,
@@ -418,7 +441,6 @@ fn resolve_copy(
         .problem(error.to_string(), location)
     })?;
     expand_search_path_inst(context, &name, |key| context.text_search_configuration(key))
-        .map(TextSearchConfigurationDefinition::id)
         .ok_or_else(|| {
             TextSearchConfigurationFailure::SourceNotFound.problem(
                 format!("text search configuration {name} does not exist"),

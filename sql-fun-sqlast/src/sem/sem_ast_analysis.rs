@@ -7,11 +7,11 @@ use crate::{
     context::ParseContext,
     sem::{
         AlterFunction, AlterOperator, AlterOperatorFamily, AlterOwner, AlterSequence,
-        AnalysisError, AnalysisProblem, Comment, CreateAccessMethod, CreateCollation,
-        CreateCompositeType, CreateConversion, CreateDomain, CreateEnum, CreateEventTrigger,
-        CreateExtension, CreateForeignDataWrapper, CreateForeignServer, CreateFunction,
-        CreateIndex, CreateLanguage, CreateOperator, CreateOperatorClass, CreateOperatorFamily,
-        CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
+        AlterTextSearchConfiguration, AnalysisError, AnalysisProblem, Comment, CreateAccessMethod,
+        CreateCollation, CreateCompositeType, CreateConversion, CreateDomain, CreateEnum,
+        CreateEventTrigger, CreateExtension, CreateForeignDataWrapper, CreateForeignServer,
+        CreateFunction, CreateIndex, CreateLanguage, CreateOperator, CreateOperatorClass,
+        CreateOperatorFamily, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
         CreateTextSearchConfiguration, CreateTextSearchDictionary, CreateTextSearchParser,
         CreateTextSearchTemplate, CreateTrigger, CreateView, DeleteStatement, DropCast,
         DropCollation, DropExtension, DropFunction, DropOperator, DropRule, DropSequence,
@@ -87,6 +87,10 @@ impl SemAst {
             }
             AstStatementNode::DropCollation(ast) => DropCollation::analyze(ast, context)
                 .map(|statement| Self::DropCollation(Box::new(statement))),
+            AstStatementNode::AlterTextSearchConfiguration(ast) => {
+                AlterTextSearchConfiguration::analyze(ast, context)
+                    .map(|statement| Self::AlterTextSearchConfiguration(Box::new(statement)))
+            }
             AstStatementNode::CreateTextSearchConfiguration(ast) => {
                 CreateTextSearchConfiguration::analyze(ast, context)
                     .map(|statement| Self::CreateTextSearchConfiguration(Box::new(statement)))
@@ -413,6 +417,9 @@ impl SemAst {
                 CreateCollation::analyze_and_apply(ast, *if_not_exists, context)
             }
             AstStatementNode::DropCollation(ast) => DropCollation::analyze_and_apply(ast, context),
+            AstStatementNode::AlterTextSearchConfiguration(ast) => {
+                AlterTextSearchConfiguration::analyze_and_apply(ast, context)
+            }
             AstStatementNode::CreateTextSearchConfiguration(ast) => {
                 CreateTextSearchConfiguration::analyze_and_apply(ast, context)
             }

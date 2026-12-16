@@ -188,10 +188,53 @@
     }
   },
   {
-    "name": "unknown-prior",
+    "name": "copied-email-conflict",
     "sql": "ALTER TEXT SEARCH CONFIGURATION public.snapshot ADD MAPPING FOR email WITH d",
     "expected": {
       "diagnostics": [
+        "invalid_text_search_configuration",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "source-unchanged",
+    "sql": "ALTER TEXT SEARCH CONFIGURATION pg_catalog.english ADD MAPPING FOR asciiword WITH pg_catalog.simple",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_configuration",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "builtin-dictionary",
+    "sql": "ALTER TEXT SEARCH CONFIGURATION pg_catalog.english ADD MAPPING FOR blank WITH pg_catalog.simple",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "builtin-if-exists",
+    "sql": "ALTER TEXT SEARCH CONFIGURATION pg_catalog.english DROP MAPPING IF EXISTS FOR blank",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "builtin-gap",
+    "sql": "ALTER TEXT SEARCH CONFIGURATION pg_catalog.english DROP MAPPING FOR blank",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_configuration",
         "query_deparse"
       ],
       "columns": []

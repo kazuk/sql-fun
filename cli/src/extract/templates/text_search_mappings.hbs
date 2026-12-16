@@ -1,0 +1,3 @@
+{{#each this}}
+ALTER TEXT SEARCH CONFIGURATION {{ident schema}}.{{ident name}} ADD MAPPING FOR {{ident token}} WITH {{sql dictionaries}};
+{{/each}}

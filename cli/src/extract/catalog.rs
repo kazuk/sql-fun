@@ -187,7 +187,9 @@ fn extraction_sql(schemas: &DefinitionSchemas) -> Result<String, anyhow::Error> 
         include_str!("sql/schema_functions.sql"),
         include_str!("sql/views.sql"),
         include_str!("sql/access_methods.sql"),
+        include_str!("sql/text_search_dictionaries.sql"),
         include_str!("sql/text_search_configurations.sql"),
+        include_str!("sql/text_search_mappings.sql"),
         include_str!("sql/collations.sql"),
         include_str!("sql/operator_classes.sql"),
         include_str!("sql/operator_families.sql"),
@@ -303,7 +305,7 @@ mod test_write_catalogs {
         for (_, marker) in &payloads[..7] {
             catalogs.push(serde_json::json!({"catalog":marker}));
         }
-        catalogs.extend(vec![serde_json::json!([]); 6]);
+        catalogs.extend(vec![serde_json::json!([]); 8]);
         for (_, marker) in &payloads[7..] {
             catalogs.push(serde_json::json!({"catalog":marker}));
         }
@@ -358,7 +360,7 @@ mod test_write_catalogs {
         #[case] prerelease: bool,
     ) {
         let directory = tempfile::tempdir().unwrap();
-        let results = extraction_results(170_000, true, &vec![serde_json::json!([]); 17]);
+        let results = extraction_results(170_000, true, &vec![serde_json::json!([]); 19]);
         let version: PostgresVersion = identity.parse().unwrap();
         write_catalogs(
             &results,
@@ -404,7 +406,7 @@ mod test_write_catalogs {
 
     #[rstest::rstest]
     fn rejects_each_truncated_catalog(
-        #[values(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)] count: usize,
+        #[values(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18)] count: usize,
     ) {
         let directory = tempfile::tempdir().unwrap();
         let results = extraction_results(170_000, true, &vec![serde_json::json!([]); count]);
@@ -426,7 +428,7 @@ mod test_write_catalogs {
     #[test]
     fn rejects_surplus_results_before_writing_metadata() {
         let directory = tempfile::tempdir().unwrap();
-        let results = extraction_results(170_000, true, &vec![serde_json::json!([]); 18]);
+        let results = extraction_results(170_000, true, &vec![serde_json::json!([]); 20]);
         assert_eq!(
             write_catalogs(
                 &results,
@@ -458,7 +460,7 @@ mod test_write_catalogs {
             )
             .is_err()
         );
-        let results = extraction_results(170_000, true, &vec![serde_json::json!([]); 17]);
+        let results = extraction_results(170_000, true, &vec![serde_json::json!([]); 19]);
         let error = write_catalogs(
             &results,
             &identity,
@@ -480,6 +482,35 @@ mod test_write_catalogs {
             .is_err()
         );
     }
+}
+
+fn render_text_search(
+    renderer: &Renderer,
+    lines: &mut std::str::SplitTerminator<'_, char>,
+    schema: &mut String,
+) -> Result<(), anyhow::Error> {
+    let mut dictionaries = next_catalog(lines)?;
+    type_fields(
+        &mut dictionaries,
+        &["schema", "name", "template_schema", "template_name"],
+        &["options"],
+    )?;
+    schema.push_str(&renderer.render("text_search_dictionaries", &dictionaries)?);
+    let mut configurations = next_catalog(lines)?;
+    type_fields(
+        &mut configurations,
+        &["schema", "name", "parser_schema", "parser_name"],
+        &[],
+    )?;
+    schema.push_str(&renderer.render("text_search_configurations", &configurations)?);
+    let mut mappings = next_catalog(lines)?;
+    type_fields(
+        &mut mappings,
+        &["schema", "name", "token"],
+        &["dictionaries"],
+    )?;
+    schema.push_str(&renderer.render("text_search_mappings", &mappings)?);
+    Ok(())
 }
 
 fn render_schema(lines: &mut std::str::SplitTerminator<'_, char>) -> Result<String, anyhow::Error> {
@@ -528,13 +559,7 @@ fn render_schema(lines: &mut std::str::SplitTerminator<'_, char>) -> Result<Stri
         &["kind"],
     )?;
     schema.push_str(&renderer.render("access_methods", &access_methods)?);
-    let mut configurations = next_catalog(lines)?;
-    type_fields(
-        &mut configurations,
-        &["schema", "name", "parser_schema", "parser_name"],
-        &[],
-    )?;
-    schema.push_str(&renderer.render("text_search_configurations", &configurations)?);
+    render_text_search(&renderer, lines, &mut schema)?;
     Ok(schema)
 }
 
@@ -552,6 +577,8 @@ mod test_render_schema {
                 {"schema":"a", "table":"t", "column":"only", "data_type":"integer", "not_null":true, "default_expr":"1"},
                 {"schema":"z", "table":"t", "column":"first", "data_type":"integer", "not_null":false, "default_expr":null}
             ]),
+            serde_json::json!([]),
+            serde_json::json!([]),
             serde_json::json!([]),
             serde_json::json!([]),
             serde_json::json!([]),
@@ -581,7 +608,12 @@ CREATE TABLE "z"."t" (
             serde_json::json!([{"schema":"s", "name":"f", "arguments":"x integer", "result":"text"}]),
             serde_json::json!([{"schema":"s", "view":"v", "definition":"SELECT '<&>'::text AS x;", "options":"WITH (security_barrier=true)", "declarations":"", "rules":[]}]),
             serde_json::json!([{"name":"odd method","kind":"INDEX","handler_schema":"s","handler_name":"handle"}]),
+            serde_json::json!([
+                {"schema":"pg_catalog","name":"simple","template_schema":"pg_catalog","template_name":"simple","options":null},
+                {"schema":"s","name":"stem","template_schema":"pg_catalog","template_name":"snowball","options":"language = 'english', stopwords = 'english'"}
+            ]),
             serde_json::json!([{"schema":"pg_catalog","name":"simple","parser_schema":"pg_catalog","parser_name":"default"}]),
+            serde_json::json!([{"schema":"pg_catalog","name":"simple","token":"word","dictionaries":"s.stem, pg_catalog.simple"}]),
             serde_json::json!({"remaining":true}),
         ]);
         let mut lines = output.split_terminator('\0');
@@ -594,7 +626,10 @@ CREATE FUNCTION "s"."f"(x integer) RETURNS text LANGUAGE sql AS '';
 CREATE VIEW "s"."v" WITH (security_barrier=true) AS SELECT '<&>'::text AS x;
 
 CREATE ACCESS METHOD "odd method" TYPE INDEX HANDLER "s"."handle";
+CREATE TEXT SEARCH DICTIONARY "pg_catalog"."simple" (TEMPLATE = "pg_catalog"."simple");
+CREATE TEXT SEARCH DICTIONARY "s"."stem" (TEMPLATE = "pg_catalog"."snowball", language = 'english', stopwords = 'english');
 CREATE TEXT SEARCH CONFIGURATION "pg_catalog"."simple" (PARSER = "pg_catalog"."default");
+ALTER TEXT SEARCH CONFIGURATION "pg_catalog"."simple" ADD MAPPING FOR "word" WITH s.stem, pg_catalog.simple;
 "#
             )
         );

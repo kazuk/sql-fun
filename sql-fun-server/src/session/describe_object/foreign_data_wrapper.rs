@@ -38,7 +38,7 @@ impl<'a> ForeignDataWrapperTarget<'a> {
 impl ForeignDataWrapperTarget<'_> {
     fn clause(&self, kind: FdwRoutineKind, name: Option<Vec<String>>) -> DescribeFdwRoutine {
         if let Some(parts) = name {
-            return DescribeFdwRoutine::Named(parts);
+            return DescribeFdwRoutine::named(parts);
         }
         if self
             .wrapper
@@ -46,9 +46,9 @@ impl ForeignDataWrapperTarget<'_> {
             .iter()
             .any(|binding| binding.kind() == kind)
         {
-            DescribeFdwRoutine::ExplicitNone
+            DescribeFdwRoutine::explicit_none()
         } else {
-            DescribeFdwRoutine::Omitted
+            DescribeFdwRoutine::omitted()
         }
     }
 }

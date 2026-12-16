@@ -467,3 +467,22 @@ Procedure
 InOut
 true
 ```
+
+## Inspect the listed prefix operator
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> cat > sqlfun.develop.sql <<'SQL'
+> CREATE FUNCTION public.same(int4) RETURNS int4 LANGUAGE SQL AS 'SELECT $1';
+> CREATE OPERATOR public.## (RIGHTARG = int4, FUNCTION = public.same);
+> SQL
+> id=$("$SQL_FUN_BIN" list-object --kind operator --json | jq -er '.[0].resource_id')
+> "$SQL_FUN_BIN" describe-object "$id" | jq -r --arg id "$id" '
+>   (.resource_id == $id), .definition.kind,
+>   (.definition.attributes.value | .left, .right.resource_id, .result_type.resource_id)'
+true
+Operator
+null
+type:pg_catalog.int4
+type:pg_catalog.int4
+```

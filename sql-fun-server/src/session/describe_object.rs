@@ -2,6 +2,7 @@
 
 mod function;
 mod index;
+mod operator;
 mod privilege;
 mod sequence;
 mod table;
@@ -92,6 +93,10 @@ fn describe(
             wire,
             &function::AggregateTarget::new(catalog, name, &routine),
         )),
+        (ResourceKey::Operator(..), operator) => {
+            operator::OperatorTarget::from_resolved(catalog, &operator)
+                .map(|target| assemble(wire, &target))
+        }
         (ResourceKey::Sequence(_), ResolvedTarget::Sequence(sequence)) => {
             Some(assemble(wire, &SequenceTarget::new(catalog, sequence)))
         }
@@ -113,6 +118,28 @@ mod test_sqlite_description {
         context::{BaseParseContext, NamedCatalogKind},
         sem::Kind,
     };
+
+    #[test]
+    fn describe_operator_keeps_inherited_postfix_operands_on_the_left() {
+        let project = SchemaProject::new();
+        std::fs::write(
+            project.home().join("postgres/17/left_unary_op.json"),
+            r##"{"#":[{"input":"int4","result":"int4","strict":true}]}"##,
+        )
+        .unwrap();
+        let schema = sqlite_schema(&project, "CREATE TABLE main.items (id INTEGER);");
+        let catalog = schema.base_context();
+        let Ok(response) = describe(catalog, "operator:pg_catalog.%23:pg_catalog.int4:!") else {
+            panic!("expected inherited postfix operator")
+        };
+        let reply = ::serde_json::to_value(response).unwrap();
+        let attrs = &reply["definition"]["attributes"]["value"];
+        assert!(attrs["left"].is_object());
+        assert!(attrs["right"].is_null());
+        assert!(attrs["settings"].is_null());
+        assert_eq!(reply["dependencies"]["status"], "not_retained");
+        assert!(describe(catalog, "operator:pg_catalog.%23:!:pg_catalog.int4").is_err());
+    }
 
     #[test]
     fn describes_an_inherited_function_in_a_sqlite_context() {

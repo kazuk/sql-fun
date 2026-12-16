@@ -395,6 +395,19 @@ pub(super) fn resource_type(
     name
 }
 
+pub(super) fn operator_name(name: &FullName) -> String {
+    name.schema().map_or_else(
+        || name.name().as_str().to_owned(),
+        |schema| {
+            format!(
+                r#""{}".{}"#,
+                schema.as_str().replace('"', r#""""#),
+                name.name().as_str()
+            )
+        },
+    )
+}
+
 pub(super) fn operator_id(name: &FullName, left: &str, right: &str) -> String {
     format!(
         "{}:{}:{left}:{right}",

@@ -198,3 +198,23 @@ Neither status establishes that all relationships are known.
 SQLite CREATE INDEX analysis is tracked in
 [#552](https://github.com/kazuk/sql-fun/issues/552). See the
 [SQLite schema initialization issue][sqlite-initialization] for CLI availability.
+
+## Operators
+
+Copy the entire ID, including the encoded symbol and both operand slots.
+For example, for a prefix `public.##` taking an integer, run
+
+```sh
+sql-fun list-object --kind operator
+sql-fun describe-object 'operator:public.%23%23:!:pg_catalog.int4'
+```
+
+The `!` marks the missing operand. In the description, a null left operand
+means prefix and a null right operand means postfix. Binary operators have
+both operands. Check the result type and strictness for the selected overload.
+
+Planner settings can include commutator and negator references, selectivity
+estimators and hash or merge join flags. A null settings object or flag means
+the information was unavailable. A false flag is a recorded value.
+Operator source locations and ALTER history are unavailable. Direct dependency
+lists can be incomplete and are unavailable for postfix operators.

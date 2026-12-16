@@ -111,6 +111,14 @@ Partial attributes can include volatility,
 parallel safety, language, owner and privilege declarations. See the
 [function example](../cli/describe-object.md#functions).
 
+For an [operator](../cli/describe-object.md#operators), the kind is
+`Operator`. Read `qualified_name`, `left`, `right`, `result_type`, `strict` and
+`settings` from `attributes.value`. Operand and result types use the shared
+type reference. An unused operand is null. Children are absent.
+Within settings, `commutator`, `negator`, `restriction` and `join` distinguish
+`absent` from `not_retained`. Estimator names are ordered identifier components.
+Only catalog estimators include a known arity.
+
 For a [procedure](../cli/describe-object.md#procedures), the kind is
 `Procedure`. The qualified name and ordered parameters identify the signature.
 Parameters expose `name`, `mode`, `data_type` and `has_default`. There is no

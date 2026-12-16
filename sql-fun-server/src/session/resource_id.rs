@@ -12,6 +12,7 @@ use ::sql_fun_sqlast::{
 
 pub(super) enum ResourceKey {
     Schema(FullName),
+    Language(FullName),
     Table(FullName),
     View(FullName),
     MaterializedView(FullName),
@@ -262,6 +263,7 @@ impl ResourceKey {
                 Self::OperatorFamily(full_name(name)?, decode_resource_component(method)?)
             }
             (Kind::Schema, [name]) => Self::Schema(full_name(name)?),
+            (Kind::Language, [name]) => Self::Language(full_name(name)?),
             (Kind::Table, [name]) => Self::Table(full_name(name)?),
             (Kind::View, [name]) => Self::View(full_name(name)?),
             (Kind::MaterializedView, [name]) => Self::MaterializedView(full_name(name)?),

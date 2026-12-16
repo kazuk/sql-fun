@@ -41,6 +41,7 @@ pub use self::{
         DescribeFdwRoutine, DescribeForeignDataWrapperAttributes,
         DescribeForeignDataWrapperDefinition, DescribeForeignKeyAction, DescribeForeignKeyActions,
         DescribeForeignKeyConstraint, DescribeForeignKeyMatch, DescribeForeignKeyOptions,
+        DescribeForeignServerAttributes, DescribeForeignServerDefinition,
         DescribeFunctionAttributes, DescribeFunctionColumn, DescribeFunctionDefinition,
         DescribeFunctionMode, DescribeFunctionParallelSafety, DescribeFunctionParameter,
         DescribeFunctionVolatility, DescribeGeneratedColumn, DescribeIndexAttributes,

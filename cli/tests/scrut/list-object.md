@@ -517,3 +517,18 @@ foreign-data-wrapper:My%2EW
 ForeignDataWrapper
 explicit_none
 ```
+
+## Describe a listed foreign server
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> printf '%s\n' 'CREATE FOREIGN DATA WRAPPER bridge;' \
+>   'CREATE SERVER "My.Server" FOREIGN DATA WRAPPER bridge;' >> sqlfun.develop.sql
+> resource_id=$("$SQL_FUN_BIN" list-object --kind foreign-server --json |
+>   jq -r '.[] | select(.resource_id == "foreign-server:My%2EServer") | .resource_id')
+> "$SQL_FUN_BIN" describe-object "$resource_id" |
+>   jq -r '.resource_id, .definition.kind, .definition.attributes.value.wrapper'
+foreign-server:My%2EServer
+ForeignServer
+bridge
+```

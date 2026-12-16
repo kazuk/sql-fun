@@ -61,7 +61,7 @@ struct RuleScope {
 }
 
 impl<'a> ScalarAnalysisContext<'a> {
-    pub(crate) fn declared_table(table: &'a CreateTable, identity: &TableName) -> Self {
+    pub(crate) fn declared_table(table: &CreateTable, identity: &TableName) -> Self {
         Self::declared_columns(
             Cow::Owned(table.declared_columns().check_scope_columns()),
             identity,

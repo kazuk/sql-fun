@@ -89,5 +89,23 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "copy-local-generated",
+    "sql": "SELECT g FROM generated_copy",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "g",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
   }
 ]

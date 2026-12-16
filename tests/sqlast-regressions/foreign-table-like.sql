@@ -6,3 +6,5 @@ CREATE FOREIGN TABLE copied (prefix text, LIKE parent INCLUDING ALL, suffix bigi
 CREATE TABLE inherited (id integer DEFAULT 1, label text);
 CREATE TABLE template (id integer NOT NULL DEFAULT 2, extra bigint);
 CREATE FOREIGN TABLE combined (prefix text, LIKE template INCLUDING DEFAULTS) INHERITS (inherited) SERVER srv;
+CREATE TABLE local_source (id int, g int GENERATED ALWAYS AS (id + 1) STORED);
+CREATE FOREIGN TABLE generated_copy (prefix text, LIKE local_source INCLUDING GENERATED) SERVER srv;

@@ -186,11 +186,21 @@ impl ColumnDefinition {
         context: &mut impl ParseContext,
         table: &TableName,
     ) -> Result<Self, AnalysisError> {
+        let mut column = Self::declare(ast, context, table)?;
+        let name = ColumnName::from(ast.name().as_str());
+        Self::resolve_ast_constraints(ast, context, table, &name, &mut column)?;
+        Ok(column)
+    }
+
+    pub(crate) fn declare(
+        ast: &AstColumn,
+        context: &mut impl ParseContext,
+        table: &TableName,
+    ) -> Result<Self, AnalysisError> {
         let name = ColumnName::from(ast.name().as_str());
         let type_ref = Self::type_from_ast(ast, context, table, &name)?;
-        let mut column = Self::new(&Some(name.clone()), type_ref.as_ref(), ast.not_null(), &[]);
+        let mut column = Self::new(&Some(name), type_ref.as_ref(), ast.not_null(), &[]);
         Self::retain_ast_declaration(ast, context, &mut column)?;
-        Self::resolve_ast_constraints(ast, context, table, &name, &mut column)?;
         Ok(column)
     }
 

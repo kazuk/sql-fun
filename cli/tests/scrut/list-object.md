@@ -486,3 +486,20 @@ null
 type:pg_catalog.int4
 type:pg_catalog.int4
 ```
+
+## Describe a listed extension
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> printf '%s\n' \
+>   'CREATE EXTENSION IF NOT EXISTS "My.Ext" WITH SCHEMA public;' \
+>   >> sqlfun.develop.sql
+> resource_id=$("$SQL_FUN_BIN" list-object --kind extension --json |
+>   jq -r '.[] | select(.resource_id == "extension:My%2EExt") | .resource_id')
+> "$SQL_FUN_BIN" describe-object "$resource_id" |
+>   jq -r '.resource_id, .definition.kind,
+>     .definition.attributes.value.declaration.if_not_exists'
+extension:My%2EExt
+Extension
+true
+```

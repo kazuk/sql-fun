@@ -1185,6 +1185,128 @@ fn assert_nested_view_query(nested: &::serde_json::Value) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn describe_installed_extension_without_sql_declaration() {
+    let project = SchemaProject::new();
+    let mut request = project.request_with_extensions();
+    request["schema_level"] = ::serde_json::json!("extensions");
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({"context_handle": context, "object_kinds": ["Extension"]}),
+        )
+        .await;
+    let id = &listed["result"]["items"][0]["resource_id"];
+    assert_eq!(id, "extension:first", "{listed}");
+    let reply = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({"context_handle": context, "resource_id": id}),
+        )
+        .await;
+    assert_eq!(&reply["result"]["resource_id"], id, "{reply}");
+    let attributes = &reply["result"]["definition"]["attributes"];
+    assert_eq!(attributes["status"], "partial");
+    assert_eq!(
+        attributes["value"].get("declaration"),
+        Some(&::serde_json::Value::Null)
+    );
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_extension_round_trips_declarations_and_membership() {
+    let project = SchemaProject::new();
+    std::fs::write(project.builtin_sql(), "CREATE EXTENSION inherited;").unwrap();
+    let request = project.rpc_request(
+        r#"
+        CREATE EXTENSION IF NOT EXISTS "My.Ext:1" WITH SCHEMA public;
+        CREATE EXTENSION plain;
+        CREATE TABLE public.member_table (id int4);
+        CREATE TABLE public.removed (id int4);
+        ALTER EXTENSION "My.Ext:1" ADD TABLE public.member_table;
+        ALTER EXTENSION "My.Ext:1" ADD TABLE public.removed;
+        ALTER EXTENSION "My.Ext:1" DROP TABLE public.removed;
+        "#,
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({"context_handle": context, "object_kinds": ["Extension"]}),
+        )
+        .await;
+    let items = listed["result"]["items"].as_array().unwrap();
+    for expected in ["extension:My%2EExt%3A1", "extension:plain"] {
+        let id = &items
+            .iter()
+            .find(|item| item["resource_id"] == expected)
+            .unwrap_or_else(|| panic!("{listed}"))["resource_id"];
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle": context, "resource_id": id}),
+            )
+            .await;
+        let result = &reply["result"];
+        assert_eq!(&result["resource_id"], id, "{reply}");
+        let definition = &result["definition"];
+        assert_eq!(definition["kind"], "Extension");
+        assert_eq!(definition["children"]["status"], "absent");
+        assert_eq!(definition["attributes"]["status"], "partial");
+        for category in ["creation", "alterations"] {
+            assert_eq!(result[category]["status"], "not_retained");
+        }
+        let explicit = expected != "extension:plain";
+        let schema = if explicit { Some("public") } else { None };
+        assert_eq!(
+            definition["attributes"]["value"],
+            ::serde_json::json!({
+                "schema": schema,
+                "declaration": {"schema": schema, "if_not_exists": explicit}
+            }),
+            "{reply}"
+        );
+        for category in ["dependencies", "dependents"] {
+            if explicit {
+                assert_eq!(
+                    result[category],
+                    ::serde_json::json!({
+                        "status": "partial",
+                        "value": [{"kind": "object", "resource_id": "table:public.member_table"}]
+                    }),
+                    "{reply}"
+                );
+            } else {
+                assert_eq!(result[category]["status"], "not_retained");
+            }
+        }
+    }
+    for id in ["extension:inherited", "extension:missing"] {
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle": context, "resource_id": id}),
+            )
+            .await;
+        if id == "extension:inherited" {
+            assert_eq!(reply["result"]["resource_id"], id, "{reply}");
+        } else {
+            assert_eq!(reply["error"]["code"], -32054, "{reply}");
+        }
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn describe_sequence_round_trips_listed_identities_and_retained_metadata() {
     let project = SchemaProject::new();
     std::fs::write(project.builtin_sql(), "CREATE SEQUENCE public.inherited;").unwrap();

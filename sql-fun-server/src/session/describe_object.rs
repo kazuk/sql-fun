@@ -1,5 +1,6 @@
 //! Resolve catalog identities and dispatch to kind-specific description providers.
 
+mod extension;
 mod function;
 mod index;
 mod operator;
@@ -10,8 +11,8 @@ mod type_definition;
 mod view;
 
 use self::{
-    index::IndexTarget, sequence::SequenceTarget, table::TableTarget, type_definition::TypeTarget,
-    view::ViewTarget,
+    extension::ExtensionTarget, index::IndexTarget, sequence::SequenceTarget, table::TableTarget,
+    type_definition::TypeTarget, view::ViewTarget,
 };
 use crate::json_rpc::JsonRpcError;
 use crate::session::{
@@ -33,7 +34,7 @@ use ::sql_fun_server_api::{
 use ::sql_fun_sqlast::{
     ast::ObjectKind,
     context::{BaseParseContext, GetSourcePathWithSpan, dependency::DependencyIdentity},
-    names::ColumnName,
+    names::{ColumnName, FullName},
     sem::{
         Kind, OperatorIdentity, OwnershipIdentity, SourcePathWithSpan, TableId, TypeReference,
         ViewId, WithTypmod,
@@ -97,6 +98,10 @@ fn describe(
             operator::OperatorTarget::from_resolved(catalog, &operator)
                 .map(|target| assemble(wire, &target))
         }
+        (ResourceKey::Extension(_), ResolvedTarget::Extension(name, definition)) => Some(assemble(
+            wire,
+            &ExtensionTarget::new(catalog, name, definition),
+        )),
         (ResourceKey::Sequence(_), ResolvedTarget::Sequence(sequence)) => {
             Some(assemble(wire, &SequenceTarget::new(catalog, sequence)))
         }
@@ -139,6 +144,13 @@ mod test_sqlite_description {
         assert!(attrs["settings"].is_null());
         assert_eq!(reply["dependencies"]["status"], "not_retained");
         assert!(describe(catalog, "operator:pg_catalog.%23:!:pg_catalog.int4").is_err());
+    }
+
+    #[test]
+    fn sqlite_catalog_has_no_postgres_extension() {
+        let project = SchemaProject::new();
+        let catalog = sqlite_schema(&project, "CREATE TABLE main.items (id INTEGER);");
+        assert!(describe(catalog.base_context(), "extension:plain").is_err());
     }
 
     #[test]
@@ -370,6 +382,7 @@ fn reference(
     catalog: &dyn BaseParseContext,
     identity: &DependencyIdentity,
 ) -> Option<DescribeReference> {
+    let extension_name;
     let (kind, name) = match identity {
         DependencyIdentity::Constraint(owner, name) => {
             return Some(DescribeReference::Constraint(
@@ -415,6 +428,10 @@ fn reference(
         DependencyIdentity::Sequence(id) => ("sequence", catalog.get_sequence_by_id(*id)?.0),
         DependencyIdentity::Type(ty) => ("type", ty.name_in_catalog(catalog)?),
         DependencyIdentity::Operator(identity) => return operator_reference(catalog, identity),
+        DependencyIdentity::Extension(name) => {
+            extension_name = FullName::from_local_name(name);
+            (ListObjectKind::Extension.resource_token(), &extension_name)
+        }
         DependencyIdentity::Language(name) => (ListObjectKind::Language.resource_token(), name),
         DependencyIdentity::Routine(identity) => return routine_reference(catalog, identity),
         DependencyIdentity::Relation(name) | DependencyIdentity::Column(name, _) => {
@@ -430,7 +447,6 @@ fn reference(
         }
         DependencyIdentity::GeneratedColumn(..)
         | DependencyIdentity::Opaque(_)
-        | DependencyIdentity::Extension(_)
         | DependencyIdentity::Collation(_)
         | DependencyIdentity::AccessMethod(_)
         | DependencyIdentity::EventTrigger(_)

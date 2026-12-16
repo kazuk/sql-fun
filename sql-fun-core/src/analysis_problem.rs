@@ -782,6 +782,12 @@ pub enum AnalysisProblem {
 }
 
 impl AnalysisProblem {
+    /// Report conflicting or redundant procedure security clauses.
+    #[must_use]
+    pub const fn alter_procedure_duplicate_attribute() -> Self {
+        Self::AlterProcedureDuplicateAttribute
+    }
+
     /// Report a completed replica-identity validation failure.
     #[must_use]
     pub fn replica_identity(name: impl Into<FullName>, problem: ReplicaIdentityProblem) -> Self {

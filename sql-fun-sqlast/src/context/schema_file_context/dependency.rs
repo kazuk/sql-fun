@@ -208,12 +208,7 @@ impl SchemaFileContext {
             if member.kind() == ObjectKind::PROCEDURE
                 && self
                     .exact_routine_definition(member)
-                    .is_some_and(|routine| {
-                        routine
-                            .procedure_extensions()
-                            .iter()
-                            .any(|name| name == change.extension())
-                    })
+                    .is_some_and(|routine| routine.depends_on_extension(change.extension()))
             {
                 self.register_dependency(owner, DependentRoutine::automatic_dependency(member));
             }

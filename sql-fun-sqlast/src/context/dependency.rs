@@ -217,6 +217,13 @@ impl DependencyTargets {
 }
 
 impl DependencyIdentity {
+    pub(crate) fn routine(identity: &Arc<OwnershipIdentity>) -> Self {
+        Self::Routine(identity.clone())
+    }
+    pub(crate) fn extension(name: &str) -> Self {
+        Self::Extension(name.to_owned())
+    }
+
     /// Construct an unresolved dependency key from written identifier components.
     #[must_use]
     pub fn opaque(parts: &[String]) -> Self {
@@ -452,6 +459,12 @@ pub enum DependencyKind {
     ExtensionOwner,
     /// The dependent object blocks RESTRICT and is removed by CASCADE.
     Normal,
+}
+
+impl DependencyKind {
+    pub(crate) const fn owned() -> Self {
+        Self::Owned
+    }
 }
 
 /// A direct catalog relationship, independent of how removal is implemented.

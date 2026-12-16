@@ -977,54 +977,23 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                     &sequence, tokens,
                 )?))
             }
-            syn::NodeKind::AlterFunctionStmt => {
-                let alter = statement_payload(value.as_alter_function_stmt())?;
-                if matches!(
-                    alter.get_objtype().as_inner(),
-                    Some(syn::ObjectType::ObjectProcedure)
-                ) {
-                    let target = required(alter.get_func().as_inner(), "procedure target")?;
-                    return Ok(Self::AlterProcedure(AlterProcedure {
-                        target: ObjectTarget::try_from_object_with_args(&target, tokens)?,
-                        change: ProcedureChange::Attributes(
-                            FunctionOption::try_collect_from_with_tokens(
-                                alter.get_actions(),
-                                tokens,
-                            )?,
-                        ),
-                    }));
-                }
-                Ok(Self::alter_function(AlterFunction::try_from_with_tokens(
-                    &alter, tokens,
-                )?))
-            }
+            syn::NodeKind::AlterFunctionStmt => Self::from_alter_routine(
+                &statement_payload(value.as_alter_function_stmt())?,
+                tokens,
+            ),
             syn::NodeKind::DropStmt => {
                 let drop = statement_payload(value.as_drop_stmt())?;
                 Self::from_drop_stmt(&drop, tokens)
             }
-            syn::NodeKind::AlterObjectDependsStmt => {
-                let depends = statement_payload(value.as_alter_object_depends_stmt())?;
-                if !matches!(
-                    depends.get_object_type().as_inner(),
-                    Some(syn::ObjectType::ObjectProcedure)
-                ) {
-                    return unexpected_statement();
-                }
-                let extension = required(depends.get_extname().get_sval(), "extension name")?;
-                Self::procedure_change(
-                    depends.get_object(),
-                    tokens,
-                    if depends.get_remove() {
-                        ProcedureChange::RemoveDependency(extension)
-                    } else {
-                        ProcedureChange::AddDependency(extension)
-                    },
-                )
-            }
-            syn::NodeKind::AlterObjectSchemaStmt => {
-                let set_schema = statement_payload(value.as_alter_object_schema_stmt())?;
-                Self::from_set_schema_stmt(&set_schema, tokens)
-            }
+            syn::NodeKind::AlterObjectDependsStmt => AlterProcedure::try_from_with_tokens(
+                &statement_payload(value.as_alter_object_depends_stmt())?,
+                tokens,
+            )
+            .map(Self::alter_procedure),
+            syn::NodeKind::AlterObjectSchemaStmt => Self::from_set_schema_stmt(
+                &statement_payload(value.as_alter_object_schema_stmt())?,
+                tokens,
+            ),
             syn::NodeKind::AlterSeqStmt => {
                 let alter_sequence = statement_payload(value.as_alter_seq_stmt())?;
                 Ok(Self::alter_sequence(AlterSequence::try_from_with_tokens(
@@ -1206,16 +1175,16 @@ impl StatementNode {
         }
     }
 
-    fn procedure_change(
-        object: syn::NodeOpt,
+    fn from_alter_routine(
+        alter: &syn::AlterFunctionStmt,
         tokens: &IVec<ScanToken>,
-        change: ProcedureChange,
     ) -> Result<Self, AnalysisError> {
-        let signature = required(object.as_object_with_args().as_inner(), "procedure target")?;
-        Ok(Self::AlterProcedure(AlterProcedure {
-            target: ObjectTarget::try_from_object_with_args(&signature, tokens)?,
-            change,
-        }))
+        match alter.get_objtype().as_inner() {
+            Some(syn::ObjectType::ObjectProcedure) => {
+                AlterProcedure::try_from_with_tokens(alter, tokens).map(Self::alter_procedure)
+            }
+            _ => AlterFunction::try_from_with_tokens(alter, tokens).map(Self::alter_function),
+        }
     }
 
     fn from_set_schema_stmt(
@@ -1223,11 +1192,9 @@ impl StatementNode {
         tokens: &IVec<ScanToken>,
     ) -> Result<Self, AnalysisError> {
         match set_schema.get_object_type().as_inner() {
-            Some(syn::ObjectType::ObjectProcedure) => Self::procedure_change(
-                set_schema.get_object(),
-                tokens,
-                ProcedureChange::SetSchema(set_schema.get_newschema()),
-            ),
+            Some(syn::ObjectType::ObjectProcedure) => {
+                AlterProcedure::try_from_with_tokens(set_schema, tokens).map(Self::alter_procedure)
+            }
             Some(syn::ObjectType::ObjectSequence) => {
                 Ok(Self::alter_sequence(AlterSequence::try_from(set_schema)?))
             }
@@ -1240,11 +1207,9 @@ impl StatementNode {
         tokens: &IVec<ScanToken>,
     ) -> Result<Self, AnalysisError> {
         match rename.get_rename_type().as_inner() {
-            Some(syn::ObjectType::ObjectProcedure) => Self::procedure_change(
-                rename.get_object(),
-                tokens,
-                ProcedureChange::Rename(rename.get_newname()),
-            ),
+            Some(syn::ObjectType::ObjectProcedure) => {
+                AlterProcedure::try_from_with_tokens(rename, tokens).map(Self::alter_procedure)
+            }
             Some(syn::ObjectType::ObjectEventTrigger) => Ok(Self::alter_event_trigger(
                 EventTriggerChange::try_from(rename)?,
             )),
@@ -1478,6 +1443,81 @@ impl TryFromWithTokens<&syn::AlterSeqStmt> for AlterSequence {
             value.get_for_identity(),
             value.get_missing_ok(),
         ))
+    }
+}
+
+impl AlterProcedure {
+    fn from_object(
+        object: syn::NodeOpt,
+        change: ProcedureChange,
+        tokens: &IVec<ScanToken>,
+    ) -> Result<Self, AnalysisError> {
+        let signature = required(object.as_object_with_args().as_inner(), "procedure target")?;
+        let target = ObjectTarget::try_from_object_with_args(&signature, tokens)?;
+        Ok(Self::new(target, change))
+    }
+}
+
+impl TryFromWithTokens<&syn::AlterFunctionStmt> for AlterProcedure {
+    type Error = AnalysisError;
+    fn try_from_with_tokens(
+        alter: &syn::AlterFunctionStmt,
+        tokens: &IVec<ScanToken>,
+    ) -> Result<Self, AnalysisError> {
+        let signature = required(alter.get_func().as_inner(), "procedure target")?;
+        let target = ObjectTarget::try_from_object_with_args(&signature, tokens)?;
+        let options = FunctionOption::try_collect_from_with_tokens(alter.get_actions(), tokens)?;
+        Ok(Self::new(target, ProcedureChange::attributes(options)))
+    }
+}
+
+impl TryFromWithTokens<&syn::RenameStmt> for AlterProcedure {
+    type Error = AnalysisError;
+    fn try_from_with_tokens(
+        rename: &syn::RenameStmt,
+        tokens: &IVec<ScanToken>,
+    ) -> Result<Self, AnalysisError> {
+        Self::from_object(
+            rename.get_object(),
+            ProcedureChange::rename(&rename.get_newname()),
+            tokens,
+        )
+    }
+}
+
+impl TryFromWithTokens<&syn::AlterObjectSchemaStmt> for AlterProcedure {
+    type Error = AnalysisError;
+    fn try_from_with_tokens(
+        schema: &syn::AlterObjectSchemaStmt,
+        tokens: &IVec<ScanToken>,
+    ) -> Result<Self, AnalysisError> {
+        Self::from_object(
+            schema.get_object(),
+            ProcedureChange::set_schema(&schema.get_newschema()),
+            tokens,
+        )
+    }
+}
+
+impl TryFromWithTokens<&syn::AlterObjectDependsStmt> for AlterProcedure {
+    type Error = AnalysisError;
+    fn try_from_with_tokens(
+        depends: &syn::AlterObjectDependsStmt,
+        tokens: &IVec<ScanToken>,
+    ) -> Result<Self, AnalysisError> {
+        if !matches!(
+            depends.get_object_type().as_inner(),
+            Some(syn::ObjectType::ObjectProcedure)
+        ) {
+            return unexpected_statement();
+        }
+        let extension = required(depends.get_extname().get_sval(), "extension name")?;
+        let change = if depends.get_remove() {
+            ProcedureChange::remove_dependency(&extension)
+        } else {
+            ProcedureChange::add_dependency(&extension)
+        };
+        Self::from_object(depends.get_object(), change, tokens)
     }
 }
 

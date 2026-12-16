@@ -44,7 +44,7 @@ impl SemAst {
                 ExtensionMembershipChange::analyze(ast, context)?,
             ))),
             AstStatementNode::AlterProcedure(ast) => {
-                AlterProcedure::analyze(ast, context).map(Self::AlterProcedure)
+                AlterProcedure::analyze(ast, context).map(Self::alter_procedure)
             }
             AstStatementNode::AlterFunction(ast) => {
                 AlterFunction::analyze(ast, context).map(Self::AlterFunction)
@@ -359,12 +359,7 @@ impl SemAst {
                 CreateSequence::from_ast_and_apply(sequence, context)
             }
             AstStatementNode::AlterProcedure(ast) => {
-                let statement = AlterProcedure::analyze(ast, &mut context)?;
-                let context = context.apply_alter_procedure(&statement)?;
-                Ok(AstAndContextPair::new(
-                    Self::AlterProcedure(statement),
-                    context,
-                ))
+                AlterProcedure::analyze_and_apply(ast, context)
             }
             AstStatementNode::AlterFunction(ast) => {
                 let statement = AlterFunction::analyze(ast, &mut context)?;

@@ -14,7 +14,7 @@ use crate::{
     sem::{
         AlterFunction, AlterProcedure, AnalysisError, CreateFunction, DropFunction,
         ExtensionMembershipChange, FunctionOverloadCollection, FunctionTombstone, OverloadVariant,
-        OwnershipIdentity, ProcedureAction, ViewTombstone, traversal::TypeReferences,
+        OwnershipIdentity, ViewTombstone, traversal::TypeReferences,
     },
 };
 
@@ -23,20 +23,19 @@ pub(super) struct DependentRoutine(std::sync::Arc<OwnershipIdentity>);
 
 impl DependentRoutine {
     pub(super) fn automatic_dependency(member: &OwnershipIdentity) -> DependencyRegistration {
-        let identity = std::sync::Arc::new(member.clone());
-        DependencyRegistration::new(
-            DependencyIdentity::Routine(identity.clone()),
-            DependencyKind::Owned,
-            std::sync::Arc::new(Self(identity)),
-        )
+        Self::registration(member, DependencyKind::owned())
     }
 
     pub(super) fn extension_registration(member: &OwnershipIdentity) -> DependencyRegistration {
+        Self::registration(member, DependencyKind::ExtensionMember)
+    }
+
+    fn registration(member: &OwnershipIdentity, kind: DependencyKind) -> DependencyRegistration {
         let identity = std::sync::Arc::new(member.clone());
         DependencyRegistration::new(
-            DependencyIdentity::Routine(identity.clone()),
-            DependencyKind::ExtensionMember,
-            std::sync::Arc::new(Self(identity)),
+            DependencyIdentity::routine(&identity),
+            kind,
+            std::sync::Arc::new(Self::new(identity)),
         )
     }
 
@@ -114,7 +113,7 @@ impl FunctionDefinitionCollection {
 impl SchemaFileContext {
     fn move_procedure_identity(&mut self, from: &OwnershipIdentity, to: &OwnershipIdentity) {
         let catalog = &mut self.inner.catalog;
-        catalog.clear_dependencies(&DependencyIdentity::Routine(from.clone().into()));
+        catalog.clear_dependencies(&DependencyIdentity::routine(&from.clone().into()));
         catalog.function_tombstones.insert(from.clone(), None);
         catalog.function_tombstones.remove(to);
         catalog.move_extension_member(from.clone(), to.clone());
@@ -329,30 +328,14 @@ impl FunctionInfoWrite for SchemaFileContext {
             );
         };
         let mut target = identity.clone();
-        match statement.action() {
-            ProcedureAction::Attributes(actions) => {
-                for action in actions {
-                    definition.apply_procedure_attribute(action);
-                }
+        if let Some(destination) = statement.destination() {
+            if destination == identity.name() {
+                return Ok(self);
             }
-            ProcedureAction::AddDependency(extension) => {
-                definition.change_procedure_dependency(extension, false)
-            }
-            ProcedureAction::RemoveDependency(extension) => {
-                definition.change_procedure_dependency(extension, true)
-            }
-            ProcedureAction::Rename(_) | ProcedureAction::SetSchema(_) => {
-                let destination = statement
-                    .destination()
-                    .expect("validated procedure destination");
-                if destination == identity.name() {
-                    return Ok(self);
-                }
-                target = identity.with_name(destination);
-                definition.move_procedure(destination);
-                self.move_procedure_identity(identity, &target);
-            }
+            target = identity.with_name(destination);
+            self.move_procedure_identity(identity, &target);
         }
+        statement.apply_to(&mut definition);
         let catalog = &mut self.inner.catalog;
         catalog.register_routine_dependencies(target.clone(), &definition)?;
         catalog.functions.insert(target.name(), &definition);
@@ -464,9 +447,7 @@ impl FunctionInfoWrite for SchemaFileContext {
             let is_new = previous.is_none();
             if let Some(previous) = previous {
                 candidate.retain_privilege_declarations(previous);
-                for extension in previous.procedure_extensions() {
-                    candidate.change_procedure_dependency(extension, false);
-                }
+                candidate.retain_procedure_dependencies(previous);
                 if let Some(owner) = previous.owner() {
                     candidate.change_owner(owner);
                 }
@@ -526,7 +507,7 @@ impl SchemaCatalog {
         for extension in routine.procedure_extensions() {
             if self.extension_membership(&identity) != Some(extension.as_str()) {
                 self.register_dependency(
-                    DependencyIdentity::Extension(extension.clone()),
+                    DependencyIdentity::extension(extension),
                     DependentRoutine::automatic_dependency(&identity),
                 );
             }
@@ -547,10 +528,7 @@ mod test_alter_procedure {
         ast::ObjectKind,
         context::OwnershipInfoRead,
         names::FullName,
-        sem::{
-            OwnershipIdentity, PgBuiltInType, ProcedureAction, ProcedureAttribute,
-            ProcedureSetting, SemAst,
-        },
+        sem::{OwnershipIdentity, PgBuiltInType, ProcedureAttribute, ProcedureSetting},
         test_helpers::ownership::{apply_ownership_sql, ownership_context},
     };
 
@@ -573,20 +551,22 @@ mod test_alter_procedure {
         );
         let original = context.exact_routine_definition(&key).unwrap();
         assert!(original.owner().is_some());
-        assert!(matches!(
+        assert_eq!(
             original.procedure_setting("work_mem"),
-            Some(ProcedureSetting::Values(_))
-        ));
+            Some(&ProcedureSetting::values(vec!["'5MB'".to_owned()]))
+        );
         let result = apply_ownership_sql(
             context,
             "ALTER PROCEDURE public.p(integer) SECURITY DEFINER SET work_mem FROM CURRENT",
         )?;
-        let SemAst::AlterProcedure(statement) = result.ast() else {
-            panic!("expected ALTER PROCEDURE")
-        };
-        assert!(
-            matches!(statement.action(), ProcedureAction::Attributes(actions)
-            if matches!(actions.as_slice(), [ProcedureAttribute::SecurityDefiner(true), ProcedureAttribute::Set(_, ProcedureSetting::Unknown)]))
+        let statement = result.ast().as_alter_procedure().unwrap();
+        let expected = [
+            ProcedureAttribute::security_definer(true),
+            ProcedureAttribute::set("work_mem", ProcedureSetting::unknown()),
+        ];
+        assert_eq!(
+            statement.action().ordered_attributes(),
+            Some(expected.as_slice())
         );
         context = result.into_context();
         for sql in [
@@ -606,21 +586,19 @@ mod test_alter_procedure {
         assert_eq!(definition.procedure_security_definer(), Some(true));
         assert_eq!(
             definition.procedure_setting("work_mem"),
-            Some(&ProcedureSetting::Unknown)
+            Some(&ProcedureSetting::unknown())
         );
         let result = apply_ownership_sql(
             context,
             "ALTER PROCEDURE app.q RESET ALL SECURITY INVOKER SECURITY DEFINER",
         )?;
-        let SemAst::AlterProcedure(rejected) = result.ast() else {
-            panic!("expected ALTER PROCEDURE")
-        };
+        let rejected = result.ast().as_alter_procedure().unwrap();
         assert!(!rejected.applicable());
         assert_eq!(rejected.target().identity(), Some(&moved));
         let unchanged = result.context().exact_routine_definition(&moved).unwrap();
         assert_eq!(
             unchanged.procedure_setting("work_mem"),
-            Some(&ProcedureSetting::Unknown)
+            Some(&ProcedureSetting::unknown())
         );
         assert_eq!(unchanged.procedure_security_definer(), Some(true));
         Ok(())
@@ -640,7 +618,7 @@ mod test_alter_procedure {
         let definition = &context.routine_definitions(&name)[0];
         assert_eq!(
             definition.procedure_setting("work_mem"),
-            Some(&ProcedureSetting::Values(vec!["'6MB'".to_owned()]))
+            Some(&ProcedureSetting::values(vec!["'6MB'".to_owned()]))
         );
         assert_eq!(definition.procedure_setting("search_path"), None);
         let result = apply_ownership_sql(context, "ALTER PROCEDURE public.p RESET ALL")?;

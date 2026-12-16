@@ -397,17 +397,29 @@ mod test_omitted_routine_signatures_consider_all_visible_search_path_candidates 
 }
 
 impl OwnershipIdentity {
+    pub(crate) fn conflicts_with_routine(&self, context: &impl ParseContext) -> bool {
+        context
+            .routine_definitions(self.name())
+            .into_iter()
+            .any(|definition| {
+                let existing = definition.ownership_identity(self.name());
+                existing.same_signature(self, context)
+            })
+    }
+
+    fn same_signature(&self, other: &Self, context: &impl ParseContext) -> bool {
+        self.arguments()
+            .zip(other.arguments())
+            .is_some_and(|(left, right)| context.same_catalog_signature(left, right))
+    }
+
     fn contains_signature(
         identities: &[Self],
         candidate: &Self,
         context: &impl ParseContext,
     ) -> bool {
         for identity in identities {
-            if identity
-                .arguments()
-                .zip(candidate.arguments())
-                .is_some_and(|(left, right)| context.same_catalog_signature(left, right))
-            {
+            if identity.same_signature(candidate, context) {
                 return true;
             }
         }
@@ -473,11 +485,7 @@ impl RequestedIdentity {
     ) -> OwnershipLookup {
         // Without mode markers PostgreSQL also considers the full parameter list,
         // including OUT parameters. Both interpretations must identify one routine.
-        let include_outputs = target
-            .argument_types()
-            .as_ref()
-            .is_some_and(|args| args.iter().all(|arg| !arg.has_mode()));
-        self.resolve_routine_signature(context, include_outputs)
+        self.resolve_routine_signature(context, target.has_modeless_signature())
     }
 
     fn resolve_routine_signature(

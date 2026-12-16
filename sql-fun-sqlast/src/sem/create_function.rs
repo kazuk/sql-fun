@@ -15,10 +15,44 @@ use crate::{
 };
 
 #[derive(Clone, Debug, Default)]
-struct ProcedureMetadata {
+pub(super) struct ProcedureMetadata {
     security_definer: bool,
     settings: std::collections::BTreeMap<String, ProcedureSetting>,
     extensions: Vec<String>,
+}
+
+impl ProcedureMetadata {
+    const fn security_definer(&self) -> bool {
+        self.security_definer
+    }
+    fn setting(&self, name: &str) -> Option<&ProcedureSetting> {
+        self.settings.get(&name.to_ascii_lowercase())
+    }
+    fn extensions(&self) -> &[String] {
+        &self.extensions
+    }
+    fn retain_dependencies(&mut self, previous: &Self) {
+        self.extensions.clone_from(&previous.extensions);
+    }
+    fn add_dependency(&mut self, name: &str) {
+        self.remove_dependency(name);
+        self.extensions.push(name.to_owned());
+    }
+    fn remove_dependency(&mut self, name: &str) {
+        self.extensions.retain(|extension| extension != name);
+    }
+    pub(super) const fn set_procedure_security_definer(&mut self, enabled: bool) {
+        self.security_definer = enabled;
+    }
+    pub(super) fn set_procedure_setting(&mut self, name: &str, value: &ProcedureSetting) {
+        self.settings.insert(name.to_owned(), value.clone());
+    }
+    pub(super) fn reset_procedure_setting(&mut self, name: &str) {
+        self.settings.remove(name);
+    }
+    pub(super) fn reset_procedure_settings(&mut self) {
+        self.settings.clear();
+    }
 }
 
 /// Analyzed CREATE FUNCTION statement.
@@ -298,59 +332,53 @@ impl CreateFunction {
             return false;
         }
         self.overloads.get_at(0).is_some_and(|overload| {
-            let all = overload
-                .params()
-                .iter()
-                .map(|param| param.get_type().cloned())
-                .collect::<Vec<_>>();
+            let all = overload.all_parameter_types();
             context.same_catalog_signature(&all, arguments)
         })
     }
 
     /// Whether this procedure runs with the privileges of its definer.
     pub fn procedure_security_definer(&self) -> Option<bool> {
-        self.procedure.as_ref().map(|p| p.security_definer)
+        self.procedure
+            .as_deref()
+            .map(ProcedureMetadata::security_definer)
     }
 
     /// Procedure-local setting, including unknown session captures.
     pub fn procedure_setting(&self, name: &str) -> Option<&ProcedureSetting> {
-        self.procedure
-            .as_ref()?
-            .settings
-            .get(&name.to_ascii_lowercase())
+        self.procedure.as_ref()?.setting(name)
     }
 
     /// Explicit automatic dependencies, independent of extension membership.
     pub fn procedure_extensions(&self) -> &[String] {
-        self.procedure
-            .as_ref()
-            .map_or(&[], |p| p.extensions.as_slice())
+        self.procedure.as_ref().map_or(&[], |p| p.extensions())
     }
 
-    pub(crate) fn change_procedure_dependency(&mut self, name: &str, remove: bool) {
-        let metadata = self.procedure.as_mut().expect("resolved procedure");
-        metadata.extensions.retain(|extension| extension != name);
-        if !remove {
-            metadata.extensions.push(name.to_owned());
+    fn procedure_mut(&mut self) -> &mut ProcedureMetadata {
+        self.procedure.as_deref_mut().expect("resolved procedure")
+    }
+
+    pub(crate) fn depends_on_extension(&self, name: &str) -> bool {
+        self.procedure_extensions()
+            .iter()
+            .any(|extension| extension == name)
+    }
+    pub(crate) fn retain_procedure_dependencies(&mut self, previous: &Self) {
+        if let (Some(metadata), Some(original)) = (&mut self.procedure, &previous.procedure) {
+            metadata.retain_dependencies(original);
         }
     }
-
-    pub(crate) fn move_procedure(&mut self, destination: &FullName) {
+    pub(super) fn add_procedure_dependency(&mut self, name: &str) {
+        self.procedure_mut().add_dependency(name);
+    }
+    pub(super) fn remove_procedure_dependency(&mut self, name: &str) {
+        self.procedure_mut().remove_dependency(name);
+    }
+    pub(super) fn move_procedure(&mut self, destination: &FullName) {
         self.name = destination.clone();
     }
-
-    pub(crate) fn apply_procedure_attribute(&mut self, attribute: &ProcedureAttribute) {
-        let metadata = self.procedure.as_mut().expect("resolved procedure");
-        match attribute {
-            ProcedureAttribute::SecurityDefiner(value) => metadata.security_definer = *value,
-            ProcedureAttribute::Set(name, value) => {
-                metadata.settings.insert(name.clone(), value.clone());
-            }
-            ProcedureAttribute::Reset(name) => {
-                metadata.settings.remove(name);
-            }
-            ProcedureAttribute::ResetAll => metadata.settings.clear(),
-        }
+    pub(super) fn apply_procedure_attribute(&mut self, attribute: &ProcedureAttribute) {
+        attribute.apply_to(self.procedure_mut());
     }
 
     /// Actual routine kind (FUNCTION or PROCEDURE).

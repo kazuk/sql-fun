@@ -12,6 +12,21 @@ pub(crate) enum Action {
     Drop(bool),
 }
 
+impl Action {
+    const fn add() -> Self {
+        Self::Add
+    }
+    const fn set() -> Self {
+        Self::Set
+    }
+    const fn replace() -> Self {
+        Self::Replace
+    }
+    const fn drop_mapping(if_exists: bool) -> Self {
+        Self::Drop(if_exists)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Mapping {
     name: Name,
@@ -40,12 +55,12 @@ impl TryFrom<&syn::AlterTsConfigurationStmt> for Mapping {
     fn try_from(stmt: &syn::AlterTsConfigurationStmt) -> Result<Self, Self::Error> {
         use syn::AlterTsConfigType as Kind;
         let action = match stmt.get_kind().as_inner() {
-            Some(Kind::AlterTsconfigAddMapping) => Action::Add,
-            Some(Kind::AlterTsconfigAlterMappingForToken) => Action::Set,
+            Some(Kind::AlterTsconfigAddMapping) => Action::add(),
+            Some(Kind::AlterTsconfigAlterMappingForToken) => Action::set(),
             Some(Kind::AlterTsconfigReplaceDict | Kind::AlterTsconfigReplaceDictForToken) => {
-                Action::Replace
+                Action::replace()
             }
-            Some(Kind::AlterTsconfigDropMapping) => Action::Drop(stmt.get_missing_ok()),
+            Some(Kind::AlterTsconfigDropMapping) => Action::drop_mapping(stmt.get_missing_ok()),
             _ => return AnalysisError::raise_unexpected_none("mapping action"),
         };
         let tokens = stmt

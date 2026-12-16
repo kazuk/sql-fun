@@ -4,8 +4,8 @@ use crate::names::LocalName;
 use crate::{
     AstAndContextPair,
     ast::{
-        ColumnConstraint as AstColumnConstraint, Dialect as AstDialect, DropTable as AstDropTable,
-        ForeignReference as AstForeignReference, Table as AstTable,
+        Column as AstColumn, ColumnConstraint as AstColumnConstraint, Dialect as AstDialect,
+        DropTable as AstDropTable, ForeignReference as AstForeignReference, Table as AstTable,
         TableConstraint as AstTableConstraint,
     },
     context::ParseContext,
@@ -251,6 +251,147 @@ impl CreateTable {
         Ok(())
     }
 
+    fn resolve_generated_columns(
+        &mut self,
+        ast: &AstTable,
+        context: &mut impl ParseContext,
+        pending: &[(usize, AstColumn)],
+    ) -> Result<(), AnalysisError> {
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let target =
+            TableName::from(context.creation_name(self.name().full_name(), ast.temporary())?);
+        let scope = ScalarAnalysisContext::declared_table(self, &target);
+        for (index, syntax) in pending {
+            let name = ColumnName::from(syntax.name().as_str());
+            ColumnDefinition::resolve_constraints_in(
+                syntax,
+                context,
+                &self.name,
+                &name,
+                &mut self.columns.0[*index],
+                Some(&scope),
+            )?;
+        }
+        // Forward references can only be validated once every constraint is present.
+        for (index, _) in pending {
+            let column = &self.columns.0[*index];
+            if let Some(generated) = column.generated_constraint()
+                && !generated.validate_references(&self.columns, context)?
+            {
+                self.columns.0[*index].reject_declaration();
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod generated_column_tests {
+    use crate::{
+        context::TableInfoRead,
+        names::{ColumnName, FullName},
+        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+    };
+
+    #[test]
+    fn binds_stored_expression_to_declared_table() -> testresult::TestResult {
+        let pair = apply_ownership_sql(
+            ownership_context(),
+            "CREATE TABLE t(g integer GENERATED ALWAYS AS (id) STORED, id integer)",
+        )?;
+        let table = pair
+            .context()
+            .get_table_impl(&FullName::with_schema("public", "t"))
+            .unwrap();
+        let column = table.get_column_def(&ColumnName::from("g")).unwrap();
+        assert!(column.has_stored_generation());
+        let reference = column
+            .generated_constraint()
+            .unwrap()
+            .expression()
+            .table_column_reference()
+            .unwrap();
+        assert_eq!(reference.table_id(), table.id());
+        assert_eq!(reference.bound_column(), Some(&ColumnName::from("id")));
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_generation_does_not_publish_table() -> testresult::TestResult {
+        let pair = apply_ownership_sql(
+            ownership_context(),
+            "CREATE TABLE t(g integer GENERATED ALWAYS AS (g) STORED)",
+        )?;
+        assert!(
+            !pair
+                .ast()
+                .as_create_table()
+                .unwrap()
+                .declarations_can_apply()
+        );
+        assert!(
+            pair.context()
+                .get_table_impl(&FullName::with_schema("public", "t"))
+                .is_none()
+        );
+        Ok(())
+    }
+}
+
+impl CreateTable {
+    fn declare_table(
+        ast: &AstTable,
+        context: &mut impl ParseContext,
+        source: &SourcePathWithSpan,
+        name: &TableName,
+    ) -> Result<Self, AnalysisError> {
+        let mut columns = Vec::new();
+        let mut pending = Vec::new();
+        let mut sequences = GeneratedSequences::default();
+        for column in ast.columns() {
+            LocalName::from(column.name().as_str()).lint_identifier_length(context)?;
+            let declaration = if context.dialect() == AstDialect::postgres() {
+                column.without_foreign_keys()
+            } else {
+                column.clone()
+            };
+            let defer = context.dialect() == AstDialect::postgres()
+                && declaration
+                    .constraints()
+                    .iter()
+                    .any(|c| matches!(c.constraint(), AstColumnConstraint::Generated(..)))
+                && GeneratedSequences::integer_for_ast_column(&declaration, context).is_none();
+            let mut definition = if defer {
+                ColumnDefinition::declare(&declaration, context, name)?
+            } else {
+                ColumnDefinition::from_ast_serial(
+                    &declaration,
+                    context,
+                    name,
+                    ast.temporary(),
+                    &mut sequences,
+                )?
+            };
+            if context.dialect() == AstDialect::postgres()
+                && !sequences.stage_identity(context, name, ast.temporary(), &declaration)?
+            {
+                definition.reject_declaration();
+            }
+            if defer {
+                pending.push((columns.len(), declaration));
+            }
+            columns.push(definition);
+        }
+        let mut table = Self::new(name, columns, ast.mode(), ast.temporary(), source);
+        table.resolve_generated_columns(ast, context, &pending)?;
+        table.partitioned = ast.is_partitioned();
+        table.partition = ast.is_partition();
+        table.retain_generated_sequences(sequences.into_sequences_at(source, table.id()));
+        Ok(table)
+    }
+
     pub(crate) fn from_ast_inner(
         ast: &AstTable,
         context: &mut impl ParseContext,
@@ -262,33 +403,7 @@ impl CreateTable {
         }
         let name = TableName::from(FullName::from_ast_name(ast.name())?);
         name.full_name().name().lint_identifier_length(context)?;
-        let mut columns = Vec::new();
-        let mut sequences = GeneratedSequences::default();
-        for column in ast.columns() {
-            LocalName::from(column.name().as_str()).lint_identifier_length(context)?;
-            let declaration = if context.dialect() == AstDialect::postgres() {
-                column.without_foreign_keys()
-            } else {
-                column.clone()
-            };
-            let mut definition = ColumnDefinition::from_ast_serial(
-                &declaration,
-                context,
-                &name,
-                ast.temporary(),
-                &mut sequences,
-            )?;
-            if context.dialect() == AstDialect::postgres()
-                && !sequences.stage_identity(context, &name, ast.temporary(), &declaration)?
-            {
-                definition.reject_declaration();
-            }
-            columns.push(definition);
-        }
-        let mut table = Self::new(&name, columns, ast.mode(), ast.temporary(), source);
-        table.partitioned = ast.is_partitioned();
-        table.partition = ast.is_partition();
-        table.retain_generated_sequences(sequences.into_sequences_at(source, table.id()));
+        let mut table = Self::declare_table(ast, context, source, &name)?;
         for definition in ast.constraints() {
             if let Some(name) = definition.name() {
                 LocalName::from(name.as_str()).lint_identifier_length(context)?;

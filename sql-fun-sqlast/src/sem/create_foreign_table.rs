@@ -586,7 +586,7 @@ mod tests {
         let context=schema_postgres("
 CREATE FOREIGN DATA WRAPPER wrapper;
 CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
-CREATE TABLE original(i integer NOT NULL);
+CREATE TABLE original(i integer NOT NULL, g integer GENERATED ALWAYS AS (i) STORED);
 CREATE FOREIGN TABLE copied(first_col integer,LIKE original INCLUDING ALL,last_col integer) SERVER srv;
 ",column_attributes::context("18"))?;
         let original = context
@@ -604,8 +604,17 @@ CREATE FOREIGN TABLE copied(first_col integer,LIKE original INCLUDING ALL,last_c
         );
         assert_eq!(
             table.columns().names(),
-            ["first_col", "i", "last_col"].map(ColumnName::from)
+            ["first_col", "i", "g", "last_col"].map(ColumnName::from)
         );
+        let generated = table
+            .columns()
+            .get_column_def(&ColumnName::from("g"))
+            .unwrap()
+            .generated_constraint()
+            .unwrap();
+        assert!(matches!(generated.expression(),
+            crate::sem::SemScalarExpr::ColumnRef(reference @ crate::sem::ColumnReferenceExpr::ForeignColumn(id, _))
+                if *id == table.id() && reference.get_column_name() == &ColumnName::from("i")));
         Ok(())
     }
 

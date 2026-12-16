@@ -1,4 +1,4 @@
-use crate::sem::TableExpression;
+use crate::sem::{AnalysisProblem, ColumnCollection, TableExpression, traversal::SemanticVisitor};
 use crate::{
     ast::{Expr as AstExpr, GeneratedColumnMode},
     names::{ColumnName, TableName},
@@ -7,6 +7,7 @@ use crate::{
         ParseContext, ScalarAnalysisContext, SemScalarExpr, traversal::SemanticVisitorMut,
     },
 };
+use sql_fun_core::analysis_problem::QueryAnalysisStage;
 
 /// generated column / computed column constraint
 #[derive(Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize, Clone)]
@@ -121,5 +122,53 @@ impl GeneratedColumnConstraint {
             SemScalarExpr::from_ast_in(expression, context, &ScalarAnalysisContext::default())?,
             mode.clone(),
         ))
+    }
+}
+
+struct GenerationReferences<'a> {
+    columns: &'a ColumnCollection,
+    unresolved: bool,
+    generated: Option<ColumnName>,
+}
+
+impl SemanticVisitor for GenerationReferences<'_> {
+    fn walk_source_column_values(&self) -> bool {
+        false
+    }
+
+    fn expression(&mut self, expression: &SemScalarExpr) -> Result<(), AnalysisError> {
+        if let SemScalarExpr::ColumnRef(reference) = expression {
+            let name = reference.get_column_name();
+            match self.columns.get_column_def(name) {
+                None => self.unresolved = true,
+                Some(column) if column.has_generation() => self.generated = Some(name.clone()),
+                Some(_) => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+impl GeneratedColumnConstraint {
+    pub(crate) fn validate_references(
+        &self,
+        columns: &ColumnCollection,
+        context: &mut impl ParseContext,
+    ) -> Result<bool, AnalysisError> {
+        let mut references = GenerationReferences {
+            columns,
+            unresolved: false,
+            generated: None,
+        };
+        self.expression().visit(&mut references)?;
+        if let Some(name) = references.generated {
+            context.report_analysis_problem(AnalysisProblem::query_analysis(
+                QueryAnalysisStage::Analysis,
+                &format!("cannot use generated column {name} in a generation expression"),
+            ))?;
+            return Ok(false);
+        }
+        // The declared-row resolver already reported missing columns.
+        Ok(!references.unresolved)
     }
 }

@@ -400,10 +400,8 @@ the table and its row type available to subsequent statements.
 `LIKE` expands columns at the position of each clause. Use
 `INCLUDING DEFAULTS`, `INCLUDING GENERATED` and `INCLUDING CONSTRAINTS`
 to copy defaults, generation expressions and checks. Copying does not create
-local indexes or identity sequences. A local source table whose generated
-expression references another column can already fail during schema setup
-with `column_not_found_in_source`, preventing the copy
-([#1646](https://github.com/kazuk/sql-fun/issues/1646)).
+local indexes or identity sequences. A copied generation expression such as
+`id + 1` refers to the destination table’s copy of `id`.
 
 Analysis checks for duplicate options within each list. It does not run
 wrapper-specific validators, connect to the server or discover remote columns.

@@ -646,5 +646,53 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "forward-generated",
+    "sql": "SELECT g FROM forward_generated",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "g",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "generated-self",
+    "sql": "CREATE TABLE bad (g int GENERATED ALWAYS AS (g) STORED, h int GENERATED ALWAYS AS (id) STORED, id int)",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "generated-other",
+    "sql": "CREATE TABLE bad (g int GENERATED ALWAYS AS (h) STORED, h int GENERATED ALWAYS AS (id) STORED, id int)",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "generated-missing",
+    "sql": "CREATE TABLE bad (g int GENERATED ALWAYS AS (absent) STORED, h int GENERATED ALWAYS AS (id) STORED, id int)",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_table"
+      ],
+      "columns": []
+    }
   }
 ]

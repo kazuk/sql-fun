@@ -1158,7 +1158,9 @@ pub struct CreateExtension {
 }
 
 impl CreateExtension {
-    pub(crate) const fn if_not_exists(&self) -> bool {
+    /// Whether CREATE EXTENSION specified IF NOT EXISTS.
+    #[must_use]
+    pub const fn if_not_exists(&self) -> bool {
         self.if_not_exists
     }
     pub(crate) const fn with_if_not_exists(mut self, value: bool) -> Self {

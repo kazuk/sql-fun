@@ -376,6 +376,7 @@ fn reference(
         DependencyIdentity::Sequence(id) => ("sequence", catalog.get_sequence_by_id(*id)?.0),
         DependencyIdentity::Type(ty) => ("type", ty.name_in_catalog(catalog)?),
         DependencyIdentity::Operator(identity) => return operator_reference(catalog, identity),
+        DependencyIdentity::Language(name) => (ListObjectKind::Language.resource_token(), name),
         DependencyIdentity::Routine(identity) => return routine_reference(catalog, identity),
         DependencyIdentity::Relation(name) | DependencyIdentity::Column(name, _) => {
             let kind = match catalog.object_kind(name)? {
@@ -393,7 +394,6 @@ fn reference(
         | DependencyIdentity::Extension(_)
         | DependencyIdentity::Collation(_)
         | DependencyIdentity::AccessMethod(_)
-        | DependencyIdentity::Language(_)
         | DependencyIdentity::EventTrigger(_)
         | DependencyIdentity::Conversion(_)
         | DependencyIdentity::TextSearchDictionary(_)

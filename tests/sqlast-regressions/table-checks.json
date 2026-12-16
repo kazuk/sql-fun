@@ -694,5 +694,15 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "generated-subquery",
+    "sql": "CREATE TABLE t (id integer, g integer GENERATED ALWAYS AS ((SELECT 1)) STORED)",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
   }
 ]

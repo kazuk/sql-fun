@@ -21,6 +21,23 @@ partially retained collections. An existing object whose kind does not yet
 have a description provider produces an explicit error. Description providers
 are tracked in [#1065](https://github.com/kazuk/sql-fun/issues/1065).
 
+## Extensions
+
+Use `sql-fun list-object --kind extension` to find an ID such as
+`extension:My%2EExt` for PostgreSQL extension `"My.Ext"`. Extension names
+are database-wide. Pass the ID unchanged, without adding a schema.
+
+In `definition.attributes.value`, `schema` gives the effective installation
+schema when known. A retained `declaration` shows the explicit `SCHEMA`
+option and whether the statement used `IF NOT EXISTS`. An extension loaded
+from a script can have a null `declaration`. Attributes are partial because
+version and role ownership are unavailable.
+
+Look for members in the direct relationship lists. A member can appear in
+both lists when the catalog records membership and the reverse ownership
+relationship. These lists can be incomplete. Creation and alteration
+locations are unavailable.
+
 ## Functions
 
 List the overloads and copy the complete `func:` ID for the one you want.

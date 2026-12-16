@@ -1,6 +1,7 @@
 //! Shared description envelope for schema catalog objects.
 
 mod aggregate;
+mod extension;
 mod function;
 mod index;
 mod operator;
@@ -17,6 +18,9 @@ pub use self::privilege::{
 
 pub use self::aggregate::{
     DescribeAggregateAttributes, DescribeAggregateDefinition, DescribeAggregateSupport,
+};
+pub use self::extension::{
+    DescribeExtensionAttributes, DescribeExtensionDeclaration, DescribeExtensionDefinition,
 };
 pub use self::function::{
     DescribeFunctionAttributes, DescribeFunctionColumn, DescribeFunctionDefinition,
@@ -365,6 +369,8 @@ pub enum DescribeDefinition {
     Function(DescribeFunctionDefinition),
     /// An exact operator overload.
     Operator(DescribeOperatorDefinition),
+    /// A database-wide extension.
+    Extension(DescribeExtensionDefinition),
     /// A sequence.
     Sequence(DescribeSequenceDefinition),
     /// Retained index definition.

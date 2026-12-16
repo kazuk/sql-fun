@@ -1144,9 +1144,9 @@ impl StatementNode {
                 let cast = DropCast::try_from_with_tokens(drop, tokens)?;
                 Ok(Self::drop_cast(cast))
             }
-            Some(syn::ObjectType::ObjectFunction) => Ok(Self::drop_function(
-                DropFunction::try_from_with_tokens(drop, tokens)?,
-            )),
+            Some(syn::ObjectType::ObjectFunction | syn::ObjectType::ObjectProcedure) => Ok(
+                Self::drop_function(DropFunction::try_from_with_tokens(drop, tokens)?),
+            ),
             Some(syn::ObjectType::ObjectOperator) => {
                 let operator = DropOperator::try_from_with_tokens(drop, tokens)?;
                 Ok(Self::drop_operator(operator))
@@ -1593,6 +1593,10 @@ impl TryFromWithTokens<&syn::DropStmt> for DropFunction {
             .map(|object| ObjectTarget::try_from_drop_function_target(object, tokens))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
+            procedure: matches!(
+                value.get_remove_type().as_inner(),
+                Some(syn::ObjectType::ObjectProcedure)
+            ),
             targets,
             if_exists: value.get_missing_ok(),
             behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,

@@ -63,6 +63,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [unmet_lint_expectation](unmet_lint_expectation.md)
 - [drop_column_dependency](drop_column_dependency.md)
 - [drop_function_dependency](drop_function_dependency.md)
+- [drop_procedure_dependency](drop_procedure_dependency.md)
 - [drop_extension_dependency](drop_extension_dependency.md)
 - [drop_extension_unsupported_removal](drop_extension_unsupported_removal.md)
 - [drop_identity_sequence](drop_identity_sequence.md)

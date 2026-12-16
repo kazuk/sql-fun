@@ -597,6 +597,8 @@ pub enum SemAst {
     DropCast(Box<DropCast>),
     /// Analyzed PostgreSQL DROP FUNCTION.
     DropFunction(DropFunction),
+    /// PostgreSQL DROP PROCEDURE.
+    DropProcedure(DropFunction),
     /// PostgreSQL DROP VIEW.
     DropView(DropView),
     /// PostgreSQL sequence removal.

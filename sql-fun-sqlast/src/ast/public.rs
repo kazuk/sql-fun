@@ -125,6 +125,8 @@ pub enum StatementKind {
     AlterProcedure,
     /// A PostgreSQL DROP FUNCTION statement.
     DropFunction,
+    /// A PostgreSQL DROP PROCEDURE statement.
+    DropProcedure,
     /// A DROP VIEW statement.
     DropView,
     /// A PostgreSQL DROP MATERIALIZED VIEW statement.
@@ -279,6 +281,7 @@ impl std::fmt::Display for StatementKind {
             Self::AlterFunction => "ALTER FUNCTION",
             Self::AlterProcedure => "ALTER PROCEDURE",
             Self::DropFunction => "DROP FUNCTION",
+            Self::DropProcedure => "DROP PROCEDURE",
             Self::DropView => "DROP VIEW",
             Self::DropMaterializedView => "DROP MATERIALIZED VIEW",
             Self::AlterExtensionMembership => "ALTER EXTENSION",
@@ -352,6 +355,11 @@ impl std::fmt::Display for StatementKind {
 }
 
 impl StatementKind {
+    /// PostgreSQL procedure removal.
+    pub const fn drop_procedure() -> Self {
+        Self::DropProcedure
+    }
+
     /// PostgreSQL procedure alteration other than the shared ownership form.
     pub const fn alter_procedure() -> Self {
         Self::AlterProcedure
@@ -554,6 +562,7 @@ impl StatementNode {
             Self::Vacuum(_) => StatementKind::Vacuum,
             Self::AlterFunction(_) => StatementKind::alter_function(),
             Self::AlterProcedure(_) => StatementKind::alter_procedure(),
+            Self::DropFunction(drop) if drop.procedure => StatementKind::drop_procedure(),
             Self::DropFunction(_) => StatementKind::DropFunction,
             Self::DropView(_) => StatementKind::drop_view(),
             Self::DropMaterializedView(_) => StatementKind::drop_materialized_view(),

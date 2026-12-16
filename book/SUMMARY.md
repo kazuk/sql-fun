@@ -159,6 +159,7 @@
   - [cross_database_drop_view](diagnostics/cross_database_drop_view.md)
   - [drop_column_dependency](diagnostics/drop_column_dependency.md)
   - [drop_function_dependency](diagnostics/drop_function_dependency.md)
+  - [drop_procedure_dependency](diagnostics/drop_procedure_dependency.md)
   - [drop_extension_dependency](diagnostics/drop_extension_dependency.md)
   - [drop_extension_unsupported_removal](diagnostics/drop_extension_unsupported_removal.md)
   - [drop_identity_sequence](diagnostics/drop_identity_sequence.md)

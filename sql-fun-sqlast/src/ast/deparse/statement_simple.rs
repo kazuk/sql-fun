@@ -1013,8 +1013,13 @@ mod test_alter_function_emit {
 
 impl SqlEmit for DropFunction {
     fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
-        writer.postgres_only("DROP FUNCTION")?;
-        writer.sql("DROP FUNCTION");
+        let keyword = if self.procedure() {
+            "DROP PROCEDURE"
+        } else {
+            "DROP FUNCTION"
+        };
+        writer.postgres_only(keyword)?;
+        writer.sql(keyword);
         if self.if_exists {
             writer.sql(" IF EXISTS");
         }
@@ -1037,6 +1042,16 @@ mod test_drop_function_emit {
         ast::{Dialect, StatementKind},
         parse_statements,
     };
+
+    #[test]
+    fn drop_procedure_round_trip() -> testresult::TestResult {
+        let dialect = Dialect::postgres();
+        let sql = r#"DROP PROCEDURE IF EXISTS "p", "q"(), "r"(IN "app"."t", OUT "app"."u"), "s"("app"."t") CASCADE"#;
+        let statement = parse_statements(sql, dialect).next().unwrap()?;
+        assert_eq!(statement.kind(), StatementKind::drop_procedure());
+        assert_eq!(statement.deparse_sql(dialect)?, sql);
+        Ok(())
+    }
 
     #[test]
     fn renders_function_signatures() -> testresult::TestResult {

@@ -264,6 +264,10 @@ Direct `analyze` and `test` inputs support this statement. Rendered SQL
 preserves the routine clauses, including explicit `NO` clauses, and the
 option names and values.
 
+PostgreSQL [`DROP PROCEDURE`](statements/create-function.md#drop-procedure)
+removes selected overloads from subsequent analysis. A rejected target or
+dependency check leaves the entire list unchanged.
+
 PostgreSQL `DROP FUNCTION` removes the selected overload from subsequent
 schema and extension analysis. Supply the input argument types to select one
 overload, or omit the signature when the name identifies a unique function.

@@ -865,6 +865,11 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A dependency prevents DROP PROCEDURE.",
+                  "type": "string",
+                  "const": "DropProcedureDependency"
+                },
+                {
                   "description": "A PostgreSQL DROP TYPE or DROP DOMAIN validation failure.",
                   "type": "object",
                   "properties": {
@@ -8248,6 +8253,11 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A dependency prevents DROP PROCEDURE.",
+                  "type": "string",
+                  "const": "DropProcedureDependency"
+                },
+                {
                   "description": "A PostgreSQL DROP TYPE or DROP DOMAIN validation failure.",
                   "type": "object",
                   "properties": {
@@ -15255,6 +15265,11 @@
                     "DropFunctionDependency"
                   ],
                   "additionalProperties": false
+                },
+                {
+                  "description": "A dependency prevents DROP PROCEDURE.",
+                  "type": "string",
+                  "const": "DropProcedureDependency"
                 },
                 {
                   "description": "A PostgreSQL DROP TYPE or DROP DOMAIN validation failure.",

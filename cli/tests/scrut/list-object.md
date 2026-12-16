@@ -444,3 +444,26 @@ true
 type:pg_catalog.int4
 null
 ```
+
+## Inspect a procedure after replacing its language
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/language-list-project"
+> cat >> sqlfun.develop.sql <<'SQL'
+> CREATE LANGUAGE old_lang HANDLER public.handler;
+> CREATE PROCEDURE public.invoke(INOUT x int4) LANGUAGE old_lang AS 'body';
+> CREATE OR REPLACE PROCEDURE public.invoke(INOUT x int4)
+>   LANGUAGE "my.lang" AS 'body';
+> SQL
+> lang=$("$SQL_FUN_BIN" list-object --kind language --name-prefix my --json |
+>   jq -er '.[0].resource_id')
+> id=$("$SQL_FUN_BIN" list-object --kind procedure --json |
+>   jq -er '.[0].resource_id')
+> "$SQL_FUN_BIN" describe-object "$id" | jq -r --arg lang "$lang" '
+>   .definition.kind, .definition.children.value[0].mode,
+>   ([.dependencies.value[].resource_id
+>     | select(startswith("language:"))] == [$lang])'
+Procedure
+InOut
+true
+```

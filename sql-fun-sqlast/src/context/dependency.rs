@@ -462,6 +462,10 @@ pub enum DependencyKind {
 }
 
 impl DependencyKind {
+    pub(crate) const fn normal() -> Self {
+        Self::Normal
+    }
+
     pub(crate) const fn owned() -> Self {
         Self::Owned
     }
@@ -525,9 +529,16 @@ enum RemovalStatement<'a> {
     DropType(Option<&'a SourcePathWithSpan>),
     DropCollation(Option<&'a SourcePathWithSpan>),
     DropEventTrigger(Option<&'a SourcePathWithSpan>),
+    DropProcedure(Option<&'a SourcePathWithSpan>),
     DropCast(Option<&'a SourcePathWithSpan>),
     DropTable(&'a DropTable),
     DropExtension(&'a DropExtension),
+}
+
+impl<'a> RemovalStatement<'a> {
+    const fn drop_procedure(source: Option<&'a SourcePathWithSpan>) -> Self {
+        Self::DropProcedure(source)
+    }
 }
 
 impl<'a> DependencyRemovalSource<'a> {
@@ -577,6 +588,13 @@ impl<'a> DependencyRemovalSource<'a> {
     pub(crate) const fn from_event_trigger_drop(source: Option<&'a SourcePathWithSpan>) -> Self {
         Self {
             statement: RemovalStatement::DropEventTrigger(source),
+            dependents: &[],
+        }
+    }
+
+    pub(crate) const fn from_procedure_drop(source: Option<&'a SourcePathWithSpan>) -> Self {
+        Self {
+            statement: RemovalStatement::drop_procedure(source),
             dependents: &[],
         }
     }
@@ -657,6 +675,7 @@ impl<'a> DependencyRemovalSource<'a> {
             | RemovalStatement::DropType(source)
             | RemovalStatement::DropCollation(source)
             | RemovalStatement::DropEventTrigger(source)
+            | RemovalStatement::DropProcedure(source)
             | RemovalStatement::DropCast(source) => source,
             RemovalStatement::DropTable(statement) => statement.postgres_plan()?.source(),
             RemovalStatement::DropExtension(statement) => statement.source(),
@@ -714,6 +733,7 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::DropType(_) => ViewDropCause::Type,
             RemovalStatement::DropCollation(_) => ViewDropCause::Collation,
             RemovalStatement::DropEventTrigger(_) => ViewDropCause::EventTrigger,
+            RemovalStatement::DropProcedure(_) => ViewDropCause::procedure(),
             RemovalStatement::DropCast(_) => ViewDropCause::Cast,
             RemovalStatement::DropTable(_) => ViewDropCause::Table(self.source_span().cloned()),
             RemovalStatement::DropExtension(_) => {

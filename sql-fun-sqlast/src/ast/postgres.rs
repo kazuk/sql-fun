@@ -5,15 +5,16 @@ use crate::{
         AlterTypeSettings, BooleanExpr, BooleanOperator, Call, CallKind, Case, CaseArm, Cast,
         CastTarget, Collate, Comment, CompositeType, CreateOperator, CreateRule, CreateTrigger,
         CreateType, CurrentOf, DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior,
-        DropCollation, DropExtension, DropFunction, DropMaterializedView, DropRule, DropSequence,
-        DropTable, DropTrigger, DropType, DropView, EnumType, Expr, Extension, ExtensionMembership,
-        ForeignDataWrapper, ForeignServer, ForeignTable, Indirection, Insert, Literal, Merge, Name,
-        NamedArgument, Notify, NullTest, ObjectArgument, ObjectKind, ObjectPrivileges,
-        ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter, ProcedureChange, Query, Role,
-        RoleMembership, Sequence, Slice, SqlValue, StatementNode, Subquery, SubqueryKind,
-        SyntaxOption, Table, TableConstraint, TransformTarget, TruthTest, TryCollectFromWithTokens,
-        TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update, UserMapping, VariableSet,
-        VariableSetKind as AstVariableSetKind, View, ViewCheckOption, Window,
+        DropCollation, DropExtension, DropFunction, DropMaterializedView, DropProcedure, DropRule,
+        DropSequence, DropTable, DropTrigger, DropType, DropView, EnumType, Expr, Extension,
+        ExtensionMembership, ForeignDataWrapper, ForeignServer, ForeignTable, Indirection, Insert,
+        Literal, Merge, Name, NamedArgument, Notify, NullTest, ObjectArgument, ObjectKind,
+        ObjectPrivileges, ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter,
+        ProcedureChange, Query, Role, RoleMembership, Sequence, Slice, SqlValue, StatementNode,
+        Subquery, SubqueryKind, SyntaxOption, Table, TableConstraint, TransformTarget, TruthTest,
+        TryCollectFromWithTokens, TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update,
+        UserMapping, VariableSet, VariableSetKind as AstVariableSetKind, View, ViewCheckOption,
+        Window,
         create_access_method::CreateAccessMethod,
         create_aggregate::CreateAggregate,
         create_cast::CreateCast,
@@ -251,13 +252,24 @@ mod sql_name_conversion_tests {
 }
 
 impl ObjectTarget {
-    fn try_from_drop_function_target(
+    fn drop_routine_targets(
+        value: &syn::DropStmt,
+        tokens: &IVec<ScanToken>,
+    ) -> Result<Vec<Self>, AnalysisError> {
+        let objects = required(value.get_objects().as_inner(), "drop_stmt.objects")?;
+        objects
+            .iter()
+            .map(|object| Self::try_from_drop_routine_target(object, tokens))
+            .collect()
+    }
+
+    fn try_from_drop_routine_target(
         object: &syn::Node,
         tokens: &IVec<ScanToken>,
     ) -> Result<Self, AnalysisError> {
         let signature = required(
             object.as_object_with_args().as_inner(),
-            "drop function target",
+            "drop routine target",
         )?;
         Self::try_from_object_with_args(&signature, tokens)
     }
@@ -1144,9 +1156,12 @@ impl StatementNode {
                 let cast = DropCast::try_from_with_tokens(drop, tokens)?;
                 Ok(Self::drop_cast(cast))
             }
-            Some(syn::ObjectType::ObjectFunction | syn::ObjectType::ObjectProcedure) => Ok(
-                Self::drop_function(DropFunction::try_from_with_tokens(drop, tokens)?),
-            ),
+            Some(syn::ObjectType::ObjectProcedure) => {
+                DropProcedure::try_from_with_tokens(drop, tokens).map(Self::drop_procedure)
+            }
+            Some(syn::ObjectType::ObjectFunction) => Ok(Self::drop_function(
+                DropFunction::try_from_with_tokens(drop, tokens)?,
+            )),
             Some(syn::ObjectType::ObjectOperator) => {
                 let operator = DropOperator::try_from_with_tokens(drop, tokens)?;
                 Ok(Self::drop_operator(operator))
@@ -1580,6 +1595,22 @@ mod test_alter_function {
     }
 }
 
+impl TryFromWithTokens<&syn::DropStmt> for DropProcedure {
+    type Error = AnalysisError;
+
+    fn try_from_with_tokens(
+        value: &syn::DropStmt,
+        tokens: &IVec<ScanToken>,
+    ) -> Result<Self, Self::Error> {
+        let targets = ObjectTarget::drop_routine_targets(value, tokens)?;
+        Ok(Self::new(
+            targets,
+            value.get_missing_ok(),
+            DropBehavior::try_from(value.get_behavior().as_inner())?,
+        ))
+    }
+}
+
 impl TryFromWithTokens<&syn::DropStmt> for DropFunction {
     type Error = AnalysisError;
 
@@ -1587,16 +1618,8 @@ impl TryFromWithTokens<&syn::DropStmt> for DropFunction {
         value: &syn::DropStmt,
         tokens: &IVec<ScanToken>,
     ) -> Result<Self, Self::Error> {
-        let objects = required(value.get_objects().as_inner(), "drop_stmt.objects")?;
-        let targets = objects
-            .iter()
-            .map(|object| ObjectTarget::try_from_drop_function_target(object, tokens))
-            .collect::<Result<Vec<_>, _>>()?;
+        let targets = ObjectTarget::drop_routine_targets(value, tokens)?;
         Ok(Self {
-            procedure: matches!(
-                value.get_remove_type().as_inner(),
-                Some(syn::ObjectType::ObjectProcedure)
-            ),
             targets,
             if_exists: value.get_missing_ok(),
             behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,

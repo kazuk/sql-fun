@@ -2,10 +2,7 @@ use crate::{
     ast::{self, ObjectKind},
     context::{
         ParseContext,
-        dependency::{
-            DependencyDropAnalysis, DependencyIdentity, DependencyRegistration,
-            DependencyRemovalSource,
-        },
+        dependency::{DependencyDropAnalysis, DependencyRegistration},
     },
     names::FullName,
     sem::{
@@ -16,10 +13,9 @@ use crate::{
 };
 use std::sync::Arc;
 
-/// PostgreSQL DROP FUNCTION or DROP PROCEDURE and its resolved catalog targets.
+/// PostgreSQL DROP FUNCTION and its resolved catalog targets.
 #[derive(Debug, Clone)]
 pub struct DropFunction {
-    procedure: bool,
     targets: Vec<OwnershipIdentity>,
     source: Option<SourcePathWithSpan>,
     cascade: bool,
@@ -33,9 +29,6 @@ impl DropFunction {
         ast: &ast::DropFunction,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
-        if ast.procedure() {
-            return Self::analyze_procedure(ast, context);
-        }
         let mut targets = Vec::new();
         let mut applicable = true;
         for target in ast.targets() {
@@ -103,7 +96,6 @@ impl DropFunction {
             Vec::new()
         };
         Ok(Self {
-            procedure: false,
             targets,
             dependent_views,
             dependency_removals,
@@ -113,80 +105,16 @@ impl DropFunction {
         })
     }
 
-    /// Whether the originating statement targets procedures.
-    pub const fn is_procedure(&self) -> bool {
-        self.procedure
-    }
-
-    fn analyze_procedure(
-        ast: &ast::DropFunction,
-        context: &mut impl ParseContext,
-    ) -> Result<Self, AnalysisError> {
-        let mut statement = Self {
-            procedure: true,
-            targets: Vec::new(),
-            source: context.get_source_path_with_span().cloned(),
-            cascade: ast.behavior() == ast::DropBehavior::Cascade,
-            dependent_views: Vec::new(),
-            dependency_removals: Vec::new(),
-            applicable: true,
-        };
-        for target in ast.targets() {
-            let request =
-                RequestedIdentity::from_ast_object_target(target, ObjectKind::PROCEDURE, context)?;
-            match request.resolve_procedure(target, context) {
-                OwnershipLookup::Resolved(identity) => {
-                    if !statement.targets.contains(&identity) {
-                        statement.targets.push(identity);
-                    }
-                }
-                OwnershipLookup::NotFound(_) | OwnershipLookup::ArgumentTypeNotFound(_)
-                    if ast.if_exists() => {}
-                problem => {
-                    statement.applicable = false;
-                    context.report_analysis_problem(AnalysisProblem::ownership_target(&problem))?;
-                }
-            }
-        }
-        if statement.applicable && !statement.targets.is_empty() {
-            statement.plan_procedure_removal(context)?;
-        }
-        Ok(statement)
-    }
-
-    fn plan_procedure_removal(
-        &mut self,
-        context: &mut impl ParseContext,
-    ) -> Result<(), AnalysisError> {
-        let roots: Vec<_> = self
-            .targets
-            .iter()
-            .cloned()
-            .map(|id| DependencyIdentity::routine(&id.into()))
-            .collect();
-        let cause = Arc::new(self.clone());
-        let source = DependencyRemovalSource::from_function_drop(&cause);
-        if let Ok(edges) =
-            DependencyDropAnalysis::default().resolve_all(context, &roots, self.cascade)?
-            && source.blocking_removal(context, &edges)?.is_none()
-        {
-            self.dependency_removals = edges;
-            return Ok(());
-        }
-        self.applicable = false;
-        context.report_analysis_problem(AnalysisProblem::drop_procedure_dependency())
-    }
-
     pub(crate) fn dependency_removals(&self) -> &[DependencyRegistration] {
         &self.dependency_removals
     }
 
-    /// Exact qualified routine identities selected by the statement.
+    /// Exact qualified function identities selected by the statement.
     pub fn targets(&self) -> &[OwnershipIdentity] {
         &self.targets
     }
 
-    /// Location of the originating routine drop statement, when supplied.
+    /// Location of the originating DROP FUNCTION statement, when supplied.
     pub const fn source(&self) -> Option<&SourcePathWithSpan> {
         self.source.as_ref()
     }
@@ -214,7 +142,7 @@ impl DropFunction {
     }
 }
 
-/// A deleted routine definition and the semantic statement that removed it.
+/// A deleted function definition and the semantic statement that removed it.
 #[derive(Debug, Clone)]
 pub struct FunctionTombstone {
     definition: CreateFunction,
@@ -255,6 +183,8 @@ pub enum ViewDropCause {
     Collation,
     /// A registered removal propagated from DROP EVENT TRIGGER.
     EventTrigger,
+    /// A DROP PROCEDURE cascade.
+    Procedure,
     /// A DROP CAST cascade.
     Cast,
     /// A DROP OPERATOR cascade.
@@ -268,6 +198,10 @@ pub enum ViewDropCause {
 }
 
 impl ViewDropCause {
+    pub(crate) const fn procedure() -> Self {
+        Self::Procedure
+    }
+
     pub(crate) fn alter_table(statement: &AlterTable) -> Self {
         Self::AlterTable(Arc::new(statement.clone()))
     }

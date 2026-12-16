@@ -562,7 +562,7 @@ impl StatementNode {
             Self::Vacuum(_) => StatementKind::Vacuum,
             Self::AlterFunction(_) => StatementKind::alter_function(),
             Self::AlterProcedure(_) => StatementKind::alter_procedure(),
-            Self::DropFunction(drop) if drop.procedure => StatementKind::drop_procedure(),
+            Self::DropProcedure(_) => StatementKind::drop_procedure(),
             Self::DropFunction(_) => StatementKind::DropFunction,
             Self::DropView(_) => StatementKind::drop_view(),
             Self::DropMaterializedView(_) => StatementKind::drop_materialized_view(),

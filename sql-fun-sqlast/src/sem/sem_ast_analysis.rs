@@ -15,24 +15,16 @@ use crate::{
         CreateTable, CreateTableAs, CreateTextSearchConfiguration, CreateTextSearchDictionary,
         CreateTextSearchParser, CreateTextSearchTemplate, CreateTransform, CreateTrigger,
         CreateView, DeleteStatement, DropCast, DropCollation, DropExtension, DropFunction,
-        DropOperator, DropRule, DropSequence, DropTable, DropTrigger, DropType, DropView,
-        EngineFeatureValidation, EventTriggerChange, ExtensionMembershipChange, InsertStatement,
-        MergeStatement, ObjectPrivilegeChange, ParameterConstraints, ProcedureCall,
-        RelationAlteration, RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance,
-        UpdateStatement, UserMappingChange, VariableSet, cast::CreateCast,
+        DropOperator, DropProcedure, DropRule, DropSequence, DropTable, DropTrigger, DropType,
+        DropView, EngineFeatureValidation, EventTriggerChange, ExtensionMembershipChange,
+        InsertStatement, MergeStatement, ObjectPrivilegeChange, ParameterConstraints,
+        ProcedureCall, RelationAlteration, RoleMembershipDeclaration, SelectStatement, SemAst,
+        SqliteMaintenance, UpdateStatement, UserMappingChange, VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
 
 impl SemAst {
-    const fn routine_drop(statement: DropFunction) -> Self {
-        if statement.is_procedure() {
-            Self::DropProcedure(statement)
-        } else {
-            Self::DropFunction(statement)
-        }
-    }
-
     pub(crate) fn from_ast_node(
         ast: &AstStatementNode,
         context: &mut impl ParseContext,
@@ -57,8 +49,11 @@ impl SemAst {
             AstStatementNode::AlterFunction(ast) => {
                 AlterFunction::analyze(ast, context).map(Self::AlterFunction)
             }
+            AstStatementNode::DropProcedure(ast) => {
+                DropProcedure::analyze(ast, context).map(Self::drop_procedure)
+            }
             AstStatementNode::DropFunction(ast) => {
-                DropFunction::analyze(ast, context).map(Self::routine_drop)
+                DropFunction::analyze(ast, context).map(Self::DropFunction)
             }
             AstStatementNode::DropType(ast) => DropType::analyze(ast, context).map(Self::DropType),
             AstStatementNode::DropCast(ast) => {
@@ -378,11 +373,12 @@ impl SemAst {
                 ))
             }
             AstStatementNode::DropOperator(ast) => DropOperator::analyze_and_apply(ast, context),
+            AstStatementNode::DropProcedure(ast) => DropProcedure::analyze_and_apply(ast, context),
             AstStatementNode::DropFunction(ast) => {
                 let statement = DropFunction::analyze(ast, &mut context)?;
                 let context = context.apply_drop_function(&statement)?;
                 Ok(AstAndContextPair::new(
-                    Self::routine_drop(statement),
+                    Self::DropFunction(statement),
                     context,
                 ))
             }

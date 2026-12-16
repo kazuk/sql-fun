@@ -287,6 +287,7 @@ impl RetainSqliteTypes for StatementNode {
             | Self::RoleMembership(_)
             | Self::AlterFunction(_)
             | Self::AlterProcedure(_)
+            | Self::DropProcedure(_)
             | Self::DropFunction(_)
             | Self::ExtensionMembership(_)
             | Self::DefaultPrivileges(_)

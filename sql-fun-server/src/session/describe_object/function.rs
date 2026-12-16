@@ -1,4 +1,4 @@
-//! Project the exact function or aggregate overload selected by the shared resolver.
+//! Project the exact routine overload selected by the shared resolver.
 
 use crate::session::describe_object::{
     DescribeTarget, privilege, reference, retained_location, retained_subset, type_reference,
@@ -9,7 +9,8 @@ use ::sql_fun_server_api::payloads::{
     DescribeAggregateAttributes, DescribeAggregateSupport, DescribeFunctionAttributes,
     DescribeFunctionColumn, DescribeFunctionMode, DescribeFunctionParallelSafety,
     DescribeFunctionParameter, DescribeFunctionVolatility, DescribeLocation, DescribeMetadata,
-    DescribePrivilegeDeclaration, DescribeReference, DescribeTypeReference, ListObjectKind,
+    DescribePrivilegeDeclaration, DescribeProcedureAttributes, DescribeReference,
+    DescribeTypeReference, ListObjectKind,
 };
 use ::sql_fun_sqlast::{
     context::{BaseParseContext, dependency::DependencyIdentity},
@@ -53,6 +54,11 @@ impl<'a> RoutineTarget<'a> {
                 ParallelSafety::Restricted => DescribeFunctionParallelSafety::Restricted,
                 ParallelSafety::Unsafe => DescribeFunctionParallelSafety::Unsafe,
             })
+    }
+
+    fn language(&self) -> Option<String> {
+        let lookup = self.routine.definition().language()?;
+        lookup.identity().map(|id| id.name().to_string())
     }
 
     fn owner(&self) -> Option<String> {
@@ -150,6 +156,52 @@ impl<'a> RoutineTarget<'a> {
     }
 }
 
+pub(super) struct ProcedureTarget<'a>(RoutineTarget<'a>);
+
+impl<'a> ProcedureTarget<'a> {
+    pub(super) const fn new(
+        catalog: &'a dyn BaseParseContext,
+        name: &'a FullName,
+        routine: &'a ResolvedRoutine,
+    ) -> Self {
+        Self(RoutineTarget::new(catalog, name, routine))
+    }
+}
+
+impl DescribeTarget for ProcedureTarget<'_> {
+    type Attributes = DescribeProcedureAttributes;
+    type Children = Vec<DescribeFunctionParameter>;
+
+    fn creation(&self) -> DescribeMetadata<DescribeLocation> {
+        self.0.creation()
+    }
+
+    fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
+        DescribeMetadata::NotRetained
+    }
+
+    fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
+        Ok(DescribeMetadata::Partial(DescribeProcedureAttributes::new(
+            self.0.name.to_string(),
+            self.0.language(),
+            self.0.owner(),
+            self.0.privileges(),
+        )))
+    }
+
+    fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
+        Ok(self.0.children())
+    }
+
+    fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+        self.0.dependencies()
+    }
+
+    fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+        self.0.dependents()
+    }
+}
+
 pub(super) struct FunctionTarget<'a>(RoutineTarget<'a>);
 
 impl<'a> FunctionTarget<'a> {
@@ -203,11 +255,6 @@ impl DescribeTarget for FunctionTarget<'_> {
             FunctionVolatility::Stable => DescribeFunctionVolatility::Stable,
             FunctionVolatility::Volatile => DescribeFunctionVolatility::Volatile,
         });
-        let language = if let Some(lookup) = definition.language() {
-            lookup.identity().map(|id| id.name().to_string())
-        } else {
-            None
-        };
         // The catalog does not retain the complete set of declaration options.
         Ok(DescribeMetadata::Partial(DescribeFunctionAttributes::new(
             self.0.name.to_string(),
@@ -218,7 +265,7 @@ impl DescribeTarget for FunctionTarget<'_> {
             definition.catalog_returns_set(),
             volatility,
             self.0.parallel(),
-            language,
+            self.0.language(),
             self.0.owner(),
             self.0.privileges(),
         )))

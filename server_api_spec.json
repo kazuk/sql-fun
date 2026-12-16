@@ -7366,11 +7366,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata18"
+              "$ref": "#/$defs/DescribeMetadata19"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata18"
+              "$ref": "#/$defs/DescribeMetadata19"
             }
           },
           "required": [
@@ -7586,6 +7586,20 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeAggregateDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A procedure overload.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "Procedure"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeProcedureDefinition",
                   "required": [
                     "kind"
                   ]
@@ -9538,6 +9552,124 @@
                       "const": "present"
                     },
                     "value": {
+                      "$ref": "#/$defs/DescribeProcedureAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeProcedureAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeProcedureAttributes": {
+              "description": "Retained properties of an exact procedure declaration.",
+              "type": "object",
+              "properties": {
+                "qualified_name": {
+                  "description": "Qualified catalog name.",
+                  "type": "string"
+                },
+                "language": {
+                  "description": "Resolved implementation language.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "owner": {
+                  "description": "Retained owner.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "privilege_declarations": {
+                  "description": "Privilege declarations in statement order.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribePrivilegeDeclaration"
+                  }
+                }
+              },
+              "required": [
+                "qualified_name",
+                "privilege_declarations"
+              ]
+            },
+            "DescribeProcedureDefinition": {
+              "description": "Typed definition of a procedure.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "The retained subset of the procedure's properties.",
+                  "$ref": "#/$defs/DescribeMetadata10"
+                },
+                "children": {
+                  "description": "Parameters in declaration order.",
+                  "$ref": "#/$defs/DescribeMetadata9"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata11": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
                       "$ref": "#/$defs/DescribeFunctionAttributes"
                     }
                   },
@@ -9734,7 +9866,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the function's properties.",
-                  "$ref": "#/$defs/DescribeMetadata10"
+                  "$ref": "#/$defs/DescribeMetadata11"
                 },
                 "children": {
                   "description": "Parameters in declaration order, including output columns.",
@@ -9746,7 +9878,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata11": {
+            "DescribeMetadata12": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -9839,7 +9971,7 @@
                 "privilege_declarations"
               ]
             },
-            "DescribeMetadata12": {
+            "DescribeMetadata13": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -9910,11 +10042,11 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the sequence's properties.",
-                  "$ref": "#/$defs/DescribeMetadata11"
+                  "$ref": "#/$defs/DescribeMetadata12"
                 },
                 "children": {
                   "description": "A sequence has no child definitions.",
-                  "$ref": "#/$defs/DescribeMetadata12"
+                  "$ref": "#/$defs/DescribeMetadata13"
                 }
               },
               "required": [
@@ -9922,7 +10054,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata13": {
+            "DescribeMetadata14": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -9993,7 +10125,7 @@
               "properties": {
                 "relation": {
                   "description": "Indexed table or materialized view.",
-                  "$ref": "#/$defs/DescribeMetadata14"
+                  "$ref": "#/$defs/DescribeMetadata15"
                 },
                 "unique": {
                   "description": "Whether the index enforces uniqueness.",
@@ -10029,7 +10161,7 @@
                 "settings"
               ]
             },
-            "DescribeMetadata14": {
+            "DescribeMetadata15": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10187,7 +10319,7 @@
                 "target"
               ]
             },
-            "DescribeMetadata15": {
+            "DescribeMetadata16": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10356,10 +10488,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata13"
+                  "$ref": "#/$defs/DescribeMetadata14"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata15"
+                  "$ref": "#/$defs/DescribeMetadata16"
                 }
               },
               "required": [
@@ -10367,7 +10499,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata16": {
+            "DescribeMetadata17": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10814,7 +10946,7 @@
                 "relation"
               ]
             },
-            "DescribeMetadata17": {
+            "DescribeMetadata18": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10993,10 +11125,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata16"
+                  "$ref": "#/$defs/DescribeMetadata17"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata17"
+                  "$ref": "#/$defs/DescribeMetadata18"
                 }
               },
               "required": [
@@ -11004,7 +11136,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata18": {
+            "DescribeMetadata19": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

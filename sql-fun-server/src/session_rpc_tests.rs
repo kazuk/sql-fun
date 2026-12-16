@@ -1323,3 +1323,76 @@ async fn describe_aggregate_links_to_polymorphic_declaration() {
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_procedure_selects_only_the_listed_signature() {
+    let project = SchemaProject::new();
+    let request = project.rpc_request(
+        r#"
+        CREATE FUNCTION public."do:it"(int4,int4) RETURNS int4 LANGUAGE SQL AS 'SELECT $1';
+        CREATE PROCEDURE public."do:it"() LANGUAGE SQL AS 'SELECT 1';
+        CREATE PROCEDURE public."do:it"(INOUT x int4) LANGUAGE SQL AS 'SELECT x';
+        CREATE PROCEDURE "fixture.db".public."do:it"(IN x int4 DEFAULT 1, OUT y int4)
+            LANGUAGE SQL AS 'SELECT x';
+        "#,
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({
+                "context_handle":context, "object_kinds":["Procedure"]
+            }),
+        )
+        .await;
+    let items = listed["result"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3, "{listed} {initialized}");
+    for item in items {
+        let id = item["resource_id"].as_str().unwrap();
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({
+                    "context_handle":context, "resource_id":id
+                }),
+            )
+            .await;
+        let result = &reply["result"];
+        assert_eq!(result["resource_id"], id, "{reply}");
+        assert_eq!(result["creation"]["status"], "present");
+        assert_eq!(result["alterations"]["status"], "not_retained");
+        let definition = &result["definition"];
+        assert_eq!(definition["kind"], "Procedure");
+        assert!(
+            definition["attributes"]["value"]
+                .get("return_type")
+                .is_none()
+        );
+        let params = definition["children"]["value"].as_array().unwrap();
+        if id.starts_with("proc:fixture%2Edb.public.do%3Ait:") {
+            assert_eq!(params.len(), 2);
+            assert_eq!(params[0]["mode"], "In");
+            assert_eq!(params[0]["has_default"], true);
+            assert_eq!(params[1]["mode"], "Out");
+            assert_eq!(params[1]["name"], "y");
+        } else if id.starts_with("proc:public.do%3Ait:1:") {
+            assert_eq!(params[0]["mode"], "InOut");
+            assert_eq!(
+                params[0]["data_type"]["resource_id"],
+                "type:pg_catalog.int4"
+            );
+        } else {
+            assert!(params.is_empty(), "{reply}");
+        }
+    }
+    let wrong_kind = connection.rpc("describe_object", &::serde_json::json!({
+        "context_handle":context,
+        "resource_id":"proc:public.do%3Ait:2:I!pg_catalog.int4:I!pg_catalog.int4:pg_catalog.int4"
+    })).await;
+    assert_eq!(wrong_kind["error"]["code"], -32054, "{wrong_kind}");
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}

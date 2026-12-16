@@ -30,6 +30,7 @@ use ::sql_fun_server_api::{
     },
 };
 use ::sql_fun_sqlast::{
+    ast::ObjectKind,
     context::{BaseParseContext, GetSourcePathWithSpan, dependency::DependencyIdentity},
     names::ColumnName,
     sem::{
@@ -79,6 +80,10 @@ fn describe(
         (ResourceKey::Index(_), ResolvedTarget::Index(index)) => {
             Some(assemble(wire, &IndexTarget::new(catalog, index)))
         }
+        (_, ResolvedTarget::Routine(RoutineKind::Procedure, name, routine)) => Some(assemble(
+            wire,
+            &function::ProcedureTarget::new(catalog, name, &routine),
+        )),
         (_, ResolvedTarget::Routine(RoutineKind::Function, name, routine)) => Some(assemble(
             wire,
             &function::FunctionTarget::new(catalog, name, &routine),
@@ -117,6 +122,13 @@ mod test_sqlite_description {
             "name":"abs","overloads":[{"name":"abs","args":["int4"],"ret":"int4","is_strict":true,"kind":"f","returns_set":false}]
         }]"#).unwrap();
         let catalog = sqlite_schema(&project, "CREATE TABLE main.items (id INTEGER);");
+        assert!(
+            describe(
+                catalog.base_context(),
+                "proc:pg_catalog.abs:1:I!pg_catalog.int4:!"
+            )
+            .is_err()
+        );
         let id = "func:pg_catalog.abs:1:I!pg_catalog.int4:pg_catalog.int4";
         let Ok(response) = describe(catalog.base_context(), id) else {
             panic!("expected an inherited function");
@@ -462,10 +474,17 @@ fn routine_reference(
     catalog: &dyn BaseParseContext,
     identity: &OwnershipIdentity,
 ) -> Option<DescribeReference> {
-    let function = catalog.find_exact_function(identity.name(), identity.arguments()?)?;
-    let overload = function.overload();
+    let procedure;
+    let function;
+    let (kind, overload) = if identity.kind() == ObjectKind::PROCEDURE {
+        procedure = catalog.exact_routine_definition(identity)?;
+        (ListObjectKind::Procedure, procedure.overloads().get_at(0)?)
+    } else {
+        function = catalog.find_exact_function(identity.name(), identity.arguments()?)?;
+        (ListObjectKind::Function, function.overload())
+    };
     let id = routine_id(
-        ListObjectKind::Function,
+        kind,
         identity.name(),
         overload.params(),
         overload.ret_type().as_ref(),
@@ -481,13 +500,45 @@ mod tests {
     use crate::{
         json_rpc::JsonRpcError,
         schema_cache::test_helpers::SchemaProject,
-        session::describe_object::{DescribeTarget, assemble, describe_with},
+        session::describe_object::{DescribeTarget, assemble, describe, describe_with, reference},
     };
     use ::sql_fun_server_api::payloads::{
         DescribeLocation, DescribeMetadata, DescribeReference, DescribeReplicaIdentity,
         DescribeTableAttributes, DescribeTableChildren, DescribeTablePartitioning,
         DescribeTableRowSecurity, DescribeTableStorage,
     };
+
+    use ::sql_fun_sqlast::{
+        context::{BaseParseContext, dependency::DependencyIdentity},
+        names::FullName,
+    };
+
+    #[tokio::test]
+    async fn describe_procedure_reference_preserves_the_inherited_language_dependent() {
+        let project = SchemaProject::new();
+        std::fs::write(project.builtin_sql(), r"
+            CREATE TYPE pg_catalog.language_handler AS ENUM ('stub');
+            CREATE FUNCTION public.handler() RETURNS pg_catalog.language_handler LANGUAGE c AS 'handler';
+            CREATE LANGUAGE sample HANDLER public.handler;
+            CREATE PROCEDURE public.invoke() LANGUAGE sample AS 'body';
+        ").unwrap();
+        let schema = project.initialized_schema(&project.service()).await;
+        let catalog = schema.base_context();
+        let language = DependencyIdentity::Language(FullName::from_local_name("sample"));
+        let edges = catalog.direct_dependents(&language);
+        let [edge] = edges.as_slice() else {
+            panic!("expected one dependent procedure");
+        };
+        let Some(DescribeReference::Object(object)) = reference(catalog, edge.dependent()) else {
+            panic!("expected a standalone procedure reference");
+        };
+        assert_eq!(object.resource_id(), "proc:public.invoke:0:!");
+        assert!(describe(catalog, object.resource_id()).is_ok());
+        let Err(error) = describe(catalog, "language:sample") else {
+            panic!("language descriptions have no provider");
+        };
+        assert_eq!(::serde_json::to_value(error).unwrap()["code"], -32031);
+    }
 
     struct RetainedTable;
 

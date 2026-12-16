@@ -45,6 +45,7 @@ fn parse_kind(value: &str) -> Result<ListObjectKind, String> {
         "type" => Ok(ListObjectKind::Type),
         "index" => Ok(ListObjectKind::Index),
         "aggregate" => Ok(ListObjectKind::Aggregate),
+        "language" => Ok(ListObjectKind::Language),
         "procedure" => Ok(ListObjectKind::Procedure),
         "function" => Ok(ListObjectKind::Function),
         "operator" => Ok(ListObjectKind::Operator),

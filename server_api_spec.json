@@ -6851,6 +6851,11 @@
                     "const": "Aggregate"
                   },
                   {
+                    "description": "Procedural language definition.",
+                    "type": "string",
+                    "const": "Language"
+                  },
+                  {
                     "description": "Procedure definition.",
                     "type": "string",
                     "const": "Procedure"

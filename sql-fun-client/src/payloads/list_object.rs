@@ -93,6 +93,8 @@ pub enum ListObjectKind {
     Function,
     /// Aggregate definition.
     Aggregate,
+    /// Procedural language definition.
+    Language,
     /// Procedure definition.
     Procedure,
     /// Operator definition.
@@ -158,6 +160,7 @@ resource_kind_tokens! {
     Index => "index",
     Function => "func",
     Aggregate => "aggregate",
+    Language => "language",
     Procedure => "proc",
     Operator => "operator",
     Extension => "extension",

@@ -3,11 +3,11 @@
 use crate::{
     PostgresDialect, StringSpan,
     ast::{StatementNode, TryFromWithTokens},
-    context::{MutSourcePathWithSpan, ParseContext, SchemaFileContext},
+    context::{FrozenBaseContext, MutSourcePathWithSpan, ParseContext, SchemaFileContext},
     names::{FullName, SchemaName},
     sem::{
         AnalysisError, AstAndContextPair, OwnedObjectDefinition, PgBuiltInType, Role, SemAst,
-        TypeReference,
+        TransformDefinition, TypeReference,
     },
     test_helpers::{SynBuilder, TestParseContext, create_cache_context, schema_layer, source_span},
 };
@@ -67,4 +67,26 @@ pub(crate) fn known_owner_count(definitions: &[OwnedObjectDefinition]) -> usize 
         }
     }
     count
+}
+
+pub(crate) fn installed_transform()
+-> Result<(FrozenBaseContext, TransformDefinition), AnalysisError> {
+    let mut install = ownership_context();
+    install.enter_extension_script("probe", Some("public"));
+    for sql in [
+        "CREATE FUNCTION public.convert(integer) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT $1'",
+        "CREATE FUNCTION public.convert(internal) RETURNS internal LANGUAGE internal IMMUTABLE AS 'varchar_support'",
+        "CREATE FUNCTION public.to_int(internal) RETURNS integer LANGUAGE internal STABLE AS 'int4in'",
+    ] {
+        install = apply_ownership_sql(install, sql)?.into_context();
+    }
+    let pair = apply_ownership_sql(
+        install,
+        "CREATE TRANSFORM FOR integer LANGUAGE sql (FROM SQL WITH FUNCTION public.convert(internal), TO SQL WITH FUNCTION public.to_int(internal))",
+    )?;
+    let SemAst::CreateTransform(statement) = pair.ast() else {
+        panic!("{:?}", pair.into_context().problems())
+    };
+    let definition = statement.definition().unwrap().clone();
+    Ok((pair.into_context().freeze(), definition))
 }

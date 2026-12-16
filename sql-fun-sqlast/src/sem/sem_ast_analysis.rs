@@ -13,13 +13,13 @@ use crate::{
         CreateFunction, CreateIndex, CreateLanguage, CreateOperator, CreateOperatorClass,
         CreateOperatorFamily, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
         CreateTextSearchConfiguration, CreateTextSearchDictionary, CreateTextSearchParser,
-        CreateTextSearchTemplate, CreateTrigger, CreateView, DeleteStatement, DropCast,
-        DropCollation, DropExtension, DropFunction, DropOperator, DropRule, DropSequence,
+        CreateTextSearchTemplate, CreateTransform, CreateTrigger, CreateView, DeleteStatement,
+        DropCast, DropCollation, DropExtension, DropFunction, DropOperator, DropRule, DropSequence,
         DropTable, DropTrigger, DropType, DropView, EngineFeatureValidation, EventTriggerChange,
         ExtensionMembershipChange, InsertStatement, MergeStatement, ObjectPrivilegeChange,
         ParameterConstraints, RelationAlteration, RoleMembershipDeclaration, SelectStatement,
-        SemAst, SqliteMaintenance, TransformDefinition, UpdateStatement, UserMappingChange,
-        VariableSet, cast::CreateCast,
+        SemAst, SqliteMaintenance, UpdateStatement, UserMappingChange, VariableSet,
+        cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -118,12 +118,8 @@ impl SemAst {
             }
             AstStatementNode::CreateLanguage(ast) => CreateLanguage::analyze(ast, context)
                 .map(|language| Self::CreateLanguage(Box::new(language))),
-            AstStatementNode::CreateTransform(ast) => {
-                Ok(TransformDefinition::analyze(ast, context)?
-                    .map_or_else(Self::unresolved_statement, |definition| {
-                        Self::CreateTransform(Box::new(definition))
-                    }))
-            }
+            AstStatementNode::CreateTransform(ast) => CreateTransform::analyze(ast, context)
+                .map(|statement| Self::CreateTransform(Box::new(statement))),
             AstStatementNode::CreateCast(ast) => Ok(CreateCast::analyze(ast, context)?
                 .map_or_else(Self::unresolved_statement, |cast| {
                     Self::CreateCast(Box::new(cast))
@@ -463,17 +459,7 @@ impl SemAst {
                 CreateLanguage::analyze_and_apply(ast, context)
             }
             AstStatementNode::CreateTransform(ast) => {
-                let Some(definition) = TransformDefinition::analyze(ast, &mut context)? else {
-                    return Ok(AstAndContextPair::new(
-                        Self::unresolved_statement(),
-                        context,
-                    ));
-                };
-                let context = context.register_transformation(&definition);
-                Ok(AstAndContextPair::new(
-                    Self::CreateTransform(Box::new(definition)),
-                    context,
-                ))
+                CreateTransform::analyze_and_apply(ast, context)
             }
             AstStatementNode::CreateCast(ast) => {
                 let Some(cast) = CreateCast::analyze(ast, &mut context)? else {

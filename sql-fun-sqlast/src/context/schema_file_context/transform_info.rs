@@ -58,41 +58,66 @@ impl TransformationInfoWrite for SchemaFileContext {
 mod tests {
     use crate::{
         context::{
-            BaseParseContext, ExtensionInfoRead, ParseContext, TransformationInfoRead,
+            BaseParseContext, ExtensionInfoRead, TransformationInfoRead,
             dependency::DependencyIdentity,
         },
         sem::SemAst,
         test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
+            ownership::{apply_ownership_sql, installed_transform},
             schema_layer,
         },
     };
     use std::{path::Path, sync::Arc};
 
     #[test]
-    fn transform_publication_and_membership_survive_layer_changes() -> testresult::TestResult {
-        let mut install = ownership_context();
-        install.enter_extension_script("probe", Some("public"));
-        for sql in [
-            "CREATE FUNCTION public.convert(integer) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT $1'",
-            "CREATE FUNCTION public.convert(internal) RETURNS internal LANGUAGE internal IMMUTABLE AS 'varchar_support'",
-            "CREATE FUNCTION public.to_int(internal) RETURNS integer LANGUAGE internal STABLE AS 'int4in'",
-        ] {
-            install = apply_ownership_sql(install, sql)?.into_context();
-        }
-        let pair = apply_ownership_sql(
-            install,
-            "CREATE TRANSFORM FOR integer LANGUAGE sql (FROM SQL WITH FUNCTION public.convert(internal), TO SQL WITH FUNCTION public.to_int(internal))",
+    fn rejected_replacement_preserves_bindings_and_inherited_catalog() -> testresult::TestResult {
+        let (parent, definition) = installed_transform()?;
+        let identity = definition.identity().clone();
+        let member = identity.member();
+        let key = DependencyIdentity::Transform(Arc::new(identity.clone()));
+        let targets = parent.dependency_targets(&key);
+        let update = schema_layer(Path::new("update.sql"), &parent);
+        let rejected = apply_ownership_sql(
+            update,
+            "CREATE OR REPLACE TRANSFORM FOR int LANGUAGE sql
+             (FROM SQL WITH FUNCTION public.convert(integer),
+              TO SQL WITH FUNCTION public.to_int(internal))",
         )?;
-        let SemAst::CreateTransform(definition) = pair.ast() else {
-            panic!("{:?}", pair.into_context().problems())
+        let SemAst::CreateTransform(statement) = rejected.ast() else {
+            panic!("rejected replacement lost its semantic statement")
         };
+        assert!(statement.replace());
+        assert_eq!(statement.data_type(), identity.data_type());
+        assert_eq!(
+            statement.language().identity().unwrap().name(),
+            identity.language()
+        );
+        assert!(!statement.is_applicable());
+        assert!(statement.definition().is_none());
+        let invalid = statement.from_sql().unwrap();
+        assert!(invalid.lookup().identity().is_some());
+        assert!(invalid.rejection().is_some());
+        let valid = statement.to_sql().unwrap();
+        assert_eq!(valid.lookup().identity(), definition.to_sql());
+        assert!(valid.rejection().is_none());
+        let update = rejected.into_context();
+        assert_eq!(update.dependency_targets(&key), targets);
+        assert_eq!(update.extension_membership(&member), Some("probe"));
+        assert_eq!(
+            update.transformation(&identity).unwrap().from_sql(),
+            definition.from_sql()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn transform_publication_and_membership_survive_layer_changes() -> testresult::TestResult {
+        let (parent, definition) = installed_transform()?;
         let identity = definition.identity().clone();
         let member = identity.member();
         let key = DependencyIdentity::Transform(Arc::new(identity.clone()));
         let from = DependencyIdentity::Routine(Arc::new(definition.from_sql().unwrap().clone()));
         let to = DependencyIdentity::Routine(Arc::new(definition.to_sql().unwrap().clone()));
-        let parent = pair.into_context().freeze();
         assert_eq!(parent.extension_membership(&member), Some("probe"));
         let targets = parent.dependency_targets(&key);
         assert_eq!(targets.len(), 5);

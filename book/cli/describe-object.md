@@ -21,6 +21,20 @@ partially retained collections. An existing object whose kind does not yet
 have a description provider produces an explicit error. Description providers
 are tracked in [#1065](https://github.com/kazuk/sql-fun/issues/1065).
 
+## Foreign servers
+
+For a PostgreSQL server named `"My.Server"`, copy the ID from
+`sql-fun list-object --kind foreign-server` and run
+`sql-fun describe-object 'foreign-server:My%2EServer'`. Server names are
+database-wide. A dot inside the name stays encoded in the ID.
+
+Read `definition.attributes.value.wrapper` for the resolved foreign data
+wrapper name. The catalog does not retain server OPTIONS, TYPE, VERSION,
+or CREATE and ALTER locations. Omitted options do not imply that the server
+was declared without options. Servers have no child definitions. Direct
+dependencies can link to the wrapper. User mappings are not reported as
+dependent objects.
+
 ## Foreign data wrappers
 
 For a PostgreSQL wrapper named `"My.W"`, copy the ID from

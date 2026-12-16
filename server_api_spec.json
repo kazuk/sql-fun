@@ -7366,11 +7366,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata23"
+              "$ref": "#/$defs/DescribeMetadata24"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata23"
+              "$ref": "#/$defs/DescribeMetadata24"
             }
           },
           "required": [
@@ -7656,6 +7656,20 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeForeignDataWrapperDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A database-wide foreign server.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "ForeignServer"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeForeignServerDefinition",
                   "required": [
                     "kind"
                   ]
@@ -10638,6 +10652,102 @@
                       "const": "present"
                     },
                     "value": {
+                      "$ref": "#/$defs/DescribeForeignServerAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeForeignServerAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeForeignServerAttributes": {
+              "description": "The catalog retains the wrapper binding but omits OPTIONS, TYPE and VERSION.",
+              "type": "object",
+              "properties": {
+                "wrapper": {
+                  "description": "Resolved database-wide foreign data wrapper name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "wrapper"
+              ]
+            },
+            "DescribeForeignServerDefinition": {
+              "description": "Typed definition of a foreign server.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "The retained server properties.",
+                  "$ref": "#/$defs/DescribeMetadata18"
+                },
+                "children": {
+                  "description": "A foreign server has no child definitions.",
+                  "$ref": "#/$defs/DescribeMetadata15"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata19": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
                       "$ref": "#/$defs/DescribeSequenceAttributes"
                     }
                   },
@@ -10725,7 +10835,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the sequence's properties.",
-                  "$ref": "#/$defs/DescribeMetadata18"
+                  "$ref": "#/$defs/DescribeMetadata19"
                 },
                 "children": {
                   "description": "A sequence has no child definitions.",
@@ -10737,7 +10847,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata19": {
+            "DescribeMetadata20": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10937,7 +11047,7 @@
                 "target"
               ]
             },
-            "DescribeMetadata20": {
+            "DescribeMetadata21": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11106,10 +11216,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata19"
+                  "$ref": "#/$defs/DescribeMetadata20"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata20"
+                  "$ref": "#/$defs/DescribeMetadata21"
                 }
               },
               "required": [
@@ -11117,7 +11227,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata21": {
+            "DescribeMetadata22": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11564,7 +11674,7 @@
                 "relation"
               ]
             },
-            "DescribeMetadata22": {
+            "DescribeMetadata23": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11743,10 +11853,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata21"
+                  "$ref": "#/$defs/DescribeMetadata22"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata22"
+                  "$ref": "#/$defs/DescribeMetadata23"
                 }
               },
               "required": [
@@ -11754,7 +11864,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata23": {
+            "DescribeMetadata24": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

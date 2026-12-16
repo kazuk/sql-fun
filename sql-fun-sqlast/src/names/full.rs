@@ -196,6 +196,10 @@ impl FullName {
         self.clone().set_schema(schema.clone())
     }
 
+    pub(crate) fn replace_local_name(&self, local: &str) -> Self {
+        Self::new(&self.catalog, &self.schema, &LocalName::from(local))
+    }
+
     /// create `FullName` from only local part
     #[must_use]
     pub fn from_local_name(local_name: &str) -> Self {

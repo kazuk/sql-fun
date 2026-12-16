@@ -639,6 +639,18 @@ pub enum SemAst {
 }
 
 impl SemAst {
+    pub(crate) const fn alter_procedure(statement: AlterProcedure) -> Self {
+        Self::AlterProcedure(statement)
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn as_alter_procedure(&self) -> Option<&AlterProcedure> {
+        match self {
+            Self::AlterProcedure(statement) => Some(statement),
+            _ => None,
+        }
+    }
+
     fn event_trigger_change(change: EventTriggerChange) -> Self {
         Self::EventTriggerChange(Box::new(change))
     }

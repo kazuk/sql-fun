@@ -352,6 +352,11 @@ impl std::fmt::Display for StatementKind {
 }
 
 impl StatementKind {
+    /// PostgreSQL procedure alteration other than the shared ownership form.
+    pub const fn alter_procedure() -> Self {
+        Self::AlterProcedure
+    }
+
     /// The PostgreSQL ALTER FUNCTION attribute change category.
     pub const fn alter_function() -> Self {
         Self::AlterFunction
@@ -548,7 +553,7 @@ impl StatementNode {
             Self::Analyze(_) => StatementKind::Analyze,
             Self::Vacuum(_) => StatementKind::Vacuum,
             Self::AlterFunction(_) => StatementKind::alter_function(),
-            Self::AlterProcedure(_) => StatementKind::AlterProcedure,
+            Self::AlterProcedure(_) => StatementKind::alter_procedure(),
             Self::DropFunction(_) => StatementKind::DropFunction,
             Self::DropView(_) => StatementKind::drop_view(),
             Self::DropMaterializedView(_) => StatementKind::drop_materialized_view(),

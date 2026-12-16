@@ -6,9 +6,10 @@ use crate::{
         deparse::{SqlEmit, SqlWriter},
     },
     context::ParseContext,
-    names::{FullName, LocalName, SchemaName},
+    names::{FullName, SchemaName},
     sem::{
-        AnalysisError, AnalysisProblem, OwnershipIdentity, OwnershipLookup, SourcePathWithSpan,
+        AnalysisError, AnalysisProblem, AstAndContextPair, CreateFunction, OwnershipIdentity,
+        OwnershipLookup, SemAst, SourcePathWithSpan, create_function::ProcedureMetadata,
         ownership::RequestedIdentity, problem::CreationProblem, traversal::SemanticVisitor,
     },
 };
@@ -20,6 +21,30 @@ pub enum ProcedureSetting {
     Values(Vec<String>),
     /// FROM CURRENT captured a session value unavailable offline.
     Unknown,
+}
+
+impl ProcedureSetting {
+    pub(crate) const fn values(values: Vec<String>) -> Self {
+        Self::Values(values)
+    }
+    pub(crate) const fn unknown() -> Self {
+        Self::Unknown
+    }
+}
+
+impl TryFrom<&[ast::Expr]> for ProcedureSetting {
+    type Error = AnalysisError;
+
+    fn try_from(arguments: &[ast::Expr]) -> Result<Self, Self::Error> {
+        let mut values = Vec::new();
+        for expr in arguments {
+            let mut writer = SqlWriter::new(ast::Dialect::postgres());
+            expr.emit(&mut writer)
+                .map_err(|_| AnalysisError::unexpected_input_error("procedure setting value"))?;
+            values.push(writer.into_sql());
+        }
+        Ok(Self::values(values))
+    }
 }
 
 /// A procedure attribute change, retained in statement order.
@@ -36,43 +61,60 @@ pub enum ProcedureAttribute {
 }
 
 impl ProcedureAttribute {
-    fn collect_actions(options: &[FunctionOption]) -> Result<Vec<Self>, AnalysisError> {
-        options
-            .iter()
-            .map(|option| {
-                Self::from_option(option)?.ok_or_else(|| {
-                    AnalysisError::unexpected_input_error("unsupported procedure attribute")
-                })
-            })
-            .collect()
+    pub(crate) const fn security_definer(enabled: bool) -> Self {
+        Self::SecurityDefiner(enabled)
+    }
+    pub(crate) fn set(name: &str, value: ProcedureSetting) -> Self {
+        Self::Set(name.to_ascii_lowercase(), value)
+    }
+    fn reset(name: &str) -> Self {
+        Self::Reset(name.to_ascii_lowercase())
+    }
+    const fn reset_all() -> Self {
+        Self::ResetAll
+    }
+
+    const fn changes_security(&self) -> bool {
+        matches!(self, Self::SecurityDefiner(_))
     }
 
     pub(crate) fn from_option(option: &FunctionOption) -> Result<Option<Self>, AnalysisError> {
-        let setting = match option {
-            FunctionOption::SecurityDefiner(value) => {
-                return Ok(Some(Self::SecurityDefiner(*value)));
-            }
-            FunctionOption::Setting(setting) => setting,
-            _ => return Ok(None),
-        };
-        let name = setting.name().to_ascii_lowercase();
-        Ok(Some(match setting.kind() {
-            VariableSetKind::ResetAll => Self::ResetAll,
-            VariableSetKind::Default | VariableSetKind::Reset => Self::Reset(name),
-            VariableSetKind::Current => Self::Set(name, ProcedureSetting::Unknown),
-            VariableSetKind::Value => {
-                let mut values = Vec::new();
-                for expr in setting.arguments() {
-                    let mut writer = SqlWriter::new(ast::Dialect::Postgres);
-                    expr.emit(&mut writer).map_err(|_| {
-                        AnalysisError::unexpected_input_error("procedure setting value")
-                    })?;
-                    values.push(writer.into_sql());
-                }
-                Self::Set(name, ProcedureSetting::Values(values))
-            }
-            VariableSetKind::Multi => return Ok(None),
-        }))
+        match option {
+            FunctionOption::SecurityDefiner(value) => Ok(Some(Self::security_definer(*value))),
+            FunctionOption::Setting(setting) => Self::from_setting(setting),
+            _ => Ok(None),
+        }
+    }
+
+    fn from_setting(setting: &ast::VariableSet) -> Result<Option<Self>, AnalysisError> {
+        let name = setting.name();
+        match setting.kind() {
+            VariableSetKind::ResetAll => Ok(Some(Self::reset_all())),
+            VariableSetKind::Default | VariableSetKind::Reset => Ok(Some(Self::reset(name))),
+            VariableSetKind::Current => Ok(Some(Self::set(name, ProcedureSetting::unknown()))),
+            VariableSetKind::Value => Ok(Some(Self::set(
+                name,
+                ProcedureSetting::try_from(setting.arguments().as_slice())?,
+            ))),
+            VariableSetKind::Multi => Ok(None),
+        }
+    }
+
+    pub(super) fn apply_to(&self, definition: &mut ProcedureMetadata) {
+        match self {
+            Self::SecurityDefiner(enabled) => definition.set_procedure_security_definer(*enabled),
+            Self::Set(name, value) => definition.set_procedure_setting(name, value),
+            Self::Reset(name) => definition.reset_procedure_setting(name),
+            Self::ResetAll => definition.reset_procedure_settings(),
+        }
+    }
+}
+
+impl TryFrom<&FunctionOption> for ProcedureAttribute {
+    type Error = AnalysisError;
+    fn try_from(option: &FunctionOption) -> Result<Self, Self::Error> {
+        Self::from_option(option)?
+            .ok_or_else(|| AnalysisError::unexpected_input_error("unsupported procedure attribute"))
     }
 }
 
@@ -91,6 +133,122 @@ pub enum ProcedureAction {
     RemoveDependency(String),
 }
 
+impl TryFrom<&ProcedureChange> for ProcedureAction {
+    type Error = AnalysisError;
+    fn try_from(change: &ProcedureChange) -> Result<Self, Self::Error> {
+        match change {
+            ProcedureChange::Attributes(options) => Self::attributes(options),
+            ProcedureChange::Rename(name) => Ok(Self::rename(name)),
+            ProcedureChange::SetSchema(schema) => Ok(Self::set_schema(schema)),
+            ProcedureChange::AddDependency(extension) => Ok(Self::add_dependency(extension)),
+            ProcedureChange::RemoveDependency(extension) => Ok(Self::remove_dependency(extension)),
+        }
+    }
+}
+
+impl ProcedureAction {
+    fn attributes(options: &[FunctionOption]) -> Result<Self, AnalysisError> {
+        let mut attributes = Vec::with_capacity(options.len());
+        for option in options {
+            attributes.push(ProcedureAttribute::try_from(option)?);
+        }
+        Ok(Self::Attributes(attributes))
+    }
+    fn rename(name: &str) -> Self {
+        Self::Rename(name.to_owned())
+    }
+    fn set_schema(name: &str) -> Self {
+        Self::SetSchema(name.to_owned())
+    }
+    fn add_dependency(name: &str) -> Self {
+        Self::AddDependency(name.to_owned())
+    }
+    fn remove_dependency(name: &str) -> Self {
+        Self::RemoveDependency(name.to_owned())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ordered_attributes(&self) -> Option<&[ProcedureAttribute]> {
+        match self {
+            Self::Attributes(attributes) => Some(attributes),
+            _ => None,
+        }
+    }
+
+    fn validate(&self, context: &impl ParseContext) -> Option<AnalysisProblem> {
+        match self {
+            Self::Attributes(attributes) => Self::validate_attributes(attributes),
+            Self::AddDependency(name) | Self::RemoveDependency(name) => {
+                Self::validate_extension(name, context)
+            }
+            Self::SetSchema(schema) => Self::validate_schema(schema, context),
+            Self::Rename(_) => None,
+        }
+    }
+
+    fn validate_attributes(attributes: &[ProcedureAttribute]) -> Option<AnalysisProblem> {
+        let mut seen_security = false;
+        for attribute in attributes {
+            if attribute.changes_security() {
+                if seen_security {
+                    return Some(AnalysisProblem::alter_procedure_duplicate_attribute());
+                }
+                seen_security = true;
+            }
+        }
+        None
+    }
+
+    fn validate_extension(name: &str, context: &impl ParseContext) -> Option<AnalysisProblem> {
+        if context.extension_exists(name) {
+            None
+        } else {
+            Some(AnalysisProblem::extension_not_found(name))
+        }
+    }
+
+    fn validate_schema(schema: &str, context: &impl ParseContext) -> Option<AnalysisProblem> {
+        if context.schema_definition(schema).is_some() {
+            return None;
+        }
+        let missing =
+            OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(schema));
+        Some(AnalysisProblem::ownership_target(
+            &OwnershipLookup::not_found(&missing),
+        ))
+    }
+
+    fn destination(&self, name: &FullName) -> Option<FullName> {
+        match self {
+            Self::Rename(local) => Some(name.replace_local_name(local)),
+            Self::SetSchema(schema) => {
+                Some(name.replace_schema(&SchemaName::from(schema.as_str())))
+            }
+            _ => None,
+        }
+    }
+
+    const fn permits_same_destination(&self) -> bool {
+        matches!(self, Self::SetSchema(_))
+    }
+
+    fn apply_to(&self, definition: &mut CreateFunction) {
+        match self {
+            Self::Attributes(attributes) => Self::apply_attributes(attributes, definition),
+            Self::AddDependency(name) => definition.add_procedure_dependency(name),
+            Self::RemoveDependency(name) => definition.remove_procedure_dependency(name),
+            // The validated destination drives the identity change.
+            Self::Rename(_) | Self::SetSchema(_) => {}
+        }
+    }
+
+    fn apply_attributes(attributes: &[ProcedureAttribute], definition: &mut CreateFunction) {
+        for attribute in attributes {
+            definition.apply_procedure_attribute(attribute);
+        }
+    }
+}
+
 /// Analyzed statement including any rejected lookup or change.
 #[derive(Clone, Debug)]
 pub struct AlterProcedure {
@@ -102,6 +260,21 @@ pub struct AlterProcedure {
 }
 
 impl AlterProcedure {
+    fn new(
+        target: OwnershipLookup,
+        action: ProcedureAction,
+        problem: Option<AnalysisProblem>,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Self {
+        Self {
+            target,
+            action,
+            problem,
+            destination: None,
+            source: source.cloned(),
+        }
+    }
+
     /// Exact procedure lookup, including failures.
     pub const fn target(&self) -> &OwnershipLookup {
         &self.target
@@ -137,47 +310,16 @@ impl AlterProcedure {
             context,
         )?;
         let target = request.resolve_procedure(ast.target(), context);
-        let mut problem = if target.identity().is_none() {
+        let action = ProcedureAction::try_from(ast.change())?;
+        let problem = if target.identity().is_none() {
             Some(AnalysisProblem::ownership_target(&target))
         } else {
-            None
+            action.validate(context)
         };
-        let action = match ast.change() {
-            ProcedureChange::Attributes(options) => {
-                let attributes = ProcedureAttribute::collect_actions(options)?;
-                if problem.is_none()
-                    && attributes
-                        .iter()
-                        .filter(|a| matches!(a, ProcedureAttribute::SecurityDefiner(_)))
-                        .count()
-                        > 1
-                {
-                    problem = Some(AnalysisProblem::AlterProcedureDuplicateAttribute);
-                }
-                ProcedureAction::Attributes(attributes)
-            }
-            ProcedureChange::Rename(name) => ProcedureAction::Rename(name.clone()),
-            ProcedureChange::SetSchema(schema) => ProcedureAction::SetSchema(schema.clone()),
-            ProcedureChange::AddDependency(extension)
-            | ProcedureChange::RemoveDependency(extension) => {
-                if problem.is_none() && !context.extension_exists(extension) {
-                    problem = Some(AnalysisProblem::extension_not_found(extension));
-                }
-                if matches!(ast.change(), ProcedureChange::RemoveDependency(_)) {
-                    ProcedureAction::RemoveDependency(extension.clone())
-                } else {
-                    ProcedureAction::AddDependency(extension.clone())
-                }
-            }
-        };
-        let mut statement = Self {
-            target,
-            action,
-            problem,
-            destination: None,
-            source: context.get_source_path_with_span().cloned(),
-        };
-        statement.validate_destination(context);
+        let mut statement = Self::new(target, action, problem, context.get_source_path_with_span());
+        if statement.applicable() {
+            statement.validate_destination(context);
+        }
         if let Some(problem) = &statement.problem {
             context.report_analysis_problem(problem.clone())?;
         }
@@ -189,43 +331,15 @@ impl AlterProcedure {
             return;
         };
         let name = identity.name();
-        let destination = match &self.action {
-            ProcedureAction::Rename(local) => FullName::new(
-                &name.catalog().cloned(),
-                &name.schema().cloned(),
-                &LocalName::from(local),
-            ),
-            ProcedureAction::SetSchema(schema) => {
-                if context.schema_definition(schema).is_none() {
-                    let missing = OwnershipIdentity::named(
-                        ObjectKind::SCHEMA,
-                        &FullName::from_local_name(schema),
-                    );
-                    self.problem = Some(AnalysisProblem::ownership_target(
-                        &OwnershipLookup::not_found(&missing),
-                    ));
-                    return;
-                }
-                name.replace_schema(&SchemaName::from(schema.as_str()))
-            }
-            _ => return,
+        let Some(destination) = self.action.destination(name) else {
+            return;
         };
-        if destination == *name && matches!(self.action, ProcedureAction::SetSchema(_)) {
+        if destination == *name && self.action.permits_same_destination() {
             self.destination = Some(destination);
             return;
         }
         let moved = identity.with_name(&destination);
-        if context
-            .routine_definitions(&destination)
-            .iter()
-            .any(|definition| {
-                let existing = definition.ownership_identity(&destination);
-                context.same_catalog_signature(
-                    existing.arguments().unwrap_or_default(),
-                    moved.arguments().unwrap_or_default(),
-                )
-            })
-        {
+        if moved.conflicts_with_routine(context) {
             let span = self.source.as_ref().map(|s| *s.span()).unwrap_or_default();
             self.problem = Some(AnalysisProblem::creation(CreationProblem::routine(
                 &destination,
@@ -234,6 +348,25 @@ impl AlterProcedure {
             )));
         }
         self.destination = Some(destination);
+    }
+
+    pub(crate) fn apply_to(&self, definition: &mut CreateFunction) {
+        self.action.apply_to(definition);
+        if let Some(destination) = self.destination() {
+            definition.move_procedure(destination);
+        }
+    }
+
+    pub(crate) fn analyze_and_apply<C: ParseContext>(
+        ast: &ast::AlterProcedure,
+        mut context: C,
+    ) -> Result<AstAndContextPair<C>, AnalysisError> {
+        let statement = Self::analyze(ast, &mut context)?;
+        let context = context.apply_alter_procedure(&statement)?;
+        Ok(AstAndContextPair::new(
+            SemAst::alter_procedure(statement),
+            context,
+        ))
     }
 
     pub(crate) fn visit_references(

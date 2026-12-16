@@ -563,6 +563,10 @@ impl StatementNode {
         Self::ExtensionMembership(value)
     }
 
+    const fn alter_procedure(value: AlterProcedure) -> Self {
+        Self::AlterProcedure(value)
+    }
+
     const fn alter_function(value: AlterFunction) -> Self {
         Self::AlterFunction(value)
     }
@@ -2236,6 +2240,30 @@ pub(crate) enum ProcedureChange {
     RemoveDependency(String),
 }
 
+impl AlterProcedure {
+    const fn new(target: ObjectTarget, change: ProcedureChange) -> Self {
+        Self { target, change }
+    }
+}
+
+impl ProcedureChange {
+    const fn attributes(options: Vec<ddl::FunctionOption>) -> Self {
+        Self::Attributes(options)
+    }
+    fn rename(name: &str) -> Self {
+        Self::Rename(name.to_owned())
+    }
+    fn set_schema(name: &str) -> Self {
+        Self::SetSchema(name.to_owned())
+    }
+    fn add_dependency(name: &str) -> Self {
+        Self::AddDependency(name.to_owned())
+    }
+    fn remove_dependency(name: &str) -> Self {
+        Self::RemoveDependency(name.to_owned())
+    }
+}
+
 #[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct AlterFunction {
     target: ObjectTarget,
@@ -2457,12 +2485,20 @@ impl ConstraintExtras {
     }
 }
 
+impl ObjectTarget {
+    pub(crate) fn has_modeless_signature(&self) -> bool {
+        self.argument_types
+            .as_ref()
+            .is_some_and(|args| args.iter().all(|arg| !arg.has_mode()))
+    }
+}
+
 impl ObjectArgument {
     pub(crate) const fn is_type_only(&self) -> bool {
         self.mode.is_none() && self.name.is_none()
     }
 
-    pub(crate) const fn has_mode(&self) -> bool {
+    const fn has_mode(&self) -> bool {
         self.mode.is_some()
     }
 

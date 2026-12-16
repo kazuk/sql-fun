@@ -224,6 +224,13 @@ impl OverloadVariant {
         None
     }
 
+    pub(crate) fn all_parameter_types(&self) -> Vec<Option<TypeReference>> {
+        self.params
+            .iter()
+            .map(|param| param.get_type().cloned())
+            .collect()
+    }
+
     pub(crate) fn identity_arguments(&self) -> Vec<Option<TypeReference>> {
         self.params
             .iter()

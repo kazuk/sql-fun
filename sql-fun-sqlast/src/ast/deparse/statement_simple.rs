@@ -5,6 +5,7 @@ use crate::ast::{
     Sequence, SyntaxOption, SyntaxValue, VariableSet, VariableSetKind, View, ViewCheckOption,
     create_cast::{CastContext, CastMethod, CreateCast},
     create_transform::CreateTransform,
+    ddl::FunctionOption,
     deparse::{DeparseError, SqlEmit, SqlWriter},
     drop_cast::DropCast,
 };
@@ -890,32 +891,40 @@ impl SqlEmit for AlterProcedure {
     fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         writer.postgres_only("ALTER PROCEDURE")?;
         writer.sql("ALTER PROCEDURE ");
-        self.target.emit_named_target(writer)?;
-        match &self.change {
-            ProcedureChange::Attributes(options) => {
-                for option in options {
-                    writer.sql(" ");
-                    option.emit(writer)?;
-                }
-                Ok(())
-            }
-            ProcedureChange::Rename(name) => {
-                writer.sql(" RENAME TO ");
-                writer.ident(name)
-            }
-            ProcedureChange::SetSchema(schema) => {
-                writer.sql(" SET SCHEMA ");
-                writer.ident(schema)
-            }
-            ProcedureChange::RemoveDependency(extension) => {
-                writer.sql(" NO DEPENDS ON EXTENSION ");
-                writer.ident(extension)
-            }
-            ProcedureChange::AddDependency(extension) => {
-                writer.sql(" DEPENDS ON EXTENSION ");
-                writer.ident(extension)
+        self.target().emit_named_target(writer)?;
+        self.change().emit(writer)
+    }
+}
+
+impl SqlEmit for ProcedureChange {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        match self {
+            Self::Attributes(options) => Self::emit_attributes(options, writer),
+            Self::Rename(name) => Self::emit_name(writer, " RENAME TO ", name),
+            Self::SetSchema(name) => Self::emit_name(writer, " SET SCHEMA ", name),
+            Self::AddDependency(name) => Self::emit_name(writer, " DEPENDS ON EXTENSION ", name),
+            Self::RemoveDependency(name) => {
+                Self::emit_name(writer, " NO DEPENDS ON EXTENSION ", name)
             }
         }
+    }
+}
+
+impl ProcedureChange {
+    fn emit_name(writer: &mut SqlWriter, prefix: &str, name: &str) -> Result<(), DeparseError> {
+        writer.sql(prefix);
+        writer.ident(name)
+    }
+
+    fn emit_attributes(
+        options: &[FunctionOption],
+        writer: &mut SqlWriter,
+    ) -> Result<(), DeparseError> {
+        for option in options {
+            writer.sql(" ");
+            option.emit(writer)?;
+        }
+        Ok(())
     }
 }
 

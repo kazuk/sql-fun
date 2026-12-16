@@ -1,5 +1,20 @@
 [
   {
+    "name": "removed_transform_can_be_recreated",
+    "sql": "CREATE TRANSFORM FOR smallint LANGUAGE internal (FROM SQL WITH FUNCTION public.transform_from(internal))",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "detached_transform_survives_owner_drop",
+    "sql": "ALTER EXTENSION member_probe ADD TRANSFORM FOR smallint LANGUAGE sql",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "same_language_other_type_survives_owner_drop",
+    "sql": "ALTER EXTENSION member_probe ADD TRANSFORM FOR bigint LANGUAGE internal",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
     "name": "member_schema_external_table_blocks_restrict",
     "sql": "DROP EXTENSION schema_probe RESTRICT",
     "expected": {"diagnostics": ["drop_extension_dependency"], "columns": []}

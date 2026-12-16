@@ -211,7 +211,7 @@ pub(super) struct SchemaCatalog {
     comments: TrieMap<(ObjectKind, String)>,
     views: ViewInformationCollection,
     // Concrete TypeReference spelling preserves canonical FullName + array identity.
-    transforms: std::collections::HashMap<TransformIdentity, TransformDefinition>,
+    transforms: std::collections::HashMap<TransformIdentity, Option<TransformDefinition>>,
     casts: std::collections::HashMap<
         TypeReference,
         std::collections::HashMap<TypeReference, Option<CastDefinition>>,

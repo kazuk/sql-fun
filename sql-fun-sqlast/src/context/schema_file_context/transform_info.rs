@@ -1,20 +1,23 @@
 use crate::{
     context::{
-        SchemaFileContext, TransformationInfoRead, TransformationInfoWrite,
+        ExtensionInfoRead, SchemaFileContext, TransformationInfoRead, TransformationInfoWrite,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
         },
         schema_file_context::SchemaCatalog,
     },
-    sem::{AnalysisError, OwnershipIdentity, TransformDefinition, TransformIdentity},
+    sem::{
+        AnalysisError, ExtensionMembershipChange, OwnershipIdentity, TransformDefinition,
+        TransformIdentity,
+    },
 };
 use std::sync::Arc;
 
 impl TransformationInfoRead for SchemaCatalog {
     fn transformation(&self, identity: &TransformIdentity) -> Option<&TransformDefinition> {
         if let Some(definition) = self.transforms.get(identity) {
-            Some(definition)
+            definition.as_ref()
         } else {
             self.base.transformation(identity)
         }
@@ -48,7 +51,7 @@ impl TransformationInfoWrite for SchemaFileContext {
         }
         catalog
             .transforms
-            .insert(identity.clone(), definition.clone());
+            .insert(identity.clone(), Some(definition.clone()));
         self.record_extension_member(&identity.member());
         self
     }
@@ -128,7 +131,6 @@ mod tests {
         )));
         let mut update = schema_layer(Path::new("update.sql"), &parent);
         for sql in [
-            "DROP EXTENSION probe CASCADE",
             "ALTER EXTENSION probe ADD TRANSFORM FOR int LANGUAGE sql",
             "ALTER EXTENSION probe DROP TRANSFORM FOR bigint LANGUAGE sql",
             "CREATE OR REPLACE TRANSFORM FOR integer LANGUAGE sql (TO SQL WITH FUNCTION public.convert(internal))",
@@ -179,14 +181,15 @@ mod tests {
 }
 
 #[derive(Debug)]
-pub(super) struct DependentTransform;
+pub(super) struct DependentTransform(Arc<TransformIdentity>);
 
 impl DependentTransform {
     fn registration(identity: &TransformIdentity, kind: DependencyKind) -> DependencyRegistration {
+        let identity = Arc::new(identity.clone());
         DependencyRegistration::new(
-            DependencyIdentity::Transform(Arc::new(identity.clone())),
+            DependencyIdentity::Transform(identity.clone()),
             kind,
-            Arc::new(Self),
+            Arc::new(Self(identity)),
         )
     }
 
@@ -203,14 +206,128 @@ impl DependentTransform {
 
 impl CatalogDependent for DependentTransform {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
-        false
+        true
     }
 
     fn remove(
         &self,
-        _context: &mut SchemaFileContext,
-        _source: DependencyRemovalSource<'_>,
+        context: &mut SchemaFileContext,
+        source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        AnalysisError::raise_unexpected_input("transform removal is unsupported (#1545)")
+        let member = self.0.member();
+        if let Some(extension) = context.extension_membership(&member) {
+            let change =
+                ExtensionMembershipChange::removed(extension, &member, source.source_span());
+            context.inner.catalog.apply_extension_membership(&change);
+        }
+        context
+            .inner
+            .catalog
+            .transforms
+            .insert((*self.0).clone(), None);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod removal_tests {
+    use crate::{
+        context::{
+            BaseParseContext, ExtensionInfoRead, ParseContext, TransformationInfoRead,
+            dependency::DependencyIdentity,
+        },
+        sem::SemAst,
+        test_helpers::{
+            ownership::{apply_ownership_sql, installed_transform, ownership_context},
+            schema_creation::{apply, child},
+        },
+    };
+    use std::sync::Arc;
+
+    #[rstest::rstest]
+    #[case::direct("DROP EXTENSION probe CASCADE")]
+    #[case::indirect(
+        "CREATE TABLE public.root (id integer);
+        CREATE SEQUENCE public.seq OWNED BY public.root.id;
+        ALTER EXTENSION probe ADD SEQUENCE public.seq;
+        DROP TABLE public.root CASCADE"
+    )]
+    fn removal_masks_inherited_transform_and_clears_edges(
+        #[case] sql: &str,
+    ) -> testresult::TestResult {
+        let (parent, definition) = installed_transform()?;
+        let identity = definition.identity();
+        let key = DependencyIdentity::Transform(Arc::new(identity.clone()));
+        let removed = apply(child(parent.clone()), sql)?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        assert!(removed.transformation(identity).is_none());
+        assert_eq!(removed.extension_membership(&identity.member()), None);
+        assert!(removed.dependency_targets(&key).is_empty());
+        assert!(parent.transformation(identity).is_some());
+        assert_eq!(parent.dependency_targets(&key).len(), 5);
+        for target in parent.dependency_targets(&key) {
+            assert!(
+                parent
+                    .registered_dependents(target)
+                    .iter()
+                    .any(|edge| edge.dependent() == &key)
+            );
+            assert!(
+                removed
+                    .registered_dependents(target)
+                    .iter()
+                    .all(|edge| edge.dependent() != &key)
+            );
+        }
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::attached(true)]
+    #[case::detached(false)]
+    fn type_recreation_binds_a_new_transform(#[case] attached: bool) -> testresult::TestResult {
+        let create_type = "CREATE TYPE public.shade AS ENUM ('blue')";
+        let create_transform = "CREATE TRANSFORM FOR public.shade LANGUAGE sql (FROM SQL WITH FUNCTION public.convert(internal))";
+        let context = apply(
+            ownership_context(),
+            "CREATE FUNCTION public.convert(internal) RETURNS internal LANGUAGE internal IMMUTABLE AS 'varchar_support'",
+        )?;
+        let context = apply(context, create_type)?;
+        let first = apply_ownership_sql(context, create_transform)?;
+        let SemAst::CreateTransform(statement) = first.ast() else {
+            unreachable!()
+        };
+        let old = statement.definition().unwrap().identity().clone();
+        let mut context = first.into_context();
+        context.enter_extension_script("probe", Some("public"));
+        let context = apply(
+            child(context.freeze()),
+            "ALTER EXTENSION probe ADD TRANSFORM FOR public.shade LANGUAGE sql",
+        )?;
+        let parent = if attached {
+            context
+        } else {
+            apply(
+                context,
+                "ALTER EXTENSION probe DROP TRANSFORM FOR public.shade LANGUAGE sql",
+            )?
+        }
+        .freeze();
+        let rejected = apply(child(parent.clone()), "DROP TYPE public.shade RESTRICT")?;
+        assert!(!rejected.problems().is_empty());
+        assert!(rejected.transformation(&old).is_some());
+        let removed = apply(child(parent), "DROP TYPE public.shade CASCADE")?;
+        assert!(removed.transformation(&old).is_none());
+        assert_eq!(removed.extension_exists("probe"), !attached);
+        let recreated = apply_ownership_sql(apply(removed, create_type)?, create_transform)?;
+        let SemAst::CreateTransform(statement) = recreated.ast() else {
+            unreachable!()
+        };
+        let new = statement.definition().unwrap().identity().clone();
+        assert_ne!(old, new);
+        let context = recreated.into_context();
+        assert!(context.transformation(&old).is_none());
+        assert!(context.transformation(&new).is_some());
+        Ok(())
     }
 }

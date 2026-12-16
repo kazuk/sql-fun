@@ -4,7 +4,7 @@ use crate::{
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, FromClause, FuncCallArgs, FuncCallExpr, FunctionModifiers,
+        AnalysisError, AnalysisProblem, FromClause, FuncCallArgs, FuncCallExpr,
         FunctionOverloadCollection, OverloadVariant, ScalarAnalysisContext, SemScalarExpr,
         WithClause,
         parameter_resolution::ParameterResolution,
@@ -12,7 +12,10 @@ use crate::{
         type_system::{ArgumentBindingCollection, SelectionFailure},
     },
 };
-use ::sql_fun_core::IVec;
+use ::sql_fun_core::{
+    IVec,
+    analysis_problem::{ProcedureCallFailure, StringSpan},
+};
 
 /// PostgreSQL CALL with arguments retained in supplied order.
 #[derive(Debug, Clone)]
@@ -37,19 +40,67 @@ pub enum ProcedureBinding {
     /// Several signatures ranked equally.
     Ambiguous,
     /// Selection depends on parameter types.
-    Deferred,
+    Deferred(Vec<ProcedureCandidate>),
 }
 
-struct Candidate {
+impl ProcedureBinding {
+    fn resolved(target: &ProcedureCandidate) -> Self {
+        Self::Resolved(target.name.clone(), Box::new(target.declaration.clone()))
+    }
+    const fn missing() -> Self {
+        Self::Missing
+    }
+    const fn wrong_kind() -> Self {
+        Self::WrongKind
+    }
+    const fn invalid_arguments() -> Self {
+        Self::InvalidArguments
+    }
+    const fn ambiguous() -> Self {
+        Self::Ambiguous
+    }
+    fn deferred(candidates: Candidates) -> Self {
+        Self::Deferred(candidates.targets)
+    }
+
+    fn failure(&self, name: &FullName) -> Option<ProcedureCallFailure> {
+        match self {
+            Self::Missing => Some(ProcedureCallFailure::missing(name)),
+            Self::WrongKind => Some(ProcedureCallFailure::wrong_kind(name)),
+            Self::InvalidArguments => Some(ProcedureCallFailure::invalid_arguments(name)),
+            Self::Ambiguous => Some(ProcedureCallFailure::ambiguous(name)),
+            Self::Resolved(..) | Self::Deferred(_) => None,
+        }
+    }
+}
+
+/// A visible declaration retained while argument types are unresolved.
+#[derive(Debug, Clone)]
+pub struct ProcedureCandidate {
     name: FullName,
     declaration: OverloadVariant,
     procedure: bool,
 }
 
+impl ProcedureCandidate {
+    /// Qualified routine name.
+    pub const fn name(&self) -> &FullName {
+        &self.name
+    }
+    /// Original signature including output positions.
+    pub const fn declaration(&self) -> &OverloadVariant {
+        &self.declaration
+    }
+    /// Whether the declaration can be invoked by CALL if selected.
+    pub const fn is_procedure(&self) -> bool {
+        self.procedure
+    }
+}
+
 #[derive(Default)]
 struct Candidates {
     signatures: FunctionOverloadCollection,
-    targets: Vec<Candidate>,
+    targets: Vec<ProcedureCandidate>,
 }
 
 impl Candidates {
@@ -65,13 +116,34 @@ impl Candidates {
         result
     }
 
-    fn procedure_signatures(&self) -> Vec<OverloadVariant> {
-        self.signatures
-            .iter()
-            .zip(&self.targets)
-            .filter(|(_, target)| target.procedure)
-            .map(|(signature, _)| signature.clone())
-            .collect()
+    fn infer(
+        &self,
+        context: &mut impl ParseContext,
+        cache: &mut CacheContext,
+        name: &FullName,
+        arguments: &mut [SemScalarExpr],
+        types: &ArgumentBindingCollection,
+        valid: bool,
+    ) -> Result<(), AnalysisError> {
+        // Even a known result type can hide a parameter in a cast or subexpression.
+        let signatures = if valid
+            && arguments.iter().any(SemScalarExpr::requires_argument_type)
+            && self.targets.iter().any(ProcedureCandidate::is_procedure)
+        {
+            self.signatures
+                .routine_signatures(context, types, |index| self.targets[index].procedure)
+        } else {
+            Vec::new()
+        };
+        let constraints = ParameterResolution::infer_procedure(
+            arguments,
+            context,
+            cache,
+            &name.to_string(),
+            &signatures,
+        )?;
+        context.set_parameter_constraints(&constraints);
+        Ok(())
     }
 
     fn include(&mut self, context: &impl ParseContext, name: &FullName) {
@@ -88,7 +160,7 @@ impl Candidates {
                     continue;
                 }
                 self.signatures.push(&signature);
-                self.targets.push(Candidate {
+                self.targets.push(ProcedureCandidate {
                     name: name.clone(),
                     declaration: declaration.clone(),
                     procedure: definition.is_procedure(),
@@ -122,11 +194,22 @@ impl ProcedureCall {
         cache: &mut CacheContext,
     ) -> Result<Self, AnalysisError> {
         let name = FullName::from_ast_name(ast.name())?;
-        let arguments = SemScalarExpr::from_ast_scalar_list(
+        let mut arguments = SemScalarExpr::from_ast_scalar_list(
             ast.arguments(),
             context,
             &ScalarAnalysisContext::new(&WithClause::default(), &FromClause::default()),
         )?;
+        let invalid = FuncCallExpr::validate_supplied_notation(
+            context,
+            &arguments,
+            ast.argument_locations(),
+        )?;
+        let candidates = Candidates::lookup(context, &name);
+        let types = ArgumentBindingCollection::from_expr_list(&arguments)
+            .with_explicit_variadic(ast.variadic());
+        let problem = candidates.signatures.binding_problem(&types);
+        let valid = !invalid && problem.is_none();
+        candidates.infer(context, cache, &name, &mut arguments, &types, valid)?;
         let mut call = Self {
             name,
             arguments: arguments
@@ -135,82 +218,60 @@ impl ProcedureCall {
                 .map(|(position, arg)| FuncCallArgs::new(arg, &None).at_position(position))
                 .collect::<Vec<_>>()
                 .into(),
-            binding: ProcedureBinding::InvalidArguments,
+            binding: ProcedureBinding::invalid_arguments(),
             variadic: ast.variadic(),
         };
-        if FuncCallExpr::validate_supplied_notation(context, &arguments, ast.argument_locations())?
-        {
-            return Ok(call);
-        }
-        let candidates = Candidates::lookup(context, &call.name);
-        let types = ArgumentBindingCollection::from_expr_list(&arguments)
-            .with_explicit_variadic(call.variadic);
-        if let Some(problem) = candidates.signatures.binding_problem(&types) {
+        if !invalid && let Some(problem) = problem {
             context.report_analysis_problem(AnalysisProblem::call_argument(problem))?;
-            return Ok(call);
         }
-        call.binding = call.resolve(context, cache, candidates, arguments, &types)?;
-        let message = match call.binding {
-            ProcedureBinding::Missing => format!("Procedure {} does not exist", call.name),
-            ProcedureBinding::WrongKind => format!("{} is not a procedure", call.name),
-            ProcedureBinding::InvalidArguments => format!(
-                "No matching procedure for the supplied arguments to {}",
-                call.name
-            ),
-            ProcedureBinding::Ambiguous => format!("Procedure call {} is ambiguous", call.name),
-            _ => return Ok(call),
-        };
-        context.report_analysis_problem(AnalysisProblem::ProcedureCall(
-            message,
-            ast.location().map(|span| {
-                ::sql_fun_core::analysis_problem::StringSpan::new(span.offset(), span.len())
-            }),
-        ))?;
+        if valid {
+            call.binding = call.resolve(context, candidates, arguments)?;
+            if let Some(failure) = call.binding.failure(&call.name) {
+                let span = ast
+                    .location()
+                    .map(|span| StringSpan::new(span.offset(), span.len()));
+                context.report_analysis_problem(AnalysisProblem::procedure_call(failure, span))?;
+            }
+        }
         Ok(call)
     }
 
     fn resolve(
         &mut self,
         context: &mut impl ParseContext,
-        cache: &mut CacheContext,
         candidates: Candidates,
         arguments: Vec<SemScalarExpr>,
-        types: &ArgumentBindingCollection,
     ) -> Result<ProcedureBinding, AnalysisError> {
         if candidates.signatures.is_empty() {
             return Ok(if context.get_function_by_name(&self.name).is_some() {
-                ProcedureBinding::WrongKind
+                ProcedureBinding::wrong_kind()
             } else {
-                ProcedureBinding::Missing
+                ProcedureBinding::missing()
             });
         }
         if arguments.iter().any(SemScalarExpr::requires_argument_type) {
-            let procedures = candidates.procedure_signatures();
-            if procedures.is_empty() {
-                return Ok(ProcedureBinding::WrongKind);
-            }
-            let mut invocation = FuncCallExpr::new(&self.name, &None, &self.arguments);
-            let mut modifiers = FunctionModifiers::default();
-            modifiers.set_flags(false, false, self.variadic, false);
-            invocation.set_modifiers(modifiers);
-            invocation.set_candidates(Some(procedures));
-            let mut expression = SemScalarExpr::function_call(&invocation);
-            let constraints =
-                ParameterResolution::infer_expression(&mut expression, context, cache)?;
-            context.set_parameter_constraints(&constraints);
-            if let Some(result) = expression.function_call_snapshot() {
-                self.arguments = result.args().clone();
-            }
-            return Ok(ProcedureBinding::Deferred);
+            return Ok(
+                if candidates
+                    .targets
+                    .iter()
+                    .any(ProcedureCandidate::is_procedure)
+                {
+                    ProcedureBinding::deferred(candidates)
+                } else {
+                    ProcedureBinding::wrong_kind()
+                },
+            );
         }
-        let selected = match candidates.signatures.select_call(context, types) {
-            Err(SelectionFailure::Ambiguous) => return Ok(ProcedureBinding::Ambiguous),
-            Err(SelectionFailure::Missing) => return Ok(ProcedureBinding::InvalidArguments),
+        let types = ArgumentBindingCollection::from_expr_list(&arguments)
+            .with_explicit_variadic(self.variadic);
+        let selected = match candidates.signatures.select_call(context, &types) {
+            Err(SelectionFailure::Ambiguous) => return Ok(ProcedureBinding::ambiguous()),
+            Err(SelectionFailure::Missing) => return Ok(ProcedureBinding::invalid_arguments()),
             Ok(selected) => selected,
         };
         let target = &candidates.targets[selected.index()];
         if !target.procedure {
-            return Ok(ProcedureBinding::WrongKind);
+            return Ok(ProcedureBinding::wrong_kind());
         }
         let bound = FuncCallExpr::cast_common_call_operands(
             context,
@@ -221,10 +282,7 @@ impl ProcedureCall {
             selected.common_inputs(),
         )?;
         self.arguments = target.declaration.restore_call_modes(&bound);
-        Ok(ProcedureBinding::Resolved(
-            target.name.clone(),
-            Box::new(target.declaration.clone()),
-        ))
+        Ok(ProcedureBinding::resolved(target))
     }
 }
 
@@ -232,7 +290,7 @@ impl ProcedureCall {
 mod tests {
     use crate::{
         sem::{ProcedureBinding, SemAst},
-        test_helpers::{schema_creation, statements::resolve_postgres},
+        test_helpers::{common_types, schema_creation, statements::resolve_postgres},
     };
 
     #[test]
@@ -294,7 +352,10 @@ mod tests {
         let SemAst::Call(call) = resolve_postgres("CALL public.p($1)", &mut context)? else {
             panic!("expected CALL")
         };
-        assert!(matches!(call.binding(), ProcedureBinding::Deferred));
+        assert!(
+            matches!(call.binding(), ProcedureBinding::Resolved(..)),
+            "{call:?}"
+        );
         let constraints = context.parameter_constraints();
         assert!(constraints.allows(&BTreeMap::from([(1, PgBuiltInType::int4())])));
         assert!(!constraints.allows(&BTreeMap::from([(1, PgBuiltInType::text())])));
@@ -318,6 +379,120 @@ mod tests {
             panic!("{call:?}")
         };
         assert_eq!(name, &FullName::with_schema("public", "p"));
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::cast("CALL public.p($1::integer)")]
+    #[case::nested("CALL public.p(($1::integer + 1)::integer)")]
+    fn collects_typed_arguments(#[case] sql: &str) -> ::testresult::TestResult {
+        use crate::sem::ParseContext;
+        let mut context = schema_creation::postgres(
+            "CREATE PROCEDURE public.p(x integer) LANGUAGE sql AS 'SELECT 1'",
+        )?;
+        let SemAst::Call(call) = resolve_postgres(sql, &mut context)? else {
+            panic!("expected CALL")
+        };
+        assert!(
+            matches!(call.binding(), ProcedureBinding::Resolved(..)),
+            "{call:?}"
+        );
+        assert!(context.parameter_constraints().parameter(1).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn inferred_named_outputs_keep_modes() -> ::testresult::TestResult {
+        use crate::sem::FunctionParam;
+        let mut context = schema_creation::postgres(
+            "CREATE PROCEDURE public.p(INOUT x integer, OUT y text) LANGUAGE sql AS 'SELECT x, x::text'",
+        )?;
+        let SemAst::Call(call) = resolve_postgres("CALL p(y => $2, x => $1)", &mut context)? else {
+            panic!("expected CALL")
+        };
+        assert!(
+            matches!(call.binding(), ProcedureBinding::Resolved(..)),
+            "{call:?}"
+        );
+        assert!(matches!(
+            call.arguments()[0].arg_definition(),
+            Some(FunctionParam::Out(_))
+        ));
+        assert!(matches!(
+            call.arguments()[1].arg_definition(),
+            Some(FunctionParam::InOut(_))
+        ));
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::concrete("CALL f(1)", None, false)]
+    #[case::hint("CALL f($1)", Some("int4"), false)]
+    #[case::qualified("CALL public.f($1)", Some("int4"), true)]
+    #[case::bigint("CALL f($1)", Some("int8"), true)]
+    #[case::inferred("CALL f($1)", None, true)]
+    fn competing_kinds(
+        #[case] sql: &str,
+        #[case] hint: Option<&str>,
+        #[case] procedure: bool,
+    ) -> ::testresult::TestResult {
+        use crate::{
+            context::ParameterTypeHintWrite,
+            names::SchemaName,
+            sem::{ParseContext, PgBuiltInType},
+        };
+        use std::collections::BTreeMap;
+        let mut context = schema_creation::apply(
+            schema_creation::child(common_types::context().freeze()),
+            "CREATE SCHEMA other; CREATE FUNCTION other.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1'; CREATE PROCEDURE public.f(integer) LANGUAGE sql AS 'SELECT 1'; CREATE PROCEDURE public.f(bigint) LANGUAGE sql AS 'SELECT 1'",
+        )?;
+        context.set_search_path(&[SchemaName::from("other"), SchemaName::from("public")]);
+        if hint.is_some() {
+            context.setup_typehinting(&[hint])?;
+        }
+        let SemAst::Call(call) = resolve_postgres(sql, &mut context)? else {
+            panic!("expected CALL")
+        };
+        if sql.contains("$1") {
+            assert!(context.parameter_constraints().parameter(1).is_some());
+        }
+        if sql == "CALL f($1)" && hint.is_none() {
+            let constraints = context.parameter_constraints();
+            assert!(!constraints.allows(&BTreeMap::from([(1, PgBuiltInType::int4())])));
+            assert!(constraints.allows(&BTreeMap::from([(1, PgBuiltInType::int8())])));
+        }
+        if procedure {
+            assert!(
+                matches!(call.binding(), ProcedureBinding::Resolved(..)),
+                "{call:?}"
+            );
+        } else {
+            assert!(
+                matches!(call.binding(), ProcedureBinding::WrongKind),
+                "{call:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn unresolved_choice_preserves_qualified_candidates() -> ::testresult::TestResult {
+        use crate::names::FullName;
+        let mut context = schema_creation::postgres(
+            "CREATE PROCEDURE public.p(integer) LANGUAGE sql AS 'SELECT 1'; \
+             CREATE PROCEDURE public.p(text) LANGUAGE sql AS 'SELECT 1'",
+        )?;
+        let SemAst::Call(call) = resolve_postgres("CALL public.p($1)", &mut context)? else {
+            panic!("expected CALL")
+        };
+        let ProcedureBinding::Deferred(candidates) = call.binding() else {
+            panic!("{call:?}")
+        };
+        assert_eq!(candidates.len(), 2);
+        assert!(candidates.iter().all(|candidate| candidate.is_procedure()
+            && candidate.name() == &FullName::with_schema("public", "p")));
+        assert_ne!(candidates[0].declaration(), candidates[1].declaration());
+        assert!(call.arguments()[0].arg_definition().is_none());
         Ok(())
     }
 }

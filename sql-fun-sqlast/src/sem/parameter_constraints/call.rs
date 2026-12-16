@@ -139,13 +139,29 @@ pub(crate) fn local_binding_domains(
     inputs: &[InputTypeConstraint],
 ) -> Vec<(InputTypeConstraint, InputTypeConstraint)> {
     let facts = CallFacts::prepare(context, cache, signatures, inputs);
+    let permitted = if signatures.iter().any(Signature::rank_only) {
+        Some(facts.alternatives(inputs, &InputTypeConstraint::any()))
+    } else {
+        None
+    };
     let signatures = facts.signatures(inputs);
     (0..inputs.len())
         .map(|index| {
             let mut accepted = Vec::new();
             let mut identity = Vec::new();
             for signature in &signatures.0 {
+                if signature.signature.rank_only() {
+                    continue;
+                }
                 for source in inputs[index].admissible_types().unwrap_or(&[]) {
+                    if let Some(alternatives) = &permitted
+                        && !alternatives.iter().any(|alternative| {
+                            alternative.domains[index].allows(source)
+                                && !alternative.excluded[index].contains(source)
+                        })
+                    {
+                        continue;
+                    }
                     if signature.score(source, index).is_some() {
                         accepted.push(source.clone());
                         if source.as_ref() == &signature.signature.inputs()[index] {
@@ -1311,7 +1327,9 @@ fn combine(
         let Some(candidate) = scores.unique_best() else {
             return;
         };
-        alternatives.push(signatures.alternative(candidate, domains, excluded));
+        if !signatures.0[candidate].signature.rank_only() {
+            alternatives.push(signatures.alternative(candidate, domains, excluded));
+        }
         return;
     }
     for choice in &choices[index] {

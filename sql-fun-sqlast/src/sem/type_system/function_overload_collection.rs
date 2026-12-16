@@ -430,8 +430,17 @@ impl FunctionOverloadCollection {
         catalog: &impl ParseContext,
         arguments: &ArgumentBindingCollection,
     ) -> Vec<Signature> {
+        self.routine_signatures(catalog, arguments, |_| true)
+    }
+
+    pub(crate) fn routine_signatures(
+        &self,
+        catalog: &impl ParseContext,
+        arguments: &ArgumentBindingCollection,
+        callable: impl Fn(usize) -> bool,
+    ) -> Vec<Signature> {
         let mut signatures = Vec::new();
-        for overload in &self.overloads {
+        for (index, overload) in self.overloads.iter().enumerate() {
             let mut overload = overload.clone();
             let Ok(bindings) = overload.bind_args(arguments.clone()) else {
                 continue;
@@ -452,7 +461,7 @@ impl FunctionOverloadCollection {
                     && let Some(template) =
                         Signature::compatible_function_template(&inputs, &result)
                 {
-                    signatures.push(template);
+                    signatures.push(template.with_rank_only(!callable(index)));
                     continue;
                 }
             }
@@ -467,6 +476,7 @@ impl FunctionOverloadCollection {
                 &declared_bindings,
                 arguments.has_call_notation(),
             ) {
+                let signature = signature.with_rank_only(!callable(index));
                 signatures.push(if arguments.has_call_notation() {
                     signature.with_simple_identity()
                 } else {

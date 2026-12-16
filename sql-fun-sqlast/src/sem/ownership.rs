@@ -228,6 +228,14 @@ impl OwnershipIdentity {
 
 impl std::fmt::Display for OwnershipIdentity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.kind == ObjectKind::TRANSFORM
+            && let Some([ty]) = self.arguments()
+        {
+            let ty = ty
+                .as_ref()
+                .map_or_else(|| "unresolved type".to_owned(), ToString::to_string);
+            return write!(f, "transform for {ty} language {}", self.name);
+        }
         if self.kind == ObjectKind::CAST
             && let Some([source, target]) = self.arguments()
         {

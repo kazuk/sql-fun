@@ -734,12 +734,11 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::TransformationInfoRead for $context {
-            fn transformation_exists(
+            fn transformation(
                 &self,
-                data_type: &crate::sem::TypeReference,
-                language: &str,
-            ) -> bool {
-                self.$catalog().transformation_exists(data_type, language)
+                identity: &crate::sem::TransformIdentity,
+            ) -> Option<&crate::sem::TransformDefinition> {
+                self.$catalog().transformation(identity)
             }
         }
 

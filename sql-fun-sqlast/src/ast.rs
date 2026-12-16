@@ -16,6 +16,7 @@ pub(crate) mod create_cast;
 pub(crate) mod create_language;
 pub(crate) mod create_operator;
 pub(crate) mod create_operator_class;
+pub(crate) mod create_transform;
 mod create_type;
 pub(crate) mod ddl;
 mod default_privileges;
@@ -356,6 +357,7 @@ pub(crate) enum StatementNode {
     CreateTextSearchDictionary(option_declaration::OptionDeclaration),
     AlterOperator(Box<AlterOperator>),
     DropOperator(DropOperator),
+    CreateTransform(Box<create_transform::CreateTransform>),
     DropCast(Box<drop_cast::DropCast>),
     #[allow(dead_code, reason = "CREATE CAST interpretation is deferred to #1237")]
     CreateCast(Box<create_cast::CreateCast>),

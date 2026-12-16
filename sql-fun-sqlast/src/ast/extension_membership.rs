@@ -135,8 +135,9 @@ impl ExtensionMembership {
         Some((&cast.source, &cast.target))
     }
 
-    pub(crate) const fn targets_transform(&self) -> bool {
-        self.member.kind.code() == ObjectType::ObjectTransform as u32
+    pub(crate) fn transform_target(&self) -> Option<(&TypeName, &str)> {
+        let target = self.object_target()?.transform.as_ref()?;
+        Some((&target.type_name, &target.language))
     }
 }
 

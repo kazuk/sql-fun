@@ -261,6 +261,11 @@ and unresolved-argument outcomes. The guarded reporter emits only failure
 outcomes. The existing analysis-stage code covers extension membership
 validation errors.
 
+Transform membership (#1187) adds the lookup import, return type, one resolved
+outcome and two missing outcomes. The membership reporter emits the existing
+missing-target diagnostic for an absent transform or an unresolved type or
+language. Invalid definitions use the existing analysis-stage diagnostic.
+
 Operator-family membership (#1528) adds one resolved and one missing lookup
 constructor. The existing membership reporter emits the missing-target outcome
 when the exact family cannot be resolved.

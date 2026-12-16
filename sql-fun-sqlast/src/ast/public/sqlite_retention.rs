@@ -313,6 +313,7 @@ impl RetainSqliteTypes for StatementNode {
             | Self::CreateAggregate(_)
             | Self::DropOperator(_)
             | Self::DropCast(_)
+            | Self::CreateTransform(_)
             | Self::CreateCast(_)
             | Self::CreateLanguage(_)
             | Self::CreateAccessMethod(_)

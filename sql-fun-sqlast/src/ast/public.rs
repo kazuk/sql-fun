@@ -109,6 +109,8 @@ impl Statement {
 pub enum StatementKind {
     /// Unresolved PostgreSQL NOTIFY syntax; semantic analysis is separate.
     Notify,
+    /// PostgreSQL procedure invocation.
+    Call,
     /// PostgreSQL anonymous code block.
     Do,
     /// A PostgreSQL grant of object privileges or role membership.
@@ -267,6 +269,7 @@ impl std::fmt::Display for StatementKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Notify => "NOTIFY",
+            Self::Call => "CALL",
             Self::Do => "DO",
             Self::Grant => "GRANT",
             Self::Revoke => "REVOKE",
@@ -524,6 +527,7 @@ impl StatementNode {
     pub(super) const fn kind(&self) -> StatementKind {
         match self {
             Self::Notify(_) => StatementKind::notify(),
+            Self::Call(_) => StatementKind::Call,
             Self::Do(_) => StatementKind::Do,
             Self::ObjectPrivileges(value) => StatementKind::privilege_action(value.is_grant()),
             Self::RoleMembership(value) => StatementKind::privilege_action(value.is_grant()),

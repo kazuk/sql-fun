@@ -587,6 +587,8 @@ pub enum AnalysisProblem {
     InvalidLanguageDeclaration(String, Option<StringSpan>),
     /// A domain cast is recorded but ignored by PostgreSQL coercion.
     IgnoredDomainCast(String, Option<StringSpan>),
+    /// PostgreSQL CALL target resolution failed.
+    ProcedureCall(String, Option<StringSpan>),
     /// PostgreSQL DO has an opaque body with no modeled catalog effects.
     OpaqueDoBody(Option<StringSpan>),
     /// ALTER OWNER target or role lookup failed.
@@ -1116,6 +1118,7 @@ impl AnalysisProblem {
             Self::UnverifiedBinaryCastCompatibility(_) => "unverified_binary_cast_compatibility",
             Self::InvalidLanguageDeclaration(..) => "invalid_language_declaration",
             Self::IgnoredDomainCast(..) => "ignored_domain_cast",
+            Self::ProcedureCall(..) => "procedure_call_failed",
             Self::OpaqueDoBody(_) => "opaque_do_body",
             Self::InvalidBaseType(_) => "base_type_invalid_definition",
             Self::Trigger(_) => "trigger_invalid_definition",
@@ -1195,6 +1198,7 @@ impl AnalysisProblem {
             | Self::InvalidCastDeclaration(_, span)
             | Self::UnverifiedBinaryCastCompatibility(span)
             | Self::IgnoredDomainCast(_, span)
+            | Self::ProcedureCall(_, span)
             | Self::OpaqueDoBody(span) => *span,
             Self::NameResolution(problem) => problem.statement_relative_span(),
             Self::CallArgument(problem) => problem.statement_relative_span(),
@@ -1258,7 +1262,7 @@ impl AnalysisProblem {
             | Self::CrossDatabaseOperatorReference(_) => {
                 DiagnosticMetadata::from(self.diagnostic_message())
             }
-            Self::OpaqueDoBody(span) => {
+            Self::ProcedureCall(_, span) | Self::OpaqueDoBody(span) => {
                 let mut metadata = DiagnosticMetadata::from(self.diagnostic_message());
                 if let Some(span) = span {
                     metadata = metadata.with_label("opaque DO statement", *span);
@@ -1451,6 +1455,7 @@ Self::InvalidUserMapping(problem) => problem.diagnostic_message(),
             | Self::InvalidLanguageDeclaration(message, _)
             | Self::InvalidCastDeclaration(message, _)
             | Self::IgnoredDomainCast(message, _)
+            | Self::ProcedureCall(message, _)
             | Self::InvalidOperatorFamilyDeclaration(message) => message.clone(),
             Self::UnverifiedBinaryCastCompatibility(_) => "sql-fun has not verified ABI or binary representation compatibility for this cast. Successful analysis does not guarantee runtime compatibility.".to_owned(),
             Self::OpaqueDoBody(_) => "The DO body is opaque. sql-fun does not analyze or execute it. Subsequent analysis does not reflect its catalog effects.".to_owned(),

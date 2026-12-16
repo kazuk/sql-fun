@@ -140,8 +140,10 @@ mod row_security;
 pub use activation::{
     ActivationChange, ActivationIdentity, ActivationMode, ActivationOutcome, ActivationSelector,
 };
+mod procedure_call;
 mod sampling_method;
 mod scalar_expr;
+pub use self::procedure_call::{ProcedureBinding, ProcedureCall};
 pub(crate) mod search_path;
 mod select_statement;
 mod sem_ast_analysis;
@@ -454,6 +456,8 @@ impl From<CreateIndex> for ImplicitChange {
 /// Semantic AST for top-level statement
 #[derive(Debug, Clone)]
 pub enum SemAst {
+    /// PostgreSQL procedure invocation.
+    Call(Box<ProcedureCall>),
     /// A PostgreSQL DO statement with opaque contents and no modeled catalog effects.
     Do,
     /// An analyzed PostgreSQL operator declaration.

@@ -4,6 +4,7 @@ mod func_params;
 mod function_overload_collection;
 mod infer;
 
+pub(crate) use self::function_overload_collection::SelectionFailure;
 pub use self::{
     err::TypeError,
     func_params::FunctionParam,
@@ -14,11 +15,12 @@ pub use self::{
 use crate::{
     names::FullName,
     sem::{
-        AnalysisError, pg_type::TypeReference as PgTypeTypeReference,
+        AnalysisError, FuncCallArgs, pg_type::TypeReference as PgTypeTypeReference,
         scalar_expr::SemScalarExpr as ScalarExprSemScalarExpr, traversal::SemanticVisitor,
     },
 };
 
+use ::sql_fun_core::IVec;
 use std::{
     borrow::Cow,
     collections::VecDeque,
@@ -151,6 +153,57 @@ impl OverloadVariant {
             parameter.visit_references(visitor)?;
         }
         Ok(())
+    }
+
+    /// CALL supplies a value even for an OUT-only position. Project only the
+    /// binder's copy so the catalog retains the original modes and identity.
+    pub(crate) fn call_signature(&self) -> Self {
+        let mut signature = self.clone();
+        // The parameter solver models calls as operations with a result node.
+        // Its void node is private to inference and never becomes a result column.
+        if signature.ret_type.is_none() {
+            signature.ret_type = Some(TypeReference::from_master_type_name("void"));
+        }
+        for param in &mut signature.params {
+            if matches!(param, FunctionParam::Out(_)) {
+                *param = FunctionParam::new_input_param(
+                    &param.name().cloned(),
+                    &param.get_type().cloned(),
+                    &None,
+                );
+            }
+        }
+        signature
+    }
+
+    /// Associate output-only operands with their original declaration after casting.
+    pub(crate) fn restore_call_modes(&self, arguments: &IVec<FuncCallArgs>) -> IVec<FuncCallArgs> {
+        if !self
+            .params
+            .iter()
+            .any(|parameter| matches!(parameter, FunctionParam::Out(_)))
+        {
+            return arguments.clone();
+        }
+        arguments
+            .iter()
+            .map(|argument| {
+                let formal = if let Some(name) = argument.supplied_name() {
+                    self.params
+                        .iter()
+                        .find(|parameter| parameter.name().map(String::as_str) == Some(name))
+                } else {
+                    self.params.get(argument.position())
+                };
+                if let Some(output @ FunctionParam::Out(_)) = formal {
+                    FuncCallArgs::new(argument.arg_expr(), &Some(output.clone()))
+                        .at_position(argument.position())
+                } else {
+                    argument.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .into()
     }
 
     pub(crate) fn is_variadic(&self) -> bool {

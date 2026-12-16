@@ -18,6 +18,11 @@ impl SqlEmit for StatementNode {
     fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         with_stack(|| match self {
             Self::Notify(_) => writer.unsupported("NOTIFY"),
+            Self::Call(call) => {
+                writer.postgres_only("CALL")?;
+                writer.sql("CALL ");
+                call.emit(writer)
+            }
             Self::Do(_) => writer.unsupported("DO"),
             Self::ObjectPrivileges(value) => writer.unsupported(value.command()),
             Self::RoleMembership(value) => writer.unsupported(value.command()),

@@ -111,6 +111,13 @@ Partial attributes can include volatility,
 parallel safety, language, owner and privilege declarations. See the
 [function example](../cli/describe-object.md#functions).
 
+For a [procedure](../cli/describe-object.md#procedures), the kind is
+`Procedure`. The qualified name and ordered parameters identify the signature.
+Parameters expose `name`, `mode`, `data_type` and `has_default`. There is no
+function return type. Attributes include the resolved language, owner and
+privilege declarations when retained. A recorded language dependency uses
+the same object reference and resource ID as a listed language.
+
 An [aggregate](../cli/describe-object.md#aggregates) has kind `Aggregate`
 and uses the same signature fields as a function. When
 `attributes.value.support.status` is `present`, its `value` contains

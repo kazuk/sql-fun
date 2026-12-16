@@ -43,6 +43,21 @@ Only ALTER statements with recorded parallel safety changes contribute
 locations. Builtins may have no recorded source. Dependency lists cover
 recorded direct relationships and can be incomplete.
 
+## Procedures
+
+Run `sql-fun list-object --kind procedure` and copy the full ID of the
+overload you want. For example, for a procedure declared as `public.invoke()`:
+
+```sh
+sql-fun describe-object 'proc:public.invoke:0:!'
+```
+
+Read `definition.children.value` in declaration order for parameter names,
+modes, types and default presence. The language, owner and privilege
+declarations appear in `definition.attributes.value` when retained.
+Use `list-object --kind language` to match a language dependency in the
+selected layer. Languages do not yet have their own description provider.
+
 ## Aggregates
 
 Run `sql-fun list-object --kind aggregate` and copy the complete

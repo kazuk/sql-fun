@@ -20,7 +20,7 @@ pub use self::aggregate::{
 pub use self::function::{
     DescribeFunctionAttributes, DescribeFunctionColumn, DescribeFunctionDefinition,
     DescribeFunctionMode, DescribeFunctionParallelSafety, DescribeFunctionParameter,
-    DescribeFunctionVolatility,
+    DescribeFunctionVolatility, DescribeProcedureAttributes, DescribeProcedureDefinition,
 };
 pub use self::index::{
     DescribeIndexAttributes, DescribeIndexChildren, DescribeIndexDefinition, DescribeIndexElement,
@@ -354,6 +354,8 @@ pub enum DescribeDefinition {
     View(DescribeViewDefinition),
     /// An aggregate overload.
     Aggregate(DescribeAggregateDefinition),
+    /// A procedure overload.
+    Procedure(DescribeProcedureDefinition),
     /// A function overload.
     Function(DescribeFunctionDefinition),
     /// A sequence.

@@ -2,6 +2,67 @@ use crate::payloads::{
     DescribeDefinition, DescribeMetadata, DescribePrivilegeDeclaration, DescribeTypeReference,
 };
 
+/// Typed definition of a procedure.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize, ::derive_getters::Getters)]
+pub struct DescribeProcedureDefinition {
+    /// The retained subset of the procedure's properties.
+    attributes: DescribeMetadata<DescribeProcedureAttributes>,
+    /// Parameters in declaration order.
+    children: DescribeMetadata<Vec<DescribeFunctionParameter>>,
+}
+
+impl
+    From<(
+        DescribeMetadata<DescribeProcedureAttributes>,
+        DescribeMetadata<Vec<DescribeFunctionParameter>>,
+    )> for DescribeDefinition
+{
+    fn from(
+        (attributes, children): (
+            DescribeMetadata<DescribeProcedureAttributes>,
+            DescribeMetadata<Vec<DescribeFunctionParameter>>,
+        ),
+    ) -> Self {
+        Self::Procedure(DescribeProcedureDefinition {
+            attributes,
+            children,
+        })
+    }
+}
+
+/// Retained properties of an exact procedure declaration.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize, ::derive_getters::Getters)]
+pub struct DescribeProcedureAttributes {
+    /// Qualified catalog name.
+    qualified_name: String,
+    /// Resolved implementation language.
+    language: Option<String>,
+    /// Retained owner.
+    owner: Option<String>,
+    /// Privilege declarations in statement order.
+    privilege_declarations: Vec<DescribePrivilegeDeclaration>,
+}
+
+impl DescribeProcedureAttributes {
+    /// Construct a procedure description from retained catalog properties.
+    #[must_use]
+    pub const fn new(
+        qualified_name: String,
+        language: Option<String>,
+        owner: Option<String>,
+        privilege_declarations: Vec<DescribePrivilegeDeclaration>,
+    ) -> Self {
+        Self {
+            qualified_name,
+            language,
+            owner,
+            privilege_declarations,
+        }
+    }
+}
+
 /// Typed definition of a function.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize, ::derive_getters::Getters)]

@@ -413,7 +413,8 @@ impl ObjectKind {
     pub(crate) const OPERATOR_CLASS: Self = Self(25);
     pub(crate) const OPERATOR: Self = Self(26);
     pub(crate) const OPERATOR_FAMILY: Self = Self(27);
-    pub(crate) const PROCEDURE: Self = Self(30);
+    /// A procedure, distinct from an expression-callable function.
+    pub const PROCEDURE: Self = Self(30);
     pub(crate) const PUBLICATION: Self = Self(31);
     pub(crate) const ROUTINE: Self = Self(35);
     pub(crate) const SCHEMA: Self = Self(37);

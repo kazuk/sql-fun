@@ -2,7 +2,10 @@
 
 use crate::session::{
     facade::Session,
-    resource_id::{cast_id, name_order, named_resource_id, operator_id, resource_type, routine_id},
+    resource_id::{
+        cast_id, name_order, named_resource_id, operator_id, operator_name, resource_type,
+        routine_id,
+    },
 };
 use ::sql_fun_server_api::{
     SqlFunServerApiError,
@@ -123,16 +126,7 @@ fn operator_summaries(
 ) {
     catalog.local_operators(&mut |name, left, right| {
         if selected(args, ListObjectKind::Operator, name) {
-            let qualified_name = name.schema().map_or_else(
-                || name.name().as_str().to_owned(),
-                |schema| {
-                    format!(
-                        r#""{}".{}"#,
-                        schema.as_str().replace('"', r#""""#),
-                        name.name().as_str()
-                    )
-                },
-            );
+            let qualified_name = operator_name(name);
             let left = resource_type(left, catalog);
             let right = resource_type(right, catalog);
             summaries.push((

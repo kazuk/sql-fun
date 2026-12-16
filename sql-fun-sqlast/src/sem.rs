@@ -64,7 +64,7 @@ mod create_operator;
 mod user_mapping;
 pub use create_operator::{
     AlterOperator, CascadeRemoval, CascadeTarget, CreateOperator, DropOperator, DropOperatorTarget,
-    OperatorIdentity, OperatorLinks, OperatorOperands,
+    EstimatorSetting, OperatorIdentity, OperatorLinks, OperatorOperands,
 };
 mod create_index;
 mod create_rule;

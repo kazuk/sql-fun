@@ -7040,11 +7040,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata19"
+              "$ref": "#/$defs/DescribeMetadata21"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata19"
+              "$ref": "#/$defs/DescribeMetadata21"
             }
           },
           "required": [
@@ -7288,6 +7288,20 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeFunctionDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "An exact operator overload.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "Operator"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeOperatorDefinition",
                   "required": [
                     "kind"
                   ]
@@ -9564,6 +9578,407 @@
                       "const": "present"
                     },
                     "value": {
+                      "$ref": "#/$defs/DescribeOperatorAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeOperatorAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeOperatorAttributes": {
+              "description": "Retained operator signature and behavior.",
+              "type": "object",
+              "properties": {
+                "qualified_name": {
+                  "description": "Qualified operator name.",
+                  "type": "string"
+                },
+                "left": {
+                  "description": "Left operand, absent for prefix operators.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTypeReference"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "right": {
+                  "description": "Right operand, absent for postfix operators.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTypeReference"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "result_type": {
+                  "description": "Result type.",
+                  "$ref": "#/$defs/DescribeTypeReference"
+                },
+                "strict": {
+                  "description": "Strictness used by analysis.",
+                  "type": "boolean"
+                },
+                "settings": {
+                  "description": "Planner settings when retained.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeOperatorSettings"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "qualified_name",
+                "result_type",
+                "strict"
+              ]
+            },
+            "DescribeOperatorSettings": {
+              "description": "Planner metadata for one overload.",
+              "type": "object",
+              "properties": {
+                "commutator": {
+                  "description": "Operator with exchanged operands.",
+                  "$ref": "#/$defs/DescribeMetadata13"
+                },
+                "negator": {
+                  "description": "Operator with opposite truth value.",
+                  "$ref": "#/$defs/DescribeMetadata13"
+                },
+                "restriction": {
+                  "description": "Restriction selectivity estimator.",
+                  "$ref": "#/$defs/DescribeMetadata14"
+                },
+                "join": {
+                  "description": "Join selectivity estimator.",
+                  "$ref": "#/$defs/DescribeMetadata14"
+                },
+                "hashes": {
+                  "description": "Hash join flag when known.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "merges": {
+                  "description": "Merge join flag when known.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "commutator",
+                "negator",
+                "restriction",
+                "join"
+              ]
+            },
+            "DescribeMetadata13": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeReference"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeReference"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeMetadata14": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeOperatorEstimator"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeOperatorEstimator"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeOperatorEstimator": {
+              "description": "Estimator name with optional catalog arity.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Ordered name components.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "arity": {
+                  "description": "Argument count when retained.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "DescribeMetadata15": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "type": "null"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "type": "null"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeOperatorDefinition": {
+              "description": "Typed definition of an operator.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "The retained subset of the operator's properties.",
+                  "$ref": "#/$defs/DescribeMetadata12"
+                },
+                "children": {
+                  "description": "An operator has no child definitions.",
+                  "$ref": "#/$defs/DescribeMetadata15"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata16": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
                       "$ref": "#/$defs/DescribeSequenceAttributes"
                     }
                   },
@@ -9645,82 +10060,17 @@
                 "privilege_declarations"
               ]
             },
-            "DescribeMetadata13": {
-              "description": "Retention state of a description category.",
-              "oneOf": [
-                {
-                  "description": "The complete retained value.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "present"
-                    },
-                    "value": {
-                      "type": "null"
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "value"
-                  ]
-                },
-                {
-                  "description": "The category is known to have no value.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "absent"
-                    }
-                  },
-                  "required": [
-                    "status"
-                  ]
-                },
-                {
-                  "description": "The category has no retained data.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "not_retained"
-                    }
-                  },
-                  "required": [
-                    "status"
-                  ]
-                },
-                {
-                  "description": "The retained subset of an incompletely recorded category.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "partial"
-                    },
-                    "value": {
-                      "type": "null"
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "value"
-                  ]
-                }
-              ]
-            },
             "DescribeSequenceDefinition": {
               "description": "Typed definition of a sequence.",
               "type": "object",
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the sequence's properties.",
-                  "$ref": "#/$defs/DescribeMetadata12"
+                  "$ref": "#/$defs/DescribeMetadata16"
                 },
                 "children": {
                   "description": "A sequence has no child definitions.",
-                  "$ref": "#/$defs/DescribeMetadata13"
+                  "$ref": "#/$defs/DescribeMetadata15"
                 }
               },
               "required": [
@@ -9728,7 +10078,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata14": {
+            "DescribeMetadata17": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -9799,7 +10149,7 @@
               "properties": {
                 "relation": {
                   "description": "Indexed table or materialized view.",
-                  "$ref": "#/$defs/DescribeMetadata15"
+                  "$ref": "#/$defs/DescribeMetadata13"
                 },
                 "unique": {
                   "description": "Whether the index enforces uniqueness.",
@@ -9833,71 +10183,6 @@
                 "unique",
                 "deferrable",
                 "settings"
-              ]
-            },
-            "DescribeMetadata15": {
-              "description": "Retention state of a description category.",
-              "oneOf": [
-                {
-                  "description": "The complete retained value.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "present"
-                    },
-                    "value": {
-                      "$ref": "#/$defs/DescribeReference"
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "value"
-                  ]
-                },
-                {
-                  "description": "The category is known to have no value.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "absent"
-                    }
-                  },
-                  "required": [
-                    "status"
-                  ]
-                },
-                {
-                  "description": "The category has no retained data.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "not_retained"
-                    }
-                  },
-                  "required": [
-                    "status"
-                  ]
-                },
-                {
-                  "description": "The retained subset of an incompletely recorded category.",
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "const": "partial"
-                    },
-                    "value": {
-                      "$ref": "#/$defs/DescribeReference"
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "value"
-                  ]
-                }
               ]
             },
             "DescribeIndexSettings": {
@@ -9993,7 +10278,7 @@
                 "target"
               ]
             },
-            "DescribeMetadata16": {
+            "DescribeMetadata18": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10162,10 +10447,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata14"
+                  "$ref": "#/$defs/DescribeMetadata17"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata16"
+                  "$ref": "#/$defs/DescribeMetadata18"
                 }
               },
               "required": [
@@ -10173,7 +10458,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata17": {
+            "DescribeMetadata19": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10620,7 +10905,7 @@
                 "relation"
               ]
             },
-            "DescribeMetadata18": {
+            "DescribeMetadata20": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10799,10 +11084,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata17"
+                  "$ref": "#/$defs/DescribeMetadata19"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata18"
+                  "$ref": "#/$defs/DescribeMetadata20"
                 }
               },
               "required": [
@@ -10810,7 +11095,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata19": {
+            "DescribeMetadata21": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

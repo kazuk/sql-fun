@@ -3,6 +3,7 @@
 mod aggregate;
 mod function;
 mod index;
+mod operator;
 mod privilege;
 mod sequence;
 mod table;
@@ -26,6 +27,10 @@ pub use self::index::{
     DescribeIndexAttributes, DescribeIndexChildren, DescribeIndexDefinition, DescribeIndexElement,
     DescribeIndexEntry, DescribeIndexOrder, DescribeIndexSettings, DescribeIndexStatisticsTarget,
     DescribeIndexStorageValue,
+};
+pub use self::operator::{
+    DescribeOperatorAttributes, DescribeOperatorDefinition, DescribeOperatorEstimator,
+    DescribeOperatorSettings,
 };
 pub use self::sequence::{DescribeSequenceAttributes, DescribeSequenceDefinition};
 
@@ -358,6 +363,8 @@ pub enum DescribeDefinition {
     Procedure(DescribeProcedureDefinition),
     /// A function overload.
     Function(DescribeFunctionDefinition),
+    /// An exact operator overload.
+    Operator(DescribeOperatorDefinition),
     /// A sequence.
     Sequence(DescribeSequenceDefinition),
     /// Retained index definition.

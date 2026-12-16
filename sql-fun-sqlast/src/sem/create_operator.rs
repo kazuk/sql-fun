@@ -273,8 +273,11 @@ impl OperatorIdentity {
 
 // Written names are planner metadata and carry no SQL routine binding.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-enum EstimatorSetting {
+/// Retained planner estimator, without an inferred routine binding.
+pub enum EstimatorSetting {
+    /// Identifier components as supplied by the declaration.
     Written(Vec<String>),
+    /// Catalog name and argument count.
     Builtin(FullName, usize),
 }
 
@@ -303,6 +306,48 @@ pub struct OperatorLinks {
 }
 
 impl OperatorLinks {
+    /// Known commutator setting, including explicit absence.
+    #[must_use]
+    pub const fn commutator(&self) -> Option<&Option<OperatorIdentity>> {
+        if self.commutator_known {
+            Some(&self.commutator)
+        } else {
+            None
+        }
+    }
+
+    /// Known negator setting, including explicit absence.
+    #[must_use]
+    pub const fn negator(&self) -> Option<&Option<OperatorIdentity>> {
+        if self.flags_and_links_known {
+            Some(&self.negator)
+        } else {
+            None
+        }
+    }
+
+    /// Hash and merge join flags, when recorded.
+    #[must_use]
+    pub const fn join_flags(&self) -> Option<(bool, bool)> {
+        if self.flags_and_links_known {
+            Some((self.hashes, self.merges))
+        } else {
+            None
+        }
+    }
+
+    /// Restriction estimator, distinguishing unknown from unset.
+    #[must_use]
+    pub const fn restriction_estimator(&self) -> Option<&Option<EstimatorSetting>> {
+        self.restriction.as_ref()
+    }
+
+    /// Join estimator, distinguishing unknown from unset.
+    #[must_use]
+    pub const fn join_estimator(&self) -> Option<&Option<EstimatorSetting>> {
+        self.join.as_ref()
+    }
+
     pub(crate) fn new(
         restriction: Option<(FullName, usize)>,
         join: Option<(FullName, usize)>,

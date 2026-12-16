@@ -45,7 +45,7 @@ impl DescribeTarget for ForeignServerTarget<'_> {
     }
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
-        Ok(DescribeMetadata::Present(
+        Ok(DescribeMetadata::Partial(
             DescribeForeignServerAttributes::new(self.server.wrapper().to_owned()),
         ))
     }

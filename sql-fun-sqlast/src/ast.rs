@@ -29,6 +29,7 @@ pub(crate) mod extension_membership;
 mod foreign_data_wrapper;
 mod foreign_server;
 mod foreign_table;
+pub(crate) mod mapping;
 mod mutation;
 mod notify;
 pub(crate) mod operator_family;
@@ -350,6 +351,7 @@ pub(crate) enum StatementNode {
     CreateConversion(conversion::CreateConversion),
     CreateCollation(option_declaration::OptionDeclaration, bool),
     DropCollation(DropCollation),
+    AlterTextSearchConfiguration(Box<mapping::Mapping>),
     CreateTextSearchConfiguration(option_declaration::OptionDeclaration),
     CreateTextSearchDictionary(option_declaration::OptionDeclaration),
     AlterOperator(Box<AlterOperator>),
@@ -414,6 +416,10 @@ impl StatementNode {
 
     const fn create_conversion(value: conversion::CreateConversion) -> Self {
         Self::CreateConversion(value)
+    }
+
+    fn alter_text_search_configuration(value: mapping::Mapping) -> Self {
+        Self::AlterTextSearchConfiguration(Box::new(value))
     }
 
     fn alter_operator(value: AlterOperator) -> Self {

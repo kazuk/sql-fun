@@ -35,6 +35,8 @@ pub(crate) mod conflict_masters;
 mod constraint;
 mod create_access_method;
 mod create_operator_class;
+mod mapping;
+pub use mapping::{AlterTextSearchConfiguration, MappingFailure, MappingState};
 mod create_text_search_configuration;
 mod create_text_search_dictionary;
 mod create_text_search_parser;
@@ -476,6 +478,8 @@ pub enum SemAst {
     DropCollation(Box<DropCollation>),
     /// PostgreSQL CREATE TEXT SEARCH CONFIGURATION declaration.
     CreateTextSearchConfiguration(Box<CreateTextSearchConfiguration>),
+    /// PostgreSQL text search configuration mapping change.
+    AlterTextSearchConfiguration(Box<AlterTextSearchConfiguration>),
     /// PostgreSQL CREATE TEXT SEARCH DICTIONARY declaration.
     CreateTextSearchDictionary(Box<CreateTextSearchDictionary>),
     /// PostgreSQL operator class declaration.

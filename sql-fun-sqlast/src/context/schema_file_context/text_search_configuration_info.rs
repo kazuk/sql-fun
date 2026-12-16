@@ -47,16 +47,41 @@ impl TextSearchConfigurationInfoRead for SchemaCatalog {
 }
 
 impl TextSearchConfigurationInfoWrite for SchemaFileContext {
+    fn update_text_search_configuration(
+        mut self,
+        definition: &TextSearchConfigurationDefinition,
+    ) -> Self {
+        let catalog = &mut self.inner.catalog;
+        let previous = catalog
+            .text_search_configuration(definition.name())
+            .map(|entry| entry.mappings().dictionaries())
+            .unwrap_or_default();
+        let current = definition.mappings().dictionaries();
+        for dictionary in previous.difference(&current) {
+            catalog.unregister_dependency(
+                &DependencyIdentity::TextSearchDictionary(dictionary.clone()),
+                &DependencyIdentity::TextSearchConfiguration(definition.id()),
+            );
+        }
+        for dictionary in current.difference(&previous) {
+            catalog.register_dependency(
+                DependencyIdentity::TextSearchDictionary(dictionary.clone()),
+                DependentTextSearchConfiguration::registration(definition, DependencyKind::Normal),
+            );
+        }
+        catalog
+            .text_search_configurations
+            .insert(definition.name().clone(), Some(definition.clone()));
+        self
+    }
+
     fn register_text_search_configuration(
         mut self,
         definition: &TextSearchConfigurationDefinition,
     ) -> Self {
         let definition = definition.for_snapshot(self.inner.builtin_snapshot);
         let name = definition.name().clone();
-        self.inner
-            .catalog
-            .text_search_configurations
-            .insert(name.clone(), Some(definition));
+        self = self.update_text_search_configuration(&definition);
         self.record_named_extension_member(ObjectKind::TEXT_SEARCH_CONFIGURATION, &name);
         self
     }

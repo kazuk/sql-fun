@@ -711,6 +711,12 @@ impl crate::context::TextSearchParserInfoWrite for TestParseContext {
 }
 
 impl crate::context::TextSearchConfigurationInfoWrite for TestParseContext {
+    fn update_text_search_configuration(
+        self,
+        definition: &TextSearchConfigurationDefinition,
+    ) -> Self {
+        self.register_text_search_configuration(definition)
+    }
     fn register_text_search_configuration(
         mut self,
         definition: &TextSearchConfigurationDefinition,

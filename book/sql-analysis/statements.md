@@ -512,12 +512,33 @@ is invalid. The copy remains available if
 the source is later removed. With `PARSER`, analysis checks identifier syntax
 only. It does not verify parser existence or track parser dependencies.
 Analysis does not evaluate full-text function arguments or reproduce text
-search execution. Token mappings and dictionary dependencies are outside
-this analysis. Mapping statements such as `ALTER TEXT SEARCH CONFIGURATION
-... ADD MAPPING` are unsupported
-([#1652](https://github.com/kazuk/sql-fun/issues/1652)).
+search execution.
 
-Query SQL rendering for configuration declarations is unsupported.
+Schema scripts can use `ALTER TEXT SEARCH CONFIGURATION` to edit mappings.
+Token aliases follow SQL identifier quoting and case rules. Analysis does
+not check whether a parser recognizes an alias. Dictionary names must
+resolve when the statement is analyzed.
+
+- `ADD MAPPING` records an ordered dictionary list for each token. A known
+  existing mapping rejects the statement.
+- `ALTER MAPPING FOR ... WITH` sets the list even for an unmapped token.
+- `ALTER MAPPING ... REPLACE ... WITH` replaces every occurrence in the
+  selected lists, or in all known lists when `FOR` is omitted.
+- `DROP MAPPING` removes the selected mappings. A known absent mapping
+  rejects the statement unless you specify `IF EXISTS`.
+
+A configuration created with `PARSER` starts empty. `COPY` takes an
+independent snapshot of the source mappings, including gaps in coverage.
+The shipped catalogs omit initial builtin mappings
+([#1658](https://github.com/kazuk/sql-fun/issues/1658)).
+For an unknown prior mapping, analysis assumes the statement succeeds.
+For example, after `ADD MAPPING` on a copy of a builtin configuration,
+a second `ADD` for the same token reports a conflict even though analysis
+could not check the first addition. A known error on any token leaves
+all mappings unchanged.
+
+Query SQL rendering for configuration declarations and mapping changes
+is unsupported.
 
 ## PostgreSQL text search dictionaries
 
@@ -547,9 +568,13 @@ dictionary in the analysis catalog, or
 while keeping its definition and template. A successful cascade that removes the
 owning extension also removes the dictionary from subsequent schema analysis.
 Other dictionaries using the same template remain available unless the cascade
-also reaches them. Analysis does not yet follow configuration mappings that
-use a removed dictionary. See
-[#1652](https://github.com/kazuk/sql-fun/issues/1652).
+also reaches them. A configuration depends on each
+dictionary in its known mappings until its last use is removed. Removing
+a dictionary through an extension cascade also removes dependent
+configurations, including copies that still use it. Unknown initial mappings
+can hide dependencies, so a successful analysis cannot rule out additional
+conflicts or cascade effects
+([#1658](https://github.com/kazuk/sql-fun/issues/1658)).
 
 Query SQL rendering for dictionary declarations is unsupported.
 

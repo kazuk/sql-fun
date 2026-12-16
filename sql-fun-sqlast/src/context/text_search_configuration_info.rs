@@ -24,6 +24,12 @@ pub trait TextSearchConfigurationInfoRead {
 
 /// Writes to a mutable schema layer.
 pub trait TextSearchConfigurationInfoWrite: Sized {
+    /// Update an existing publication without changing extension ownership.
+    fn update_text_search_configuration(
+        self,
+        definition: &TextSearchConfigurationDefinition,
+    ) -> Self;
+
     /// Publish a completed definition whose name was checked during analysis.
     fn register_text_search_configuration(
         self,

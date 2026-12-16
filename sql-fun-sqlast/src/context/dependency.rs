@@ -1,6 +1,6 @@
 //! Direct, target-side catalog dependency registrations.
 
-use crate::sem::{ForeignTableId, TextSearchConfigurationId};
+use crate::sem::{ForeignTableId, TextSearchConfigurationId, TransformIdentity};
 use crate::sem::{SequenceId, UserMappingIdentity};
 use crate::{
     context::{BaseParseContext, ParseContext, SchemaFileContext},
@@ -81,6 +81,8 @@ pub enum DependencyIdentity {
     Index(FullName),
     /// An operator identified by its qualified name and exact operand types.
     Operator(Arc<OperatorIdentity>),
+    /// A transform keyed by bound type and language.
+    Transform(Arc<TransformIdentity>),
     /// A directional cast identified by its bound source and target types.
     Cast(Arc<CastIdentity>),
     /// A PostgreSQL collation identified by its canonical name.
@@ -344,6 +346,7 @@ impl DependencyIdentity {
             | Self::InlineForeignKey(id, _) => Some(context.get_table_by_id(*id)?.0),
             Self::Sequence(id) => Some(context.get_sequence_by_id(*id)?.0),
             Self::Type(reference) => reference.effective_name(context),
+            Self::Transform(identity) => identity.data_type().effective_name(context),
             Self::Cast(identity) => {
                 if let Some(name) = identity.source().effective_name(context) {
                     Some(name)
@@ -416,6 +419,7 @@ impl DependencyIdentity {
             | Self::OperatorClass(..)
             | Self::OperatorFamily(_)
             | Self::OperatorFamilySortMembers(_)
+            | Self::Transform(..)
             | Self::Cast(..)
             | Self::Type(_)
             | Self::Routine(_)

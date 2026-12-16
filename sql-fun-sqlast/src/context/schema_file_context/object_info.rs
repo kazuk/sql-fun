@@ -27,6 +27,7 @@ use crate::{
             text_search_dictionary_info::DependentTextSearchDictionary,
             text_search_parser_info::DependentTextSearchParser,
             text_search_template_info::DependentTextSearchTemplate,
+            transform_info::DependentTransform,
             view_info::DependentView,
         },
     },
@@ -304,6 +305,7 @@ impl SchemaFileContext {
                 DependencyKind::ExtensionMember,
             )),
             ObjectKind::COLLATION => Some(DependentCollation::extension_registration(name)),
+            ObjectKind::TRANSFORM => DependentTransform::extension_registration(member),
             ObjectKind::CAST => DependentCast::extension_registration(member),
             _ => None,
         }

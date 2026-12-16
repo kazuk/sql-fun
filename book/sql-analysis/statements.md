@@ -298,8 +298,25 @@ ADD requires an object without an extension membership. DROP requires the
 object to belong to the named extension and leaves its definition available.
 Subsequent statements see the revised membership.
 
-Analysis stops on TRANSFORM targets
-([#1187](https://github.com/kazuk/sql-fun/issues/1187)) and on foreign tables
+For `TRANSFORM FOR type LANGUAGE language`, declare the transform before
+changing its membership. Equivalent type names such as `integer` and
+`pg_catalog.int4` identify the same type. The language name must match exactly
+after PostgreSQL identifier folding.
+
+`CREATE TRANSFORM` accepts a FROM SQL function, a TO SQL function, or both.
+Declare each function before the transform. Each must be a stable or immutable
+scalar function taking one `internal` argument. FROM SQL returns `internal`
+and TO SQL returns the transformed type. `CREATE OR REPLACE TRANSFORM`
+replaces both directions, so omitting a direction removes it.
+Removing extension membership leaves the transform and its functions available.
+
+The offline catalog omits builtins with `internal` arguments, so direct
+references such as `pg_catalog.varchar_support(internal)` cannot resolve
+([#1662](https://github.com/kazuk/sql-fun/issues/1662)).
+Cascading removal of transforms remains unsupported
+([#1545](https://github.com/kazuk/sql-fun/issues/1545)).
+
+Analysis stops on foreign tables
 and array types whose PostgreSQL catalog identities
 are unavailable
 ([#1189](https://github.com/kazuk/sql-fun/issues/1189)).

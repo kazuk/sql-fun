@@ -1,6 +1,6 @@
 use crate::sem::ForeignTableDefinition;
 use crate::sem::ForeignTableId;
-use crate::sem::{SequenceId, TableId};
+use crate::sem::{SequenceId, TableId, TransformDefinition, TransformIdentity};
 use crate::{
     AstAndContextPair, StringSpan,
     ast::{CreateTableMode, Dialect, ObjectKind, QueryBody},
@@ -10,8 +10,8 @@ use crate::{
         GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan, OperatorInfoRead,
         ParameterTypeHints, ParseContext, RuleInfoRead, SearchPathRead, SequenceInfoRead,
         SequenceInfoWrite, SourceAccessService, TableInfoRead, TableInfoWrite,
-        TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead, TypeInfoWrite, ViewInfoRead,
-        ViewInfoWrite, ownership::OwnershipCatalog,
+        TransformationInfoWrite, TriggerInventoryMember, TriggerInventoryScope, TypeInfoRead,
+        TypeInfoWrite, ViewInfoRead, ViewInfoWrite, ownership::OwnershipCatalog,
     },
     names::{FullName, OperatorName, SchemaName, TableName, ValidOperatorName},
     sem::{
@@ -50,6 +50,7 @@ pub struct TestContext<Constraints> {
     lint_configuration: ::sql_fun_core::LintConfigurations,
     rules: HashMap<RuleIdentity, Option<CreateRule>>,
     ownership: OwnershipCatalog,
+    transforms: HashMap<TransformIdentity, TransformDefinition>,
     extension_memberships: HashMap<OwnershipIdentity, Vec<ExtensionMembershipChange>>,
     access_methods: HashMap<String, AccessMethodDefinition>,
     text_search_templates: HashMap<FullName, TextSearchTemplateDefinition>,
@@ -869,6 +870,9 @@ impl<Constraints: std::fmt::Debug> crate::context::TriggerInfoRead for TestConte
 impl<Constraints: std::fmt::Debug> crate::context::TransformationInfoRead
     for TestContext<Constraints>
 {
+    fn transformation(&self, key: &TransformIdentity) -> Option<&TransformDefinition> {
+        self.transforms.get(key)
+    }
 }
 
 impl<Constraints: std::fmt::Debug> BaseParseContext for TestContext<Constraints> {
@@ -1048,7 +1052,13 @@ impl crate::context::ParameterTypeHintWrite for TestParseContext {
     }
 }
 
-impl crate::context::TransformationInfoWrite for TestParseContext {}
+impl TransformationInfoWrite for TestParseContext {
+    fn register_transformation(mut self, definition: &TransformDefinition) -> Self {
+        self.transforms
+            .insert(definition.identity().clone(), definition.clone());
+        self
+    }
+}
 
 impl ParseContext for TestParseContext {
     fn install_collation(self, _: &CollationDefinition) -> Self {
@@ -1195,6 +1205,7 @@ impl ParseContext for TestParseContext {
             lint_configuration: self.lint_configuration,
             rules: self.rules,
             ownership: self.ownership,
+            transforms: self.transforms,
             extension_memberships: self.extension_memberships,
             triggers: self.triggers,
             activation_triggers: self.activation_triggers,

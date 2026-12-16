@@ -62,6 +62,7 @@ impl SqlEmit for StatementNode {
             Self::CreateAggregate(_) => writer.unsupported("CREATE AGGREGATE"),
             Self::DropOperator(operator) => operator.emit(writer),
             Self::DropCast(cast) => cast.emit(writer),
+            Self::CreateTransform(transform) => transform.emit(writer),
             Self::CreateCast(cast) => cast.emit(writer),
             Self::CreateLanguage(_) => writer.unsupported("CREATE LANGUAGE"),
             Self::CreateAccessMethod(_) => writer.unsupported("CREATE ACCESS METHOD"),

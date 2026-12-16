@@ -18,8 +18,8 @@ use crate::{
         DropTable, DropTrigger, DropType, DropView, EngineFeatureValidation, EventTriggerChange,
         ExtensionMembershipChange, InsertStatement, MergeStatement, ObjectPrivilegeChange,
         ParameterConstraints, RelationAlteration, RoleMembershipDeclaration, SelectStatement,
-        SemAst, SqliteMaintenance, UpdateStatement, UserMappingChange, VariableSet,
-        cast::CreateCast,
+        SemAst, SqliteMaintenance, TransformDefinition, UpdateStatement, UserMappingChange,
+        VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -39,9 +39,6 @@ impl SemAst {
             }
             AstStatementNode::RoleMembership(ast) => {
                 RoleMembershipDeclaration::analyze(ast, context).map(Self::RoleMembership)
-            }
-            AstStatementNode::ExtensionMembership(ast) if ast.targets_transform() => {
-                todo!("ALTER EXTENSION transform lookup and application (#1187)")
             }
             AstStatementNode::ExtensionMembership(ast) => Ok(Self::ExtensionMembership(Box::new(
                 ExtensionMembershipChange::analyze(ast, context)?,
@@ -121,6 +118,12 @@ impl SemAst {
             }
             AstStatementNode::CreateLanguage(ast) => CreateLanguage::analyze(ast, context)
                 .map(|language| Self::CreateLanguage(Box::new(language))),
+            AstStatementNode::CreateTransform(ast) => {
+                Ok(TransformDefinition::analyze(ast, context)?
+                    .map_or_else(Self::unresolved_statement, |definition| {
+                        Self::CreateTransform(Box::new(definition))
+                    }))
+            }
             AstStatementNode::CreateCast(ast) => Ok(CreateCast::analyze(ast, context)?
                 .map_or_else(Self::unresolved_statement, |cast| {
                     Self::CreateCast(Box::new(cast))
@@ -458,6 +461,19 @@ impl SemAst {
             }
             AstStatementNode::CreateLanguage(ast) => {
                 CreateLanguage::analyze_and_apply(ast, context)
+            }
+            AstStatementNode::CreateTransform(ast) => {
+                let Some(definition) = TransformDefinition::analyze(ast, &mut context)? else {
+                    return Ok(AstAndContextPair::new(
+                        Self::unresolved_statement(),
+                        context,
+                    ));
+                };
+                let context = context.register_transformation(&definition);
+                Ok(AstAndContextPair::new(
+                    Self::CreateTransform(Box::new(definition)),
+                    context,
+                ))
             }
             AstStatementNode::CreateCast(ast) => {
                 let Some(cast) = CreateCast::analyze(ast, &mut context)? else {

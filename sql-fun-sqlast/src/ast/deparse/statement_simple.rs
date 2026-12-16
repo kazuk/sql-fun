@@ -4,6 +4,7 @@ use crate::ast::{
     Literal, Name, ObjectArgument, ObjectKind, ObjectTarget, Role, Sequence, SyntaxOption,
     SyntaxValue, VariableSet, VariableSetKind, View, ViewCheckOption,
     create_cast::{CastContext, CastMethod, CreateCast},
+    create_transform::CreateTransform,
     deparse::{DeparseError, SqlEmit, SqlWriter},
     drop_cast::DropCast,
 };
@@ -1333,5 +1334,47 @@ impl ViewCheckOption {
                 Ok(())
             }
         }
+    }
+}
+
+impl SqlEmit for CreateTransform {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("CREATE TRANSFORM")?;
+        writer.sql(if *self.replace() {
+            "CREATE OR REPLACE TRANSFORM FOR "
+        } else {
+            "CREATE TRANSFORM FOR "
+        });
+        self.data_type().emit(writer)?;
+        writer.sql(" LANGUAGE ");
+        writer.ident(self.language())?;
+        writer.sql(" (");
+        if let Some(function) = self.from_sql() {
+            writer.sql("FROM SQL WITH FUNCTION ");
+            function.emit_named_target(writer)?;
+            if self.to_sql().is_some() {
+                writer.sql(", ");
+            }
+        }
+        if let Some(function) = self.to_sql() {
+            writer.sql("TO SQL WITH FUNCTION ");
+            function.emit_named_target(writer)?;
+        }
+        writer.sql(")");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod transform_tests {
+    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+
+    #[test]
+    fn transform_preserves_both_directions_and_quoted_language() {
+        assert_native_deparse_round_trip(
+            r#"CREATE OR REPLACE TRANSFORM FOR "App".amount LANGUAGE "Lang"
+                (FROM SQL WITH FUNCTION "App".read_value(internal),
+                 TO SQL WITH FUNCTION "App".write_value(internal))"#,
+        );
     }
 }

@@ -40,8 +40,9 @@ use crate::{
         ParameterConstraints, Role, RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr,
         SourceFileHandle, SourcePathWithSpan, TextSearchConfigurationDefinition,
         TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
-        TriggerIdentity, TypeReference, VariableSet, ViewDeleteSupport, ViewId, ViewInsertSupport,
-        ViewLike, ViewMergeSupport, ViewTombstone, ViewUpdateSupport,
+        TransformDefinition, TransformIdentity, TriggerIdentity, TypeReference, VariableSet,
+        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone,
+        ViewUpdateSupport,
         cast::CreateCast,
         conflict_info::infer_from_catalog,
         conflict_masters::{
@@ -55,6 +56,7 @@ use crate::{
 mod cast_info;
 mod conversion_info;
 mod text_search_parser_info;
+mod transform_info;
 
 #[cfg(test)]
 mod check_tests;
@@ -209,6 +211,7 @@ pub(super) struct SchemaCatalog {
     comments: TrieMap<(ObjectKind, String)>,
     views: ViewInformationCollection,
     // Concrete TypeReference spelling preserves canonical FullName + array identity.
+    transforms: std::collections::HashMap<TransformIdentity, TransformDefinition>,
     casts: std::collections::HashMap<
         TypeReference,
         std::collections::HashMap<TypeReference, Option<CastDefinition>>,
@@ -334,6 +337,7 @@ impl SchemaCatalog {
             sequences: SequenceInfoCollection::default(),
             comments: TrieMap::default(),
             views: ViewInformationCollection::default(),
+            transforms: Default::default(),
             casts: Default::default(),
             binary_operators: TrieMap::default(),
             operator_links: Default::default(),
@@ -1253,9 +1257,6 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
         self.trigger_entry(&binding)?
     }
 }
-
-impl crate::context::TransformationInfoRead for SchemaCatalog {}
-impl crate::context::TransformationInfoWrite for SchemaFileContext {}
 
 fn defined_keys<K, V>(
     entries: &std::collections::HashMap<K, Option<V>>,

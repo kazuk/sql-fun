@@ -5,6 +5,7 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, CatalogNameLookup, Kind, LanguageDefinition,
         OperatorFamilyKey, OwnershipIdentity, OwnershipLookup, SourcePathWithSpan,
+        TransformIdentity,
         ownership::RequestedIdentity,
         search_path::{expand_relation_search_path, expand_search_path_inst, postgres_local_name},
     },
@@ -146,6 +147,10 @@ impl ExtensionMembershipChange {
     ) -> Result<OwnershipLookup, AnalysisError> {
         let kind = ast.kind();
         match kind {
+            ObjectKind::TRANSFORM => {
+                let (ty, language) = ast.transform_target().expect("transform target");
+                return TransformIdentity::lookup(ty, language, context);
+            }
             ObjectKind::CAST => return Self::resolve_cast(ast, context),
             ObjectKind::DOMAIN | ObjectKind::TYPE => return Self::resolve_type(ast, context),
             ObjectKind::TABLE => return Self::resolve_relation(ast, context, Kind::Table),

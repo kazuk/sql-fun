@@ -20,6 +20,7 @@ use crate::{
         create_language::CreateLanguage,
         create_operator::{AlterOperator, DropOperator},
         create_operator_class::CreateOperatorClass,
+        create_transform::CreateTransform,
         ddl::{Domain, Function, FunctionOption, Index as DdlIndex, Schema, TableAs},
         do_statement::DoStatement,
         document::DocumentExpr,
@@ -894,6 +895,12 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
             syn::NodeKind::CreatePlangStmt => {
                 let language = statement_payload(value.as_create_plang_stmt())?;
                 Ok(Self::create_language(CreateLanguage::try_from(&language)?))
+            }
+            syn::NodeKind::CreateTransformStmt => {
+                let transform = statement_payload(value.as_create_transform_stmt())?;
+                Ok(Self::CreateTransform(Box::new(
+                    CreateTransform::try_from_with_tokens(&transform, tokens)?,
+                )))
             }
             syn::NodeKind::CreateCastStmt => {
                 let cast = statement_payload(value.as_create_cast_stmt())?;

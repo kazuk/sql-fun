@@ -22,6 +22,7 @@ pub(crate) fn ownership_context() -> SchemaFileContext {
         PgBuiltInType::int4(),
         PgBuiltInType::int8(),
         PgBuiltInType::text(),
+        TypeReference::from_master_type_name("internal"),
         TypeReference::concrete_type_ref(&FullName::with_schema("pg_catalog", "cstring"), false),
     ] {
         inventory.setup_type(reference);

@@ -27,8 +27,8 @@ declaration collations are checked separately from the column type; see
 In PostgreSQL, a generated expression can reference ordinary columns
 declared before or after it in the same table. For example,
 `CREATE TABLE t (g integer GENERATED ALWAYS AS (id + 1) STORED, id integer)`
-is supported. A generated expression cannot reference itself or another
-generated column.
+is supported. A generated expression cannot contain a subquery or
+reference itself or another generated column.
 
 ### PostgreSQL serial columns
 

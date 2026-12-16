@@ -127,6 +127,7 @@ impl GeneratedColumnConstraint {
 
 struct GenerationReferences<'a> {
     columns: &'a ColumnCollection,
+    has_subquery: bool,
     unresolved: bool,
     generated: Option<ColumnName>,
 }
@@ -134,6 +135,10 @@ struct GenerationReferences<'a> {
 impl SemanticVisitor for GenerationReferences<'_> {
     fn walk_source_column_values(&self) -> bool {
         false
+    }
+
+    fn enter_query(&mut self) {
+        self.has_subquery = true;
     }
 
     fn expression(&mut self, expression: &SemScalarExpr) -> Result<(), AnalysisError> {
@@ -157,10 +162,18 @@ impl GeneratedColumnConstraint {
     ) -> Result<bool, AnalysisError> {
         let mut references = GenerationReferences {
             columns,
+            has_subquery: false,
             unresolved: false,
             generated: None,
         };
         self.expression().visit(&mut references)?;
+        if references.has_subquery {
+            context.report_analysis_problem(AnalysisProblem::query_analysis(
+                QueryAnalysisStage::Analysis,
+                "cannot use subquery in column generation expression",
+            ))?;
+            return Ok(false);
+        }
         if let Some(name) = references.generated {
             context.report_analysis_problem(AnalysisProblem::query_analysis(
                 QueryAnalysisStage::Analysis,

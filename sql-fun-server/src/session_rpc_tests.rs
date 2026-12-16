@@ -526,6 +526,77 @@ async fn list_object_filters_one_layer_and_returns_resource_ids() {
 // Deletion commit: faa7d9a874346c54a524759fdf4c32fc1712b5db. Recover from its parent.
 
 #[tokio::test(flavor = "multi_thread")]
+async fn describe_operator_preserves_the_listed_operand_positions() {
+    // Exercise the actual listing and description RPCs on one connection.
+    let project = SchemaProject::new();
+    let request = project.rpc_request(
+        r#"
+        CREATE SCHEMA "My.Schema";
+        CREATE FUNCTION public.one(int4) RETURNS int4 LANGUAGE SQL STRICT AS 'SELECT $1';
+        CREATE TYPE public.answer AS ENUM ('yes');
+        CREATE FUNCTION public.two(int4,int4) RETURNS public.answer LANGUAGE SQL AS 'SELECT ''yes''::public.answer';
+        CREATE OPERATOR "My.Schema".## (RIGHTARG = int4, FUNCTION = public.one);
+        CREATE OPERATOR "My.Schema".## (LEFTARG = int4, RIGHTARG = int4, FUNCTION = public.two);
+    "#,
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let init = connection.rpc("initialize_schema_context", &request).await;
+    let context = &init["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({"context_handle":context,"object_kinds":["Operator"]}),
+        )
+        .await;
+    let items = listed["result"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{init} {listed}");
+    for item in items {
+        let id = &item["resource_id"];
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle":context,"resource_id":id}),
+            )
+            .await;
+        let result = &reply["result"];
+        assert_eq!(&result["resource_id"], id, "{reply}");
+        assert_eq!(result["creation"]["status"], "not_retained");
+        let definition = &result["definition"];
+        assert_eq!(definition["kind"], "Operator");
+        let attributes = &definition["attributes"]["value"];
+        let id = id.as_str().unwrap();
+        assert!(id.contains("My%2ESchema.%23%23"), "{reply}");
+        assert_eq!(attributes["qualified_name"], item["qualified_name"]);
+        let unary = id.contains(":!:");
+        if !unary {
+            assert_eq!(
+                result["dependencies"]["value"][0]["resource_id"], "type:public.answer",
+                "{reply}"
+            );
+        }
+        assert_eq!(attributes["left"].is_null(), unary, "{reply}");
+        assert_eq!(
+            attributes["right"]["resource_id"], "type:pg_catalog.int4",
+            "{reply}"
+        );
+        assert_eq!(
+            attributes["result_type"]["resource_id"],
+            if unary {
+                "type:pg_catalog.int4"
+            } else {
+                "type:public.answer"
+            },
+            "{reply}"
+        );
+        assert_eq!(attributes["strict"], unary, "{reply}");
+        assert_eq!(attributes["settings"]["hashes"], false, "{reply}");
+        assert_eq!(attributes["settings"]["negator"]["status"], "absent");
+        assert_eq!(definition["children"]["status"], "absent");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn describe_function_selects_the_listed_overload() {
     let project = SchemaProject::new();
     let request = project.rpc_request(r#"

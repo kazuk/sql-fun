@@ -82,6 +82,10 @@ impl TextSearchConfigurationInfoWrite for SchemaFileContext {
         let definition = definition.for_snapshot(self.inner.builtin_snapshot);
         let name = definition.name().clone();
         self = self.update_text_search_configuration(&definition);
+        self.inner.catalog.register_namespace(
+            &name,
+            DependentTextSearchConfiguration::registration(&definition, DependencyKind::Normal),
+        );
         self.record_named_extension_member(ObjectKind::TEXT_SEARCH_CONFIGURATION, &name);
         self
     }

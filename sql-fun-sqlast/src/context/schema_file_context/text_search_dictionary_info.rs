@@ -35,10 +35,12 @@ impl TextSearchDictionaryInfoWrite for SchemaFileContext {
             .catalog
             .text_search_dictionaries
             .insert(name.clone(), Some(definition.clone()));
+        let action = DependentTextSearchDictionary::registration(name, DependencyKind::Normal);
         self.register_dependency(
             DependencyIdentity::TextSearchTemplate(definition.template().clone()),
-            DependentTextSearchDictionary::registration(name, DependencyKind::Normal),
+            action.clone(),
         );
+        self.inner.catalog.register_namespace(name, action);
         self.record_named_extension_member(ObjectKind::TEXT_SEARCH_DICTIONARY, name);
         self
     }

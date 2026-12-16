@@ -822,11 +822,6 @@ impl DependencyRegistration {
         self.removal_target.as_ref().unwrap_or(&self.dependent)
     }
 
-    pub(super) const fn into_normal(mut self) -> Self {
-        self.kind = DependencyKind::Normal;
-        self
-    }
-
     pub(crate) fn with_dependent(mut self, dependent: DependencyIdentity) -> Self {
         self.dependent = dependent;
         self

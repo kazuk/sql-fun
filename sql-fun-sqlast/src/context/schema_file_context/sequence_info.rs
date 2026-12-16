@@ -551,10 +551,10 @@ impl SchemaCatalog {
 pub(super) struct OwnedSequence(SequenceId);
 
 impl OwnedSequence {
-    pub(super) fn extension_registration(id: SequenceId) -> DependencyRegistration {
+    pub(super) fn registration(id: SequenceId, kind: DependencyKind) -> DependencyRegistration {
         DependencyRegistration::new(
             DependencyIdentity::Sequence(id),
-            DependencyKind::ExtensionMember,
+            kind,
             std::sync::Arc::new(Self(id)),
         )
     }
@@ -656,6 +656,14 @@ impl SchemaFileContext {
         let mut updated = sequence.with_catalog_name(new);
         updated.apply_alter(statement)?;
         let catalog = &mut self.inner.catalog;
+        if old.schema() != new.schema()
+            && let Some(schema) = old.schema()
+        {
+            catalog.unregister_dependency(
+                &DependencyIdentity::Schema(schema.as_str().to_owned()),
+                &DependencyIdentity::Sequence(id),
+            );
+        }
         catalog.mask_sequence(id, &old);
         catalog.store_sequence(new, &updated);
         catalog.rename_extension_member(ObjectKind::SEQUENCE, &old, new);
@@ -682,6 +690,47 @@ mod sequence_dependency_lifecycle_tests {
             TestParseContext, ownership::apply_ownership_sql, schema_layer, serial, source_span,
         },
     };
+
+    #[test]
+    fn moving_a_sequence_replaces_only_its_namespace() -> testresult::TestResult {
+        use crate::test_helpers::schema_creation::{apply, child, postgres};
+        let parent = postgres(
+            "CREATE EXTENSION bundle;
+            CREATE SCHEMA app;
+            ALTER EXTENSION bundle ADD SCHEMA app;
+            CREATE SEQUENCE app.counter;
+            CREATE EXTENSION peer;
+            ALTER EXTENSION peer ADD SEQUENCE app.counter;",
+        )?
+        .freeze();
+        let old = FullName::with_schema("app", "counter");
+        let new = FullName::with_schema("public", "counter");
+        let id = parent.get_sequence_impl(&old).unwrap().id();
+        let sequence = DependencyIdentity::Sequence(id);
+        let source = DependencyIdentity::Schema("app".into());
+        let destination = DependencyIdentity::Schema("public".into());
+        let peer = DependencyIdentity::Extension("peer".into());
+        let moved = apply(
+            child(parent.clone()),
+            "ALTER SEQUENCE app.counter SET SCHEMA public",
+        )?;
+        assert!(moved.problems().is_empty(), "{:?}", moved.problems());
+        assert!(!moved.dependency_targets(&sequence).contains(&source));
+        assert!(moved.dependency_targets(&sequence).contains(&destination));
+        assert!(moved.dependency_targets(&sequence).contains(&peer));
+        assert!(moved.dependency_targets(&peer).contains(&sequence));
+        assert!(parent.dependency_targets(&sequence).contains(&source));
+        let moved = moved.freeze();
+        for sql in [
+            "DROP EXTENSION bundle RESTRICT",
+            "DROP EXTENSION bundle CASCADE",
+        ] {
+            let removed = apply(child(moved.clone()), sql)?;
+            assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+            assert_eq!(removed.get_sequence_impl(&new).unwrap().id(), id);
+        }
+        Ok(())
+    }
 
     #[test]
     fn generated_name_conflict_retains_rejected_table() -> testresult::TestResult {

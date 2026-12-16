@@ -60,10 +60,12 @@ impl ConversionInfoWrite for SchemaFileContext {
     fn register_conversion(mut self, definition: &ConversionDefinition) -> Self {
         let name = definition.name();
         self.inner.catalog.conversions.insert(definition);
+        let action = DependentConversion::registration(name, DependencyKind::Normal);
         self.register_dependency(
             DependencyIdentity::opaque(definition.callback()),
-            DependentConversion::registration(name, DependencyKind::Normal),
+            action.clone(),
         );
+        self.inner.catalog.register_namespace(name, action);
         self.record_named_extension_member(ObjectKind::CONVERSION, name);
         self
     }

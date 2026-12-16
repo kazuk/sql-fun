@@ -42,6 +42,29 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 []
 ```
 
+## List unqualified language names
+
+```scrut
+$ mkdir "$SQL_FUN_API_FIXTURE/language-list-project"
+> cd "$SQL_FUN_API_FIXTURE/language-list-project"
+> cp ../list-project/Cargo.toml .
+> cat > sqlfun.develop.sql <<'SQL'
+> CREATE TYPE pg_catalog.language_handler AS ENUM ('stub');
+> CREATE FUNCTION public.handler() RETURNS pg_catalog.language_handler
+>   LANGUAGE c AS 'handler';
+> CREATE LANGUAGE "my.lang" HANDLER public.handler;
+> CREATE OR REPLACE LANGUAGE "my.lang" HANDLER public.handler;
+> SQL
+> "$SQL_FUN_BIN" list-object --kind language --name-prefix my --json | jq -r '.[].resource_id'
+language:my%2Elang
+```
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/language-list-project"
+> "$SQL_FUN_BIN" list-object --kind language --schema public --json
+[]
+```
+
 ## Browse text search parsers after extension changes
 
 The project dump progresses through three catalog states. The filter returns

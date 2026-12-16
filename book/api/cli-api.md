@@ -254,6 +254,9 @@ Specify `object_kinds` to match any of those concrete kinds. Omit it or send
 an empty array to match every supported kind. Use `name_prefix`,
 `name_contains`, and `schema` for literal, case-sensitive filters. Every
 supplied name or schema filter must match.
+Use `Language` (CLI `--kind language`) to list procedural languages. Their
+names are unqualified, so a schema filter excludes them. For example,
+`plpgsql` has the resource ID `language:plpgsql`.
 
 The result is a collection. Use its handle to read further pages and release
 the collection when finished. Each item has `qualified_name`, `display_hint`,

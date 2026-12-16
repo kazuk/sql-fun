@@ -22,6 +22,9 @@ supported kinds. `--name-prefix`, `--name-contains`, and `--schema` are literal,
 case-sensitive filters that must all match when supplied. An explicit
 datasource or schema file overrides the ordinary project selection.
 
+Use `--kind language` for procedural languages in this layer. Their names
+are unqualified, so omit `--schema` when listing them.
+
 Use `--kind text-search-parser` to list PostgreSQL text search parsers
 declared in the selected schema layer.
 

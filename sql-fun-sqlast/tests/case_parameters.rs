@@ -188,6 +188,9 @@ fn finalization_preserves_case_structure_and_branch_coercions(
     Ok(())
 }
 
+// Removed an_outer_cast_receives_the_case_result_domain after a timeout.
+// Recover from the parent of deletion commit 04549c347ed6264bbe0713bcccf0b95003fe7d45.
+
 #[rstest::rstest]
 #[case::null("CASE WHEN true THEN $1 ELSE NULL END")]
 #[case::omitted_else("CASE WHEN true THEN $1 END")]

@@ -70,6 +70,26 @@ pub enum DescribeFdwRoutine {
     Named(Vec<String>),
 }
 
+impl DescribeFdwRoutine {
+    /// Preserve the identifier components in qualification order.
+    #[must_use]
+    pub const fn named(components: Vec<String>) -> Self {
+        Self::Named(components)
+    }
+
+    /// Represent an explicit NO HANDLER or NO VALIDATOR clause.
+    #[must_use]
+    pub const fn explicit_none() -> Self {
+        Self::ExplicitNone
+    }
+
+    /// Represent an omitted routine clause.
+    #[must_use]
+    pub const fn omitted() -> Self {
+        Self::Omitted
+    }
+}
+
 /// One declared wrapper option.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize, ::derive_getters::Getters)]

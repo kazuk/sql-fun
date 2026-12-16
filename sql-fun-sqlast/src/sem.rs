@@ -7,6 +7,7 @@ mod alter_constraint;
 mod alter_function;
 mod alter_index;
 mod alter_owner;
+mod alter_procedure;
 mod alter_seq;
 mod alter_table;
 mod analysis_state;
@@ -174,6 +175,7 @@ pub use self::{
         DropConstraintOptions,
     },
     alter_function::{AlterFunction, FunctionVolatility, ParallelSafety},
+    alter_procedure::{AlterProcedure, ProcedureAction, ProcedureAttribute, ProcedureSetting},
     column_drop::{
         ColumnDrop, ColumnDropOutcome, DropDependency, DropDependencyDecision, DropDependencyKind,
         DropKnowledgeGap,
@@ -587,6 +589,8 @@ pub enum SemAst {
     DropTable(DropTable),
     /// Analyzed PostgreSQL ALTER FUNCTION attribute change.
     AlterFunction(AlterFunction),
+    /// PostgreSQL ALTER PROCEDURE.
+    AlterProcedure(AlterProcedure),
     /// Analyzed PostgreSQL DROP OPERATOR.
     DropOperator(Box<DropOperator>),
     /// An analyzed PostgreSQL DROP CAST statement.
@@ -656,6 +660,7 @@ impl SemAst {
             Self::AlterView(view) => view.visit_references(visitor),
             Self::AlterOwner(owner) => owner.visit_references(visitor),
             Self::AlterFunction(statement) => statement.visit_references(visitor),
+            Self::AlterProcedure(statement) => statement.visit_references(visitor),
             Self::CreateSequence(sequence) => {
                 if let Some(id) = sequence.owning_view_id() {
                     visitor.schema_view(id)?;

@@ -14,7 +14,7 @@ use crate::{
     sem::{
         AnalysisError, AnalysisProblem, ColumnCollection, ColumnDefinition, CreateFunction,
         FunctionOverloadCollection, FunctionParam, FunctionVolatility, LanguageDefinition,
-        OverloadVariant, ParallelSafety, SemAst, TypeDefinition, TypeReference,
+        OverloadVariant, ParallelSafety, ProcedureAttribute, SemAst, TypeDefinition, TypeReference,
         problem::CreationProblem,
     },
 };
@@ -96,6 +96,11 @@ impl CreateFunction {
         context: &impl ParseContext,
     ) -> Result<(), AnalysisError> {
         for option in ast.options() {
+            if self.is_procedure()
+                && let Some(attribute) = ProcedureAttribute::from_option(option)?
+            {
+                self.apply_procedure_attribute(&attribute);
+            }
             match option {
                 AstFunctionOption::Language(name) => {
                     self.language = Some(LanguageDefinition::resolve(

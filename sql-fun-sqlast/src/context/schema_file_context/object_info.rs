@@ -235,6 +235,10 @@ impl SchemaCatalog {
     ) {
         let from = OwnershipIdentity::named(kind, from);
         let to = OwnershipIdentity::named(kind, to);
+        self.move_extension_member(from, to);
+    }
+
+    pub(super) fn move_extension_member(&mut self, from: OwnershipIdentity, to: OwnershipIdentity) {
         let history = self.extension_membership_history(&from).to_vec();
         if !history.is_empty() || !self.extension_membership_history(&to).is_empty() {
             // An empty local history masks the parent entry at the retired identity.

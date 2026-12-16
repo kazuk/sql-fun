@@ -15,7 +15,13 @@ impl AlterOwner {
         ast: &AstAlterOwner,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
-        let target = requested_owner_target(ast, context)?.resolve(context);
+        let request = requested_owner_target(ast, context)?;
+        let target = match (ast.object_kind(), ast.object()) {
+            (Some(ObjectKind::PROCEDURE), Some(object)) => {
+                request.resolve_procedure(object, context)
+            }
+            _ => request.resolve(context),
+        };
         if target.identity().is_none() {
             context.report_analysis_problem(AnalysisProblem::ownership_target(&target))?;
         }

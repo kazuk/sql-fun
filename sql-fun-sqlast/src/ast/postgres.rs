@@ -1,7 +1,7 @@
 use crate::{
     StringSpan,
     ast::{
-        Access, AlterEnum, AlterFunction, AlterOwner, AlterRelation, AlterSequence,
+        Access, AlterEnum, AlterFunction, AlterOwner, AlterProcedure, AlterRelation, AlterSequence,
         AlterTypeSettings, BooleanExpr, BooleanOperator, Call, CallKind, Case, CaseArm, Cast,
         CastTarget, Collate, Comment, CompositeType, CreateOperator, CreateRule, CreateTrigger,
         CreateType, CurrentOf, DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior,
@@ -9,10 +9,10 @@ use crate::{
         DropTable, DropTrigger, DropType, DropView, EnumType, Expr, Extension, ExtensionMembership,
         ForeignDataWrapper, ForeignServer, ForeignTable, Indirection, Insert, Literal, Merge, Name,
         NamedArgument, Notify, NullTest, ObjectArgument, ObjectKind, ObjectPrivileges,
-        ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter, Query, Role, RoleMembership,
-        Sequence, Slice, SqlValue, StatementNode, Subquery, SubqueryKind, SyntaxOption, Table,
-        TableConstraint, TransformTarget, TruthTest, TryCollectFromWithTokens, TryFromWithTokens,
-        TryFromWithTokensOpt, TypeName, Update, UserMapping, VariableSet,
+        ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter, ProcedureChange, Query, Role,
+        RoleMembership, Sequence, Slice, SqlValue, StatementNode, Subquery, SubqueryKind,
+        SyntaxOption, Table, TableConstraint, TransformTarget, TruthTest, TryCollectFromWithTokens,
+        TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update, UserMapping, VariableSet,
         VariableSetKind as AstVariableSetKind, View, ViewCheckOption, Window,
         create_access_method::CreateAccessMethod,
         create_aggregate::CreateAggregate,
@@ -979,6 +979,21 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
             }
             syn::NodeKind::AlterFunctionStmt => {
                 let alter = statement_payload(value.as_alter_function_stmt())?;
+                if matches!(
+                    alter.get_objtype().as_inner(),
+                    Some(syn::ObjectType::ObjectProcedure)
+                ) {
+                    let target = required(alter.get_func().as_inner(), "procedure target")?;
+                    return Ok(Self::AlterProcedure(AlterProcedure {
+                        target: ObjectTarget::try_from_object_with_args(&target, tokens)?,
+                        change: ProcedureChange::Attributes(
+                            FunctionOption::try_collect_from_with_tokens(
+                                alter.get_actions(),
+                                tokens,
+                            )?,
+                        ),
+                    }));
+                }
                 Ok(Self::alter_function(AlterFunction::try_from_with_tokens(
                     &alter, tokens,
                 )?))
@@ -987,9 +1002,28 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                 let drop = statement_payload(value.as_drop_stmt())?;
                 Self::from_drop_stmt(&drop, tokens)
             }
+            syn::NodeKind::AlterObjectDependsStmt => {
+                let depends = statement_payload(value.as_alter_object_depends_stmt())?;
+                if !matches!(
+                    depends.get_object_type().as_inner(),
+                    Some(syn::ObjectType::ObjectProcedure)
+                ) {
+                    return unexpected_statement();
+                }
+                let extension = required(depends.get_extname().get_sval(), "extension name")?;
+                Self::procedure_change(
+                    depends.get_object(),
+                    tokens,
+                    if depends.get_remove() {
+                        ProcedureChange::RemoveDependency(extension)
+                    } else {
+                        ProcedureChange::AddDependency(extension)
+                    },
+                )
+            }
             syn::NodeKind::AlterObjectSchemaStmt => {
                 let set_schema = statement_payload(value.as_alter_object_schema_stmt())?;
-                Self::from_set_schema_stmt(&set_schema)
+                Self::from_set_schema_stmt(&set_schema, tokens)
             }
             syn::NodeKind::AlterSeqStmt => {
                 let alter_sequence = statement_payload(value.as_alter_seq_stmt())?;
@@ -1172,10 +1206,28 @@ impl StatementNode {
         }
     }
 
+    fn procedure_change(
+        object: syn::NodeOpt,
+        tokens: &IVec<ScanToken>,
+        change: ProcedureChange,
+    ) -> Result<Self, AnalysisError> {
+        let signature = required(object.as_object_with_args().as_inner(), "procedure target")?;
+        Ok(Self::AlterProcedure(AlterProcedure {
+            target: ObjectTarget::try_from_object_with_args(&signature, tokens)?,
+            change,
+        }))
+    }
+
     fn from_set_schema_stmt(
         set_schema: &syn::AlterObjectSchemaStmt,
+        tokens: &IVec<ScanToken>,
     ) -> Result<Self, AnalysisError> {
         match set_schema.get_object_type().as_inner() {
+            Some(syn::ObjectType::ObjectProcedure) => Self::procedure_change(
+                set_schema.get_object(),
+                tokens,
+                ProcedureChange::SetSchema(set_schema.get_newschema()),
+            ),
             Some(syn::ObjectType::ObjectSequence) => {
                 Ok(Self::alter_sequence(AlterSequence::try_from(set_schema)?))
             }
@@ -1188,6 +1240,11 @@ impl StatementNode {
         tokens: &IVec<ScanToken>,
     ) -> Result<Self, AnalysisError> {
         match rename.get_rename_type().as_inner() {
+            Some(syn::ObjectType::ObjectProcedure) => Self::procedure_change(
+                rename.get_object(),
+                tokens,
+                ProcedureChange::Rename(rename.get_newname()),
+            ),
             Some(syn::ObjectType::ObjectEventTrigger) => Ok(Self::alter_event_trigger(
                 EventTriggerChange::try_from(rename)?,
             )),

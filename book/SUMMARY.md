@@ -285,6 +285,7 @@
   - [function_overload_resolution_failed](diagnostics/function_overload_resolution_failed.md)
   - [invalid_function_signature](diagnostics/invalid_function_signature.md)
   - [alter_function_duplicate_attribute](diagnostics/alter_function_duplicate_attribute.md)
+  - [alter_procedure_duplicate_attribute](diagnostics/alter_procedure_duplicate_attribute.md)
   - [invalid_operator_declaration](diagnostics/invalid_operator_declaration.md)
   - [invalid_cast_declaration](diagnostics/invalid_cast_declaration.md)
   - [sqlite_analyze_target_missing](diagnostics/sqlite_analyze_target_missing.md)

@@ -12,9 +12,9 @@ use crate::{
     },
     names::FullName,
     sem::{
-        AlterFunction, AnalysisError, CreateFunction, DropFunction, ExtensionMembershipChange,
-        FunctionOverloadCollection, FunctionTombstone, OverloadVariant, OwnershipIdentity,
-        ViewTombstone, traversal::TypeReferences,
+        AlterFunction, AlterProcedure, AnalysisError, CreateFunction, DropFunction,
+        ExtensionMembershipChange, FunctionOverloadCollection, FunctionTombstone, OverloadVariant,
+        OwnershipIdentity, ProcedureAction, ViewTombstone, traversal::TypeReferences,
     },
 };
 
@@ -22,6 +22,15 @@ use crate::{
 pub(super) struct DependentRoutine(std::sync::Arc<OwnershipIdentity>);
 
 impl DependentRoutine {
+    pub(super) fn automatic_dependency(member: &OwnershipIdentity) -> DependencyRegistration {
+        let identity = std::sync::Arc::new(member.clone());
+        DependencyRegistration::new(
+            DependencyIdentity::Routine(identity.clone()),
+            DependencyKind::Owned,
+            std::sync::Arc::new(Self(identity)),
+        )
+    }
+
     pub(super) fn extension_registration(member: &OwnershipIdentity) -> DependencyRegistration {
         let identity = std::sync::Arc::new(member.clone());
         DependencyRegistration::new(
@@ -99,6 +108,24 @@ impl FunctionDefinitionCollection {
             definitions.push(definition);
         }
         self.replace(name, &definitions);
+    }
+}
+
+impl SchemaFileContext {
+    fn move_procedure_identity(&mut self, from: &OwnershipIdentity, to: &OwnershipIdentity) {
+        let catalog = &mut self.inner.catalog;
+        catalog.clear_dependencies(&DependencyIdentity::Routine(from.clone().into()));
+        catalog.function_tombstones.insert(from.clone(), None);
+        catalog.function_tombstones.remove(to);
+        catalog.move_extension_member(from.clone(), to.clone());
+        if let Some(extension) = self.extension_membership(to) {
+            let change = ExtensionMembershipChange::created(
+                extension,
+                to,
+                self.inner.catalog.source.as_ref(),
+            );
+            self.update_extension_dependencies(&change);
+        }
     }
 }
 
@@ -288,6 +315,50 @@ mod test_expression_classification {
 }
 
 impl FunctionInfoWrite for SchemaFileContext {
+    fn apply_alter_procedure(mut self, statement: &AlterProcedure) -> Result<Self, AnalysisError> {
+        let Some(identity) = statement
+            .target()
+            .identity()
+            .filter(|_| statement.applicable())
+        else {
+            return Ok(self);
+        };
+        let Some(mut definition) = self.exact_routine_definition(identity) else {
+            return AnalysisError::raise_unexpected_input(
+                "ALTER PROCEDURE definition missing from catalog",
+            );
+        };
+        let mut target = identity.clone();
+        match statement.action() {
+            ProcedureAction::Attributes(actions) => {
+                for action in actions {
+                    definition.apply_procedure_attribute(action);
+                }
+            }
+            ProcedureAction::AddDependency(extension) => {
+                definition.change_procedure_dependency(extension, false)
+            }
+            ProcedureAction::RemoveDependency(extension) => {
+                definition.change_procedure_dependency(extension, true)
+            }
+            ProcedureAction::Rename(_) | ProcedureAction::SetSchema(_) => {
+                let destination = statement
+                    .destination()
+                    .expect("validated procedure destination");
+                if destination == identity.name() {
+                    return Ok(self);
+                }
+                target = identity.with_name(destination);
+                definition.move_procedure(destination);
+                self.move_procedure_identity(identity, &target);
+            }
+        }
+        let catalog = &mut self.inner.catalog;
+        catalog.register_routine_dependencies(target.clone(), &definition)?;
+        catalog.functions.insert(target.name(), &definition);
+        Ok(self)
+    }
+
     fn apply_alter_function(mut self, statement: &AlterFunction) -> Result<Self, AnalysisError> {
         let Some(identity) = statement
             .target()
@@ -393,6 +464,9 @@ impl FunctionInfoWrite for SchemaFileContext {
             let is_new = previous.is_none();
             if let Some(previous) = previous {
                 candidate.retain_privilege_declarations(previous);
+                for extension in previous.procedure_extensions() {
+                    candidate.change_procedure_dependency(extension, false);
+                }
                 if let Some(owner) = previous.owner() {
                     candidate.change_owner(owner);
                 }
@@ -449,12 +523,175 @@ impl SchemaCatalog {
             kind != DependencyKind::ExtensionMember
         });
         self.register_namespace(identity.name(), edge.clone());
+        for extension in routine.procedure_extensions() {
+            if self.extension_membership(&identity) != Some(extension.as_str()) {
+                self.register_dependency(
+                    DependencyIdentity::Extension(extension.clone()),
+                    DependentRoutine::automatic_dependency(&identity),
+                );
+            }
+        }
         for reference in references.into_types() {
             self.register_type_action(&reference, edge.clone());
         }
         if let Some(name) = routine.language_dependency() {
             self.register_dependency(DependencyIdentity::Language(name.clone()), edge);
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_alter_procedure {
+    use crate::{
+        ast::ObjectKind,
+        context::OwnershipInfoRead,
+        names::FullName,
+        sem::{
+            OwnershipIdentity, PgBuiltInType, ProcedureAction, ProcedureAttribute,
+            ProcedureSetting, SemAst,
+        },
+        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+    };
+
+    #[test]
+    fn selected_overload_keeps_owner_and_settings_across_moves() -> testresult::TestResult {
+        let mut context = ownership_context();
+        for sql in [
+            "CREATE SCHEMA app",
+            "CREATE PROCEDURE public.p(integer) LANGUAGE sql SET work_mem TO '5MB' AS 'SELECT 1'",
+            "CREATE PROCEDURE public.p(text) LANGUAGE sql AS 'SELECT 1'",
+            "ALTER PROCEDURE public.p(integer) OWNER TO alice",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        let name = FullName::with_schema("public", "p");
+        let key = OwnershipIdentity::with_arguments(
+            ObjectKind::PROCEDURE,
+            &name,
+            &[Some(PgBuiltInType::int4())],
+        );
+        let original = context.exact_routine_definition(&key).unwrap();
+        assert!(original.owner().is_some());
+        assert!(matches!(
+            original.procedure_setting("work_mem"),
+            Some(ProcedureSetting::Values(_))
+        ));
+        let result = apply_ownership_sql(
+            context,
+            "ALTER PROCEDURE public.p(integer) SECURITY DEFINER SET work_mem FROM CURRENT",
+        )?;
+        let SemAst::AlterProcedure(statement) = result.ast() else {
+            panic!("expected ALTER PROCEDURE")
+        };
+        assert!(
+            matches!(statement.action(), ProcedureAction::Attributes(actions)
+            if matches!(actions.as_slice(), [ProcedureAttribute::SecurityDefiner(true), ProcedureAttribute::Set(_, ProcedureSetting::Unknown)]))
+        );
+        context = result.into_context();
+        for sql in [
+            "ALTER PROCEDURE public.p(integer) RENAME TO q",
+            "ALTER PROCEDURE public.q SET SCHEMA app",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        assert!(context.exact_routine_definition(&key).is_none());
+        let sibling = context.routine_definitions(&name);
+        assert_eq!(sibling.len(), 1);
+        assert_eq!(sibling[0].procedure_security_definer(), Some(false));
+        let moved = key.with_name(&FullName::with_schema("app", "q"));
+        let definition = context.exact_routine_definition(&moved).unwrap();
+        assert_eq!(definition.owner(), original.owner());
+        assert_eq!(definition.procedure_security_definer(), Some(true));
+        assert_eq!(
+            definition.procedure_setting("work_mem"),
+            Some(&ProcedureSetting::Unknown)
+        );
+        let result = apply_ownership_sql(
+            context,
+            "ALTER PROCEDURE app.q RESET ALL SECURITY INVOKER SECURITY DEFINER",
+        )?;
+        let SemAst::AlterProcedure(rejected) = result.ast() else {
+            panic!("expected ALTER PROCEDURE")
+        };
+        assert!(!rejected.applicable());
+        assert_eq!(rejected.target().identity(), Some(&moved));
+        let unchanged = result.context().exact_routine_definition(&moved).unwrap();
+        assert_eq!(
+            unchanged.procedure_setting("work_mem"),
+            Some(&ProcedureSetting::Unknown)
+        );
+        assert_eq!(unchanged.procedure_security_definer(), Some(true));
+        Ok(())
+    }
+
+    #[test]
+    fn settings_apply_in_order() -> testresult::TestResult {
+        let mut context = ownership_context();
+        for sql in [
+            "CREATE PROCEDURE public.p() LANGUAGE sql AS 'SELECT 1'",
+            "ALTER PROCEDURE public.p SET work_mem FROM CURRENT SET work_mem TO '6MB' SET search_path TO public",
+            "ALTER PROCEDURE public.p SET search_path TO DEFAULT",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        let name = FullName::with_schema("public", "p");
+        let definition = &context.routine_definitions(&name)[0];
+        assert_eq!(
+            definition.procedure_setting("work_mem"),
+            Some(&ProcedureSetting::Values(vec!["'6MB'".to_owned()]))
+        );
+        assert_eq!(definition.procedure_setting("search_path"), None);
+        let result = apply_ownership_sql(context, "ALTER PROCEDURE public.p RESET ALL")?;
+        assert_eq!(
+            result.context().routine_definitions(&name)[0].procedure_setting("work_mem"),
+            None
+        );
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::automatic(false, false)]
+    #[case::detached(true, false)]
+    #[case::former_member(false, true)]
+    fn extension_drop_follows_renamed_procedure(
+        #[case] detach: bool,
+        #[case] former_member: bool,
+    ) -> testresult::TestResult {
+        let mut context = ownership_context();
+        for sql in [
+            "CREATE EXTENSION ext",
+            "CREATE PROCEDURE public.p() LANGUAGE sql AS 'SELECT 1'",
+            "ALTER PROCEDURE public.p DEPENDS ON EXTENSION ext",
+            "ALTER PROCEDURE public.p DEPENDS ON EXTENSION ext",
+            "ALTER PROCEDURE public.p RENAME TO q",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        if former_member {
+            for sql in [
+                "ALTER EXTENSION ext ADD PROCEDURE public.q()",
+                "ALTER EXTENSION ext DROP PROCEDURE public.q()",
+            ] {
+                context = apply_ownership_sql(context, sql)?.into_context();
+            }
+        }
+        if detach {
+            context = apply_ownership_sql(
+                context,
+                "ALTER PROCEDURE public.q NO DEPENDS ON EXTENSION ext",
+            )?
+            .into_context();
+        }
+        context = apply_ownership_sql(context, "DROP EXTENSION ext")?.into_context();
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        assert_eq!(
+            context
+                .routine_definitions(&FullName::with_schema("public", "q"))
+                .len(),
+            usize::from(detach)
+        );
         Ok(())
     }
 }

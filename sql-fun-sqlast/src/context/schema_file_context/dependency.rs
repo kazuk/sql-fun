@@ -4,8 +4,8 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         AccessMethodInfoRead, BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
-        OperatorFamilyInfoRead, ParseContext, SchemaFileContext, TableInfoRead, TypeId,
-        TypeInfoRead, ViewInfoRead,
+        OperatorFamilyInfoRead, OwnershipInfoRead, ParseContext, SchemaFileContext, TableInfoRead,
+        TypeId, TypeInfoRead, ViewInfoRead,
         dependency::{
             CatalogDependent, DependencyEdge, DependencyIdentity, DependencyKind,
             DependencyRegistration, DependencyRemovalSource, DependencyTargets,
@@ -14,6 +14,7 @@ use crate::{
         rule_info::DependentRule,
         schema_file_context::{
             SchemaCatalog,
+            func_info::DependentRoutine,
             sequence_info::ColumnDefault,
             table_info::{DependentColumn, NamedCheck, UnnamedCheck},
             type_info::CompositeAttribute,
@@ -202,6 +203,20 @@ impl SchemaFileContext {
         } else {
             self.unregister_dependency(&owner, &dependent);
             self.unregister_dependency(&dependent, &owner);
+            // Membership takes precedence while both relationships share an edge.
+            // Detaching the member leaves its explicit DEPENDS ON intact.
+            if member.kind() == ObjectKind::PROCEDURE
+                && self
+                    .exact_routine_definition(member)
+                    .is_some_and(|routine| {
+                        routine
+                            .procedure_extensions()
+                            .iter()
+                            .any(|name| name == change.extension())
+                    })
+            {
+                self.register_dependency(owner, DependentRoutine::automatic_dependency(member));
+            }
         }
     }
 }

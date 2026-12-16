@@ -121,6 +121,8 @@ pub enum StatementKind {
     DropRule,
     /// PostgreSQL ALTER FUNCTION with a PARALLEL action.
     AlterFunction,
+    /// PostgreSQL ALTER PROCEDURE.
+    AlterProcedure,
     /// A PostgreSQL DROP FUNCTION statement.
     DropFunction,
     /// A DROP VIEW statement.
@@ -275,6 +277,7 @@ impl std::fmt::Display for StatementKind {
             Self::Revoke => "REVOKE",
             Self::DropRule => "DROP RULE",
             Self::AlterFunction => "ALTER FUNCTION",
+            Self::AlterProcedure => "ALTER PROCEDURE",
             Self::DropFunction => "DROP FUNCTION",
             Self::DropView => "DROP VIEW",
             Self::DropMaterializedView => "DROP MATERIALIZED VIEW",
@@ -545,6 +548,7 @@ impl StatementNode {
             Self::Analyze(_) => StatementKind::Analyze,
             Self::Vacuum(_) => StatementKind::Vacuum,
             Self::AlterFunction(_) => StatementKind::alter_function(),
+            Self::AlterProcedure(_) => StatementKind::AlterProcedure,
             Self::DropFunction(_) => StatementKind::DropFunction,
             Self::DropView(_) => StatementKind::drop_view(),
             Self::DropMaterializedView(_) => StatementKind::drop_materialized_view(),

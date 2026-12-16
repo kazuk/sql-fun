@@ -130,10 +130,10 @@ impl CatalogDependent for CompositeTypeRelation {
 pub(super) struct DependentNamedType(TypeId);
 
 impl DependentNamedType {
-    pub(super) fn extension_registration(id: TypeId) -> DependencyRegistration {
+    pub(super) fn registration(id: TypeId, kind: DependencyKind) -> DependencyRegistration {
         DependencyRegistration::new(
             DependencyIdentity::Type(TypeReference::bound(id, false)),
-            DependencyKind::ExtensionMember,
+            kind,
             Arc::new(Self(id)),
         )
     }
@@ -3184,6 +3184,7 @@ impl CatalogDependent for DependentSchema {
 
 #[cfg(test)]
 mod test_schema_removal {
+    use crate::context::SchemaFileContext;
     use crate::{
         context::{
             BaseParseContext, ExtensionInfoRead, OwnershipInfoRead, ParseContext, TableInfoRead,
@@ -3192,6 +3193,127 @@ mod test_schema_removal {
         names::FullName,
         test_helpers::schema_creation::{apply, child, postgres},
     };
+
+    fn schema_contents(
+        attach_first: bool,
+    ) -> Result<SchemaFileContext, Box<dyn std::error::Error>> {
+        use crate::test_helpers::{
+            heavy::selected_root::selected_root, statements::schema_postgres,
+        };
+        let mut catalog = schema_postgres("CREATE EXTENSION bundle;
+            CREATE SCHEMA app;
+            CREATE FOREIGN DATA WRAPPER wrapper;
+            CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
+            CREATE FOREIGN TABLE public.remote_data (id integer) SERVER srv;
+            CREATE FUNCTION public.lex(internal, internal, internal, internal) RETURNS internal AS 'dsimple_lexize' LANGUAGE internal;
+            CREATE FUNCTION public.start_token(internal, int4) RETURNS internal AS 'prsd_start' LANGUAGE internal;
+            CREATE FUNCTION public.next_token(internal, internal, internal) RETURNS internal AS 'prsd_nexttoken' LANGUAGE internal;
+            CREATE FUNCTION public.end_token(internal) RETURNS void AS 'prsd_end' LANGUAGE internal;
+            CREATE FUNCTION public.token_types(internal) RETURNS internal AS 'prsd_lextype' LANGUAGE internal;
+            CREATE TEXT SEARCH TEMPLATE public.simple (LEXIZE = public.lex);", child(selected_root()?))?;
+        if attach_first {
+            catalog = apply(catalog, "ALTER EXTENSION bundle ADD SCHEMA app")?;
+        }
+        schema_postgres("CREATE FOREIGN TABLE app.remote_data (id integer) SERVER srv;
+            CREATE TEXT SEARCH TEMPLATE app.simple (LEXIZE = public.lex);
+            CREATE TEXT SEARCH DICTIONARY app.words (TEMPLATE = app.simple);
+            CREATE TEXT SEARCH PARSER app.tokens (START = public.start_token, GETTOKEN = public.next_token,
+                END = public.end_token, LEXTYPES = public.token_types);
+            CREATE TEXT SEARCH CONFIGURATION app.config (PARSER = app.tokens);", catalog)
+    }
+
+    #[rstest::rstest]
+    #[case::before(false)]
+    #[case::after(true)]
+    fn schema_contents_have_one_removal_per_identity(
+        #[case] attach_first: bool,
+    ) -> testresult::TestResult {
+        use crate::context::{
+            ForeignTableInfoRead, TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead,
+            TextSearchParserInfoRead, TextSearchTemplateInfoRead,
+            dependency::DependencyDropAnalysis,
+        };
+        use crate::test_helpers::language::graph;
+
+        let mut catalog = schema_contents(attach_first)?;
+        let name = |local| FullName::with_schema("app", local);
+        let table = name("remote_data");
+        let template = name("simple");
+        let dictionary = name("words");
+        let parser = name("tokens");
+        let config = name("config");
+        assert!(catalog.problems().is_empty(), "{:?}", catalog.problems());
+        let identities = [
+            DependencyIdentity::ForeignTable(catalog.foreign_table(&table).unwrap().id()),
+            DependencyIdentity::TextSearchTemplate(template.clone()),
+            DependencyIdentity::TextSearchDictionary(dictionary.clone()),
+            DependencyIdentity::TextSearchParser(parser.clone()),
+            DependencyIdentity::TextSearchConfiguration(
+                catalog.text_search_configuration(&config).unwrap().id(),
+            ),
+        ];
+        let schema = DependencyIdentity::Schema("app".into());
+        for identity in &identities {
+            assert!(catalog.dependency_targets(identity).contains(&schema));
+        }
+        if !attach_first {
+            catalog = apply(catalog, "ALTER EXTENSION bundle ADD SCHEMA app")?;
+        }
+        // Each object is reachable both through the schema and directly from the extension.
+        let parent = apply(
+            catalog,
+            "ALTER EXTENSION bundle ADD FOREIGN TABLE app.remote_data;
+            ALTER EXTENSION bundle ADD TEXT SEARCH TEMPLATE app.simple;
+            ALTER EXTENSION bundle ADD TEXT SEARCH DICTIONARY app.words;
+            ALTER EXTENSION bundle ADD TEXT SEARCH PARSER app.tokens;
+            ALTER EXTENSION bundle ADD TEXT SEARCH CONFIGURATION app.config;",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let before = graph(&parent, &identities);
+        let layer = child(parent.clone());
+        let owner = DependencyIdentity::Extension("bundle".into());
+        let plan = DependencyDropAnalysis::default()
+            .resolve(&layer, owner.clone(), true)?
+            .unwrap();
+        for identity in &identities {
+            assert!(layer.dependency_targets(identity).contains(&owner));
+            assert_eq!(
+                plan.iter()
+                    .filter(|edge| edge.dependent() == identity)
+                    .count(),
+                1
+            );
+        }
+        let removed = apply(layer, "DROP EXTENSION bundle CASCADE")?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        for identity in &identities {
+            assert!(removed.dependency_targets(identity).is_empty());
+            assert!(removed.registered_dependents(identity).is_empty());
+        }
+        assert!(removed.foreign_table(&table).is_none());
+        assert!(removed.text_search_template(&template).is_none());
+        assert!(removed.text_search_dictionary(&dictionary).is_none());
+        assert!(removed.text_search_parser(&parser).is_none());
+        assert!(removed.text_search_configuration(&config).is_none());
+        assert!(
+            removed
+                .foreign_table(&FullName::with_schema("public", "remote_data"))
+                .is_some()
+        );
+        assert!(
+            removed
+                .text_search_template(&FullName::with_schema("public", "simple"))
+                .is_some()
+        );
+        assert_eq!(graph(&parent, &identities), before);
+        assert!(parent.foreign_table(&table).is_some());
+        assert!(parent.text_search_template(&template).is_some());
+        assert!(parent.text_search_dictionary(&dictionary).is_some());
+        assert!(parent.text_search_parser(&parser).is_some());
+        assert!(parent.text_search_configuration(&config).is_some());
+        Ok(())
+    }
 
     #[test]
     fn pinned_schema_rejects_the_entire_removal() -> testresult::TestResult {
@@ -3356,10 +3478,10 @@ impl DependentCollation {
         context.clear_dependencies(&DependencyIdentity::collation(name));
         Ok(())
     }
-    pub(super) fn extension_registration(name: &FullName) -> DependencyRegistration {
+    pub(super) fn registration(name: &FullName, kind: DependencyKind) -> DependencyRegistration {
         DependencyRegistration::new(
             DependencyIdentity::collation(name),
-            DependencyKind::ExtensionMember,
+            kind,
             Arc::new(Self(name.clone())),
         )
     }

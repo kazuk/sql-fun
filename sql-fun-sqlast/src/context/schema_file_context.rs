@@ -1090,6 +1090,9 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
                 .catalog
                 .register_type_action(reference, edge.clone());
         }
+        self.inner
+            .catalog
+            .register_namespace(&class.qualified_name(), edge);
         self.register_dependency(
             DependencyIdentity::OperatorFamily(family.key().clone()),
             DependencyRegistration::new(dependent, DependencyKind::Owned, action),
@@ -1111,6 +1114,10 @@ impl crate::context::OperatorFamilyInfoWrite for SchemaFileContext {
             self.register_dependency(
                 DependencyIdentity::AccessMethod(key.method().to_owned()),
                 DependentOperatorFamily::registration(key, DependencyKind::Owned),
+            );
+            self.inner.catalog.register_namespace(
+                key.name(),
+                DependentOperatorFamily::registration(key, DependencyKind::Normal),
             );
             self.record_extension_member(&OwnershipIdentity::with_access_method(
                 ObjectKind::OPERATOR_FAMILY,
@@ -1779,7 +1786,12 @@ mod test_parameter_type_hint_write {
 impl ParseContext for SchemaFileContext {
     fn install_collation(mut self, definition: &CollationDefinition) -> Self {
         self.inner.catalog.collations.install(definition);
-        self.record_named_extension_member(ObjectKind::COLLATION, &definition.qualified_name());
+        let name = definition.qualified_name();
+        self.inner.catalog.register_namespace(
+            &name,
+            dependency::DependentCollation::registration(&name, DependencyKind::Normal),
+        );
+        self.record_named_extension_member(ObjectKind::COLLATION, &name);
         self
     }
     fn apply_drop_collation(mut self, drop: &DropCollation) -> Result<Self, AnalysisError> {
@@ -1927,6 +1939,9 @@ impl ParseContext for SchemaFileContext {
             self.inner
                 .catalog
                 .register_type_action(reference, edge.clone());
+        }
+        if let Some(qualified) = identity.name().full_name() {
+            self.inner.catalog.register_namespace(&qualified, edge);
         }
         let links = statement.links();
         self.inner

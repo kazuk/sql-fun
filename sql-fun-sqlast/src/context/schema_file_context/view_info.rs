@@ -30,12 +30,8 @@ pub struct ViewInformationCollection {
 pub(super) struct DependentView(ViewId);
 
 impl DependentView {
-    pub(super) fn extension_registration(id: ViewId) -> DependencyRegistration {
-        DependencyRegistration::new(
-            DependencyIdentity::View(id),
-            DependencyKind::ExtensionMember,
-            Arc::new(Self(id)),
-        )
+    pub(super) fn registration(id: ViewId, kind: DependencyKind) -> DependencyRegistration {
+        DependencyRegistration::new(DependencyIdentity::View(id), kind, Arc::new(Self(id)))
     }
 
     pub(super) const fn new(id: ViewId) -> Self {
@@ -226,7 +222,10 @@ impl SchemaCatalog {
         }
         self.clear_view_query_dependencies(id);
 
-        self.register_namespace(name, DependentView::extension_registration(id));
+        self.register_namespace(
+            name,
+            DependentView::registration(id, DependencyKind::Normal),
+        );
         self.register_view_query_dependencies(id, targets.into_vec(), view.access_method());
         for (column, targets) in defaults {
             self.register_view_default_dependencies(id, column.clone(), targets.into_vec());

@@ -412,6 +412,7 @@ impl FunctionInfoWrite for SchemaFileContext {
             catalog
                 .types
                 .store_definition(name, definition, create_function.implicit_shell_id());
+            self.inner.catalog.register_type_namespace(name);
             self.record_named_extension_member(ObjectKind::TYPE, name);
         }
         for candidate in candidates {

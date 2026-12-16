@@ -90,6 +90,12 @@ impl ForeignTableInfoWrite for SchemaFileContext {
         catalog
             .foreign_tables
             .insert(table.name().clone(), Some(table.clone()));
+        let action = DependencyRegistration::new(
+            DependencyIdentity::ForeignTable(table.id()),
+            DependencyKind::Normal,
+            Arc::new(table.id()),
+        );
+        catalog.register_namespace(table.name(), action.clone());
         for target in targets
             .into_vec()
             .into_iter()
@@ -101,14 +107,7 @@ impl ForeignTableInfoWrite for SchemaFileContext {
             if target == DependencyIdentity::ForeignTable(table.id()) {
                 continue;
             }
-            self.register_dependency(
-                target,
-                DependencyRegistration::new(
-                    DependencyIdentity::ForeignTable(table.id()),
-                    DependencyKind::Normal,
-                    Arc::new(table.id()),
-                ),
-            );
+            self.register_dependency(target, action.clone());
         }
         self.record_named_extension_member(ObjectKind::FOREIGN_TABLE, table.name());
         Ok(())

@@ -185,7 +185,7 @@ impl SchemaCatalog {
         {
             self.register_dependency(
                 DependencyIdentity::Schema(schema.as_str().to_owned()),
-                registration.into_normal(),
+                registration,
             );
         }
     }
@@ -203,7 +203,10 @@ impl SchemaCatalog {
         self.renamed_relations.remove(name);
         self.view_tombstones.remove(name);
         self.sequences.insert(name, definition);
-        self.register_namespace(name, OwnedSequence::extension_registration(definition.id()));
+        self.register_namespace(
+            name,
+            OwnedSequence::registration(definition.id(), DependencyKind::Normal),
+        );
         self.register_sequence_owner(definition);
         self.objects.insert(&name.to_string(), Kind::sequence());
     }
@@ -270,15 +273,18 @@ impl SchemaFileContext {
             ObjectKind::TABLE => Some(DependentTable::extension_registration(
                 self.get_table_impl(name)?.id(),
             )),
-            ObjectKind::SEQUENCE => Some(OwnedSequence::extension_registration(
+            ObjectKind::SEQUENCE => Some(OwnedSequence::registration(
                 self.get_sequence_impl(name)?.id(),
+                DependencyKind::ExtensionMember,
             )),
-            ObjectKind::VIEW | ObjectKind::MATERIALIZED_VIEW => Some(
-                DependentView::extension_registration(self.get_view_impl(name)?.id()),
-            ),
-            ObjectKind::TYPE | ObjectKind::DOMAIN => Some(
-                DependentNamedType::extension_registration(self.type_id_impl(name)?),
-            ),
+            ObjectKind::VIEW | ObjectKind::MATERIALIZED_VIEW => Some(DependentView::registration(
+                self.get_view_impl(name)?.id(),
+                DependencyKind::ExtensionMember,
+            )),
+            ObjectKind::TYPE | ObjectKind::DOMAIN => Some(DependentNamedType::registration(
+                self.type_id_impl(name)?,
+                DependencyKind::ExtensionMember,
+            )),
             ObjectKind::FUNCTION | ObjectKind::PROCEDURE | ObjectKind::AGGREGATE => {
                 Some(DependentRoutine::extension_registration(member))
             }
@@ -330,8 +336,11 @@ impl SchemaFileContext {
                 name,
                 DependencyKind::ExtensionMember,
             )),
-            ObjectKind::COLLATION => Some(DependentCollation::extension_registration(name)),
             ObjectKind::TRANSFORM => DependentTransform::extension_registration(member),
+            ObjectKind::COLLATION => Some(DependentCollation::registration(
+                name,
+                DependencyKind::ExtensionMember,
+            )),
             ObjectKind::CAST => DependentCast::extension_registration(member),
             _ => None,
         }
@@ -350,31 +359,12 @@ impl SchemaFileContext {
     }
 
     pub(super) fn record_named_extension_member(&mut self, kind: ObjectKind, name: &FullName) {
-        self.record_extension_member(&OwnershipIdentity::named(kind, name));
+        if self.inner.active_extension.is_some() {
+            self.record_extension_member(&OwnershipIdentity::named(kind, name));
+        }
     }
 
     pub(super) fn record_extension_member(&mut self, member: &OwnershipIdentity) {
-        // Views, routines and sequences rebuild their namespace edge with their
-        // other dependencies on replacement or ownership changes.
-        if matches!(
-            member.kind(),
-            ObjectKind::TABLE
-                | ObjectKind::FOREIGN_TABLE
-                | ObjectKind::TYPE
-                | ObjectKind::DOMAIN
-                | ObjectKind::OPERATOR
-                | ObjectKind::OPERATOR_CLASS
-                | ObjectKind::OPERATOR_FAMILY
-                | ObjectKind::COLLATION
-                | ObjectKind::CONVERSION
-                | ObjectKind::TEXT_SEARCH_PARSER
-                | ObjectKind::TEXT_SEARCH_TEMPLATE
-                | ObjectKind::TEXT_SEARCH_DICTIONARY
-                | ObjectKind::TEXT_SEARCH_CONFIGURATION
-        ) && let Some(action) = self.member_dependency(member)
-        {
-            self.inner.catalog.register_namespace(member.name(), action);
-        }
         if let Some(extension) = &self.inner.active_extension {
             let change = ExtensionMembershipChange::created(
                 extension,

@@ -779,6 +779,10 @@ impl TableInfoWrite for SchemaFileContext {
 
     fn insert_create_table(&mut self, name: &FullName, create_table: &CreateTable) {
         self.inner.catalog.store_table(name, create_table);
+        self.inner.catalog.register_namespace(
+            name,
+            DependentTable::registration(create_table.id(), DependencyKind::Normal),
+        );
         self.record_named_extension_member(ObjectKind::TABLE, name);
     }
 }

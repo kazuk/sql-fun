@@ -1331,6 +1331,9 @@ impl BaseParseContext for SchemaCatalog {
                 &FullName::from_local_name(schema.name()),
             );
         }
+        for name in defined_keys(&self.languages) {
+            visit(NamedCatalogKind::Language, name);
+        }
         self.visit_relation_names(visit);
         self.visit_extension_names(visit);
         for name in defined_keys(&self.foreign_data_wrappers) {

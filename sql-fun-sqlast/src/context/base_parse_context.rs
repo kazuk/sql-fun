@@ -35,6 +35,8 @@ use crate::{
 pub enum NamedCatalogKind<'a> {
     /// An explicit schema definition.
     Schema,
+    /// Unqualified procedural language.
+    Language,
     /// A relation, index, or standalone composite type.
     Relation(Kind),
     /// A named type definition.

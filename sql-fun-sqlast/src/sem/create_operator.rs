@@ -326,11 +326,21 @@ impl OperatorLinks {
         }
     }
 
-    /// Hash and merge join flags, when recorded.
+    /// Whether the operator supports hash joins, when recorded.
     #[must_use]
-    pub const fn join_flags(&self) -> Option<(bool, bool)> {
+    pub const fn hashes(&self) -> Option<bool> {
         if self.flags_and_links_known {
-            Some((self.hashes, self.merges))
+            Some(self.hashes)
+        } else {
+            None
+        }
+    }
+
+    /// Whether the operator supports merge joins, when recorded.
+    #[must_use]
+    pub const fn merges(&self) -> Option<bool> {
+        if self.flags_and_links_known {
+            Some(self.merges)
         } else {
             None
         }

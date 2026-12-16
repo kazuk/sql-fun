@@ -12,6 +12,88 @@ use crate::{
 };
 use std::collections::{HashMap, HashSet};
 
+/// Requested change, retained even when the statement is rejected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MappingOperation {
+    /// Install a mapping for an unmapped token.
+    Add,
+    /// Set the ordered list regardless of prior presence.
+    Set,
+    /// Substitute a dictionary in selected or all mappings.
+    Replace,
+    /// Remove mappings. The flag records IF EXISTS.
+    Drop(bool),
+}
+
+impl MappingOperation {
+    const fn add() -> Self {
+        Self::Add
+    }
+    const fn set() -> Self {
+        Self::Set
+    }
+    const fn replace() -> Self {
+        Self::Replace
+    }
+    const fn drop_mapping(if_exists: bool) -> Self {
+        Self::Drop(if_exists)
+    }
+
+    fn check_token(
+        self,
+        token: &str,
+        prior: Option<&[FullName]>,
+        unchecked: &mut Vec<String>,
+    ) -> Result<(), MappingFailure> {
+        match (self, prior) {
+            (Self::Add, Some([_, ..])) => return Err(MappingFailure::already_mapped(token)),
+            (Self::Drop(false), Some([])) => return Err(MappingFailure::not_mapped(token)),
+            (Self::Add | Self::Drop(false), None) => unchecked.push(token.to_owned()),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    const fn replaces_dictionary(self) -> bool {
+        matches!(self, Self::Replace)
+    }
+}
+
+impl From<&Action> for MappingOperation {
+    fn from(action: &Action) -> Self {
+        match action {
+            Action::Add => Self::add(),
+            Action::Set => Self::set(),
+            Action::Replace => Self::replace(),
+            Action::Drop(if_exists) => Self::drop_mapping(*if_exists),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct DictionaryReferences(HashSet<FullName>);
+
+impl DictionaryReferences {
+    pub(crate) fn added_since<'a>(
+        &'a self,
+        previous: &'a Self,
+    ) -> impl Iterator<Item = &'a FullName> {
+        self.0.difference(&previous.0)
+    }
+    pub(crate) fn removed_since<'a>(
+        &'a self,
+        previous: &'a Self,
+    ) -> impl Iterator<Item = &'a FullName> {
+        previous.0.difference(&self.0)
+    }
+}
+
+impl From<&MappingState> for DictionaryReferences {
+    fn from(state: &MappingState) -> Self {
+        Self(state.entries.values().flatten().cloned().collect())
+    }
+}
+
 /// Known lists and explicit deletions over a possibly incomplete baseline.
 #[derive(Clone, Debug, Default)]
 pub struct MappingState {
@@ -38,19 +120,20 @@ impl MappingState {
         }
     }
 
-    pub(crate) fn dictionaries(&self) -> HashSet<FullName> {
-        self.entries.values().flatten().cloned().collect()
+    pub(crate) fn dictionaries(&self) -> DictionaryReferences {
+        DictionaryReferences::from(self)
     }
 
     fn edit(
         &mut self,
-        syntax: &Mapping,
+        operation: MappingOperation,
+        tokens: &[String],
         dictionaries: &[FullName],
         unchecked: &mut Vec<String>,
     ) -> Result<(), MappingFailure> {
-        if matches!(syntax.action(), Action::Replace) {
+        if operation.replaces_dictionary() {
             for (token, list) in &mut self.entries {
-                if syntax.tokens().is_empty() || syntax.tokens().contains(token) {
+                if tokens.is_empty() || tokens.contains(token) {
                     for entry in list {
                         if entry == &dictionaries[0] {
                             entry.clone_from(&dictionaries[1]);
@@ -60,19 +143,10 @@ impl MappingState {
             }
             return Ok(());
         }
-        for token in syntax.tokens() {
-            match (syntax.action(), self.lookup(token)) {
-                (Action::Add, Some([_, ..])) => {
-                    return Err(MappingFailure::AlreadyMapped(token.clone()));
-                }
-                (Action::Drop(false), Some([])) => {
-                    return Err(MappingFailure::NotMapped(token.clone()));
-                }
-                (Action::Add | Action::Drop(false), None) => unchecked.push(token.clone()),
-                _ => {}
-            }
+        for token in tokens {
+            operation.check_token(token, self.lookup(token), unchecked)?;
         }
-        for token in syntax.tokens() {
+        for token in tokens {
             self.entries.insert(token.clone(), dictionaries.to_vec());
         }
         Ok(())
@@ -93,6 +167,19 @@ pub enum MappingFailure {
 }
 
 impl MappingFailure {
+    const fn configuration(message: String) -> Self {
+        Self::Configuration(message)
+    }
+    const fn dictionary(message: String) -> Self {
+        Self::Dictionary(message)
+    }
+    fn already_mapped(token: &str) -> Self {
+        Self::AlreadyMapped(token.to_owned())
+    }
+    fn not_mapped(token: &str) -> Self {
+        Self::NotMapped(token.to_owned())
+    }
+
     fn message(&self) -> String {
         match self {
             Self::Configuration(message) | Self::Dictionary(message) => message.clone(),
@@ -102,9 +189,37 @@ impl MappingFailure {
     }
 }
 
+fn resolve_target<'a>(
+    parts: &[String],
+    context: &'a impl ParseContext,
+) -> Result<&'a TextSearchConfigurationDefinition, MappingFailure> {
+    let name = postgres_local_name(parts, context)
+        .map_err(|error| MappingFailure::configuration(error.to_string()))?;
+    expand_search_path_inst(context, &name, |key| context.text_search_configuration(key))
+        .ok_or_else(|| {
+            MappingFailure::configuration(format!(
+                "text search configuration {name} does not exist"
+            ))
+        })
+}
+
+fn resolve_dictionary(
+    parts: &[String],
+    context: &impl ParseContext,
+) -> Result<FullName, MappingFailure> {
+    let name = postgres_local_name(parts, context)
+        .map_err(|error| MappingFailure::dictionary(error.to_string()))?;
+    expand_search_path_inst(context, &name, |key| context.text_search_dictionary(key))
+        .map(|dictionary| dictionary.name().clone())
+        .ok_or_else(|| {
+            MappingFailure::dictionary(format!("text search dictionary {name} does not exist"))
+        })
+}
+
 /// Bindings and staged catalog result of ALTER TEXT SEARCH CONFIGURATION.
 #[derive(Clone, Debug)]
 pub struct AlterTextSearchConfiguration {
+    operation: MappingOperation,
     tokens: Vec<String>,
     target: Result<TextSearchConfigurationId, MappingFailure>,
     dictionaries: Vec<Result<FullName, MappingFailure>>,
@@ -113,6 +228,11 @@ pub struct AlterTextSearchConfiguration {
 }
 
 impl AlterTextSearchConfiguration {
+    /// Analyzed operation independent of application success.
+    pub const fn operation(&self) -> MappingOperation {
+        self.operation
+    }
+
     /// Requested token aliases in statement order. Empty for global replacement.
     pub fn tokens(&self) -> &[String] {
         &self.tokens
@@ -139,6 +259,7 @@ impl AlterTextSearchConfiguration {
         syntax: &Mapping,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
+        let operation = MappingOperation::from(syntax.action());
         let target = resolve_target(syntax.target(), context);
         let dictionaries: Vec<_> = syntax
             .dictionaries()
@@ -155,7 +276,7 @@ impl AlterTextSearchConfiguration {
                 .cloned()
                 .collect::<Result<Vec<_>, _>>()?;
             let mut mappings = definition.mappings().clone();
-            mappings.edit(syntax, &names, &mut unchecked)?;
+            mappings.edit(operation, syntax.tokens(), &names, &mut unchecked)?;
             Ok(definition.with_mappings(mappings))
         });
         if let Err(failure) = &outcome {
@@ -165,6 +286,7 @@ impl AlterTextSearchConfiguration {
             ))?;
         }
         Ok(Self {
+            operation,
             tokens: syntax.tokens().to_vec(),
             target: binding,
             dictionaries,
@@ -173,14 +295,19 @@ impl AlterTextSearchConfiguration {
         })
     }
 
+    fn apply<C: ParseContext>(&self, context: C) -> C {
+        match self.outcome() {
+            Ok(definition) => context.update_text_search_configuration(definition),
+            Err(_) => context,
+        }
+    }
+
     pub(crate) fn analyze_and_apply<C: ParseContext>(
         syntax: &Mapping,
         mut context: C,
     ) -> Result<AstAndContextPair<C>, AnalysisError> {
         let statement = Self::analyze(syntax, &mut context)?;
-        if let Ok(definition) = statement.outcome() {
-            context = context.update_text_search_configuration(definition);
-        }
+        context = statement.apply(context);
         Ok(AstAndContextPair::new(
             SemAst::AlterTextSearchConfiguration(Box::new(statement)),
             context,
@@ -188,73 +315,95 @@ impl AlterTextSearchConfiguration {
     }
 }
 
-fn resolve_target<'a>(
-    parts: &[String],
-    context: &'a impl ParseContext,
-) -> Result<&'a TextSearchConfigurationDefinition, MappingFailure> {
-    let name = postgres_local_name(parts, context)
-        .map_err(|error| MappingFailure::Configuration(error.to_string()))?;
-    expand_search_path_inst(context, &name, |key| context.text_search_configuration(key))
-        .ok_or_else(|| {
-            MappingFailure::Configuration(format!(
-                "text search configuration {name} does not exist"
-            ))
-        })
-}
-
-fn resolve_dictionary(
-    parts: &[String],
-    context: &impl ParseContext,
-) -> Result<FullName, MappingFailure> {
-    let name = postgres_local_name(parts, context)
-        .map_err(|error| MappingFailure::Dictionary(error.to_string()))?;
-    expand_search_path_inst(context, &name, |key| context.text_search_dictionary(key))
-        .map(|dictionary| dictionary.name().clone())
-        .ok_or_else(|| {
-            MappingFailure::Dictionary(format!("text search dictionary {name} does not exist"))
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use crate::{
-        ast::Dialect,
+        ast::{Dialect, StatementNode},
         context::{
             BaseParseContext, ParseContext, TextSearchConfigurationInfoRead,
             dependency::DependencyIdentity,
         },
         names::FullName,
         parse_statements,
-        sem::{SemAst, TypeReference},
+        sem::{AlterTextSearchConfiguration, MappingFailure, MappingOperation, SemAst},
         test_helpers::{
-            TestParseContext, create_cache_context,
-            schema_creation::{apply, child},
-            search_path::search_path,
+            create_cache_context,
+            schema_creation::{apply, child, mapping_context, with_mapping_dictionaries},
         },
     };
 
     #[test]
+    fn suppressed_failure_preserves_mappings_and_dictionary_edges() -> testresult::TestResult {
+        let context = with_mapping_dictionaries(mapping_context())?;
+        let mut context = apply(
+            context,
+            "
+            CREATE TEXT SEARCH CONFIGURATION public.src (PARSER = opaque);
+            ALTER TEXT SEARCH CONFIGURATION src ADD MAPPING FOR word WITH d;",
+        )?;
+        assert!(context.problems().is_empty());
+        let src = FullName::with_schema("public", "src");
+        let d = FullName::with_schema("public", "d");
+        let dictionary = DependencyIdentity::TextSearchDictionary(d.clone());
+        let edges = context.direct_dependents(&dictionary);
+        assert_eq!(edges.len(), 1);
+        let syntax = parse_statements(
+            "ALTER TEXT SEARCH CONFIGURATION src DROP MAPPING FOR word, missing",
+            Dialect::postgres(),
+        )
+        .next()
+        .unwrap()?;
+        let StatementNode::AlterTextSearchConfiguration(mapping) = syntax.node() else {
+            panic!("expected mapping")
+        };
+        context.begin_parameter_type_analysis();
+        let edit = AlterTextSearchConfiguration::analyze(mapping, &mut context)?;
+        let suppressed = context.analysis_state_mut().take_problems();
+        assert_eq!(suppressed.len(), 1);
+        assert_eq!(suppressed[0].code(), "invalid_text_search_configuration");
+        context.finish_analysis(Ok(()))?;
+        assert!(matches!(edit.operation(), MappingOperation::Drop(false)));
+        assert!(
+            matches!(edit.outcome(), Err(MappingFailure::NotMapped(token)) if token == "missing")
+        );
+        let context = edit.apply(context);
+        assert!(context.problems().is_empty());
+        assert_eq!(context.direct_dependents(&dictionary), edges);
+        let state = context.text_search_configuration(&src).unwrap().mappings();
+        assert_eq!(state.lookup("word"), Some([d].as_slice()));
+        assert_eq!(state.lookup("missing"), Some([].as_slice()));
+        let syntax = parse_statements(
+            "ALTER TEXT SEARCH CONFIGURATION src DROP MAPPING IF EXISTS FOR word, missing",
+            Dialect::postgres(),
+        )
+        .next()
+        .unwrap()?;
+        let result = SemAst::apply_ast_node(syntax.node(), context, &mut create_cache_context())?;
+        let SemAst::AlterTextSearchConfiguration(drop) = result.ast() else {
+            panic!("expected mapping")
+        };
+        assert!(matches!(drop.operation(), MappingOperation::Drop(true)));
+        assert!(drop.outcome().is_ok());
+        assert!(
+            result
+                .into_context()
+                .direct_dependents(&dictionary)
+                .is_empty()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn unknown_baseline_retains_edits_and_copy_dependencies() -> testresult::TestResult {
-        let mut inventory = TestParseContext::default();
-        inventory.set_search_path(&search_path(&["public"]));
-        inventory.setup_type(TypeReference::from_master_type_name("internal"));
-        let mut builtin = child(inventory.freeze());
+        let mut builtin = mapping_context();
         builtin.enter_builtin_snapshot();
         let builtin = apply(
             builtin,
             "CREATE TEXT SEARCH CONFIGURATION public.src (PARSER = opaque);",
         )?
         .freeze();
-        let context = apply(
-            child(builtin.clone()),
-            "
-            CREATE EXTENSION owner_probe;
-            CREATE FUNCTION public.lexize(internal, internal, internal, internal)
-                RETURNS internal AS 'fixture' LANGUAGE C;
-            CREATE TEXT SEARCH TEMPLATE public.t (LEXIZE = lexize);
-            CREATE TEXT SEARCH DICTIONARY public.d (TEMPLATE = public.t);
-            CREATE TEXT SEARCH DICTIONARY public.e (TEMPLATE = public.t);",
-        )?;
+        let context = with_mapping_dictionaries(child(builtin.clone()))?;
+        let context = apply(context, "CREATE EXTENSION owner_probe;")?;
         assert!(context.problems().is_empty(), "{:?}", context.problems());
         let src = FullName::with_schema("public", "src");
         let original = builtin.text_search_configuration(&src).unwrap();
@@ -268,6 +417,7 @@ mod tests {
         let SemAst::AlterTextSearchConfiguration(edit) = result.ast() else {
             panic!("expected mapping")
         };
+        assert!(matches!(edit.operation(), MappingOperation::Add));
         assert_eq!(edit.target(), &Ok(original.id()));
         assert_eq!(edit.unchecked_tokens(), ["word", "custom"]);
         let d = FullName::with_schema("public", "d");

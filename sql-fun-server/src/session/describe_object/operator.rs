@@ -89,14 +89,13 @@ impl<'a> OperatorTarget<'a> {
     }
 
     fn settings(&self, links: &OperatorLinks) -> DescribeOperatorSettings {
-        let flags = links.join_flags();
         DescribeOperatorSettings::new(
             self.link(links.commutator()),
             self.link(links.negator()),
             estimator(links.restriction_estimator()),
             estimator(links.join_estimator()),
-            flags.map(|f| f.0),
-            flags.map(|f| f.1),
+            links.hashes(),
+            links.merges(),
         )
     }
 }

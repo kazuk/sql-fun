@@ -1653,3 +1653,91 @@ async fn describe_procedure_selects_only_the_listed_signature() {
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_foreign_servers_by_listed_id() {
+    let project = SchemaProject::new();
+    std::fs::write(
+        project.builtin_sql(),
+        "CREATE FOREIGN DATA WRAPPER base; CREATE SERVER inherited FOREIGN DATA WRAPPER base;",
+    )
+    .unwrap();
+    let request = project.rpc_request(
+        r#"
+        CREATE FOREIGN DATA WRAPPER "My.W";
+        CREATE SERVER remote FOREIGN DATA WRAPPER base;
+        CREATE SERVER "My.S""rv" FOREIGN DATA WRAPPER "My.W" OPTIONS (host 'example');
+        CREATE USER MAPPING FOR PUBLIC SERVER remote;
+    "#,
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({"context_handle": context, "object_kinds": ["ForeignServer"]}),
+        )
+        .await;
+    let items = listed["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{initialized} {listed}"));
+    assert_eq!(items.len(), 2, "{initialized} {listed}");
+    for item in items {
+        let id = &item["resource_id"];
+        let (wrapper, dependency) = match id.as_str().unwrap() {
+            "foreign-server:remote" => ("base", "foreign-data-wrapper:base"),
+            "foreign-server:My%2ES%22rv" => ("My.W", "foreign-data-wrapper:My%2EW"),
+            _ => panic!("{id}"),
+        };
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle": context, "resource_id": id}),
+            )
+            .await;
+        let result = &reply["result"];
+        assert_eq!(&result["resource_id"], id, "{reply}");
+        assert_eq!(
+            result["definition"],
+            ::serde_json::json!({
+                "kind":"ForeignServer", "children":{"status":"absent"},
+                "attributes":{"status":"present","value":{"wrapper":wrapper}}
+            })
+        );
+        for category in ["creation", "alterations", "dependents"] {
+            assert_eq!(result[category]["status"], "not_retained", "{reply}");
+        }
+        assert_eq!(
+            result["dependencies"]["value"][0]["resource_id"], dependency,
+            "{reply}"
+        );
+    }
+    let inherited = connection.rpc("describe_object",
+        &::serde_json::json!({"context_handle": context, "resource_id":"foreign-server:inherited"})).await;
+    assert_eq!(
+        inherited["result"]["definition"]["attributes"]["value"]["wrapper"], "base",
+        "{inherited}"
+    );
+    for id in ["foreign-server:missing", "foreign-server:public.remote"] {
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle": context, "resource_id": id}),
+            )
+            .await;
+        assert!(reply["error"].is_object(), "{reply}");
+    }
+    let second = connection.rpc("initialize_schema_context", &project.rpc_request(
+        "CREATE FOREIGN DATA WRAPPER other; CREATE SERVER remote FOREIGN DATA WRAPPER other;")).await;
+    let reply = connection.rpc("describe_object", &::serde_json::json!({
+        "context_handle": second["result"]["context_handle"], "resource_id":"foreign-server:remote"
+    })).await;
+    assert_eq!(
+        reply["result"]["definition"]["attributes"]["value"]["wrapper"], "other",
+        "{second} {reply}"
+    );
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}

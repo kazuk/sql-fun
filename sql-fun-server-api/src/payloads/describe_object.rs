@@ -3,6 +3,7 @@
 mod aggregate;
 mod extension;
 mod foreign_data_wrapper;
+mod foreign_server;
 mod function;
 mod index;
 mod operator;
@@ -27,6 +28,7 @@ pub use self::foreign_data_wrapper::{
     DescribeFdwOption, DescribeFdwRoutine, DescribeForeignDataWrapperAttributes,
     DescribeForeignDataWrapperDefinition,
 };
+pub use self::foreign_server::{DescribeForeignServerAttributes, DescribeForeignServerDefinition};
 pub use self::function::{
     DescribeFunctionAttributes, DescribeFunctionColumn, DescribeFunctionDefinition,
     DescribeFunctionMode, DescribeFunctionParallelSafety, DescribeFunctionParameter,
@@ -378,6 +380,8 @@ pub enum DescribeDefinition {
     Extension(DescribeExtensionDefinition),
     /// A database-wide foreign data wrapper.
     ForeignDataWrapper(DescribeForeignDataWrapperDefinition),
+    /// A database-wide foreign server.
+    ForeignServer(DescribeForeignServerDefinition),
     /// A sequence.
     Sequence(DescribeSequenceDefinition),
     /// Retained index definition.

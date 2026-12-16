@@ -1,8 +1,8 @@
 use crate::{
     names::FullName,
     sem::{
-        AlterFunction, AnalysisError, CreateFunction, DropFunction, FunctionOverloadCollection,
-        FunctionTombstone, OverloadVariant, OwnershipIdentity,
+        AlterFunction, AlterProcedure, AnalysisError, CreateFunction, DropFunction,
+        FunctionOverloadCollection, FunctionTombstone, OverloadVariant, OwnershipIdentity,
     },
 };
 
@@ -43,6 +43,16 @@ pub trait FunctionInfoWrite
 where
     Self: Sized,
 {
+    /// Apply a validated procedure change to the selected overload.
+    fn apply_alter_procedure(self, statement: &AlterProcedure) -> Result<Self, AnalysisError> {
+        if statement.applicable() {
+            return AnalysisError::raise_unexpected_input(
+                "catalog does not support ALTER PROCEDURE",
+            );
+        }
+        Ok(self)
+    }
+
     /// Apply an analyzed ALTER FUNCTION attribute change to this catalog.
     fn apply_alter_function(self, statement: &AlterFunction) -> Result<Self, AnalysisError> {
         if statement.applicable() {

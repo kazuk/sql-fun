@@ -42,6 +42,7 @@ impl SqlEmit for StatementNode {
             Self::CreateTrigger(v) => v.emit(writer),
             Self::CreateRule(_) => writer.unsupported("CREATE RULE"),
             Self::AlterFunction(v) => v.emit(writer),
+            Self::AlterProcedure(v) => v.emit(writer),
             Self::DropFunction(v) => v.emit(writer),
             Self::DropRule(_) => writer.unsupported("DROP RULE"),
             Self::ExtensionMembership(value) => value.emit(writer),

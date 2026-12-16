@@ -333,6 +333,7 @@ pub(crate) enum StatementNode {
     View(View),
     DropRule(DropRule),
     AlterFunction(AlterFunction),
+    AlterProcedure(AlterProcedure),
     DropFunction(DropFunction),
     CreateTrigger(CreateTrigger),
     CreateRule(CreateRule),
@@ -957,7 +958,7 @@ impl EnumType {
 
 #[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct VariableSet {
-    #[getter(skip)]
+    #[getter(copy)]
     kind: VariableSetKind,
     #[getter(skip)]
     is_local: bool,
@@ -2221,6 +2222,21 @@ pub(crate) enum RuleEvent {
 }
 
 #[derive(Clone, Debug, derive_getters::Getters)]
+pub(crate) struct AlterProcedure {
+    target: ObjectTarget,
+    change: ProcedureChange,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum ProcedureChange {
+    Attributes(Vec<ddl::FunctionOption>),
+    Rename(String),
+    SetSchema(String),
+    AddDependency(String),
+    RemoveDependency(String),
+}
+
+#[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct AlterFunction {
     target: ObjectTarget,
     options: Vec<ddl::FunctionOption>,
@@ -2444,6 +2460,10 @@ impl ConstraintExtras {
 impl ObjectArgument {
     pub(crate) const fn is_type_only(&self) -> bool {
         self.mode.is_none() && self.name.is_none()
+    }
+
+    pub(crate) const fn has_mode(&self) -> bool {
+        self.mode.is_some()
     }
 
     pub(crate) fn is_output_only(&self) -> bool {

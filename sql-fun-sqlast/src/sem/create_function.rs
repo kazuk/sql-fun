@@ -8,10 +8,18 @@ use crate::{
     sem::{
         AlterFunction, ColumnCollection, FunctionOverloadCollection, FunctionVolatility,
         LanguageDefinition, ObjectPrivilegeDeclaration, OverloadVariant, OwnerSpecification,
-        OwnershipIdentity, OwnershipLookup, ParallelSafety, ParseContext, SourcePathWithSpan,
-        TypeDefinition, type_system::ArgumentBindingCollection,
+        OwnershipIdentity, OwnershipLookup, ParallelSafety, ParseContext, ProcedureAttribute,
+        ProcedureSetting, SourcePathWithSpan, TypeDefinition, TypeReference,
+        type_system::ArgumentBindingCollection,
     },
 };
+
+#[derive(Clone, Debug, Default)]
+struct ProcedureMetadata {
+    security_definer: bool,
+    settings: std::collections::BTreeMap<String, ProcedureSetting>,
+    extensions: Vec<String>,
+}
 
 /// Analyzed CREATE FUNCTION statement.
 #[derive(Debug, Clone)]
@@ -26,6 +34,7 @@ pub struct CreateFunction {
 
     owner: Option<OwnerSpecification>,
     object_kind: ObjectKind,
+    procedure: Option<Box<ProcedureMetadata>>,
     name: FullName,
     overloads: FunctionOverloadCollection,
     returning_columdef: Option<ColumnCollection>,
@@ -186,6 +195,7 @@ impl CreateFunction {
             owner: None,
             privilege_declarations: Vec::new(),
             object_kind: ObjectKind::from(20),
+            procedure: None,
             name: name.clone(),
             overloads: overloads.clone(),
             returning_columdef: returning_columns.clone(),
@@ -274,10 +284,75 @@ impl CreateFunction {
     }
     pub(crate) fn with_procedure_kind(mut self, procedure: bool) -> Self {
         if procedure {
-            self.object_kind = ObjectKind::from(30);
+            self.object_kind = ObjectKind::PROCEDURE;
+            self.procedure = Some(Box::default());
         }
         self
     }
+    pub(crate) fn matches_all_procedure_arguments(
+        &self,
+        arguments: &[Option<TypeReference>],
+        context: &impl ParseContext,
+    ) -> bool {
+        if !self.is_procedure() {
+            return false;
+        }
+        self.overloads.get_at(0).is_some_and(|overload| {
+            let all = overload
+                .params()
+                .iter()
+                .map(|param| param.get_type().cloned())
+                .collect::<Vec<_>>();
+            context.same_catalog_signature(&all, arguments)
+        })
+    }
+
+    /// Whether this procedure runs with the privileges of its definer.
+    pub fn procedure_security_definer(&self) -> Option<bool> {
+        self.procedure.as_ref().map(|p| p.security_definer)
+    }
+
+    /// Procedure-local setting, including unknown session captures.
+    pub fn procedure_setting(&self, name: &str) -> Option<&ProcedureSetting> {
+        self.procedure
+            .as_ref()?
+            .settings
+            .get(&name.to_ascii_lowercase())
+    }
+
+    /// Explicit automatic dependencies, independent of extension membership.
+    pub fn procedure_extensions(&self) -> &[String] {
+        self.procedure
+            .as_ref()
+            .map_or(&[], |p| p.extensions.as_slice())
+    }
+
+    pub(crate) fn change_procedure_dependency(&mut self, name: &str, remove: bool) {
+        let metadata = self.procedure.as_mut().expect("resolved procedure");
+        metadata.extensions.retain(|extension| extension != name);
+        if !remove {
+            metadata.extensions.push(name.to_owned());
+        }
+    }
+
+    pub(crate) fn move_procedure(&mut self, destination: &FullName) {
+        self.name = destination.clone();
+    }
+
+    pub(crate) fn apply_procedure_attribute(&mut self, attribute: &ProcedureAttribute) {
+        let metadata = self.procedure.as_mut().expect("resolved procedure");
+        match attribute {
+            ProcedureAttribute::SecurityDefiner(value) => metadata.security_definer = *value,
+            ProcedureAttribute::Set(name, value) => {
+                metadata.settings.insert(name.clone(), value.clone());
+            }
+            ProcedureAttribute::Reset(name) => {
+                metadata.settings.remove(name);
+            }
+            ProcedureAttribute::ResetAll => metadata.settings.clear(),
+        }
+    }
+
     /// Actual routine kind (FUNCTION or PROCEDURE).
     pub const fn object_kind(&self) -> ObjectKind {
         self.object_kind

@@ -626,6 +626,8 @@ pub enum AnalysisProblem {
     DropExtension(DropExtensionProblem),
     /// An ALTER FUNCTION attribute was specified more than once.
     AlterFunctionDuplicateAttribute,
+    /// A procedure security attribute was specified more than once.
+    AlterProcedureDuplicateAttribute,
     /// Invalid rule definition.
     Rule(RuleProblem),
     /// Invalid foreign-data wrapper declaration.
@@ -1173,6 +1175,7 @@ impl AnalysisProblem {
             Self::Serial(problem) => problem.code(),
             Self::Sequence(problem) => problem.code(),
             Self::Creation(_) => "conflicting_creation",
+            Self::AlterProcedureDuplicateAttribute => "alter_procedure_duplicate_attribute",
             Self::AlterFunctionDuplicateAttribute => "alter_function_duplicate_attribute",
             Self::DropType(problem) => problem.code(),
             Self::DropTable(problem) => problem.code(),
@@ -1311,6 +1314,7 @@ impl AnalysisProblem {
             | Self::CoalesceExprTypeUnknown(..)
             | Self::OperatorNameSyntax(_)
             | Self::AlterFunctionDuplicateAttribute
+            | Self::AlterProcedureDuplicateAttribute
             | Self::DropType(_)
             | Self::DropTable(_)
             | Self::DropExtension(_)
@@ -1509,6 +1513,9 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::CallArgument(problem) => problem.diagnostic_message(),
             Self::Serial(problem) => problem.diagnostic_message(),
             Self::Creation(problem) => problem.diagnostic_message(),
+            Self::AlterProcedureDuplicateAttribute => {
+                "conflicting or redundant ALTER PROCEDURE security attributes".to_owned()
+            }
             Self::AlterFunctionDuplicateAttribute => {
                 "conflicting or redundant ALTER FUNCTION attributes".to_owned()
             }

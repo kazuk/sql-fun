@@ -181,6 +181,10 @@ SOURCE_WITNESS = {
         "OwnershipLookup": 7,
         "ownership_target": 1
     },
+    "sql-fun-sqlast/src/sem/alter_procedure.rs": {
+        "OwnershipLookup": 4,
+        "ownership_target": 2
+    },
     "sql-fun-sqlast/src/sem/drop_function.rs": {
         "OwnershipLookup": 8,
         "ownership_target": 2
@@ -227,7 +231,7 @@ SOURCE_WITNESS = {
         "ownership_target": 1
     },
     "sql-fun-sqlast/src/sem/ownership/ddl.rs": {
-        "OwnershipLookup": 27
+        "OwnershipLookup": 29
     },
     "sql-fun-sqlast/src/sem.rs": {
         "OwnershipLookup": 1

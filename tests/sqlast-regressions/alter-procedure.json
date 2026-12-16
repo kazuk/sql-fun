@@ -1,0 +1,132 @@
+[
+  {
+    "name": "moved",
+    "sql": "ALTER PROCEDURE moved.q(integer) SECURITY INVOKER RESET ALL",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "original_removed",
+    "sql": "ALTER PROCEDURE public.p(integer) RESET ALL",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "intermediate_removed",
+    "sql": "ALTER PROCEDURE public.q(integer) RESET ALL",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "sibling",
+    "sql": "ALTER PROCEDURE public.p(text) SET search_path TO public, pg_catalog",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "zero",
+    "sql": "ALTER PROCEDURE public.p() SECURITY DEFINER",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "ambiguous",
+    "sql": "ALTER PROCEDURE public.p SECURITY DEFINER",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_ambiguous"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "function",
+    "sql": "ALTER PROCEDURE public.f(integer) RESET ALL",
+    "expected": {
+      "diagnostics": [
+        "ownership_invalid_target_kind"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "duplicate",
+    "sql": "ALTER PROCEDURE public.p() SECURITY DEFINER SET work_mem FROM CURRENT SECURITY INVOKER",
+    "expected": {
+      "diagnostics": [
+        "alter_procedure_duplicate_attribute"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing_extension",
+    "sql": "ALTER PROCEDURE public.p() DEPENDS ON EXTENSION absent_probe",
+    "expected": {
+      "diagnostics": [
+        "extension_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing_schema",
+    "sql": "ALTER PROCEDURE public.p() SET SCHEMA absent_probe",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_not_found"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "collision",
+    "sql": "ALTER PROCEDURE public.p(text) RENAME TO p",
+    "expected": {
+      "diagnostics": [
+        "conflicting_creation"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "outputs",
+    "sql": "ALTER PROCEDURE public.outputs(integer, text) OWNER TO CURRENT_USER",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "explicit_modes",
+    "sql": "ALTER PROCEDURE public.overlap(IN integer, OUT text) SECURITY DEFINER",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "ambiguous_modes",
+    "sql": "ALTER PROCEDURE public.overlap(integer, text) RESET ALL",
+    "expected": {
+      "diagnostics": [
+        "ownership_target_ambiguous"
+      ],
+      "columns": []
+    }
+  }
+]

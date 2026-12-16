@@ -1,0 +1,11 @@
+CREATE SCHEMA moved;
+CREATE PROCEDURE public.p(integer) LANGUAGE sql AS 'SELECT 1';
+CREATE PROCEDURE public.p(text) LANGUAGE sql AS 'SELECT 1';
+CREATE PROCEDURE public.p() LANGUAGE sql AS 'SELECT 1';
+CREATE FUNCTION public.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+ALTER PROCEDURE public.p(integer) SECURITY DEFINER SET work_mem FROM CURRENT;
+ALTER PROCEDURE public.p(integer) RENAME TO q;
+ALTER PROCEDURE public.q(integer) SET SCHEMA moved;
+CREATE PROCEDURE public.outputs(IN x integer, OUT y text) LANGUAGE sql AS 'SELECT $1::text';
+CREATE PROCEDURE public.overlap(IN x integer, OUT y text) LANGUAGE sql AS 'SELECT $1::text';
+CREATE PROCEDURE public.overlap(integer, text) LANGUAGE sql AS 'SELECT 1';

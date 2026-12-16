@@ -909,6 +909,11 @@
                   "const": "AlterFunctionDuplicateAttribute"
                 },
                 {
+                  "description": "A procedure security attribute was specified more than once.",
+                  "type": "string",
+                  "const": "AlterProcedureDuplicateAttribute"
+                },
+                {
                   "description": "Invalid rule definition.",
                   "type": "object",
                   "properties": {
@@ -8287,6 +8292,11 @@
                   "const": "AlterFunctionDuplicateAttribute"
                 },
                 {
+                  "description": "A procedure security attribute was specified more than once.",
+                  "type": "string",
+                  "const": "AlterProcedureDuplicateAttribute"
+                },
+                {
                   "description": "Invalid rule definition.",
                   "type": "object",
                   "properties": {
@@ -15289,6 +15299,11 @@
                   "description": "An ALTER FUNCTION attribute was specified more than once.",
                   "type": "string",
                   "const": "AlterFunctionDuplicateAttribute"
+                },
+                {
+                  "description": "A procedure security attribute was specified more than once.",
+                  "type": "string",
+                  "const": "AlterProcedureDuplicateAttribute"
                 },
                 {
                   "description": "Invalid rule definition.",

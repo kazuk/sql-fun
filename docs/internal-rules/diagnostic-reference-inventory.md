@@ -322,3 +322,12 @@ the user-visible limitation without modifying semantics or transport.
 same component validator and reports a recoverable invalid binding. The shared
 CLI fixture covers the cross-database SQL examples on PostgreSQL 17/18;
 malformed internal node shapes are covered at the syntax adapter boundary.
+
+## Procedure alterations (#1656)
+
+`sem/alter_procedure.rs` reports an ownership diagnostic only for an unresolved
+procedure or a missing destination schema. The additional lookup return types
+in `sem/ownership/ddl.rs` reuse the existing classifications. A resolved
+procedure with repeated security clauses reports
+`alter_procedure_duplicate_attribute` (Error). The shared CLI fixtures cover
+these paths with PostgreSQL 17–19 catalogs.

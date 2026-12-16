@@ -463,6 +463,28 @@ impl RequestedIdentity {
     }
 
     pub(crate) fn resolve_routine(&self, context: &impl ParseContext) -> OwnershipLookup {
+        self.resolve_routine_signature(context, false)
+    }
+
+    pub(crate) fn resolve_procedure(
+        &self,
+        target: &AstObjectTarget,
+        context: &impl ParseContext,
+    ) -> OwnershipLookup {
+        // Without mode markers PostgreSQL also considers the full parameter list,
+        // including OUT parameters. Both interpretations must identify one routine.
+        let include_outputs = target
+            .argument_types()
+            .as_ref()
+            .is_some_and(|args| args.iter().all(|arg| !arg.has_mode()));
+        self.resolve_routine_signature(context, include_outputs)
+    }
+
+    fn resolve_routine_signature(
+        &self,
+        context: &impl ParseContext,
+        include_outputs: bool,
+    ) -> OwnershipLookup {
         let identity = &self.identity;
         if !self.missing_types.is_empty() {
             return OwnershipLookup::argument_type_not_found(identity, &self.missing_types);
@@ -494,6 +516,8 @@ impl RequestedIdentity {
                     candidate
                         .arguments()
                         .is_some_and(|candidate| context.same_catalog_signature(candidate, args))
+                        || (include_outputs
+                            && definition.matches_all_procedure_arguments(args, context))
                 }) && !OwnershipIdentity::contains_signature(&visible, &candidate, context)
                 {
                     visible.push(candidate);

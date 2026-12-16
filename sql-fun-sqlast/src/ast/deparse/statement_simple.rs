@@ -1,8 +1,8 @@
 use crate::ast::{
-    AlterFunction, AlterOwner, AlterSequence, CastTarget, Comment, Dialect, DropBehavior,
-    DropExtension, DropFunction, DropSequence, DropTable, DropType, EnumType, Expr, Extension,
-    Literal, Name, ObjectArgument, ObjectKind, ObjectTarget, Role, Sequence, SyntaxOption,
-    SyntaxValue, VariableSet, VariableSetKind, View, ViewCheckOption,
+    AlterFunction, AlterOwner, AlterProcedure, AlterSequence, CastTarget, Comment, Dialect,
+    DropBehavior, DropExtension, DropFunction, DropSequence, DropTable, DropType, EnumType, Expr,
+    Extension, Literal, Name, ObjectArgument, ObjectKind, ObjectTarget, ProcedureChange, Role,
+    Sequence, SyntaxOption, SyntaxValue, VariableSet, VariableSetKind, View, ViewCheckOption,
     create_cast::{CastContext, CastMethod, CreateCast},
     create_transform::CreateTransform,
     deparse::{DeparseError, SqlEmit, SqlWriter},
@@ -883,6 +883,70 @@ impl SqlEmit for ObjectArgument {
             writer.sql(" ");
         }
         type_name.emit(writer)
+    }
+}
+
+impl SqlEmit for AlterProcedure {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("ALTER PROCEDURE")?;
+        writer.sql("ALTER PROCEDURE ");
+        self.target.emit_named_target(writer)?;
+        match &self.change {
+            ProcedureChange::Attributes(options) => {
+                for option in options {
+                    writer.sql(" ");
+                    option.emit(writer)?;
+                }
+                Ok(())
+            }
+            ProcedureChange::Rename(name) => {
+                writer.sql(" RENAME TO ");
+                writer.ident(name)
+            }
+            ProcedureChange::SetSchema(schema) => {
+                writer.sql(" SET SCHEMA ");
+                writer.ident(schema)
+            }
+            ProcedureChange::RemoveDependency(extension) => {
+                writer.sql(" NO DEPENDS ON EXTENSION ");
+                writer.ident(extension)
+            }
+            ProcedureChange::AddDependency(extension) => {
+                writer.sql(" DEPENDS ON EXTENSION ");
+                writer.ident(extension)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod test_alter_procedure_emit {
+    use crate::{ast::Dialect, parse_statements};
+
+    #[rstest::rstest]
+    #[case::attributes(
+        "p(IN x integer) EXTERNAL SECURITY DEFINER SET work_mem FROM CURRENT RESET ALL RESTRICT"
+    )]
+    #[case::rename("p() RENAME TO q")]
+    #[case::schema("app.p SET SCHEMA other")]
+    #[case::add("p(text) DEPENDS ON EXTENSION hstore")]
+    #[case::remove("p NO DEPENDS ON EXTENSION hstore")]
+    fn round_trip(#[case] clause: &str) -> testresult::TestResult {
+        let dialect = Dialect::postgres();
+        let sql = format!("ALTER PROCEDURE {clause}");
+        let rendered = parse_statements(&sql, dialect)
+            .next()
+            .unwrap()?
+            .deparse_sql(dialect)?;
+        assert!(rendered.starts_with("ALTER PROCEDURE "));
+        assert_eq!(
+            parse_statements(&rendered, dialect)
+                .next()
+                .unwrap()?
+                .deparse_sql(dialect)?,
+            rendered
+        );
+        Ok(())
     }
 }
 

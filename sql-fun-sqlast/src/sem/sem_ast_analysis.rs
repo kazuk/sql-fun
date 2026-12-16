@@ -6,20 +6,20 @@ use crate::{
     ast::{Statement as AstStatement, StatementNode as AstStatementNode},
     context::ParseContext,
     sem::{
-        AlterFunction, AlterOperator, AlterOperatorFamily, AlterOwner, AlterSequence,
-        AlterTextSearchConfiguration, AnalysisError, AnalysisProblem, Comment, CreateAccessMethod,
-        CreateCollation, CreateCompositeType, CreateConversion, CreateDomain, CreateEnum,
-        CreateEventTrigger, CreateExtension, CreateForeignDataWrapper, CreateForeignServer,
-        CreateFunction, CreateIndex, CreateLanguage, CreateOperator, CreateOperatorClass,
-        CreateOperatorFamily, CreateRule, CreateSchema, CreateSequence, CreateTable, CreateTableAs,
-        CreateTextSearchConfiguration, CreateTextSearchDictionary, CreateTextSearchParser,
-        CreateTextSearchTemplate, CreateTransform, CreateTrigger, CreateView, DeleteStatement,
-        DropCast, DropCollation, DropExtension, DropFunction, DropOperator, DropRule, DropSequence,
-        DropTable, DropTrigger, DropType, DropView, EngineFeatureValidation, EventTriggerChange,
-        ExtensionMembershipChange, InsertStatement, MergeStatement, ObjectPrivilegeChange,
-        ParameterConstraints, ProcedureCall, RelationAlteration, RoleMembershipDeclaration,
-        SelectStatement, SemAst, SqliteMaintenance, UpdateStatement, UserMappingChange,
-        VariableSet, cast::CreateCast,
+        AlterFunction, AlterOperator, AlterOperatorFamily, AlterOwner, AlterProcedure,
+        AlterSequence, AlterTextSearchConfiguration, AnalysisError, AnalysisProblem, Comment,
+        CreateAccessMethod, CreateCollation, CreateCompositeType, CreateConversion, CreateDomain,
+        CreateEnum, CreateEventTrigger, CreateExtension, CreateForeignDataWrapper,
+        CreateForeignServer, CreateFunction, CreateIndex, CreateLanguage, CreateOperator,
+        CreateOperatorClass, CreateOperatorFamily, CreateRule, CreateSchema, CreateSequence,
+        CreateTable, CreateTableAs, CreateTextSearchConfiguration, CreateTextSearchDictionary,
+        CreateTextSearchParser, CreateTextSearchTemplate, CreateTransform, CreateTrigger,
+        CreateView, DeleteStatement, DropCast, DropCollation, DropExtension, DropFunction,
+        DropOperator, DropRule, DropSequence, DropTable, DropTrigger, DropType, DropView,
+        EngineFeatureValidation, EventTriggerChange, ExtensionMembershipChange, InsertStatement,
+        MergeStatement, ObjectPrivilegeChange, ParameterConstraints, ProcedureCall,
+        RelationAlteration, RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance,
+        UpdateStatement, UserMappingChange, VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -43,6 +43,9 @@ impl SemAst {
             AstStatementNode::ExtensionMembership(ast) => Ok(Self::ExtensionMembership(Box::new(
                 ExtensionMembershipChange::analyze(ast, context)?,
             ))),
+            AstStatementNode::AlterProcedure(ast) => {
+                AlterProcedure::analyze(ast, context).map(Self::AlterProcedure)
+            }
             AstStatementNode::AlterFunction(ast) => {
                 AlterFunction::analyze(ast, context).map(Self::AlterFunction)
             }
@@ -354,6 +357,14 @@ impl SemAst {
             }
             AstStatementNode::Sequence(sequence) => {
                 CreateSequence::from_ast_and_apply(sequence, context)
+            }
+            AstStatementNode::AlterProcedure(ast) => {
+                let statement = AlterProcedure::analyze(ast, &mut context)?;
+                let context = context.apply_alter_procedure(&statement)?;
+                Ok(AstAndContextPair::new(
+                    Self::AlterProcedure(statement),
+                    context,
+                ))
             }
             AstStatementNode::AlterFunction(ast) => {
                 let statement = AlterFunction::analyze(ast, &mut context)?;

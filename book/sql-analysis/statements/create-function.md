@@ -139,3 +139,37 @@ An explicitly matched procedure or a selected aggregate reports
 Specifying the same attribute more than once reports
 [`alter_function_duplicate_attribute`](../../diagnostics/alter_function_duplicate_attribute.md).
 Analysis continues after a rejected change using the existing definition.
+
+## ALTER PROCEDURE
+
+Use the procedure's schema and input argument types to select one overload.
+When every argument mode is omitted, PostgreSQL also considers the full
+parameter list including output arguments. Specify modes to disambiguate
+competing matches. Omitting the list requires a unique visible procedure. Empty
+parentheses select a procedure with no input arguments. A function with the
+same name cannot be altered as a procedure.
+
+```sql
+ALTER PROCEDURE public.refresh(integer)
+  SECURITY DEFINER SET work_mem FROM CURRENT;
+ALTER PROCEDURE public.refresh(integer) RENAME TO refresh_one;
+ALTER PROCEDURE public.refresh_one(integer) SET SCHEMA maintenance;
+```
+
+Later statements see the new name and schema. The owner and settings follow
+the selected overload. `OWNER TO` uses the usual ownership checks.
+`DEPENDS ON EXTENSION` makes the procedure drop automatically with that
+extension. `NO DEPENDS ON EXTENSION` removes that dependency. Neither action
+changes membership in the extension.
+
+Analysis applies `SET`, `RESET`, and `RESET ALL` in order. `SET ... TO DEFAULT`
+clears the procedure's override. `SET ... FROM CURRENT` records an unknown
+value because offline analysis cannot determine the runtime session setting.
+It preserves other actions, including `SECURITY DEFINER` or `SECURITY INVOKER`.
+A later explicit setting or reset supersedes the unknown value. PostgreSQL
+checks server-specific parameter names and values at execution time.
+
+A missing or ambiguous target, a conflicting destination signature, or
+[repeated security clauses](../../diagnostics/alter_procedure_duplicate_attribute.md)
+leaves the entire procedure unchanged. Analysis does not execute the procedure
+or inspect its body.

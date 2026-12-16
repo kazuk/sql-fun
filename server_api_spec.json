@@ -7040,11 +7040,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata22"
+              "$ref": "#/$defs/DescribeMetadata23"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata22"
+              "$ref": "#/$defs/DescribeMetadata23"
             }
           },
           "required": [
@@ -7316,6 +7316,20 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeExtensionDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A database-wide foreign data wrapper.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "ForeignDataWrapper"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeForeignDataWrapperDefinition",
                   "required": [
                     "kind"
                   ]
@@ -10120,6 +10134,184 @@
                       "const": "present"
                     },
                     "value": {
+                      "$ref": "#/$defs/DescribeForeignDataWrapperAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeForeignDataWrapperAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeForeignDataWrapperAttributes": {
+              "description": "Routine clauses and options of a foreign data wrapper.",
+              "type": "object",
+              "properties": {
+                "handler": {
+                  "description": "Written callback name without routine lookup.",
+                  "$ref": "#/$defs/DescribeFdwRoutine"
+                },
+                "validator": {
+                  "description": "Resolved validator name.",
+                  "$ref": "#/$defs/DescribeFdwRoutine"
+                },
+                "options": {
+                  "description": "Declared options in source order.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeFdwOption"
+                  }
+                }
+              },
+              "required": [
+                "handler",
+                "validator",
+                "options"
+              ]
+            },
+            "DescribeFdwRoutine": {
+              "description": "A wrapper routine clause.",
+              "oneOf": [
+                {
+                  "description": "No clause was supplied.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "omitted"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "Explicit NO HANDLER or NO VALIDATOR.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "explicit_none"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "Logical identifiers in qualification order.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "named"
+                    },
+                    "components": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "components"
+                  ]
+                }
+              ]
+            },
+            "DescribeFdwOption": {
+              "description": "One declared wrapper option.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Logical option name.",
+                  "type": "string"
+                },
+                "value": {
+                  "description": "Literal option value.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ]
+            },
+            "DescribeForeignDataWrapperDefinition": {
+              "description": "Typed definition of a foreign data wrapper.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "The retained wrapper properties.",
+                  "$ref": "#/$defs/DescribeMetadata17"
+                },
+                "children": {
+                  "description": "A foreign data wrapper has no child definitions.",
+                  "$ref": "#/$defs/DescribeMetadata15"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata18": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
                       "$ref": "#/$defs/DescribeSequenceAttributes"
                     }
                   },
@@ -10207,7 +10399,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the sequence's properties.",
-                  "$ref": "#/$defs/DescribeMetadata17"
+                  "$ref": "#/$defs/DescribeMetadata18"
                 },
                 "children": {
                   "description": "A sequence has no child definitions.",
@@ -10219,7 +10411,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata18": {
+            "DescribeMetadata19": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10419,7 +10611,7 @@
                 "target"
               ]
             },
-            "DescribeMetadata19": {
+            "DescribeMetadata20": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10588,10 +10780,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata18"
+                  "$ref": "#/$defs/DescribeMetadata19"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata19"
+                  "$ref": "#/$defs/DescribeMetadata20"
                 }
               },
               "required": [
@@ -10599,7 +10791,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata20": {
+            "DescribeMetadata21": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11046,7 +11238,7 @@
                 "relation"
               ]
             },
-            "DescribeMetadata21": {
+            "DescribeMetadata22": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11225,10 +11417,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata20"
+                  "$ref": "#/$defs/DescribeMetadata21"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata21"
+                  "$ref": "#/$defs/DescribeMetadata22"
                 }
               },
               "required": [
@@ -11236,7 +11428,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata22": {
+            "DescribeMetadata23": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

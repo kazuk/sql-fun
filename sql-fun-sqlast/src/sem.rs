@@ -143,7 +143,7 @@ pub use activation::{
 mod procedure_call;
 mod sampling_method;
 mod scalar_expr;
-pub use self::procedure_call::{ProcedureBinding, ProcedureCall};
+pub use self::procedure_call::{ProcedureBinding, ProcedureCall, ProcedureCandidate};
 pub(crate) mod search_path;
 mod select_statement;
 mod sem_ast_analysis;

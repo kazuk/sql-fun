@@ -1576,6 +1576,9 @@ impl<'cache> ParameterResolution<'cache> {
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Signature {
+    // Wrong-kind routines participate in ranking but cannot satisfy CALL.
+    #[serde(skip)]
+    rank_only: bool,
     inputs: Vec<TypeReference>,
     result: TypeReference,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1586,8 +1589,17 @@ pub(crate) struct Signature {
     exact_inputs: Vec<usize>,
 }
 impl Signature {
+    pub(crate) const fn rank_only(&self) -> bool {
+        self.rank_only
+    }
+
+    pub(crate) const fn with_rank_only(mut self, rank_only: bool) -> Self {
+        self.rank_only = rank_only;
+        self
+    }
     pub(crate) fn new(inputs: &[TypeReference], result: &TypeReference) -> Self {
         Self {
+            rank_only: false,
             inputs: inputs.to_vec(),
             result: result.clone(),
             declared_inputs: None,
@@ -2784,6 +2796,54 @@ impl<'cache> ParameterResolution<'cache> {
         cache: &'cache mut CacheContext,
         required_type: Option<&TypeReference>,
     ) -> Result<ParameterConstraints, AnalysisError> {
+        Self::infer_operands(
+            std::slice::from_mut(expression),
+            context,
+            cache,
+            |collector, arguments| {
+                if let Some(target) = required_type
+                    && let Some(node) = arguments[0].constraint_node()
+                {
+                    let domain = InputTypeConstraint::exact(target);
+                    collector
+                        .parameters
+                        .bindings
+                        .accept_target(&arguments[0], &domain, target);
+                    collector.parameters.graph.restrict_in_catalog(
+                        node,
+                        &domain,
+                        collector.context,
+                    );
+                }
+                Ok(())
+            },
+        )
+    }
+
+    pub(crate) fn infer_procedure(
+        arguments: &mut [SemScalarExpr],
+        context: &mut impl ParseContext,
+        cache: &'cache mut CacheContext,
+        name: &str,
+        signatures: &[Signature],
+    ) -> Result<ParameterConstraints, AnalysisError> {
+        Self::infer_operands(arguments, context, cache, |collector, arguments| {
+            if !signatures.is_empty() && arguments.iter().any(|arg| arg.constraint_node().is_some())
+            {
+                collector
+                    .parameters
+                    .call(collector.context, name, arguments, signatures)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn infer_operands<C: ParseContext>(
+        arguments: &mut [SemScalarExpr],
+        context: &mut C,
+        cache: &'cache mut CacheContext,
+        constrain: impl Fn(&mut Collector<'_, 'cache, C>, &[SemScalarExpr]) -> Result<(), AnalysisError>,
+    ) -> Result<ParameterConstraints, AnalysisError> {
         #[cfg(test)]
         INFERENCE_RUNS.with(|runs| runs.set(runs.get() + 1));
         let mut collector = Collector {
@@ -2793,29 +2853,23 @@ impl<'cache> ParameterResolution<'cache> {
             context,
         };
         loop {
-            expression.walk(&mut collector)?;
-            if let Some(target) = required_type
-                && let Some(node) = expression.constraint_node()
-            {
-                let domain = InputTypeConstraint::exact(target);
-                collector
-                    .parameters
-                    .bindings
-                    .accept_target(expression, &domain, target);
-                collector
-                    .parameters
-                    .graph
-                    .restrict_in_catalog(node, &domain, collector.context);
+            for argument in &mut *arguments {
+                argument.walk(&mut collector)?;
             }
+            constrain(&mut collector, arguments)?;
             collector.parameters.solve(collector.context)?;
             let constraints = collector.parameters.constraints(collector.context);
             let mut finalizer = Finalizer::new(&constraints, collector.context);
-            expression.walk(&mut finalizer)?;
+            for argument in &mut *arguments {
+                argument.walk(&mut finalizer)?;
+            }
             let expanded_arrays = finalizer.expanded_arrays;
             if !expanded_arrays {
-                expression.walk(&mut FinishInference {
-                    context: collector.context,
-                })?;
+                for argument in &mut *arguments {
+                    argument.walk(&mut FinishInference {
+                        context: collector.context,
+                    })?;
+                }
                 return collector
                     .parameters
                     .complete(collector.context, constraints);

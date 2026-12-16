@@ -478,6 +478,77 @@ pub struct OidAliasLiteralProblem {
     literal: String,
 }
 
+/// Identity of a failed CALL target, independent of diagnostic presentation.
+#[derive(Debug, Clone, Eq, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+pub enum ProcedureCallFailure {
+    /// No routine was visible.
+    Missing(FullName),
+    /// The best matching routine was a function.
+    WrongKind(FullName),
+    /// No matching signature.
+    InvalidArguments(FullName),
+    /// Several overloads tied.
+    Ambiguous(FullName),
+}
+
+impl ProcedureCallFailure {
+    /// Missing target.
+    pub fn missing(name: impl Into<FullName>) -> Self {
+        Self::Missing(name.into())
+    }
+    /// Wrong routine kind.
+    pub fn wrong_kind(name: impl Into<FullName>) -> Self {
+        Self::WrongKind(name.into())
+    }
+    /// Incompatible arguments.
+    pub fn invalid_arguments(name: impl Into<FullName>) -> Self {
+        Self::InvalidArguments(name.into())
+    }
+    /// Ambiguous call.
+    pub fn ambiguous(name: impl Into<FullName>) -> Self {
+        Self::Ambiguous(name.into())
+    }
+
+    fn message(&self) -> String {
+        match self {
+            Self::Missing(name) => format!("Procedure {name} does not exist"),
+            Self::WrongKind(name) => format!("{name} is not a procedure"),
+            Self::InvalidArguments(name) => {
+                format!("No matching procedure for the supplied arguments to {name}")
+            }
+            Self::Ambiguous(name) => format!("Procedure call {name} is ambiguous"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod procedure_call_tests {
+    use crate::analysis_problem::{AnalysisProblem, FullName, ProcedureCallFailure, StringSpan};
+
+    #[test]
+    fn diagnostic_retains_kind_target_and_location() {
+        let target = FullName::new("sales.invoice");
+        let span = Some(StringSpan::new(5, 13));
+        for failure in [
+            ProcedureCallFailure::missing(&target),
+            ProcedureCallFailure::wrong_kind(&target),
+            ProcedureCallFailure::invalid_arguments(&target),
+            ProcedureCallFailure::ambiguous(&target),
+        ] {
+            let problem = AnalysisProblem::procedure_call(failure.clone(), span);
+            let payload = ::serde_json::to_value(&problem).unwrap();
+            let AnalysisProblem::ProcedureCall(restored, location) =
+                ::serde_json::from_value(payload).unwrap()
+            else {
+                panic!("expected CALL diagnostic")
+            };
+            assert_eq!(restored, failure);
+            assert_eq!(location, span);
+        }
+    }
+}
+
 /// Semantic analysis problems
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, ::serde::Serialize, ::serde::Deserialize)]
@@ -588,7 +659,7 @@ pub enum AnalysisProblem {
     /// A domain cast is recorded but ignored by PostgreSQL coercion.
     IgnoredDomainCast(String, Option<StringSpan>),
     /// PostgreSQL CALL target resolution failed.
-    ProcedureCall(String, Option<StringSpan>),
+    ProcedureCall(ProcedureCallFailure, Option<StringSpan>),
     /// PostgreSQL DO has an opaque body with no modeled catalog effects.
     OpaqueDoBody(Option<StringSpan>),
     /// ALTER OWNER target or role lookup failed.
@@ -983,6 +1054,12 @@ impl AnalysisProblem {
         } else {
             None
         }
+    }
+
+    /// A CALL target failure at its statement-relative location.
+    #[must_use]
+    pub const fn procedure_call(failure: ProcedureCallFailure, span: Option<StringSpan>) -> Self {
+        Self::ProcedureCall(failure, span)
     }
 
     /// Report a signature-independent invocation violation.
@@ -1455,9 +1532,9 @@ Self::InvalidUserMapping(problem) => problem.diagnostic_message(),
             | Self::InvalidLanguageDeclaration(message, _)
             | Self::InvalidCastDeclaration(message, _)
             | Self::IgnoredDomainCast(message, _)
-            | Self::ProcedureCall(message, _)
             | Self::InvalidOperatorFamilyDeclaration(message) => message.clone(),
             Self::UnverifiedBinaryCastCompatibility(_) => "sql-fun has not verified ABI or binary representation compatibility for this cast. Successful analysis does not guarantee runtime compatibility.".to_owned(),
+            Self::ProcedureCall(failure, _) => failure.message(),
             Self::OpaqueDoBody(_) => "The DO body is opaque. sql-fun does not analyze or execute it. Subsequent analysis does not reflect its catalog effects.".to_owned(),
             Self::InvalidBaseType(problem) => problem.diagnostic_message(),
             Self::Ownership(problem) => problem.diagnostic_message(),

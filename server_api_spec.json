@@ -1284,7 +1284,7 @@
                       "type": "array",
                       "prefixItems": [
                         {
-                          "type": "string"
+                          "$ref": "#/$defs/ProcedureCallFailure"
                         },
                         {
                           "anyOf": [
@@ -4427,6 +4427,63 @@
                 "schema_name",
                 "source_encoding",
                 "destination_encoding"
+              ]
+            },
+            "ProcedureCallFailure": {
+              "description": "Identity of a failed CALL target, independent of diagnostic presentation.",
+              "oneOf": [
+                {
+                  "description": "No routine was visible.",
+                  "type": "object",
+                  "properties": {
+                    "Missing": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "Missing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The best matching routine was a function.",
+                  "type": "object",
+                  "properties": {
+                    "WrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "WrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "No matching signature.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidArguments": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "InvalidArguments"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Several overloads tied.",
+                  "type": "object",
+                  "properties": {
+                    "Ambiguous": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "Ambiguous"
+                  ],
+                  "additionalProperties": false
+                }
               ]
             },
             "OwnershipProblem": {
@@ -8605,7 +8662,7 @@
                       "type": "array",
                       "prefixItems": [
                         {
-                          "type": "string"
+                          "$ref": "#/$defs/ProcedureCallFailure"
                         },
                         {
                           "anyOf": [
@@ -11748,6 +11805,63 @@
                 "schema_name",
                 "source_encoding",
                 "destination_encoding"
+              ]
+            },
+            "ProcedureCallFailure": {
+              "description": "Identity of a failed CALL target, independent of diagnostic presentation.",
+              "oneOf": [
+                {
+                  "description": "No routine was visible.",
+                  "type": "object",
+                  "properties": {
+                    "Missing": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "Missing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The best matching routine was a function.",
+                  "type": "object",
+                  "properties": {
+                    "WrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "WrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "No matching signature.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidArguments": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "InvalidArguments"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Several overloads tied.",
+                  "type": "object",
+                  "properties": {
+                    "Ambiguous": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "Ambiguous"
+                  ],
+                  "additionalProperties": false
+                }
               ]
             },
             "OwnershipProblem": {
@@ -15552,7 +15666,7 @@
                       "type": "array",
                       "prefixItems": [
                         {
-                          "type": "string"
+                          "$ref": "#/$defs/ProcedureCallFailure"
                         },
                         {
                           "anyOf": [
@@ -18695,6 +18809,63 @@
                 "schema_name",
                 "source_encoding",
                 "destination_encoding"
+              ]
+            },
+            "ProcedureCallFailure": {
+              "description": "Identity of a failed CALL target, independent of diagnostic presentation.",
+              "oneOf": [
+                {
+                  "description": "No routine was visible.",
+                  "type": "object",
+                  "properties": {
+                    "Missing": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "Missing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The best matching routine was a function.",
+                  "type": "object",
+                  "properties": {
+                    "WrongKind": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "WrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "No matching signature.",
+                  "type": "object",
+                  "properties": {
+                    "InvalidArguments": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "InvalidArguments"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Several overloads tied.",
+                  "type": "object",
+                  "properties": {
+                    "Ambiguous": {
+                      "$ref": "#/$defs/FullName"
+                    }
+                  },
+                  "required": [
+                    "Ambiguous"
+                  ],
+                  "additionalProperties": false
+                }
               ]
             },
             "OwnershipProblem": {

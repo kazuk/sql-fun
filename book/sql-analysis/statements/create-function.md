@@ -8,7 +8,7 @@ declarations describe parameter names and modes, input/output types, default
 expressions, scalar or set-returning results, and explicit strictness. STRICT
 and RETURNS NULL ON NULL INPUT mark strict calls; CALLED ON NULL INPUT does not.
 OUT/INOUT/TABLE outputs can determine an omitted return declaration; procedures
-have no function result type.
+have no function result type. Invoke procedures with [CALL](call.md).
 
 When enabled, the [identifier length lint](../../diagnostics/long_identifier.md)
 checks routine parameter names, including OUT parameters and RETURNS TABLE

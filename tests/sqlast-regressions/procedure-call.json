@@ -1,0 +1,176 @@
+[
+  {
+    "name": "out",
+    "sql": "CALL public.p1655(1, NULL)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "named",
+    "sql": "CALL p1655(y => NULL, x => 1)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "mixed",
+    "sql": "CALL p1655(1, y => NULL)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "inout_default",
+    "sql": "CALL d1655(1)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "variadic",
+    "sql": "CALL v1655(1, 2)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "array",
+    "sql": "CALL v1655(VARIADIC ARRAY[1, 2])",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "overloaded",
+    "sql": "CALL o1655(1)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "text",
+    "sql": "CALL o1655('hello'::text)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing",
+    "sql": "CALL missing1655()",
+    "expected": {
+      "diagnostics": [
+        "procedure_call_failed"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "wrong_kind",
+    "sql": "CALL f1655(1)",
+    "expected": {
+      "diagnostics": [
+        "procedure_call_failed"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "incompatible",
+    "sql": "CALL o1655(true)",
+    "expected": {
+      "diagnostics": [
+        "procedure_call_failed"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing_out",
+    "sql": "CALL p1655(1)",
+    "expected": {
+      "diagnostics": [
+        "call_argument_missing_required"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "unknown_name",
+    "sql": "CALL d1655(z => 1)",
+    "expected": {
+      "diagnostics": [
+        "call_argument_unknown_name"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "duplicate",
+    "sql": "CALL d1655(x => 1, x => 2)",
+    "expected": {
+      "diagnostics": [
+        "call_argument_duplicate_name"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "expression",
+    "sql": "SELECT public.d1655(1) AS result",
+    "expected": {
+      "diagnostics": [
+        "function_not_found"
+      ],
+      "columns": [
+        {
+          "name": "result",
+          "type": null,
+          "nullability": "unknown"
+        }
+      ]
+    }
+  },
+  {
+    "name": "ambiguous",
+    "sql": "CALL a1655(1::smallint)",
+    "expected": {
+      "diagnostics": [
+        "procedure_call_failed"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "implicit",
+    "sql": "CALL d1655(1::smallint)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "procedure_overload",
+    "sql": "CALL f1655(1::bigint)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "unknown_literal",
+    "sql": "CALL o1655('hello')",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  }
+]

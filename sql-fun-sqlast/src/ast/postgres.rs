@@ -815,6 +815,12 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                 let value = ForeignTable::try_from_with_tokens(&value, tokens)?;
                 Ok(Self::foreign_table(value))
             }
+            syn::NodeKind::CallStmt => {
+                let call = statement_payload(value.as_call_stmt().get_funccall())?;
+                Ok(Self::Call(Box::new(Call::try_from_with_tokens(
+                    &call, tokens,
+                )?)))
+            }
             syn::NodeKind::DoStmt => {
                 let statement = statement_payload(value.as_do_stmt())?;
                 let statement = DoStatement::try_from_with_tokens(&statement, tokens)?;

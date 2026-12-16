@@ -281,6 +281,7 @@ impl RetainSqliteTypes for StatementNode {
             Self::Vacuum(value) => retainer.optional(&mut value.destination),
             Self::Notify(_)
             | Self::DropMaterializedView(_)
+            | Self::Call(_)
             | Self::Do(_)
             | Self::ObjectPrivileges(_)
             | Self::RoleMembership(_)

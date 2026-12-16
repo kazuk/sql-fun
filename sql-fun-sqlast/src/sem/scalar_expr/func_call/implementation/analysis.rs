@@ -444,7 +444,7 @@ mod test_named_arguments_retain_typed_rows {
 }
 
 impl FuncCallExpr {
-    fn validate_supplied_notation(
+    pub(crate) fn validate_supplied_notation(
         context: &mut impl ParseContext,
         arguments: &[SemScalarExpr],
         argument_spans: &[Option<StringSpan>],
@@ -493,7 +493,7 @@ impl FuncCallExpr {
         Self::cast_common_call_operands(context, func_name, arg_exprs, overload, false, &[])
     }
 
-    pub(super) fn cast_common_call_operands(
+    pub(crate) fn cast_common_call_operands(
         context: &mut impl ParseContext,
         func_name: &FullName,
         arg_exprs: &IVec<SemScalarExpr>,
@@ -525,7 +525,7 @@ impl FuncCallExpr {
                 common_inputs.get(index).copied().unwrap_or(false),
             )?;
 
-            args.push(FuncCallArgs::new(&arg, &arg_def.cloned()));
+            args.push(FuncCallArgs::new(&arg, &arg_def.cloned()).at_position(index));
         }
         Ok(args.into())
     }

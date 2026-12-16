@@ -327,6 +327,7 @@ pub(crate) enum StatementNode {
     Update(Update),
     Delete(Delete),
     Notify(Notify),
+    Call(Box<Call>),
     Do(Box<do_statement::DoStatement>),
     Merge(Merge),
     View(View),

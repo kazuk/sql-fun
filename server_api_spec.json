@@ -1277,6 +1277,36 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "PostgreSQL CALL target resolution failed.",
+                  "type": "object",
+                  "properties": {
+                    "ProcedureCall": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "anyOf": [
+                            {
+                              "$ref": "#/$defs/StringSpan"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "ProcedureCall"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "PostgreSQL DO has an opaque body with no modeled catalog effects.",
                   "type": "object",
                   "properties": {
@@ -8568,6 +8598,36 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "PostgreSQL CALL target resolution failed.",
+                  "type": "object",
+                  "properties": {
+                    "ProcedureCall": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "anyOf": [
+                            {
+                              "$ref": "#/$defs/StringSpan"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "ProcedureCall"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "PostgreSQL DO has an opaque body with no modeled catalog effects.",
                   "type": "object",
                   "properties": {
@@ -15481,6 +15541,36 @@
                   },
                   "required": [
                     "IgnoredDomainCast"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "PostgreSQL CALL target resolution failed.",
+                  "type": "object",
+                  "properties": {
+                    "ProcedureCall": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "anyOf": [
+                            {
+                              "$ref": "#/$defs/StringSpan"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "ProcedureCall"
                   ],
                   "additionalProperties": false
                 },

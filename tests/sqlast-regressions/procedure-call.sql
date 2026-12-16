@@ -1,0 +1,9 @@
+CREATE PROCEDURE public.p1655(IN x integer, OUT y integer) LANGUAGE sql AS 'SELECT x';
+CREATE PROCEDURE public.d1655(INOUT x integer, y integer DEFAULT 2) LANGUAGE sql AS 'SELECT x+y';
+CREATE PROCEDURE public.v1655(VARIADIC x integer[]) LANGUAGE sql AS 'SELECT 1';
+CREATE PROCEDURE public.o1655(x integer) LANGUAGE sql AS 'SELECT 1';
+CREATE PROCEDURE public.o1655(x text) LANGUAGE sql AS 'SELECT 1';
+CREATE FUNCTION public.f1655(x integer) RETURNS integer LANGUAGE sql AS 'SELECT x';
+CREATE PROCEDURE public.a1655(x integer) LANGUAGE sql AS 'SELECT 1';
+CREATE PROCEDURE public.a1655(x bigint) LANGUAGE sql AS 'SELECT 1';
+CREATE PROCEDURE public.f1655(x bigint) LANGUAGE sql AS 'SELECT 1';

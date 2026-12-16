@@ -19,6 +19,31 @@ pub struct FunctionOverloadCollection {
     overloads: Vec<OverloadVariant>,
 }
 
+pub(crate) enum SelectionFailure {
+    Missing,
+    Ambiguous,
+}
+
+pub(crate) struct CallSelection {
+    index: usize,
+    overload: OverloadVariant,
+    common_inputs: Vec<bool>,
+}
+
+impl CallSelection {
+    pub(crate) const fn index(&self) -> usize {
+        self.index
+    }
+
+    pub(crate) const fn overload(&self) -> &OverloadVariant {
+        &self.overload
+    }
+
+    pub(crate) fn common_inputs(&self) -> &[bool] {
+        &self.common_inputs
+    }
+}
+
 impl<'a> IntoIterator for &'a FunctionOverloadCollection {
     type Item = &'a OverloadVariant;
     type IntoIter = std::slice::Iter<'a, OverloadVariant>;
@@ -319,9 +344,20 @@ impl FunctionOverloadCollection {
         context: &TContext,
         arg_types: &ArgumentBindingCollection,
     ) -> Option<(OverloadVariant, Vec<bool>)> {
+        let selected = self.select_call(context, arg_types).ok()?;
+        Some((selected.overload, selected.common_inputs))
+    }
+
+    /// Retain the declaration index for callers that track provenance across schemas.
+    /// A tie is distinct from the absence of a compatible declaration.
+    pub(crate) fn select_call(
+        &self,
+        context: &impl ParseContext,
+        arg_types: &ArgumentBindingCollection,
+    ) -> Result<CallSelection, SelectionFailure> {
         let mut candidates = Vec::new();
 
-        'overload: for declaration in &self.overloads {
+        'overload: for (index, declaration) in self.overloads.iter().enumerate() {
             let mut overload = declaration.clone();
             if !arg_types.valid_explicit_arrays(context, &overload) {
                 continue;
@@ -360,19 +396,27 @@ impl FunctionOverloadCollection {
                 continue 'overload;
             };
             let common_inputs = ParameterBindResult::common_inputs(&declared_bindings);
-            candidates.push((overload, score, common_inputs, declaration));
+            candidates.push((overload, score, common_inputs, index));
         }
 
-        let best = candidates.iter().map(|(_, rank, _, _)| *rank).max()?;
+        let Some(best) = candidates.iter().map(|(_, rank, _, _)| *rank).max() else {
+            return Err(SelectionFailure::Missing);
+        };
         let mut best_candidates = candidates
             .into_iter()
             .filter(|(_, rank, _, _)| *rank == best);
-        let (mut overload, _, common_inputs, declaration) = best_candidates.next()?;
+        let Some((mut overload, _, common_inputs, index)) = best_candidates.next() else {
+            return Err(SelectionFailure::Missing);
+        };
         if best_candidates.next().is_some() {
-            None
+            Err(SelectionFailure::Ambiguous)
         } else {
-            overload.retain_declaration(declaration);
-            Some((overload, common_inputs))
+            overload.retain_declaration(&self.overloads[index]);
+            Ok(CallSelection {
+                index,
+                overload,
+                common_inputs,
+            })
         }
     }
 }

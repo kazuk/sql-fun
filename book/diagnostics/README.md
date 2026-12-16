@@ -185,6 +185,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [ignored_domain_cast](ignored_domain_cast.md)
 - [unverified_binary_cast_compatibility](unverified_binary_cast_compatibility.md)
 - [opaque_do_body](opaque_do_body.md)
+- [procedure_call_failed](procedure_call_failed.md)
 - [invalid_cast_declaration](invalid_cast_declaration.md)
 - [sqlite_analyze_target_missing](sqlite_analyze_target_missing.md)
 - [sqlite_reindex_target_missing](sqlite_reindex_target_missing.md)

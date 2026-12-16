@@ -317,7 +317,7 @@ mod implementation {
     }
 
     impl FuncCallArgs {
-        fn at_position(&self, position: usize) -> Self {
+        pub(crate) fn at_position(&self, position: usize) -> Self {
             let mut arg = self.clone();
             arg.position = position;
             arg

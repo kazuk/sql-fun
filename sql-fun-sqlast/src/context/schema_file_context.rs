@@ -210,7 +210,7 @@ pub(super) struct SchemaCatalog {
     // Compound targets (signatures, columns, casts) use checked SQL target spelling.
     comments: TrieMap<(ObjectKind, String)>,
     views: ViewInformationCollection,
-    // Concrete TypeReference spelling preserves canonical FullName + array identity.
+    // None masks an inherited transform. A missing key falls back to the parent catalog.
     transforms: std::collections::HashMap<TransformIdentity, Option<TransformDefinition>>,
     casts: std::collections::HashMap<
         TypeReference,

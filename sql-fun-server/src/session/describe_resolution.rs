@@ -12,10 +12,11 @@ use ::sql_fun_sqlast::{
     sem::{
         AccessMethodDefinition, BinaryOperatorDefinition, CastDefinition, CreateForeignDataWrapper,
         CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
-        CreateTrigger, ForeignServerDefinition, Kind as RelationKind, OperatorClassDefinition,
-        OperatorDefinition, OperatorFamily, OperatorFamilyKey, OverloadVariant, RuleIdentity,
-        TextSearchDictionaryDefinition, TextSearchTemplateDefinition, TriggerIdentity,
-        TypeDefinition, TypeReference, UnaryOperatorDefinition, ViewLike,
+        CreateTrigger, ForeignServerDefinition, Kind as RelationKind, LanguageDefinition,
+        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
+        OverloadVariant, RuleIdentity, TextSearchDictionaryDefinition,
+        TextSearchTemplateDefinition, TriggerIdentity, TypeDefinition, TypeReference,
+        UnaryOperatorDefinition, ViewLike,
     },
 };
 
@@ -25,6 +26,7 @@ use ::sql_fun_sqlast::{
 )]
 pub(super) enum ResolvedTarget<'a> {
     Schema(&'a CreateSchema),
+    Language(&'a LanguageDefinition),
     Table(&'a CreateTable),
     View(&'a ViewLike),
     MaterializedView(&'a ViewLike),
@@ -70,6 +72,7 @@ impl ResolvedTarget<'_> {
     pub(super) const fn kind(&self) -> Kind {
         match self {
             Self::Schema(_) => Kind::Schema,
+            Self::Language(_) => Kind::Language,
             Self::Table(_) => Kind::Table,
             Self::View(_) => Kind::View,
             Self::MaterializedView(_) => Kind::MaterializedView,
@@ -111,6 +114,7 @@ fn lookup<'a>(
     use ResolvedTarget as Target;
     use ResourceKey as Key;
     let target = match key {
+        Key::Language(name) => catalog.language_definition(name).map(Target::Language),
         Key::Schema(name) => {
             global_entry(name, |name| catalog.schema_definition(name)).map(Target::Schema)
         }

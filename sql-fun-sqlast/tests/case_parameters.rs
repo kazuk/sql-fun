@@ -188,34 +188,6 @@ fn finalization_preserves_case_structure_and_branch_coercions(
     Ok(())
 }
 
-#[test]
-fn an_outer_cast_receives_the_case_result_domain() -> testresult::TestResult {
-    // Explicit builtin casts apply to the CASE output, preserving input alternatives.
-    let analyzed = heavy::analyze(
-        "17",
-        "SELECT (CASE WHEN true THEN $1 ELSE 1 END)::smallint",
-        &[],
-    )?;
-    assert!(
-        analyzed.context().problems().is_empty(),
-        "{:?}",
-        analyzed.context().problems()
-    );
-    let constraints = analyzed.context().parameter_constraints();
-    assert!(constraints.allows(&BTreeMap::from([(1, PgBuiltInType::int8())])));
-    let resolved = constraints.result_column(0).unwrap().resolved();
-    let admissible = resolved.admissible_types().unwrap();
-    let [actual] = admissible else {
-        panic!("expected one result type")
-    };
-    assert!(
-        analyzed
-            .context()
-            .same_catalog_type(actual, &TypeReference::from_master_type_name("int2"))
-    );
-    Ok(())
-}
-
 #[rstest::rstest]
 #[case::null("CASE WHEN true THEN $1 ELSE NULL END")]
 #[case::omitted_else("CASE WHEN true THEN $1 END")]

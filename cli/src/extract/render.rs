@@ -50,6 +50,10 @@ impl Renderer {
             ("domains", include_str!("templates/domains.hbs")),
             ("tables", include_str!("templates/tables.hbs")),
             (
+                "text_search_templates",
+                include_str!("templates/text_search_templates.hbs"),
+            ),
+            (
                 "text_search_dictionaries",
                 include_str!("templates/text_search_dictionaries.hbs"),
             ),

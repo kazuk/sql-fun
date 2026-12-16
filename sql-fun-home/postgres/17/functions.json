@@ -7463,6 +7463,39 @@
     ]
   },
   {
+    "name": "dispell_init",
+    "overloads": [
+      {
+        "args": [
+          "internal"
+        ],
+        "is_strict": true,
+        "kind": "f",
+        "name": "dispell_init",
+        "ret": "internal",
+        "returns_set": false
+      }
+    ]
+  },
+  {
+    "name": "dispell_lexize",
+    "overloads": [
+      {
+        "args": [
+          "internal",
+          "internal",
+          "internal",
+          "internal"
+        ],
+        "is_strict": true,
+        "kind": "f",
+        "name": "dispell_lexize",
+        "ret": "internal",
+        "returns_set": false
+      }
+    ]
+  },
+  {
     "name": "dist_bp",
     "overloads": [
       {
@@ -7845,6 +7878,72 @@
     ]
   },
   {
+    "name": "dsimple_init",
+    "overloads": [
+      {
+        "args": [
+          "internal"
+        ],
+        "is_strict": true,
+        "kind": "f",
+        "name": "dsimple_init",
+        "ret": "internal",
+        "returns_set": false
+      }
+    ]
+  },
+  {
+    "name": "dsimple_lexize",
+    "overloads": [
+      {
+        "args": [
+          "internal",
+          "internal",
+          "internal",
+          "internal"
+        ],
+        "is_strict": true,
+        "kind": "f",
+        "name": "dsimple_lexize",
+        "ret": "internal",
+        "returns_set": false
+      }
+    ]
+  },
+  {
+    "name": "dsnowball_init",
+    "overloads": [
+      {
+        "args": [
+          "internal"
+        ],
+        "is_strict": true,
+        "kind": "f",
+        "name": "dsnowball_init",
+        "ret": "internal",
+        "returns_set": false
+      }
+    ]
+  },
+  {
+    "name": "dsnowball_lexize",
+    "overloads": [
+      {
+        "args": [
+          "internal",
+          "internal",
+          "internal",
+          "internal"
+        ],
+        "is_strict": true,
+        "kind": "f",
+        "name": "dsnowball_lexize",
+        "ret": "internal",
+        "returns_set": false
+      }
+    ]
+  },
+  {
     "name": "dsqrt",
     "overloads": [
       {
@@ -7855,6 +7954,39 @@
         "kind": "f",
         "name": "dsqrt",
         "ret": "float8",
+        "returns_set": false
+      }
+    ]
+  },
+  {
+    "name": "dsynonym_init",
+    "overloads": [
+      {
+        "args": [
+          "internal"
+        ],
+        "is_strict": true,
+        "kind": "f",
+        "name": "dsynonym_init",
+        "ret": "internal",
+        "returns_set": false
+      }
+    ]
+  },
+  {
+    "name": "dsynonym_lexize",
+    "overloads": [
+      {
+        "args": [
+          "internal",
+          "internal",
+          "internal",
+          "internal"
+        ],
+        "is_strict": true,
+        "kind": "f",
+        "name": "dsynonym_lexize",
+        "ret": "internal",
         "returns_set": false
       }
     ]
@@ -34712,6 +34844,39 @@
         "kind": "f",
         "name": "textsend",
         "ret": "bytea",
+        "returns_set": false
+      }
+    ]
+  },
+  {
+    "name": "thesaurus_init",
+    "overloads": [
+      {
+        "args": [
+          "internal"
+        ],
+        "is_strict": true,
+        "kind": "f",
+        "name": "thesaurus_init",
+        "ret": "internal",
+        "returns_set": false
+      }
+    ]
+  },
+  {
+    "name": "thesaurus_lexize",
+    "overloads": [
+      {
+        "args": [
+          "internal",
+          "internal",
+          "internal",
+          "internal"
+        ],
+        "is_strict": true,
+        "kind": "f",
+        "name": "thesaurus_lexize",
+        "ret": "internal",
         "returns_set": false
       }
     ]

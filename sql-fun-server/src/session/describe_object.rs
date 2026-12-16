@@ -1,6 +1,7 @@
 //! Resolve catalog identities and dispatch to kind-specific description providers.
 
 mod extension;
+mod foreign_data_wrapper;
 mod function;
 mod index;
 mod operator;
@@ -11,8 +12,8 @@ mod type_definition;
 mod view;
 
 use self::{
-    extension::ExtensionTarget, index::IndexTarget, sequence::SequenceTarget, table::TableTarget,
-    type_definition::TypeTarget, view::ViewTarget,
+    extension::ExtensionTarget, foreign_data_wrapper::ForeignDataWrapperTarget, index::IndexTarget,
+    sequence::SequenceTarget, table::TableTarget, type_definition::TypeTarget, view::ViewTarget,
 };
 use crate::json_rpc::JsonRpcError;
 use crate::session::{
@@ -98,6 +99,9 @@ fn describe(
             operator::OperatorTarget::from_resolved(catalog, &operator)
                 .map(|target| assemble(wire, &target))
         }
+        (ResourceKey::ForeignDataWrapper(_), ResolvedTarget::ForeignDataWrapper(wrapper)) => Some(
+            assemble(wire, &ForeignDataWrapperTarget::new(catalog, wrapper)),
+        ),
         (ResourceKey::Extension(_), ResolvedTarget::Extension(name, definition)) => Some(assemble(
             wire,
             &ExtensionTarget::new(catalog, name, definition),
@@ -147,10 +151,14 @@ mod test_sqlite_description {
     }
 
     #[test]
-    fn sqlite_catalog_has_no_postgres_extension() {
+    fn sqlite_catalog_has_no_postgres_extension_or_wrapper() {
         let project = SchemaProject::new();
         let catalog = sqlite_schema(&project, "CREATE TABLE main.items (id INTEGER);");
+        catalog.base_context().local_named_objects(&mut |kind, _| {
+            assert!(!matches!(kind, NamedCatalogKind::ForeignDataWrapper));
+        });
         assert!(describe(catalog.base_context(), "extension:plain").is_err());
+        assert!(describe(catalog.base_context(), "foreign-data-wrapper:plain").is_err());
     }
 
     #[test]
@@ -382,7 +390,7 @@ fn reference(
     catalog: &dyn BaseParseContext,
     identity: &DependencyIdentity,
 ) -> Option<DescribeReference> {
-    let extension_name;
+    let global_name;
     let (kind, name) = match identity {
         DependencyIdentity::Constraint(owner, name) => {
             return Some(DescribeReference::Constraint(
@@ -428,9 +436,20 @@ fn reference(
         DependencyIdentity::Sequence(id) => ("sequence", catalog.get_sequence_by_id(*id)?.0),
         DependencyIdentity::Type(ty) => ("type", ty.name_in_catalog(catalog)?),
         DependencyIdentity::Operator(identity) => return operator_reference(catalog, identity),
+        DependencyIdentity::ForeignServer(name) => {
+            global_name = FullName::from_local_name(name);
+            (ListObjectKind::ForeignServer.resource_token(), &global_name)
+        }
+        DependencyIdentity::ForeignDataWrapper(name) => {
+            global_name = FullName::from_local_name(name);
+            (
+                ListObjectKind::ForeignDataWrapper.resource_token(),
+                &global_name,
+            )
+        }
         DependencyIdentity::Extension(name) => {
-            extension_name = FullName::from_local_name(name);
-            (ListObjectKind::Extension.resource_token(), &extension_name)
+            global_name = FullName::from_local_name(name);
+            (ListObjectKind::Extension.resource_token(), &global_name)
         }
         DependencyIdentity::Language(name) => (ListObjectKind::Language.resource_token(), name),
         DependencyIdentity::Routine(identity) => return routine_reference(catalog, identity),
@@ -454,8 +473,6 @@ fn reference(
         | DependencyIdentity::TextSearchDictionary(_)
         | DependencyIdentity::TextSearchTemplate(_)
         | DependencyIdentity::TextSearchParser(_)
-        | DependencyIdentity::ForeignDataWrapper(_)
-        | DependencyIdentity::ForeignServer(_)
         | DependencyIdentity::UserMapping(_)
         | DependencyIdentity::OperatorFamily(_)
         | DependencyIdentity::OperatorFamilySortMembers(_)

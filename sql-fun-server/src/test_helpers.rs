@@ -116,3 +116,20 @@ pub(crate) fn sequence_default_project() -> SchemaProject {
     .unwrap();
     project
 }
+
+pub(crate) fn foreign_data_wrapper_project() -> SchemaProject {
+    let project = SchemaProject::new();
+    std::fs::write(
+        project.builtin_sql(),
+        "CREATE FOREIGN DATA WRAPPER inherited;",
+    )
+    .unwrap();
+    std::fs::write(
+        project.builtin_sql().with_file_name("pg_type.json"),
+        r#"[{"schema":"pg_catalog","name":"int4","collatable":false},
+            {"schema":"pg_catalog","name":"text","collatable":true},
+            {"schema":"pg_catalog","name":"oid","collatable":false}]"#,
+    )
+    .unwrap();
+    project
+}

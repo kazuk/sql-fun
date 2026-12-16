@@ -2,6 +2,7 @@
 
 mod aggregate;
 mod extension;
+mod foreign_data_wrapper;
 mod function;
 mod index;
 mod operator;
@@ -21,6 +22,10 @@ pub use self::aggregate::{
 };
 pub use self::extension::{
     DescribeExtensionAttributes, DescribeExtensionDeclaration, DescribeExtensionDefinition,
+};
+pub use self::foreign_data_wrapper::{
+    DescribeFdwOption, DescribeFdwRoutine, DescribeForeignDataWrapperAttributes,
+    DescribeForeignDataWrapperDefinition,
 };
 pub use self::function::{
     DescribeFunctionAttributes, DescribeFunctionColumn, DescribeFunctionDefinition,
@@ -371,6 +376,8 @@ pub enum DescribeDefinition {
     Operator(DescribeOperatorDefinition),
     /// A database-wide extension.
     Extension(DescribeExtensionDefinition),
+    /// A database-wide foreign data wrapper.
+    ForeignDataWrapper(DescribeForeignDataWrapperDefinition),
     /// A sequence.
     Sequence(DescribeSequenceDefinition),
     /// Retained index definition.

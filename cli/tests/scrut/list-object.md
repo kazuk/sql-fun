@@ -503,3 +503,17 @@ extension:My%2EExt
 Extension
 true
 ```
+
+## Describe a listed foreign data wrapper
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> printf '%s\n' 'CREATE FOREIGN DATA WRAPPER "My.W" NO VALIDATOR;' >> sqlfun.develop.sql
+> resource_id=$("$SQL_FUN_BIN" list-object --kind foreign-data-wrapper --json |
+>   jq -r '.[] | select(.resource_id == "foreign-data-wrapper:My%2EW") | .resource_id')
+> "$SQL_FUN_BIN" describe-object "$resource_id" |
+>   jq -r '.resource_id, .definition.kind, .definition.attributes.value.validator.kind'
+foreign-data-wrapper:My%2EW
+ForeignDataWrapper
+explicit_none
+```

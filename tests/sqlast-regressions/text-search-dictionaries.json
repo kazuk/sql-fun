@@ -1,5 +1,15 @@
 [
   {
+    "name": "builtin-template",
+    "sql": "CREATE TEXT SEARCH DICTIONARY public.example (TEMPLATE = pg_catalog.simple)",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
     "name": "qualified-template-with-opaque-options",
     "sql": "CREATE TEXT SEARCH DICTIONARY new (Rules = 'unaccent', TEMPLATE = \"Search\".\"Opts\", Custom = 4)",
     "expected": {

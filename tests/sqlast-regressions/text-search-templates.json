@@ -1,5 +1,26 @@
 [
   {
+    "name": "builtin-callbacks",
+    "sql": "CREATE TEXT SEARCH TEMPLATE public.example (INIT = pg_catalog.dsimple_init, LEXIZE = pg_catalog.dsimple_lexize)",
+    "expected": {
+      "diagnostics": [
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "builtin-template-collision",
+    "sql": "CREATE TEXT SEARCH TEMPLATE pg_catalog.simple (LEXIZE = pg_catalog.dsimple_lexize)",
+    "expected": {
+      "diagnostics": [
+        "invalid_text_search_template",
+        "query_deparse"
+      ],
+      "columns": []
+    }
+  },
+  {
     "name": "qualified-callback-without-init",
     "sql": "CREATE TEXT SEARCH TEMPLATE \"Search\".existing (LEXIZE = \"Search\".\"Lexize\")",
     "expected": {

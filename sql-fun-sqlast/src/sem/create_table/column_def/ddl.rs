@@ -11,7 +11,7 @@ use crate::{
         ColumnDefinition, CommonType, ConstraintNames, CreateTable, ScalarAnalysisContext,
         SemScalarExpr, TypeReference, WithTypmod,
         create_table::generated_sequences::GeneratedSequences, problem::AlterColumnProblem,
-        traversal::SemanticVisitor,
+        search_path::postgres_local_name, traversal::SemanticVisitor,
     },
 };
 
@@ -216,8 +216,13 @@ impl ColumnDefinition {
                 context
                     .get_type(&type_name)
                     .map(|_| TypeReference::from_full_name(type_name.clone()))
+            } else if let Ok(local) = postgres_local_name(ty.name().parts(), context) {
+                context.resolve_bound_type(&TypeReference::concrete_type_ref(
+                    &local,
+                    !ty.array_bounds().is_empty(),
+                ))
             } else {
-                context.resolve_bound_type(&TypeReference::from_ast(ty)?)
+                None
             };
             if resolved.is_some() {
                 resolved

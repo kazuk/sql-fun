@@ -86,6 +86,18 @@ impl Connection {
         self.response().await
     }
 
+    pub(crate) async fn describe_object(
+        &mut self,
+        context: &::serde_json::Value,
+        id: &str,
+    ) -> ::serde_json::Value {
+        self.rpc(
+            "describe_object",
+            &::serde_json::json!({"context_handle":context,"resource_id":id}),
+        )
+        .await
+    }
+
     pub(crate) async fn authenticate(&mut self) {
         self.send(concat!(
             r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"sql_fun_token":"session-test-token"}}"#,

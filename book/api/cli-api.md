@@ -102,6 +102,9 @@ from `list_object`. Lookup uses the effective catalog, including inherited objec
 that are still visible. Each description records creation, applied ALTERs,
 typed attributes and children, and direct dependencies in both directions.
 The `definition` object contains `kind`, `attributes`, and `children`.
+For a `Cast`, `attributes.value` contains ordered `source` and `target` type
+references, the conversion `context` and the retention status and value of
+`method`. See [cast descriptions](../cli/describe-object.md#casts).
 For a `Function`, the signature consists of `attributes.value.qualified_name`,
 ordered parameters in `children.value` and `attributes.value.return_type`.
 Parameter modes are `In`, `Out`, `InOut`, `Variadic` and `Table`. A null type

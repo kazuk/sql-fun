@@ -34,7 +34,8 @@ pub use self::{
     describe_object::{
         DescribeAccessMethodAttributes, DescribeAccessMethodDefinition, DescribeAccessMethodKind,
         DescribeAggregateAttributes, DescribeAggregateDefinition, DescribeAggregateSupport,
-        DescribeArrayType, DescribeBaseType, DescribeBuiltinType, DescribeCheckConstraint,
+        DescribeArrayType, DescribeBaseType, DescribeBuiltinType, DescribeCastAttributes,
+        DescribeCastContext, DescribeCastDefinition, DescribeCastMethod, DescribeCheckConstraint,
         DescribeColumnDeclaration, DescribeColumnReference, DescribeColumnStatistics,
         DescribeCompositeFields, DescribeConstraintReference, DescribeDeclaredPrivilege,
         DescribeDefinition, DescribeDomainType, DescribeEnumLabels, DescribeExtensionAttributes,

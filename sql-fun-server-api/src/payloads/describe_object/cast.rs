@@ -57,17 +57,43 @@ pub enum DescribeCastMethod {
     /// Output followed by input.
     InOut,
     /// Builtin conversion function.
-    BuiltinFunction {
-        /// Signature as stored in the builtin catalog.
-        signature: String,
-    },
+    BuiltinFunction(DescribeCastBuiltinFunction),
     /// Schema conversion function.
-    SchemaFunction {
-        /// Qualified name components.
+    SchemaFunction(DescribeCastSchemaFunction),
+}
+
+/// Original conversion function signature from the builtin catalog.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize, ::derive_getters::Getters)]
+pub struct DescribeCastBuiltinFunction {
+    signature: String,
+}
+
+/// Qualified conversion function name and ordered overload arguments.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize, ::derive_getters::Getters)]
+pub struct DescribeCastSchemaFunction {
+    name: Vec<String>,
+    arguments: Vec<Option<DescribeTypeReference>>,
+}
+
+impl DescribeCastMethod {
+    /// Identify a builtin conversion by its recorded signature.
+    #[must_use]
+    pub fn builtin_function(signature: &str) -> Self {
+        Self::BuiltinFunction(DescribeCastBuiltinFunction {
+            signature: signature.to_owned(),
+        })
+    }
+
+    /// Identify a schema conversion by its exact overload.
+    #[must_use]
+    pub const fn schema_function(
         name: Vec<String>,
-        /// Ordered argument types identifying the overload.
         arguments: Vec<Option<DescribeTypeReference>>,
-    },
+    ) -> Self {
+        Self::SchemaFunction(DescribeCastSchemaFunction { name, arguments })
+    }
 }
 
 /// Properties of a declared cast.

@@ -44,26 +44,49 @@ impl<'a> CastTarget<'a> {
 
     fn method(&self) -> Option<DescribeCastMethod> {
         match self.definition.method()? {
-            CastMethod::Binary => Some(DescribeCastMethod::Binary),
-            CastMethod::InOut => Some(DescribeCastMethod::InOut),
-            CastMethod::Function => {
-                if let Some(signature) = self.definition.builtin_signature() {
-                    return Some(DescribeCastMethod::builtin_function(signature));
-                }
-                let function = self.definition.schema_function()?;
-                Some(DescribeCastMethod::schema_function(
-                    qualified_name(function.name()),
-                    function
-                        .arguments()?
-                        .iter()
-                        .map(|arg| {
-                            arg.as_ref()
-                                .map(|ty| type_reference(self.catalog, ty, None))
-                        })
-                        .collect(),
-                ))
-            }
+            CastMethod::Binary => Some(DescribeCastMethod::binary()),
+            CastMethod::InOut => Some(DescribeCastMethod::in_out()),
+            CastMethod::Function => self.function_method(),
         }
+    }
+
+    fn function_method(&self) -> Option<DescribeCastMethod> {
+        if let Some(signature) = self.definition.builtin_signature() {
+            if signature.is_empty() {
+                return None;
+            }
+            return Some(DescribeCastMethod::builtin_function(signature));
+        }
+        let function = self.definition.schema_function()?;
+        let arguments = retained_arguments(function.arguments())?;
+        Some(DescribeCastMethod::schema_function(
+            qualified_name(function.name()),
+            arguments
+                .iter()
+                .map(|arg| {
+                    arg.as_ref()
+                        .map(|ty| type_reference(self.catalog, ty, None))
+                })
+                .collect(),
+        ))
+    }
+}
+
+fn retained_arguments(
+    arguments: Option<&[Option<TypeReference>]>,
+) -> Option<&[Option<TypeReference>]> {
+    arguments.filter(|args| !args.is_empty() && args.iter().all(Option::is_some))
+}
+
+#[cfg(test)]
+mod argument_tests {
+    use crate::session::describe_object::cast::retained_arguments;
+
+    #[test]
+    fn incomplete_argument_lists_cannot_identify_a_cast_function() {
+        assert!(retained_arguments(None).is_none());
+        assert!(retained_arguments(Some(&[])).is_none());
+        assert!(retained_arguments(Some(&[None])).is_none());
     }
 }
 
@@ -81,22 +104,21 @@ impl DescribeTarget for CastTarget<'_> {
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
         let context = match self.definition.context() {
-            CastContext::ImplicitPrefeerd => DescribeCastContext::PreferredImplicit,
-            CastContext::Implicit => DescribeCastContext::Implicit,
-            CastContext::Assignment => DescribeCastContext::Assignment,
-            CastContext::Explicit => DescribeCastContext::Explicit,
-            CastContext::NoConversion => DescribeCastContext::NoConversion,
+            CastContext::ImplicitPrefeerd => DescribeCastContext::preferred_implicit(),
+            CastContext::Implicit => DescribeCastContext::implicit(),
+            CastContext::Assignment => DescribeCastContext::assignment(),
+            CastContext::Explicit => DescribeCastContext::explicit(),
+            CastContext::NoConversion => DescribeCastContext::no_conversion(),
         };
-        let method = self
-            .method()
-            .map_or(DescribeMetadata::NotRetained, DescribeMetadata::Present);
+        let method = self.method();
+        let complete = method.is_some();
         let attributes = DescribeCastAttributes::new(
             type_reference(self.catalog, &self.source, None),
             type_reference(self.catalog, &self.target, None),
             context,
-            method,
+            method.map_or(DescribeMetadata::NotRetained, DescribeMetadata::Present),
         );
-        Ok(if self.definition.method().is_some() {
+        Ok(if complete {
             DescribeMetadata::Present(attributes)
         } else {
             DescribeMetadata::Partial(attributes)

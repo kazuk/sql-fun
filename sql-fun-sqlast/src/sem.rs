@@ -321,7 +321,8 @@ pub use {
         create_schema::CreateSchema,
         create_seq::{CreateSequence, SequenceId},
         create_table::{
-            ColumnCollation, ColumnCollection, ColumnDefinition, CreateTable, DropTable, TableId,
+            ColumnCollation, ColumnCollection, ColumnDefinition, CreateTable, DropTable,
+            RangeComponent, TableId, TablePartitionBound,
         },
         create_table_as::CreateTableAs,
         create_view::CreateView,

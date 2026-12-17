@@ -352,6 +352,9 @@ impl CreateTable {
         let mut sequences = GeneratedSequences::default();
         for column in ast.columns() {
             LocalName::from(column.name().as_str()).lint_identifier_length(context)?;
+            if ast.is_partition() || ast.extras().of_type().is_some() {
+                continue;
+            }
             let declaration = if context.dialect() == AstDialect::postgres() {
                 column.without_foreign_keys()
             } else {
@@ -385,6 +388,19 @@ impl CreateTable {
             columns.push(definition);
         }
         let mut table = Self::new(name, columns, ast.mode(), ast.temporary(), source);
+        table.resolve_relation(ast, context)?;
+        if !table.declarations_can_apply() && table.relation.is_some() {
+            return Ok(table);
+        }
+        for (index, syntax) in &mut pending {
+            if let Some(position) =
+                table.columns.0.iter().position(|c| {
+                    c.name().as_ref() == Some(&ColumnName::from(syntax.name().as_str()))
+                })
+            {
+                *index = position;
+            }
+        }
         table.resolve_generated_columns(ast, context, &pending)?;
         table.partitioned = ast.is_partitioned();
         table.partition = ast.is_partition();
@@ -404,6 +420,14 @@ impl CreateTable {
         let name = TableName::from(FullName::from_ast_name(ast.name())?);
         name.full_name().name().lint_identifier_length(context)?;
         let mut table = Self::declare_table(ast, context, source, &name)?;
+        if let Some(relation) = &table.relation
+            && !relation.valid()
+        {
+            return Ok(table);
+        }
+        for check in table.checks() {
+            names.reserve(check.name());
+        }
         for definition in ast.constraints() {
             if let Some(name) = definition.name() {
                 LocalName::from(name.as_str()).lint_identifier_length(context)?;
@@ -451,6 +475,7 @@ impl CreateTable {
         }
         Self::resolve_ast_inline_checks(ast, context, &mut table, names)?;
         Self::resolve_ast_checks(ast, context, &mut table, names)?;
+        table.validate_partition_constraints(context)?;
         table.validate_generated_sequences(context)?;
         Ok(table)
     }
@@ -678,6 +703,13 @@ impl CreateTable {
                     ScalarAnalysisContext::declared_table(table, &TableName::from(target.clone()));
                 let mut check =
                     CheckConstraint::from_ast_expression(definition, context, &scope, false)?;
+                if table
+                    .checks()
+                    .any(|prior| prior.same_inherited_check(&check))
+                    && !ast.extras().inherits().is_empty()
+                {
+                    continue;
+                }
                 if !names.reserve(check.name()) {
                     check.reject_duplicate_name(context)?;
                 }

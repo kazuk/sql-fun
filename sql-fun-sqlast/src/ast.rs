@@ -101,7 +101,7 @@ use sql_fun_core::IVec;
 // Syntax retention intentionally precedes semantic support for some SQL clauses.
 // Construction tests cover these fields even when resolution does not consume them.
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, derive_getters::Getters)]
 pub(crate) struct TableExtras {
     unlogged: bool,
     inherits: Vec<Name>,
@@ -112,12 +112,12 @@ pub(crate) struct TableExtras {
     partition_spec: Option<PartitionSpec>,
     partition_bound: Option<PartitionBound>,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct PartitionSpec {
     strategy: String,
     keys: Vec<IndexExpression>,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct PartitionBound {
     strategy: String,
     is_default: bool,
@@ -182,7 +182,6 @@ pub(crate) struct ExclusionElement {
 
 #[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct Table {
-    #[getter(skip)]
     extras: TableExtras,
     name: Name,
     columns: Vec<Column>,

@@ -116,8 +116,8 @@ CREATE TABLE bounds (
 Constraint names, NO INHERIT and applicable explicit enforcement choices are
 retained. CREATE table-level CHECK accepts NOT VALID but records it as validated;
 ALTER ADD CHECK NOT VALID instead retains an unvalidated constraint.
-CHECK is not deferrable. Inheritance propagation remains
-[#546](https://github.com/kazuk/sql-fun/issues/546). PostgreSQL 18 CHECK NOT
+CHECK is not deferrable. Child tables inherit applicable CHECK constraints
+unless declared NO INHERIT. PostgreSQL 18 CHECK NOT
 ENFORCED retains the bound expression and records it as unvalidated.
 SQLite table and inline CHECK
 constraints use SQLite truth values rather than PostgreSQL boolean coercion.
@@ -163,11 +163,39 @@ Automatically generated database index names are not inferred. SQLite CREATE
 TABLE AS currently reaches an unimplemented table-query analysis path;
 PostgreSQL table-as support does not establish SQLite support.
 
-Inheritance/partition analysis remains incomplete
-([#546](https://github.com/kazuk/sql-fun/issues/546)). PostgreSQL 18 VIRTUAL declarations are
+PostgreSQL 18 VIRTUAL declarations are
 recognized and version-gated. Temporal and new constraint
 enforcement/inheritance forms have retained syntax and explicit unsupported
 paths; grammar acceptance is not full constraint validation.
+
+### PostgreSQL inherited, typed and partitioned tables
+
+`INHERITS` contributes parent columns in declaration order before new local
+columns. Compatible same-name columns share a position. Incompatible types
+or conflicting defaults without an explicit override can prevent creation.
+`CREATE TABLE name OF composite_type` takes its column names, order and types
+from the selected composite type. Column options can refine those declarations.
+
+```sql
+CREATE TABLE events (id integer NOT NULL, label text) PARTITION BY RANGE (id);
+CREATE TABLE recent PARTITION OF events FOR VALUES FROM (100) TO (MAXVALUE);
+SELECT * FROM recent;
+```
+
+Here the result has the same two columns as the parent, including the
+non-null `id`. Analysis binds partition keys against the effective row and
+checks the bound form against LIST, RANGE or HASH. It checks tuple length,
+MINVALUE and MAXVALUE placement and expression type compatibility.
+
+**Offline analysis does not evaluate partition expressions**, even constants.
+It retains the supplied expressions and their analysis results. PostgreSQL
+decides value equality, duplicate values, ordering, range validity and overlap
+between partitions. A successful analysis makes no guarantee about these
+properties.
+
+Schema analysis retains UNLOGGED, ON COMMIT, tablespace and storage options.
+ON COMMIT requires a temporary table. Physical placement, transaction-end
+actions and server-specific storage behavior are outside offline analysis.
 
 ### Remaining declaration limitations
 
@@ -186,14 +214,6 @@ dialect's nullability rules independently.
 
 PostgreSQL EXCLUDE constraint analysis remains unimplemented
 ([#526](https://github.com/kazuk/sql-fun/issues/526)) and can terminate analysis.
-
-`CREATE TABLE name OF composite_type` is recognized but does not resolve
-and apply the typed table's column structure and dependent type association
-([#657](https://github.com/kazuk/sql-fun/issues/657)). Inheritance, partition
-bounds/keys and relation options such as ON COMMIT, access method and storage
-settings also lack complete semantic application
-([#546](https://github.com/kazuk/sql-fun/issues/546)). Declared columns alone do
-not model inherited/typed-table columns or partition relationships.
 
 When `CREATE TABLE` or `CREATE TABLE AS` explicitly names a registered table
 access method with `USING`, schema analysis tracks the dependency for

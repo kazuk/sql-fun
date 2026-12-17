@@ -180,9 +180,10 @@ impl RuleIdentity {
         }
     }
 
-    pub(crate) fn current_target<'a>(
+    /// Resolve the current parent name, including table and view renames.
+    pub fn current_target<'a>(
         &'a self,
-        catalog: &'a impl BaseParseContext,
+        catalog: &'a (impl BaseParseContext + ?Sized),
     ) -> Option<&'a FullName> {
         if let Some(id) = self.table_id() {
             Some(catalog.get_table_by_id(id)?.0)

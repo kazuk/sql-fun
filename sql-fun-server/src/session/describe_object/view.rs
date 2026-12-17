@@ -2,18 +2,15 @@
 
 use crate::{
     json_rpc::JsonRpcError,
-    session::{
-        describe_object::{
-            DescribeTarget, privilege, related_references, retained_location, retained_locations,
-            type_reference,
-        },
-        resource_id::named_resource_id,
+    session::describe_object::{
+        DescribeTarget, attachment_reference, privilege, related_references, retained_location,
+        retained_locations, type_reference,
     },
 };
 use ::sql_fun_server_api::payloads::{
-    DescribeLocation, DescribeMetadata, DescribeObjectReference, DescribeReference,
-    DescribeViewAttributes, DescribeViewCheckOption, DescribeViewColumn, DescribeViewOption,
-    DescribeViewQuery, ListObjectKind,
+    DescribeLocation, DescribeMetadata, DescribeReference, DescribeViewAttributes,
+    DescribeViewCheckOption, DescribeViewColumn, DescribeViewOption, DescribeViewQuery,
+    ListObjectKind,
 };
 use ::sql_fun_sqlast::{
     ast::Dialect,
@@ -172,15 +169,6 @@ impl DescribeTarget for ViewTarget<'_> {
                 .map(DependencyRegistration::dependent),
         )
     }
-}
-
-fn attachment_reference(
-    kind: NamedCatalogKind<'_>,
-    wire: ListObjectKind,
-    name: &FullName,
-) -> DescribeReference {
-    let id = named_resource_id(kind, wire.resource_token(), name);
-    DescribeReference::Object(DescribeObjectReference::from(id.as_str()))
 }
 
 fn view_option(option: &ViewOption) -> Result<DescribeViewOption, JsonRpcError> {

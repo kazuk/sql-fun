@@ -2095,7 +2095,7 @@ async fn describe_cast_by_listed_id() {
     request["schema_level"] = ::serde_json::json!("builtin");
     let builtin = connection.rpc("initialize_schema_context", &request).await;
     let base = &builtin["result"]["context_handle"];
-    for (handle, count) in [(context, 3), (base, 2)] {
+    for handle in [context, base] {
         let list = connection
             .rpc(
                 "list_object",
@@ -2105,22 +2105,27 @@ async fn describe_cast_by_listed_id() {
         let items = list["result"]["items"]
             .as_array()
             .unwrap_or_else(|| panic!("{init} {builtin} {list}"));
-        assert_eq!(items.len(), count, "{init} {list}");
+        assert_eq!(items.len(), 3, "{init} {list}");
         for item in items {
-            let id = &item["resource_id"];
-            let reply = connection
-                .rpc(
-                    "describe_object",
-                    &::serde_json::json!({"context_handle":context,"resource_id":id}),
-                )
-                .await;
+            let id = item["resource_id"].as_str().unwrap();
+            let reply = connection.describe_object(context, id).await;
             let result = &reply["result"];
-            assert_eq!(&result["resource_id"], id, "{reply}");
+            assert_eq!(result["resource_id"], id, "{reply}");
             assert_eq!(result["creation"]["status"], "not_retained");
             assert_eq!(result["definition"]["children"]["status"], "absent");
             let attrs = &result["definition"]["attributes"]["value"];
+            if id == "cast:pg_catalog.int8:pg_catalog.int4" {
+                assert_eq!(result["definition"]["attributes"]["status"], "partial");
+                assert_eq!(
+                    attrs["method"],
+                    ::serde_json::json!({"status":"not_retained"})
+                );
+                assert_eq!(attrs["context"], "assignment");
+                continue;
+            }
+            assert_eq!(result["definition"]["attributes"]["status"], "present");
             let method = &attrs["method"]["value"];
-            match id.as_str().unwrap() {
+            match id {
                 "cast:public.A%2EB:public.dest" => {
                     assert_eq!(attrs["context"], "assignment");
                     assert_eq!(method["kind"], "schema_function");
@@ -2136,18 +2141,13 @@ async fn describe_cast_by_listed_id() {
                                 .filter(|key| key.starts_with("func:"))
                         })
                         .unwrap();
-                    let reverse = connection
-                        .rpc(
-                            "describe_object",
-                            &::serde_json::json!({"context_handle":context,"resource_id":function}),
-                        )
-                        .await;
+                    let reverse = connection.describe_object(context, function).await;
                     assert!(
                         reverse["result"]["dependents"]["value"]
                             .as_array()
                             .unwrap()
                             .iter()
-                            .any(|edge| &edge["resource_id"] == id),
+                            .any(|edge| edge["resource_id"] == id),
                         "{reverse}"
                     );
                 }
@@ -2174,12 +2174,7 @@ async fn describe_cast_by_listed_id() {
         ("cast:public.dest:pg_catalog.int4", -32054),
         ("cast:public.dest", -32602),
     ] {
-        let reply = connection
-            .rpc(
-                "describe_object",
-                &::serde_json::json!({"context_handle":context,"resource_id":id}),
-            )
-            .await;
+        let reply = connection.describe_object(context, id).await;
         assert_eq!(reply["error"]["code"], code, "{reply}");
     }
     connection.end_requests().await;

@@ -46,6 +46,38 @@ pub enum DescribeCastContext {
     NoConversion,
 }
 
+impl DescribeCastContext {
+    /// Prefer this implicit conversion during resolution.
+    #[must_use]
+    pub const fn preferred_implicit() -> Self {
+        Self::PreferredImplicit
+    }
+
+    /// Allow implicit conversion.
+    #[must_use]
+    pub const fn implicit() -> Self {
+        Self::Implicit
+    }
+
+    /// Allow assignment conversion.
+    #[must_use]
+    pub const fn assignment() -> Self {
+        Self::Assignment
+    }
+
+    /// Require explicit conversion.
+    #[must_use]
+    pub const fn explicit() -> Self {
+        Self::Explicit
+    }
+
+    /// Represent an identity conversion.
+    #[must_use]
+    pub const fn no_conversion() -> Self {
+        Self::NoConversion
+    }
+}
+
 /// Retained mechanism and function identity.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -78,6 +110,18 @@ pub struct DescribeCastSchemaFunction {
 }
 
 impl DescribeCastMethod {
+    /// Reuse the binary representation.
+    #[must_use]
+    pub const fn binary() -> Self {
+        Self::Binary
+    }
+
+    /// Convert using the output and input functions.
+    #[must_use]
+    pub const fn in_out() -> Self {
+        Self::InOut
+    }
+
     /// Identify a builtin conversion by its recorded signature.
     #[must_use]
     pub fn builtin_function(signature: &str) -> Self {

@@ -1,5 +1,6 @@
 //! Resolve catalog identities and dispatch to kind-specific description providers.
 
+mod access_method;
 mod extension;
 mod foreign_data_wrapper;
 mod foreign_server;
@@ -11,6 +12,8 @@ mod sequence;
 mod table;
 mod type_definition;
 mod view;
+
+use self::access_method::AccessMethodTarget;
 
 use self::{
     extension::ExtensionTarget, foreign_data_wrapper::ForeignDataWrapperTarget,
@@ -101,6 +104,9 @@ fn describe(
             operator::OperatorTarget::from_resolved(catalog, &operator)
                 .map(|target| assemble(wire, &target))
         }
+        (ResourceKey::AccessMethod(_), ResolvedTarget::AccessMethod(method)) => {
+            Some(assemble(wire, &AccessMethodTarget::new(catalog, method)))
+        }
         (ResourceKey::ForeignDataWrapper(_), ResolvedTarget::ForeignDataWrapper(wrapper)) => Some(
             assemble(wire, &ForeignDataWrapperTarget::new(catalog, wrapper)),
         ),
@@ -156,15 +162,18 @@ mod test_sqlite_description {
     }
 
     #[test]
-    fn sqlite_catalog_has_no_postgres_extension_wrapper_or_server() {
+    fn sqlite_catalog_excludes_postgres_global_objects() {
         let project = SchemaProject::new();
         let catalog = sqlite_schema(&project, "CREATE TABLE main.items (id INTEGER);");
         catalog.base_context().local_named_objects(&mut |kind, _| {
             assert!(!matches!(
                 kind,
-                NamedCatalogKind::ForeignDataWrapper | NamedCatalogKind::ForeignServer
+                NamedCatalogKind::AccessMethod
+                    | NamedCatalogKind::ForeignDataWrapper
+                    | NamedCatalogKind::ForeignServer
             ));
         });
+        assert!(describe(catalog.base_context(), "access-method:plain").is_err());
         assert!(describe(catalog.base_context(), "foreign-server:plain").is_err());
         assert!(describe(catalog.base_context(), "extension:plain").is_err());
         assert!(describe(catalog.base_context(), "foreign-data-wrapper:plain").is_err());
@@ -456,6 +465,10 @@ fn reference(
                 &global_name,
             )
         }
+        DependencyIdentity::AccessMethod(name) => {
+            global_name = FullName::from_local_name(name);
+            (ListObjectKind::AccessMethod.resource_token(), &global_name)
+        }
         DependencyIdentity::Extension(name) => {
             global_name = FullName::from_local_name(name);
             (ListObjectKind::Extension.resource_token(), &global_name)
@@ -476,7 +489,6 @@ fn reference(
         DependencyIdentity::GeneratedColumn(..)
         | DependencyIdentity::Opaque(_)
         | DependencyIdentity::Collation(_)
-        | DependencyIdentity::AccessMethod(_)
         | DependencyIdentity::EventTrigger(_)
         | DependencyIdentity::Conversion(_)
         | DependencyIdentity::TextSearchDictionary(_)

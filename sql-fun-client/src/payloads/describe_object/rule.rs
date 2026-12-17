@@ -114,7 +114,7 @@ pub enum DescribeRuleAction {
     Update,
     /// Delete action.
     Delete,
-    /// Unknown action.
+    /// The retained statement does not identify its kind. Rule attributes are partial.
     Unknown,
 }
 impl DescribeRuleAction {
@@ -167,17 +167,13 @@ pub struct DescribeRuleAttributes {
     actions: Vec<DescribeRuleAction>,
 }
 impl DescribeRuleAttributes {
-    /// Construct a rule summary.
+    /// Start with an unconditional DO ALSO rule without OR REPLACE.
     #[must_use]
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         parent: DescribeObjectReference,
         name: &str,
         event: DescribeRuleEvent,
         activation: DescribeRuleActivation,
-        replaces: bool,
-        instead: bool,
-        has_predicate: bool,
         actions: Vec<DescribeRuleAction>,
     ) -> Self {
         Self {
@@ -185,10 +181,31 @@ impl DescribeRuleAttributes {
             name: name.to_owned(),
             event,
             activation,
-            replaces,
-            instead,
-            has_predicate,
+            replaces: false,
+            instead: false,
+            has_predicate: false,
             actions,
         }
+    }
+
+    /// Record whether the definition used OR REPLACE.
+    #[must_use]
+    pub const fn with_replaces(mut self, replaces: bool) -> Self {
+        self.replaces = replaces;
+        self
+    }
+
+    /// Record whether the actions replace the original operation.
+    #[must_use]
+    pub const fn with_instead(mut self, instead: bool) -> Self {
+        self.instead = instead;
+        self
+    }
+
+    /// Record whether a WHERE condition was specified.
+    #[must_use]
+    pub const fn with_has_predicate(mut self, has_predicate: bool) -> Self {
+        self.has_predicate = has_predicate;
+        self
     }
 }

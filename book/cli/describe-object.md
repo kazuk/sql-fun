@@ -359,5 +359,6 @@ table or view. Read `name`, `event` and the effective `activation` mode
 substitutes its actions for the original operation.
 
 `has_predicate` indicates a WHERE condition. The `actions` array lists statement
-kinds in order, with `unknown` for an unidentified kind and an empty array for
-DO NOTHING. These summaries omit SQL text. Rule ALTER history is not retained.
+kinds in order. For DO NOTHING the array is empty. If analysis could not retain
+a statement kind, its position contains `unknown` and the attributes status is
+`partial`. These summaries omit SQL text. Rule ALTER history is not retained.

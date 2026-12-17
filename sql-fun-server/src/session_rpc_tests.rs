@@ -2194,6 +2194,7 @@ async fn describe_rule_by_listed_parent_and_name() {
         assert_eq!(result["creation"]["status"], "present");
         assert_eq!(result["alterations"]["status"], "not_retained");
         assert_eq!(result["definition"]["children"]["status"], "absent");
+        assert_eq!(result["definition"]["attributes"]["status"], "present");
         let attrs = &result["definition"]["attributes"]["value"];
         assert_eq!(attrs["name"], "Keep:ID", "{reply}");
         if id == "rule:public.New%2EItems:Keep%3AID" {

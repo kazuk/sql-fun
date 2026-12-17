@@ -102,6 +102,8 @@ from `list_object`. Lookup uses the effective catalog, including inherited objec
 that are still visible. Each description records creation, applied ALTERs,
 typed attributes and children, and direct dependencies in both directions.
 The `definition` object contains `kind`, `attributes`, and `children`.
+For a PostgreSQL [Rule](../cli/describe-object.md#rules), read the parent
+resource ID, event, activation and action summary from `attributes.value`.
 For a `Cast`, `attributes.value` contains ordered `source` and `target` type
 references, the conversion `context` and the retention status and value of
 `method`. See [cast descriptions](../cli/describe-object.md#casts).

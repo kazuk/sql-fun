@@ -10,6 +10,7 @@ mod function;
 mod index;
 mod operator;
 mod privilege;
+mod rule;
 mod sequence;
 mod table;
 pub use self::cast::{
@@ -23,6 +24,10 @@ mod view;
 
 pub use self::access_method::{
     DescribeAccessMethodAttributes, DescribeAccessMethodDefinition, DescribeAccessMethodKind,
+};
+pub use self::rule::{
+    DescribeRuleAction, DescribeRuleActivation, DescribeRuleAttributes, DescribeRuleDefinition,
+    DescribeRuleEvent,
 };
 pub use self::text_search_dictionary::{
     DescribeTextSearchDictionaryAttributes, DescribeTextSearchDictionaryDefinition,
@@ -384,6 +389,8 @@ impl DescribeTypeReference {
 pub enum DescribeDefinition {
     /// An ordinary table.
     Table(DescribeTableDefinition),
+    /// A PostgreSQL rewrite rule.
+    Rule(DescribeRuleDefinition),
     /// An ordinary view.
     View(DescribeViewDefinition),
     /// An aggregate overload.

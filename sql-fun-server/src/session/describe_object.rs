@@ -9,6 +9,7 @@ mod function;
 mod index;
 mod operator;
 mod privilege;
+mod rule;
 mod sequence;
 mod table;
 mod text_search_dictionary;
@@ -30,8 +31,8 @@ use crate::session::{
     describe_resolution::{ResolvedTarget, resolve},
     facade::Session,
     resource_id::{
-        ResourceKey, RoutineKind, cast_id, name_order, operator_id, resource_name, resource_type,
-        routine_id,
+        ResourceKey, RoutineKind, cast_id, name_order, named_resource_id, operator_id,
+        resource_name, resource_type, routine_id,
     },
 };
 use ::sql_fun_server_api::{
@@ -97,6 +98,10 @@ fn describe(
         (ResourceKey::Table(name), ResolvedTarget::Table(table)) => {
             Some(assemble(wire, &TableTarget::new(catalog, name, table)))
         }
+        (ResourceKey::Rule(parent, _), ResolvedTarget::Rule(definition)) => Some(assemble(
+            wire,
+            &rule::RuleTarget::new(catalog, parent, definition),
+        )),
         (ResourceKey::View(name), ResolvedTarget::View(view)) => {
             ViewTarget::new(catalog, name, view).map(|target| assemble(wire, &target))
         }
@@ -194,6 +199,7 @@ mod test_sqlite_description {
             assert!(!matches!(
                 kind,
                 NamedCatalogKind::TextSearchDictionary
+                    | NamedCatalogKind::Rule(_)
                     | NamedCatalogKind::AccessMethod
                     | NamedCatalogKind::ForeignDataWrapper
                     | NamedCatalogKind::ForeignServer
@@ -214,6 +220,7 @@ mod test_sqlite_description {
             )
             .is_err()
         );
+        assert!(describe(catalog.base_context(), "rule:main.items:plain").is_err());
         assert!(describe(catalog.base_context(), "access-method:plain").is_err());
         assert!(describe(catalog.base_context(), "foreign-server:plain").is_err());
         assert!(describe(catalog.base_context(), "extension:plain").is_err());
@@ -546,6 +553,7 @@ fn reference(
             let kind = relation_token(catalog.object_kind(name)?);
             (kind, name)
         }
+        DependencyIdentity::Rule(rule) => return rule_reference(catalog, rule),
         DependencyIdentity::Cast(pair) => return Some(cast_reference(catalog, pair)),
         DependencyIdentity::GeneratedColumn(..)
         | DependencyIdentity::Opaque(_)
@@ -558,12 +566,31 @@ fn reference(
         | DependencyIdentity::OperatorFamilySortMembers(_)
         | DependencyIdentity::InlineCheck(..)
         | DependencyIdentity::OperatorClass(..)
-        | DependencyIdentity::Rule(_)
         | DependencyIdentity::Trigger(_) => return None,
     };
     Some(DescribeReference::Object(DescribeObjectReference::from(
         format!("{kind}:{}", resource_name(name)).as_str(),
     )))
+}
+
+fn rule_reference(
+    catalog: &dyn BaseParseContext,
+    rule: &::sql_fun_sqlast::sem::RuleIdentity,
+) -> Option<DescribeReference> {
+    Some(attachment_reference(
+        ::sql_fun_sqlast::context::NamedCatalogKind::Rule(rule.current_target(catalog)?),
+        ListObjectKind::Rule,
+        rule.name(),
+    ))
+}
+
+fn attachment_reference(
+    kind: ::sql_fun_sqlast::context::NamedCatalogKind<'_>,
+    wire: ListObjectKind,
+    name: &FullName,
+) -> DescribeReference {
+    let id = named_resource_id(kind, wire.resource_token(), name);
+    DescribeReference::Object(DescribeObjectReference::from(id.as_str()))
 }
 
 fn table_column_reference(

@@ -2144,3 +2144,105 @@ async fn describe_cast_by_listed_id() {
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_rule_by_listed_parent_and_name() {
+    let project = SchemaProject::new();
+    std::fs::write(
+        project.builtin_sql(),
+        r#"
+        CREATE TABLE public.items (id int4);
+        CREATE TABLE public.sink (id int4);
+        CREATE RULE "Keep:ID" AS ON UPDATE TO public.items DO NOTHING;
+        CREATE RULE removed AS ON DELETE TO public.items DO NOTHING;
+    "#,
+    )
+    .unwrap();
+    let mut request = project.rpc_request(
+        r#"
+        DROP RULE removed ON public.items;
+        CREATE OR REPLACE RULE "Keep:ID" AS ON UPDATE TO public.items
+            WHERE OLD.id IS NOT NULL DO INSERT INTO public.sink VALUES (NEW.id);
+        ALTER TABLE public.items DISABLE RULE "Keep:ID";
+        ALTER TABLE public.items RENAME TO "New.Items";
+        CREATE VIEW "fixture.db".public.summary AS SELECT id FROM public.sink;
+        CREATE RULE "Keep:ID" AS ON INSERT TO "fixture.db".public.summary DO INSTEAD NOTHING;
+    "#,
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({
+                "context_handle":context, "object_kinds":["Rule"]
+            }),
+        )
+        .await;
+    let items = listed["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{initialized} {listed}"));
+    assert_eq!(items.len(), 2, "{listed}");
+    for item in items {
+        let id = item["resource_id"].as_str().unwrap();
+        let reply = connection.describe_object(context, id).await;
+        let result = &reply["result"];
+        assert_eq!(result["resource_id"], id, "{reply}");
+        assert_eq!(result["definition"]["kind"], "Rule");
+        assert_eq!(result["creation"]["status"], "present");
+        assert_eq!(result["alterations"]["status"], "not_retained");
+        assert_eq!(result["definition"]["children"]["status"], "absent");
+        let attrs = &result["definition"]["attributes"]["value"];
+        assert_eq!(attrs["name"], "Keep:ID", "{reply}");
+        if id == "rule:public.New%2EItems:Keep%3AID" {
+            assert_eq!(attrs["parent"]["resource_id"], "table:public.New%2EItems");
+            assert_eq!(attrs["event"], "update");
+            assert_eq!(attrs["activation"], "disabled");
+            assert_eq!(attrs["replaces"], true);
+            assert_eq!(attrs["has_predicate"], true);
+            assert_eq!(attrs["actions"], ::serde_json::json!(["insert"]));
+            assert!(
+                result["dependencies"]["value"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r["resource_id"] == "table:public.sink"),
+                "{reply}"
+            );
+            let parent = connection
+                .describe_object(context, "table:public.New%2EItems")
+                .await;
+            assert!(
+                parent["result"]["dependents"]["value"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r["resource_id"] == id),
+                "{parent}"
+            );
+        } else {
+            assert_eq!(id, "rule:fixture%2Edb.public.summary:Keep%3AID");
+            assert_eq!(
+                attrs["parent"]["resource_id"],
+                "view:fixture%2Edb.public.summary"
+            );
+            assert_eq!(attrs["instead"], true);
+            assert_eq!(attrs["actions"], ::serde_json::json!([]));
+        }
+    }
+    request["schema_level"] = ::serde_json::json!("default");
+    let base = connection.rpc("initialize_schema_context", &request).await;
+    let old = "rule:public.items:Keep%3AID";
+    let original = connection
+        .describe_object(&base["result"]["context_handle"], old)
+        .await;
+    assert_eq!(original["result"]["resource_id"], old, "{original}");
+    for stale in [old, "rule:public.New%2EItems:removed"] {
+        let missing = connection.describe_object(context, stale).await;
+        assert_eq!(missing["error"]["code"], -32054, "{missing}");
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}

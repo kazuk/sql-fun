@@ -4,7 +4,7 @@ use crate::{
         FileLayer, ProjectDumpLints, SchemaCacheService, SchemaContextKey, SchemaSelection,
         test_helpers::SchemaProject,
     },
-    test_helpers::create_cache_context,
+    test_helpers::{create_cache_context, project_with_database_name},
 };
 use ::sql_fun_sqlast::{
     context::BaseParseContext,
@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 #[tokio::test]
 async fn identifier_lint_diagnostics_belong_to_the_dump_read() {
-    let project = SchemaProject::new();
+    let project = project_with_database_name("db");
     let service = project.service();
     let extension = project.schema(
         "extension.sql",
@@ -23,7 +23,7 @@ async fn identifier_lint_diagnostics_belong_to_the_dump_read() {
     );
     let dump = project.schema(
         "dump.sql",
-        "CREATE SCHEMA app CREATE TABLE long_application_table (id int4);",
+        "CREATE SCHEMA app CREATE TABLE long_application_table (id int4); CREATE TABLE db.public.t (id int4);",
     );
     let selection = project.selection("products", &[extension], &dump, &SchemaProject::hash(&dump));
     let lint_file = project.schema(
@@ -42,6 +42,13 @@ async fn identifier_lint_diagnostics_belong_to_the_dump_read() {
         )
         .await
         .unwrap();
+    assert_eq!(first.base_context().metadata().database_name(), None);
+    assert!(
+        first
+            .base_context()
+            .get_table(&TableName::from(FullName::with_schema("public", "t")))
+            .is_some()
+    );
     assert_eq!(warnings.len(), 1);
     assert_eq!(warnings[0].code(), "long_identifier");
     assert!(

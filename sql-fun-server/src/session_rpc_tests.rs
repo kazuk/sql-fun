@@ -1,4 +1,8 @@
-use crate::{Api, schema_cache::test_helpers::SchemaProject, test_helpers::heavy};
+use crate::{
+    Api,
+    schema_cache::test_helpers::SchemaProject,
+    test_helpers::{heavy, project_with_database_name},
+};
 use std::sync::{Arc, OnceLock};
 
 fn api() -> Arc<Api> {
@@ -443,6 +447,41 @@ async fn initialization_rpc_accepts_prefix_and_omits_project_only_requirements(
 // the project catalog is synthetic and does not load the full PostgreSQL builtins.
 // Removed lint_reports_preserve_connection_isolation_and_allow_more_analysis after a CI timeout.
 // Deletion commit: faa7d9a874346c54a524759fdf4c32fc1712b5db. Recover from its parent.
+
+#[tokio::test(flavor = "multi_thread")]
+async fn qualified_table_dump_publishes_only_local_tables() {
+    let project = project_with_database_name("db");
+    let request = project.rpc_request(
+        "CREATE TABLE db.public.table1(id int4);
+         CREATE TABLE otherdb.public.table2(id int4);
+         CREATE TABLE public.table3(id int4);",
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    for cold in [true, false] {
+        let initialized = connection.rpc("initialize_schema_context", &request).await;
+        let result = &initialized["result"];
+        let problems = &result["problems"];
+        assert_eq!(problems["total_length"], 1, "{initialized}");
+        assert_eq!(problems["items"][0]["code"], "unknown_database");
+        let selected = ::serde_json::json!({
+            "context_handle": result["context_handle"],
+            "object_kinds": ["Table"],
+        });
+        let listed = connection.rpc("list_object", &selected).await;
+        let mut ids = listed["result"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["resource_id"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        ids.sort_unstable();
+        assert_eq!(ids, ["table:public.table1", "table:public.table3"]);
+        if cold {
+            std::fs::remove_file(request["schema_dump"].as_str().unwrap()).unwrap();
+        }
+    }
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn list_object_filters_one_layer_and_returns_resource_ids() {

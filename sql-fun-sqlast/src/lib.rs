@@ -49,8 +49,8 @@ pub use sql_fun_core::{SqlFunArgs, SqlFunArgsBuilder, SqlFunArgsError};
 use crate::{
     ast::{Dialect, Statement, StatementNode, TryFromWithTokens},
     context::{
-        FrozenBaseContext, GetSourcePathWithSpanOpt, ParseContext, SchemaFileContext,
-        SearchPathRead,
+        BaseParseContext, FrozenBaseContext, GetSourcePathWithSpanOpt, ParseContext,
+        SchemaFileContext, SearchPathRead,
     },
     parse_statements::split_postgres_statements,
     sem::{AnalysisError, DeprecatedObservations, SemAst},
@@ -115,6 +115,7 @@ enum SnapshotKind<'a> {
     Builtin,
     Extension(ExtensionSnapshot<'a>),
     Project(Option<&'a ::sql_fun_core::LintConfigurations>),
+    SharedProject(Option<&'a ::sql_fun_core::LintConfigurations>),
 }
 
 struct ExtensionSnapshot<'a> {
@@ -283,6 +284,28 @@ impl PostgresDialect {
         )
     }
 
+    /// Analyze a shared dump with operation-specific metadata. The published
+    /// layer inherits its parent's database-independent metadata.
+    ///
+    /// # Errors
+    /// Returns syntax or fatal semantic analysis failures.
+    pub fn parse_shared_schema_snapshot(
+        snapshot: &SqlFileSnapshot,
+        input_context: &FrozenBaseContext,
+        args: &::sql_fun_core::SqlFunArgs,
+        metadata: &::sql_fun_core::SqlFunMetadata,
+        configuration: Option<&::sql_fun_core::LintConfigurations>,
+    ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
+        Self::parse_schema_text(
+            snapshot.postgres_text(),
+            snapshot.path(),
+            input_context,
+            args,
+            metadata,
+            SnapshotKind::SharedProject(configuration),
+        )
+    }
+
     /// Replay an extracted PostgreSQL builtin schema snapshot.
     ///
     /// Builtin catalog declarations can contain PostgreSQL-owned row type names
@@ -344,7 +367,14 @@ impl PostgresDialect {
         kind: SnapshotKind<'_>,
     ) -> Result<ParsedSchemaDump, ParseDumpFileError> {
         let statements = split_postgres_statements(&sql_statements)?;
-        let mut context = SchemaFileContext::new(dump_file, input_context, args, metadata);
+        let mut context = if matches!(kind, SnapshotKind::SharedProject(_)) {
+            let mut project =
+                SchemaFileContext::new(dump_file, input_context, args, input_context.metadata());
+            project.set_project_metadata(metadata);
+            project
+        } else {
+            SchemaFileContext::new(dump_file, input_context, args, metadata)
+        };
         AnalysisError::check_dialect(Dialect::postgres(), context.dialect())?;
         let previous_search_path = match kind {
             SnapshotKind::Builtin => {
@@ -358,7 +388,7 @@ impl PostgresDialect {
                 context.set_search_path(extension.search_path);
                 Some(previous)
             }
-            SnapshotKind::Project(configuration) => {
+            SnapshotKind::Project(configuration) | SnapshotKind::SharedProject(configuration) => {
                 if let Some(configuration) = configuration {
                     context.set_lint_configuration(configuration);
                 }

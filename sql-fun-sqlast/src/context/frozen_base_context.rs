@@ -144,7 +144,7 @@ mod test_frozen_root {
 }
 
 macro_rules! forward_catalog_reads {
-    ($context:ty, $catalog:ident) => {
+    ($context:ty, $catalog:ident $(, $project_metadata:ident)?) => {
         impl crate::context::ObjectInfoRead for $context {
             fn relation_names(&self) -> Vec<crate::names::FullName> {
                 self.$catalog().relation_names()
@@ -793,6 +793,9 @@ macro_rules! forward_catalog_reads {
             }
 
             fn metadata(&self) -> &::sql_fun_core::SqlFunMetadata {
+                $(if let Some(metadata) = self.$project_metadata() {
+                    return metadata;
+                })?
                 crate::context::BaseParseContext::metadata(self.$catalog())
             }
 
@@ -811,7 +814,7 @@ macro_rules! forward_catalog_reads {
 pub(crate) use forward_catalog_reads;
 
 forward_catalog_reads!(FrozenBaseContext, catalog);
-forward_catalog_reads!(crate::context::SchemaFileContext, catalog);
+forward_catalog_reads!(crate::context::SchemaFileContext, catalog, project_metadata);
 forward_catalog_reads!(crate::ParsedSchemaDump, base_context);
 
 impl crate::context::TypeInfoRead for FrozenBaseContext {

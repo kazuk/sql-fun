@@ -1,7 +1,8 @@
 //! Resolve relation declarations against the effective row before catalog publication.
 use crate::{
     ast::{
-        ColumnConstraint as SyntaxConstraint, CommitAction, PartitionBound, PartitionDatum, Table,
+        ColumnConstraint as SyntaxConstraint, CommitAction, Expr, IndexExpression, PartitionBound,
+        PartitionDatum, Table, TableExtras,
     },
     context::{ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
@@ -9,7 +10,7 @@ use crate::{
         AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection, ColumnConstraint,
         ColumnDefinition, CommonType, Constraint, CreateTable, IndexStorageParameter,
         ScalarAnalysisContext, SemScalarExpr, TableExpression, TypeReference,
-        traversal::SemanticVisitorMut,
+        traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
 use sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -39,15 +40,203 @@ pub enum TablePartitionBound<'a> {
     Hash(i32, i32),
 }
 
+impl<'a> RangeComponent<'a> {
+    const fn min_value() -> Self {
+        Self::MinValue
+    }
+    const fn max_value() -> Self {
+        Self::MaxValue
+    }
+    const fn expression(value: &'a SemScalarExpr) -> Self {
+        Self::Expression(value)
+    }
+    fn tuple(
+        data: &[PartitionDatum],
+        values: &mut impl Iterator<Item = &'a SemScalarExpr>,
+    ) -> Option<Vec<Self>> {
+        data.iter()
+            .map(|d| match d {
+                PartitionDatum::Min => Some(Self::min_value()),
+                PartitionDatum::Max => Some(Self::max_value()),
+                PartitionDatum::Value(_) => values.next().map(Self::expression),
+            })
+            .collect()
+    }
+}
+
+impl<'a> TablePartitionBound<'a> {
+    const fn default_partition() -> Self {
+        Self::Default
+    }
+    const fn list(values: Vec<&'a SemScalarExpr>) -> Self {
+        Self::List(values)
+    }
+    const fn range(lower: Vec<RangeComponent<'a>>, upper: Vec<RangeComponent<'a>>) -> Self {
+        Self::Range(lower, upper)
+    }
+    const fn hash(modulus: i32, remainder: i32) -> Self {
+        Self::Hash(modulus, remainder)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Strategy {
+    List,
+    Range,
+    Hash,
+}
+impl Strategy {
+    const fn list() -> Self {
+        Self::List
+    }
+    const fn range() -> Self {
+        Self::Range
+    }
+    const fn hash() -> Self {
+        Self::Hash
+    }
+    fn parse(name: &str) -> Option<Self> {
+        match name {
+            "LIST" | "l" => Some(Self::list()),
+            "RANGE" | "r" => Some(Self::range()),
+            "HASH" | "h" => Some(Self::hash()),
+            _ => None,
+        }
+    }
+    const fn name(self) -> &'static str {
+        match self {
+            Self::List => "LIST",
+            Self::Range => "RANGE",
+            Self::Hash => "HASH",
+        }
+    }
+    const fn method(self) -> &'static str {
+        match self {
+            Self::Hash => "hash",
+            _ => "btree",
+        }
+    }
+    fn view<'a>(
+        self,
+        bound: &PartitionBound,
+        mut values: impl Iterator<Item = &'a SemScalarExpr>,
+    ) -> Option<TablePartitionBound<'a>> {
+        match self {
+            Self::List => Some(TablePartitionBound::list(values.collect())),
+            Self::Hash => Some(TablePartitionBound::hash(
+                *bound.modulus(),
+                *bound.remainder(),
+            )),
+            Self::Range => Some(TablePartitionBound::range(
+                RangeComponent::tuple(bound.lower(), &mut values)?,
+                RangeComponent::tuple(bound.upper(), &mut values)?,
+            )),
+        }
+    }
+    fn expressions<'a>(
+        self,
+        bound: &'a PartitionBound,
+        arity: usize,
+        failures: &mut Vec<String>,
+    ) -> Vec<(usize, &'a Expr)> {
+        if *bound.is_default() {
+            if self == Self::hash() {
+                failures.push("HASH partitions cannot use DEFAULT".into());
+            }
+            return Vec::new();
+        }
+        if Self::parse(bound.strategy()) != Some(self) {
+            failures.push("partition bound does not match parent strategy".into());
+            return Vec::new();
+        }
+        let mut values = Vec::new();
+        match self {
+            Self::List => values.extend(bound.list().iter().map(|v| (0, v))),
+            Self::Hash => Self::validate_hash(bound, failures),
+            Self::Range => {
+                for tuple in [bound.lower(), bound.upper()] {
+                    Self::range_tuple(tuple, arity, failures, &mut values);
+                }
+            }
+        }
+        values
+    }
+    fn validate_hash(bound: &PartitionBound, failures: &mut Vec<String>) {
+        if *bound.modulus() <= 0 || !(0..*bound.modulus()).contains(bound.remainder()) {
+            failures.push("invalid hash partition modulus or remainder".into());
+        }
+    }
+    fn range_tuple<'a>(
+        tuple: &'a [PartitionDatum],
+        arity: usize,
+        failures: &mut Vec<String>,
+        values: &mut Vec<(usize, &'a Expr)>,
+    ) {
+        if tuple.len() != arity {
+            failures.push("wrong number of partition bound values".into());
+        }
+        let mut marker = None;
+        for (i, d) in tuple.iter().enumerate() {
+            if marker.is_some_and(|m| m != std::mem::discriminant(d)) {
+                failures.push("inconsistent MINVALUE or MAXVALUE suffix".into());
+            }
+            match d {
+                PartitionDatum::Value(v) => values.push((i, v)),
+                _ => marker = Some(std::mem::discriminant(d)),
+            }
+        }
+    }
+}
+
+struct PartitionExpression<'a, C> {
+    context: &'a C,
+    columns: Option<&'a ColumnCollection>,
+    valid: bool,
+}
+impl<'a, C: ParseContext> PartitionExpression<'a, C> {
+    fn accepts(
+        expr: &SemScalarExpr,
+        context: &'a C,
+        columns: Option<&'a ColumnCollection>,
+    ) -> Result<bool, AnalysisError> {
+        let mut validator = Self {
+            context,
+            columns,
+            valid: true,
+        };
+        expr.visit(&mut validator)?;
+        Ok(validator.valid)
+    }
+}
+impl<C: ParseContext> SemanticVisitor for PartitionExpression<'_, C> {
+    fn walk_source_column_values(&self) -> bool {
+        false
+    }
+    fn enter_query(&mut self) {
+        self.valid = false;
+    }
+    fn expression(&mut self, expr: &SemScalarExpr) -> Result<(), AnalysisError> {
+        self.valid &= expr.permits_schema_default(self.context);
+        if let SemScalarExpr::ColumnRef(reference) = expr {
+            self.valid &= self.columns.is_some_and(|columns| {
+                columns
+                    .get_column_def(reference.get_column_name())
+                    .is_some_and(|c| !c.has_generation())
+            });
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Default)]
-pub(super) struct Relation {
+pub(crate) struct Relation {
     parents: Vec<DependencyIdentity>,
     of_type: Option<TypeReference>,
     unlogged: bool,
     on_commit: Option<CommitAction>,
     tablespace: Option<String>,
     options: Vec<IndexStorageParameter>,
-    strategy: Option<String>,
+    strategy: Option<Strategy>,
     keys: Vec<TableExpression>,
     modifiers: Vec<KeyModifiers>,
     bound: Option<PartitionBound>,
@@ -61,61 +250,100 @@ struct KeyModifiers {
     operator_class: Option<FullName>,
 }
 
-impl Relation {
-    pub(super) const fn valid(&self) -> bool {
-        self.failures.is_empty()
-    }
-    pub(super) fn expressions_mut(&mut self) -> impl Iterator<Item = &mut TableExpression> {
-        self.keys.iter_mut().chain(&mut self.values)
-    }
-    fn options(ast: &Table) -> Result<Self, AnalysisError> {
-        let extras = ast.extras();
+impl KeyModifiers {
+    fn resolve(
+        key: &IndexExpression,
+        strategy: Strategy,
+        context: &impl ParseContext,
+        failures: &mut Vec<String>,
+    ) -> Result<Self, AnalysisError> {
         let mut result = Self {
-            unlogged: *extras.unlogged(),
-            on_commit: *extras.on_commit(),
-            tablespace: extras.tablespace().clone(),
-            options: IndexStorageParameter::from_ast_list(ast.options())?,
-            bound: extras.partition_bound().clone(),
-            ..Self::default()
+            collation: None,
+            operator_class: None,
         };
-        if !ast.temporary() && !matches!(result.on_commit, None | Some(CommitAction::None)) {
-            result
-                .failures
-                .push("ON COMMIT requires a temporary table".into());
-        }
-        if ast.is_partitioned() && (ast.access_method().is_some() || !result.options.is_empty()) {
-            result.failures.push(
-                "partitioned tables cannot specify an access method or storage parameters".into(),
-            );
-        }
-        for (i, option) in result.options.iter().enumerate() {
-            if result.options[..i].iter().any(|prior| {
-                prior.name() == option.name() && prior.namespace() == option.namespace()
-            }) {
-                result
-                    .failures
-                    .push(format!("duplicate storage parameter {}", option.name()));
+        if !key.collation().is_empty() {
+            let name = FullName::from_ast_name(key.collation())?;
+            result.collation = context.lookup_collation(&name).resolved_name().cloned();
+            if result.collation.is_none() {
+                failures.push(format!("unknown partition collation {name}"));
             }
-            if option.name() == "fillfactor"
-                && option.namespace().is_none()
-                && !option
-                    .value()
-                    .is_some_and(|v| matches!(v.parse::<u8>(), Ok(10..=100)))
-            {
-                result
-                    .failures
-                    .push("fillfactor must be between 10 and 100".into());
+        }
+        if !key.operator_class().is_empty() {
+            let name = FullName::from_ast_name(key.operator_class())?;
+            result.operator_class = context
+                .lookup_operator_class(&name, strategy.method())
+                .resolved_name()
+                .cloned();
+            if result.operator_class.is_none() {
+                failures.push(format!("unknown partition operator class {name}"));
             }
         }
         Ok(result)
     }
-    fn typed_columns(
+}
+
+impl Relation {
+    pub(crate) const fn valid(&self) -> bool {
+        self.failures.is_empty()
+    }
+    pub(crate) fn parent_ids(&self) -> &[DependencyIdentity] {
+        &self.parents
+    }
+    pub(crate) fn partition_bound(&self) -> Option<TablePartitionBound<'_>> {
+        let bound = self.bound.as_ref()?;
+        if *bound.is_default() {
+            return Some(TablePartitionBound::default_partition());
+        }
+        Strategy::parse(bound.strategy())?.view(bound, self.bound_values())
+    }
+    pub(crate) fn bound_values(&self) -> impl Iterator<Item = &SemScalarExpr> {
+        self.values.iter().map(TableExpression::expression)
+    }
+    pub(super) fn expressions_mut(&mut self) -> impl Iterator<Item = &mut TableExpression> {
+        self.keys.iter_mut().chain(&mut self.values)
+    }
+    fn resolve_options(
         &mut self,
         ast: &Table,
         context: &impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        let extras = ast.extras();
+        self.unlogged = *extras.unlogged();
+        self.on_commit = *extras.on_commit();
+        self.tablespace.clone_from(extras.tablespace());
+        self.options = IndexStorageParameter::from_ast_list(ast.options())?;
+        if !ast.temporary() && !matches!(self.on_commit, None | Some(CommitAction::None)) {
+            self.failures
+                .push("ON COMMIT requires a temporary table".into());
+        }
+        if ast.is_partitioned()
+            && ast.access_method().is_some()
+            && context.postgres_version().is_some_and(|v| v.major() < 17)
+        {
+            self.failures
+                .push("partitioned tables require PostgreSQL 17 or later for USING".into());
+        }
+        if ast.is_partitioned() && !self.options.is_empty() {
+            self.failures
+                .push("partitioned tables cannot specify storage parameters".into());
+        }
+        for (i, option) in self.options.iter().enumerate() {
+            if self.options[..i].iter().any(|prior| {
+                prior.name() == option.name() && prior.namespace() == option.namespace()
+            }) {
+                self.failures
+                    .push(format!("duplicate storage parameter {}", option.name()));
+            }
+        }
+        Ok(())
+    }
+    fn typed_columns(
+        &mut self,
+        extras: &TableExtras,
+        context: &impl ParseContext,
     ) -> Result<ColumnCollection, AnalysisError> {
-        if let Some(ty) = ast.extras().of_type() {
-            if !ast.extras().inherits().is_empty() {
+        if let Some(ty) = extras.of_type() {
+            if !extras.inherits().is_empty() {
                 self.failures.push("typed tables cannot inherit".into());
             }
             self.of_type = context.resolve_bound_type(&TypeReference::from_ast(ty)?);
@@ -132,56 +360,18 @@ impl Relation {
     }
     fn resolve_bounds(
         &mut self,
-        strategy: Option<&str>,
+        strategy: Strategy,
         key_types: &[Option<TypeReference>],
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
         let Some(bound) = &self.bound else {
             return Ok(());
         };
-        if *bound.is_default() {
-            if strategy == Some("HASH") {
-                self.failures
-                    .push("HASH partitions cannot use DEFAULT".into());
-            }
-            return Ok(());
-        }
-        let mut values = Vec::new();
-        match (strategy, bound.strategy().as_str()) {
-            (Some("LIST"), "l") => values.extend(bound.list().iter().map(|v| (0, v))),
-            (Some("HASH"), "h") => {
-                if *bound.modulus() <= 0 || !(0..*bound.modulus()).contains(bound.remainder()) {
-                    self.failures
-                        .push("invalid hash partition modulus or remainder".into());
-                }
-            }
-            (Some("RANGE"), "r") => {
-                for tuple in [bound.lower(), bound.upper()] {
-                    if tuple.len() != key_types.len() {
-                        self.failures
-                            .push("wrong number of partition bound values".into());
-                    }
-                    let mut marker = None;
-                    for (i, d) in tuple.iter().enumerate() {
-                        if marker.is_some_and(|m| m != std::mem::discriminant(d)) {
-                            self.failures
-                                .push("inconsistent MINVALUE or MAXVALUE suffix".into());
-                        }
-                        match d {
-                            PartitionDatum::Value(v) => values.push((i, v)),
-                            _ => marker = Some(std::mem::discriminant(d)),
-                        }
-                    }
-                }
-            }
-            _ => self
-                .failures
-                .push("partition bound does not match parent strategy".into()),
-        }
+        let values = strategy.expressions(bound, key_types.len(), &mut self.failures);
         for (i, syntax) in values {
             let expr =
                 SemScalarExpr::from_ast_in(syntax, context, &ScalarAnalysisContext::default())?;
-            if !expr.check_references_resolved() || matches!(expr, SemScalarExpr::Param(_)) {
+            if !PartitionExpression::accepts(&expr, context, None)? {
                 self.failures
                     .push("invalid partition bound expression".into());
             }
@@ -199,6 +389,185 @@ impl Relation {
     }
 }
 
+/// Source bindings before destination-specific overrides and row rebinding.
+/// Both table kinds can supply their common `TableExtras` without publishing a table.
+#[derive(Default, Debug, derive_getters::Getters)]
+pub(crate) struct InheritedRow {
+    columns: ColumnCollection,
+    checks: Vec<CheckConstraint>,
+    constraints: Vec<Constraint>,
+    relation: Relation,
+}
+
+impl InheritedRow {
+    pub(crate) fn resolve(
+        extras: &TableExtras,
+        temporary: bool,
+        overrides: &[ColumnName],
+        context: &mut impl ParseContext,
+    ) -> Result<Self, AnalysisError> {
+        let mut row = Self::default();
+        row.relation.bound.clone_from(extras.partition_bound());
+        if row.relation.bound.is_some() {
+            row.partition(extras, temporary, context)?;
+        } else {
+            row.columns = row.relation.typed_columns(extras, context)?;
+            if extras.partition_spec().is_some() && !extras.inherits().is_empty() {
+                row.relation
+                    .failures
+                    .push("a partitioned table cannot use INHERITS".into());
+            }
+            for syntax in extras.inherits() {
+                let requested = FullName::from_ast_name(syntax)?;
+                row.inherit_parent(&requested, temporary, overrides, context);
+            }
+        }
+        Ok(row)
+    }
+
+    fn partition(
+        &mut self,
+        extras: &TableExtras,
+        temporary: bool,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        let [syntax] = extras.inherits().as_slice() else {
+            self.relation
+                .failures
+                .push("PARTITION OF requires one parent".into());
+            return Ok(());
+        };
+        let requested = FullName::from_ast_name(syntax)?;
+        let Some(key) = context.resolve_relation_name(&requested) else {
+            self.relation
+                .failures
+                .push(format!("relation {requested} does not exist"));
+            return Ok(());
+        };
+        let Some(parent) = context.get_table_impl(&key) else {
+            self.relation
+                .failures
+                .push(format!("invalid partition parent {key}"));
+            return Ok(());
+        };
+        let Some(Some(strategy)) = parent.relation.as_ref().map(|r| r.strategy) else {
+            self.relation
+                .failures
+                .push(format!("invalid partition parent {key}"));
+            return Ok(());
+        };
+        if parent.temporary() != temporary {
+            self.relation
+                .failures
+                .push("incompatible parent persistence".into());
+        }
+        self.copy_source(
+            DependencyIdentity::Table(parent.id()),
+            parent.declared_columns(),
+            parent.checks(),
+            &[],
+        );
+        self.partition_constraints(parent);
+        let types = parent
+            .partition_keys()
+            .map(SemScalarExpr::get_type)
+            .collect::<Vec<_>>();
+        self.relation.resolve_bounds(strategy, &types, context)
+    }
+
+    fn inherit_parent(
+        &mut self,
+        requested: &FullName,
+        temporary: bool,
+        overrides: &[ColumnName],
+        context: &impl ParseContext,
+    ) {
+        let Some(key) = context.resolve_relation_name(requested) else {
+            self.relation
+                .failures
+                .push(format!("relation {requested} does not exist"));
+            return;
+        };
+        if let Some(parent) = context.get_table_impl(&key) {
+            if parent.is_partitioned() || parent.is_partition() || parent.temporary() && !temporary
+            {
+                self.relation
+                    .failures
+                    .push(format!("invalid inheritance parent {key}"));
+                return;
+            }
+            self.copy_source(
+                DependencyIdentity::Table(parent.id()),
+                parent.declared_columns(),
+                parent.checks(),
+                overrides,
+            );
+        } else if let Some(parent) = context.foreign_table(&key) {
+            self.copy_source(
+                DependencyIdentity::ForeignTable(parent.id()),
+                parent.columns(),
+                parent.checks().iter(),
+                overrides,
+            );
+        } else {
+            self.relation
+                .failures
+                .push(format!("invalid inheritance parent {key}"));
+        }
+    }
+
+    fn copy_source<'a>(
+        &mut self,
+        id: DependencyIdentity,
+        source: &ColumnCollection,
+        checks: impl Iterator<Item = &'a CheckConstraint>,
+        overrides: &[ColumnName],
+    ) {
+        if self.relation.parents.contains(&id) {
+            self.relation
+                .failures
+                .push("duplicate inheritance parent".into());
+            return;
+        }
+        self.relation.parents.push(id);
+        self.relation
+            .failures
+            .extend(self.columns.copy_foreign_columns(source, None, overrides));
+        self.checks
+            .extend(checks.filter(|c| !c.no_inherit()).cloned());
+        for (_, column) in source.named_columns() {
+            self.checks.extend(
+                column
+                    .constraints()
+                    .iter()
+                    .filter_map(|c| c.as_check())
+                    .filter(|c| !c.no_inherit())
+                    .map(CheckConstraint::from_foreign_inline),
+            );
+        }
+    }
+
+    fn partition_constraints(&mut self, parent: &CreateTable) {
+        for (name, column) in parent.declared_columns().named_columns() {
+            if let Some(identity) = column.identity_constraint()
+                && let Some(child) = self.columns.get_column_mut(name)
+            {
+                child.push_constraint(ColumnConstraint::identity(identity.clone()));
+            }
+        }
+        for constraint in parent.constraints.values() {
+            if matches!(
+                constraint,
+                Constraint::PrimaryKey(_) | Constraint::Unique(_) | Constraint::Foreign(_)
+            ) {
+                let mut child = constraint.clone();
+                // The child has its own index name.
+                child.rename_index_backed_constraint("");
+                self.constraints.push(child);
+            }
+        }
+    }
+}
 impl CreateTable {
     pub(crate) fn partition_expressions(&self) -> impl Iterator<Item = &TableExpression> {
         self.relation
@@ -207,7 +576,7 @@ impl CreateTable {
     }
     /// Parent identities, including foreign parents, in declaration order.
     pub fn parents(&self) -> &[DependencyIdentity] {
-        self.relation.as_ref().map_or(&[], |r| &r.parents)
+        self.relation.as_deref().map_or(&[], Relation::parent_ids)
     }
     /// Bound partition keys in declaration order.
     pub fn partition_keys(&self) -> impl Iterator<Item = &SemScalarExpr> {
@@ -225,45 +594,34 @@ impl CreateTable {
                 .map(|key| (key.collation.as_ref(), key.operator_class.as_ref()))
         })
     }
+    pub(crate) fn partition_modifier_dependencies(&self) -> Vec<DependencyIdentity> {
+        let mut targets = Vec::new();
+        let Some(relation) = &self.relation else {
+            return targets;
+        };
+        let Some(strategy) = relation.strategy else {
+            return targets;
+        };
+        for (collation, class) in self.partition_key_modifiers() {
+            if let Some(name) = collation {
+                targets.push(DependencyIdentity::collation(name));
+            }
+            if let Some(name) = class {
+                targets.push(DependencyIdentity::OperatorClass(
+                    name.clone(),
+                    strategy.method().into(),
+                ));
+            }
+        }
+        targets
+    }
     /// Inspect the supplied bound without comparing or folding expression values.
     pub fn partition_bound(&self) -> Option<TablePartitionBound<'_>> {
-        let bound = self.relation.as_ref()?.bound.as_ref()?;
-        if *bound.is_default() {
-            return Some(TablePartitionBound::Default);
-        }
-        let mut expressions = self.partition_bound_expressions();
-        match bound.strategy().as_str() {
-            "l" => Some(TablePartitionBound::List(expressions.collect())),
-            "h" => Some(TablePartitionBound::Hash(
-                *bound.modulus(),
-                *bound.remainder(),
-            )),
-            "r" => {
-                let mut convert = |tuple: &[PartitionDatum]| {
-                    tuple
-                        .iter()
-                        .map(|datum| match datum {
-                            PartitionDatum::Min => Some(RangeComponent::MinValue),
-                            PartitionDatum::Max => Some(RangeComponent::MaxValue),
-                            PartitionDatum::Value(_) => {
-                                expressions.next().map(RangeComponent::Expression)
-                            }
-                        })
-                        .collect::<Option<Vec<_>>>()
-                };
-                Some(TablePartitionBound::Range(
-                    convert(bound.lower())?,
-                    convert(bound.upper())?,
-                ))
-            }
-            _ => None,
-        }
+        self.relation.as_ref()?.partition_bound()
     }
     /// Analyzed bound expressions in LIST order or lower then upper RANGE order.
     pub fn partition_bound_expressions(&self) -> impl Iterator<Item = &SemScalarExpr> {
-        self.relation
-            .iter()
-            .flat_map(|r| r.values.iter().map(TableExpression::expression))
+        self.relation.iter().flat_map(|r| r.bound_values())
     }
     /// Explicit transaction-end action, if supplied.
     pub fn on_commit_action(&self) -> Option<&'static str> {
@@ -288,7 +646,7 @@ impl CreateTable {
     }
     /// Partitioning strategy of this table, independent of its parent.
     pub fn partition_strategy(&self) -> Option<&str> {
-        self.relation.as_ref()?.strategy.as_deref()
+        self.relation.as_ref()?.strategy.map(Strategy::name)
     }
     /// Composite type supplied by OF.
     pub fn of_type(&self) -> Option<&TypeReference> {
@@ -312,15 +670,13 @@ impl CreateTable {
         {
             return Ok(());
         }
-        let mut relation = Relation::options(ast)?;
-        if ast.is_partition() && extras.inherits().len() != 1 {
-            relation
-                .failures
-                .push("PARTITION OF requires one parent".into());
-        }
-        if !extras.inherits().is_empty() || extras.of_type().is_some() {
-            self.inherit(ast, context, &mut relation)?;
-        }
+        let mut relation =
+            if ast.is_partition() || !extras.inherits().is_empty() || extras.of_type().is_some() {
+                self.inherit(ast, context)?
+            } else {
+                Relation::default()
+            };
+        relation.resolve_options(ast, context)?;
         self.resolve_partition_keys(ast, context, &mut relation)?;
         for message in &relation.failures {
             context.report_analysis_problem(AnalysisProblem::query_analysis(
@@ -338,8 +694,10 @@ impl CreateTable {
         relation: &mut Relation,
     ) -> Result<(), AnalysisError> {
         if let Some(spec) = ast.extras().partition_spec() {
-            relation.strategy = Some(spec.strategy().clone());
-            if spec.strategy() == "LIST" && spec.keys().len() != 1 {
+            let strategy = Strategy::parse(spec.strategy())
+                .ok_or_else(|| AnalysisError::unexpected_input_error("partition strategy"))?;
+            relation.strategy = Some(strategy);
+            if strategy == Strategy::list() && spec.keys().len() != 1 {
                 relation
                     .failures
                     .push("LIST requires exactly one partition key".into());
@@ -357,49 +715,15 @@ impl CreateTable {
                 } else {
                     return AnalysisError::raise_unexpected_input("partition key");
                 };
-                if let Some(name) = key.name()
-                    && self
-                        .get_column_def(&ColumnName::from(name.as_str()))
-                        .is_some_and(ColumnDefinition::has_generation)
-                {
-                    relation
-                        .failures
-                        .push(format!("generated column {name} cannot be a partition key"));
-                }
                 if !expr.check_references_resolved() || expr.get_type().is_none() {
                     relation.failures.push("unresolved partition key".into());
                 }
-                let mut modifiers = KeyModifiers {
-                    collation: None,
-                    operator_class: None,
-                };
-                if !key.collation().is_empty() {
-                    let name = FullName::from_ast_name(key.collation())?;
-                    modifiers.collation = context.lookup_collation(&name).resolved_name().cloned();
-                    if modifiers.collation.is_none() {
-                        relation
-                            .failures
-                            .push(format!("unknown partition collation {name}"));
-                    }
-                }
-                if !key.operator_class().is_empty() {
-                    let name = FullName::from_ast_name(key.operator_class())?;
-                    let method = if spec.strategy() == "HASH" {
-                        "hash"
-                    } else {
-                        "btree"
-                    };
-                    modifiers.operator_class = context
-                        .lookup_operator_class(&name, method)
-                        .resolved_name()
-                        .cloned();
-                    if modifiers.operator_class.is_none() {
-                        relation
-                            .failures
-                            .push(format!("unknown partition operator class {name}"));
-                    }
-                }
-                relation.modifiers.push(modifiers);
+                relation.modifiers.push(KeyModifiers::resolve(
+                    key,
+                    strategy,
+                    context,
+                    &mut relation.failures,
+                )?);
                 relation.keys.push(expr.into());
             }
         }
@@ -414,6 +738,16 @@ impl CreateTable {
         };
         if relation.strategy.is_none() {
             return Ok(());
+        }
+        for key in &relation.keys {
+            if !PartitionExpression::accepts(key.expression(), context, Some(&self.columns))? {
+                let message = "invalid partition key expression or generated column reference";
+                relation.failures.push(message.into());
+                context.report_analysis_problem(AnalysisProblem::query_analysis(
+                    QueryAnalysisStage::Analysis,
+                    message,
+                ))?;
+            }
         }
         for constraint in self.constraints.values() {
             let columns = constraint.unique_key_columns();
@@ -441,9 +775,7 @@ impl CreateTable {
         &mut self,
         ast: &Table,
         context: &mut impl ParseContext,
-        relation: &mut Relation,
-    ) -> Result<(), AnalysisError> {
-        let mut columns = relation.typed_columns(ast, context)?;
+    ) -> Result<Relation, AnalysisError> {
         let overrides = ast
             .columns()
             .iter()
@@ -454,7 +786,15 @@ impl CreateTable {
             })
             .map(|c| ColumnName::from(c.name().as_str()))
             .collect::<Vec<_>>();
-        let checks = self.copy_parents(ast, context, relation, &mut columns, &overrides)?;
+        let InheritedRow {
+            mut columns,
+            checks,
+            constraints,
+            mut relation,
+        } = InheritedRow::resolve(ast.extras(), ast.temporary(), &overrides, context)?;
+        for constraint in constraints {
+            self.record_declared_constraint(&constraint)?;
+        }
         if ast.is_partition() || ast.extras().of_type().is_some() {
             let mut seen = HashSet::new();
             for syntax in ast.columns() {
@@ -486,122 +826,8 @@ impl CreateTable {
             );
         }
         self.columns = columns;
-        self.bind_inherited_expressions(ast, context, relation, checks)
-    }
-
-    fn copy_parents(
-        &mut self,
-        ast: &Table,
-        context: &mut impl ParseContext,
-        relation: &mut Relation,
-        columns: &mut ColumnCollection,
-        overrides: &[ColumnName],
-    ) -> Result<Vec<CheckConstraint>, AnalysisError> {
-        let mut checks = Vec::new();
-        let mut partition_keys = None;
-        if ast.is_partitioned() && !ast.is_partition() && !ast.extras().inherits().is_empty() {
-            relation
-                .failures
-                .push("a partitioned table cannot use INHERITS".into());
-        }
-        for syntax in ast.extras().inherits() {
-            let requested = FullName::from_ast_name(syntax)?;
-            let Some(key) = context.resolve_relation_name(&requested) else {
-                relation
-                    .failures
-                    .push(format!("relation {requested} does not exist"));
-                continue;
-            };
-            let (id, source, mut inherited) = if let Some(parent) = context.get_table_impl(&key) {
-                if ast.is_partition() != parent.is_partitioned()
-                    || (!ast.is_partition() && parent.is_partition())
-                {
-                    relation
-                        .failures
-                        .push(format!("invalid inheritance parent {key}"));
-                    continue;
-                }
-                if parent.temporary() && !ast.temporary()
-                    || ast.is_partition() && parent.temporary() != ast.temporary()
-                {
-                    relation
-                        .failures
-                        .push("incompatible parent persistence".into());
-                }
-                if ast.is_partition() {
-                    self.inherit_partition_constraints(parent)?;
-                    let types = parent
-                        .partition_keys()
-                        .map(SemScalarExpr::get_type)
-                        .collect::<Vec<_>>();
-                    partition_keys = Some((parent.partition_strategy().map(str::to_owned), types));
-                }
-                (
-                    DependencyIdentity::Table(parent.id()),
-                    parent.declared_columns(),
-                    parent.checks().cloned().collect::<Vec<_>>(),
-                )
-            } else if !ast.is_partition()
-                && let Some(parent) = context.foreign_table(&key)
-            {
-                (
-                    DependencyIdentity::ForeignTable(parent.id()),
-                    parent.columns(),
-                    parent.checks().to_vec(),
-                )
-            } else {
-                relation
-                    .failures
-                    .push(format!("invalid inheritance parent {key}"));
-                continue;
-            };
-            if relation.parents.contains(&id) {
-                relation.failures.push(format!("duplicate parent {key}"));
-                continue;
-            }
-            relation.parents.push(id);
-            relation
-                .failures
-                .extend(columns.copy_foreign_columns(source, None, overrides));
-            if ast.is_partition() {
-                for (name, column) in source.named_columns() {
-                    if let Some(identity) = column.identity_constraint()
-                        && let Some(child) = columns.get_column_mut(name)
-                    {
-                        child.push_constraint(ColumnConstraint::Identity(identity.clone()));
-                    }
-                }
-            }
-            for (_, column) in source.named_columns() {
-                inherited.extend(
-                    column
-                        .constraints()
-                        .iter()
-                        .filter_map(|c| c.as_check())
-                        .map(CheckConstraint::from_foreign_inline),
-                );
-            }
-            checks.extend(inherited.into_iter().filter(|c| !c.no_inherit()));
-        }
-        if let Some((strategy, types)) = partition_keys {
-            relation.resolve_bounds(strategy.as_deref(), &types, context)?;
-        }
-        Ok(checks)
-    }
-
-    fn inherit_partition_constraints(&mut self, parent: &Self) -> Result<(), AnalysisError> {
-        for constraint in parent.constraints.values() {
-            if matches!(
-                constraint,
-                Constraint::PrimaryKey(_) | Constraint::Unique(_) | Constraint::Foreign(_)
-            ) {
-                let mut child = constraint.clone();
-                // PostgreSQL generates a separate index name for the partition.
-                child.rename_index_backed_constraint("");
-                self.record_declared_constraint(&child)?;
-            }
-        }
-        Ok(())
+        self.bind_inherited_expressions(ast, context, &mut relation, checks)?;
+        Ok(relation)
     }
 
     fn bind_inherited_expressions(
@@ -633,7 +859,7 @@ impl CreateTable {
                     .push(format!("conflicting inherited check {}", check.name()));
                 continue;
             }
-            self.record_declared_constraint(&Constraint::Check(check))?;
+            self.record_declared_constraint(&Constraint::check(&check))?;
         }
         Ok(())
     }
@@ -690,6 +916,63 @@ mod tests {
             [Some(child.id())]
         );
         assert!(frozen.get_table_impl(&name).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn partition_access_method_follows_catalog_version() -> testresult::TestResult {
+        use crate::{
+            ast::StatementNode,
+            sem::create_table::relation::Relation,
+            test_helpers::{TestParseContext, ownership::ownership_statement},
+        };
+        let StatementNode::Table(ast) =
+            ownership_statement("CREATE TABLE p(i integer) PARTITION BY LIST(i) USING heap")?
+        else {
+            panic!("table")
+        };
+        for (version, valid) in [
+            ("15", false),
+            ("16", false),
+            ("17", true),
+            ("18", true),
+            ("19", true),
+        ] {
+            let context = TestParseContext::default().with_postgres_version(version);
+            let mut relation = Relation::default();
+            relation.resolve_options(&ast, &context)?;
+            assert_eq!(relation.valid(), valid, "{version}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn partition_rejection_is_atomic() -> testresult::TestResult {
+        use crate::test_helpers::schema_creation;
+        let mut context =
+            schema_creation::postgres("CREATE TABLE p(i integer) PARTITION BY LIST(i)")?;
+        for sql in [
+            "CREATE TABLE bad(i integer,g integer GENERATED ALWAYS AS (i) STORED) PARTITION BY LIST(g)",
+            "CREATE TABLE bad(i integer,g integer GENERATED ALWAYS AS (i) STORED) PARTITION BY RANGE((g::integer))",
+            "CREATE TABLE bad PARTITION OF p FOR VALUES IN ($1::integer)",
+        ] {
+            let pair = apply_ownership_sql(context, sql)?;
+            assert!(
+                !pair
+                    .ast()
+                    .as_create_table()
+                    .unwrap()
+                    .declarations_can_apply(),
+                "{sql}"
+            );
+            context = pair.into_context();
+            assert!(
+                context
+                    .get_table_impl(&column_rename::name("bad"))
+                    .is_none(),
+                "{sql}"
+            );
+        }
         Ok(())
     }
 

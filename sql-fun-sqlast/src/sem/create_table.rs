@@ -4,7 +4,7 @@ use crate::sem::ColumnConstraintTrait;
 use crate::sem::TableExpression;
 mod ddl;
 mod generated_sequences;
-mod relation;
+pub(crate) mod relation;
 pub use self::column_def::{ColumnCollation, ColumnDefinition};
 pub(crate) use self::generated_sequences::GeneratedSequences;
 pub use self::relation::{RangeComponent, TablePartitionBound};

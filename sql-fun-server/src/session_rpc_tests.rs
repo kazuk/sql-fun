@@ -1348,16 +1348,12 @@ async fn describe_text_search_template_by_listed_id() {
                 "{visible}"
             );
         }
+        let expected = format!("text-search-template:{schema}.A%2EB");
         let id = items
             .iter()
             .map(|entry| &entry["resource_id"])
-            .find(|id| id.as_str().is_some_and(|name| name.ends_with(".A%2EB")))
+            .find(|id| **id == expected)
             .unwrap_or_else(|| panic!("{initialized} {parent} {listed}"));
-        assert_eq!(
-            id,
-            &format!("text-search-template:{schema}.A%2EB"),
-            "{initialized} {parent} {listed}"
-        );
         let reply = connection
             .rpc(
                 "describe_object",
@@ -1393,17 +1389,25 @@ async fn describe_text_search_template_by_listed_id() {
                 result["dependents"]["value"][0]["resource_id"],
                 "text-search-dictionary:public.words"
             );
-            let masked = connection
-                .rpc(
-                    "describe_object",
-                    &::serde_json::json!({"context_handle":context,"resource_id":id}),
-                )
-                .await;
-            assert!(masked["error"].is_object(), "{masked}");
         } else {
             assert_eq!(attrs.get("init"), Some(&::serde_json::Value::Null));
             assert_eq!(edges.len(), 1);
         }
+    }
+    // The dropped template and a different catalog identity must both miss.
+    for id in [
+        "text-search-template:public.A%2EB",
+        "text-search-template:fixture.other.A%2EB",
+    ] {
+        let missing = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({
+                    "context_handle": context, "resource_id": id
+                }),
+            )
+            .await;
+        assert_eq!(missing["error"]["code"], -32054, "{missing}");
     }
     connection.end_requests().await;
     connection.finish().await.unwrap();

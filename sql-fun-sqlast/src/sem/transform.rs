@@ -1,13 +1,17 @@
 use crate::{
-    ast::{ObjectKind, ObjectTarget, TypeName, create_transform::CreateTransform as Syntax},
+    ast::{
+        DeparseError, Dialect, ObjectKind, ObjectTarget, TypeName,
+        create_transform::CreateTransform as Syntax, deparse::SqlWriter,
+    },
     context::ParseContext,
     names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, AstAndContextPair, FunctionVolatility, LanguageDefinition,
-        OwnershipIdentity, OwnershipLookup, SemAst, TypeReference, ownership::RequestedIdentity,
+        AnalysisError, AnalysisProblem, AstAndContextPair, LanguageDefinition, OwnershipIdentity,
+        OwnershipLookup, SemAst, TypeReference,
     },
 };
 use sql_fun_core::analysis_problem::QueryAnalysisStage;
+use std::sync::Arc;
 
 /// A bound type (including its array qualifier) and exact procedural language.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
@@ -91,12 +95,12 @@ impl TransformIdentity {
     }
 }
 
-/// Validated transform with exact conversion routine identities.
+/// Validated transform with opaque conversion references.
 #[derive(Debug, Clone)]
 pub struct TransformDefinition {
     identity: TransformIdentity,
-    from_sql: Option<OwnershipIdentity>,
-    to_sql: Option<OwnershipIdentity>,
+    from_sql: Option<TransformRoutine>,
+    to_sql: Option<TransformRoutine>,
 }
 
 impl TransformDefinition {
@@ -106,88 +110,37 @@ impl TransformDefinition {
     }
 
     /// Function converting a SQL datum to a language value.
-    pub const fn from_sql(&self) -> Option<&OwnershipIdentity> {
+    pub const fn from_sql(&self) -> Option<&TransformRoutine> {
         self.from_sql.as_ref()
     }
 
     /// Function converting a language value to a SQL datum.
-    pub const fn to_sql(&self) -> Option<&OwnershipIdentity> {
+    pub const fn to_sql(&self) -> Option<&TransformRoutine> {
         self.to_sql.as_ref()
     }
 }
 
-/// A conversion function's lookup and signature check, including rejected bindings.
+/// Conversion syntax retained without catalog lookup.
 #[derive(Debug, Clone)]
-pub struct TransformRoutine {
-    lookup: OwnershipLookup,
-    validation: Result<(), &'static str>,
+pub struct TransformRoutine(Arc<ObjectTarget>);
+
+impl From<&ObjectTarget> for TransformRoutine {
+    fn from(target: &ObjectTarget) -> Self {
+        Self(Arc::new(target.clone()))
+    }
 }
 
 impl TransformRoutine {
-    /// Exact routine lookup, even when its signature is unsuitable.
-    pub const fn lookup(&self) -> &OwnershipLookup {
-        &self.lookup
+    /// Function name components in SQL order.
+    pub fn name(&self) -> &[String] {
+        self.0.name()
     }
 
-    /// Why this direction cannot be applied, if applicable.
-    pub fn rejection(&self) -> Option<&'static str> {
-        self.validation.err()
-    }
-
-    fn validated_identity(&self) -> Result<OwnershipIdentity, &'static str> {
-        self.validation?;
-        self.lookup
-            .identity()
-            .cloned()
-            .ok_or("function could not be resolved")
-    }
-
-    fn analyze(
-        function: &ObjectTarget,
-        internal: &TypeReference,
-        result: &TypeReference,
-        context: &mut impl ParseContext,
-    ) -> Result<Self, AnalysisError> {
-        let request =
-            RequestedIdentity::from_ast_object_target(function, ObjectKind::FUNCTION, context)?;
-        let lookup = request.resolve_routine(context);
-        let validation = Self::validate(&lookup, internal, result, context);
-        Ok(Self { lookup, validation })
-    }
-
-    fn validate(
-        lookup: &OwnershipLookup,
-        internal: &TypeReference,
-        result: &TypeReference,
-        context: &impl ParseContext,
-    ) -> Result<(), &'static str> {
-        let identity = lookup.identity().ok_or("function could not be resolved")?;
-        let definition = context
-            .exact_routine_definition(identity)
-            .ok_or("function could not be resolved")?;
-        if !definition.is_ordinary_scalar_cast_function(context)
-            || !matches!(
-                definition.volatility(),
-                Some(FunctionVolatility::Stable | FunctionVolatility::Immutable)
-            )
-        {
-            return Err("expected a stable or immutable scalar function");
-        }
-        if !matches!(identity.arguments(), Some([Some(argument)]) if argument.same_catalog_type(internal, context))
-        {
-            return Err("function must take one internal argument");
-        }
-        if result.binding_failed() {
-            return Err("expected return type could not be resolved");
-        }
-        if !definition
-            .overloads()
-            .common_scalar_result()
-            .is_some_and(|ty| ty.same_catalog_type(result, context))
-        {
-            return Err("incorrect transform function return type");
-        }
-        Ok(())
+    /// Render the qualified function name and its complete argument list as PostgreSQL SQL.
+    pub fn deparse_sql(&self) -> Result<String, DeparseError> {
+        let mut writer = SqlWriter::new(Dialect::postgres());
+        self.0.emit_named_target(&mut writer)?;
+        Ok(writer.into_sql())
     }
 }
 
@@ -263,17 +216,8 @@ impl CreateTransform {
     ) -> Result<Self, AnalysisError> {
         let (data_type, language) =
             TransformIdentity::resolve(ast.data_type(), ast.language(), context)?;
-        let internal = TypeReference::from_master_type_name("internal").bind_in(context);
-        let from_sql = ast
-            .from_sql()
-            .as_ref()
-            .map(|function| TransformRoutine::analyze(function, &internal, &internal, context))
-            .transpose()?;
-        let to_sql = ast
-            .to_sql()
-            .as_ref()
-            .map(|function| TransformRoutine::analyze(function, &internal, &data_type, context))
-            .transpose()?;
+        let from_sql = ast.from_sql().as_ref().map(TransformRoutine::from);
+        let to_sql = ast.to_sql().as_ref().map(TransformRoutine::from);
         let replace = *ast.replace();
         let outcome = Self::validate(
             replace,
@@ -335,12 +279,8 @@ impl CreateTransform {
         }
         Ok(TransformDefinition {
             identity,
-            from_sql: from_sql
-                .map(TransformRoutine::validated_identity)
-                .transpose()?,
-            to_sql: to_sql
-                .map(TransformRoutine::validated_identity)
-                .transpose()?,
+            from_sql: from_sql.cloned(),
+            to_sql: to_sql.cloned(),
         })
     }
 }
@@ -356,7 +296,7 @@ mod tests {
     };
 
     #[test]
-    fn missing_type_preserves_language_and_both_routine_lookups() -> testresult::TestResult {
+    fn missing_type_preserves_language_and_both_routine_references() -> testresult::TestResult {
         let mut context = apply_ownership_sql(
             ownership_context(),
             "CREATE FUNCTION public.to_int(internal) RETURNS integer LANGUAGE internal STABLE AS 'int4in'",
@@ -373,8 +313,8 @@ mod tests {
         assert!(!statement.replace());
         assert!(statement.data_type().binding_failed());
         assert!(statement.language().identity().is_some());
-        assert!(statement.from_sql().unwrap().lookup().identity().is_none());
-        assert!(statement.to_sql().unwrap().lookup().identity().is_some());
+        assert_eq!(statement.from_sql().unwrap().name(), ["absent"]);
+        assert_eq!(statement.to_sql().unwrap().name(), ["public", "to_int"]);
         assert!(!statement.is_applicable());
         assert!(statement.rejection().is_some());
         Ok(())

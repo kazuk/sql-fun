@@ -1244,7 +1244,7 @@ impl ObjectTarget {
         Ok(())
     }
 
-    fn emit_named_target(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+    pub(crate) fn emit_named_target(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         if self.name.is_empty() {
             return writer.invalid("object target", "an object name is required");
         }

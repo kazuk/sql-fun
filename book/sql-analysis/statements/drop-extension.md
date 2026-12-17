@@ -36,7 +36,9 @@ transform is identified by its type and language. A transform that shares
 only the type or language with a removed member can still be used if its
 own dependencies survive. To keep a transform, detach it first with
 `ALTER EXTENSION … DROP TRANSFORM FOR … LANGUAGE …` and ensure its type,
-language and conversion functions survive the drop.
+language and conversion functions survive the drop. Offline analysis tracks
+the type and language dependencies only. It cannot tell whether dropping
+an extension removes a conversion function needed by a detached transform.
 
 When an extension owns a collation, later statements can no longer resolve it
 after a successful drop. RESTRICT rejects a drop if an external table column,

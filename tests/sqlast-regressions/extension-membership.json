@@ -152,12 +152,12 @@
   {
     "name": "transform_wrong_result",
     "sql": "CREATE OR REPLACE TRANSFORM FOR integer LANGUAGE sql (TO SQL WITH FUNCTION public.transform_from(internal))",
-    "expected": {"diagnostics": ["query_analysis"], "columns": []}
+    "expected": {"diagnostics": [], "columns": []}
   },
   {
     "name": "transform_missing_routine",
-    "sql": "CREATE TRANSFORM FOR bigint LANGUAGE sql (FROM SQL WITH FUNCTION public.no_such_transform(internal))",
-    "expected": {"diagnostics": ["query_analysis"], "columns": []}
+    "sql": "CREATE TRANSFORM FOR bigint LANGUAGE sql (FROM SQL WITH FUNCTION pg_catalog.varchar_support(internal), TO SQL WITH FUNCTION public.no_such_transform(public.missing_arg))",
+    "expected": {"diagnostics": [], "columns": []}
   },
   {
     "name": "recreated_schema_does_not_restore_remote_data",

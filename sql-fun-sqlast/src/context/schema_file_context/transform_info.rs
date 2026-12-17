@@ -40,15 +40,6 @@ impl TransformationInfoWrite for SchemaFileContext {
             DependencyIdentity::Language(identity.language().clone()),
             registration.clone(),
         );
-        for routine in [definition.from_sql(), definition.to_sql()]
-            .into_iter()
-            .flatten()
-        {
-            catalog.register_dependency(
-                DependencyIdentity::Routine(Arc::new(routine.clone())),
-                registration.clone(),
-            );
-        }
         catalog
             .transforms
             .insert(identity.clone(), Some(definition.clone()));
@@ -82,8 +73,8 @@ mod tests {
         let update = schema_layer(Path::new("update.sql"), &parent);
         let rejected = apply_ownership_sql(
             update,
-            "CREATE OR REPLACE TRANSFORM FOR int LANGUAGE sql
-             (FROM SQL WITH FUNCTION public.convert(integer),
+            "CREATE OR REPLACE TRANSFORM FOR int LANGUAGE missing_language
+             (FROM SQL WITH FUNCTION public.convert(public.unknown_arg[], internal),
               TO SQL WITH FUNCTION public.to_int(internal))",
         )?;
         let SemAst::CreateTransform(statement) = rejected.ast() else {
@@ -91,24 +82,27 @@ mod tests {
         };
         assert!(statement.replace());
         assert_eq!(statement.data_type(), identity.data_type());
-        assert_eq!(
-            statement.language().identity().unwrap().name(),
-            identity.language()
-        );
+        assert!(statement.language().identity().is_none());
         assert!(!statement.is_applicable());
         assert!(statement.definition().is_none());
-        let invalid = statement.from_sql().unwrap();
-        assert!(invalid.lookup().identity().is_some());
-        assert!(invalid.rejection().is_some());
-        let valid = statement.to_sql().unwrap();
-        assert_eq!(valid.lookup().identity(), definition.to_sql());
-        assert!(valid.rejection().is_none());
+        let from = statement.from_sql().unwrap();
+        assert_eq!(from.name(), ["public", "convert"]);
+        assert_eq!(
+            from.deparse_sql()?,
+            r#""public"."convert"("public"."unknown_arg"[], "internal")"#
+        );
+        assert_eq!(statement.to_sql().unwrap().name(), ["public", "to_int"]);
         let update = rejected.into_context();
         assert_eq!(update.dependency_targets(&key), targets);
         assert_eq!(update.extension_membership(&member), Some("probe"));
         assert_eq!(
-            update.transformation(&identity).unwrap().from_sql(),
-            definition.from_sql()
+            update
+                .transformation(&identity)
+                .unwrap()
+                .from_sql()
+                .unwrap()
+                .name(),
+            definition.from_sql().unwrap().name()
         );
         Ok(())
     }
@@ -119,12 +113,9 @@ mod tests {
         let identity = definition.identity().clone();
         let member = identity.member();
         let key = DependencyIdentity::Transform(Arc::new(identity.clone()));
-        let from = DependencyIdentity::Routine(Arc::new(definition.from_sql().unwrap().clone()));
-        let to = DependencyIdentity::Routine(Arc::new(definition.to_sql().unwrap().clone()));
         assert_eq!(parent.extension_membership(&member), Some("probe"));
         let targets = parent.dependency_targets(&key);
-        assert_eq!(targets.len(), 5);
-        assert!(targets.contains(&from) && targets.contains(&to));
+        assert_eq!(targets.len(), 3);
         assert!(targets.contains(&DependencyIdentity::Language(identity.language().clone())));
         assert!(targets.contains(&DependencyIdentity::named_type(
             identity.data_type().clone()
@@ -133,7 +124,6 @@ mod tests {
         for sql in [
             "ALTER EXTENSION probe ADD TRANSFORM FOR int LANGUAGE sql",
             "ALTER EXTENSION probe DROP TRANSFORM FOR bigint LANGUAGE sql",
-            "CREATE OR REPLACE TRANSFORM FOR integer LANGUAGE sql (TO SQL WITH FUNCTION public.convert(internal))",
         ] {
             update = apply_ownership_sql(update, sql)?.into_context();
             assert_eq!(update.dependency_targets(&key), targets);
@@ -152,16 +142,17 @@ mod tests {
              (TO SQL WITH FUNCTION public.to_int(internal))",
         )?
         .into_context();
-        assert!(!update.dependency_targets(&key).contains(&from));
-        assert!(update.dependency_targets(&key).contains(&to));
         assert_eq!(update.extension_membership(&member), Some("probe"));
+        let replaced = update.dependency_targets(&key);
+        assert_eq!(replaced.len(), targets.len());
+        assert!(targets.iter().all(|target| replaced.contains(target)));
         let released = apply_ownership_sql(
             update,
             "ALTER EXTENSION probe DROP TRANSFORM FOR pg_catalog.int4 LANGUAGE sql",
         )?
         .into_context();
         assert_eq!(released.extension_membership(&member), None);
-        assert_eq!(released.dependency_targets(&key).len(), 3);
+        assert_eq!(released.dependency_targets(&key).len(), 2);
         assert!(
             released
                 .transformation(&identity)
@@ -175,7 +166,7 @@ mod tests {
         )?
         .into_context();
         assert_eq!(restored.extension_membership(&member), Some("probe"));
-        assert_eq!(parent.dependency_targets(&key).len(), 5);
+        assert_eq!(parent.dependency_targets(&key).len(), 3);
         Ok(())
     }
 }
@@ -244,6 +235,22 @@ mod removal_tests {
     };
     use std::sync::Arc;
 
+    #[test]
+    fn detached_transform_survives_conversion_function_removal() -> testresult::TestResult {
+        let (parent, definition) = installed_transform()?;
+        let context = apply(
+            child(parent),
+            "ALTER EXTENSION probe DROP TRANSFORM FOR integer LANGUAGE sql;
+             DROP EXTENSION probe RESTRICT",
+        )?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        assert!(!context.extension_exists("probe"));
+        let retained = context.transformation(definition.identity()).unwrap();
+        assert_eq!(retained.from_sql().unwrap().name(), ["public", "convert"]);
+        assert_eq!(retained.to_sql().unwrap().name(), ["public", "to_int"]);
+        Ok(())
+    }
+
     #[rstest::rstest]
     #[case::direct("DROP EXTENSION probe CASCADE")]
     #[case::indirect(
@@ -264,7 +271,7 @@ mod removal_tests {
         assert_eq!(removed.extension_membership(&identity.member()), None);
         assert!(removed.dependency_targets(&key).is_empty());
         assert!(parent.transformation(identity).is_some());
-        assert_eq!(parent.dependency_targets(&key).len(), 5);
+        assert_eq!(parent.dependency_targets(&key).len(), 3);
         for target in parent.dependency_targets(&key) {
             assert!(
                 parent

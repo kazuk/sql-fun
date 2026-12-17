@@ -48,8 +48,8 @@ impl DescribeTarget for AccessMethodTarget<'_> {
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
         let kind = match self.method.kind() {
-            AccessMethodKind::Table => DescribeAccessMethodKind::Table,
-            AccessMethodKind::Index => DescribeAccessMethodKind::Index,
+            AccessMethodKind::Table => DescribeAccessMethodKind::table(),
+            AccessMethodKind::Index => DescribeAccessMethodKind::index(),
         };
         Ok(DescribeMetadata::Present(
             DescribeAccessMethodAttributes::new(kind, self.method.handler().to_vec()),

@@ -13,7 +13,8 @@ mod privilege;
 mod sequence;
 mod table;
 pub use self::cast::{
-    DescribeCastAttributes, DescribeCastContext, DescribeCastDefinition, DescribeCastMethod,
+    DescribeCastAttributes, DescribeCastBuiltinFunction, DescribeCastContext,
+    DescribeCastDefinition, DescribeCastMethod, DescribeCastSchemaFunction,
 };
 mod text_search_dictionary;
 mod text_search_template;

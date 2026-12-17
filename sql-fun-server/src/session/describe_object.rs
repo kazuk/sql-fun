@@ -10,10 +10,12 @@ mod operator;
 mod privilege;
 mod sequence;
 mod table;
+mod text_search_template;
 mod type_definition;
 mod view;
 
 use self::access_method::AccessMethodTarget;
+use self::text_search_template::TextSearchTemplateTarget;
 
 use self::{
     extension::ExtensionTarget, foreign_data_wrapper::ForeignDataWrapperTarget,
@@ -104,6 +106,9 @@ fn describe(
             operator::OperatorTarget::from_resolved(catalog, &operator)
                 .map(|target| assemble(wire, &target))
         }
+        (ResourceKey::TextSearchTemplate(_), ResolvedTarget::TextSearchTemplate(template)) => Some(
+            assemble(wire, &TextSearchTemplateTarget::new(catalog, template)),
+        ),
         (ResourceKey::AccessMethod(_), ResolvedTarget::AccessMethod(method)) => {
             Some(assemble(wire, &AccessMethodTarget::new(catalog, method)))
         }
@@ -125,6 +130,47 @@ fn describe(
         }
         _ => None,
     })
+}
+
+#[cfg(test)]
+mod test_template_description {
+    use crate::session::describe_object::describe;
+    use crate::test_helpers::text_search_template_project;
+    use ::sql_fun_sqlast::{PostgresDialect, context::BaseContext};
+
+    #[test]
+    fn describe_template_uses_the_local_identity_for_a_database_qualified_declaration() {
+        // #1680 tracks database-name propagation through RPC initialization.
+        let project = text_search_template_project();
+        let manifest = project.home().join("Cargo.toml");
+        let contents = std::fs::read_to_string(&manifest).unwrap();
+        std::fs::write(
+            manifest,
+            contents.replacen(
+                "[package.metadata.database.products]",
+                "[package.metadata.database.products]\ndatabase-name = 'fixture'",
+                1,
+            ),
+        )
+        .unwrap();
+        let (args, metadata) = project.analysis_inputs("products");
+        let base = BaseContext::new(&args, &metadata).unwrap().into();
+        let dump = project.schema(
+            "template.sql",
+            "
+            CREATE FUNCTION public.lex(internal,internal,internal,internal)
+              RETURNS internal AS 'fixture' LANGUAGE C;
+            CREATE TEXT SEARCH TEMPLATE fixture.public.words (LEXIZE = public.lex);
+        ",
+        );
+        let parsed =
+            PostgresDialect::parse_schema_file(&dump, &base, &mut None, &args, &metadata).unwrap();
+        let id = "text-search-template:public.words";
+        let Ok(reply) = describe(parsed.base_context(), id) else {
+            panic!("expected the local template");
+        };
+        assert_eq!(reply.resource_id(), id);
+    }
 }
 
 #[cfg(all(test, feature = "sqlite"))]
@@ -173,6 +219,7 @@ mod test_sqlite_description {
                     | NamedCatalogKind::ForeignServer
             ));
         });
+        assert!(describe(catalog.base_context(), "text-search-template:public.plain").is_err());
         assert!(describe(catalog.base_context(), "access-method:plain").is_err());
         assert!(describe(catalog.base_context(), "foreign-server:plain").is_err());
         assert!(describe(catalog.base_context(), "extension:plain").is_err());
@@ -404,6 +451,17 @@ fn related_references<'a>(
     )
 }
 
+const fn relation_token(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Table => "table",
+        Kind::View => "view",
+        Kind::MaterializedView => "materialized-view",
+        Kind::Sequence => "sequence",
+        Kind::Index => "index",
+        Kind::CompositeType => "type",
+    }
+}
+
 fn reference(
     catalog: &dyn BaseParseContext,
     identity: &DependencyIdentity,
@@ -465,6 +523,12 @@ fn reference(
                 &global_name,
             )
         }
+        DependencyIdentity::TextSearchTemplate(name) => {
+            (ListObjectKind::TextSearchTemplate.resource_token(), name)
+        }
+        DependencyIdentity::TextSearchDictionary(name) => {
+            (ListObjectKind::TextSearchDictionary.resource_token(), name)
+        }
         DependencyIdentity::AccessMethod(name) => {
             global_name = FullName::from_local_name(name);
             (ListObjectKind::AccessMethod.resource_token(), &global_name)
@@ -476,14 +540,7 @@ fn reference(
         DependencyIdentity::Language(name) => (ListObjectKind::Language.resource_token(), name),
         DependencyIdentity::Routine(identity) => return routine_reference(catalog, identity),
         DependencyIdentity::Relation(name) | DependencyIdentity::Column(name, _) => {
-            let kind = match catalog.object_kind(name)? {
-                Kind::Table => "table",
-                Kind::View => "view",
-                Kind::MaterializedView => "materialized-view",
-                Kind::Sequence => "sequence",
-                Kind::Index => "index",
-                Kind::CompositeType => "type",
-            };
+            let kind = relation_token(catalog.object_kind(name)?);
             (kind, name)
         }
         DependencyIdentity::GeneratedColumn(..)
@@ -491,8 +548,6 @@ fn reference(
         | DependencyIdentity::Collation(_)
         | DependencyIdentity::EventTrigger(_)
         | DependencyIdentity::Conversion(_)
-        | DependencyIdentity::TextSearchDictionary(_)
-        | DependencyIdentity::TextSearchTemplate(_)
         | DependencyIdentity::TextSearchParser(_)
         | DependencyIdentity::UserMapping(_)
         | DependencyIdentity::OperatorFamily(_)

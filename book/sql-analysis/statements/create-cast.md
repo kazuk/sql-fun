@@ -36,10 +36,6 @@ that direction from the analysis catalog. The reverse conversion, when
 declared separately, is still available. Later statements use the updated cast
 catalog. A migration can declare the same conversion again after dropping it.
 
-After a child schema drops an inherited cast, `describe-object` can still
-return the parent definition for the old resource ID in the child context.
-See [#1687](https://github.com/kazuk/sql-fun/issues/1687).
-
 Use `IF EXISTS` to allow a missing cast or a missing endpoint type. A cast
 required by the database system or registered as an extension member cannot be
 dropped directly. PostgreSQL uses `RESTRICT` when no drop behavior is specified.

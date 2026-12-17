@@ -9061,7 +9061,7 @@
                   "const": "delete"
                 },
                 {
-                  "description": "Unknown action.",
+                  "description": "The retained statement does not identify its kind. Rule attributes are partial.",
                   "type": "string",
                   "const": "unknown"
                 }

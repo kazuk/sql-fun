@@ -186,6 +186,10 @@ Here the result has the same two columns as the parent, including the
 non-null `id`. Analysis binds partition keys against the effective row and
 checks the bound form against LIST, RANGE or HASH. It checks tuple length,
 MINVALUE and MAXVALUE placement and expression type compatibility.
+Generated columns cannot be partition keys, including when referenced inside
+a key expression. Partition bounds cannot contain query parameters.
+An explicitly selected key collation or operator class is a dependency of
+the partitioned table.
 
 **Offline analysis does not evaluate partition expressions**, even constants.
 It retains the supplied expressions and their analysis results. PostgreSQL
@@ -194,7 +198,10 @@ between partitions. A successful analysis makes no guarantee about these
 properties.
 
 Schema analysis retains UNLOGGED, ON COMMIT, tablespace and storage options.
-ON COMMIT requires a temporary table. Physical placement, transaction-end
+ON COMMIT requires a temporary table. Partitioned parents accept an explicit
+table access method with `USING` starting in PostgreSQL 17. Storage option
+values such as `fillfactor` are left to the access method.
+Physical placement, transaction-end
 actions and server-specific storage behavior are outside offline analysis.
 
 ### Remaining declaration limitations

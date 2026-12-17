@@ -208,4 +208,4 @@ event-trigger-membership	project	event-trigger-membership.sql	25	17,18,19
 foreign-table	project	foreign-table.sql	7	17,18,19
 foreign-table-like	project	foreign-table-like.sql	4	18,19
 procedure-call	project	procedure-call.sql	19	17,18,19
-table-relations	project	table-relations.sql	7	17,18,19
+table-relations	project	table-relations.sql	9	17,18,19

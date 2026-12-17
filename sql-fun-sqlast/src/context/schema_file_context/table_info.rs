@@ -772,6 +772,12 @@ impl TableInfoWrite for SchemaFileContext {
                     DependentTable::registration(table.id(), DependencyKind::Normal),
                 );
             }
+            for target in table.partition_modifier_dependencies() {
+                self.register_dependency(
+                    target,
+                    DependentTable::registration(table.id(), DependencyKind::Normal),
+                );
+            }
             let kind = if table.is_partition() {
                 DependencyKind::Owned
             } else {
@@ -798,6 +804,89 @@ impl TableInfoWrite for SchemaFileContext {
             DependentTable::registration(create_table.id(), DependencyKind::Normal),
         );
         self.record_named_extension_member(ObjectKind::TABLE, name);
+    }
+}
+
+#[cfg(test)]
+mod partition_dependencies {
+    use crate::{
+        context::{ParseContext, TableInfoRead},
+        names::{FullName, SchemaName},
+        sem::PgBuiltInType,
+        test_helpers::{
+            conflict_masters::{Masters, collation_removal_context},
+            schema_creation,
+        },
+    };
+
+    #[test]
+    fn partition_collation_removal() -> testresult::TestResult {
+        let context = schema_creation::apply(
+            collation_removal_context(),
+            "CREATE COLLATION public.part_locale (locale='C');
+             CREATE TABLE public.p (i text) PARTITION BY RANGE(i COLLATE public.part_locale);",
+        )?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let frozen = context.freeze();
+        let name = FullName::with_schema("public", "p");
+        let restricted = schema_creation::apply(
+            schema_creation::child(frozen.clone()),
+            "DROP COLLATION public.part_locale RESTRICT;",
+        )?;
+        assert_eq!(restricted.problems().len(), 1);
+        assert!(restricted.get_table_impl(&name).is_some());
+        let removed = schema_creation::apply(
+            schema_creation::child(frozen.clone()),
+            "DROP COLLATION public.part_locale CASCADE;",
+        )?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        assert!(removed.get_table_impl(&name).is_none());
+        assert!(frozen.get_table_impl(&name).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn partition_operator_class_removal() -> testresult::TestResult {
+        let mut builtin = Masters::new().context();
+        builtin.setup_type(PgBuiltInType::bool());
+        builtin.setup_type(PgBuiltInType::int4());
+        let mut context = schema_creation::child(builtin.freeze());
+        context.set_search_path(&[SchemaName::from("public")]);
+        let mut context=schema_creation::apply(context,
+            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
+             CREATE FUNCTION matches(integer, integer) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
+             CREATE OPERATOR === (LEFTARG = integer, RIGHTARG = integer, FUNCTION = matches);")?;
+        context.enter_extension_script("part_probe", Some("public"));
+        let installed = schema_creation::apply(
+            context,
+            "CREATE OPERATOR CLASS public.part_ops FOR TYPE integer USING btree AS OPERATOR 3 === (integer, integer);",
+        )?;
+        assert!(
+            installed.problems().is_empty(),
+            "{:?}",
+            installed.problems()
+        );
+        let project = schema_creation::apply(
+            schema_creation::child(installed.freeze()),
+            "CREATE TABLE public.p(i integer) PARTITION BY RANGE(i public.part_ops);",
+        )?;
+        assert!(project.problems().is_empty(), "{:?}", project.problems());
+        let frozen = project.freeze();
+        let name = FullName::with_schema("public", "p");
+        let restricted = schema_creation::apply(
+            schema_creation::child(frozen.clone()),
+            "DROP EXTENSION part_probe RESTRICT;",
+        )?;
+        assert_eq!(restricted.problems().len(), 1);
+        assert!(restricted.get_table_impl(&name).is_some());
+        let removed = schema_creation::apply(
+            schema_creation::child(frozen.clone()),
+            "DROP EXTENSION part_probe CASCADE;",
+        )?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        assert!(removed.get_table_impl(&name).is_none());
+        assert!(frozen.get_table_impl(&name).is_some());
+        Ok(())
     }
 }
 

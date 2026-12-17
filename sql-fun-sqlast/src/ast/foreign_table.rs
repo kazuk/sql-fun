@@ -321,8 +321,11 @@ pub struct ForeignTable {
     options: Vec<FdwOption>,
 }
 impl ForeignTable {
+    pub(crate) const fn extras(&self) -> &TableExtras {
+        &self.extras
+    }
     pub(crate) const fn is_partition(&self) -> bool {
-        self.extras.partition_bound.is_some()
+        self.extras().partition_bound.is_some()
     }
     pub(crate) fn parents(&self) -> impl Iterator<Item = &[String]> {
         self.extras.inherits.iter().map(|name| name.0.as_slice())

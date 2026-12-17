@@ -489,6 +489,43 @@ mod tests {
     };
 
     #[test]
+    fn partition_source_is_available_before_foreign_dispatch() -> testresult::TestResult {
+        use crate::{
+            ast::StatementNode, sem::create_table::relation::InheritedRow,
+            test_helpers::ownership::ownership_statement,
+        };
+        let mut context = schema_postgres(
+            "CREATE TABLE p(i integer NOT NULL CHECK(i IS NOT NULL)) PARTITION BY LIST(i);",
+            ownership_context(),
+        )?;
+        let StatementNode::ForeignTable(ast) = ownership_statement(
+            "CREATE FOREIGN TABLE f PARTITION OF p FOR VALUES IN (1) SERVER srv",
+        )?
+        else {
+            panic!("foreign table")
+        };
+        let row = InheritedRow::resolve(ast.extras(), false, &[], &mut context)?;
+        assert!(row.relation().valid());
+        let parent = context
+            .get_table_impl(&FullName::with_schema("public", "p"))
+            .unwrap();
+        assert_eq!(
+            row.relation().parent_ids(),
+            [DependencyIdentity::Table(parent.id())]
+        );
+        assert_eq!(row.columns().names(), [ColumnName::from("i")]);
+        assert_eq!(row.checks().len(), 1);
+        assert!(row.constraints().is_empty());
+        assert_eq!(row.relation().bound_values().count(), 1);
+        assert!(
+            context
+                .foreign_table(&FullName::with_schema("public", "f"))
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn rejected_serial_retains_bindings_without_publishing_objects() -> testresult::TestResult {
         use crate::sem::{CreateForeignTable, SemAst};
         let context = schema_postgres(

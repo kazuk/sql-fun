@@ -119,5 +119,25 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "direct-generated-key",
+    "sql": "CREATE TABLE wrong(i integer, g integer GENERATED ALWAYS AS (i + 1) STORED) PARTITION BY RANGE(g)",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "nested-generated-key",
+    "sql": "CREATE TABLE wrong(i integer, g integer GENERATED ALWAYS AS (i + 1) STORED) PARTITION BY RANGE((g + 1))",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
   }
 ]

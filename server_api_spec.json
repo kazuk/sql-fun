@@ -7040,11 +7040,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata30"
+              "$ref": "#/$defs/DescribeMetadata32"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata30"
+              "$ref": "#/$defs/DescribeMetadata32"
             }
           },
           "required": [
@@ -7246,6 +7246,20 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeRuleDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A PostgreSQL or SQLite trigger.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "Trigger"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeTriggerDefinition",
                   "required": [
                     "kind"
                   ]
@@ -8836,6 +8850,524 @@
                       "const": "present"
                     },
                     "value": {
+                      "$ref": "#/$defs/DescribeTriggerAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeTriggerAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeTriggerAttributes": {
+              "description": "Trigger and target names in catalog order and firing properties.",
+              "type": "object",
+              "properties": {
+                "constraint": {
+                  "description": "PostgreSQL constraint settings, if specified.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTriggerConstraint"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "function": {
+                  "description": "PostgreSQL function call, absent for SQLite.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTriggerFunction"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "name": {
+                  "description": "Name.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "target": {
+                  "description": "Current target relation name components, if available.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "timing": {
+                  "description": "Timing.",
+                  "$ref": "#/$defs/DescribeTriggerTiming"
+                },
+                "granularity": {
+                  "description": "Granularity.",
+                  "$ref": "#/$defs/DescribeTriggerGranularity"
+                },
+                "activation": {
+                  "description": "Effective PostgreSQL mode, absent for SQLite.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTriggerActivation"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "has_predicate": {
+                  "description": "Whether a WHEN condition was specified.",
+                  "type": "boolean"
+                },
+                "flags": {
+                  "description": "Options from the CREATE statement.",
+                  "$ref": "#/$defs/DescribeTriggerFlags"
+                }
+              },
+              "required": [
+                "name",
+                "timing",
+                "granularity",
+                "has_predicate",
+                "flags"
+              ]
+            },
+            "DescribeTriggerConstraint": {
+              "description": "PostgreSQL constraint trigger settings.",
+              "type": "object",
+              "properties": {
+                "relation": {
+                  "description": "Relation.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "deferrable": {
+                  "description": "Deferrable.",
+                  "type": "boolean"
+                },
+                "initially_deferred": {
+                  "description": "Initially deferred.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "deferrable",
+                "initially_deferred"
+              ]
+            },
+            "DescribeTriggerFunction": {
+              "description": "PostgreSQL function name components and trigger arguments.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Name.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "arguments": {
+                  "description": "Arguments.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "arguments"
+              ]
+            },
+            "DescribeTriggerTiming": {
+              "description": "Firing time.",
+              "oneOf": [
+                {
+                  "description": "Before.",
+                  "type": "string",
+                  "const": "before"
+                },
+                {
+                  "description": "After.",
+                  "type": "string",
+                  "const": "after"
+                },
+                {
+                  "description": "Instead of the original operation.",
+                  "type": "string",
+                  "const": "instead_of"
+                }
+              ]
+            },
+            "DescribeTriggerGranularity": {
+              "description": "Firing frequency.",
+              "oneOf": [
+                {
+                  "description": "Row.",
+                  "type": "string",
+                  "const": "row"
+                },
+                {
+                  "description": "Statement.",
+                  "type": "string",
+                  "const": "statement"
+                }
+              ]
+            },
+            "DescribeTriggerActivation": {
+              "description": "PostgreSQL activation mode.",
+              "oneOf": [
+                {
+                  "description": "Ordinary.",
+                  "type": "string",
+                  "const": "ordinary"
+                },
+                {
+                  "description": "Disabled.",
+                  "type": "string",
+                  "const": "disabled"
+                },
+                {
+                  "description": "Replica.",
+                  "type": "string",
+                  "const": "replica"
+                },
+                {
+                  "description": "Always.",
+                  "type": "string",
+                  "const": "always"
+                }
+              ]
+            },
+            "DescribeTriggerFlags": {
+              "description": "Options on the creating statement.",
+              "type": "object",
+              "properties": {
+                "replaces": {
+                  "description": "Whether OR REPLACE was specified.",
+                  "type": "boolean"
+                },
+                "if_not_exists": {
+                  "description": "Whether IF NOT EXISTS was specified.",
+                  "type": "boolean"
+                },
+                "temporary": {
+                  "description": "Temporary.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "replaces",
+                "if_not_exists",
+                "temporary"
+              ]
+            },
+            "DescribeMetadata8": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeTriggerChildren"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeTriggerChildren"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeTriggerChildren": {
+              "description": "Firing events, transition aliases and SQLite command kinds.",
+              "type": "object",
+              "properties": {
+                "events": {
+                  "description": "Events.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeTriggerEvent"
+                  }
+                },
+                "transitions": {
+                  "description": "Transitions.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeTriggerTransition"
+                  }
+                },
+                "commands": {
+                  "description": "SQLite command kinds in source order, absent for PostgreSQL.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/DescribeTriggerCommand"
+                  }
+                }
+              },
+              "required": [
+                "events",
+                "transitions"
+              ]
+            },
+            "DescribeTriggerEvent": {
+              "description": "A firing event and its ordered UPDATE OF columns.",
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "description": "Kind.",
+                  "$ref": "#/$defs/DescribeTriggerEventKind"
+                },
+                "columns": {
+                  "description": "Columns.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeTriggerColumn"
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "columns"
+              ]
+            },
+            "DescribeTriggerEventKind": {
+              "description": "Operation that fires a trigger.",
+              "oneOf": [
+                {
+                  "description": "Insert.",
+                  "type": "string",
+                  "const": "insert"
+                },
+                {
+                  "description": "Delete.",
+                  "type": "string",
+                  "const": "delete"
+                },
+                {
+                  "description": "Update.",
+                  "type": "string",
+                  "const": "update"
+                },
+                {
+                  "description": "Truncate.",
+                  "type": "string",
+                  "const": "truncate"
+                }
+              ]
+            },
+            "DescribeTriggerColumn": {
+              "description": "A column named in UPDATE OF.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Name.",
+                  "type": "string"
+                },
+                "resolved": {
+                  "description": "Whether the column exists on the target relation.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "resolved"
+              ]
+            },
+            "DescribeTriggerTransition": {
+              "description": "A transition alias for the old or new row set.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Name.",
+                  "type": "string"
+                },
+                "is_new": {
+                  "description": "True for NEW TABLE, false for OLD TABLE.",
+                  "type": "boolean"
+                },
+                "relation": {
+                  "description": "Relation.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "is_new"
+              ]
+            },
+            "DescribeTriggerCommand": {
+              "description": "SQLite body statement kind in source order.",
+              "oneOf": [
+                {
+                  "description": "Insert.",
+                  "type": "string",
+                  "const": "insert"
+                },
+                {
+                  "description": "Update.",
+                  "type": "string",
+                  "const": "update"
+                },
+                {
+                  "description": "Delete.",
+                  "type": "string",
+                  "const": "delete"
+                },
+                {
+                  "description": "Select.",
+                  "type": "string",
+                  "const": "select"
+                },
+                {
+                  "description": "Unknown.",
+                  "type": "string",
+                  "const": "unknown"
+                }
+              ]
+            },
+            "DescribeTriggerDefinition": {
+              "description": "A relation-scoped PostgreSQL or schema-scoped SQLite trigger.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "Trigger identity, target and firing properties.",
+                  "$ref": "#/$defs/DescribeMetadata7"
+                },
+                "children": {
+                  "description": "Events, transition aliases and body commands.",
+                  "$ref": "#/$defs/DescribeMetadata8"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata9": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
                       "$ref": "#/$defs/DescribeViewAttributes"
                     }
                   },
@@ -9083,7 +9615,7 @@
                 "slot"
               ]
             },
-            "DescribeMetadata8": {
+            "DescribeMetadata10": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -9203,10 +9735,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata7"
+                  "$ref": "#/$defs/DescribeMetadata9"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata8"
+                  "$ref": "#/$defs/DescribeMetadata10"
                 }
               },
               "required": [
@@ -9214,7 +9746,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata9": {
+            "DescribeMetadata11": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -9325,7 +9857,7 @@
                 },
                 "support": {
                   "description": "Bindings for the implementation, when retained.",
-                  "$ref": "#/$defs/DescribeMetadata10"
+                  "$ref": "#/$defs/DescribeMetadata12"
                 }
               },
               "required": [
@@ -9354,7 +9886,7 @@
                 }
               ]
             },
-            "DescribeMetadata10": {
+            "DescribeMetadata12": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -9464,7 +9996,7 @@
                 }
               }
             },
-            "DescribeMetadata11": {
+            "DescribeMetadata13": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -9607,11 +10139,11 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the aggregate's properties.",
-                  "$ref": "#/$defs/DescribeMetadata9"
+                  "$ref": "#/$defs/DescribeMetadata11"
                 },
                 "children": {
                   "description": "Parameters in declaration order, including variadic inputs.",
-                  "$ref": "#/$defs/DescribeMetadata11"
+                  "$ref": "#/$defs/DescribeMetadata13"
                 }
               },
               "required": [
@@ -9619,7 +10151,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata12": {
+            "DescribeMetadata14": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -9725,11 +10257,11 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the procedure's properties.",
-                  "$ref": "#/$defs/DescribeMetadata12"
+                  "$ref": "#/$defs/DescribeMetadata14"
                 },
                 "children": {
                   "description": "Parameters in declaration order.",
-                  "$ref": "#/$defs/DescribeMetadata11"
+                  "$ref": "#/$defs/DescribeMetadata13"
                 }
               },
               "required": [
@@ -9737,7 +10269,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata13": {
+            "DescribeMetadata15": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -9945,11 +10477,11 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the function's properties.",
-                  "$ref": "#/$defs/DescribeMetadata13"
+                  "$ref": "#/$defs/DescribeMetadata15"
                 },
                 "children": {
                   "description": "Parameters in declaration order, including output columns.",
-                  "$ref": "#/$defs/DescribeMetadata11"
+                  "$ref": "#/$defs/DescribeMetadata13"
                 }
               },
               "required": [
@@ -9957,7 +10489,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata14": {
+            "DescribeMetadata16": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10084,19 +10616,19 @@
               "properties": {
                 "commutator": {
                   "description": "Operator with exchanged operands.",
-                  "$ref": "#/$defs/DescribeMetadata15"
+                  "$ref": "#/$defs/DescribeMetadata17"
                 },
                 "negator": {
                   "description": "Operator with opposite truth value.",
-                  "$ref": "#/$defs/DescribeMetadata15"
+                  "$ref": "#/$defs/DescribeMetadata17"
                 },
                 "restriction": {
                   "description": "Restriction selectivity estimator.",
-                  "$ref": "#/$defs/DescribeMetadata16"
+                  "$ref": "#/$defs/DescribeMetadata18"
                 },
                 "join": {
                   "description": "Join selectivity estimator.",
-                  "$ref": "#/$defs/DescribeMetadata16"
+                  "$ref": "#/$defs/DescribeMetadata18"
                 },
                 "hashes": {
                   "description": "Hash join flag when known.",
@@ -10120,7 +10652,7 @@
                 "join"
               ]
             },
-            "DescribeMetadata15": {
+            "DescribeMetadata17": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10185,7 +10717,7 @@
                 }
               ]
             },
-            "DescribeMetadata16": {
+            "DescribeMetadata18": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10281,7 +10813,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the operator's properties.",
-                  "$ref": "#/$defs/DescribeMetadata14"
+                  "$ref": "#/$defs/DescribeMetadata16"
                 },
                 "children": {
                   "description": "An operator has no child definitions.",
@@ -10293,7 +10825,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata17": {
+            "DescribeMetadata19": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10376,7 +10908,7 @@
                 },
                 "method": {
                   "description": "Conversion mechanism, when retained.",
-                  "$ref": "#/$defs/DescribeMetadata18"
+                  "$ref": "#/$defs/DescribeMetadata20"
                 }
               },
               "required": [
@@ -10416,7 +10948,7 @@
                 }
               ]
             },
-            "DescribeMetadata18": {
+            "DescribeMetadata20": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10587,7 +11119,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained cast properties.",
-                  "$ref": "#/$defs/DescribeMetadata17"
+                  "$ref": "#/$defs/DescribeMetadata19"
                 },
                 "children": {
                   "description": "A cast has no child definitions.",
@@ -10599,7 +11131,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata19": {
+            "DescribeMetadata21": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10691,7 +11223,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained text search dictionary properties.",
-                  "$ref": "#/$defs/DescribeMetadata19"
+                  "$ref": "#/$defs/DescribeMetadata21"
                 },
                 "children": {
                   "description": "A text search dictionary has no child definitions.",
@@ -10703,7 +11235,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata20": {
+            "DescribeMetadata22": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10800,7 +11332,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained text search template properties.",
-                  "$ref": "#/$defs/DescribeMetadata20"
+                  "$ref": "#/$defs/DescribeMetadata22"
                 },
                 "children": {
                   "description": "A text search template has no child definitions.",
@@ -10812,7 +11344,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata21": {
+            "DescribeMetadata23": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10919,7 +11451,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained access method properties.",
-                  "$ref": "#/$defs/DescribeMetadata21"
+                  "$ref": "#/$defs/DescribeMetadata23"
                 },
                 "children": {
                   "description": "An access method has no child definitions.",
@@ -10931,7 +11463,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata22": {
+            "DescribeMetadata24": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11046,7 +11578,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the extension's properties.",
-                  "$ref": "#/$defs/DescribeMetadata22"
+                  "$ref": "#/$defs/DescribeMetadata24"
                 },
                 "children": {
                   "description": "An extension has no child definitions.",
@@ -11058,7 +11590,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata23": {
+            "DescribeMetadata25": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11224,7 +11756,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained wrapper properties.",
-                  "$ref": "#/$defs/DescribeMetadata23"
+                  "$ref": "#/$defs/DescribeMetadata25"
                 },
                 "children": {
                   "description": "A foreign data wrapper has no child definitions.",
@@ -11236,7 +11768,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata24": {
+            "DescribeMetadata26": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11320,7 +11852,7 @@
               "properties": {
                 "attributes": {
                   "description": "Always partial because the catalog retains only the wrapper binding.",
-                  "$ref": "#/$defs/DescribeMetadata24"
+                  "$ref": "#/$defs/DescribeMetadata26"
                 },
                 "children": {
                   "description": "A foreign server has no child definitions.",
@@ -11332,7 +11864,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata25": {
+            "DescribeMetadata27": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11431,7 +11963,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the sequence's properties.",
-                  "$ref": "#/$defs/DescribeMetadata25"
+                  "$ref": "#/$defs/DescribeMetadata27"
                 },
                 "children": {
                   "description": "A sequence has no child definitions.",
@@ -11443,7 +11975,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata26": {
+            "DescribeMetadata28": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11514,7 +12046,7 @@
               "properties": {
                 "relation": {
                   "description": "Indexed table or materialized view.",
-                  "$ref": "#/$defs/DescribeMetadata15"
+                  "$ref": "#/$defs/DescribeMetadata17"
                 },
                 "unique": {
                   "description": "Whether the index enforces uniqueness.",
@@ -11643,7 +12175,7 @@
                 "target"
               ]
             },
-            "DescribeMetadata27": {
+            "DescribeMetadata29": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11812,10 +12344,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata26"
+                  "$ref": "#/$defs/DescribeMetadata28"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata27"
+                  "$ref": "#/$defs/DescribeMetadata29"
                 }
               },
               "required": [
@@ -11823,7 +12355,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata28": {
+            "DescribeMetadata30": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12270,7 +12802,7 @@
                 "relation"
               ]
             },
-            "DescribeMetadata29": {
+            "DescribeMetadata31": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12449,10 +12981,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata28"
+                  "$ref": "#/$defs/DescribeMetadata30"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata29"
+                  "$ref": "#/$defs/DescribeMetadata31"
                 }
               },
               "required": [
@@ -12460,7 +12992,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata30": {
+            "DescribeMetadata32": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

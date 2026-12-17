@@ -13,6 +13,7 @@ mod privilege;
 mod rule;
 mod sequence;
 mod table;
+mod trigger;
 pub use self::cast::{
     DescribeCastAttributes, DescribeCastBuiltinFunction, DescribeCastContext,
     DescribeCastDefinition, DescribeCastMethod, DescribeCastSchemaFunction,
@@ -34,6 +35,13 @@ pub use self::text_search_dictionary::{
 };
 pub use self::text_search_template::{
     DescribeTextSearchTemplateAttributes, DescribeTextSearchTemplateDefinition,
+};
+pub use self::trigger::{
+    DescribeTriggerActivation, DescribeTriggerAttributes, DescribeTriggerChildren,
+    DescribeTriggerColumn, DescribeTriggerCommand, DescribeTriggerConstraint,
+    DescribeTriggerDefinition, DescribeTriggerEvent, DescribeTriggerEventKind,
+    DescribeTriggerFlags, DescribeTriggerFunction, DescribeTriggerGranularity,
+    DescribeTriggerTiming, DescribeTriggerTransition,
 };
 
 pub use self::privilege::{
@@ -391,6 +399,8 @@ pub enum DescribeDefinition {
     Table(DescribeTableDefinition),
     /// A PostgreSQL rewrite rule.
     Rule(DescribeRuleDefinition),
+    /// A PostgreSQL or SQLite trigger.
+    Trigger(DescribeTriggerDefinition),
     /// An ordinary view.
     View(DescribeViewDefinition),
     /// An aggregate overload.

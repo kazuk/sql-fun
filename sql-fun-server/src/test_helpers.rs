@@ -5,6 +5,45 @@ pub(crate) mod heavy;
 pub(crate) mod lint_expectations;
 pub(crate) mod pid_file;
 
+/// Include the internal pseudo-type required by template callbacks.
+pub(crate) fn text_search_template_project() -> SchemaProject {
+    let project = SchemaProject::new();
+    std::fs::write(
+        project.home().join("postgres/17/pg_type.json"),
+        r#"[
+            {"schema":"pg_catalog","name":"int4","collatable":false},
+            {"schema":"pg_catalog","name":"internal","collatable":false}
+        ]"#,
+    )
+    .unwrap();
+    project
+}
+
+/// Prepare parent and project layers with inherited and masked templates.
+pub(crate) fn text_search_template_request() -> (SchemaProject, ::serde_json::Value) {
+    let project = text_search_template_project();
+    std::fs::write(
+        project.builtin_sql(),
+        r#"
+        CREATE FUNCTION public."lex.ize"(internal,internal,internal,internal)
+          RETURNS internal AS 'fixture' LANGUAGE C;
+        CREATE FUNCTION public.setup(internal) RETURNS internal AS 'fixture' LANGUAGE C;
+        CREATE TEXT SEARCH TEMPLATE public."A.B" (INIT = public.setup, LEXIZE = public."lex.ize");
+        CREATE TEXT SEARCH TEMPLATE public.inherited (LEXIZE = public."lex.ize");
+        CREATE TEXT SEARCH DICTIONARY public.words (TEMPLATE = public."A.B");
+    "#,
+    )
+    .unwrap();
+    let request = project.rpc_request(
+        r#"
+        CREATE SCHEMA other;
+        CREATE TEXT SEARCH TEMPLATE other."A.B" (LEXIZE = public."lex.ize");
+        DROP FUNCTION public.setup(internal) CASCADE;
+    "#,
+    );
+    (project, request)
+}
+
 /// Create independent cache state for a test-owned analysis base.
 pub(crate) fn create_cache_context() -> ::sql_fun_sqlast::CacheContext {
     ::sql_fun_sqlast::CacheContext::new()

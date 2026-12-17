@@ -89,6 +89,23 @@ impl ExtensionInfoRead for SchemaCatalog {
         }
     }
 
+    fn extension_definition(&self, name: &str) -> Option<ExtensionDefinition<'_>> {
+        if self.dropped_extensions.contains(name) {
+            return None;
+        }
+        let declaration = self.extensions.get(name);
+        if let Some(schema) = self.installed_extensions.get(name) {
+            Some(ExtensionDefinition::new(declaration, schema.as_deref()))
+        } else if let Some(declaration) = declaration {
+            Some(ExtensionDefinition::new(
+                Some(declaration),
+                declaration.schema(),
+            ))
+        } else {
+            self.base.extension_definition(name)
+        }
+    }
+
     fn extension_membership_history(
         &self,
         member: &OwnershipIdentity,
@@ -100,6 +117,45 @@ impl ExtensionInfoRead for SchemaCatalog {
         }
     }
 }
+
+#[cfg(test)]
+mod extension_definition_tests {
+    use crate::{
+        context::{ExtensionInfoRead, ParseContext},
+        test_helpers::schema_creation,
+    };
+
+    #[test]
+    fn drop_masks_local_and_inherited_extension_definitions() -> testresult::TestResult {
+        let parent =
+            schema_creation::postgres("CREATE EXTENSION inherited WITH SCHEMA public;")?.freeze();
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "CREATE EXTENSION owned WITH SCHEMA public;",
+        )?;
+        assert!(child.extension_definition("owned").is_some());
+        assert!(child.extension_definition("inherited").is_some());
+
+        let dropped = schema_creation::apply(child, "DROP EXTENSION inherited, owned;")?;
+        assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
+        assert!(dropped.extension_definition("inherited").is_none());
+        assert!(dropped.extension_definition("owned").is_none());
+        assert!(parent.extension_definition("inherited").is_some());
+
+        let recreated = schema_creation::apply(
+            dropped,
+            "CREATE SCHEMA replacement; CREATE EXTENSION inherited WITH SCHEMA replacement;",
+        )?;
+        let definition = recreated.extension_definition("inherited").unwrap();
+        assert_eq!(
+            definition.declaration().unwrap().schema(),
+            Some("replacement")
+        );
+        assert_eq!(definition.schema(), Some("replacement"));
+        Ok(())
+    }
+}
+
 impl SchemaCatalog {
     // SQLite folds ASCII identifiers even when quoted. Canonical Display still
     // encodes component boundaries after dialect-specific identity normalization.

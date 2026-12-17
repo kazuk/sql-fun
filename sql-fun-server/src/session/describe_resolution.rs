@@ -180,7 +180,10 @@ fn lookup<'a>(
             if identity.name() != name {
                 return Ok(None);
             }
-            catalog.trigger(&identity).map(Target::Trigger)
+            catalog
+                .trigger(&identity)
+                .filter(|trigger| trigger.identity().name() == name)
+                .map(Target::Trigger)
         }
         Key::OperatorClass(name, method) => catalog
             .operator_class_definition(name, method)

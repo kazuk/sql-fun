@@ -14,6 +14,7 @@ mod sequence;
 mod table;
 mod text_search_dictionary;
 mod text_search_template;
+mod trigger;
 mod type_definition;
 mod view;
 
@@ -98,6 +99,10 @@ fn describe(
         (ResourceKey::Table(name), ResolvedTarget::Table(table)) => {
             Some(assemble(wire, &TableTarget::new(catalog, name, table)))
         }
+        (ResourceKey::Trigger(..), ResolvedTarget::Trigger(definition)) => Some(assemble(
+            wire,
+            &trigger::TriggerTarget::new(catalog, definition),
+        )),
         (ResourceKey::Rule(parent, _), ResolvedTarget::Rule(definition)) => Some(assemble(
             wire,
             &rule::RuleTarget::new(catalog, parent, definition),
@@ -189,6 +194,45 @@ mod test_sqlite_description {
         assert!(attrs["settings"].is_null());
         assert_eq!(reply["dependencies"]["status"], "not_retained");
         assert!(describe(catalog, "operator:pg_catalog.%23:!:pg_catalog.int4").is_err());
+    }
+
+    #[test]
+    fn describe_trigger_in_sqlite_schema() {
+        let project = SchemaProject::new();
+        let schema = sqlite_schema(
+            &project,
+            r#"
+            CREATE TABLE main.items (id INTEGER);
+            CREATE TABLE main.sink (id INTEGER);
+            CREATE TRIGGER main."Audit:ID" AFTER UPDATE OF missing, id ON items
+            BEGIN SELECT NEW.id; INSERT INTO sink VALUES (NEW.id); END;
+        "#,
+        );
+        let catalog = schema.base_context();
+        let mut id = None;
+        catalog.local_named_objects(&mut |kind, name| {
+            if matches!(kind, NamedCatalogKind::Trigger(_)) {
+                id = Some(named_resource_id(kind, "trigger", name));
+            }
+        });
+        let id = id.unwrap();
+        assert_eq!(id, "trigger:!:main.audit%3Aid");
+        let Ok(response) = describe(catalog, &id) else {
+            panic!("missing {id}")
+        };
+        let reply = ::serde_json::to_value(response).unwrap();
+        let attrs = &reply["definition"]["attributes"]["value"];
+        assert_eq!(attrs["target"][1], "items");
+        assert!(attrs["activation"].is_null());
+        let children = &reply["definition"]["children"]["value"];
+        assert_eq!(
+            children["commands"],
+            ::serde_json::json!(["select", "insert"])
+        );
+        let columns = &children["events"][0]["columns"];
+        assert_eq!(columns[0]["resolved"], false);
+        assert_eq!(columns[1]["resolved"], true);
+        assert_eq!(reply["dependencies"]["status"], "not_retained");
     }
 
     #[test]
@@ -565,12 +609,29 @@ fn reference(
         | DependencyIdentity::OperatorFamily(_)
         | DependencyIdentity::OperatorFamilySortMembers(_)
         | DependencyIdentity::InlineCheck(..)
-        | DependencyIdentity::OperatorClass(..)
-        | DependencyIdentity::Trigger(_) => return None,
+        | DependencyIdentity::OperatorClass(..) => return None,
+        DependencyIdentity::Trigger(identity) => return trigger_reference(catalog, identity),
     };
     Some(DescribeReference::Object(DescribeObjectReference::from(
         format!("{kind}:{}", resource_name(name)).as_str(),
     )))
+}
+
+fn trigger_reference(
+    catalog: &dyn BaseParseContext,
+    identity: &::sql_fun_sqlast::sem::TriggerIdentity,
+) -> Option<DescribeReference> {
+    let trigger = catalog.trigger(identity)?;
+    let parent = if trigger.body().function_reference().is_some() {
+        Some(trigger.target(catalog)?)
+    } else {
+        None
+    };
+    Some(attachment_reference(
+        ::sql_fun_sqlast::context::NamedCatalogKind::Trigger(parent),
+        ListObjectKind::Trigger,
+        trigger.identity().name(),
+    ))
 }
 
 fn rule_reference(

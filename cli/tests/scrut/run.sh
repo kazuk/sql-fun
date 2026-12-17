@@ -35,6 +35,7 @@ cat >"$SQL_FUN_API_FIXTURE/home/postgres/17/pg_type.json" <<'JSON'
 [
   {"schema":"pg_catalog","name":"int4","collatable":false},
   {"schema":"pg_catalog","name":"internal","category":"P","collatable":false},
+  {"schema":"pg_catalog","name":"trigger","category":"P","collatable":false},
   {"schema":"pg_catalog","name":"void","category":"P","collatable":false}
 ]
 JSON

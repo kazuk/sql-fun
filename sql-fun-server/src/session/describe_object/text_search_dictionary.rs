@@ -1,0 +1,80 @@
+//! Project retained text search dictionary metadata through the shared description contract.
+
+use crate::{
+    json_rpc::JsonRpcError,
+    session::describe_object::{DescribeTarget, qualified_name, related_references},
+};
+
+use ::sql_fun_server_api::payloads::{
+    DescribeLocation, DescribeMetadata, DescribeReference, DescribeTextSearchDictionaryAttributes,
+};
+use ::sql_fun_sqlast::context::{
+    BaseParseContext,
+    dependency::{DependencyEdge, DependencyIdentity},
+};
+
+use ::sql_fun_sqlast::sem::TextSearchDictionaryDefinition;
+
+pub(super) struct TextSearchDictionaryTarget<'a> {
+    catalog: &'a dyn BaseParseContext,
+    identity: DependencyIdentity,
+    dictionary: &'a TextSearchDictionaryDefinition,
+}
+
+impl<'a> TextSearchDictionaryTarget<'a> {
+    pub(super) fn new(
+        catalog: &'a dyn BaseParseContext,
+        dictionary: &'a TextSearchDictionaryDefinition,
+    ) -> Self {
+        Self {
+            catalog,
+            identity: DependencyIdentity::TextSearchDictionary(dictionary.name().clone()),
+            dictionary,
+        }
+    }
+}
+
+impl DescribeTarget for TextSearchDictionaryTarget<'_> {
+    type Attributes = DescribeTextSearchDictionaryAttributes;
+    type Children = ();
+
+    fn creation(&self) -> DescribeMetadata<DescribeLocation> {
+        DescribeMetadata::NotRetained
+    }
+
+    fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
+        DescribeMetadata::NotRetained
+    }
+
+    fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
+        Ok(DescribeMetadata::Partial(
+            DescribeTextSearchDictionaryAttributes::new(qualified_name(self.dictionary.template())),
+        ))
+    }
+
+    fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
+        Ok(DescribeMetadata::Absent)
+    }
+
+    fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+        related_references(
+            self.catalog,
+            &self.identity,
+            self.catalog
+                .direct_dependencies(&self.identity)
+                .iter()
+                .map(DependencyEdge::target),
+        )
+    }
+
+    fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+        related_references(
+            self.catalog,
+            &self.identity,
+            self.catalog
+                .direct_dependents(&self.identity)
+                .iter()
+                .map(DependencyEdge::dependent),
+        )
+    }
+}

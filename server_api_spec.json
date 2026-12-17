@@ -7040,11 +7040,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata26"
+              "$ref": "#/$defs/DescribeMetadata27"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata26"
+              "$ref": "#/$defs/DescribeMetadata27"
             }
           },
           "required": [
@@ -7302,6 +7302,20 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeOperatorDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A PostgreSQL text search dictionary.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "TextSearchDictionary"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeTextSearchDictionaryDefinition",
                   "required": [
                     "kind"
                   ]
@@ -10049,6 +10063,110 @@
                       "const": "present"
                     },
                     "value": {
+                      "$ref": "#/$defs/DescribeTextSearchDictionaryAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeTextSearchDictionaryAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeTextSearchDictionaryAttributes": {
+              "description": "Declared properties of a text search dictionary.",
+              "type": "object",
+              "properties": {
+                "template": {
+                  "description": "Resolved template name components.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "options": {
+                  "description": "Dictionary options are not retained by the catalog.",
+                  "$ref": "#/$defs/DescribeMetadata15"
+                }
+              },
+              "required": [
+                "template",
+                "options"
+              ]
+            },
+            "DescribeTextSearchDictionaryDefinition": {
+              "description": "Typed definition of a text search dictionary.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "The retained text search dictionary properties.",
+                  "$ref": "#/$defs/DescribeMetadata16"
+                },
+                "children": {
+                  "description": "A text search dictionary has no child definitions.",
+                  "$ref": "#/$defs/DescribeMetadata15"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata17": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
                       "$ref": "#/$defs/DescribeTextSearchTemplateAttributes"
                     }
                   },
@@ -10134,7 +10252,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained text search template properties.",
-                  "$ref": "#/$defs/DescribeMetadata16"
+                  "$ref": "#/$defs/DescribeMetadata17"
                 },
                 "children": {
                   "description": "A text search template has no child definitions.",
@@ -10146,7 +10264,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata17": {
+            "DescribeMetadata18": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10253,7 +10371,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained access method properties.",
-                  "$ref": "#/$defs/DescribeMetadata17"
+                  "$ref": "#/$defs/DescribeMetadata18"
                 },
                 "children": {
                   "description": "An access method has no child definitions.",
@@ -10265,7 +10383,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata18": {
+            "DescribeMetadata19": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10380,7 +10498,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the extension's properties.",
-                  "$ref": "#/$defs/DescribeMetadata18"
+                  "$ref": "#/$defs/DescribeMetadata19"
                 },
                 "children": {
                   "description": "An extension has no child definitions.",
@@ -10392,7 +10510,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata19": {
+            "DescribeMetadata20": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10558,7 +10676,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained wrapper properties.",
-                  "$ref": "#/$defs/DescribeMetadata19"
+                  "$ref": "#/$defs/DescribeMetadata20"
                 },
                 "children": {
                   "description": "A foreign data wrapper has no child definitions.",
@@ -10570,7 +10688,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata20": {
+            "DescribeMetadata21": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10654,7 +10772,7 @@
               "properties": {
                 "attributes": {
                   "description": "Always partial because the catalog retains only the wrapper binding.",
-                  "$ref": "#/$defs/DescribeMetadata20"
+                  "$ref": "#/$defs/DescribeMetadata21"
                 },
                 "children": {
                   "description": "A foreign server has no child definitions.",
@@ -10666,7 +10784,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata21": {
+            "DescribeMetadata22": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10765,7 +10883,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the sequence's properties.",
-                  "$ref": "#/$defs/DescribeMetadata21"
+                  "$ref": "#/$defs/DescribeMetadata22"
                 },
                 "children": {
                   "description": "A sequence has no child definitions.",
@@ -10777,7 +10895,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata22": {
+            "DescribeMetadata23": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10977,7 +11095,7 @@
                 "target"
               ]
             },
-            "DescribeMetadata23": {
+            "DescribeMetadata24": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11146,10 +11264,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata22"
+                  "$ref": "#/$defs/DescribeMetadata23"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata23"
+                  "$ref": "#/$defs/DescribeMetadata24"
                 }
               },
               "required": [
@@ -11157,7 +11275,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata24": {
+            "DescribeMetadata25": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11604,7 +11722,7 @@
                 "relation"
               ]
             },
-            "DescribeMetadata25": {
+            "DescribeMetadata26": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11783,10 +11901,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata24"
+                  "$ref": "#/$defs/DescribeMetadata25"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata25"
+                  "$ref": "#/$defs/DescribeMetadata26"
                 }
               },
               "required": [
@@ -11794,7 +11912,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata26": {
+            "DescribeMetadata27": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

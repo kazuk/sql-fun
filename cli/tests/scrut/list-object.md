@@ -548,7 +548,7 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 ["access-method:My%2EAm","table",["public","a.b"]]
 ```
 
-## Describe a listed text search template
+## Describe a listed text search template and dictionary
 
 ```scrut
 $ cd "$SQL_FUN_API_FIXTURE/list-project"
@@ -556,11 +556,18 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 > CREATE FUNCTION public.normalize(internal, internal, internal, internal)
 >   RETURNS internal AS 'fixture' LANGUAGE C;
 > CREATE TEXT SEARCH TEMPLATE public."My.Template" (LEXIZE = public.normalize);
+> CREATE TEXT SEARCH DICTIONARY public."My.Words" (TEMPLATE = public."My.Template");
 > SQL
 > resource_id=$("$SQL_FUN_BIN" list-object --kind text-search-template --json |
 >   jq -r '.[] | select(.resource_id ==
 >     "text-search-template:public.My%2ETemplate") | .resource_id')
 > "$SQL_FUN_BIN" describe-object "$resource_id" |
 >   jq -c '[.resource_id, (.definition.attributes.value | .init, .lexize)]'
+> dict_id=$("$SQL_FUN_BIN" list-object --kind text-search-dictionary --json |
+>   jq -r '.[] | select(.resource_id ==
+>     "text-search-dictionary:public.My%2EWords") | .resource_id')
+> "$SQL_FUN_BIN" describe-object "$dict_id" |
+>   jq -c '[.resource_id, (.definition.attributes | .status, .value.template, .value.options.status)]'
 ["text-search-template:public.My%2ETemplate",null,["public","normalize"]]
+["text-search-dictionary:public.My%2EWords","partial",["public","My.Template"],"not_retained"]
 ```

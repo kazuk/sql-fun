@@ -10,11 +10,13 @@ mod operator;
 mod privilege;
 mod sequence;
 mod table;
+mod text_search_dictionary;
 mod text_search_template;
 mod type_definition;
 mod view;
 
 use self::access_method::AccessMethodTarget;
+use self::text_search_dictionary::TextSearchDictionaryTarget;
 use self::text_search_template::TextSearchTemplateTarget;
 
 use self::{
@@ -27,7 +29,7 @@ use crate::session::{
     describe_resolution::{ResolvedTarget, resolve},
     facade::Session,
     resource_id::{
-        ResourceKey, RoutineKind, operator_id, resource_name, resource_type, routine_id,
+        ResourceKey, RoutineKind, name_order, operator_id, resource_name, resource_type, routine_id,
     },
 };
 use ::sql_fun_server_api::{
@@ -106,6 +108,13 @@ fn describe(
             operator::OperatorTarget::from_resolved(catalog, &operator)
                 .map(|target| assemble(wire, &target))
         }
+        (
+            ResourceKey::TextSearchDictionary(_),
+            ResolvedTarget::TextSearchDictionary(dictionary),
+        ) => Some(assemble(
+            wire,
+            &TextSearchDictionaryTarget::new(catalog, dictionary),
+        )),
         (ResourceKey::TextSearchTemplate(_), ResolvedTarget::TextSearchTemplate(template)) => Some(
             assemble(wire, &TextSearchTemplateTarget::new(catalog, template)),
         ),
@@ -173,11 +182,19 @@ mod test_sqlite_description {
         catalog.base_context().local_named_objects(&mut |kind, _| {
             assert!(!matches!(
                 kind,
-                NamedCatalogKind::AccessMethod
+                NamedCatalogKind::TextSearchDictionary
+                    | NamedCatalogKind::AccessMethod
                     | NamedCatalogKind::ForeignDataWrapper
                     | NamedCatalogKind::ForeignServer
             ));
         });
+        let Err(error) = describe(
+            catalog.base_context(),
+            "text-search-dictionary:public.words",
+        ) else {
+            panic!("unexpected dictionary in SQLite");
+        };
+        assert_eq!(::serde_json::to_value(error).unwrap()["code"], -32054);
         assert!(describe(catalog.base_context(), "text-search-template:public.plain").is_err());
         assert!(describe(catalog.base_context(), "access-method:plain").is_err());
         assert!(describe(catalog.base_context(), "foreign-server:plain").is_err());
@@ -378,6 +395,15 @@ fn retained_locations<T>(
     } else {
         retained_subset(locations)
     }
+}
+
+fn qualified_name(name: &FullName) -> Vec<String> {
+    let (catalog, schema, local) = name_order(name);
+    [catalog, schema, Some(local)]
+        .into_iter()
+        .flatten()
+        .map(str::to_owned)
+        .collect()
 }
 
 fn retained_subset<T>(values: Vec<T>) -> DescribeMetadata<Vec<T>> {

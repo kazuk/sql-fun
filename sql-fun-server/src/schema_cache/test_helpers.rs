@@ -167,7 +167,7 @@ connector = 'orders-connector'
         .unwrap()
     }
 
-    pub(super) fn analysis_inputs(&self, datasource: &str) -> (SqlFunArgs, SqlFunMetadata) {
+    pub(crate) fn analysis_inputs(&self, datasource: &str) -> (SqlFunArgs, SqlFunMetadata) {
         let metadata_path = self.directory.path().join("Cargo.toml");
         let metadata = SqlFunMetadataCollection::load_from(&metadata_path).unwrap();
         let args = SqlFunArgs::builder(&HashMap::new())

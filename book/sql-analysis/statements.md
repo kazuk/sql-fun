@@ -467,6 +467,13 @@ from project schemas and extension scripts. An unqualified template is
 created in the first existing schema in the active search path. An
 unqualified callback is resolved through the active routine search path.
 
+When initializing a server schema context, a declaration such as
+`CREATE TEXT SEARCH TEMPLATE mydb.public.words ...` can report
+`unknown database mydb` even when `database-name` is set to `mydb`.
+The template then does not appear in `list-object`. Use the local
+schema-qualified name `public.words` instead
+([#1680](https://github.com/kazuk/sql-fun/issues/1680)).
+
 `LEXIZE` is required and takes four `internal` arguments. Optional `INIT`
 takes one `internal` argument. Both callbacks must return `internal`, and
 their input signatures must match exactly. The options may appear in

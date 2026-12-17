@@ -98,7 +98,8 @@ impl CreateTable {
         };
         context.report_analysis_problem(problem)?;
         let written = TableName::from(FullName::from_ast_name(ast.name())?);
-        let mut table = Self::new(&written, Vec::new(), ast.mode(), ast.temporary(), source);
+        let mut names = Self::constraint_names_from_ast(ast, &context);
+        let mut table = Self::from_ast_with_names(ast, &mut context, source, &mut names, &written)?;
         table.target_rejected = true;
         Ok(AstAndContextPair::new(
             SemAst::create_table(&table),
@@ -188,7 +189,7 @@ mod qualified_target_tests {
     use crate::{
         ast::Dialect,
         context::{BaseParseContext, TableInfoRead},
-        names::FullName,
+        names::{ColumnName, FullName},
         test_helpers::{
             checks,
             scalar_catalog::{scalar_catalog, schema_from_base},
@@ -202,7 +203,8 @@ mod qualified_target_tests {
             "engine": "postgres", "dialect": "postgres", "version": "17",
             "database-name": "db"
         }))?;
-        let base = scalar_catalog(Dialect::postgres()).with_metadata(&metadata);
+        let mut base = scalar_catalog(Dialect::postgres()).with_metadata(&metadata);
+        base.setup_binary(">", "int4", "int4", "bool", true);
         let context = schema_from_base(base, Path::new("dump.sql"));
         let first = checks::apply(context, "CREATE TABLE db.public.table1(id int4)")?;
         let local = FullName::with_schema("public", "table1");
@@ -215,10 +217,18 @@ mod qualified_target_tests {
             .local_named_objects(&mut |_, name| before.push(name.clone()));
         let rejected = checks::apply(
             first.into_context(),
-            "CREATE TABLE otherdb.public.table2(id int4)",
+            "CREATE TABLE otherdb.public.table2(id int4 CHECK (id > 0))",
         )?;
         let failed = rejected.ast().as_create_table().unwrap();
         assert!(failed.target_rejected);
+        let column = ColumnName::from("id");
+        let definition = failed.get_column_at(0).unwrap();
+        assert_eq!(definition.name().as_ref(), Some(&column));
+        let check = definition.constraints()[0].as_check().unwrap();
+        assert_eq!(
+            checks::table_columns(check.expr())?,
+            [(failed.id(), column)]
+        );
         assert!(!failed.declarations_can_apply());
         let context = rejected.into_context();
         assert_eq!(context.problems().len(), 1);

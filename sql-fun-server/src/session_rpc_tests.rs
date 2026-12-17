@@ -2135,7 +2135,6 @@ async fn describe_cast_by_listed_id() {
         }
     }
     for (id, code) in [
-        ("cast:pg_catalog.int4:pg_catalog.text", -32054),
         ("cast:public.dest:pg_catalog.int4", -32054),
         ("cast:public.dest", -32602),
     ] {

@@ -21,6 +21,12 @@ as `CREATE TABLE public.items (id integer)`. An unknown database qualifier
 produces `unknown_database`. The rejected statement leaves the catalog
 unchanged and analysis continues with the next statement.
 
+The same `database-name = "db"` setting lets a column use `db.public.mood`
+or `db.public.mood[]` for the local type `public.mood` or its array. If
+`database-name` is omitted or the qualifier names another database, analysis
+reports `column_type_not_found` and skips the table. This also applies to
+databases listed in `related-database-names`.
+
 PostgreSQL primary-key columns receive non-null metadata. Named and unnamed
 table-level foreign keys, including composite keys, retain source columns,
 selected referenced relation and target columns. Omitting referenced columns

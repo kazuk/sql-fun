@@ -48,6 +48,85 @@ fn enum_references_retain_catalog_identity(
 }
 
 #[test]
+fn column_types_use_the_selected_database_over_a_shared_catalog() -> testresult::TestResult {
+    use crate::{
+        context::{BaseParseContext, MutSourcePathWithSpan, SchemaFileContext},
+        sem::{AnalysisProblem, TypeReference, problem::NameResolution},
+    };
+
+    let parent = test_helpers::postgres("CREATE TYPE public.mood AS ENUM ('ok')")?.freeze();
+    let selected = ::serde_json::from_value(::serde_json::json!({
+        "engine": "postgres", "dialect": "postgres", "version": "17",
+        "database-name": "db", "related-database-names": ["related"]
+    }))?;
+    for metadata in [&selected, parent.metadata()] {
+        let mut context = SchemaFileContext::new(
+            std::path::Path::new("dump.sql"),
+            &parent,
+            parent.get_args(),
+            metadata,
+        );
+        context.set_source_path_with_span(&source_span());
+        let context = test_helpers::apply(
+            context,
+            "CREATE TABLE public.t1(v public.mood); \
+             CREATE TABLE public.t2(v db.public.mood, a db.public.mood[]); \
+             CREATE TABLE public.t3(v otherdb.public.mood); \
+             CREATE TABLE public.t4(v related.public.mood); \
+             CREATE TABLE public.t5(v db.public.absent);",
+        )?;
+        let table = |name| context.get_table_impl(&FullName::with_schema("public", name));
+        let local = table("t1").unwrap();
+        let mut missing = Vec::new();
+        if metadata.database_name().is_some() {
+            let qualified = table("t2").unwrap();
+            let v = ColumnName::from("v");
+            let scalar = local.get_column_def(&v).unwrap().get_type().unwrap();
+            assert_eq!(
+                qualified.get_column_def(&v).unwrap().get_type(),
+                Some(scalar)
+            );
+            let array = TypeReference::bind_catalog_name(
+                &context,
+                &FullName::with_schema("public", "mood"),
+                true,
+            )
+            .unwrap();
+            assert_eq!(
+                qualified
+                    .get_column_def(&ColumnName::from("a"))
+                    .unwrap()
+                    .get_type(),
+                Some(&array)
+            );
+        } else {
+            assert!(table("t2").is_none());
+            missing.extend(["db.public.mood", "db.public.mood"]);
+        }
+        for name in ["t3", "t4", "t5"] {
+            assert!(table(name).is_none());
+        }
+        missing.extend([
+            "otherdb.public.mood",
+            "related.public.mood",
+            "db.public.absent",
+        ]);
+        let problems = context.problems();
+        let names = problems
+            .iter()
+            .map(|problem| match problem {
+                AnalysisProblem::NameResolution(NameResolution::ColumnTypeNotFound(_, _, name)) => {
+                    name.as_str()
+                }
+                other => panic!("unexpected problem {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(names, missing);
+    }
+    Ok(())
+}
+
+#[test]
 fn generated_array_alias_follows_search_path_and_inherited_table_rename() -> testresult::TestResult
 {
     use crate::{context::BaseParseContext, names::SchemaName, sem::TypeReference};

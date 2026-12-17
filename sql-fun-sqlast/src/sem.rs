@@ -300,7 +300,7 @@ pub use {
         },
         alter_table::{AlterTable, AlterView},
         analysis_state::AnalysisState,
-        cast::{CastContext, CastDefinition, ResolvedCast},
+        cast::{CastContext, CastDefinition, CastMethod, ResolvedCast},
         cast_resolution::CastResolution,
         client_type::parse_client_type,
         column_addition::ColumnAddition,

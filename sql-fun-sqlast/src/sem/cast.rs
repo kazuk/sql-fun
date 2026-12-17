@@ -22,12 +22,16 @@ pub struct CastDefinition {
     function: Option<CastFunction>,
 }
 
+/// Conversion mechanism of a declared cast.
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
-pub(crate) enum CastMethod {
+pub enum CastMethod {
+    /// Invoke a conversion function.
     #[serde(rename = "f")]
     Function,
+    /// Reuse the binary representation.
     #[serde(rename = "b")]
     Binary,
+    /// Chain output and input functions.
     #[serde(rename = "i")]
     InOut,
 }
@@ -91,6 +95,21 @@ impl CastDefinition {
         Self {
             function: Some(function),
             ..Self::declared(cast_context, CastMethod::Function)
+        }
+    }
+
+    /// Conversion mechanism recorded on the declaration.
+    #[must_use]
+    pub const fn method(&self) -> Option<CastMethod> {
+        self.method
+    }
+
+    /// Original builtin conversion signature, if recorded.
+    #[must_use]
+    pub fn builtin_signature(&self) -> Option<&str> {
+        match &self.function {
+            Some(CastFunction::Builtin(signature)) => Some(signature),
+            _ => None,
         }
     }
 

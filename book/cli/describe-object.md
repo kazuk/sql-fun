@@ -344,3 +344,20 @@ When `method.status` is `present`, inspect `method.value.kind`:
 A `not_retained` method leaves the mechanism unknown. Casts have no children.
 Creation and ALTER locations are unavailable. SQLite CAST expressions do
 not define catalog objects.
+
+## Rules
+
+PostgreSQL rule names are local to a table or view. Copy the entire ID from
+`sql-fun list-object --kind rule`, including the parent. For example, to inspect
+the rule `"skip:insert"` on `public.items`, run
+`sql-fun describe-object 'rule:public.items:skip%3Ainsert'`.
+
+In `definition.attributes.value`, follow `parent.resource_id` to the current
+table or view. Read `name`, `event` and the effective `activation` mode
+(`ordinary`, `disabled`, `replica` or `always`). The flag `replaces` records
+`OR REPLACE` in the definition. The flag `instead` indicates whether the rule
+substitutes its actions for the original operation.
+
+`has_predicate` indicates a WHERE condition. The `actions` array lists statement
+kinds in order, with `unknown` for an unidentified kind and an empty array for
+DO NOTHING. These summaries omit SQL text. Rule ALTER history is not retained.

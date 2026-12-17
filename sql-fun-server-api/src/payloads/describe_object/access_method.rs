@@ -57,3 +57,17 @@ pub enum DescribeAccessMethodKind {
     /// Index storage.
     Index,
 }
+
+impl DescribeAccessMethodKind {
+    /// Construct the kind for a table access method.
+    #[must_use]
+    pub const fn table() -> Self {
+        Self::Table
+    }
+
+    /// Construct the kind for an index access method.
+    #[must_use]
+    pub const fn index() -> Self {
+        Self::Index
+    }
+}

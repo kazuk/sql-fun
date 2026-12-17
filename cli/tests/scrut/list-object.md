@@ -588,3 +588,19 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >   jq -c '[.resource_id, (.definition.attributes.value | .context, .method.value.kind)]'
 ["cast:public.Cast%2ESource:public.cast_dest","assignment","in_out"]
 ```
+
+## Follow a listed PostgreSQL rule to its parent
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> printf '%s\n' 'CREATE TABLE public."R.X" (id int4);
+> CREATE RULE "r:i" AS ON INSERT TO public."R.X"
+>   DO INSTEAD NOTHING;' >> sqlfun.develop.sql
+> id=$("$SQL_FUN_BIN" list-object --kind rule --json |
+>   jq -r '.[] | select(.resource_id == "rule:public.R%2EX:r%3Ai") |
+>     .resource_id')
+> "$SQL_FUN_BIN" describe-object "$id" |
+>   jq -c '[.resource_id, (.definition.attributes.value |
+>     .parent.resource_id, .event, .instead, .actions)]'
+["rule:public.R%2EX:r%3Ai","table:public.R%2EX","insert",true,[]]
+```

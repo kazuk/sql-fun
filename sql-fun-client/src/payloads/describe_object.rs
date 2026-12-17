@@ -1,5 +1,6 @@
 //! Shared description envelope for schema catalog objects.
 
+mod access_method;
 mod aggregate;
 mod extension;
 mod foreign_data_wrapper;
@@ -12,6 +13,10 @@ mod sequence;
 mod table;
 mod type_definition;
 mod view;
+
+pub use self::access_method::{
+    DescribeAccessMethodAttributes, DescribeAccessMethodDefinition, DescribeAccessMethodKind,
+};
 
 pub use self::privilege::{
     DescribeDeclaredPrivilege, DescribePrivilegeDeclaration, DescribePrivilegeOperation,
@@ -376,6 +381,8 @@ pub enum DescribeDefinition {
     Function(DescribeFunctionDefinition),
     /// An exact operator overload.
     Operator(DescribeOperatorDefinition),
+    /// A database-wide access method.
+    AccessMethod(DescribeAccessMethodDefinition),
     /// A database-wide extension.
     Extension(DescribeExtensionDefinition),
     /// A database-wide foreign data wrapper.

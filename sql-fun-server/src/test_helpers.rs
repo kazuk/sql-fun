@@ -176,6 +176,7 @@ pub(crate) fn cast_request() -> (SchemaProject, ::serde_json::Value) {
         project.home().join("postgres/17/casts.json"),
         r#"{
         "text":{"regclass":{"context":"i","func":"regclass(text)","method":"f"}},
+        "int8":{"int4":{"context":"a","func":"","method":"f"}},
         "regclass":{"int4":{"context":"i","func":"","method":"b","is_prefferd":true}}
     }"#,
     )

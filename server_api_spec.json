@@ -7040,11 +7040,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata27"
+              "$ref": "#/$defs/DescribeMetadata29"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata27"
+              "$ref": "#/$defs/DescribeMetadata29"
             }
           },
           "required": [
@@ -7302,6 +7302,20 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeOperatorDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A declared conversion between two types.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "Cast"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeCastDefinition",
                   "required": [
                     "kind"
                   ]
@@ -10063,6 +10077,297 @@
                       "const": "present"
                     },
                     "value": {
+                      "$ref": "#/$defs/DescribeCastAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeCastAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeCastAttributes": {
+              "description": "Properties of a declared cast.",
+              "type": "object",
+              "properties": {
+                "source": {
+                  "description": "Input type.",
+                  "$ref": "#/$defs/DescribeTypeReference"
+                },
+                "target": {
+                  "description": "Output type.",
+                  "$ref": "#/$defs/DescribeTypeReference"
+                },
+                "context": {
+                  "description": "Permitted use.",
+                  "$ref": "#/$defs/DescribeCastContext"
+                },
+                "method": {
+                  "description": "Conversion mechanism, when retained.",
+                  "$ref": "#/$defs/DescribeMetadata17"
+                }
+              },
+              "required": [
+                "source",
+                "target",
+                "context",
+                "method"
+              ]
+            },
+            "DescribeCastContext": {
+              "description": "Use permitted by the retained cast declaration.",
+              "oneOf": [
+                {
+                  "description": "Implicit conversion preferred during resolution.",
+                  "type": "string",
+                  "const": "preferred_implicit"
+                },
+                {
+                  "description": "Implicit conversion.",
+                  "type": "string",
+                  "const": "implicit"
+                },
+                {
+                  "description": "Assignment conversion.",
+                  "type": "string",
+                  "const": "assignment"
+                },
+                {
+                  "description": "Explicit conversion only.",
+                  "type": "string",
+                  "const": "explicit"
+                },
+                {
+                  "description": "Identity conversion.",
+                  "type": "string",
+                  "const": "no_conversion"
+                }
+              ]
+            },
+            "DescribeMetadata17": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeCastMethod"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeCastMethod"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeCastMethod": {
+              "description": "Retained mechanism and function identity.",
+              "oneOf": [
+                {
+                  "description": "Binary compatible types.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "binary"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "Output followed by input.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "in_out"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "Builtin conversion function.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "builtin_function"
+                    },
+                    "signature": {
+                      "description": "Signature as stored in the builtin catalog.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "signature"
+                  ]
+                },
+                {
+                  "description": "Schema conversion function.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "schema_function"
+                    },
+                    "name": {
+                      "description": "Qualified name components.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "arguments": {
+                      "description": "Ordered argument types identifying the overload.",
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/$defs/DescribeTypeReference"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "name",
+                    "arguments"
+                  ]
+                }
+              ]
+            },
+            "DescribeCastDefinition": {
+              "description": "Typed definition of a cast.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "The retained cast properties.",
+                  "$ref": "#/$defs/DescribeMetadata16"
+                },
+                "children": {
+                  "description": "A cast has no child definitions.",
+                  "$ref": "#/$defs/DescribeMetadata15"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata18": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
                       "$ref": "#/$defs/DescribeTextSearchDictionaryAttributes"
                     }
                   },
@@ -10143,7 +10448,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained text search dictionary properties.",
-                  "$ref": "#/$defs/DescribeMetadata16"
+                  "$ref": "#/$defs/DescribeMetadata18"
                 },
                 "children": {
                   "description": "A text search dictionary has no child definitions.",
@@ -10155,7 +10460,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata17": {
+            "DescribeMetadata19": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10252,7 +10557,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained text search template properties.",
-                  "$ref": "#/$defs/DescribeMetadata17"
+                  "$ref": "#/$defs/DescribeMetadata19"
                 },
                 "children": {
                   "description": "A text search template has no child definitions.",
@@ -10264,7 +10569,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata18": {
+            "DescribeMetadata20": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10371,7 +10676,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained access method properties.",
-                  "$ref": "#/$defs/DescribeMetadata18"
+                  "$ref": "#/$defs/DescribeMetadata20"
                 },
                 "children": {
                   "description": "An access method has no child definitions.",
@@ -10383,7 +10688,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata19": {
+            "DescribeMetadata21": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10498,7 +10803,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the extension's properties.",
-                  "$ref": "#/$defs/DescribeMetadata19"
+                  "$ref": "#/$defs/DescribeMetadata21"
                 },
                 "children": {
                   "description": "An extension has no child definitions.",
@@ -10510,7 +10815,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata20": {
+            "DescribeMetadata22": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10676,7 +10981,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained wrapper properties.",
-                  "$ref": "#/$defs/DescribeMetadata20"
+                  "$ref": "#/$defs/DescribeMetadata22"
                 },
                 "children": {
                   "description": "A foreign data wrapper has no child definitions.",
@@ -10688,7 +10993,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata21": {
+            "DescribeMetadata23": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10772,7 +11077,7 @@
               "properties": {
                 "attributes": {
                   "description": "Always partial because the catalog retains only the wrapper binding.",
-                  "$ref": "#/$defs/DescribeMetadata21"
+                  "$ref": "#/$defs/DescribeMetadata23"
                 },
                 "children": {
                   "description": "A foreign server has no child definitions.",
@@ -10784,7 +11089,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata22": {
+            "DescribeMetadata24": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10883,7 +11188,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the sequence's properties.",
-                  "$ref": "#/$defs/DescribeMetadata22"
+                  "$ref": "#/$defs/DescribeMetadata24"
                 },
                 "children": {
                   "description": "A sequence has no child definitions.",
@@ -10895,7 +11200,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata23": {
+            "DescribeMetadata25": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11095,7 +11400,7 @@
                 "target"
               ]
             },
-            "DescribeMetadata24": {
+            "DescribeMetadata26": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11264,10 +11569,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata23"
+                  "$ref": "#/$defs/DescribeMetadata25"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata24"
+                  "$ref": "#/$defs/DescribeMetadata26"
                 }
               },
               "required": [
@@ -11275,7 +11580,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata25": {
+            "DescribeMetadata27": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11722,7 +12027,7 @@
                 "relation"
               ]
             },
-            "DescribeMetadata26": {
+            "DescribeMetadata28": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11901,10 +12206,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata25"
+                  "$ref": "#/$defs/DescribeMetadata27"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata26"
+                  "$ref": "#/$defs/DescribeMetadata28"
                 }
               },
               "required": [
@@ -11912,7 +12217,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata27": {
+            "DescribeMetadata29": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

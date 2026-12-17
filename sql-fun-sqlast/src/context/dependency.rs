@@ -251,7 +251,9 @@ impl DependencyIdentity {
         Self::ViewColumnDefault(id, column)
     }
 
-    pub(crate) fn cast(source: &TypeReference, target: &TypeReference) -> Self {
+    /// Identify a declared cast by its ordered type pair.
+    #[must_use]
+    pub fn cast(source: &TypeReference, target: &TypeReference) -> Self {
         Self::Cast(Arc::new(CastIdentity {
             source: source.clone(),
             target: target.clone(),

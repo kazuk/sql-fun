@@ -1,6 +1,7 @@
 //! Resolve catalog identities and dispatch to kind-specific description providers.
 
 mod access_method;
+mod cast;
 mod extension;
 mod foreign_data_wrapper;
 mod foreign_server;
@@ -29,7 +30,8 @@ use crate::session::{
     describe_resolution::{ResolvedTarget, resolve},
     facade::Session,
     resource_id::{
-        ResourceKey, RoutineKind, name_order, operator_id, resource_name, resource_type, routine_id,
+        ResourceKey, RoutineKind, cast_id, name_order, operator_id, resource_name, resource_type,
+        routine_id,
     },
 };
 use ::sql_fun_server_api::{
@@ -83,6 +85,12 @@ fn describe(
     wire: &str,
 ) -> Result<DescribeObjectResponse, JsonRpcError> {
     describe_with(catalog, wire, |key, resolved| match (key, resolved) {
+        (ResourceKey::Cast(..), ResolvedTarget::Cast(source, target, definition)) => {
+            Some(assemble(
+                wire,
+                &cast::CastTarget::new(catalog, source, target, definition),
+            ))
+        }
         (ResourceKey::Table(name), ResolvedTarget::Table(table)) => {
             Some(assemble(wire, &TableTarget::new(catalog, name, table)))
         }
@@ -196,6 +204,13 @@ mod test_sqlite_description {
         };
         assert_eq!(::serde_json::to_value(error).unwrap()["code"], -32054);
         assert!(describe(catalog.base_context(), "text-search-template:public.plain").is_err());
+        assert!(
+            describe(
+                catalog.base_context(),
+                "cast:pg_catalog.int4:pg_catalog.text"
+            )
+            .is_err()
+        );
         assert!(describe(catalog.base_context(), "access-method:plain").is_err());
         assert!(describe(catalog.base_context(), "foreign-server:plain").is_err());
         assert!(describe(catalog.base_context(), "extension:plain").is_err());
@@ -528,6 +543,15 @@ fn reference(
             let kind = relation_token(catalog.object_kind(name)?);
             (kind, name)
         }
+        DependencyIdentity::Cast(pair) => {
+            let id = cast_id(
+                &resource_type(Some(pair.source()), catalog),
+                &resource_type(Some(pair.target()), catalog),
+            );
+            return Some(DescribeReference::Object(DescribeObjectReference::from(
+                id.as_str(),
+            )));
+        }
         DependencyIdentity::GeneratedColumn(..)
         | DependencyIdentity::Opaque(_)
         | DependencyIdentity::Collation(_)
@@ -538,7 +562,6 @@ fn reference(
         | DependencyIdentity::OperatorFamily(_)
         | DependencyIdentity::OperatorFamilySortMembers(_)
         | DependencyIdentity::InlineCheck(..)
-        | DependencyIdentity::Cast(_)
         | DependencyIdentity::OperatorClass(..)
         | DependencyIdentity::Rule(_)
         | DependencyIdentity::Trigger(_) => return None,

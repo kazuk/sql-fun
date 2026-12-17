@@ -2308,3 +2308,106 @@ async fn describe_rule_by_listed_parent_and_name() {
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_trigger_by_listed_parent_and_name() {
+    let project = SchemaProject::new();
+    std::fs::write(
+        project.home().join("postgres/17/pg_type.json"),
+        r#"[
+        {"schema":"pg_catalog","name":"int4","collatable":false},
+        {"schema":"pg_catalog","name":"trigger","collatable":false}
+    ]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.builtin_sql(),
+        r#"
+        CREATE TABLE public.items (id int4);
+        CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+        CREATE TRIGGER "log:id" BEFORE DELETE ON public.items EXECUTE FUNCTION public.audit();
+        CREATE TRIGGER removed AFTER INSERT ON public.items EXECUTE FUNCTION public.audit();
+        CREATE TRIGGER inherited AFTER DELETE ON public.items EXECUTE FUNCTION public.audit();
+    "#,
+    )
+    .unwrap();
+    let request = project.rpc_request(r#"
+        DROP TRIGGER removed ON public.items;
+        CREATE OR REPLACE TRIGGER "log:id" AFTER UPDATE OF id ON public.items
+          FOR EACH ROW WHEN (NEW.id IS NOT NULL) EXECUTE FUNCTION public.audit('changed');
+        CREATE TABLE public."Other.Items" (id int4);
+        CREATE TRIGGER "log:id" BEFORE INSERT ON public."Other.Items" EXECUTE FUNCTION public.audit();
+    "#);
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({
+                "context_handle":context, "object_kinds":["Trigger"]
+            }),
+        )
+        .await;
+    let items = listed["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{initialized} {listed}"));
+    assert_eq!(items.len(), 2, "{listed}");
+    for item in items {
+        let id = item["resource_id"].as_str().unwrap();
+        let reply = connection.describe_object(context, id).await;
+        let result = &reply["result"];
+        assert_eq!(result["resource_id"], id, "{reply}");
+        assert_eq!(result["creation"]["status"], "present");
+        assert_eq!(result["alterations"]["status"], "not_retained");
+        let attrs = &result["definition"]["attributes"]["value"];
+        let event = &result["definition"]["children"]["value"]["events"][0];
+        if id == "trigger:public.items:public.log%3Aid" {
+            assert_eq!(attrs["timing"], "after");
+            assert_eq!(attrs["has_predicate"], true);
+            assert_eq!(attrs["function"]["arguments"][0], "changed");
+            assert_eq!(event["columns"][0]["resolved"], true);
+            assert!(
+                result["dependencies"]["value"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r["resource_id"] == "table:public.items"),
+                "{reply}"
+            );
+            let parent = connection
+                .describe_object(context, "table:public.items")
+                .await;
+            assert!(
+                parent["result"]["dependents"]["value"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r["resource_id"] == id),
+                "{parent}"
+            );
+        } else {
+            assert_eq!(id, "trigger:public.Other%2EItems:public.log%3Aid");
+            assert_eq!(attrs["target"][1], "Other.Items");
+            assert_eq!(event["kind"], "insert");
+            assert_eq!(attrs["has_predicate"], false);
+        }
+    }
+    let inherited = "trigger:public.items:public.inherited";
+    assert_eq!(
+        connection.describe_object(context, inherited).await["result"]["resource_id"],
+        inherited
+    );
+    for id in [
+        "trigger:public.items:public.removed",
+        "trigger:public.items:wrong.inherited",
+    ] {
+        assert_eq!(
+            connection.describe_object(context, id).await["error"]["code"],
+            -32054
+        );
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}

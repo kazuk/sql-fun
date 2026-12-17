@@ -33,6 +33,7 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 > jq -r '.[].resource_id'
 type:pg_catalog.int4
 type:pg_catalog.internal
+type:pg_catalog.trigger
 type:pg_catalog.void
 ```
 
@@ -603,4 +604,22 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >   jq -c '[.resource_id, (.definition.attributes.value |
 >     .parent.resource_id, .event, .instead, .actions)]'
 ["rule:public.R%2EX:r%3Ai","table:public.R%2EX","insert",true,[]]
+```
+
+## Describe a listed PostgreSQL trigger
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> cat > sqlfun.develop.sql <<'SQL'
+> CREATE TABLE public.entries(id int4);
+> CREATE FUNCTION public.audit_row() RETURNS trigger
+>   LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+> CREATE TRIGGER "log:id" AFTER INSERT ON public.entries
+>   FOR EACH ROW EXECUTE FUNCTION public.audit_row('added');
+> SQL
+> id=$("$SQL_FUN_BIN" list-object --kind trigger --json | jq -r '.[0].resource_id')
+> "$SQL_FUN_BIN" describe-object "$id" |
+>   jq -c '[.resource_id, (.definition.attributes.value |
+>     .timing, .granularity, .function.arguments)]'
+["trigger:public.entries:public.log%3Aid","after","row",["added"]]
 ```

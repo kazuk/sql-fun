@@ -2,7 +2,7 @@ mod ast;
 
 use crate::{
     ast::Dialect,
-    context::{bind_trigger_relation, trigger_relation_name},
+    context::{BaseParseContext, bind_trigger_relation, trigger_relation_name},
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnDrop, ColumnRename,
@@ -434,7 +434,10 @@ impl TriggerConstraint {
         }
     }
     /// Referenced relation identity.
-    pub fn relation<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a FullName> {
+    pub fn relation<'a>(
+        &'a self,
+        context: &'a (impl BaseParseContext + ?Sized),
+    ) -> Option<&'a FullName> {
         trigger_relation_name(self.relation.as_ref()?, context)
     }
     /// Whether firing can be deferred.
@@ -470,7 +473,10 @@ impl TriggerTransition {
         self.new
     }
     /// Relation supplying the transition row type.
-    pub fn relation<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a FullName> {
+    pub fn relation<'a>(
+        &'a self,
+        context: &'a (impl BaseParseContext + ?Sized),
+    ) -> Option<&'a FullName> {
         trigger_relation_name(&self.relation, context)
     }
 }
@@ -790,7 +796,10 @@ impl CreateTrigger {
     }
 
     /// Current catalog name of the owning relation.
-    pub fn target<'a>(&'a self, context: &'a impl ParseContext) -> Option<&'a FullName> {
+    pub fn target<'a>(
+        &'a self,
+        context: &'a (impl BaseParseContext + ?Sized),
+    ) -> Option<&'a FullName> {
         trigger_relation_name(self.target_binding()?, context)
     }
     /// Trigger firing time.

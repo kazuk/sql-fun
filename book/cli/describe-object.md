@@ -362,3 +362,23 @@ substitutes its actions for the original operation.
 kinds in order. For DO NOTHING the array is empty. If analysis could not retain
 a statement kind, its position contains `unknown` and the attributes status is
 `partial`. These summaries omit SQL text. Rule ALTER history is not retained.
+
+## Triggers
+
+Copy the complete ID from `sql-fun list-object --kind trigger`. PostgreSQL
+allows the same trigger name on different relations, so the ID includes
+the owning table or view. For example, a trigger named `"log:id"` on
+`public.entries` can be inspected with
+`sql-fun describe-object 'trigger:public.entries:public.log%3Aid'`.
+SQLite triggers are schema-scoped. Their IDs use `!` in the parent position.
+
+The attributes show the trigger and target names as arrays of identifier
+components, firing time, row or statement granularity, creation options and
+whether a WHEN condition exists. PostgreSQL descriptions also include the
+activation mode, function name and arguments, and applicable constraint
+settings. ALTER locations are not retained.
+
+The children list events and UPDATE OF columns in order. A SQLite column
+that did not resolve has `resolved: false`. PostgreSQL transition aliases
+identify old or new rows. SQLite bodies list command kinds in execution
+order. These summaries omit the SQL text of conditions and commands.

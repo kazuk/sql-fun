@@ -4,8 +4,10 @@ use crate::sem::ColumnConstraintTrait;
 use crate::sem::TableExpression;
 mod ddl;
 mod generated_sequences;
+mod relation;
 pub use self::column_def::{ColumnCollation, ColumnDefinition};
 pub(crate) use self::generated_sequences::GeneratedSequences;
+pub use self::relation::{RangeComponent, TablePartitionBound};
 use crate::{
     ast::{CreateTableMode, Dialect},
     context::{GetSourcePathWithSpan, ParseContext},
@@ -507,6 +509,7 @@ pub struct CreateTable {
     owner: Option<OwnerSpecification>,
     cluster_on: Option<String>,
     access_method: Option<String>,
+    relation: Option<Box<relation::Relation>>,
     partitioned: bool,
     partition: bool,
     row_security_enabled: bool,
@@ -770,6 +773,7 @@ impl CreateTable {
     /// Whether analyzed declarations and generated sequences permit catalog application.
     pub(crate) fn declarations_can_apply(&self) -> bool {
         !self.generated_sequences_rejected
+            && self.relation.as_ref().is_none_or(|r| r.valid())
             && self.columns.declarations_can_apply()
             && self.constraints.values().all(|constraint| {
                 if let Constraint::Foreign(key) = constraint {
@@ -872,6 +876,7 @@ impl CreateTable {
             row_type_privilege_declarations: Vec::new(),
             cluster_on: Default::default(),
             access_method: None,
+            relation: None,
             partitioned: false,
             partition: false,
             row_security_enabled: false,
@@ -1596,6 +1601,7 @@ impl CreateTable {
             .values_mut()
             .filter_map(Constraint::retained_check_mut)
             .chain(self.columns.expressions_mut())
+            .chain(self.relation.iter_mut().flat_map(|r| r.expressions_mut()))
     }
 
     pub(crate) fn table_check_expressions(&self) -> impl Iterator<Item = (&str, &TableExpression)> {

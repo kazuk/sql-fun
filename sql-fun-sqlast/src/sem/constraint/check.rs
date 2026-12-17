@@ -131,6 +131,9 @@ impl CheckConstraint {
     pub(crate) const fn bind_foreign_row(&mut self) {
         self.table = None;
     }
+    pub(crate) const fn bind_child(&mut self, id: TableId) {
+        self.table = Some(id);
+    }
     /// Local table binding, absent for foreign rows and missing targets.
     pub const fn table_id(&self) -> Option<TableId> {
         self.table

@@ -27,7 +27,7 @@ impl DependentTable {
         Self::registration(id, DependencyKind::ExtensionMember)
     }
 
-    fn registration(id: TableId, kind: DependencyKind) -> DependencyRegistration {
+    pub(super) fn registration(id: TableId, kind: DependencyKind) -> DependencyRegistration {
         DependencyRegistration::new(
             DependencyIdentity::Table(id),
             kind,
@@ -771,6 +771,20 @@ impl TableInfoWrite for SchemaFileContext {
                     DependencyIdentity::AccessMethod(method.to_owned()),
                     DependentTable::registration(table.id(), DependencyKind::Normal),
                 );
+            }
+            let kind = if table.is_partition() {
+                DependencyKind::Owned
+            } else {
+                DependencyKind::Normal
+            };
+            let action = DependentTable::registration(table.id(), kind);
+            for parent in table.parents() {
+                self.register_dependency(parent.clone(), action.clone());
+            }
+            if let Some(ty) = table.of_type()
+                && let Some(target) = self.inner.catalog.catalog_type_dependency(ty)
+            {
+                self.register_dependency(target, action);
             }
             self.inner.catalog.register_table_column_types(table);
         }

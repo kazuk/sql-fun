@@ -16,7 +16,7 @@ use crate::{
             SchemaCatalog,
             func_info::DependentRoutine,
             sequence_info::ColumnDefault,
-            table_info::{DependentColumn, NamedCheck, UnnamedCheck},
+            table_info::{DependentColumn, DependentTable, NamedCheck, UnnamedCheck},
             type_info::CompositeAttribute,
             view_info::DependentView,
         },
@@ -753,6 +753,13 @@ impl SchemaCatalog {
         target: DependencyIdentity,
         dependent: &DependencyIdentity,
     ) {
+        if let DependencyIdentity::Table(id) = dependent {
+            self.register_dependency(
+                target,
+                DependentTable::registration(*id, DependencyKind::Normal),
+            );
+            return;
+        }
         let action: Arc<dyn CatalogDependent> = match dependent {
             DependencyIdentity::Column(name, column) => {
                 Arc::new(CompositeAttribute::new(name.clone(), column.clone()))
@@ -1177,6 +1184,11 @@ fn table_expressions(table: &CreateTable) -> Vec<(DependencyIdentity, &TableExpr
             )
         })
         .collect();
+    expressions.extend(
+        table
+            .partition_expressions()
+            .map(|expr| (DependencyIdentity::Table(id), expr)),
+    );
     for (name, column) in table.declared_columns().named_columns() {
         if let Some(default) = column.retained_default() {
             expressions.push((DependencyIdentity::ColumnDefault(id, name.clone()), default));

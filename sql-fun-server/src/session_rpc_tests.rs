@@ -2092,6 +2092,7 @@ async fn describe_cast_by_listed_id() {
     connection.authenticate().await;
     let init = connection.rpc("initialize_schema_context", &request).await;
     let context = &init["result"]["context_handle"];
+    assert_dropped_cast_hidden(&mut connection, context, request.clone()).await;
     request["schema_level"] = ::serde_json::json!("builtin");
     let builtin = connection.rpc("initialize_schema_context", &request).await;
     let base = &builtin["result"]["context_handle"];
@@ -2179,6 +2180,30 @@ async fn describe_cast_by_listed_id() {
     }
     connection.end_requests().await;
     connection.finish().await.unwrap();
+}
+
+async fn assert_dropped_cast_hidden(
+    connection: &mut heavy::Connection,
+    context: &::serde_json::Value,
+    mut request: ::serde_json::Value,
+) {
+    request["schema_level"] = ::serde_json::json!("default");
+    let parent = connection.rpc("initialize_schema_context", &request).await;
+    let parent_handle = &parent["result"]["context_handle"];
+    let list = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({"context_handle":parent_handle,"object_kinds":["Cast"]}),
+        )
+        .await;
+    let id = list["result"]["items"][0]["resource_id"].as_str().unwrap();
+    assert_eq!(id, "cast:pg_catalog.int4:pg_catalog.text");
+    let dropped = connection.describe_object(context, id).await;
+    assert_eq!(dropped["error"]["code"], -32054, "{dropped}");
+    let original = connection.describe_object(parent_handle, id).await;
+    let attrs = &original["result"]["definition"]["attributes"]["value"];
+    assert_eq!(attrs["context"], "explicit", "{original}");
+    assert_eq!(attrs["method"]["value"]["kind"], "in_out");
 }
 
 #[tokio::test(flavor = "multi_thread")]

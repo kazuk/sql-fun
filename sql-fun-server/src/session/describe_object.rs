@@ -45,7 +45,10 @@ use ::sql_fun_server_api::{
 };
 use ::sql_fun_sqlast::{
     ast::ObjectKind,
-    context::{BaseParseContext, GetSourcePathWithSpan, dependency::DependencyIdentity},
+    context::{
+        BaseParseContext, GetSourcePathWithSpan,
+        dependency::{CastIdentity, DependencyIdentity},
+    },
     names::{ColumnName, FullName},
     sem::{
         Kind, OperatorIdentity, OwnershipIdentity, SourcePathWithSpan, TableId, TypeReference,
@@ -543,15 +546,7 @@ fn reference(
             let kind = relation_token(catalog.object_kind(name)?);
             (kind, name)
         }
-        DependencyIdentity::Cast(pair) => {
-            let id = cast_id(
-                &resource_type(Some(pair.source()), catalog),
-                &resource_type(Some(pair.target()), catalog),
-            );
-            return Some(DescribeReference::Object(DescribeObjectReference::from(
-                id.as_str(),
-            )));
-        }
+        DependencyIdentity::Cast(pair) => return Some(cast_reference(catalog, pair)),
         DependencyIdentity::GeneratedColumn(..)
         | DependencyIdentity::Opaque(_)
         | DependencyIdentity::Collation(_)
@@ -598,6 +593,14 @@ fn view_column_reference(
         &format!("{kind}:{}", resource_name(name)),
         column.as_str(),
     )))
+}
+
+fn cast_reference(catalog: &dyn BaseParseContext, pair: &CastIdentity) -> DescribeReference {
+    let id = cast_id(
+        &resource_type(Some(pair.source()), catalog),
+        &resource_type(Some(pair.target()), catalog),
+    );
+    DescribeReference::Object(DescribeObjectReference::from(id.as_str()))
 }
 
 fn operator_reference(

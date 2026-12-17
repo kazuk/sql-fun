@@ -181,7 +181,13 @@ pub(crate) fn cast_request() -> (SchemaProject, ::serde_json::Value) {
     }"#,
     )
     .unwrap();
+    std::fs::write(
+        project.builtin_sql(),
+        "CREATE CAST (int4 AS text) WITH INOUT;",
+    )
+    .unwrap();
     let request = project.rpc_request(r#"
+        DROP CAST (int4 AS text);
         CREATE TYPE public."A.B" AS ENUM ('x');
         CREATE TYPE public.dest AS ENUM ('y');
         CREATE FUNCTION public.convert(public."A.B") RETURNS public.dest LANGUAGE SQL AS 'SELECT NULL::public.dest';

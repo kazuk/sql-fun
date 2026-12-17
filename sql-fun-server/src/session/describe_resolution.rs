@@ -301,6 +301,9 @@ fn cast<'a>(
                     .into_iter()
                     .filter(|key| target.matches(key, catalog))
                     .filter_map(move |target| {
+                        if !catalog.has_declared_cast(&source, &target) {
+                            return None;
+                        }
                         layer
                             .local_declared_cast(&source, &target)
                             .map(|entry| ResolvedTarget::Cast(source.clone(), target, entry))

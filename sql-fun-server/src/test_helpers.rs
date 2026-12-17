@@ -168,3 +168,32 @@ pub(crate) fn foreign_data_wrapper_project() -> SchemaProject {
     .unwrap();
     project
 }
+
+/// Prepare declared casts with builtin, inherited and project identities.
+pub(crate) fn cast_request() -> (SchemaProject, ::serde_json::Value) {
+    let project = sequence_default_project();
+    std::fs::write(
+        project.home().join("postgres/17/casts.json"),
+        r#"{
+        "text":{"regclass":{"context":"i","func":"regclass(text)","method":"f"}},
+        "regclass":{"int4":{"context":"i","func":"","method":"b","is_prefferd":true}}
+    }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.builtin_sql(),
+        "CREATE CAST (int4 AS text) WITH INOUT;",
+    )
+    .unwrap();
+    let request = project.rpc_request(r#"
+        DROP CAST (int4 AS text);
+        CREATE TYPE public."A.B" AS ENUM ('x');
+        CREATE TYPE public.dest AS ENUM ('y');
+        CREATE FUNCTION public.convert(public."A.B") RETURNS public.dest LANGUAGE SQL AS 'SELECT NULL::public.dest';
+        CREATE FUNCTION public.convert(int4) RETURNS public.dest LANGUAGE SQL AS 'SELECT NULL::public.dest';
+        CREATE CAST (public."A.B" AS public.dest) WITH FUNCTION public.convert(public."A.B") AS ASSIGNMENT;
+        CREATE CAST (public.dest AS public."A.B") WITH INOUT;
+        CREATE CAST (public."A.B" AS int4[]) WITH INOUT AS IMPLICIT;
+    "#);
+    (project, request)
+}

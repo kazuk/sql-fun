@@ -2,7 +2,7 @@ use crate::{
     Api,
     schema_cache::test_helpers::SchemaProject,
     test_helpers::{
-        assert_layered_source_locations, foreign_data_wrapper_project, heavy,
+        assert_layered_source_locations, cast_request, foreign_data_wrapper_project, heavy,
         sequence_default_project, text_search_template_request,
     },
 };
@@ -2044,6 +2044,108 @@ async fn describe_text_search_dictionary_by_listed_id() {
                 .await;
             assert_eq!(absent["error"]["code"], -32054, "{absent}");
         }
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_cast_by_listed_id() {
+    let (_project, mut request) = cast_request();
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let init = connection.rpc("initialize_schema_context", &request).await;
+    let context = &init["result"]["context_handle"];
+    request["schema_level"] = ::serde_json::json!("builtin");
+    let builtin = connection.rpc("initialize_schema_context", &request).await;
+    let base = &builtin["result"]["context_handle"];
+    for (handle, count) in [(context, 3), (base, 2)] {
+        let list = connection
+            .rpc(
+                "list_object",
+                &::serde_json::json!({"context_handle":handle,"object_kinds":["Cast"]}),
+            )
+            .await;
+        let items = list["result"]["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{init} {builtin} {list}"));
+        assert_eq!(items.len(), count, "{init} {list}");
+        for item in items {
+            let id = &item["resource_id"];
+            let reply = connection
+                .rpc(
+                    "describe_object",
+                    &::serde_json::json!({"context_handle":context,"resource_id":id}),
+                )
+                .await;
+            let result = &reply["result"];
+            assert_eq!(&result["resource_id"], id, "{reply}");
+            assert_eq!(result["creation"]["status"], "not_retained");
+            assert_eq!(result["definition"]["children"]["status"], "absent");
+            let attrs = &result["definition"]["attributes"]["value"];
+            let method = &attrs["method"]["value"];
+            match id.as_str().unwrap() {
+                "cast:public.A%2EB:public.dest" => {
+                    assert_eq!(attrs["context"], "assignment");
+                    assert_eq!(method["kind"], "schema_function");
+                    assert_eq!(method["name"], ::serde_json::json!(["public", "convert"]));
+                    assert_eq!(method["arguments"][0]["resource_id"], "type:public.A%2EB");
+                    let function = result["dependencies"]["value"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find_map(|edge| {
+                            edge["resource_id"]
+                                .as_str()
+                                .filter(|key| key.starts_with("func:"))
+                        })
+                        .unwrap();
+                    let reverse = connection
+                        .rpc(
+                            "describe_object",
+                            &::serde_json::json!({"context_handle":context,"resource_id":function}),
+                        )
+                        .await;
+                    assert!(
+                        reverse["result"]["dependents"]["value"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|edge| &edge["resource_id"] == id),
+                        "{reverse}"
+                    );
+                }
+                "cast:public.dest:public.A%2EB" => {
+                    assert_eq!(attrs["context"], "explicit");
+                    assert_eq!(method["kind"], "in_out");
+                }
+                "cast:public.A%2EB:pg_catalog.int4[]" => {
+                    assert_eq!(attrs["target"]["array"], true);
+                    assert_eq!(attrs["context"], "implicit");
+                }
+                "cast:pg_catalog.regclass:pg_catalog.int4" => {
+                    assert_eq!(attrs["context"], "preferred_implicit");
+                    assert_eq!(method["kind"], "binary");
+                }
+                "cast:pg_catalog.text:pg_catalog.regclass" => {
+                    assert_eq!(method["signature"], "regclass(text)");
+                }
+                _ => panic!("{reply}"),
+            }
+        }
+    }
+    for (id, code) in [
+        ("cast:pg_catalog.int4:pg_catalog.text", -32054),
+        ("cast:public.dest:pg_catalog.int4", -32054),
+        ("cast:public.dest", -32602),
+    ] {
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle":context,"resource_id":id}),
+            )
+            .await;
+        assert_eq!(reply["error"]["code"], code, "{reply}");
     }
     connection.end_requests().await;
     connection.finish().await.unwrap();

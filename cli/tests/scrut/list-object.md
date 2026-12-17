@@ -571,3 +571,20 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 ["text-search-template:public.My%2ETemplate",null,["public","normalize"]]
 ["text-search-dictionary:public.My%2EWords","partial",["public","My.Template"],"not_retained"]
 ```
+
+## Describe a listed cast
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> cat >> sqlfun.develop.sql <<'SQL'
+> CREATE TYPE public."Cast.Source" AS ENUM ('one');
+> CREATE TYPE public.cast_dest AS ENUM ('two');
+> CREATE CAST (public."Cast.Source" AS public.cast_dest) WITH INOUT AS ASSIGNMENT;
+> SQL
+> cast_id=$("$SQL_FUN_BIN" list-object --kind cast --json |
+>   jq -r '.[] | select(.resource_id ==
+>     "cast:public.Cast%2ESource:public.cast_dest") | .resource_id')
+> "$SQL_FUN_BIN" describe-object "$cast_id" |
+>   jq -c '[.resource_id, (.definition.attributes.value | .context, .method.value.kind)]'
+["cast:public.Cast%2ESource:public.cast_dest","assignment","in_out"]
+```

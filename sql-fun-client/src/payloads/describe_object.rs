@@ -2,6 +2,7 @@
 
 mod access_method;
 mod aggregate;
+mod cast;
 mod extension;
 mod foreign_data_wrapper;
 mod foreign_server;
@@ -11,6 +12,9 @@ mod operator;
 mod privilege;
 mod sequence;
 mod table;
+pub use self::cast::{
+    DescribeCastAttributes, DescribeCastContext, DescribeCastDefinition, DescribeCastMethod,
+};
 mod text_search_dictionary;
 mod text_search_template;
 mod type_definition;
@@ -389,6 +393,8 @@ pub enum DescribeDefinition {
     Function(DescribeFunctionDefinition),
     /// An exact operator overload.
     Operator(DescribeOperatorDefinition),
+    /// A declared conversion between two types.
+    Cast(DescribeCastDefinition),
     /// A PostgreSQL text search dictionary.
     TextSearchDictionary(DescribeTextSearchDictionaryDefinition),
     /// A PostgreSQL text search template.

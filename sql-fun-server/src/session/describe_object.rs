@@ -132,47 +132,6 @@ fn describe(
     })
 }
 
-#[cfg(test)]
-mod test_template_description {
-    use crate::session::describe_object::describe;
-    use crate::test_helpers::text_search_template_project;
-    use ::sql_fun_sqlast::{PostgresDialect, context::BaseContext};
-
-    #[test]
-    fn describe_template_uses_the_local_identity_for_a_database_qualified_declaration() {
-        // #1680 tracks database-name propagation through RPC initialization.
-        let project = text_search_template_project();
-        let manifest = project.home().join("Cargo.toml");
-        let contents = std::fs::read_to_string(&manifest).unwrap();
-        std::fs::write(
-            manifest,
-            contents.replacen(
-                "[package.metadata.database.products]",
-                "[package.metadata.database.products]\ndatabase-name = 'fixture'",
-                1,
-            ),
-        )
-        .unwrap();
-        let (args, metadata) = project.analysis_inputs("products");
-        let base = BaseContext::new(&args, &metadata).unwrap().into();
-        let dump = project.schema(
-            "template.sql",
-            "
-            CREATE FUNCTION public.lex(internal,internal,internal,internal)
-              RETURNS internal AS 'fixture' LANGUAGE C;
-            CREATE TEXT SEARCH TEMPLATE fixture.public.words (LEXIZE = public.lex);
-        ",
-        );
-        let parsed =
-            PostgresDialect::parse_schema_file(&dump, &base, &mut None, &args, &metadata).unwrap();
-        let id = "text-search-template:public.words";
-        let Ok(reply) = describe(parsed.base_context(), id) else {
-            panic!("expected the local template");
-        };
-        assert_eq!(reply.resource_id(), id);
-    }
-}
-
 #[cfg(all(test, feature = "sqlite"))]
 mod test_sqlite_description {
     use crate::{

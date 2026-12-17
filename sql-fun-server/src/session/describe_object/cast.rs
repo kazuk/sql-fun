@@ -48,14 +48,12 @@ impl<'a> CastTarget<'a> {
             CastMethod::InOut => Some(DescribeCastMethod::InOut),
             CastMethod::Function => {
                 if let Some(signature) = self.definition.builtin_signature() {
-                    return Some(DescribeCastMethod::BuiltinFunction {
-                        signature: signature.to_owned(),
-                    });
+                    return Some(DescribeCastMethod::builtin_function(signature));
                 }
                 let function = self.definition.schema_function()?;
-                Some(DescribeCastMethod::SchemaFunction {
-                    name: qualified_name(function.name()),
-                    arguments: function
+                Some(DescribeCastMethod::schema_function(
+                    qualified_name(function.name()),
+                    function
                         .arguments()?
                         .iter()
                         .map(|arg| {
@@ -63,7 +61,7 @@ impl<'a> CastTarget<'a> {
                                 .map(|ty| type_reference(self.catalog, ty, None))
                         })
                         .collect(),
-                })
+                ))
             }
         }
     }
@@ -134,8 +132,8 @@ impl DescribeTarget for CastTarget<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CastTarget, DescribeTarget};
     use crate::schema_cache::test_helpers::SchemaProject;
+    use crate::session::describe_object::{DescribeTarget, cast::CastTarget};
     use ::sql_fun_sqlast::{
         names::FullName,
         sem::{CastContext, CastDefinition, TypeReference},

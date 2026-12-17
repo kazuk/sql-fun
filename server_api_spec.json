@@ -10615,15 +10615,11 @@
                     "kind": {
                       "type": "string",
                       "const": "builtin_function"
-                    },
-                    "signature": {
-                      "description": "Signature as stored in the builtin catalog.",
-                      "type": "string"
                     }
                   },
+                  "$ref": "#/$defs/DescribeCastBuiltinFunction",
                   "required": [
-                    "kind",
-                    "signature"
+                    "kind"
                   ]
                 },
                 {
@@ -10633,35 +10629,54 @@
                     "kind": {
                       "type": "string",
                       "const": "schema_function"
-                    },
-                    "name": {
-                      "description": "Qualified name components.",
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "arguments": {
-                      "description": "Ordered argument types identifying the overload.",
-                      "type": "array",
-                      "items": {
-                        "anyOf": [
-                          {
-                            "$ref": "#/$defs/DescribeTypeReference"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      }
                     }
                   },
+                  "$ref": "#/$defs/DescribeCastSchemaFunction",
                   "required": [
-                    "kind",
-                    "name",
-                    "arguments"
+                    "kind"
                   ]
                 }
+              ]
+            },
+            "DescribeCastBuiltinFunction": {
+              "description": "Original conversion function signature from the builtin catalog.",
+              "type": "object",
+              "properties": {
+                "signature": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "signature"
+              ]
+            },
+            "DescribeCastSchemaFunction": {
+              "description": "Qualified conversion function name and ordered overload arguments.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "arguments": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/DescribeTypeReference"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "arguments"
               ]
             },
             "DescribeCastDefinition": {

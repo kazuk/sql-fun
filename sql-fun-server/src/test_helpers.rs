@@ -5,8 +5,8 @@ pub(crate) mod heavy;
 pub(crate) mod lint_expectations;
 pub(crate) mod pid_file;
 
-/// Include the internal pseudo-type required by template callbacks.
-pub(crate) fn text_search_template_project() -> SchemaProject {
+/// Prepare parent and project layers with inherited and masked templates.
+pub(crate) fn text_search_template_request() -> (SchemaProject, ::serde_json::Value) {
     let project = SchemaProject::new();
     std::fs::write(
         project.home().join("postgres/17/pg_type.json"),
@@ -16,12 +16,6 @@ pub(crate) fn text_search_template_project() -> SchemaProject {
         ]"#,
     )
     .unwrap();
-    project
-}
-
-/// Prepare parent and project layers with inherited and masked templates.
-pub(crate) fn text_search_template_request() -> (SchemaProject, ::serde_json::Value) {
-    let project = text_search_template_project();
     std::fs::write(
         project.builtin_sql(),
         r#"

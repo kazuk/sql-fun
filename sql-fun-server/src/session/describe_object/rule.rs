@@ -75,16 +75,17 @@ impl DescribeTarget for RuleTarget<'_> {
             ActivationMode::Always => DescribeRuleActivation::always(),
             ActivationMode::Replica => DescribeRuleActivation::replica(),
         };
-        Ok(DescribeMetadata::Present(DescribeRuleAttributes::new(
+        let attributes = DescribeRuleAttributes::new(
             DescribeObjectReference::from(parent.as_str()),
             rule.identity().name().name().as_str(),
             event,
             activation,
-            rule.replaces(),
-            rule.instead(),
-            rule.predicate().is_some(),
             rule.actions().iter().map(action_kind).collect(),
-        )))
+        )
+        .with_replaces(rule.replaces())
+        .with_instead(rule.instead())
+        .with_has_predicate(rule.predicate().is_some());
+        Ok(rule_attributes(attributes))
     }
 
     fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
@@ -121,5 +122,48 @@ const fn action_kind(action: &SemAst) -> DescribeRuleAction {
         SemAst::UpdateStatement(_) => DescribeRuleAction::update(),
         SemAst::DeleteStatement(_) => DescribeRuleAction::delete(),
         _ => DescribeRuleAction::unknown(),
+    }
+}
+
+fn rule_attributes(attributes: DescribeRuleAttributes) -> DescribeMetadata<DescribeRuleAttributes> {
+    if attributes
+        .actions()
+        .iter()
+        .any(|action| matches!(action, DescribeRuleAction::Unknown))
+    {
+        DescribeMetadata::Partial(attributes)
+    } else {
+        DescribeMetadata::Present(attributes)
+    }
+}
+
+#[cfg(test)]
+mod test_rule_attributes {
+    use crate::session::describe_object::rule::{action_kind, rule_attributes};
+    use ::sql_fun_server_api::payloads::{
+        DescribeMetadata, DescribeObjectReference, DescribeRuleAction, DescribeRuleActivation,
+        DescribeRuleAttributes, DescribeRuleEvent,
+    };
+    use ::sql_fun_sqlast::sem::SemAst;
+
+    #[test]
+    fn unresolved_action_preserves_position_and_marks_attributes_partial() {
+        let attributes = DescribeRuleAttributes::new(
+            DescribeObjectReference::from("table:public.items"),
+            "audit",
+            DescribeRuleEvent::update(),
+            DescribeRuleActivation::ordinary(),
+            vec![
+                DescribeRuleAction::insert(),
+                action_kind(&SemAst::UnresolvedStatement),
+            ],
+        );
+        let DescribeMetadata::Partial(summary) = rule_attributes(attributes) else {
+            panic!("an unresolved statement leaves the action summary incomplete");
+        };
+        assert!(matches!(
+            summary.actions().as_slice(),
+            [DescribeRuleAction::Insert, DescribeRuleAction::Unknown]
+        ));
     }
 }

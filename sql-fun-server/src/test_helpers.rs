@@ -24,7 +24,8 @@ pub(crate) fn text_search_template_request() -> (SchemaProject, ::serde_json::Va
         CREATE FUNCTION public.setup(internal) RETURNS internal AS 'fixture' LANGUAGE C;
         CREATE TEXT SEARCH TEMPLATE public."A.B" (INIT = public.setup, LEXIZE = public."lex.ize");
         CREATE TEXT SEARCH TEMPLATE public.inherited (LEXIZE = public."lex.ize");
-        CREATE TEXT SEARCH DICTIONARY public.words (TEMPLATE = public."A.B");
+        CREATE TEXT SEARCH DICTIONARY public.words (TEMPLATE = public."A.B", extra = true);
+        CREATE TEXT SEARCH DICTIONARY public."My.Words" (TEMPLATE = public.inherited);
     "#,
     )
     .unwrap();
@@ -32,6 +33,7 @@ pub(crate) fn text_search_template_request() -> (SchemaProject, ::serde_json::Va
         r#"
         CREATE SCHEMA other;
         CREATE TEXT SEARCH TEMPLATE other."A.B" (LEXIZE = public."lex.ize");
+        CREATE TEXT SEARCH DICTIONARY other."My.Words" (TEMPLATE = other."A.B");
         DROP FUNCTION public.setup(internal) CASCADE;
     "#,
     );

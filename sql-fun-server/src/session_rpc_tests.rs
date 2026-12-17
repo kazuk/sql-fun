@@ -1966,3 +1966,85 @@ async fn describe_foreign_servers_by_listed_id() {
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_text_search_dictionary_by_listed_id() {
+    let (_project, mut request) = text_search_template_request();
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    request["schema_level"] = ::serde_json::json!("default");
+    let parent = connection.rpc("initialize_schema_context", &request).await;
+    let base = &parent["result"]["context_handle"];
+    for (source, selected, name, schema, template, token) in [
+        (base, base, "words", "public", "A.B", "A%2EB"),
+        (
+            base,
+            context,
+            "My%2EWords",
+            "public",
+            "inherited",
+            "inherited",
+        ),
+        (context, context, "My%2EWords", "other", "A.B", "A%2EB"),
+    ] {
+        let listed = connection
+            .rpc(
+                "list_object",
+                &::serde_json::json!({
+                    "context_handle": source, "object_kinds": ["TextSearchDictionary"]
+                }),
+            )
+            .await;
+        let expected = format!("text-search-dictionary:{schema}.{name}");
+        let id = listed["result"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| &entry["resource_id"])
+            .find(|id| **id == expected)
+            .unwrap_or_else(|| panic!("{initialized} {parent} {listed}"));
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({
+                    "context_handle": selected, "resource_id": id
+                }),
+            )
+            .await;
+        let result = &reply["result"];
+        assert_eq!(&result["resource_id"], id, "{reply}");
+        assert_eq!(
+            result["definition"],
+            ::serde_json::json!({
+                "kind":"TextSearchDictionary",
+                "attributes":{"status":"partial","value":{
+                    "template":[schema,template], "options":{"status":"not_retained"}
+                }},
+                "children":{"status":"absent"}
+            })
+        );
+        for key in ["creation", "alterations", "dependents"] {
+            assert_eq!(result[key]["status"], "not_retained", "{reply}");
+        }
+        assert_eq!(result["dependencies"]["status"], "partial");
+        assert_eq!(
+            result["dependencies"]["value"][0]["resource_id"],
+            format!("text-search-template:{schema}.{token}")
+        );
+        if source == context {
+            let absent = connection
+                .rpc(
+                    "describe_object",
+                    &::serde_json::json!({
+                        "context_handle": base, "resource_id": id
+                    }),
+                )
+                .await;
+            assert_eq!(absent["error"]["code"], -32054, "{absent}");
+        }
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}

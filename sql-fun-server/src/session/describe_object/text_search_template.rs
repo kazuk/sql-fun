@@ -2,8 +2,7 @@
 
 use crate::{
     json_rpc::JsonRpcError,
-    session::describe_object::{DescribeTarget, related_references},
-    session::resource_id::name_order,
+    session::describe_object::{DescribeTarget, qualified_name, related_references},
 };
 
 use ::sql_fun_server_api::payloads::{
@@ -13,7 +12,7 @@ use ::sql_fun_sqlast::context::{
     BaseParseContext,
     dependency::{DependencyEdge, DependencyIdentity},
 };
-use ::sql_fun_sqlast::names::FullName;
+
 use ::sql_fun_sqlast::sem::TextSearchTemplateDefinition;
 
 pub(super) struct TextSearchTemplateTarget<'a> {
@@ -50,8 +49,8 @@ impl DescribeTarget for TextSearchTemplateTarget<'_> {
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
         Ok(DescribeMetadata::Present(
             DescribeTextSearchTemplateAttributes::new(
-                self.template.init().map(callback_name),
-                callback_name(self.template.lexize()),
+                self.template.init().map(qualified_name),
+                qualified_name(self.template.lexize()),
             ),
         ))
     }
@@ -81,13 +80,4 @@ impl DescribeTarget for TextSearchTemplateTarget<'_> {
                 .map(DependencyEdge::dependent),
         )
     }
-}
-
-fn callback_name(name: &FullName) -> Vec<String> {
-    let (catalog, schema, local) = name_order(name);
-    [catalog, schema, Some(local)]
-        .into_iter()
-        .flatten()
-        .map(str::to_owned)
-        .collect()
 }

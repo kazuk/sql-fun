@@ -1275,6 +1275,128 @@ async fn describe_extension_round_trips_declarations_and_membership() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn describe_access_method_by_listed_id() {
+    let project = SchemaProject::new();
+    let request = project.rpc_request(
+        r#"
+        CREATE ACCESS METHOD "My.Am" TYPE TABLE HANDLER public."a.b";
+        CREATE ACCESS METHOD "my.am" TYPE INDEX HANDLER idx;
+        CREATE TABLE public.entries (id int4) USING "My.Am";
+    "#,
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({"context_handle": context, "object_kinds": ["AccessMethod"]}),
+        )
+        .await;
+    let items = listed["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{initialized} {listed}"));
+    assert_eq!(items.len(), 2, "{initialized} {listed}");
+    for item in items {
+        let id = &item["resource_id"];
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle": context, "resource_id": id}),
+            )
+            .await;
+        let result = &reply["result"];
+        assert_eq!(&result["resource_id"], id, "{reply}");
+        let definition = &result["definition"];
+        assert_eq!(definition["kind"], "AccessMethod");
+        assert_eq!(definition["children"]["status"], "absent");
+        assert_eq!(definition["attributes"]["status"], "present");
+        for category in ["creation", "alterations", "dependencies"] {
+            assert_eq!(result[category]["status"], "not_retained");
+        }
+        let attributes = &definition["attributes"]["value"];
+        if id == "access-method:My%2EAm" {
+            assert_eq!(
+                attributes,
+                &::serde_json::json!({"kind":"table","handler":["public","a.b"]})
+            );
+            assert_eq!(result["dependents"]["status"], "partial", "{reply}");
+            let table = &result["dependents"]["value"][0]["resource_id"];
+            assert_eq!(table, "table:public.entries");
+            let reverse = connection
+                .rpc(
+                    "describe_object",
+                    &::serde_json::json!({"context_handle": context, "resource_id": table}),
+                )
+                .await;
+            assert!(
+                reverse["result"]["dependencies"]["value"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|edge| &edge["resource_id"] == id),
+                "{reverse}"
+            );
+        } else {
+            assert_eq!(id, "access-method:my%2Eam");
+            assert_eq!(
+                attributes,
+                &::serde_json::json!({"kind":"index","handler":["idx"]})
+            );
+            assert_eq!(result["dependents"]["status"], "not_retained");
+        }
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_access_method_respects_selected_context() {
+    let project = SchemaProject::new();
+    std::fs::write(
+        project.builtin_sql(),
+        "CREATE ACCESS METHOD inherited TYPE INDEX HANDLER bthandler;",
+    )
+    .unwrap();
+    let mut request =
+        project.rpc_request("CREATE ACCESS METHOD local_method TYPE INDEX HANDLER idx;");
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    request["schema_level"] = ::serde_json::json!("default");
+    let default_layer = connection.rpc("initialize_schema_context", &request).await;
+    let base = &default_layer["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({"context_handle": base, "object_kinds": ["AccessMethod"]}),
+        )
+        .await;
+    let id = &listed["result"]["items"][0]["resource_id"];
+    assert_eq!(id, "access-method:inherited", "{listed}");
+    for handle in [base, context] {
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle": handle, "resource_id": id}),
+            )
+            .await;
+        assert_eq!(&reply["result"]["resource_id"], id, "{reply}");
+    }
+    let missing = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({"context_handle": base, "resource_id": "access-method:local_method"}),
+        )
+        .await;
+    assert!(missing["error"].is_object(), "{missing}");
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn describe_foreign_data_wrapper_by_listed_id() {
     let project = foreign_data_wrapper_project();
     let request = project.rpc_request(

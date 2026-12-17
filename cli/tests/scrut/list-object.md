@@ -534,3 +534,16 @@ ForeignServer
 partial
 bridge
 ```
+
+## Describe a listed access method
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> printf '%s\n' 'CREATE ACCESS METHOD "My.Am" TYPE TABLE
+>   HANDLER public."a.b";' >> sqlfun.develop.sql
+> resource_id=$("$SQL_FUN_BIN" list-object --kind access-method --json |
+>   jq -r '.[] | select(.resource_id == "access-method:My%2EAm") | .resource_id')
+> "$SQL_FUN_BIN" describe-object "$resource_id" |
+>   jq -c '[.resource_id, (.definition.attributes.value | .kind, .handler)]'
+["access-method:My%2EAm","table",["public","a.b"]]
+```

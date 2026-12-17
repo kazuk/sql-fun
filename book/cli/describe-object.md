@@ -283,3 +283,22 @@ estimators and hash or merge join flags. A null settings object or flag means
 the information was unavailable. A false flag is a recorded value.
 Operator source locations and ALTER history are unavailable. Direct dependency
 lists can be incomplete and are unavailable for postfix operators.
+
+## Text search templates
+
+For a PostgreSQL template named `public."My.Template"`, copy the ID with the
+encoded dot intact.
+
+```sh
+sql-fun list-object --kind text-search-template
+sql-fun describe-object 'text-search-template:public.My%2ETemplate'
+```
+
+Under `definition.attributes.value`, `init` identifies the function that
+initializes a dictionary and `lexize` identifies the function that converts
+tokens to lexemes. Each resolved name is an array of identifier components.
+If the template omits `INIT`, `init` is `null`.
+
+Use dependencies to find the exact callback overloads and dependents to find
+dictionaries using the template. These lists can be partial. Templates have
+no child definitions. CREATE locations and ALTER history are not retained.

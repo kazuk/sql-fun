@@ -3,7 +3,8 @@ use crate::{
     schema_cache::test_helpers::SchemaProject,
     test_helpers::{
         assert_layered_source_locations, foreign_data_wrapper_project, heavy,
-        project_with_database_name, sequence_default_project,
+        project_with_database_name,
+        sequence_default_project, text_search_template_request,
     },
 };
 use std::sync::{Arc, OnceLock};
@@ -1303,6 +1304,105 @@ async fn describe_extension_round_trips_declarations_and_membership() {
             assert_eq!(reply["result"]["resource_id"], id, "{reply}");
         } else {
             assert_eq!(reply["error"]["code"], -32054, "{reply}");
+        }
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_text_search_template_by_listed_id() {
+    let (_project, mut request) = text_search_template_request();
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    request["schema_level"] = ::serde_json::json!("default");
+    let parent = connection.rpc("initialize_schema_context", &request).await;
+    let base = &parent["result"]["context_handle"];
+    for (handle, schema) in [(base, "public"), (context, "other")] {
+        let listed = connection
+            .rpc(
+                "list_object",
+                &::serde_json::json!({
+                    "context_handle": handle, "object_kinds": ["TextSearchTemplate"]
+                }),
+            )
+            .await;
+        let items = listed["result"]["items"].as_array().unwrap();
+        if handle == base {
+            let inherited = items
+                .iter()
+                .find(|entry| entry["resource_id"] == "text-search-template:public.inherited")
+                .unwrap();
+            let visible = connection
+                .rpc(
+                    "describe_object",
+                    &::serde_json::json!({
+                        "context_handle": context, "resource_id": inherited["resource_id"]
+                    }),
+                )
+                .await;
+            assert_eq!(
+                visible["result"]["resource_id"], inherited["resource_id"],
+                "{visible}"
+            );
+        }
+        let id = items
+            .iter()
+            .map(|entry| &entry["resource_id"])
+            .find(|id| id.as_str().is_some_and(|name| name.ends_with(".A%2EB")))
+            .unwrap_or_else(|| panic!("{initialized} {parent} {listed}"));
+        assert_eq!(
+            id,
+            &format!("text-search-template:{schema}.A%2EB"),
+            "{initialized} {parent} {listed}"
+        );
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle":handle,"resource_id":id}),
+            )
+            .await;
+        let result = &reply["result"];
+        assert_eq!(&result["resource_id"], id, "{reply}");
+        let definition = &result["definition"];
+        assert_eq!(definition["kind"], "TextSearchTemplate");
+        assert_eq!(definition["children"]["status"], "absent");
+        assert_eq!(definition["attributes"]["status"], "present");
+        for key in ["creation", "alterations"] {
+            assert_eq!(result[key]["status"], "not_retained");
+        }
+        let attrs = &definition["attributes"]["value"];
+        assert_eq!(attrs["lexize"], ::serde_json::json!(["public", "lex.ize"]));
+        assert_eq!(result["dependencies"]["status"], "partial", "{reply}");
+        let edges = result["dependencies"]["value"].as_array().unwrap();
+        let lexize = concat!(
+            "func:public.lex%2Eize:4:I!pg_catalog.internal:I!pg_catalog.internal:",
+            "I!pg_catalog.internal:I!pg_catalog.internal:pg_catalog.internal"
+        );
+        assert!(
+            edges.iter().any(|edge| edge["resource_id"] == lexize),
+            "{reply}"
+        );
+        if handle == base {
+            assert_eq!(attrs["init"], ::serde_json::json!(["public", "setup"]));
+            assert!(edges.iter().any(|edge| edge["resource_id"]
+                == "func:public.setup:1:I!pg_catalog.internal:pg_catalog.internal"));
+            assert_eq!(
+                result["dependents"]["value"][0]["resource_id"],
+                "text-search-dictionary:public.words"
+            );
+            let masked = connection
+                .rpc(
+                    "describe_object",
+                    &::serde_json::json!({"context_handle":context,"resource_id":id}),
+                )
+                .await;
+            assert!(masked["error"].is_object(), "{masked}");
+        } else {
+            assert_eq!(attrs.get("init"), Some(&::serde_json::Value::Null));
+            assert_eq!(edges.len(), 1);
         }
     }
     connection.end_requests().await;

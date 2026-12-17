@@ -547,3 +547,20 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >   jq -c '[.resource_id, (.definition.attributes.value | .kind, .handler)]'
 ["access-method:My%2EAm","table",["public","a.b"]]
 ```
+
+## Describe a listed text search template
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> cat >> sqlfun.develop.sql <<'SQL'
+> CREATE FUNCTION public.normalize(internal, internal, internal, internal)
+>   RETURNS internal AS 'fixture' LANGUAGE C;
+> CREATE TEXT SEARCH TEMPLATE public."My.Template" (LEXIZE = public.normalize);
+> SQL
+> resource_id=$("$SQL_FUN_BIN" list-object --kind text-search-template --json |
+>   jq -r '.[] | select(.resource_id ==
+>     "text-search-template:public.My%2ETemplate") | .resource_id')
+> "$SQL_FUN_BIN" describe-object "$resource_id" |
+>   jq -c '[.resource_id, (.definition.attributes.value | .init, .lexize)]'
+["text-search-template:public.My%2ETemplate",null,["public","normalize"]]
+```

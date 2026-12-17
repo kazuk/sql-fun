@@ -11,11 +11,15 @@ mod operator;
 mod privilege;
 mod sequence;
 mod table;
+mod text_search_template;
 mod type_definition;
 mod view;
 
 pub use self::access_method::{
     DescribeAccessMethodAttributes, DescribeAccessMethodDefinition, DescribeAccessMethodKind,
+};
+pub use self::text_search_template::{
+    DescribeTextSearchTemplateAttributes, DescribeTextSearchTemplateDefinition,
 };
 
 pub use self::privilege::{
@@ -381,6 +385,8 @@ pub enum DescribeDefinition {
     Function(DescribeFunctionDefinition),
     /// An exact operator overload.
     Operator(DescribeOperatorDefinition),
+    /// A PostgreSQL text search template.
+    TextSearchTemplate(DescribeTextSearchTemplateDefinition),
     /// A database-wide access method.
     AccessMethod(DescribeAccessMethodDefinition),
     /// A database-wide extension.

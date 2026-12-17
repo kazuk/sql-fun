@@ -500,6 +500,7 @@ pub struct CreateTable {
     id: TableId,
     generated_sequences: Vec<GeneratedSequence>,
     generated_sequences_rejected: bool,
+    target_rejected: bool,
     name: TableName,
     columns: ColumnCollection,
     triggers: TriggerReferences,
@@ -772,7 +773,8 @@ impl CreateTable {
 
     /// Whether analyzed declarations and generated sequences permit catalog application.
     pub(crate) fn declarations_can_apply(&self) -> bool {
-        !self.generated_sequences_rejected
+        !self.target_rejected
+            && !self.generated_sequences_rejected
             && self.relation.as_ref().is_none_or(|r| r.valid())
             && self.columns.declarations_can_apply()
             && self.constraints.values().all(|constraint| {
@@ -866,6 +868,7 @@ impl CreateTable {
             id: TableId::allocate(),
             generated_sequences: Vec::new(),
             generated_sequences_rejected: false,
+            target_rejected: false,
             triggers: TriggerReferences::default(),
             rules: RuleReferences::default(),
             columns: ColumnCollection(columns),

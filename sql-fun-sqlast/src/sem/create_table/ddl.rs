@@ -14,9 +14,11 @@ use crate::{
         AccessMethodDefinition, AnalysisError, AnalysisProblem, CheckColumnConstraint,
         CheckConstraint, ColumnConstraint, ColumnDefinition, Constraint, ConstraintNames,
         CreateTable, DropTable, EngineFeatureValidation, ForeignKeyColumnConstraint,
-        ForeignKeyIndexScope, ForeignKeyTarget, Kind, ScalarAnalysisContext, SemAst,
-        SourcePathWithSpan, TypeReference, create_table::generated_sequences::GeneratedSequences,
+        ForeignKeyIndexScope, ForeignKeyTarget, Kind, QueryProblem, ScalarAnalysisContext, SemAst,
+        SourcePathWithSpan, TypeReference,
+        create_table::generated_sequences::GeneratedSequences,
         problem::CreationProblem,
+        search_path::{DatabaseNameError, postgres_local_name},
     },
 };
 use sql_fun_core::analysis_problem::QueryAnalysisStage;
@@ -77,6 +79,33 @@ impl CreateTable {
         names
     }
 
+    fn reject_target<TContext: ParseContext>(
+        ast: &AstTable,
+        mut context: TContext,
+        source: &SourcePathWithSpan,
+        error: DatabaseNameError<'_>,
+    ) -> Result<AstAndContextPair<TContext>, AnalysisError> {
+        let problem = match error {
+            DatabaseNameError::Unknown(database) => {
+                AnalysisProblem::query(QueryProblem::unknown_database(database))
+            }
+            DatabaseNameError::Related(_) => {
+                AnalysisProblem::query_analysis(QueryAnalysisStage::Analysis, &error.to_string())
+            }
+            DatabaseNameError::InvalidName => {
+                return AnalysisError::raise_unexpected_input("qualified name component count");
+            }
+        };
+        context.report_analysis_problem(problem)?;
+        let written = TableName::from(FullName::from_ast_name(ast.name())?);
+        let mut table = Self::new(&written, Vec::new(), ast.mode(), ast.temporary(), source);
+        table.target_rejected = true;
+        Ok(AstAndContextPair::new(
+            SemAst::create_table(&table),
+            context,
+        ))
+    }
+
     pub(crate) fn from_ast_and_apply_at<TContext: ParseContext>(
         ast: &AstTable,
         mut context: TContext,
@@ -88,7 +117,15 @@ impl CreateTable {
                 context,
             ));
         }
-        let name = context.creation_name(&FullName::from_ast_name(ast.name())?, ast.temporary())?;
+        let target = if context.dialect() == AstDialect::postgres() {
+            match postgres_local_name(ast.name().parts(), &context) {
+                Ok(local) => local,
+                Err(error) => return Self::reject_target(ast, context, source, error),
+            }
+        } else {
+            FullName::from_ast_name(ast.name())?
+        };
+        let name = context.creation_name(&target, ast.temporary())?;
         if !context.permits_relation_creation(
             &name,
             Kind::table(),
@@ -128,7 +165,13 @@ impl CreateTable {
                     ));
                 }
             };
-        let mut table = Self::from_ast_with_names(ast, &mut context, source, &mut names)?;
+        let mut table = Self::from_ast_with_names(
+            ast,
+            &mut context,
+            source,
+            &mut names,
+            &TableName::from(target),
+        )?;
         table.retain_access_method(method);
         table.name_explicit_not_null_constraints(&context, &name);
         table.retain_primary_key_not_null_names(&context, &name)?;
@@ -137,6 +180,60 @@ impl CreateTable {
             SemAst::create_table(&table),
             context,
         ))
+    }
+}
+
+#[cfg(test)]
+mod qualified_target_tests {
+    use crate::{
+        ast::Dialect,
+        context::{BaseParseContext, TableInfoRead},
+        names::FullName,
+        test_helpers::{
+            checks,
+            scalar_catalog::{scalar_catalog, schema_from_base},
+        },
+    };
+    use std::path::Path;
+
+    #[test]
+    fn qualified_table_rejection_preserves_catalog() -> testresult::TestResult {
+        let metadata = ::serde_json::from_value(::serde_json::json!({
+            "engine": "postgres", "dialect": "postgres", "version": "17",
+            "database-name": "db"
+        }))?;
+        let base = scalar_catalog(Dialect::postgres()).with_metadata(&metadata);
+        let context = schema_from_base(base, Path::new("dump.sql"));
+        let first = checks::apply(context, "CREATE TABLE db.public.table1(id int4)")?;
+        let local = FullName::with_schema("public", "table1");
+        let table = first.ast().as_create_table().unwrap();
+        assert_eq!(table.name().full_name(), &local);
+        let id = table.id();
+        let mut before = Vec::new();
+        first
+            .context()
+            .local_named_objects(&mut |_, name| before.push(name.clone()));
+        let rejected = checks::apply(
+            first.into_context(),
+            "CREATE TABLE otherdb.public.table2(id int4)",
+        )?;
+        let failed = rejected.ast().as_create_table().unwrap();
+        assert!(failed.target_rejected);
+        assert!(!failed.declarations_can_apply());
+        let context = rejected.into_context();
+        assert_eq!(context.problems().len(), 1);
+        assert_eq!(context.problems()[0].code(), "unknown_database");
+        let mut after = Vec::new();
+        context.local_named_objects(&mut |_, name| after.push(name.clone()));
+        assert_eq!(before, after);
+        assert_eq!(context.get_table_impl(&local).unwrap().id(), id);
+        let last = checks::apply(context, "CREATE TABLE public.table3(id int4)")?;
+        assert!(
+            last.context()
+                .get_table_impl(&FullName::with_schema("public", "table3"))
+                .is_some()
+        );
+        Ok(())
     }
 }
 
@@ -223,17 +320,24 @@ impl CreateTable {
         source: &SourcePathWithSpan,
     ) -> Result<Self, AnalysisError> {
         let mut names = Self::constraint_names_from_ast(ast, context);
-        Self::from_ast_with_names(ast, context, source, &mut names)
+        Self::from_ast_with_names(
+            ast,
+            context,
+            source,
+            &mut names,
+            &TableName::from(FullName::from_ast_name(ast.name())?),
+        )
     }
 
-    pub(crate) fn from_ast_with_names(
+    fn from_ast_with_names(
         ast: &AstTable,
         context: &mut impl ParseContext,
         source: &SourcePathWithSpan,
         names: &mut ConstraintNames,
+        name: &TableName,
     ) -> Result<Self, AnalysisError> {
         context.begin_parameter_type_analysis();
-        let result = Self::from_ast_inner(ast, context, source, names);
+        let result = Self::from_resolved_target(ast, context, source, names, name);
         context.finish_analysis(result)
     }
 
@@ -408,18 +512,29 @@ impl CreateTable {
         Ok(table)
     }
 
+    #[cfg(test)]
     pub(crate) fn from_ast_inner(
         ast: &AstTable,
         context: &mut impl ParseContext,
         source: &SourcePathWithSpan,
         names: &mut ConstraintNames,
     ) -> Result<Self, AnalysisError> {
+        let name = TableName::from(FullName::from_ast_name(ast.name())?);
+        Self::from_resolved_target(ast, context, source, names, &name)
+    }
+
+    fn from_resolved_target(
+        ast: &AstTable,
+        context: &mut impl ParseContext,
+        source: &SourcePathWithSpan,
+        names: &mut ConstraintNames,
+        name: &TableName,
+    ) -> Result<Self, AnalysisError> {
         if ast.query().is_some() {
             todo!()
         }
-        let name = TableName::from(FullName::from_ast_name(ast.name())?);
         name.full_name().name().lint_identifier_length(context)?;
-        let mut table = Self::declare_table(ast, context, source, &name)?;
+        let mut table = Self::declare_table(ast, context, source, name)?;
         if let Some(relation) = &table.relation
             && !relation.valid()
         {
@@ -437,7 +552,7 @@ impl CreateTable {
             {
                 table.record_declared_constraint(&constraint)?;
             } else if let Some(mut constraint) =
-                Constraint::from_ast_not_null(definition, context, &name, Some(&table))?
+                Constraint::from_ast_not_null(definition, context, name, Some(&table))?
             {
                 if let Constraint::NotNull(value, _) = &mut constraint {
                     value.mark_validated();
@@ -455,7 +570,7 @@ impl CreateTable {
                     let mut constraint = Constraint::from_ast_column_table(
                         definition.constraint(),
                         context,
-                        &name,
+                        name,
                         definition.name().as_deref().unwrap_or_default(),
                         &keys,
                     )?;

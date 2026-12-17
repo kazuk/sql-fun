@@ -14,6 +14,13 @@ conflicts](../statements.md) explain namespaces and IF NOT EXISTS behavior.
 CREATE TABLE public.items (id integer PRIMARY KEY, label text);
 ```
 
+For an ordinary PostgreSQL `CREATE TABLE` in a project schema dump, use a
+dump that matches the selected datasource. With `database-name = "db"`,
+`CREATE TABLE db.public.items (id integer)` creates the same catalog entry
+as `CREATE TABLE public.items (id integer)`. An unknown database qualifier
+produces `unknown_database`. The rejected statement leaves the catalog
+unchanged and analysis continues with the next statement.
+
 PostgreSQL primary-key columns receive non-null metadata. Named and unnamed
 table-level foreign keys, including composite keys, retain source columns,
 selected referenced relation and target columns. Omitting referenced columns
@@ -66,9 +73,8 @@ Use `SEQUENCE NAME` within the identity options to specify a name. An
 unqualified name uses the table's schema. By default the identity column
 owns the sequence. See [sequences](sequences.md) for supported operations.
 
-For the Rust analysis API, a database qualifier must match the explicitly
-configured database name. The CLI analysis server uses database-independent
-schema metadata, so use a schema-qualified name on that path. See
+For an explicit sequence name, a database qualifier must match the explicitly
+configured database name. See
 [qualified names](../expressions/names.md).
 
 When an explicit sequence name specifies a different schema, PostgreSQL

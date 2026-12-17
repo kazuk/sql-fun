@@ -115,6 +115,8 @@ pub struct SchemaFileContext {
 
 #[derive(Debug)]
 struct SchemaFileContextInner {
+    // Remains local even when a nested CREATE SCHEMA freezes a catalog layer.
+    project_metadata: Option<Box<::sql_fun_core::SqlFunMetadata>>,
     lint_configuration: ::sql_fun_core::LintConfigurations,
     catalog: Box<SchemaCatalog>,
     active_extension: Option<String>,
@@ -259,6 +261,7 @@ impl SchemaFileContext {
     ) -> Self {
         Self {
             inner: Box::new(SchemaFileContextInner {
+                project_metadata: None,
                 catalog: Box::new(SchemaCatalog::new(
                     SourceFileHandle::new(sql_source_path),
                     base,
@@ -393,6 +396,14 @@ impl SchemaFileContext {
     /// Retain the explicitly analyzed statement for diagnostic presentation.
     pub fn set_diagnostic_source(&mut self, source: &str) {
         self.inner.diagnostic_source = Some(source.to_owned());
+    }
+
+    pub(crate) fn set_project_metadata(&mut self, metadata: &::sql_fun_core::SqlFunMetadata) {
+        self.inner.project_metadata = Some(Box::new(metadata.clone()));
+    }
+
+    pub(super) fn project_metadata(&self) -> Option<&::sql_fun_core::SqlFunMetadata> {
+        self.inner.project_metadata.as_deref()
     }
 
     pub(crate) fn into_parsed(mut self, sem_results: Vec<SemAst>) -> ParsedSchemaDump {

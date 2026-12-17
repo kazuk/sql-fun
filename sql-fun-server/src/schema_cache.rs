@@ -169,12 +169,12 @@ impl DumpWarningObserver {
         metadata: &SqlFunMetadata,
     ) -> Result<::sql_fun_sqlast::ParsedSchemaDump, ParseDumpFileError> {
         use ::sql_fun_server_api::payloads::{AnalysisProbrem, DiagnosticSeverity};
-        let parsed = PostgresDialect::parse_schema_snapshot_with_lint_configuration(
+        let parsed = PostgresDialect::parse_shared_schema_snapshot(
             snapshot,
             base,
             args,
             metadata,
-            &self.configuration,
+            Some(&self.configuration),
         );
         let mut warnings = Vec::new();
         if let Ok(dump) = &parsed {
@@ -227,6 +227,7 @@ impl SchemaLoadError {
 /// The caller resolves the requested datasource in its explicitly selected
 /// metadata. Extension files are supplied in the caller's chosen order.
 pub struct SchemaSelection {
+    database_name: Option<String>,
     version: PostgresEngineVersion,
     search_path: Vec<String>,
     roles: Option<::sql_fun_core::RoleInventory>,
@@ -313,6 +314,7 @@ impl SchemaSelection {
                 .postgres_search_path(metadata)
                 .map_err(|e| SchemaLoadError::source(&e))?,
             roles: metadata.roles().cloned(),
+            database_name: metadata.database_name().map(str::to_owned),
             extensions: extensions.to_vec(),
             extension_scripts: Vec::new(),
             extension_install_owner: metadata.extension_install_owner().to_owned(),
@@ -476,6 +478,16 @@ impl SchemaCacheService {
         if !selection.level.includes_project() {
             return Self::prefix(layer);
         }
+        let metadata = if let Some(database) = selection.database_name.as_deref() {
+            Self::schema_metadata(
+                &selection.version,
+                &selection.search_path,
+                selection.roles.as_ref(),
+                Some(database),
+            )?
+        } else {
+            metadata
+        };
         let dump = selection.dump.as_deref().expect("validated project dump");
         let expected_hash = selection
             .expected_hash
@@ -547,17 +559,27 @@ impl SchemaCacheService {
             .map_err(|error| SchemaLoadError::source(&error.0))
     }
 
+    fn schema_metadata(
+        version: &PostgresEngineVersion,
+        search_path: &[String],
+        roles: Option<&::sql_fun_core::RoleInventory>,
+        database_name: Option<&str>,
+    ) -> Result<SqlFunMetadata, SchemaLoadError> {
+        ::serde_json::from_value(::serde_json::json!({
+            "engine": "PostgreSQL", "dialect": "postgres", "version": version.to_string(),
+            "search_path": search_path, "roles": roles, "database-name": database_name,
+        }))
+        .map_err(|e| SchemaLoadError::source(&e))
+    }
+
     fn schema_environment(
         home: &Path,
         version: &PostgresEngineVersion,
         search_path: &[String],
         roles: Option<&::sql_fun_core::RoleInventory>,
     ) -> Result<(SqlFunArgs, SqlFunMetadata), SchemaLoadError> {
-        // Only schema-relevant inputs enter the shared root, including role identities
-        // used by schema DDL. No other datasource config or ambient values are retained.
-        let metadata: SqlFunMetadata = ::serde_json::from_value(::serde_json::json!({
-            "engine": "PostgreSQL", "dialect": "postgres", "version": version.to_string(), "search_path": search_path, "roles": roles,
-        })).map_err(|e| SchemaLoadError::source(&e))?;
+        // Shared layers never retain the project database name.
+        let metadata = Self::schema_metadata(version, search_path, roles, None)?;
         let args = SqlFunArgs::builder(&HashMap::new())
             .map_err(|e| SchemaLoadError::source(&e))?
             .sql_fun_home(home)
@@ -893,15 +915,16 @@ impl SchemaCacheService {
             .load(&pending, move || async move {
                 ::tokio::task::spawn_blocking(move || {
                     let base = Self::successful(&parent.outcome)?;
-                    let parse = if builtin_schema {
-                        PostgresDialect::parse_builtin_schema_snapshot
-                    } else {
-                        PostgresDialect::parse_schema_snapshot
-                    };
                     let parsed = if let Some(observer) = observer {
                         observer.parse(&snapshot, &base.base, &args, &metadata)
+                    } else if builtin_schema {
+                        PostgresDialect::parse_builtin_schema_snapshot(
+                            &snapshot, &base.base, &args, &metadata,
+                        )
                     } else {
-                        parse(&snapshot, &base.base, &args, &metadata)
+                        PostgresDialect::parse_shared_schema_snapshot(
+                            &snapshot, &base.base, &args, &metadata, None,
+                        )
                     };
                     let outcome = Self::outcome(parsed, &path, &base.diagnostics)?;
                     let actual = snapshot.content_hash().to_owned();

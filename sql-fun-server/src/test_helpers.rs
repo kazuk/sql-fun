@@ -26,6 +26,18 @@ pub(crate) fn extension_script_with_control(control: &str) -> ::sql_fun_core::Ex
         .unwrap()
 }
 
+pub(crate) fn project_with_database_name(database: &str) -> SchemaProject {
+    let project = SchemaProject::new();
+    let path = project.home().join("Cargo.toml");
+    let metadata = std::fs::read_to_string(&path).unwrap();
+    let configured = metadata.replace(
+        "[package.metadata.database.products]",
+        &format!("[package.metadata.database.products]\ndatabase-name = '{database}'"),
+    );
+    std::fs::write(path, configured).unwrap();
+    project
+}
+
 /// Prepare datasource initialization for the selected PostgreSQL extensions.
 pub(crate) fn extension_initialization_request(
     project: &SchemaProject,

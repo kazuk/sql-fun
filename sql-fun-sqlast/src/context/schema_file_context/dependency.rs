@@ -4225,15 +4225,95 @@ mod test_operator_family_removal {
     use crate::{
         ast::ObjectKind,
         context::{
-            BaseParseContext, ConflictInfoRead, ExtensionInfoRead, OperatorFamilyInfoRead,
-            ParseContext,
-            dependency::{DependencyIdentity, DependencyKind, OperatorFamilySortIdentity},
+            BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
+            OperatorFamilyInfoRead, ParseContext,
+            dependency::{
+                DependencyIdentity, DependencyKind, DependencyRegistration,
+                OperatorFamilySortIdentity,
+            },
         },
         names::{FullName, SchemaName},
         sem::{OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
         test_helpers::{conflict_masters::Masters, schema_creation},
     };
     use std::sync::Arc;
+
+    use crate::context::schema_file_context::dependency::OwnedIndex;
+    #[test]
+    fn drop_operator_family_follows_registered_class_dependencies() -> testresult::TestResult {
+        let mut builtin = Masters::new().context();
+        builtin.setup_type(PgBuiltInType::bool());
+        builtin.setup_type(PgBuiltInType::int4());
+        let mut context = schema_creation::child(builtin.freeze());
+        context.set_search_path(&[SchemaName::from("public")]);
+        let mut context = schema_creation::apply(context,
+            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
+             CREATE ACCESS METHOD gist TYPE INDEX HANDLER handler;
+             CREATE SCHEMA other;
+             CREATE OPERATOR FAMILY other.family USING btree;
+             CREATE OPERATOR FAMILY public.family USING gist;
+             CREATE FUNCTION matches(integer, integer) RETURNS boolean LANGUAGE SQL AS 'SELECT true';
+             CREATE OPERATOR === (LEFTARG = integer, RIGHTARG = integer, FUNCTION = matches);
+             CREATE OPERATOR FAMILY public.family USING btree;
+             CREATE OPERATOR CLASS public.cls FOR TYPE integer USING btree
+                FAMILY public.family AS OPERATOR 3 === (integer, integer);
+             CREATE TABLE public.t (id integer);
+             CREATE INDEX ix ON public.t (id public.cls);")?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let name = FullName::with_schema("public", "family");
+        let key = OperatorFamilyKey::new(name.clone(), "btree");
+        let class = FullName::with_schema("public", "cls");
+        let index = FullName::with_schema("public", "ix");
+        // Supply the CREATE INDEX dependency tracked in #1699.
+        context.register_dependency(
+            DependencyIdentity::OperatorClass(class.clone(), "btree".into()),
+            DependencyRegistration::new(
+                DependencyIdentity::Index(index.clone()),
+                DependencyKind::Normal,
+                Arc::new(OwnedIndex(index.clone())),
+            ),
+        );
+        let parent = context.freeze();
+        let rejected = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP OPERATOR FAMILY public.family USING btree RESTRICT;",
+        )?;
+        assert_eq!(rejected.problems().len(), 1);
+        assert!(rejected.operator_family(&key).is_some());
+        assert!(
+            rejected
+                .operator_class_definition(&class, "btree")
+                .is_some()
+        );
+        assert!(rejected.get_index_impl(&index).is_some());
+        let mut child = schema_creation::child(parent.clone());
+        child.set_search_path(&[SchemaName::from("public")]);
+        let removed =
+            schema_creation::apply(child, "DROP OPERATOR FAMILY family USING btree CASCADE;")?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        assert!(removed.operator_family(&key).is_none());
+        assert!(removed.operator_families().iter().all(|f| f.key() != &key));
+        assert!(removed.operator_class_definition(&class, "btree").is_none());
+        assert!(removed.get_index_impl(&index).is_none());
+        assert!(
+            removed
+                .operator_family(&OperatorFamilyKey::new(name, "gist"))
+                .is_some()
+        );
+        assert!(
+            removed
+                .operator_family(&OperatorFamilyKey::new(
+                    FullName::with_schema("other", "family"),
+                    "btree"
+                ))
+                .is_some()
+        );
+        assert!(parent.operator_family(&key).is_some());
+        let recreated =
+            schema_creation::apply(removed, "CREATE OPERATOR FAMILY public.family USING btree;")?;
+        assert_eq!(recreated.operator_family(&key).unwrap().member_count(), 0);
+        Ok(())
+    }
 
     #[rstest::rstest]
     #[case::restrict("DROP EXTENSION family_probe RESTRICT")]

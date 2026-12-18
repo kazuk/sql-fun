@@ -4,8 +4,10 @@ use ::sql_fun_core::IVec;
 
 use crate::{
     ast::{
-        Name, TryFromWithTokens, TypeName,
+        DropBehavior, Name, TryFromWithTokens, TypeName,
         create_operator_class::{OperatorClassMember, OperatorClassMemberKind, type_names},
+        deparse::{DeparseError, SqlEmit, SqlWriter},
+        extension_membership::AccessMethodObject,
         postgres::required,
     },
     error::AnalysisError,
@@ -251,5 +253,60 @@ impl TryFromWithTokens<&syn::Node> for OperatorFamilyDropMember {
             number: item.get_number(),
             operands: type_names(item.get_class_args(), tokens)?,
         })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct DropOperatorFamily {
+    target: AccessMethodObject,
+    if_exists: bool,
+    behavior: DropBehavior,
+}
+impl DropOperatorFamily {
+    pub(crate) const fn target(&self) -> &AccessMethodObject {
+        &self.target
+    }
+    pub(crate) const fn if_exists(&self) -> bool {
+        self.if_exists
+    }
+    pub(crate) const fn behavior(&self) -> &DropBehavior {
+        &self.behavior
+    }
+}
+impl TryFrom<&syn::DropStmt> for DropOperatorFamily {
+    type Error = AnalysisError;
+    fn try_from(value: &syn::DropStmt) -> Result<Self, Self::Error> {
+        let objects = required(value.get_objects().as_inner(), "drop_stmt.objects")?;
+        let [object] = objects.as_slice() else {
+            return AnalysisError::raise_unexpected_input("operator family target");
+        };
+        Ok(Self {
+            target: AccessMethodObject::try_from(object)?,
+            if_exists: value.get_missing_ok(),
+            behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,
+        })
+    }
+}
+impl SqlEmit for DropOperatorFamily {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.sql("DROP OPERATOR FAMILY ");
+        if self.if_exists {
+            writer.sql("IF EXISTS ");
+        }
+        self.target.emit(writer)?;
+        if self.behavior == DropBehavior::Cascade {
+            writer.sql(" CASCADE");
+        }
+        Ok(())
+    }
+}
+#[cfg(test)]
+mod test_drop_operator_family {
+    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+    #[test]
+    fn quoted_target_and_options() {
+        assert_native_deparse_round_trip(
+            r#"DROP OPERATOR FAMILY IF EXISTS "App".ops USING "Custom" CASCADE"#,
+        );
     }
 }

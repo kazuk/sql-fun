@@ -153,5 +153,51 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "drop-family-with-class",
+    "sql": "DROP OPERATOR FAMILY project_family USING btree RESTRICT",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "skip-absent-family",
+    "sql": "DROP OPERATOR FAMILY IF EXISTS absent_family USING btree",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-family",
+    "sql": "DROP OPERATOR FAMILY absent_family USING btree",
+    "expected": {
+      "diagnostics": [
+        "invalid_operator_family_declaration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-family-missing-method",
+    "sql": "DROP OPERATOR FAMILY IF EXISTS project_family USING absent_method",
+    "expected": {
+      "diagnostics": [
+        "invalid_operator_family_declaration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "required-family",
+    "sql": "DROP OPERATOR FAMILY pg_catalog.integer_ops USING btree CASCADE",
+    "expected": {
+      "diagnostics": [
+        "invalid_operator_family_declaration"
+      ],
+      "columns": []
+    }
   }
 ]

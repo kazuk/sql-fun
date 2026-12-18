@@ -181,6 +181,8 @@ pub enum ViewDropCause {
     AlterTable(Arc<AlterTable>),
     /// A DROP COLLATION cascade.
     Collation,
+    /// A DROP OPERATOR FAMILY cascade.
+    OperatorFamily,
     /// A registered removal propagated from DROP EVENT TRIGGER.
     EventTrigger,
     /// A DROP PROCEDURE cascade.

@@ -1,6 +1,8 @@
 //! PostgreSQL operator families and their effective membership.
 
 mod alter;
+mod drop;
+pub use drop::DropOperatorFamily;
 pub(crate) mod member;
 mod removal;
 pub(crate) mod seed;
@@ -71,6 +73,7 @@ impl OperatorFamilyKey {
 /// Complete family state published by a schema layer.
 #[derive(Clone, Debug)]
 pub struct OperatorFamily {
+    builtin: bool,
     key: OperatorFamilyKey,
     members: HashMap<FamilySlot, FamilyMember>,
 }
@@ -85,6 +88,7 @@ impl OperatorFamily {
         Self {
             key,
             members: HashMap::new(),
+            builtin: false,
         }
     }
 

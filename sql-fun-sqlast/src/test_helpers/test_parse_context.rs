@@ -21,7 +21,7 @@ use crate::{
         CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper,
         CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
         CreateTableAs, CreateTrigger, CreateView, CursorInfo, DataSource, DropCollation,
-        DropExtension, DropSchema, DropSequence, DropTable, DropType, DropView, EventTriggerChange,
+        DropExtension, DropOperatorFamily, DropSchema, DropSequence, DropTable, DropType, DropView, EventTriggerChange,
         EventTriggerDefinition, ExtensionMembershipChange, ForeignServerDefinition, FromClause,
         FunctionOverloadCollection, FunctionParam, InsertArbiter, InsertInferenceModifiers, Kind,
         OperatorClassDefinition, OperatorDefinition, OperatorFamily, OverloadVariant,
@@ -1063,6 +1063,9 @@ impl TransformationInfoWrite for TestParseContext {
 impl ParseContext for TestParseContext {
     fn install_collation(self, _: &CollationDefinition) -> Self {
         unimplemented!()
+    }
+    fn apply_drop_operator_family(self, _: &DropOperatorFamily) -> Result<Self, AnalysisError> {
+        Ok(self)
     }
     fn apply_drop_collation(self, _: &DropCollation) -> Result<Self, AnalysisError> {
         unimplemented!()

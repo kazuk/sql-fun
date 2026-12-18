@@ -536,6 +536,7 @@ enum RemovalStatement<'a> {
     DropOperator(Option<&'a SourcePathWithSpan>),
     DropType(Option<&'a SourcePathWithSpan>),
     DropCollation(Option<&'a SourcePathWithSpan>),
+    DropOperatorFamily(Option<&'a SourcePathWithSpan>),
     DropEventTrigger(Option<&'a SourcePathWithSpan>),
     DropProcedure(Option<&'a SourcePathWithSpan>),
     DropCast(Option<&'a SourcePathWithSpan>),
@@ -588,6 +589,12 @@ impl<'a> DependencyRemovalSource<'a> {
         }
     }
 
+    pub(crate) const fn from_family_drop(source: Option<&'a SourcePathWithSpan>) -> Self {
+        Self {
+            statement: RemovalStatement::DropOperatorFamily(source),
+            dependents: &[],
+        }
+    }
     pub(crate) const fn from_collation_drop(source: Option<&'a SourcePathWithSpan>) -> Self {
         Self {
             statement: RemovalStatement::DropCollation(source),
@@ -690,6 +697,7 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::DropOperator(source)
             | RemovalStatement::DropType(source)
             | RemovalStatement::DropCollation(source)
+            | RemovalStatement::DropOperatorFamily(source)
             | RemovalStatement::DropEventTrigger(source)
             | RemovalStatement::DropProcedure(source)
             | RemovalStatement::DropCast(source) => source,
@@ -749,6 +757,7 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::DropOperator(_) => ViewDropCause::Operator,
             RemovalStatement::DropType(_) => ViewDropCause::Type,
             RemovalStatement::DropCollation(_) => ViewDropCause::Collation,
+            RemovalStatement::DropOperatorFamily(_) => ViewDropCause::OperatorFamily,
             RemovalStatement::DropEventTrigger(_) => ViewDropCause::EventTrigger,
             RemovalStatement::DropProcedure(_) => ViewDropCause::procedure(),
             RemovalStatement::DropCast(_) => ViewDropCause::Cast,

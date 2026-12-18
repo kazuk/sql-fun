@@ -90,9 +90,10 @@ rejects the entire statement. `CASCADE` removes the dependent default,
 constraint, or rule. The owning view or table survives unless it
 independently depends on the dropped objects.
 
-An index using a removed operator class remains in the analysis catalog.
-Index operator-class binding is tracked in
-[issue #547](https://github.com/kazuk/sql-fun/issues/547).
+If [CREATE INDEX](create-index.md) selected a removed operator class,
+`CASCADE` also removes the index and leaves its table in place. For indexes
+created implicitly by constraints, sql-fun can miss this dependency
+([#1704](https://github.com/kazuk/sql-fun/issues/1704)).
 
 Rendering a parsed `DROP OPERATOR` statement to PostgreSQL preserves the target
 order, operator names, operand types, `NONE`, and `IF EXISTS`. An omitted drop

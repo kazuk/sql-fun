@@ -336,7 +336,7 @@ mod tests {
     fn class_dependency_blocks_restrict_and_cascades_from_a_child_layer() -> testresult::TestResult
     {
         use crate::{
-            context::{ConflictInfoRead, OperatorFamilyInfoRead},
+            context::{ConflictInfoRead, IndexInfoRead, OperatorFamilyInfoRead, TableInfoRead},
             sem::{OperatorFamilyKey, PgBuiltInType},
             test_helpers::{conflict_masters::Masters, schema_creation},
         };
@@ -354,23 +354,31 @@ mod tests {
              CREATE OPERATOR ## (LEFTARG = integer, RIGHTARG = integer, FUNCTION = cmp);
              CREATE OPERATOR FAMILY loose_drop_ops USING btree;
              ALTER OPERATOR FAMILY loose_drop_ops USING btree ADD OPERATOR 3 ## (integer, integer);
-             CREATE OPERATOR CLASS drop_ops FOR TYPE integer USING btree AS OPERATOR 3 %% (integer, integer);",
+             CREATE OPERATOR CLASS drop_ops FOR TYPE integer USING btree AS OPERATOR 3 %% (integer, integer);
+             CREATE TABLE indexed_values (id integer);
+             CREATE INDEX ix ON indexed_values (id drop_ops);",
         )?;
         assert!(parent.problems().is_empty(), "{:?}", parent.problems());
         let parent = parent.freeze();
         let class = FullName::with_schema("public", "drop_ops");
         let family = OperatorFamilyKey::new(class.clone(), "btree");
+        let index = FullName::with_schema("public", "ix");
+        let table = FullName::with_schema("public", "indexed_values");
         let restricted = apply_ownership_sql(
             schema_layer(Path::new("restrict.sql"), &parent),
             "DROP OPERATOR %% (integer, integer) RESTRICT",
         )?;
         assert!(matches!(restricted.ast(), SemAst::DropOperator(drop) if !drop.valid()));
+        assert!(restricted.context().get_index_impl(&index).is_some());
         let dropped = apply_ownership_sql(
             schema_layer(Path::new("cascade.sql"), &parent),
             "DROP OPERATOR %% (integer, integer) CASCADE",
         )?;
         assert!(matches!(dropped.ast(), SemAst::DropOperator(drop) if drop.applicable()));
         let child = dropped.into_context().freeze();
+        assert!(child.get_index_impl(&index).is_none());
+        assert!(child.get_table_impl(&table).is_some());
+        assert!(parent.get_index_impl(&index).is_some());
         assert!(child.operator_class_definition(&class, "btree").is_none());
         assert!(child.operator_family(&family).unwrap().member_count() == 0);
         assert!(parent.operator_class_definition(&class, "btree").is_some());

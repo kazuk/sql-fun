@@ -271,18 +271,28 @@ pub struct DescribeTriggerConstraint {
     initially_deferred: bool,
 }
 impl DescribeTriggerConstraint {
-    /// Construct the retained constraint.
+    /// Construct a constraint with the default immediate, non-deferrable settings.
     #[must_use]
-    pub const fn new(
-        relation: Option<Vec<String>>,
-        deferrable: bool,
-        initially_deferred: bool,
-    ) -> Self {
+    pub const fn new(relation: Option<Vec<String>>) -> Self {
         Self {
             relation,
-            deferrable,
-            initially_deferred,
+            deferrable: false,
+            initially_deferred: false,
         }
+    }
+
+    /// Record whether firing can be deferred.
+    #[must_use]
+    pub const fn with_deferrable(mut self, value: bool) -> Self {
+        self.deferrable = value;
+        self
+    }
+
+    /// Record whether firing is deferred initially.
+    #[must_use]
+    pub const fn with_initially_deferred(mut self, value: bool) -> Self {
+        self.initially_deferred = value;
+        self
     }
 }
 

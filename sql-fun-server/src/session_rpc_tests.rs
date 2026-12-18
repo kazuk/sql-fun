@@ -4,7 +4,7 @@ use crate::{
     test_helpers::{
         project_with_database_name,
         assert_layered_source_locations, cast_request, foreign_data_wrapper_project, heavy,
-        sequence_default_project, text_search_template_request,
+        sequence_default_project, text_search_template_request, trigger_project,
     },
 };
 use std::sync::{Arc, OnceLock};
@@ -2311,15 +2311,7 @@ async fn describe_rule_by_listed_parent_and_name() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn describe_trigger_by_listed_parent_and_name() {
-    let project = SchemaProject::new();
-    std::fs::write(
-        project.home().join("postgres/17/pg_type.json"),
-        r#"[
-        {"schema":"pg_catalog","name":"int4","collatable":false},
-        {"schema":"pg_catalog","name":"trigger","collatable":false}
-    ]"#,
-    )
-    .unwrap();
+    let project = trigger_project();
     std::fs::write(
         project.builtin_sql(),
         r#"
@@ -2408,6 +2400,41 @@ async fn describe_trigger_by_listed_parent_and_name() {
             -32054
         );
     }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_trigger_exposes_transitions_and_effective_activation() {
+    let project = trigger_project();
+    let request = project.rpc_request(
+        "
+        CREATE TABLE public.items (id int4);
+        CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+        CREATE TRIGGER changes AFTER UPDATE ON public.items
+            REFERENCING OLD TABLE AS previous NEW TABLE AS current
+            FOR EACH STATEMENT EXECUTE FUNCTION public.audit();
+        ALTER TABLE public.items DISABLE TRIGGER changes;",
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let reply = connection
+        .describe_object(context, "trigger:public.items:public.changes")
+        .await;
+    let definition = &reply["result"]["definition"];
+    let attrs = &definition["attributes"]["value"];
+    assert_eq!(attrs["activation"], "disabled", "{reply}");
+    assert!(attrs["constraint"].is_null());
+    assert_eq!(definition["children"]["status"], "present");
+    assert_eq!(
+        definition["children"]["value"]["transitions"],
+        ::serde_json::json!([
+            {"name":"previous","is_new":false,"relation":["public","items"]},
+            {"name":"current","is_new":true,"relation":["public","items"]}
+        ])
+    );
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }

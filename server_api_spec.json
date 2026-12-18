@@ -7040,11 +7040,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata32"
+              "$ref": "#/$defs/DescribeMetadata34"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata32"
+              "$ref": "#/$defs/DescribeMetadata34"
             }
           },
           "required": [
@@ -7316,6 +7316,20 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeFunctionDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "An operator class scoped to an index access method.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "OperatorClass"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeOperatorClassDefinition",
                   "required": [
                     "kind"
                   ]
@@ -10501,6 +10515,268 @@
                       "const": "present"
                     },
                     "value": {
+                      "$ref": "#/$defs/DescribeOperatorClassAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeOperatorClassAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeOperatorClassAttributes": {
+              "description": "Properties of the selected operator class.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Qualified class name components.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "access_method": {
+                  "description": "Index access method.",
+                  "type": "string"
+                },
+                "family": {
+                  "description": "Method-qualified family resource ID.",
+                  "type": "string"
+                },
+                "input_type": {
+                  "description": "Catalog input type name components.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "default": {
+                  "description": "Whether this is the default for the input type and method.",
+                  "type": "boolean"
+                },
+                "storage": {
+                  "description": "Catalog storage type name components when recorded.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "access_method",
+                "family",
+                "input_type",
+                "default"
+              ]
+            },
+            "DescribeMetadata17": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/DescribeOperatorClassMember"
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/DescribeOperatorClassMember"
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeOperatorClassMember": {
+              "description": "A class-owned strategy operator or support function.",
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "description": "Meaning of the number.",
+                  "$ref": "#/$defs/DescribeOperatorClassMemberKind"
+                },
+                "number": {
+                  "description": "Strategy or support number.",
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "left": {
+                  "description": "Left slot type.",
+                  "$ref": "#/$defs/DescribeTypeReference"
+                },
+                "right": {
+                  "description": "Right slot type.",
+                  "$ref": "#/$defs/DescribeTypeReference"
+                },
+                "name": {
+                  "description": "Retained object name components.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "order_family": {
+                  "description": "Ordering family resource ID for an ordering operator.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "number",
+                "left",
+                "right",
+                "name"
+              ]
+            },
+            "DescribeOperatorClassMemberKind": {
+              "description": "Kind of class member.",
+              "oneOf": [
+                {
+                  "description": "Strategy operator.",
+                  "type": "string",
+                  "const": "Operator"
+                },
+                {
+                  "description": "Support function.",
+                  "type": "string",
+                  "const": "Function"
+                }
+              ]
+            },
+            "DescribeOperatorClassDefinition": {
+              "description": "Typed definition of a PostgreSQL operator class.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "The retained PostgreSQL operator class properties.",
+                  "$ref": "#/$defs/DescribeMetadata16"
+                },
+                "children": {
+                  "description": "Members owned by this class.",
+                  "$ref": "#/$defs/DescribeMetadata17"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata18": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
                       "$ref": "#/$defs/DescribeOperatorAttributes"
                     }
                   },
@@ -10616,19 +10892,19 @@
               "properties": {
                 "commutator": {
                   "description": "Operator with exchanged operands.",
-                  "$ref": "#/$defs/DescribeMetadata17"
+                  "$ref": "#/$defs/DescribeMetadata19"
                 },
                 "negator": {
                   "description": "Operator with opposite truth value.",
-                  "$ref": "#/$defs/DescribeMetadata17"
+                  "$ref": "#/$defs/DescribeMetadata19"
                 },
                 "restriction": {
                   "description": "Restriction selectivity estimator.",
-                  "$ref": "#/$defs/DescribeMetadata18"
+                  "$ref": "#/$defs/DescribeMetadata20"
                 },
                 "join": {
                   "description": "Join selectivity estimator.",
-                  "$ref": "#/$defs/DescribeMetadata18"
+                  "$ref": "#/$defs/DescribeMetadata20"
                 },
                 "hashes": {
                   "description": "Hash join flag when known.",
@@ -10652,7 +10928,7 @@
                 "join"
               ]
             },
-            "DescribeMetadata17": {
+            "DescribeMetadata19": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10717,7 +10993,7 @@
                 }
               ]
             },
-            "DescribeMetadata18": {
+            "DescribeMetadata20": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10813,7 +11089,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the operator's properties.",
-                  "$ref": "#/$defs/DescribeMetadata16"
+                  "$ref": "#/$defs/DescribeMetadata18"
                 },
                 "children": {
                   "description": "An operator has no child definitions.",
@@ -10825,7 +11101,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata19": {
+            "DescribeMetadata21": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10908,7 +11184,7 @@
                 },
                 "method": {
                   "description": "Conversion mechanism, when retained.",
-                  "$ref": "#/$defs/DescribeMetadata20"
+                  "$ref": "#/$defs/DescribeMetadata22"
                 }
               },
               "required": [
@@ -10948,7 +11224,7 @@
                 }
               ]
             },
-            "DescribeMetadata20": {
+            "DescribeMetadata22": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11119,7 +11395,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained cast properties.",
-                  "$ref": "#/$defs/DescribeMetadata19"
+                  "$ref": "#/$defs/DescribeMetadata21"
                 },
                 "children": {
                   "description": "A cast has no child definitions.",
@@ -11131,7 +11407,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata21": {
+            "DescribeMetadata23": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11223,7 +11499,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained text search dictionary properties.",
-                  "$ref": "#/$defs/DescribeMetadata21"
+                  "$ref": "#/$defs/DescribeMetadata23"
                 },
                 "children": {
                   "description": "A text search dictionary has no child definitions.",
@@ -11235,7 +11511,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata22": {
+            "DescribeMetadata24": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11332,7 +11608,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained text search template properties.",
-                  "$ref": "#/$defs/DescribeMetadata22"
+                  "$ref": "#/$defs/DescribeMetadata24"
                 },
                 "children": {
                   "description": "A text search template has no child definitions.",
@@ -11344,7 +11620,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata23": {
+            "DescribeMetadata25": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11451,7 +11727,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained access method properties.",
-                  "$ref": "#/$defs/DescribeMetadata23"
+                  "$ref": "#/$defs/DescribeMetadata25"
                 },
                 "children": {
                   "description": "An access method has no child definitions.",
@@ -11463,7 +11739,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata24": {
+            "DescribeMetadata26": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11578,7 +11854,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the extension's properties.",
-                  "$ref": "#/$defs/DescribeMetadata24"
+                  "$ref": "#/$defs/DescribeMetadata26"
                 },
                 "children": {
                   "description": "An extension has no child definitions.",
@@ -11590,7 +11866,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata25": {
+            "DescribeMetadata27": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11756,7 +12032,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained wrapper properties.",
-                  "$ref": "#/$defs/DescribeMetadata25"
+                  "$ref": "#/$defs/DescribeMetadata27"
                 },
                 "children": {
                   "description": "A foreign data wrapper has no child definitions.",
@@ -11768,7 +12044,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata26": {
+            "DescribeMetadata28": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11852,7 +12128,7 @@
               "properties": {
                 "attributes": {
                   "description": "Always partial because the catalog retains only the wrapper binding.",
-                  "$ref": "#/$defs/DescribeMetadata26"
+                  "$ref": "#/$defs/DescribeMetadata28"
                 },
                 "children": {
                   "description": "A foreign server has no child definitions.",
@@ -11864,7 +12140,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata27": {
+            "DescribeMetadata29": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11963,7 +12239,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the sequence's properties.",
-                  "$ref": "#/$defs/DescribeMetadata27"
+                  "$ref": "#/$defs/DescribeMetadata29"
                 },
                 "children": {
                   "description": "A sequence has no child definitions.",
@@ -11975,7 +12251,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata28": {
+            "DescribeMetadata30": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12046,7 +12322,7 @@
               "properties": {
                 "relation": {
                   "description": "Indexed table or materialized view.",
-                  "$ref": "#/$defs/DescribeMetadata17"
+                  "$ref": "#/$defs/DescribeMetadata19"
                 },
                 "unique": {
                   "description": "Whether the index enforces uniqueness.",
@@ -12175,7 +12451,7 @@
                 "target"
               ]
             },
-            "DescribeMetadata29": {
+            "DescribeMetadata31": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12344,10 +12620,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata28"
+                  "$ref": "#/$defs/DescribeMetadata30"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata29"
+                  "$ref": "#/$defs/DescribeMetadata31"
                 }
               },
               "required": [
@@ -12355,7 +12631,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata30": {
+            "DescribeMetadata32": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12802,7 +13078,7 @@
                 "relation"
               ]
             },
-            "DescribeMetadata31": {
+            "DescribeMetadata33": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12981,10 +13257,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata30"
+                  "$ref": "#/$defs/DescribeMetadata32"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata31"
+                  "$ref": "#/$defs/DescribeMetadata33"
                 }
               },
               "required": [
@@ -12992,7 +13268,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata32": {
+            "DescribeMetadata34": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

@@ -3,7 +3,8 @@ use crate::{
     schema_cache::test_helpers::SchemaProject,
     test_helpers::{
         assert_layered_source_locations, cast_request, foreign_data_wrapper_project, heavy,
-        sequence_default_project, text_search_template_request, trigger_project,
+        operator_class_request, sequence_default_project, text_search_template_request,
+        trigger_project,
     },
 };
 use std::sync::{Arc, OnceLock};
@@ -2401,4 +2402,122 @@ async fn describe_trigger_exposes_transitions_and_effective_activation() {
     );
     connection.end_requests().await;
     connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_operator_class_by_listed_id() {
+    let (_project, request) = operator_class_request();
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({"context_handle":context,"object_kinds":["OperatorClass"]}),
+        )
+        .await;
+    let items = listed["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{initialized} {listed}"));
+    for (suffix, numbers) in [
+        ("public.A%2EB:first_am", vec![2, 1]),
+        ("other.A%2EB:first_am", vec![3]),
+        ("public.A%2EB:second%2Eam", vec![]),
+    ] {
+        let expected = format!("operator-class:{suffix}");
+        let id = items
+            .iter()
+            .map(|item| &item["resource_id"])
+            .find(|id| **id == expected)
+            .unwrap_or_else(|| panic!("{initialized} {listed}"));
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle":context,"resource_id":id}),
+            )
+            .await;
+        let result = &reply["result"];
+        assert_eq!(&result["resource_id"], id, "{reply}");
+        assert_operator_class_definition(result, &numbers);
+    }
+    for id in [
+        "operator-class:public.hidden:first_am",
+        "operator-class:public.A%2EB:missing",
+        "operator-class:fixture.public.A%2EB:first_am",
+    ] {
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle":context,"resource_id":id}),
+            )
+            .await;
+        assert_eq!(reply["error"]["code"], -32054, "{reply}");
+    }
+    for id in [
+        "operator-class:public.inherited:first_am",
+        "operator-class:pg_catalog.int4_ops:btree",
+    ] {
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle":context,"resource_id":id}),
+            )
+            .await;
+        assert_eq!(reply["result"]["resource_id"], id, "{reply}");
+        assert_eq!(reply["result"]["creation"]["status"], "not_retained");
+        if id.ends_with(":btree") {
+            assert_eq!(
+                reply["result"]["definition"]["children"]["status"],
+                "not_retained"
+            );
+        }
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+fn assert_operator_class_definition(result: &::serde_json::Value, numbers: &[i32]) {
+    let definition = &result["definition"];
+    assert_eq!(definition["kind"], "OperatorClass");
+    let attrs = &definition["attributes"]["value"];
+    assert_eq!(attrs["default"], numbers.len() == 2);
+    assert_eq!(
+        attrs["input_type"],
+        ::serde_json::json!(["pg_catalog", "int4"])
+    );
+    let children = definition["children"]["value"].as_array().unwrap();
+    assert_eq!(
+        children
+            .iter()
+            .map(|child| &child["number"])
+            .collect::<Vec<_>>(),
+        numbers,
+        "{result}"
+    );
+    if numbers.len() == 2 {
+        assert_eq!(children[0]["kind"], "Operator");
+        assert_eq!(children[1]["kind"], "Function");
+        assert_eq!(
+            children[1]["name"],
+            ::serde_json::json!(["public", "compare"])
+        );
+    }
+    if numbers.is_empty() {
+        assert_eq!(
+            attrs["storage"],
+            ::serde_json::json!(["public", "key_type"])
+        );
+        assert_eq!(attrs["access_method"], "second.am");
+    } else {
+        assert!(attrs["storage"].is_null());
+        assert_eq!(attrs["family"], "operator-family:public.shared:first_am");
+        assert!(
+            result["dependencies"]["value"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|edge| edge["resource_id"] == attrs["family"])
+        );
+    }
 }

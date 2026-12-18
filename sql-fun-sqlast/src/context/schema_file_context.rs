@@ -7,6 +7,7 @@ use self::{
 };
 use crate::context::trigger_info::DependentTrigger;
 use crate::sem::ForeignTableDefinition;
+use crate::sem::IndexId;
 use crate::sem::TableId;
 use crate::{
     AstAndContextPair, ParsedSchemaDump, StringSpan, TrieMap,
@@ -224,6 +225,7 @@ pub(super) struct SchemaCatalog {
     operator_links: std::collections::HashMap<OperatorIdentity, Option<OperatorLinks>>,
     left_unary_operators: TrieMap<OperatorDefinition>,
     right_unary_operators: TrieMap<OperatorDefinition>,
+    index_names: std::collections::HashMap<IndexId, FullName>,
     indexes: TrieMap<CreateIndex>,
     objects: TrieMap<Kind>,
     sql_source_file: SourceFileHandle,
@@ -349,6 +351,7 @@ impl SchemaCatalog {
             operator_links: Default::default(),
             left_unary_operators: TrieMap::default(),
             right_unary_operators: TrieMap::default(),
+            index_names: Default::default(),
             indexes: TrieMap::default(),
             objects: TrieMap::default(),
             source: None,
@@ -486,6 +489,14 @@ impl IndexInfoRead for SchemaCatalog {
         self.merge_indexes(self.base.indexes_for_view(id), |index| {
             index.target().view_id() == Some(id)
         })
+    }
+
+    fn get_index_by_id(&self, id: IndexId) -> Option<&CreateIndex> {
+        let name = match self.index_names.get(&id) {
+            Some(name) => name,
+            None => self.base.get_index_by_id(id)?.name(),
+        };
+        self.get_index_impl(name).filter(|index| index.id() == id)
     }
 
     fn get_index_impl(&self, index_name: &FullName) -> Option<&CreateIndex> {

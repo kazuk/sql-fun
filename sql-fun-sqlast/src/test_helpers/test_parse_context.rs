@@ -1,5 +1,6 @@
 use crate::sem::ForeignTableDefinition;
 use crate::sem::ForeignTableId;
+use crate::sem::IndexId;
 use crate::sem::{SequenceId, TableId, TransformDefinition, TransformIdentity};
 use crate::{
     AstAndContextPair, StringSpan,
@@ -608,6 +609,11 @@ impl<Constraints: std::fmt::Debug> IndexInfoRead for TestContext<Constraints> {
                 ) == Some(relation)
             })
             .collect()
+    }
+    fn get_index_by_id(&self, id: IndexId) -> Option<&CreateIndex> {
+        let index = self.create_indexes.iter().find(|index| index.id() == id)?;
+        self.get_index_impl(index.name())
+            .filter(|current| current.id() == id)
     }
     fn get_index_impl(&self, index_name: &FullName) -> Option<&CreateIndex> {
         self.create_indexes

@@ -841,7 +841,9 @@ impl AdditionAnalysis {
     ) -> Result<(), AnalysisError> {
         for (position, index) in self.indexes.iter().enumerate() {
             if !self.adopted_indexes.reuses_index_name(index.name())
-                && !self.constraint_drops.removes_index(index.name())
+                && !context
+                    .get_index_impl(index.name())
+                    .is_some_and(|existing| self.constraint_drops.removes_index(existing.id()))
             {
                 self.applicable &=
                     context.permits_relation_creation(index.name(), Kind::index(), false, false)?;

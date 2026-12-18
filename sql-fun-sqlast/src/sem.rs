@@ -318,7 +318,7 @@ pub use {
         create_enum_type::{CreateEnum, EnumLabelAlteration},
         create_function::CreateFunction,
         create_index::{
-            CreateIndex, IndexElement, IndexElementWithOrder, IndexStorageValue,
+            CreateIndex, IndexElement, IndexElementWithOrder, IndexId, IndexStorageValue,
             IndexTargetBinding, SortOrder,
         },
         create_schema::CreateSchema,

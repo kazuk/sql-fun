@@ -1,3 +1,4 @@
+use crate::sem::IndexId;
 use crate::sem::TableId;
 use crate::{
     names::{FullName, TableName},
@@ -32,6 +33,11 @@ pub trait IndexInfoRead {
         self.indexes_for_relation(table)
             .into_iter()
             .find(|index| index.owning_constraint() == Some(constraint))
+    }
+
+    /// Find the effective definition of this exact declaration.
+    fn get_index_by_id(&self, _id: IndexId) -> Option<&CreateIndex> {
+        None
     }
 
     /// Read an index by its exact qualified identity, without search-path expansion.

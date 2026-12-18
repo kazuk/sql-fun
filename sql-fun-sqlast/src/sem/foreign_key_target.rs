@@ -288,7 +288,7 @@ impl ForeignKeyTarget {
             .filter(|index| {
                 !scope
                     .drops
-                    .is_some_and(|drops| drops.removes_index(index.name()))
+                    .is_some_and(|drops| drops.removes_index(index.id()))
                     && (!local || !scope.replaces_index(index.name()))
             })
             .chain(scope.indexes.iter().filter(|_| local))

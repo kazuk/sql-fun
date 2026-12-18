@@ -1,7 +1,7 @@
 use self::{
     cast_info::DependentCast,
     dependency::{
-        DependentAccessMethod, DependentOperator, DependentOperatorClass, DependentOperatorFamily,
+        DependentAccessMethod, DependentOperator, DependentOperatorClass,
         DependentOperatorFamilySortMembers,
     },
 };
@@ -32,17 +32,17 @@ use crate::{
         CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
         CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
         CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropCast,
-        DropCollation, DropExtension, DropOperator, DropOperatorFamily, DropSchema, EventTriggerDefinition,
-        ExtensionMembershipChange, ForeignServerDefinition, FunctionTombstone, ImplicitChange,
-        InsertConflict, Kind, LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition,
-        OperatorDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
-        OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
-        ParameterConstraints, Role, RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr,
-        SourceFileHandle, SourcePathWithSpan, TextSearchConfigurationDefinition,
-        TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
-        TransformDefinition, TransformIdentity, TriggerIdentity, TypeReference, VariableSet,
-        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone,
-        ViewUpdateSupport,
+        DropCollation, DropExtension, DropOperator, DropOperatorFamily, DropSchema,
+        EventTriggerDefinition, ExtensionMembershipChange, ForeignServerDefinition,
+        FunctionTombstone, ImplicitChange, InsertConflict, Kind, LanguageDefinition,
+        ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition, OperatorFamily,
+        OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant as SemOverloadVariant,
+        OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, Role,
+        RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle,
+        SourcePathWithSpan, TextSearchConfigurationDefinition, TextSearchDictionaryDefinition,
+        TextSearchParserDefinition, TextSearchTemplateDefinition, TransformDefinition,
+        TransformIdentity, TriggerIdentity, TypeReference, VariableSet, ViewDeleteSupport, ViewId,
+        ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone, ViewUpdateSupport,
         cast::CreateCast,
         conflict_info::infer_from_catalog,
         conflict_masters::{
@@ -68,6 +68,7 @@ mod column_rename_tests;
 #[cfg(test)]
 mod creation_tests;
 mod dependency;
+pub(crate) use self::dependency::DependentOperatorFamily;
 mod event_trigger_info;
 mod foreign_data_info;
 mod foreign_table_info;
@@ -286,11 +287,6 @@ impl SchemaFileContext {
     }
 }
 
-impl DependencyRegistration {
-    pub(crate) fn operator_family_removal(key: &OperatorFamilyKey) -> Self {
-        DependentOperatorFamily::registration(key, DependencyKind::Normal)
-    }
-}
 impl SchemaCatalog {
     fn new(
         sql_source_file: SourceFileHandle,

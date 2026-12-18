@@ -2,15 +2,13 @@
 use crate::{
     ast::{DropBehavior, operator_family::DropOperatorFamily as Syntax},
     context::{
-        ParseContext,
-        dependency::{
-            DependencyDropAnalysis, DependencyRegistration, DependencyRemovalPlan,
-            DependencyRemovalSource,
-        },
+        DependentOperatorFamily, ParseContext,
+        dependency::{DependencyRemovalPlan, DependencyRemovalSource},
     },
     names::FullName,
     sem::{
-        AnalysisError, AstAndContextPair, DropDependencyBehavior, SemAst, SourcePathWithSpan,
+        AnalysisError, AnalysisProblem, AstAndContextPair, DropDependencyBehavior, SemAst,
+        SourcePathWithSpan,
         operator_family::{OperatorFamilyKey, report_family_problem, require_index_method},
     },
 };
@@ -66,19 +64,6 @@ impl DropOperatorFamily {
             }
             return Ok(drop);
         };
-        if context
-            .operator_family(key)
-            .is_some_and(|family| family.builtin)
-        {
-            report_family_problem(
-                context,
-                format!(
-                    "operator family {} is required by the database system",
-                    key.name()
-                ),
-            )?;
-            return Ok(drop);
-        }
         drop.removals = Self::plan(key, ast.behavior(), drop.source(), context)?;
         Ok(drop)
     }
@@ -89,37 +74,26 @@ impl DropOperatorFamily {
         source: Option<&SourcePathWithSpan>,
         context: &mut impl ParseContext,
     ) -> Result<Option<DependencyRemovalPlan>, AnalysisError> {
-        let root = DependencyRegistration::operator_family_removal(key);
+        let root = DependentOperatorFamily::drop_registration(key);
         let cascade = DropDependencyBehavior::from_ast(behavior).is_cascade();
-        let plan = DependencyDropAnalysis::default().resolve_registered_roots(
+        DependencyRemovalPlan::analyze_roots(
             context,
             vec![root],
             cascade,
-        )?;
-        let blocker = match plan {
-            Ok(plan) => {
-                let source = DependencyRemovalSource::from_family_drop(source);
-                if let Some(blocker) = plan.blocking_removal(context, source)? {
-                    blocker.clone()
-                } else {
-                    return Ok(Some(plan));
-                }
-            }
-            Err(blocker) => blocker,
-        };
-        let name = blocker
-            .diagnostic_name(context)
-            .map_or_else(|| "a registered dependency".to_owned(), |n| n.to_string());
-        report_family_problem(
-            context,
-            format!(
-                "cannot drop operator family {} using {} because of {name}",
-                key.name(),
-                key.method()
-            ),
-        )?;
-        Ok(None)
+            DependencyRemovalSource::from_family_drop(source),
+            |name| {
+                AnalysisProblem::invalid_operator_family_declaration(format!(
+                    "a dependency involving {name} blocks the operator family drop"
+                ))
+            },
+            |name| {
+                AnalysisProblem::invalid_operator_family_declaration(format!(
+                    "cannot drop the operator family because {name} cannot be removed"
+                ))
+            },
+        )
     }
+
     pub(crate) fn analyze_and_apply<C: ParseContext>(
         ast: &Syntax,
         mut context: C,
@@ -127,7 +101,7 @@ impl DropOperatorFamily {
         let statement = Self::analyze(ast, &mut context)?;
         let context = context.apply_drop_operator_family(&statement)?;
         Ok(AstAndContextPair::new(
-            SemAst::DropOperatorFamily(Box::new(statement)),
+            SemAst::drop_operator_family(statement),
             context,
         ))
     }
@@ -135,14 +109,60 @@ impl DropOperatorFamily {
 
 #[cfg(test)]
 mod tests {
-    use crate::sem::DropOperatorFamily;
     use crate::{
         ast::{Dialect, StatementNode},
-        context::{OperatorFamilyInfoRead, ParseContext},
+        context::{
+            DependentOperatorFamily, ExtensionInfoRead, OperatorFamilyInfoRead,
+            OperatorFamilyInfoWrite, ParseContext, dependency::DependencyIdentity,
+        },
         names::FullName,
-        sem::OperatorFamilyKey,
+        sem::{DropOperatorFamily, OperatorFamilyKey, operator_family::seed},
         test_helpers::{conflict_masters::Masters, public_analysis, schema_creation},
     };
+
+    #[test]
+    fn seeded_family_protection_applies_to_direct_and_indirect_removal() -> testresult::TestResult {
+        let file = ::tempfile::NamedTempFile::new()?;
+        std::fs::write(
+            file.path(),
+            r#"[
+            {"schema":"public","name":"custom","access_method":"btree","functions":[],
+             "operators":[[3,["pg_catalog","int4",false],["pg_catalog","int4",false],["pg_catalog","="],null,"loose"]]},
+            {"schema":"pg_catalog","name":"integer_ops","access_method":"btree","operators":[],
+             "functions":[[1,["pg_catalog","int4",false],["pg_catalog","int4",false],["pg_catalog","btint4cmp"],null]]}
+        ]"#,
+        )?;
+        let families = seed::load(file.path(), std::convert::identity)?;
+        let mut context = schema_creation::apply(
+            schema_creation::child(Masters::new().context().freeze()),
+            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler; CREATE EXTENSION probe;",
+        )?;
+        for family in families.values() {
+            context = context.publish_operator_family(family);
+        }
+        let custom = OperatorFamilyKey::new(FullName::with_schema("public", "custom"), "btree");
+        let protected =
+            OperatorFamilyKey::new(FullName::with_schema("pg_catalog", "integer_ops"), "btree");
+        context.register_dependency(
+            DependencyIdentity::extension("probe"),
+            DependentOperatorFamily::drop_registration(&protected),
+        );
+        let parent = context.freeze();
+        let dropped = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP OPERATOR FAMILY public.custom USING btree;",
+        )?;
+        assert!(dropped.problems().is_empty(), "{:?}", dropped.problems());
+        assert!(dropped.operator_family(&custom).is_none());
+        let rejected = schema_creation::apply(
+            schema_creation::child(parent),
+            "DROP EXTENSION probe CASCADE;",
+        )?;
+        assert_eq!(rejected.problems().len(), 1);
+        assert!(rejected.extension_exists("probe"));
+        assert!(rejected.operator_family(&protected).is_some());
+        Ok(())
+    }
 
     #[test]
     fn extension_member_stays_bound_when_cascade_is_rejected() -> testresult::TestResult {

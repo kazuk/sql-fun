@@ -4170,9 +4170,13 @@ mod test_access_method_removal {
 }
 
 #[derive(Debug)]
-pub(super) struct DependentOperatorFamily(OperatorFamilyKey);
+pub(crate) struct DependentOperatorFamily(OperatorFamilyKey);
 
 impl DependentOperatorFamily {
+    pub(crate) fn drop_registration(key: &OperatorFamilyKey) -> DependencyRegistration {
+        Self::registration(key, DependencyKind::Normal)
+    }
+
     pub(super) fn extension_registration(
         member: &OwnershipIdentity,
     ) -> Option<DependencyRegistration> {

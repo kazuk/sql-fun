@@ -788,6 +788,12 @@ pub enum AnalysisProblem {
 }
 
 impl AnalysisProblem {
+    /// Report an operator family declaration or change that cannot be applied.
+    #[must_use]
+    pub const fn invalid_operator_family_declaration(message: String) -> Self {
+        Self::InvalidOperatorFamilyDeclaration(message)
+    }
+
     /// Report a dependency that blocks procedure removal.
     #[must_use]
     pub const fn drop_procedure_dependency() -> Self {

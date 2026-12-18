@@ -98,7 +98,6 @@ impl SeedFamily {
             FullName::with_schema(&self.schema, &self.name),
             &self.access_method,
         ));
-        family.builtin = true;
         for SeedOperator(number, left, right, operator, order_family, dependency) in self.operators
         {
             family.insert(

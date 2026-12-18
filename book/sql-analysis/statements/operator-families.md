@@ -59,6 +59,10 @@ Families with the same name under another method or in another schema remain
 available. `IF EXISTS` skips a missing family. An unknown method still causes
 an error.
 
+PostgreSQL system-required families cannot be removed, even by a cascading
+drop. User-defined families included through `--definition-schema` follow the
+same drop rules as families declared in the schema dump.
+
 Dropping the family also removes its operator classes and memberships. The
 operators and support functions remain available. With `RESTRICT` (the
 default), a registered dependency such as an index that needs one of those

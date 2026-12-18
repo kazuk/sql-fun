@@ -9,9 +9,9 @@ use crate::{
     sem::{
         AccessMethodDefinition, AlterConstraint, AlterTable, AnalysisError, AnalysisProblem,
         ColumnDrop, CreateTable, DropExtension, DropFunction, DropSchema, DropSequence, DropTable,
-        DropView, LanguageDefinition, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
-        RuleIdentity, SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, ViewDropCause,
-        ViewId,
+        DropView, LanguageDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity,
+        OwnershipIdentity, RuleIdentity, SourcePathWithSpan, TableId, TriggerIdentity,
+        TypeReference, ViewDropCause, ViewId,
     },
 };
 use std::{
@@ -322,6 +322,9 @@ impl DependencyIdentity {
             Self::Collation(name) => context
                 .collation_definition(name)
                 .is_some_and(|definition| definition.is_system_required(context)),
+            Self::OperatorFamily(key) => context
+                .operator_family(key)
+                .is_some_and(OperatorFamily::is_system_required),
             Self::AccessMethod(name) => context
                 .access_method(name)
                 .is_some_and(AccessMethodDefinition::is_builtin),

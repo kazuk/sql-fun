@@ -1173,9 +1173,9 @@ impl StatementNode {
             Some(syn::ObjectType::ObjectType | syn::ObjectType::ObjectDomain) => Ok(
                 Self::drop_type(DropType::try_from_with_tokens(drop, tokens)?),
             ),
-            Some(syn::ObjectType::ObjectOpfamily) => Ok(Self::DropOperatorFamily(Box::new(
-                DropOperatorFamily::try_from(drop)?,
-            ))),
+            Some(syn::ObjectType::ObjectOpfamily) => {
+                DropOperatorFamily::try_from(drop).map(Self::drop_operator_family)
+            }
             Some(syn::ObjectType::ObjectExtension) => {
                 Ok(Self::drop_extension(DropExtension::try_from(drop)?))
             }

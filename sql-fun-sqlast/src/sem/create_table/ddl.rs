@@ -585,6 +585,7 @@ impl CreateTable {
                         &keys,
                     )?;
                     constraint.mark_inline_key();
+                    constraint.bind_index(&table, context);
                     constraint.retain_key_deferrability(Constraint::ast_inline_key_is_deferrable(
                         definition,
                         &column.constraints()[position + 1..],

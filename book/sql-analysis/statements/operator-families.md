@@ -71,6 +71,12 @@ classes blocks the entire drop. `CASCADE` also removes those dependents.
 For example, if [CREATE INDEX](create-index.md) selects a class in the
 family, dropping that family with `CASCADE` removes the index and leaves
 its table in place. If a PRIMARY KEY or UNIQUE constraint has adopted
-that index, CASCADE also removes the constraint. For indexes created
-implicitly by constraints, sql-fun can miss this dependency
-([#1704](https://github.com/kazuk/sql-fun/issues/1704)).
+that index, CASCADE also removes the constraint. The same rules apply when
+CREATE TABLE or ALTER TABLE creates the index implicitly. If any key uses
+a default class in the family, RESTRICT blocks the drop and CASCADE removes
+both the constraint and its index, leaving the table in place.
+
+For [unnamed constraints](create-table.md), the backing index is absent
+from the catalog ([#1375](https://github.com/kazuk/sql-fun/issues/1375)).
+RESTRICT can miss this dependency and CASCADE can leave the constraint
+in place.

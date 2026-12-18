@@ -181,6 +181,24 @@
     }
   },
   {
+    "name": "implicit-index-blocks-family-drop",
+    "sql": "DROP OPERATOR FAMILY implicit_family USING btree RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "invalid_operator_family_declaration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cascade-through-implicit-index-class",
+    "sql": "DROP OPERATOR FAMILY implicit_family USING btree CASCADE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
     "name": "skip-absent-family",
     "sql": "DROP OPERATOR FAMILY IF EXISTS absent_family USING btree",
     "expected": {

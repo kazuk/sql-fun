@@ -69,6 +69,16 @@ impl Constraint {
             None
         }
     }
+    pub(crate) fn bind_index(&mut self, table: &CreateTable, context: &impl ParseContext) {
+        if context.dialect() == Dialect::postgres() {
+            match self {
+                Self::PrimaryKey(key) => key.bind_index(table, context),
+                Self::Unique(key) => key.bind_index(table, context),
+                _ => {}
+            }
+        }
+    }
+
     pub(crate) fn addition_indexes(
         &self,
         target: &TableName,

@@ -91,9 +91,11 @@ constraint, or rule. The owning view or table survives unless it
 independently depends on the dropped objects.
 
 If [CREATE INDEX](create-index.md) selected a removed operator class,
-`CASCADE` also removes the index and leaves its table in place. For indexes
-created implicitly by constraints, sql-fun can miss this dependency
-([#1704](https://github.com/kazuk/sql-fun/issues/1704)).
+`CASCADE` also removes the index and leaves its table in place. If the
+index backs a PRIMARY KEY or UNIQUE constraint, the constraint is removed
+as well. For unnamed constraints, CASCADE can leave the constraint in
+place because the backing index is absent from the catalog
+([#1375](https://github.com/kazuk/sql-fun/issues/1375)).
 
 Rendering a parsed `DROP OPERATOR` statement to PostgreSQL preserves the target
 order, operator names, operand types, `NONE`, and `IF EXISTS`. An omitted drop

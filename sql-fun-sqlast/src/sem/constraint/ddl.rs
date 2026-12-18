@@ -142,6 +142,7 @@ impl Constraint {
                     valid &= Self::validate_temporal_key(context, pending, &keys)?;
                     result.mark_temporal_key(valid);
                 }
+                result.bind_index(pending, context);
                 return Ok((result, valid));
             }
             if let Some(mut constraint) =
@@ -197,6 +198,7 @@ impl Constraint {
             let valid = Self::validate_temporal_key(context, table, &keys)? && valid;
             constraint.mark_temporal_key(valid);
         }
+        constraint.bind_index(table, context);
         Ok(Some(constraint))
     }
 
@@ -253,6 +255,11 @@ impl Constraint {
                 false
             };
             constraint.mark_temporal_key(valid);
+        }
+        if ast.constraint().is_unique_key()
+            && let Some(definition) = context.get_table(table)
+        {
+            constraint.bind_index(definition, context);
         }
         constraint.set_foreign_key_delete_columns(&Self::delete_columns_from_ast(ast));
         constraint.bind_ast_temporal_foreign_key(ast, context, None)?;

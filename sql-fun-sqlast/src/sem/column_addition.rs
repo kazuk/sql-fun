@@ -343,6 +343,7 @@ impl ColumnAddition {
                     &[self.name()],
                 )?;
                 constraint.mark_inline_key();
+                constraint.bind_index(pending, context);
                 constraint.retain_key_deferrability(Constraint::ast_inline_key_is_deferrable(
                     definition,
                     &self.requested.constraints()[position + 1..],

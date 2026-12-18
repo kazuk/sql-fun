@@ -237,8 +237,8 @@ PASS enum-order
 $ cd "$SQL_FUN_API_FIXTURE/list-project"
 > printf '%s\n' \
 >   'CREATE SCHEMA index_sample;' \
->   'CREATE TABLE postgres.index_sample.entries(id int4, extra int4);' \
->   'CREATE UNIQUE INDEX "entry.keys" ON postgres.index_sample.entries' \
+>   'CREATE TABLE index_sample.entries(id int4, extra int4);' \
+>   'CREATE UNIQUE INDEX "entry.keys" ON index_sample.entries' \
 >   '  (COALESCE(id, 0), id DESC, (CAST(id AS int4)))' \
 >   '  INCLUDE (extra) WITH (fillfactor = 80)' \
 >   '  WHERE id IS NOT NULL;' \
@@ -246,7 +246,7 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >   "  LANGUAGE sql IMMUTABLE AS 'SELECT \$1';" \
 >   'CREATE INDEX entry_expression ON public.entries' \
 >   '  (public.entry_index_key(id));' \
->   'ALTER INDEX postgres.index_sample."entry.keys"' \
+>   'ALTER INDEX index_sample."entry.keys"' \
 >   '  ALTER COLUMN 1 SET STATISTICS 12;' \
 >   'CREATE INDEX "entry.keys" ON public.entries(id);' \
 >   'CREATE INDEX old_index ON public.entries(id);' \
@@ -266,10 +266,10 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >         (.keys[2].element.Expression.TypeCast.target_type |
 >           (. // {}) | keys[0])),
 >       .dependencies.status,
->       [.dependencies.value[] | [.kind, .owner_resource_id, .name]]]'
+>       [.dependencies.value[] | [.kind, (.resource_id // .owner_resource_id), .name]]]'
 > done
-["index:postgres.index_sample.entry%2Ekeys","Index","present","present","table:postgres.index_sample.entries",true,"NullTest",{"Integer":80},{"column":1,"target":12},["Expression","Asc","BoundColumn","Desc","Expression","Asc"],1,"Concrete","partial",[["column","table:postgres.index_sample.entries","id"],["column","table:postgres.index_sample.entries","extra"]]]
-["index:public.entry%2Ekeys","Index","present","present","table:public.entries",false,null,null,null,["BoundColumn","Asc"],0,null,"partial",[["column","table:public.entries","id"]]]
+["index:index_sample.entry%2Ekeys","Index","present","present","table:index_sample.entries",true,"NullTest",{"Integer":80},{"column":1,"target":12},["Expression","Asc","BoundColumn","Desc","Expression","Asc"],1,"Concrete","partial",[["object","operator-class:pg_catalog.int4_ops:btree",null],["column","table:index_sample.entries","id"],["column","table:index_sample.entries","extra"]]]
+["index:public.entry%2Ekeys","Index","present","present","table:public.entries",false,null,null,null,["BoundColumn","Asc"],0,null,"partial",[["object","operator-class:pg_catalog.int4_ops:btree",null],["column","table:public.entries","id"]]]
 ```
 
 ```scrut
@@ -412,15 +412,21 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >     "$SQL_FUN_BIN" describe-object "$resource_id" |
 >       jq -r '.resource_id,
 >         .definition.attributes.value.relation.value.resource_id,
->         (.dependencies.value[] | .kind, .owner_resource_id, .name)'
+>         (.dependencies.value[] | .kind, (.resource_id // .owner_resource_id), .name)'
 >   done
 index:public.bound_target
 table:public.renamed_target
+object
+operator-class:pg_catalog.int4_ops:btree
+null
 column
 table:public.renamed_target
 id
 index:public.bound_view
 materialized-view:public.indexed_view
+object
+operator-class:pg_catalog.int4_ops:btree
+null
 column
 materialized-view:public.indexed_view
 id

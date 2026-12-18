@@ -72,13 +72,22 @@ impl DescribeTarget for SchemaTarget<'_> {
     }
 
     fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
-        let elements = self
+        let elements: Vec<_> = self
             .schema
             .elements()
             .iter()
-            .map(element)
-            .collect::<Result<_, _>>()?;
-        Ok(DescribeMetadata::Present(elements))
+            .map(|statement| element(self.catalog, statement))
+            .collect();
+        let incomplete = elements.iter().any(|item| match item {
+            DescribeSchemaElement::Unknown => true,
+            DescribeSchemaElement::Trigger(trigger) => trigger.relation().is_none(),
+            _ => false,
+        });
+        if incomplete {
+            Ok(DescribeMetadata::Partial(elements))
+        } else {
+            Ok(DescribeMetadata::Present(elements))
+        }
     }
 
     // The dependency graph has no schema endpoint. Membership is retained separately.
@@ -95,25 +104,20 @@ impl DescribeTarget for SchemaTarget<'_> {
     }
 }
 
-fn element(statement: &SemAst) -> Result<DescribeSchemaElement, JsonRpcError> {
+fn element(catalog: &dyn BaseParseContext, statement: &SemAst) -> DescribeSchemaElement {
     use DescribeSchemaElement as Element;
-    Ok(match statement {
+    match statement {
         SemAst::CreateTable(table) => Element::table(qualified_name(table.name().full_name())),
         SemAst::CreateView(view) => Element::view(qualified_name(view.name())),
         SemAst::CreateSequence(sequence) => Element::sequence(qualified_name(sequence.name())),
         SemAst::CreateIndex(index) => Element::index(qualified_name(index.name())),
         SemAst::CreateTrigger(trigger) => Element::trigger(
             qualified_name(trigger.identity().name()),
-            trigger.identity().relation().map(qualified_name),
+            trigger.target(catalog).map(qualified_name),
         ),
         SemAst::ObjectPrivileges(change) => {
             Element::privileges(privilege::declaration(change.declaration()))
         }
-        _ => {
-            return Err(JsonRpcError::describe_error(
-                -32603,
-                "unsupported retained CREATE SCHEMA element",
-            ));
-        }
-    })
+        _ => Element::unknown(),
+    }
 }

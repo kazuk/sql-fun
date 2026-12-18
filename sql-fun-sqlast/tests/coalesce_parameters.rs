@@ -5,10 +5,9 @@ mod test_helpers;
 
 use crate::test_helpers::heavy;
 use ::sql_fun_sqlast::{
-    context::{BaseParseContext, ParseContext},
-    sem::{PgBuiltInType, SemScalarExpr, TypeReference},
+    context::BaseParseContext,
+    sem::{SemScalarExpr, TypeReference},
 };
-use std::collections::BTreeMap;
 
 // Removed the repeated numeric-input variant; restore from 81568731f391becc60f90cbeac057ddd96c0baa6.
 // Timed-out numeric_inputs_keep_admissible_assignments cases were deleted in c3fd85bad9570e8bf92c9d863bc885ab3b4ab84b.

@@ -5,6 +5,7 @@ use crate::{
         AliasSpec, AnalysisError, AnalysisProblem, ColumnCollection, DataSource, ForeignTableId,
         Nullable, SemScalarExpr, WildcardTypedRecord,
         data_source::{QualifiedSource, qualified::relation_matches},
+        definition::{Catalog, Definition},
         scalar_expr::{ColumnReferenceExpr, SubQueryColumnRef},
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
@@ -193,18 +194,22 @@ impl ForeignTableDataSource {
     }
 }
 
-impl crate::sem::definition::Definition for ForeignTableDataSource {
+impl Definition for ForeignTableDataSource {
     fn serialize_definition<S: serde::Serializer>(
         &self,
         serializer: S,
-        catalog: crate::sem::definition::Catalog<'_>,
+        catalog: Catalog<'_>,
     ) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct as _;
         let mut fields = serializer.serialize_struct("ForeignTableDataSource", 2)?;
         fields.serialize_field("alias", &self.alias)?;
-        let name = catalog
-            .and_then(|c| c.foreign_table_by_id(self.id))
-            .map(|table| table.name());
+        let name = if let Some(catalog) = catalog {
+            catalog
+                .foreign_table_by_id(self.id)
+                .map(|table| table.name())
+        } else {
+            None
+        };
         fields.serialize_field("name", &name)?;
         fields.end()
     }

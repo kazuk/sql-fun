@@ -3244,9 +3244,11 @@ mod test_schema_removal {
         let definition = fresh.schema_definition("a.b").unwrap();
         assert!(definition.owner().is_none());
         assert!(definition.privilege_declarations().is_empty());
-        assert_eq!(fresh.schema_comment("a.b"), None);
+        let frozen = fresh.freeze();
+        assert_eq!(frozen.schema_comment("a.b"), None);
+        let fresh = child(frozen);
         let updated = apply(fresh, r#"COMMENT ON SCHEMA "a.b" IS 'new'"#)?;
-        assert_eq!(updated.schema_comment("a.b"), Some("new"));
+        assert_eq!(updated.freeze().schema_comment("a.b"), Some("new"));
         Ok(())
     }
 

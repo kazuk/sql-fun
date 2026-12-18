@@ -27,6 +27,20 @@ pub enum SchemaTarget {
     Missing(String),
 }
 
+impl SchemaTarget {
+    fn resolved(name: &str) -> Self {
+        Self::Resolved(name.to_owned())
+    }
+
+    fn skipped(name: &str) -> Self {
+        Self::Skipped(name.to_owned())
+    }
+
+    fn missing(name: &str) -> Self {
+        Self::Missing(name.to_owned())
+    }
+}
+
 /// A PostgreSQL DROP SCHEMA statement with its validated catalog effects.
 #[derive(Clone, Debug)]
 pub struct DropSchema {
@@ -114,7 +128,7 @@ impl DropSchema {
         let mut applicable = true;
         for name in names {
             if context.schema_definition(name).is_some() {
-                self.targets.push(SchemaTarget::Resolved(name.clone()));
+                self.targets.push(SchemaTarget::resolved(name));
                 if seen.insert(name) {
                     roots.push(DependencyRegistration::schema_removal(
                         name,
@@ -122,9 +136,9 @@ impl DropSchema {
                     ));
                 }
             } else if self.if_exists {
-                self.targets.push(SchemaTarget::Skipped(name.clone()));
+                self.targets.push(SchemaTarget::skipped(name));
             } else {
-                self.targets.push(SchemaTarget::Missing(name.clone()));
+                self.targets.push(SchemaTarget::missing(name));
                 applicable = false;
                 context.report_analysis_problem(AnalysisProblem::drop_schema_missing(name))?;
             }
@@ -248,8 +262,8 @@ mod tests {
         assert_eq!(
             drop.targets(),
             &[
-                SchemaTarget::Resolved("keep".into()),
-                SchemaTarget::Missing("absent".into())
+                SchemaTarget::resolved("keep"),
+                SchemaTarget::missing("absent")
             ]
         );
         assert!(!drop.is_applicable());

@@ -13,6 +13,18 @@ pub enum DropSchemaProblem {
 }
 
 impl DropSchemaProblem {
+    fn missing(name: &str) -> Self {
+        Self::Missing(name.to_owned())
+    }
+
+    const fn dependency(name: String) -> Self {
+        Self::Dependency(name)
+    }
+
+    const fn unsupported_removal(name: String) -> Self {
+        Self::UnsupportedRemoval(name)
+    }
+
     pub(super) const fn code(&self) -> &'static str {
         match self {
             Self::Missing(_) => "drop_schema_missing",
@@ -40,18 +52,18 @@ impl AnalysisProblem {
     /// Report a missing DROP SCHEMA target.
     #[must_use]
     pub fn drop_schema_missing(name: &str) -> Self {
-        Self::DropSchema(DropSchemaProblem::Missing(name.to_owned()))
+        Self::DropSchema(DropSchemaProblem::missing(name))
     }
 
     /// Report a dependency that blocks DROP SCHEMA.
     #[must_use]
     pub const fn drop_schema_dependency(name: String) -> Self {
-        Self::DropSchema(DropSchemaProblem::Dependency(name))
+        Self::DropSchema(DropSchemaProblem::dependency(name))
     }
 
     /// Report a required removal that DROP SCHEMA cannot apply.
     #[must_use]
     pub const fn drop_schema_unsupported_removal(name: String) -> Self {
-        Self::DropSchema(DropSchemaProblem::UnsupportedRemoval(name))
+        Self::DropSchema(DropSchemaProblem::unsupported_removal(name))
     }
 }

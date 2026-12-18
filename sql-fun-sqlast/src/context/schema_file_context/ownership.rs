@@ -126,11 +126,12 @@ impl OwnershipInfoRead for SchemaCatalog {
             return Vec::new();
         }
         let local_name = name.name().as_str();
-        if (kind == ObjectKind::EVENT_TRIGGER
-            && self
-                .event_triggers
-                .get(local_name)
-                .is_some_and(Option::is_none))
+        if (kind == ObjectKind::SCHEMA && self.schemas.get(local_name).is_some_and(Option::is_none))
+            || (kind == ObjectKind::EVENT_TRIGGER
+                && self
+                    .event_triggers
+                    .get(local_name)
+                    .is_some_and(Option::is_none))
             || (kind == ObjectKind::FOREIGN_DATA_WRAPPER
                 && self
                     .foreign_data_wrappers
@@ -150,6 +151,50 @@ impl OwnershipInfoRead for SchemaCatalog {
                 && !self.ownership.is_removed(definition.identity())
         });
         definitions
+    }
+}
+
+#[cfg(test)]
+mod test_drop_schema_ownership {
+    use crate::{
+        ast::ObjectKind,
+        context::{OwnershipInfoRead, ParseContext},
+        names::FullName,
+        test_helpers::schema_creation::{apply, child, postgres},
+    };
+
+    #[test]
+    fn dropped_inherited_schema_cannot_be_reowned() -> testresult::TestResult {
+        let parent = postgres("CREATE SCHEMA app AUTHORIZATION alice")?.freeze();
+        let name = FullName::from_local_name("app");
+        let removed = apply(child(parent.clone()), "DROP SCHEMA app")?;
+        assert!(removed.schema_definition("app").is_none());
+        assert!(
+            removed
+                .ownership_definitions(ObjectKind::SCHEMA, &name)
+                .is_empty()
+        );
+
+        let rejected = apply(removed, "ALTER SCHEMA app OWNER TO bob")?;
+        assert_eq!(rejected.problems()[0].code(), "ownership_target_not_found");
+        assert!(rejected.schema_definition("app").is_none());
+        assert!(
+            rejected
+                .ownership_definitions(ObjectKind::SCHEMA, &name)
+                .is_empty()
+        );
+
+        let fresh = apply(rejected, "CREATE SCHEMA app")?;
+        let definitions = fresh.ownership_definitions(ObjectKind::SCHEMA, &name);
+        assert_eq!(definitions.len(), 1);
+        assert!(definitions[0].owner().is_none());
+        assert!(fresh.schema_definition("app").unwrap().owner().is_none());
+        assert!(
+            parent.ownership_definitions(ObjectKind::SCHEMA, &name)[0]
+                .owner()
+                .is_some()
+        );
+        Ok(())
     }
 }
 

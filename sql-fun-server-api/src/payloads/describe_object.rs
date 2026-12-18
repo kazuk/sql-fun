@@ -17,6 +17,11 @@ pub use self::operator_family_member::{
 };
 mod privilege;
 mod rule;
+mod schema;
+pub use self::schema::{
+    DescribeSchemaAttributes, DescribeSchemaDefinition, DescribeSchemaElement,
+    DescribeSchemaTrigger,
+};
 mod sequence;
 mod table;
 mod trigger;
@@ -425,6 +430,8 @@ pub enum DescribeDefinition {
     TextSearchDictionary(DescribeTextSearchDictionaryDefinition),
     /// A PostgreSQL text search template.
     TextSearchTemplate(DescribeTextSearchTemplateDefinition),
+    /// A schema definition.
+    Schema(DescribeSchemaDefinition),
     /// A database-wide access method.
     AccessMethod(DescribeAccessMethodDefinition),
     /// A database-wide extension.

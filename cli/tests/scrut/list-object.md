@@ -20,6 +20,14 @@ type:public.entries
 
 ```scrut
 $ cd "$SQL_FUN_API_FIXTURE/list-project"
+> resource_id=$("$SQL_FUN_BIN" list-object --kind schema --json | jq -r '.[0].resource_id')
+> "$SQL_FUN_BIN" describe-object "$resource_id" |
+>   jq -c '[.resource_id, .definition.attributes.value.name, .definition.children.value]'
+["schema:empty","empty",[]]
+```
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
 > "$SQL_FUN_BIN" list-object --kind table --kind table --kind type \
 >   --schema public --name-prefix ent --name-contains tri --json |
 > jq -r '.[].resource_id'

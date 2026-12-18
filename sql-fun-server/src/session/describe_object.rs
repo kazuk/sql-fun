@@ -12,6 +12,7 @@ mod operator_class;
 mod operator_family_member;
 mod privilege;
 mod rule;
+mod schema;
 mod sequence;
 mod table;
 mod text_search_dictionary;
@@ -92,6 +93,10 @@ fn describe(
     wire: &str,
 ) -> Result<DescribeObjectResponse, JsonRpcError> {
     describe_with(catalog, wire, |key, resolved| match (key, resolved) {
+        (ResourceKey::Schema(name), ResolvedTarget::Schema(definition)) => Some(assemble(
+            wire,
+            &schema::SchemaTarget::new(catalog, name, definition),
+        )),
         (ResourceKey::Cast(..), ResolvedTarget::Cast(source, target, definition)) => {
             Some(assemble(
                 wire,
@@ -250,6 +255,7 @@ mod test_sqlite_description {
                 kind,
                 NamedCatalogKind::TextSearchDictionary
                     | NamedCatalogKind::OperatorClass(_)
+                    | NamedCatalogKind::Schema
                     | NamedCatalogKind::Rule(_)
                     | NamedCatalogKind::AccessMethod
                     | NamedCatalogKind::ForeignDataWrapper

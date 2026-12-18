@@ -1,5 +1,5 @@
 use crate::{
-    ast::ObjectKind,
+    ast::{Dialect, ObjectKind},
     context::{
         EventTriggerInfoRead, GetSourcePathWithSpanOpt, OwnershipInfoRead, RoleInfoRead,
         SequenceInfoRead, TableInfoRead, TypeInfoRead, ViewInfoRead,
@@ -71,6 +71,16 @@ impl OwnershipInfoRead for SchemaCatalog {
         let mut names = self.base.routine_names();
         self.functions.append_names(&mut names);
         names
+    }
+
+    fn schema_comment(&self, name: &str) -> Option<&str> {
+        let key = FullName::from_local_name(name)
+            .to_sql(Dialect::postgres())
+            .ok()?;
+        if let Some((ObjectKind::SCHEMA, text)) = self.comments.get(&key) {
+            return Some(text);
+        }
+        self.base.schema_comment(name)
     }
 
     fn schema_definition(&self, name: &str) -> Option<&CreateSchema> {

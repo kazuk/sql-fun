@@ -84,6 +84,13 @@ impl OperatorFamily {
         &self.key
     }
 
+    /// All effective slots, regardless of class ownership.
+    pub fn members(&self) -> impl Iterator<Item = OperatorFamilyMember<'_>> {
+        self.members
+            .iter()
+            .map(|(slot, member)| OperatorFamilyMember { slot, member })
+    }
+
     /// Members attributed to this exact class within its family.
     pub fn class_members<'a>(
         &'a self,

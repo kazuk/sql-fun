@@ -257,12 +257,12 @@ impl TryFromWithTokens<&syn::Node> for OperatorFamilyDropMember {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct DropOperatorFamily {
+pub(crate) struct DropAccessMethodObject {
     target: AccessMethodObject,
     if_exists: bool,
     behavior: DropBehavior,
 }
-impl DropOperatorFamily {
+impl DropAccessMethodObject {
     pub(crate) const fn target(&self) -> &AccessMethodObject {
         &self.target
     }
@@ -273,12 +273,12 @@ impl DropOperatorFamily {
         &self.behavior
     }
 }
-impl TryFrom<&syn::DropStmt> for DropOperatorFamily {
+impl TryFrom<&syn::DropStmt> for DropAccessMethodObject {
     type Error = AnalysisError;
     fn try_from(value: &syn::DropStmt) -> Result<Self, Self::Error> {
         let objects = required(value.get_objects().as_inner(), "drop_stmt.objects")?;
         let [object] = objects.as_slice() else {
-            return AnalysisError::raise_unexpected_input("operator family target");
+            return AnalysisError::raise_unexpected_input("access method object target");
         };
         Ok(Self {
             target: AccessMethodObject::try_from(object)?,
@@ -287,9 +287,8 @@ impl TryFrom<&syn::DropStmt> for DropOperatorFamily {
         })
     }
 }
-impl SqlEmit for DropOperatorFamily {
+impl SqlEmit for DropAccessMethodObject {
     fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
-        writer.sql("DROP OPERATOR FAMILY ");
         if self.if_exists {
             writer.sql("IF EXISTS ");
         }
@@ -300,6 +299,17 @@ impl SqlEmit for DropOperatorFamily {
         Ok(())
     }
 }
+#[cfg(test)]
+mod test_drop_operator_class {
+    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+    #[test]
+    fn quoted_target_and_options() {
+        assert_native_deparse_round_trip(
+            r#"DROP OPERATOR CLASS IF EXISTS "App".ops USING "Custom" CASCADE"#,
+        );
+    }
+}
+
 #[cfg(test)]
 mod test_drop_operator_family {
     use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;

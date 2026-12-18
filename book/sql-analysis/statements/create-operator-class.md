@@ -35,6 +35,21 @@ operator-class declarations. This preserves their meaning in PostgreSQL 17.
 
 ## Direct removal
 
-PostgreSQL permits `DROP OPERATOR CLASS`. sql-fun cannot analyze this
-statement or reflect its effects on dependent indexes
-([#1707](https://github.com/kazuk/sql-fun/issues/1707)).
+Use `DROP OPERATOR CLASS` with the index access method to identify the class.
+An unqualified name follows the search path. For example, to remove a class
+only when no dependent index needs it, use
+
+```sql
+DROP OPERATOR CLASS IF EXISTS public.c USING btree RESTRICT;
+```
+
+`RESTRICT` is the default. To remove dependent indexes and the constraints
+they support, use `DROP OPERATOR CLASS public.c USING btree CASCADE`.
+The operator family remains available, along with its other classes and
+independently added members. The operators and support functions survive.
+
+`IF EXISTS` skips a missing class or schema. The access method must still
+exist and be an index access method. Neither `IF EXISTS` nor `CASCADE`
+allows removal of a class loaded from the catalog master, even outside
+`pg_catalog`. Extension members also remain protected outside their
+extension scripts.

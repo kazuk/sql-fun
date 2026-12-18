@@ -28,7 +28,7 @@ use crate::{
         drop_cast::DropCast,
         event_trigger::{Change as EventTriggerChange, EventTrigger},
         mapping::Mapping,
-        operator_family::{AlterOperatorFamily, CreateOperatorFamily, DropOperatorFamily},
+        operator_family::{AlterOperatorFamily, CreateOperatorFamily, DropAccessMethodObject},
         option_declaration::OptionDeclaration,
     },
     error::AnalysisError,
@@ -1173,8 +1173,11 @@ impl StatementNode {
             Some(syn::ObjectType::ObjectType | syn::ObjectType::ObjectDomain) => Ok(
                 Self::drop_type(DropType::try_from_with_tokens(drop, tokens)?),
             ),
+            Some(syn::ObjectType::ObjectOpclass) => {
+                DropAccessMethodObject::try_from(drop).map(Self::drop_operator_class)
+            }
             Some(syn::ObjectType::ObjectOpfamily) => {
-                DropOperatorFamily::try_from(drop).map(Self::drop_operator_family)
+                DropAccessMethodObject::try_from(drop).map(Self::drop_operator_family)
             }
             Some(syn::ObjectType::ObjectExtension) => {
                 Ok(Self::drop_extension(DropExtension::try_from(drop)?))

@@ -1,8 +1,6 @@
 use self::{
     cast_info::DependentCast,
-    dependency::{
-        DependentAccessMethod, DependentOperatorClass, DependentOperatorFamilySortMembers,
-    },
+    dependency::{DependentAccessMethod, DependentOperatorFamilySortMembers},
 };
 use crate::context::trigger_info::DependentTrigger;
 use crate::sem::ForeignTableDefinition;
@@ -32,17 +30,18 @@ use crate::{
         CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
         CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
         CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropCast,
-        DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorFamily, DropSchema,
-        EventTriggerDefinition, ExtensionMembershipChange, ForeignServerDefinition,
-        FunctionTombstone, ImplicitChange, InsertConflict, Kind, LanguageDefinition,
-        ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition, OperatorFamily,
-        OperatorFamilyKey, OperatorIdentity, OperatorLinks, OverloadVariant as SemOverloadVariant,
-        OwnedObjectDefinition, OwnershipIdentity, ParameterConstraints, Role,
-        RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr, SourceFileHandle,
-        SourcePathWithSpan, TextSearchConfigurationDefinition, TextSearchDictionaryDefinition,
-        TextSearchParserDefinition, TextSearchTemplateDefinition, TransformDefinition,
-        TransformIdentity, TriggerIdentity, TypeReference, VariableSet, ViewDeleteSupport, ViewId,
-        ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone, ViewUpdateSupport,
+        DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorClass,
+        DropOperatorFamily, DropSchema, EventTriggerDefinition, ExtensionMembershipChange,
+        ForeignServerDefinition, FunctionTombstone, ImplicitChange, InsertConflict, Kind,
+        LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition,
+        OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
+        OverloadVariant as SemOverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
+        ParameterConstraints, Role, RoleMembershipDeclaration, RuleIdentity, SemAst, SemScalarExpr,
+        SourceFileHandle, SourcePathWithSpan, TextSearchConfigurationDefinition,
+        TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
+        TransformDefinition, TransformIdentity, TriggerIdentity, TypeReference, VariableSet,
+        ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport, ViewTombstone,
+        ViewUpdateSupport,
         cast::CreateCast,
         conflict_info::infer_from_catalog,
         conflict_masters::{
@@ -68,7 +67,9 @@ mod column_rename_tests;
 #[cfg(test)]
 mod creation_tests;
 mod dependency;
-pub(crate) use self::dependency::{DependentOperator, DependentOperatorFamily, OwnedIndex};
+pub(crate) use self::dependency::{
+    DependentOperator, DependentOperatorClass, DependentOperatorFamily, OwnedIndex,
+};
 mod event_trigger_info;
 mod foreign_data_info;
 mod foreign_table_info;
@@ -1817,6 +1818,18 @@ impl ParseContext for SchemaFileContext {
         );
         self.record_named_extension_member(ObjectKind::COLLATION, &name);
         self
+    }
+    fn apply_drop_operator_class(
+        mut self,
+        drop: &DropOperatorClass,
+    ) -> Result<Self, AnalysisError> {
+        if let Some(plan) = drop.removals() {
+            plan.apply(
+                &mut self,
+                DependencyRemovalSource::from_class_drop(drop.source()),
+            )?;
+        }
+        Ok(self)
     }
     fn apply_drop_operator_family(
         mut self,

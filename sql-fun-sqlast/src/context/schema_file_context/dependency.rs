@@ -4553,19 +4553,31 @@ impl CatalogDependent for DependentOperatorFamilySortMembers {
 }
 
 #[derive(Debug)]
-pub(super) struct DependentOperatorClass(FullName, String);
+pub(crate) struct DependentOperatorClass(FullName, String);
 
 impl DependentOperatorClass {
+    pub(crate) fn drop_registration(name: &FullName, method: &str) -> DependencyRegistration {
+        Self::registration(name, method, DependencyKind::Normal)
+    }
+
     pub(super) fn extension_registration(
         member: &OwnershipIdentity,
     ) -> Option<DependencyRegistration> {
         let name = member.name();
         let method = member.access_method()?;
-        Some(DependencyRegistration::new(
-            DependencyIdentity::OperatorClass(name.clone(), method.to_owned()),
+        Some(Self::registration(
+            name,
+            method,
             DependencyKind::ExtensionMember,
-            Arc::new(Self(name.clone(), method.to_owned())),
         ))
+    }
+
+    fn registration(name: &FullName, method: &str, kind: DependencyKind) -> DependencyRegistration {
+        DependencyRegistration::new(
+            DependencyIdentity::OperatorClass(name.clone(), method.to_owned()),
+            kind,
+            Arc::new(Self(name.clone(), method.to_owned())),
+        )
     }
 
     pub(super) const fn new(name: FullName, method: String) -> Self {

@@ -75,6 +75,8 @@ impl DescribeSchemaAttributes {
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum DescribeSchemaElement {
+    /// An inline statement without a resolved definition.
+    Unknown,
     /// Table name components.
     Table(Vec<String>),
     /// View name components.
@@ -90,6 +92,12 @@ pub enum DescribeSchemaElement {
 }
 
 impl DescribeSchemaElement {
+    /// Preserve the position of an unresolved statement.
+    #[must_use]
+    pub const fn unknown() -> Self {
+        Self::Unknown
+    }
+
     /// An inline table declaration.
     #[must_use]
     pub const fn table(name: Vec<String>) -> Self {

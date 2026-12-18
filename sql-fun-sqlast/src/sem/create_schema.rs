@@ -26,6 +26,11 @@ impl CreateSchema {
         &self.privilege_declarations
     }
 
+    /// Statements embedded in the original declaration, in source order.
+    pub fn elements(&self) -> &[SemAst] {
+        &self.elements
+    }
+
     pub(crate) fn append_privilege(&mut self, declaration: &ObjectPrivilegeDeclaration) {
         self.privilege_declarations.push(declaration.clone());
     }
@@ -40,7 +45,8 @@ impl CreateSchema {
         Ok(())
     }
 
-    pub(crate) const fn if_not_exists(&self) -> bool {
+    /// Whether the establishing statement included IF NOT EXISTS.
+    pub const fn if_not_exists(&self) -> bool {
         self.if_not_exists
     }
     pub(crate) const fn with_if_not_exists(mut self, value: bool) -> Self {

@@ -21,6 +21,25 @@ partially retained collections. An existing object whose kind does not yet
 have a description provider produces an explicit error. Description providers
 are tracked in [#1065](https://github.com/kazuk/sql-fun/issues/1065).
 
+## Schemas
+
+Use `sql-fun list-object --kind schema` to find a PostgreSQL schema, including
+an empty one. For example, if the list shows `schema:My%2ESchema` for
+`"My.Schema"`, run `sql-fun describe-object 'schema:My%2ESchema'`.
+
+Read `definition.attributes.value` for the name, the original
+`if_not_exists` flag, the recorded owner and comment, ordered privilege
+declarations
+and extension membership. An omitted owner in the SQL can leave `owner`
+null. The command does not guess the role that ran the statement.
+
+`definition.children.value` lists statements embedded in `CREATE SCHEMA`
+in declaration order. An empty list can also mean that all objects were
+created separately. Use `sql-fun list-object --schema 'My.Schema'` to
+browse current objects. Schema creation and alteration locations and
+dependents are unavailable. Dependencies are partial when an extension
+membership is recorded and otherwise unavailable.
+
 ## Foreign servers
 
 For a PostgreSQL server named `"My.Server"`, copy the ID from

@@ -2,9 +2,9 @@ use crate::{
     Api,
     schema_cache::test_helpers::SchemaProject,
     test_helpers::{
-        assert_layered_source_locations, assert_operator_class_definition, cast_request,
-        foreign_data_wrapper_project, heavy, operator_class_request, sequence_default_project,
-        text_search_template_request, trigger_project,
+        assert_family_members, assert_layered_source_locations, assert_operator_class_definition,
+        cast_request, foreign_data_wrapper_project, heavy, operator_class_request,
+        sequence_default_project, text_search_template_request, trigger_project,
     },
 };
 use std::sync::{Arc, OnceLock};
@@ -2596,6 +2596,84 @@ async fn describe_trigger_exposes_transitions_and_effective_activation() {
             {"name":"current","is_new":true,"relation":["public","items"]}
         ])
     );
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_operator_family_by_listed_id() {
+    let (_project, request) = operator_class_request();
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({
+                "context_handle":context,"object_kinds":["OperatorFamily"]
+            }),
+        )
+        .await;
+    let items = listed["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{initialized} {listed}"));
+    for (suffix, schema, method) in [
+        ("public.shared:first_am", "public", "first_am"),
+        ("public.shared:second%2Eam", "public", "second.am"),
+        ("other.shared:first_am", "other", "first_am"),
+    ] {
+        let expected = format!("operator-family:{suffix}");
+        let id = items
+            .iter()
+            .map(|item| &item["resource_id"])
+            .find(|id| **id == expected)
+            .unwrap_or_else(|| panic!("{initialized} {listed}"));
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle":context,"resource_id":id}),
+            )
+            .await;
+        let result = &reply["result"];
+        assert_eq!(&result["resource_id"], id, "{reply}");
+        assert_eq!(result["creation"]["status"], "not_retained");
+        let definition = &result["definition"];
+        assert_eq!(definition["kind"], "OperatorFamily");
+        assert_eq!(
+            definition["attributes"]["value"],
+            ::serde_json::json!({"name":[schema,"shared"],"access_method":method})
+        );
+        assert_family_members(result, suffix == "public.shared:first_am");
+    }
+    for id in [
+        "operator-family:public.removed:first_am",
+        "operator-family:public.shared:missing",
+        "operator-family:fixture.public.shared:first_am",
+    ] {
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle":context,"resource_id":id}),
+            )
+            .await;
+        assert_eq!(reply["error"]["code"], -32054, "{reply}");
+    }
+    let mut parent_request = request;
+    parent_request["schema_level"] = ::serde_json::json!("extensions");
+    let parent = connection
+        .rpc("initialize_schema_context", &parent_request)
+        .await;
+    let id = "operator-family:public.removed:first_am";
+    let reply = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({
+                "context_handle": parent["result"]["context_handle"], "resource_id":id
+            }),
+        )
+        .await;
+    assert_eq!(reply["result"]["resource_id"], id, "{reply}");
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }

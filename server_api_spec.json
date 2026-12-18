@@ -7804,7 +7804,7 @@
                   ]
                 },
                 "complete": {
-                  "description": "Whether analysis finished without errors or unresolved parameter types.",
+                  "description": "Whether the SQL-to-Rust application type contract is finalized, with\nparameter types inferred and result-column types resolved. Lint severity\nis independent of this flag. Check `probrems` for diagnostics.",
                   "type": "boolean"
                 },
                 "query_kind": {

@@ -50,6 +50,8 @@ async fn rename_severity_changes_delivery_only() {
             items[0]["probrems"]["items"][0]["severity"], severity,
             "{response}"
         );
+        assert_eq!(items[0]["complete"], true, "{severity}: {response}");
+        assert_eq!(items[1]["complete"], true, "{severity}: {response}");
         assert_eq!(items[1]["probrems"]["total_length"], 0, "{response}");
         assert_eq!(items[1]["result_columns"]["total_length"], 1);
         assert_ne!(items[2]["probrems"]["total_length"], 0);

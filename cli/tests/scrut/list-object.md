@@ -632,6 +632,22 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 ["trigger:public.entries:public.log%3Aid","after","row",["added"]]
 ```
 
+## Describe a listed builtin operator family
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> id=$("$SQL_FUN_BIN" list-object --schema-level builtin \
+>   --kind operator-family --json |
+>   jq -r '.[] | select(.resource_id ==
+>     "operator-family:pg_catalog.integer_ops:btree") | .resource_id')
+> "$SQL_FUN_BIN" describe-object --schema-level builtin "$id" |
+>   jq -r '.resource_id, .definition.attributes.value.access_method,
+>     (.definition.children.value | length)'
+operator-family:pg_catalog.integer_ops:btree
+btree
+0
+```
+
 ## Describe a listed builtin operator class
 
 ```scrut

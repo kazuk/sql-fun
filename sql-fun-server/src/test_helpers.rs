@@ -248,6 +248,7 @@ pub(crate) fn operator_class_request() -> (SchemaProject, ::serde_json::Value) {
         builtin.join("binary_op.json"),
         r#"{
             "=":[{"left":"int4","right":"int4","result":"bool","strict":true}],
+            ">":[{"left":"int4","right":"int4","result":"bool","strict":true}],
             "<":[{"left":"int4","right":"int4","result":"bool","strict":true}]
         }"#,
     )
@@ -263,11 +264,24 @@ pub(crate) fn operator_class_request() -> (SchemaProject, ::serde_json::Value) {
     "#,
     )
     .unwrap();
-    let request = project.rpc_request(r#"
+    let extensions = builtin.join("extensions");
+    std::fs::create_dir_all(&extensions).unwrap();
+    std::fs::write(
+        extensions.join("family_probe--1.0.sql"),
+        "CREATE OPERATOR FAMILY public.removed USING first_am;",
+    )
+    .unwrap();
+    let mut request = project.rpc_request(r#"
         DROP TYPE public.old_type CASCADE;
+        DROP EXTENSION family_probe CASCADE;
         CREATE TYPE public.key_type AS ENUM ('key');
         CREATE SCHEMA other;
         CREATE OPERATOR FAMILY public.shared USING first_am;
+        CREATE OPERATOR FAMILY public.shared USING "second.am";
+        CREATE OPERATOR FAMILY other.shared USING first_am;
+        ALTER OPERATOR FAMILY public.shared USING first_am ADD
+            OPERATOR 4 pg_catalog.> (integer,integer), OPERATOR 5 pg_catalog.= (integer,integer);
+        ALTER OPERATOR FAMILY public.shared USING first_am DROP OPERATOR 5 (integer,integer);
         CREATE FUNCTION public.compare(integer,integer) RETURNS integer AS 'fixture' LANGUAGE C;
         CREATE OPERATOR CLASS public."A.B" DEFAULT FOR TYPE integer USING first_am FAMILY public.shared AS
             FUNCTION 1 public.compare(integer,integer), OPERATOR 2 pg_catalog.= (integer,integer) FOR ORDER BY pg_catalog.integer_ops;
@@ -275,7 +289,44 @@ pub(crate) fn operator_class_request() -> (SchemaProject, ::serde_json::Value) {
             OPERATOR 3 pg_catalog.< (integer,integer);
         CREATE OPERATOR CLASS public."A.B" FOR TYPE integer USING "second.am" AS STORAGE public.key_type;
     "#);
+    request["environments"]["SQL_FUN_EXTENSIONS"] = ::serde_json::json!("family_probe@1.0");
     (project, request)
+}
+
+/// Check the complete family across classes and loose slots.
+pub(crate) fn assert_family_members(result: &::serde_json::Value, populated: bool) {
+    let members = result["definition"]["children"]["value"]
+        .as_array()
+        .unwrap();
+    if populated {
+        assert_eq!(
+            result["dependencies"]["value"][0]["resource_id"], "access-method:first_am",
+            "{result}"
+        );
+        assert!(
+            result["dependents"]["value"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|edge| edge["resource_id"] == "operator-class:public.A%2EB:first_am")
+        );
+        assert_eq!(
+            members.iter().map(|m| &m["number"]).collect::<Vec<_>>(),
+            [2, 3, 4, 1],
+            "{result}"
+        );
+        assert_eq!(
+            members[0]["order_family"],
+            "operator-family:pg_catalog.integer_ops:btree"
+        );
+        assert_eq!(members[3]["kind"], "Function");
+        assert_eq!(
+            members[3]["name"],
+            ::serde_json::json!(["public", "compare"])
+        );
+    } else {
+        assert_eq!(members.len(), 0, "{members:?}");
+    }
 }
 
 /// Check ownership and retained slot metadata for the shared family fixture.

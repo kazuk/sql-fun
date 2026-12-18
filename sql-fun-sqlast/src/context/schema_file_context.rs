@@ -1,8 +1,7 @@
 use self::{
     cast_info::DependentCast,
     dependency::{
-        DependentAccessMethod, DependentOperator, DependentOperatorClass,
-        DependentOperatorFamilySortMembers,
+        DependentAccessMethod, DependentOperatorClass, DependentOperatorFamilySortMembers,
     },
 };
 use crate::context::trigger_info::DependentTrigger;
@@ -69,7 +68,7 @@ mod column_rename_tests;
 #[cfg(test)]
 mod creation_tests;
 mod dependency;
-pub(crate) use self::dependency::DependentOperatorFamily;
+pub(crate) use self::dependency::{DependentOperator, DependentOperatorFamily};
 mod event_trigger_info;
 mod foreign_data_info;
 mod foreign_table_info;

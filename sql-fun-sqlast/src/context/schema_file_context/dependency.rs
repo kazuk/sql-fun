@@ -3119,9 +3119,18 @@ mod type_dependency_tests {
 }
 
 #[derive(Debug)]
-pub(super) struct DependentOperator(Arc<OperatorIdentity>);
+pub(crate) struct DependentOperator(Arc<OperatorIdentity>);
 
 impl DependentOperator {
+    pub(crate) fn drop_registration(identity: &OperatorIdentity) -> DependencyRegistration {
+        let identity = Arc::new(identity.clone());
+        DependencyRegistration::new(
+            DependencyIdentity::Operator(identity.clone()),
+            DependencyKind::Normal,
+            Arc::new(Self::new(identity)),
+        )
+    }
+
     pub(super) fn extension_registration(
         member: &OwnershipIdentity,
     ) -> Option<DependencyRegistration> {
@@ -3174,15 +3183,6 @@ impl CatalogDependent for DependentOperator {
 pub(super) struct DependentSchema(String);
 
 impl DependencyRegistration {
-    pub(crate) fn operator_removal(identity: &OperatorIdentity) -> Self {
-        let identity = Arc::new(identity.clone());
-        Self::new(
-            DependencyIdentity::Operator(identity.clone()),
-            DependencyKind::Normal,
-            Arc::new(DependentOperator::new(identity)),
-        )
-    }
-
     pub(crate) fn schema_removal(name: &str, kind: DependencyKind) -> Self {
         Self::new(
             DependencyIdentity::Schema(name.to_owned()),

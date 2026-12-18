@@ -1,4 +1,4 @@
-use crate::sem::ColumnRename;
+use crate::sem::{ColumnRename, CreateTable, ParseContext, create_index::ConstraintIndex};
 use sql_fun_core::IVec;
 
 use crate::{
@@ -11,13 +11,17 @@ use crate::{
 pub struct PrimaryKeyConstraint {
     name: String,
     keys: IVec<ColumnName>,
-    without_overlaps: bool,
+    index: ConstraintIndex,
     applicable: bool,
     deferrable: bool,
     inline: bool,
 }
 
 impl PrimaryKeyConstraint {
+    pub(super) fn bind_index(&mut self, table: &CreateTable, context: &impl ParseContext) {
+        self.index.bind(&self.keys, table, context);
+    }
+
     pub(super) fn rename(&mut self, name: &str) {
         self.name = name.to_owned();
     }
@@ -34,7 +38,7 @@ impl PrimaryKeyConstraint {
         Self {
             name: name.to_owned(),
             keys: keys.to_vec().into(),
-            without_overlaps: false,
+            index: ConstraintIndex::default(),
             applicable: true,
             deferrable: false,
             inline: false,
@@ -63,7 +67,7 @@ impl PrimaryKeyConstraint {
     }
 
     pub(crate) const fn mark_temporal(&mut self, valid: bool) {
-        self.without_overlaps = true;
+        self.index.mark_temporal();
         self.applicable = valid;
     }
 
@@ -73,7 +77,7 @@ impl PrimaryKeyConstraint {
 
     /// The final key column constrained by WITHOUT OVERLAPS.
     pub fn period_column(&self) -> Option<&ColumnName> {
-        if self.without_overlaps {
+        if self.index.temporal() {
             self.keys.last()
         } else {
             None
@@ -98,9 +102,7 @@ impl PrimaryKeyConstraint {
         );
         index.mark_constraint_owned();
         index.retain_deferrability(self.deferrable);
-        if self.without_overlaps {
-            index.set_access_method("gist");
-        }
+        self.index.apply(&mut index);
         Ok(vec![ImplicitChange::from(index)])
     }
 

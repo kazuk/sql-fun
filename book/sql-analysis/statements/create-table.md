@@ -14,11 +14,16 @@ conflicts](../statements.md) explain namespaces and IF NOT EXISTS behavior.
 CREATE TABLE public.items (id integer PRIMARY KEY, label text);
 ```
 
-When a PRIMARY KEY or UNIQUE constraint creates an index implicitly,
-sql-fun does not track the index's default operator class. As a result,
-`DROP OPERATOR FAMILY` can miss a blocker under RESTRICT or leave the
-constraint and index behind under CASCADE
-([#1704](https://github.com/kazuk/sql-fun/issues/1704)).
+For named PRIMARY KEY and UNIQUE constraints added by CREATE TABLE or ALTER TABLE,
+sql-fun tracks the default operator class selected for each index key.
+Ordinary constraints use B-tree. Supported `WITHOUT OVERLAPS` constraints
+use GiST. See [Dropping an operator family](operator-families.md) for
+the effect on the constraint and its index.
+
+For unnamed PRIMARY KEY and UNIQUE constraints, sql-fun does not register
+the backing index ([#1375](https://github.com/kazuk/sql-fun/issues/1375)).
+As a result, DROP OPERATOR FAMILY can miss a blocker under RESTRICT or
+leave the constraint behind under CASCADE.
 
 For an ordinary PostgreSQL `CREATE TABLE` in a project schema dump, use a
 dump that matches the selected datasource. With `database-name = "db"`,

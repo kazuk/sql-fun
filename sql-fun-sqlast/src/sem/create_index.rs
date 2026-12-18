@@ -1,6 +1,7 @@
 use crate::sem::{CatalogNameLookup, TableId};
 mod arbiter;
 mod ddl;
+pub(super) use self::ddl::ConstraintIndex;
 mod settings;
 mod target;
 

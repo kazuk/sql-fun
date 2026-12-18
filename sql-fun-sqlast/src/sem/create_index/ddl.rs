@@ -7,14 +7,59 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, LocalName},
     sem::{
-        AnalysisError, AnalysisProblem, ColumnDefinition, CreateIndex, FromClause, IndexElement,
-        IndexElementCollection, IndexElementWithOrder, IndexStorageChange, IndexStorageParameter,
-        IndexTargetBinding, PgBuiltInType, ScalarAnalysisContext, SemAst, SemScalarExpr, SortOrder,
-        TypeDefinition, WithClause, conflict_masters::OperatorClasses, traversal::SemanticVisitor,
+        AnalysisError, AnalysisProblem, ColumnDefinition, CreateIndex, CreateTable, FromClause,
+        IndexElement, IndexElementCollection, IndexElementWithOrder, IndexStorageChange,
+        IndexStorageParameter, IndexTargetBinding, PgBuiltInType, ScalarAnalysisContext, SemAst,
+        SemScalarExpr, SortOrder, TypeDefinition, TypeReference, WithClause,
+        conflict_masters::OperatorClasses, traversal::SemanticVisitor,
     },
 };
 
 use ::sql_fun_core::analysis_problem::{IndexProblem, IndexProblemKind};
+
+/// Defaults follow key positions so a column rename preserves its binding.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ConstraintIndex {
+    temporal: bool,
+    classes: Vec<Option<FullName>>,
+}
+
+impl ConstraintIndex {
+    pub(crate) const fn mark_temporal(&mut self) {
+        self.temporal = true;
+    }
+
+    pub(crate) const fn temporal(&self) -> bool {
+        self.temporal
+    }
+
+    const fn method(&self) -> &'static str {
+        if self.temporal { "gist" } else { "btree" }
+    }
+
+    pub(crate) fn bind(
+        &mut self,
+        keys: &[ColumnName],
+        table: &CreateTable,
+        context: &impl ParseContext,
+    ) {
+        let classes = OperatorClasses::new(context.operator_classes());
+        self.classes = keys
+            .iter()
+            .map(|name| {
+                let ty = table.get_column_def(name)?.get_type()?;
+                IndexElementWithOrder::default_for_type(ty, &classes, self.method(), context)
+            })
+            .collect();
+    }
+
+    pub(crate) fn apply(&self, index: &mut CreateIndex) {
+        index.set_access_method(self.method());
+        for (key, class) in index.key_columns.0.iter_mut().zip(&self.classes) {
+            key.operator_class = class.clone().map(IndexOperatorClass::default_class);
+        }
+    }
+}
 
 impl IndexElementWithOrder {
     fn default_class(
@@ -27,8 +72,17 @@ impl IndexElementWithOrder {
             IndexElement::BoundColumn(binding) => binding.get_type(),
             IndexElement::Expr(expr) => expr.get_type(),
             IndexElement::ColumnName(_) => None,
-        }?
-        .domain_base_type(context)?;
+        }?;
+        Self::default_for_type(&ty, classes, method, context)
+    }
+
+    fn default_for_type(
+        ty: &TypeReference,
+        classes: &OperatorClasses<'_>,
+        method: &str,
+        context: &impl ParseContext,
+    ) -> Option<FullName> {
+        let ty = ty.domain_base_type(context)?;
         classes
             .default_for(context, &ty, method)
             .map(|(class, _)| class.qualified_name())

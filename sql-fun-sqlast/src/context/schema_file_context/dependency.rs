@@ -5038,6 +5038,106 @@ mod test_index_operator_classes {
     };
 
     #[rstest::rstest]
+    #[case::btree("btree", "CREATE TABLE t(i integer CONSTRAINT pk PRIMARY KEY, j integer CONSTRAINT uq UNIQUE, label text);",
+        "ALTER TABLE t ADD COLUMN k integer CONSTRAINT added UNIQUE;
+        ALTER TABLE t ADD CONSTRAINT composite_key UNIQUE(label, j);",
+        &["pk", "uq", "added", "composite_key"])]
+    #[case::gist("gist", "CREATE TABLE t(i integer, label text, p daterange, CONSTRAINT pk PRIMARY KEY(i, p WITHOUT OVERLAPS));",
+        "ALTER TABLE t ADD CONSTRAINT uq UNIQUE(i, p WITHOUT OVERLAPS);", &["pk", "uq"])]
+    fn implicit_constraint_class_dependencies(
+        #[case] method: &str,
+        #[case] create: &str,
+        #[case] alter: &str,
+        #[case] names: &[&str],
+    ) -> testresult::TestResult {
+        use crate::{
+            ast::{StatementNode, TryFromWithTokens},
+            context::TableInfoRead,
+            sem::{CreateTable, PgBuiltInType, TypeCategory, TypeDefinition, TypeReference},
+            test_helpers::{SynBuilder, conflict_masters::Masters, source_span},
+        };
+        let mut builtin = Masters::new().context().with_postgres_version("18");
+        builtin.setup_type(PgBuiltInType::int4());
+        builtin.setup_type(PgBuiltInType::text());
+        let range = FullName::with_schema("pg_catalog", "daterange");
+        builtin.setup_type(TypeReference::concrete_type_ref(&range, false));
+        builtin.set_get_type_impl_result(
+            &range,
+            &TypeDefinition::builtin_with_category(&range, TypeCategory::try_from('R').ok(), None),
+        );
+        let mut context = child(builtin.freeze());
+        context.set_search_path(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
+        let mut context = apply(context, &format!("CREATE ACCESS METHOD {method} TYPE INDEX HANDLER handler;
+            CREATE OPERATOR FAMILY f USING {method};
+            CREATE OPERATOR CLASS c DEFAULT FOR TYPE integer USING {method} FAMILY f AS STORAGE integer;"))?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let class =
+            DependencyIdentity::OperatorClass(FullName::with_schema("public", "c"), method.into());
+        let syntax = StatementNode::try_from_with_tokens(
+            &SynBuilder::new().parse(create),
+            &Default::default(),
+        )?;
+        let StatementNode::Table(syntax) = syntax else {
+            panic!("expected CREATE TABLE");
+        };
+        let analyzed = CreateTable::from_ast(&syntax, &mut context, &source_span())?;
+        for index in analyzed.declared_indexes(&FullName::with_schema("public", "t"))? {
+            assert_eq!(index.access_method(), method);
+            assert_eq!(
+                index.operator_classes().next(),
+                Some(&FullName::with_schema("public", "c"))
+            );
+        }
+        let context = context.apply_create_table(&analyzed)?;
+        let context = apply(
+            context,
+            &format!("{alter} CREATE INDEX unrelated ON t(label) INCLUDE (i);"),
+        )?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let table = FullName::with_schema("public", "t");
+        let parent = context.freeze();
+        let drop_family = format!("DROP OPERATOR FAMILY f USING {method}");
+        let blocked = apply(child(parent.clone()), &format!("{drop_family} RESTRICT"))?;
+        assert!(!blocked.problems().is_empty());
+        let edges = blocked.registered_dependents(&class);
+        assert_eq!(edges.len(), names.len());
+        let removed = apply(child(parent), &format!("{drop_family} CASCADE"))?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        for name in names {
+            let index = FullName::with_schema("public", name);
+            let retained = blocked.get_index_impl(&index).unwrap();
+            assert!(
+                edges
+                    .iter()
+                    .any(|edge| edge.kind() == DependencyKind::Normal
+                        && edge.dependent() == &DependencyIdentity::Index(retained.id()))
+            );
+            assert!(
+                blocked
+                    .get_table_impl(&table)
+                    .unwrap()
+                    .constraint(name)
+                    .is_some()
+            );
+            assert!(removed.get_index_impl(&index).is_none());
+            assert!(
+                removed
+                    .get_table_impl(&table)
+                    .unwrap()
+                    .constraint(name)
+                    .is_none()
+            );
+        }
+        assert!(removed.registered_dependents(&class).is_empty());
+        assert!(
+            removed
+                .get_index_impl(&FullName::with_schema("public", "unrelated"))
+                .is_some()
+        );
+        Ok(())
+    }
+
+    #[rstest::rstest]
     #[case::unique("UNIQUE")]
     #[case::primary("PRIMARY KEY")]
     fn default_class_cascade_removes_adopted_constraint(

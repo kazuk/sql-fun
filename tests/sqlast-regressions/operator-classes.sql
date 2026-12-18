@@ -9,3 +9,9 @@ CREATE OPERATOR CLASS indexed_ops FOR TYPE integer USING btree FAMILY indexed_fa
     FUNCTION 1 pg_catalog.btint4cmp(integer, integer);
 CREATE TABLE indexed_items (id integer);
 CREATE INDEX indexed_items_ix ON indexed_items (id indexed_ops);
+CREATE TYPE mood AS ENUM ('a', 'b');
+CREATE FUNCTION cmp(mood, mood) RETURNS integer LANGUAGE SQL IMMUTABLE AS 'SELECT enum_cmp($1,$2)';
+CREATE OPERATOR FAMILY implicit_family USING btree;
+CREATE OPERATOR CLASS mood_ops DEFAULT FOR TYPE mood USING btree FAMILY implicit_family AS
+    FUNCTION 1 cmp(mood, mood);
+CREATE TABLE implicit_t (i mood CONSTRAINT implicit_pk PRIMARY KEY, j mood CONSTRAINT implicit_uq UNIQUE);

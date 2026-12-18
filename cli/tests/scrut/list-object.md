@@ -623,3 +623,20 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >     .timing, .granularity, .function.arguments)]'
 ["trigger:public.entries:public.log%3Aid","after","row",["added"]]
 ```
+
+## Describe a listed builtin operator class
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> id=$("$SQL_FUN_BIN" list-object --schema-level builtin \
+>   --kind operator-class --json |
+>   jq -r '.[] | select(.resource_id ==
+>     "operator-class:pg_catalog.int4_ops:btree") | .resource_id')
+> "$SQL_FUN_BIN" describe-object --schema-level builtin "$id" |
+>   jq -r '.resource_id, (.definition.attributes.value |
+>     .family, .default, .storage)'
+operator-class:pg_catalog.int4_ops:btree
+operator-family:pg_catalog.integer_ops:btree
+true
+null
+```

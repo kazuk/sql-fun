@@ -284,6 +284,27 @@ the information was unavailable. A false flag is a recorded value.
 Operator source locations and ALTER history are unavailable. Direct dependency
 lists can be incomplete and are unavailable for postfix operators.
 
+## Operator classes
+
+PostgreSQL can use the same class name for different index access methods.
+Keep the method suffix when copying the ID.
+
+```sh
+sql-fun list-object --schema-level builtin --kind operator-class
+sql-fun describe-object --schema-level builtin 'operator-class:pg_catalog.int4_ops:btree'
+```
+
+The attributes include the qualified name, access method, family resource ID,
+input type and default flag. A null `storage` means no separate storage type
+was recorded.
+
+Children list strategy operators and support functions owned by this class.
+Each entry gives the member name, number and left and right slot types.
+These types describe the slot and may differ from the function arguments.
+An ordering operator can also specify an ordering family. Members shared by
+the family or owned by another class are excluded. If ownership information
+is incomplete, the list is marked `partial` or `not_retained`.
+
 ## Text search dictionaries
 
 To find which template a PostgreSQL dictionary uses, copy its ID exactly

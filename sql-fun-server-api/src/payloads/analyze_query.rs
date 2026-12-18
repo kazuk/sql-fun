@@ -220,7 +220,9 @@ pub struct AnalyzeQueryItem {
     /// Executable SQL deparsed from the realized AST, when rendering succeeds.
     execute_sql: Option<String>,
 
-    /// Whether analysis finished without errors or unresolved parameter types.
+    /// Whether the SQL-to-Rust application type contract is finalized, with
+    /// parameter types inferred and result-column types resolved. Lint severity
+    /// is independent of this flag. Check `probrems` for diagnostics.
     complete: bool,
 
     /// query statement kind

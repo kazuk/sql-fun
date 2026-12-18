@@ -243,11 +243,18 @@ applies when `resolved_cte_catalog` is supplied.
 | `query_span` | Original base-input UTF-8 byte range, when known; line/column are one-based |
 | `query_kind` | SELECT, INSERT, UPDATE, DELETE, MERGE, TRUNCATE or Other; absent when unavailable |
 | `execute_sql` | Executable SQL, including explicitly enabled datasource rewrites; absent when unavailable |
-| `complete` | Analysis finished without errors or unresolved parameter types |
+| `complete` | Whether parameter inference and result-column type resolution have finalized the SQL-to-Rust application type contract |
 | `probrems` | Structured diagnostics (the existing wire spelling is retained) |
 | `parameters` | Binding names, actual one-based `parameter_index`, optional finalized `parameter_type`, base-input spans and nullability |
 | `result_columns` | Zero-based ordinal, name, optional `column_type` and three-state nullability |
 | `column_access` | SQL-visible access records when explicitly requested; otherwise empty |
+
+Use `complete` to check whether the application has the type information it
+needs. Inspect `probrems` separately to decide whether to continue. For example,
+a valid `ALTER INDEX` rename of a table can return `complete: true` with an
+`index_rename_kind_mismatch` lint classified as Error. Promoting the lint
+changes how the CLI handles the diagnostic. It leaves both the type contract
+and the catalog rename unchanged.
 
 Each `column_access` record has exactly four semantic fields:
 

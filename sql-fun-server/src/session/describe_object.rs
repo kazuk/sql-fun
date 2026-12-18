@@ -115,6 +115,9 @@ fn describe(
             wire,
             &rule::RuleTarget::new(catalog, parent, definition),
         )),
+        (ResourceKey::MaterializedView(_), ResolvedTarget::MaterializedView(view)) => {
+            view::MaterializedViewTarget::new(catalog, view).map(|target| assemble(wire, &target))
+        }
         (ResourceKey::View(name), ResolvedTarget::View(view)) => {
             ViewTarget::new(catalog, name, view).map(|target| assemble(wire, &target))
         }
@@ -376,6 +379,10 @@ mod test_sqlite_description {
         });
         let Err(error) = describe(catalog, "index:main.item%2Eids") else {
             panic!("a SQLite view must not resolve through an index ID");
+        };
+        assert_eq!(::serde_json::to_value(error).unwrap()["code"], -32054);
+        let Err(error) = describe(catalog, "materialized-view:main.item%2Eids") else {
+            panic!("an ordinary SQLite view must not resolve as a materialized view");
         };
         assert_eq!(::serde_json::to_value(error).unwrap()["code"], -32054);
         let resource_id = resource_id.unwrap();

@@ -154,7 +154,8 @@ impl ViewLike {
             .map(CreateTableAs::replica_identity)
     }
 
-    pub(crate) fn materialized_definition(&self) -> Option<&CreateTableAs> {
+    /// Retained CREATE definition for a materialized view.
+    pub fn materialized_definition(&self) -> Option<&CreateTableAs> {
         if let ViewDefinition::MaterializedView(view) = &self.definition {
             Some(view)
         } else {

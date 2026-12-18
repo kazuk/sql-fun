@@ -151,6 +151,12 @@ resolvable catalog identity. The dependency lists report retained catalog
 relationships and may be partial. Semantic retention of modifiers such as
 `NULLS NOT DISTINCT` is tracked in [#563](https://github.com/kazuk/sql-fun/issues/563).
 
+For a [materialized view](../cli/describe-object.md#materialized-views),
+`definition.kind` is `MaterializedView`. Read `if_not_exists`, `access_method`,
+`owner`, `replica_identity` and `privilege_declarations` from
+`definition.attributes.value`. The `children.value` object contains the
+structured `query` and ordered output `columns` shared with ordinary views.
+
 For sequences, the attributes report temporary status, role owner and privilege
 declarations where retained. The attributes are partial because the sequence
 value type and options are unavailable. A retained OWNED BY table association

@@ -3,14 +3,14 @@
 use crate::{
     json_rpc::JsonRpcError,
     session::describe_object::{
-        DescribeTarget, attachment_reference, privilege, related_references, retained_location,
-        retained_locations, type_reference,
+        DescribeTarget, attachment_reference, privilege, reference, related_references,
+        retained_location, retained_locations, table::replica_identity, type_reference,
     },
 };
 use ::sql_fun_server_api::payloads::{
-    DescribeLocation, DescribeMetadata, DescribeReference, DescribeViewAttributes,
-    DescribeViewCheckOption, DescribeViewColumn, DescribeViewOption, DescribeViewQuery,
-    ListObjectKind,
+    DescribeLocation, DescribeMaterializedViewAttributes, DescribeMetadata, DescribeReference,
+    DescribeViewAttributes, DescribeViewCheckOption, DescribeViewColumn, DescribeViewOption,
+    DescribeViewQuery, ListObjectKind,
 };
 use ::sql_fun_sqlast::{
     ast::Dialect,
@@ -19,7 +19,10 @@ use ::sql_fun_sqlast::{
         dependency::{DependencyIdentity, DependencyRegistration},
     },
     names::{ColumnName, FullName},
-    sem::{CreateView, SemScalarExpr, ViewCheckOption, ViewLike, ViewOption},
+    sem::{
+        AlterView, CreateTableAs, CreateView, SemScalarExpr, SourcePathWithSpan, ViewCheckOption,
+        ViewLike, ViewOption,
+    },
 };
 
 pub(super) struct ViewTarget<'a> {
@@ -88,16 +91,11 @@ impl DescribeTarget for ViewTarget<'_> {
     type Children = DescribeViewQuery;
 
     fn creation(&self) -> DescribeMetadata<DescribeLocation> {
-        let Some(source) = self.definition.creation_location() else {
-            return DescribeMetadata::NotRetained;
-        };
-        retained_location(source).map_or(DescribeMetadata::NotRetained, DescribeMetadata::Present)
+        creation(self.definition.creation_location())
     }
 
     fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
-        retained_locations(self.definition.alter_statements(), |alteration| {
-            retained_location(alteration.source_location()?)
-        })
+        alterations(self.definition.alter_statements())
     }
 
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
@@ -112,11 +110,6 @@ impl DescribeTarget for ViewTarget<'_> {
             ViewCheckOption::Local => DescribeViewCheckOption::Local,
             ViewCheckOption::Cascaded => DescribeViewCheckOption::Cascaded,
         };
-        let owner = if let Some(owner) = self.view.owner() {
-            owner.name().or(owner.session_keyword()).map(str::to_owned)
-        } else {
-            None
-        };
         let privilege_declarations = self
             .definition
             .privilege_declarations()
@@ -126,7 +119,7 @@ impl DescribeTarget for ViewTarget<'_> {
         Ok(DescribeMetadata::Present(DescribeViewAttributes::new(
             options,
             check,
-            owner,
+            view_owner(self.view),
             self.rule_references(),
             self.trigger_references(),
             privilege_declarations,
@@ -138,37 +131,131 @@ impl DescribeTarget for ViewTarget<'_> {
     }
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        let relation = DependencyIdentity::View(self.view.id());
-        let defaults = self
-            .view
-            .default_identities()
-            .flat_map(|id| self.catalog.dependency_targets(&id));
-        related_references(
-            self.catalog,
-            &relation,
-            self.catalog
-                .dependency_targets(&relation)
-                .iter()
-                .chain(defaults),
-        )
+        dependencies(self.catalog, self.view)
     }
 
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        let relation = DependencyIdentity::View(self.view.id());
-        related_references(
-            self.catalog,
-            &relation,
-            self.catalog
-                .registered_dependents(&relation)
-                .iter()
-                .chain(
-                    self.view
-                        .column_dependencies()
-                        .flat_map(|id| self.catalog.registered_dependents(&id)),
-                )
-                .map(DependencyRegistration::dependent),
-        )
+        dependents(self.catalog, self.view)
     }
+}
+
+pub(super) struct MaterializedViewTarget<'a> {
+    catalog: &'a dyn BaseParseContext,
+    view: &'a ViewLike,
+    definition: &'a CreateTableAs,
+}
+
+impl<'a> MaterializedViewTarget<'a> {
+    pub(super) fn new(catalog: &'a dyn BaseParseContext, view: &'a ViewLike) -> Option<Self> {
+        Some(Self {
+            catalog,
+            view,
+            definition: view.materialized_definition()?,
+        })
+    }
+}
+
+impl DescribeTarget for MaterializedViewTarget<'_> {
+    type Attributes = DescribeMaterializedViewAttributes;
+    type Children = DescribeViewQuery;
+
+    fn creation(&self) -> DescribeMetadata<DescribeLocation> {
+        creation(self.definition.creation_location())
+    }
+
+    fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
+        alterations(self.definition.alter_statements())
+    }
+
+    fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
+        let definition = self.definition;
+        let method = if let Some(name) = definition.access_method() {
+            reference(
+                self.catalog,
+                &DependencyIdentity::AccessMethod(name.to_owned()),
+            )
+        } else {
+            None
+        };
+        let privileges = definition
+            .privilege_declarations()
+            .iter()
+            .map(privilege::declaration)
+            .collect();
+        Ok(DescribeMetadata::Present(
+            DescribeMaterializedViewAttributes::new(
+                definition.if_not_exists(),
+                method,
+                view_owner(self.view),
+                replica_identity(definition.replica_identity()),
+                privileges,
+            ),
+        ))
+    }
+
+    fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
+        describe_query(self.catalog, self.view).map(DescribeMetadata::Present)
+    }
+
+    fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+        dependencies(self.catalog, self.view)
+    }
+
+    fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+        dependents(self.catalog, self.view)
+    }
+}
+
+fn creation(source: Option<&SourcePathWithSpan>) -> DescribeMetadata<DescribeLocation> {
+    let Some(source) = source else {
+        return DescribeMetadata::NotRetained;
+    };
+    retained_location(source).map_or(DescribeMetadata::NotRetained, DescribeMetadata::Present)
+}
+
+fn alterations(history: &[AlterView]) -> DescribeMetadata<Vec<DescribeLocation>> {
+    retained_locations(history, |alteration| {
+        retained_location(alteration.source_location()?)
+    })
+}
+
+fn view_owner(view: &ViewLike) -> Option<String> {
+    let owner = view.owner()?;
+    owner.name().or(owner.session_keyword()).map(str::to_owned)
+}
+
+fn dependencies(
+    catalog: &dyn BaseParseContext,
+    view: &ViewLike,
+) -> DescribeMetadata<Vec<DescribeReference>> {
+    let relation = DependencyIdentity::View(view.id());
+    let defaults = view
+        .default_identities()
+        .flat_map(|id| catalog.dependency_targets(&id));
+    related_references(
+        catalog,
+        &relation,
+        catalog.dependency_targets(&relation).iter().chain(defaults),
+    )
+}
+
+fn dependents(
+    catalog: &dyn BaseParseContext,
+    view: &ViewLike,
+) -> DescribeMetadata<Vec<DescribeReference>> {
+    let relation = DependencyIdentity::View(view.id());
+    related_references(
+        catalog,
+        &relation,
+        catalog
+            .registered_dependents(&relation)
+            .iter()
+            .chain(
+                view.column_dependencies()
+                    .flat_map(|id| catalog.registered_dependents(&id)),
+            )
+            .map(DependencyRegistration::dependent),
+    )
 }
 
 fn view_option(option: &ViewOption) -> Result<DescribeViewOption, JsonRpcError> {

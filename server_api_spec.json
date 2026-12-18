@@ -7366,11 +7366,11 @@
             },
             "dependencies": {
               "description": "Direct dependencies of the object.",
-              "$ref": "#/$defs/DescribeMetadata37"
+              "$ref": "#/$defs/DescribeMetadata38"
             },
             "dependents": {
               "description": "Objects depending directly on the described object.",
-              "$ref": "#/$defs/DescribeMetadata37"
+              "$ref": "#/$defs/DescribeMetadata38"
             }
           },
           "required": [
@@ -7586,6 +7586,20 @@
                     }
                   },
                   "$ref": "#/$defs/DescribeTriggerDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A PostgreSQL materialized view.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "MaterializedView"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeMaterializedViewDefinition",
                   "required": [
                     "kind"
                   ]
@@ -9736,7 +9750,7 @@
                       "const": "present"
                     },
                     "value": {
-                      "$ref": "#/$defs/DescribeViewAttributes"
+                      "$ref": "#/$defs/DescribeMaterializedViewAttributes"
                     }
                   },
                   "required": [
@@ -9779,7 +9793,7 @@
                       "const": "partial"
                     },
                     "value": {
-                      "$ref": "#/$defs/DescribeViewAttributes"
+                      "$ref": "#/$defs/DescribeMaterializedViewAttributes"
                     }
                   },
                   "required": [
@@ -9789,99 +9803,48 @@
                 }
               ]
             },
-            "DescribeViewAttributes": {
-              "description": "Retained ordinary view properties.",
+            "DescribeMaterializedViewAttributes": {
+              "description": "Retained materialized view properties.",
               "type": "object",
               "properties": {
-                "options": {
-                  "description": "Retained SQL view options.",
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/$defs/DescribeViewOption"
-                  }
+                "if_not_exists": {
+                  "description": "Whether the defining statement specified IF NOT EXISTS.",
+                  "type": "boolean"
                 },
-                "check_option": {
-                  "description": "Declared CHECK OPTION.",
-                  "$ref": "#/$defs/DescribeViewCheckOption"
+                "access_method": {
+                  "description": "Resource ID of the explicitly selected table access method.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeReference"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "owner": {
-                  "description": "Explicitly retained owner, if available.",
+                  "description": "Retained owner name or session keyword.",
                   "type": [
                     "string",
                     "null"
                   ]
                 },
-                "rules": {
-                  "description": "Effective attached rule references.",
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/$defs/DescribeReference"
-                  },
-                  "default": []
-                },
-                "triggers": {
-                  "description": "Effective attached trigger references.",
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/$defs/DescribeReference"
-                  },
-                  "default": []
+                "replica_identity": {
+                  "description": "Effective replica identity.",
+                  "$ref": "#/$defs/DescribeReplicaIdentity"
                 },
                 "privilege_declarations": {
                   "description": "Recorded GRANT and REVOKE declarations in application order.",
                   "type": "array",
                   "items": {
                     "$ref": "#/$defs/DescribePrivilegeDeclaration"
-                  },
-                  "default": []
+                  }
                 }
               },
               "required": [
-                "options",
-                "check_option"
-              ]
-            },
-            "DescribeViewOption": {
-              "description": "Retained declaration of a view option.",
-              "type": "object",
-              "properties": {
-                "namespace": {
-                  "description": "Optional option namespace.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "name": {
-                  "description": "SQL option name.",
-                  "type": "string"
-                },
-                "value": {
-                  "description": "Retained value, if declared."
-                }
-              },
-              "required": [
-                "name"
-              ]
-            },
-            "DescribeViewCheckOption": {
-              "description": "Declared SQL CHECK OPTION.",
-              "oneOf": [
-                {
-                  "description": "No declared check option.",
-                  "type": "string",
-                  "const": "none"
-                },
-                {
-                  "description": "LOCAL CHECK OPTION.",
-                  "type": "string",
-                  "const": "local"
-                },
-                {
-                  "description": "CASCADED CHECK OPTION.",
-                  "type": "string",
-                  "const": "cascaded"
-                }
+                "if_not_exists",
+                "replica_identity",
+                "privilege_declarations"
               ]
             },
             "DescribeReference": {
@@ -10098,8 +10061,8 @@
                 }
               }
             },
-            "DescribeViewDefinition": {
-              "description": "Typed definition of an ordinary view.",
+            "DescribeMaterializedViewDefinition": {
+              "description": "Typed definition of a materialized view.",
               "type": "object",
               "properties": {
                 "attributes": {
@@ -10115,6 +10078,182 @@
               ]
             },
             "DescribeMetadata11": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeViewAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeViewAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeViewAttributes": {
+              "description": "Retained ordinary view properties.",
+              "type": "object",
+              "properties": {
+                "options": {
+                  "description": "Retained SQL view options.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeViewOption"
+                  }
+                },
+                "check_option": {
+                  "description": "Declared CHECK OPTION.",
+                  "$ref": "#/$defs/DescribeViewCheckOption"
+                },
+                "owner": {
+                  "description": "Explicitly retained owner, if available.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "rules": {
+                  "description": "Effective attached rule references.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeReference"
+                  },
+                  "default": []
+                },
+                "triggers": {
+                  "description": "Effective attached trigger references.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribeReference"
+                  },
+                  "default": []
+                },
+                "privilege_declarations": {
+                  "description": "Recorded GRANT and REVOKE declarations in application order.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribePrivilegeDeclaration"
+                  },
+                  "default": []
+                }
+              },
+              "required": [
+                "options",
+                "check_option"
+              ]
+            },
+            "DescribeViewOption": {
+              "description": "Retained declaration of a view option.",
+              "type": "object",
+              "properties": {
+                "namespace": {
+                  "description": "Optional option namespace.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "description": "SQL option name.",
+                  "type": "string"
+                },
+                "value": {
+                  "description": "Retained value, if declared."
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "DescribeViewCheckOption": {
+              "description": "Declared SQL CHECK OPTION.",
+              "oneOf": [
+                {
+                  "description": "No declared check option.",
+                  "type": "string",
+                  "const": "none"
+                },
+                {
+                  "description": "LOCAL CHECK OPTION.",
+                  "type": "string",
+                  "const": "local"
+                },
+                {
+                  "description": "CASCADED CHECK OPTION.",
+                  "type": "string",
+                  "const": "cascaded"
+                }
+              ]
+            },
+            "DescribeViewDefinition": {
+              "description": "Typed definition of an ordinary view.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "$ref": "#/$defs/DescribeMetadata11"
+                },
+                "children": {
+                  "$ref": "#/$defs/DescribeMetadata10"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata12": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10225,7 +10364,7 @@
                 },
                 "support": {
                   "description": "Bindings for the implementation, when retained.",
-                  "$ref": "#/$defs/DescribeMetadata12"
+                  "$ref": "#/$defs/DescribeMetadata13"
                 }
               },
               "required": [
@@ -10254,7 +10393,7 @@
                 }
               ]
             },
-            "DescribeMetadata12": {
+            "DescribeMetadata13": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10364,7 +10503,7 @@
                 }
               }
             },
-            "DescribeMetadata13": {
+            "DescribeMetadata14": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10507,11 +10646,11 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the aggregate's properties.",
-                  "$ref": "#/$defs/DescribeMetadata11"
+                  "$ref": "#/$defs/DescribeMetadata12"
                 },
                 "children": {
                   "description": "Parameters in declaration order, including variadic inputs.",
-                  "$ref": "#/$defs/DescribeMetadata13"
+                  "$ref": "#/$defs/DescribeMetadata14"
                 }
               },
               "required": [
@@ -10519,7 +10658,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata14": {
+            "DescribeMetadata15": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10625,11 +10764,11 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the procedure's properties.",
-                  "$ref": "#/$defs/DescribeMetadata14"
+                  "$ref": "#/$defs/DescribeMetadata15"
                 },
                 "children": {
                   "description": "Parameters in declaration order.",
-                  "$ref": "#/$defs/DescribeMetadata13"
+                  "$ref": "#/$defs/DescribeMetadata14"
                 }
               },
               "required": [
@@ -10637,7 +10776,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata15": {
+            "DescribeMetadata16": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10845,11 +10984,11 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the function's properties.",
-                  "$ref": "#/$defs/DescribeMetadata15"
+                  "$ref": "#/$defs/DescribeMetadata16"
                 },
                 "children": {
                   "description": "Parameters in declaration order, including output columns.",
-                  "$ref": "#/$defs/DescribeMetadata13"
+                  "$ref": "#/$defs/DescribeMetadata14"
                 }
               },
               "required": [
@@ -10857,7 +10996,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata16": {
+            "DescribeMetadata17": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -10971,7 +11110,7 @@
                 "default"
               ]
             },
-            "DescribeMetadata17": {
+            "DescribeMetadata18": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11107,11 +11246,11 @@
               "properties": {
                 "attributes": {
                   "description": "The retained PostgreSQL operator class properties.",
-                  "$ref": "#/$defs/DescribeMetadata16"
+                  "$ref": "#/$defs/DescribeMetadata17"
                 },
                 "children": {
                   "description": "Members owned by this class.",
-                  "$ref": "#/$defs/DescribeMetadata17"
+                  "$ref": "#/$defs/DescribeMetadata18"
                 }
               },
               "required": [
@@ -11119,7 +11258,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata18": {
+            "DescribeMetadata19": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11211,11 +11350,11 @@
               "properties": {
                 "attributes": {
                   "description": "The retained PostgreSQL operator family properties.",
-                  "$ref": "#/$defs/DescribeMetadata18"
+                  "$ref": "#/$defs/DescribeMetadata19"
                 },
                 "children": {
                   "description": "All retained members of the family.",
-                  "$ref": "#/$defs/DescribeMetadata17"
+                  "$ref": "#/$defs/DescribeMetadata18"
                 }
               },
               "required": [
@@ -11223,7 +11362,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata19": {
+            "DescribeMetadata20": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11350,19 +11489,19 @@
               "properties": {
                 "commutator": {
                   "description": "Operator with exchanged operands.",
-                  "$ref": "#/$defs/DescribeMetadata20"
+                  "$ref": "#/$defs/DescribeMetadata21"
                 },
                 "negator": {
                   "description": "Operator with opposite truth value.",
-                  "$ref": "#/$defs/DescribeMetadata20"
+                  "$ref": "#/$defs/DescribeMetadata21"
                 },
                 "restriction": {
                   "description": "Restriction selectivity estimator.",
-                  "$ref": "#/$defs/DescribeMetadata21"
+                  "$ref": "#/$defs/DescribeMetadata22"
                 },
                 "join": {
                   "description": "Join selectivity estimator.",
-                  "$ref": "#/$defs/DescribeMetadata21"
+                  "$ref": "#/$defs/DescribeMetadata22"
                 },
                 "hashes": {
                   "description": "Hash join flag when known.",
@@ -11386,7 +11525,7 @@
                 "join"
               ]
             },
-            "DescribeMetadata20": {
+            "DescribeMetadata21": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11451,7 +11590,7 @@
                 }
               ]
             },
-            "DescribeMetadata21": {
+            "DescribeMetadata22": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11547,7 +11686,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the operator's properties.",
-                  "$ref": "#/$defs/DescribeMetadata19"
+                  "$ref": "#/$defs/DescribeMetadata20"
                 },
                 "children": {
                   "description": "An operator has no child definitions.",
@@ -11559,7 +11698,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata22": {
+            "DescribeMetadata23": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11642,7 +11781,7 @@
                 },
                 "method": {
                   "description": "Conversion mechanism, when retained.",
-                  "$ref": "#/$defs/DescribeMetadata23"
+                  "$ref": "#/$defs/DescribeMetadata24"
                 }
               },
               "required": [
@@ -11682,7 +11821,7 @@
                 }
               ]
             },
-            "DescribeMetadata23": {
+            "DescribeMetadata24": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11853,7 +11992,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained cast properties.",
-                  "$ref": "#/$defs/DescribeMetadata22"
+                  "$ref": "#/$defs/DescribeMetadata23"
                 },
                 "children": {
                   "description": "A cast has no child definitions.",
@@ -11865,7 +12004,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata24": {
+            "DescribeMetadata25": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -11957,7 +12096,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained text search dictionary properties.",
-                  "$ref": "#/$defs/DescribeMetadata24"
+                  "$ref": "#/$defs/DescribeMetadata25"
                 },
                 "children": {
                   "description": "A text search dictionary has no child definitions.",
@@ -11969,7 +12108,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata25": {
+            "DescribeMetadata26": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12066,7 +12205,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained text search template properties.",
-                  "$ref": "#/$defs/DescribeMetadata25"
+                  "$ref": "#/$defs/DescribeMetadata26"
                 },
                 "children": {
                   "description": "A text search template has no child definitions.",
@@ -12078,7 +12217,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata26": {
+            "DescribeMetadata27": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12194,7 +12333,7 @@
                 "privileges"
               ]
             },
-            "DescribeMetadata27": {
+            "DescribeMetadata28": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12429,11 +12568,11 @@
               "properties": {
                 "attributes": {
                   "description": "The retained schema properties.",
-                  "$ref": "#/$defs/DescribeMetadata26"
+                  "$ref": "#/$defs/DescribeMetadata27"
                 },
                 "children": {
                   "description": "Statements embedded in CREATE SCHEMA, in source order.",
-                  "$ref": "#/$defs/DescribeMetadata27"
+                  "$ref": "#/$defs/DescribeMetadata28"
                 }
               },
               "required": [
@@ -12441,7 +12580,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata28": {
+            "DescribeMetadata29": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12548,7 +12687,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained access method properties.",
-                  "$ref": "#/$defs/DescribeMetadata28"
+                  "$ref": "#/$defs/DescribeMetadata29"
                 },
                 "children": {
                   "description": "An access method has no child definitions.",
@@ -12560,7 +12699,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata29": {
+            "DescribeMetadata30": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12675,7 +12814,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the extension's properties.",
-                  "$ref": "#/$defs/DescribeMetadata29"
+                  "$ref": "#/$defs/DescribeMetadata30"
                 },
                 "children": {
                   "description": "An extension has no child definitions.",
@@ -12687,7 +12826,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata30": {
+            "DescribeMetadata31": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12853,7 +12992,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained wrapper properties.",
-                  "$ref": "#/$defs/DescribeMetadata30"
+                  "$ref": "#/$defs/DescribeMetadata31"
                 },
                 "children": {
                   "description": "A foreign data wrapper has no child definitions.",
@@ -12865,7 +13004,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata31": {
+            "DescribeMetadata32": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -12949,7 +13088,7 @@
               "properties": {
                 "attributes": {
                   "description": "Always partial because the catalog retains only the wrapper binding.",
-                  "$ref": "#/$defs/DescribeMetadata31"
+                  "$ref": "#/$defs/DescribeMetadata32"
                 },
                 "children": {
                   "description": "A foreign server has no child definitions.",
@@ -12961,7 +13100,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata32": {
+            "DescribeMetadata33": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13060,7 +13199,7 @@
               "properties": {
                 "attributes": {
                   "description": "The retained subset of the sequence's properties.",
-                  "$ref": "#/$defs/DescribeMetadata32"
+                  "$ref": "#/$defs/DescribeMetadata33"
                 },
                 "children": {
                   "description": "A sequence has no child definitions.",
@@ -13072,7 +13211,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata33": {
+            "DescribeMetadata34": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13143,7 +13282,7 @@
               "properties": {
                 "relation": {
                   "description": "Indexed table or materialized view.",
-                  "$ref": "#/$defs/DescribeMetadata20"
+                  "$ref": "#/$defs/DescribeMetadata21"
                 },
                 "unique": {
                   "description": "Whether the index enforces uniqueness.",
@@ -13272,7 +13411,7 @@
                 "target"
               ]
             },
-            "DescribeMetadata34": {
+            "DescribeMetadata35": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13441,10 +13580,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata33"
+                  "$ref": "#/$defs/DescribeMetadata34"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata34"
+                  "$ref": "#/$defs/DescribeMetadata35"
                 }
               },
               "required": [
@@ -13452,7 +13591,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata35": {
+            "DescribeMetadata36": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -13899,7 +14038,7 @@
                 "relation"
               ]
             },
-            "DescribeMetadata36": {
+            "DescribeMetadata37": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {
@@ -14078,10 +14217,10 @@
               "type": "object",
               "properties": {
                 "attributes": {
-                  "$ref": "#/$defs/DescribeMetadata35"
+                  "$ref": "#/$defs/DescribeMetadata36"
                 },
                 "children": {
-                  "$ref": "#/$defs/DescribeMetadata36"
+                  "$ref": "#/$defs/DescribeMetadata37"
                 }
               },
               "required": [
@@ -14089,7 +14228,7 @@
                 "children"
               ]
             },
-            "DescribeMetadata37": {
+            "DescribeMetadata38": {
               "description": "Retention state of a description category.",
               "oneOf": [
                 {

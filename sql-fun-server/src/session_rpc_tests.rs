@@ -3,9 +3,10 @@ use crate::{
     schema_cache::test_helpers::SchemaProject,
     test_helpers::{
         project_with_database_name,
-        assert_family_members, assert_layered_source_locations, assert_operator_class_definition,
-        cast_request, foreign_data_wrapper_project, heavy, operator_class_request,
-        sequence_default_project, text_search_template_request, trigger_project,
+        assert_family_members, assert_layered_source_locations, assert_materialized_view_metadata,
+        assert_operator_class_definition, cast_request, foreign_data_wrapper_project, heavy,
+        materialized_view_request, operator_class_request, sequence_default_project,
+        text_search_template_request, trigger_project,
     },
 };
 use std::sync::{Arc, OnceLock};
@@ -995,6 +996,121 @@ async fn describe_reports_invalid_missing_and_masked_resources() {
         )
         .await;
     assert_eq!(wrong["error"]["data"], "InvalidContextHandle");
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_materialized_view_by_listed_id() {
+    let create = r#"CREATE MATERIALIZED VIEW IF NOT EXISTS public."item.summary" (amount, item_id)
+        USING "Store.A" AS SELECT quantity, id FROM public.items"#;
+    let alter = r#"ALTER MATERIALIZED VIEW public."item.summary" OWNER TO CURRENT_USER"#;
+    let (_project, mut request) = materialized_view_request(create, alter);
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    request["schema_level"] = ::serde_json::json!("default");
+    let base = connection.rpc("initialize_schema_context", &request).await;
+    let parent = &base["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({
+                "context_handle":parent,"object_kinds":["MaterializedView"]
+            }),
+        )
+        .await;
+    let items = listed["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{initialized} {listed}"));
+    assert_eq!(items.len(), 3, "{listed}");
+    for item in items {
+        let id = item["resource_id"].as_str().unwrap();
+        let child = connection.describe_object(context, id).await;
+        let original = connection.describe_object(parent, id).await;
+        let result = &child["result"];
+        assert_eq!(original["result"]["resource_id"], id, "{original}");
+        assert_eq!(
+            original["result"]["alterations"]["value"],
+            ::serde_json::json!([])
+        );
+        match id {
+            "materialized-view:public.item%2Esummary" => {
+                assert_eq!(result["resource_id"], id, "{child}");
+                assert_layered_source_locations(result, create, &[alter]);
+                assert_materialized_view_metadata(result);
+                assert!(original["result"]["definition"]["attributes"]["value"]["owner"].is_null());
+            }
+            "materialized-view:public.removed" => assert_eq!(child["error"]["code"], -32054),
+            "materialized-view:public.reused" => {
+                assert_eq!(
+                    original["result"]["definition"]["children"]["value"]["columns"][0]["name"],
+                    "id"
+                );
+                assert_eq!(
+                    result["definition"]["children"]["value"]["columns"][0]["name"],
+                    "replacement"
+                );
+            }
+            _ => panic!("unexpected resource {id}"),
+        }
+    }
+    assert_eq!(
+        connection
+            .describe_object(context, "view:public.item%2Esummary")
+            .await["error"]["code"],
+        -32054
+    );
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_materialized_view_preserves_qualification() {
+    let project = SchemaProject::new();
+    let request = project.rpc_request(
+        r#"
+        CREATE SCHEMA other;
+        CREATE MATERIALIZED VIEW public."a.b" AS SELECT 1 AS first_id;
+        CREATE MATERIALIZED VIEW other."a.b" AS SELECT 2 AS second_id;
+        CREATE MATERIALIZED VIEW "fixture.db".public."a.b" AS SELECT 3 AS catalog_id;
+    "#,
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let listed = connection
+        .rpc(
+            "list_object",
+            &::serde_json::json!({"context_handle":context,"object_kinds":["MaterializedView"]}),
+        )
+        .await;
+    let items = listed["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{initialized} {listed}"));
+    for (expected, column) in [
+        ("materialized-view:public.a%2Eb", "first_id"),
+        ("materialized-view:other.a%2Eb", "second_id"),
+        ("materialized-view:fixture%2Edb.public.a%2Eb", "catalog_id"),
+    ] {
+        let id = items
+            .iter()
+            .find(|item| item["resource_id"] == expected)
+            .unwrap_or_else(|| panic!("{listed}"))["resource_id"]
+            .as_str()
+            .unwrap();
+        let reply = connection.describe_object(context, id).await;
+        assert_eq!(reply["result"]["resource_id"], id, "{reply}");
+        let definition = &reply["result"]["definition"];
+        assert_eq!(
+            definition["children"]["value"]["columns"][0]["name"],
+            column
+        );
+        assert_eq!(definition["attributes"]["value"]["if_not_exists"], false);
+        assert!(definition["attributes"]["value"]["access_method"].is_null());
+    }
     connection.end_requests().await;
     connection.finish().await.unwrap();
 }

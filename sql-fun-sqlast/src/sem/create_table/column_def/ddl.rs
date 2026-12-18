@@ -500,13 +500,7 @@ impl ColumnDefinition {
         let Some(expression) = self.default_expression() else {
             return Ok(());
         };
-        let mut validation = AddedDefault {
-            context: &*context,
-            valid: true,
-        };
-        expression.visit(&mut validation)?;
-        let assignable = self.accepts_expression(context, expression);
-        if !validation.valid || !assignable {
+        if !self.accepts_default(context, expression)? {
             self.reject_declaration();
             context.report_problem(AnalysisProblem::alter_column(
                 table,
@@ -516,13 +510,49 @@ impl ColumnDefinition {
         }
         Ok(())
     }
+
+    pub(crate) fn default_change_problem(
+        &self,
+        context: &impl ParseContext,
+        candidate: Option<&SemScalarExpr>,
+    ) -> Result<Option<AlterColumnProblem>, AnalysisError> {
+        if self.has_identity() {
+            return Ok(Some(AlterColumnProblem::IdentityDefault));
+        }
+        if self.has_generation() {
+            return Ok(Some(AlterColumnProblem::GeneratedDefault));
+        }
+        if let Some(expression) = candidate
+            && !self.accepts_default(context, expression)?
+        {
+            let target = self.get_type().map_or_else(
+                || "the column type".to_owned(),
+                |ty| ty.diagnostic_type(context).to_string(),
+            );
+            return Ok(Some(AlterColumnProblem::SetDefault(target)));
+        }
+        Ok(None)
+    }
+
+    fn accepts_default(
+        &self,
+        context: &impl ParseContext,
+        expression: &SemScalarExpr,
+    ) -> Result<bool, AnalysisError> {
+        let mut validation = DefaultValidation {
+            context,
+            valid: true,
+        };
+        expression.visit(&mut validation)?;
+        Ok(validation.valid && self.accepts_expression(context, expression))
+    }
 }
 
-struct AddedDefault<'a, C> {
+struct DefaultValidation<'a, C> {
     context: &'a C,
     valid: bool,
 }
-impl<C: ParseContext> SemanticVisitor for AddedDefault<'_, C> {
+impl<C: ParseContext> SemanticVisitor for DefaultValidation<'_, C> {
     fn walk_source_column_values(&self) -> bool {
         false
     }

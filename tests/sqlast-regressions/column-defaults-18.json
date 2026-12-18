@@ -1,0 +1,22 @@
+[
+  {
+    "name": "set-v",
+    "sql": "ALTER TABLE default_items ALTER COLUMN v SET DEFAULT 1",
+    "expected": {
+      "diagnostics": [
+        "alter_column_generated_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-v",
+    "sql": "ALTER TABLE default_items ALTER COLUMN v DROP DEFAULT",
+    "expected": {
+      "diagnostics": [
+        "alter_column_generated_default"
+      ],
+      "columns": []
+    }
+  }
+]

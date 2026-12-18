@@ -18,6 +18,12 @@ pub enum AlterColumnProblem {
     AddPrimaryKey,
     /// An added default is not a valid scalar assignment to the column.
     AddDefault,
+    /// The candidate default is invalid for the target type.
+    SetDefault(String),
+    /// Identity columns manage their own values.
+    IdentityDefault,
+    /// Generated columns use generation expressions.
+    GeneratedDefault,
     /// Added column has contradictory NULL and NOT NULL declarations.
     AddNullability,
     /// The requested type change occurs twice for one column.
@@ -223,6 +229,9 @@ impl AlterColumnProblem {
             Self::AddSqliteKey => "add_column_sqlite_key",
             Self::AddPrimaryKey => "add_column_primary_key",
             Self::AddDefault => "add_column_default",
+            Self::SetDefault(_) => "alter_column_set_default",
+            Self::IdentityDefault => "alter_column_identity_default",
+            Self::GeneratedDefault => "alter_column_generated_default",
             Self::AddNullability => "add_column_nullability",
             Self::DefinitionSyntax => "alter_column_definition_syntax",
             Self::DuplicateType => "alter_column_duplicate_type",
@@ -260,6 +269,9 @@ impl AlterColumnProblem {
             Self::AddNullability => "added column has conflicting NULL/NOT NULL declarations".to_owned(),
             Self::AddSqliteKey => "SQLite ADD COLUMN cannot declare PRIMARY KEY or UNIQUE".to_owned(),
             Self::AddPrimaryKey => "a table cannot have more than one primary key".to_owned(),
+            Self::SetDefault(target) => format!("SET DEFAULT requires a resolved scalar expression assignable to {target}"),
+            Self::IdentityDefault => "cannot change the default of an identity column".to_owned(),
+            Self::GeneratedDefault => "cannot change the default of a generated column".to_owned(),
             Self::AddDefault => "added column default requires a resolved scalar expression assignable to the declared type".to_owned(),
             Self::DefinitionSyntax => "SQLite does not support ALTER COLUMN ... TO column-definition".to_owned(),
             Self::DuplicateType => "cannot alter the type of one column twice".to_owned(),

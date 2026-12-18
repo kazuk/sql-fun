@@ -1,0 +1,220 @@
+[
+  {
+    "name": "numeric",
+    "sql": "ALTER TABLE default_items ALTER COLUMN a SET DEFAULT 1.5",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "unknown",
+    "sql": "ALTER TABLE default_items ALTER COLUMN a SET DEFAULT '3'",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "null",
+    "sql": "ALTER TABLE default_items ALTER COLUMN a SET DEFAULT NULL",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-unset-default",
+    "sql": "ALTER TABLE default_items ALTER COLUMN a DROP DEFAULT",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "repeat-drop",
+    "sql": "ALTER TABLE default_items ALTER COLUMN removed DROP DEFAULT",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "incompatible",
+    "sql": "ALTER TABLE default_items ALTER COLUMN a SET DEFAULT true",
+    "expected": {
+      "diagnostics": [
+        "alter_column_set_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "set-absent",
+    "sql": "ALTER TABLE default_items ALTER COLUMN absent SET DEFAULT 1",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_table"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-absent",
+    "sql": "ALTER TABLE default_items ALTER COLUMN absent DROP DEFAULT",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_table"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "set-id",
+    "sql": "ALTER TABLE default_items ALTER COLUMN id SET DEFAULT 1",
+    "expected": {
+      "diagnostics": [
+        "alter_column_identity_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-id",
+    "sql": "ALTER TABLE default_items ALTER COLUMN id DROP DEFAULT",
+    "expected": {
+      "diagnostics": [
+        "alter_column_identity_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "set-by_default",
+    "sql": "ALTER TABLE default_items ALTER COLUMN by_default SET DEFAULT 1",
+    "expected": {
+      "diagnostics": [
+        "alter_column_identity_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-by_default",
+    "sql": "ALTER TABLE default_items ALTER COLUMN by_default DROP DEFAULT",
+    "expected": {
+      "diagnostics": [
+        "alter_column_identity_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "set-stored_value",
+    "sql": "ALTER TABLE default_items ALTER COLUMN stored_value SET DEFAULT 1",
+    "expected": {
+      "diagnostics": [
+        "alter_column_generated_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-stored_value",
+    "sql": "ALTER TABLE default_items ALTER COLUMN stored_value DROP DEFAULT",
+    "expected": {
+      "diagnostics": [
+        "alter_column_generated_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "set-reference",
+    "sql": "ALTER TABLE default_items ALTER COLUMN a SET DEFAULT a",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_source",
+        "alter_column_set_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "add-reference",
+    "sql": "ALTER TABLE default_items ADD COLUMN b integer DEFAULT a",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_source",
+        "add_column_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "set-subquery",
+    "sql": "ALTER TABLE default_items ALTER COLUMN a SET DEFAULT (SELECT 1)",
+    "expected": {
+      "diagnostics": [
+        "alter_column_set_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "add-subquery",
+    "sql": "ALTER TABLE default_items ADD COLUMN b integer DEFAULT (SELECT 1)",
+    "expected": {
+      "diagnostics": [
+        "add_column_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "set-aggregate",
+    "sql": "ALTER TABLE default_items ALTER COLUMN a SET DEFAULT max(1)",
+    "expected": {
+      "diagnostics": [
+        "alter_column_set_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "add-aggregate",
+    "sql": "ALTER TABLE default_items ADD COLUMN b integer DEFAULT max(1)",
+    "expected": {
+      "diagnostics": [
+        "add_column_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "retained",
+    "sql": "DROP SEQUENCE retained_seq RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "drop_sequence_dependency"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "replaced",
+    "sql": "DROP SEQUENCE replaced_seq RESTRICT",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "removed",
+    "sql": "DROP SEQUENCE removed_seq RESTRICT",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  }
+]

@@ -1236,7 +1236,7 @@ mod sequence_dependency_lifecycle_tests {
             "ALTER SEQUENCE items_id_seq OWNED BY items.other",
             "ALTER TABLE items RENAME COLUMN other TO renamed",
             "ALTER TABLE items RENAME TO renamed_items",
-            "ALTER TABLE consumers ALTER COLUMN a SET DEFAULT 42",
+            "ALTER TABLE consumers ALTER COLUMN a SET DEFAULT '42'",
         ] {
             child = apply_ownership_sql(child, sql)?.into_context();
         }

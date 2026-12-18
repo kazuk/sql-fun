@@ -6,7 +6,8 @@ use crate::{
         Dialect as AstDialect, Expr as AstExpr, Name as AstName,
         TableConstraint as AstTableConstraint,
         ddl::{
-            AlterOperation as AstAlterOperation, PostgresAlterCommand as AstPostgresAlterCommand,
+            AlterDefinition as AstAlterDefinition, AlterOperation as AstAlterOperation,
+            PostgresAlterCommand as AstPostgresAlterCommand,
         },
     },
     context::ParseContext,
@@ -148,7 +149,7 @@ impl AlterObjSubCommand {
             AstAlterCommand::Postgres(command) => Self::from_ast_postgres(command, context, table),
             AstAlterCommand::Owner(_) => Self::from_ast_owner(ast, context),
             AstAlterCommand::Default(name, expr) => {
-                Self::from_ast_default(context, table, name, expr)
+                Self::from_ast_default(context, table, name, Some(expr))
             }
             AstAlterCommand::Constraint(constraint) => {
                 Self::from_ast_constraint(context, table, constraint)
@@ -175,12 +176,31 @@ impl AlterObjSubCommand {
         context: &mut impl ParseContext,
         table: &TableName,
         name: &str,
-        expr: &AstExpr,
+        expr: Option<&AstExpr>,
     ) -> Result<Self, AnalysisError> {
         let name = ColumnName::from(name);
-        let default = DefaultColumnConstraint::from_ast_expression(context, table, &name, expr)?;
-        let change = Self::SetTableColumnDefault(Box::new(default));
-        if !Self::check_ast_missing_column(context, table, &name)? {
+        let change = match expr {
+            Some(expr) => Self::SetTableColumnDefault(Box::new(
+                DefaultColumnConstraint::from_ast_expression(context, table, &name, expr)?,
+            )),
+            None => Self::drop_column_default(&name),
+        };
+        let Some(definition) = context.get_table(table) else {
+            return Ok(Self::Rejected(Box::new(change)));
+        };
+        let Some(column) = definition.get_column_def(&name) else {
+            context.report_analysis_problem(AnalysisProblem::column_not_found_in_table(
+                table, &name,
+            ))?;
+            return Ok(Self::Rejected(Box::new(change)));
+        };
+        let candidate = match &change {
+            Self::SetTableColumnDefault(default) => Some(default.expr()),
+            _ => None,
+        };
+        if let Some(problem) = column.default_change_problem(context, candidate)? {
+            context
+                .report_analysis_problem(AnalysisProblem::alter_column(table, &name, &problem))?;
             return Ok(Self::Rejected(Box::new(change)));
         }
         Ok(change)
@@ -192,7 +212,7 @@ mod test_analyze_alter_obj_column_default {
     use crate::{
         names::{ColumnName, FullName, TableName},
         sem::{
-            ColumnConstraintTrait, ColumnDefinition, ScalarConstExpr, SemScalarExpr,
+            ColumnConstraintTrait, ColumnDefinition, PgBuiltInType, ScalarConstExpr, SemScalarExpr,
             SourcePathWithSpan, alter_table::AlterObjSubCommand,
         },
         test_helpers::{TestParseContext, alter_syntax, source_span, test_context},
@@ -211,7 +231,7 @@ mod test_analyze_alter_obj_column_default {
             "table1",
             &[ColumnDefinition::new(
                 &Some(ColumnName::from("value")),
-                None,
+                Some(&PgBuiltInType::int4()),
                 None,
                 &[],
             )],
@@ -372,6 +392,14 @@ impl AlterObjSubCommand {
         context: &mut impl ParseContext,
         table: &TableName,
     ) -> Result<Self, AnalysisError> {
+        if matches!(ast.operation(), AstAlterOperation::ColumnDefault) {
+            let expression = match ast.definition() {
+                AstAlterDefinition::None => None,
+                AstAlterDefinition::Expression(value) => Some(value),
+                _ => return AnalysisError::raise_unexpected_input("column default"),
+            };
+            return Self::from_ast_default(context, table, ast.name().as_str(), expression);
+        }
         if let Some(command) = AlterConstraint::from_ast_command(ast, context, table)? {
             return Ok(command);
         }

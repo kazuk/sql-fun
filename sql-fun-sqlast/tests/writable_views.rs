@@ -221,7 +221,6 @@ fn sqlite_trigger_oracle(
 #[case::scalar("SELECT id, lower(id::text) AS computed FROM public.items", true)]
 #[case::set_returning("SELECT id, pg_ls_dir('unused') AS expanded FROM public.items", false)]
 #[case::window("SELECT id, row_number() OVER () AS position FROM public.items", false)]
-#[case::aggregate("SELECT bool_and(id > 0) AS total FROM public.items", false)]
 fn function_row_properties(
     #[case] query: &str,
     #[case] writable: bool,

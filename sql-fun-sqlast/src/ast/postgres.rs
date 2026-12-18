@@ -6,10 +6,10 @@ use crate::{
         CastTarget, Collate, Comment, CompositeType, CreateOperator, CreateRule, CreateTrigger,
         CreateType, CurrentOf, DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior,
         DropCollation, DropExtension, DropFunction, DropMaterializedView, DropProcedure, DropRule,
-        DropSequence, DropTable, DropTrigger, DropType, DropView, EnumType, Expr, Extension,
-        ExtensionMembership, ForeignDataWrapper, ForeignServer, ForeignTable, Indirection, Insert,
-        Literal, Merge, Name, NamedArgument, Notify, NullTest, ObjectArgument, ObjectKind,
-        ObjectPrivileges, ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter,
+        DropSchema, DropSequence, DropTable, DropTrigger, DropType, DropView, EnumType, Expr,
+        Extension, ExtensionMembership, ForeignDataWrapper, ForeignServer, ForeignTable,
+        Indirection, Insert, Literal, Merge, Name, NamedArgument, Notify, NullTest, ObjectArgument,
+        ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter,
         ProcedureChange, Query, Role, RoleMembership, Sequence, Slice, SqlValue, StatementNode,
         Subquery, SubqueryKind, SyntaxOption, Table, TableConstraint, TransformTarget, TruthTest,
         TryCollectFromWithTokens, TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update,
@@ -1176,6 +1176,9 @@ impl StatementNode {
             Some(syn::ObjectType::ObjectExtension) => {
                 Ok(Self::drop_extension(DropExtension::try_from(drop)?))
             }
+            Some(syn::ObjectType::ObjectSchema) => {
+                Ok(Self::drop_schema(DropSchema::try_from(drop)?))
+            }
             Some(syn::ObjectType::ObjectCollation) => {
                 Ok(Self::drop_collation(DropCollation::try_from(drop)?))
             }
@@ -1756,6 +1759,22 @@ impl TryFrom<&syn::DropStmt> for DropExtension {
             names: objects
                 .iter()
                 .map(|object| required(object.as_string().get_sval(), "extension name"))
+                .collect::<Result<_, _>>()?,
+            if_exists: value.get_missing_ok(),
+            behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,
+        })
+    }
+}
+
+impl TryFrom<&syn::DropStmt> for DropSchema {
+    type Error = AnalysisError;
+
+    fn try_from(value: &syn::DropStmt) -> Result<Self, AnalysisError> {
+        let objects = required(value.get_objects().as_inner(), "drop_stmt.objects")?;
+        Ok(Self {
+            names: objects
+                .iter()
+                .map(|object| required(object.as_string().get_sval(), "schema name"))
                 .collect::<Result<_, _>>()?,
             if_exists: value.get_missing_ok(),
             behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,

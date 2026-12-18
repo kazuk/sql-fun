@@ -32,7 +32,7 @@ use crate::{
         CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
         CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
         CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropCast,
-        DropCollation, DropExtension, DropOperator, EventTriggerDefinition,
+        DropCollation, DropExtension, DropOperator, DropSchema, EventTriggerDefinition,
         ExtensionMembershipChange, ForeignServerDefinition, FunctionTombstone, ImplicitChange,
         InsertConflict, Kind, LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition,
         OperatorDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
@@ -210,6 +210,7 @@ pub(super) struct SchemaCatalog {
     schemas: TrieMap<Option<CreateSchema>>,
     sequences: SequenceInfoCollection,
     // Compound targets (signatures, columns, casts) use checked SQL target spelling.
+    schema_comments: TrieMap<Option<String>>,
     comments: TrieMap<(ObjectKind, String)>,
     views: ViewInformationCollection,
     // None masks an inherited transform. A missing key falls back to the parent catalog.
@@ -338,6 +339,7 @@ impl SchemaCatalog {
             variables: TrieMap::default(),
             schemas: TrieMap::default(),
             sequences: SequenceInfoCollection::default(),
+            schema_comments: TrieMap::default(),
             comments: TrieMap::default(),
             views: ViewInformationCollection::default(),
             transforms: Default::default(),
@@ -1830,6 +1832,16 @@ impl ParseContext for SchemaFileContext {
         Ok(self)
     }
 
+    fn apply_drop_schema(mut self, statement: &DropSchema) -> Result<Self, AnalysisError> {
+        if let Some(removals) = statement.removals() {
+            removals.apply(
+                &mut self,
+                DependencyRemovalSource::from_schema_drop(statement),
+            )?;
+        }
+        Ok(self)
+    }
+
     fn sqlite_database(&self, name: &str) -> Option<SchemaName> {
         if let Some(builtin) = ["main", "temp"]
             .into_iter()
@@ -2167,12 +2179,33 @@ impl ParseContext for SchemaFileContext {
             .catalog
             .schemas
             .insert(name, Some(create_schema.clone()));
-        self.record_named_extension_member(ObjectKind::SCHEMA, &FullName::from_local_name(name));
+        let identity =
+            OwnershipIdentity::named(ObjectKind::SCHEMA, &FullName::from_local_name(name));
+        // A reused name begins a new membership history, even in a staged child layer.
+        if !self.extension_membership_history(&identity).is_empty() {
+            self.inner
+                .catalog
+                .extension_memberships
+                .insert(identity.clone(), Vec::new());
+        }
+        self.record_extension_member(&identity);
         Ok(self)
     }
 
     fn apply_comment(mut self, comment: &Comment) -> Result<Self, AnalysisError> {
         let target = comment.target();
+        if *comment.object_type() == ObjectKind::SCHEMA {
+            let text = comment.comment();
+            self.inner.catalog.schema_comments.insert(
+                target,
+                if text.is_empty() {
+                    None
+                } else {
+                    Some(text.to_owned())
+                },
+            );
+            return Ok(self);
+        }
         self.inner.catalog.comments.insert(
             target,
             (*comment.object_type(), String::from(comment.comment())),

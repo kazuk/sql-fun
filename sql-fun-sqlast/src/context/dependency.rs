@@ -7,10 +7,11 @@ use crate::{
     identifier::CanonicalIdentifier,
     names::{ColumnName, FullName},
     sem::{
-        AccessMethodDefinition, AlterConstraint, AlterTable, AnalysisError, ColumnDrop,
-        CreateTable, DropExtension, DropFunction, DropSequence, DropTable, DropView,
-        LanguageDefinition, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RuleIdentity,
-        SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
+        AccessMethodDefinition, AlterConstraint, AlterTable, AnalysisError, AnalysisProblem,
+        ColumnDrop, CreateTable, DropExtension, DropFunction, DropSchema, DropSequence, DropTable,
+        DropView, LanguageDefinition, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
+        RuleIdentity, SourcePathWithSpan, TableId, TriggerIdentity, TypeReference, ViewDropCause,
+        ViewId,
     },
 };
 use std::{
@@ -328,6 +329,13 @@ impl DependencyIdentity {
         }
     }
 
+    fn removal_name(&self, context: &impl ParseContext) -> String {
+        match self.diagnostic_name(context) {
+            Some(name) => name.to_string(),
+            None => "a registered dependent object".to_owned(),
+        }
+    }
+
     pub(crate) fn diagnostic_name(
         &self,
         context: &impl ParseContext,
@@ -533,6 +541,7 @@ enum RemovalStatement<'a> {
     DropCast(Option<&'a SourcePathWithSpan>),
     DropTable(&'a DropTable),
     DropExtension(&'a DropExtension),
+    DropSchema(&'a DropSchema),
 }
 
 impl<'a> RemovalStatement<'a> {
@@ -627,6 +636,13 @@ impl<'a> DependencyRemovalSource<'a> {
         }
     }
 
+    pub(crate) const fn from_schema_drop(statement: &'a DropSchema) -> Self {
+        Self {
+            statement: RemovalStatement::DropSchema(statement),
+            dependents: &[],
+        }
+    }
+
     pub(crate) fn blocks_extension_removal(
         self,
         identity: &DependencyIdentity,
@@ -679,6 +695,7 @@ impl<'a> DependencyRemovalSource<'a> {
             | RemovalStatement::DropCast(source) => source,
             RemovalStatement::DropTable(statement) => statement.postgres_plan()?.source(),
             RemovalStatement::DropExtension(statement) => statement.source(),
+            RemovalStatement::DropSchema(statement) => statement.source(),
         }
     }
 
@@ -739,6 +756,7 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::DropExtension(_) => {
                 ViewDropCause::Extension(self.source_span().cloned())
             }
+            RemovalStatement::DropSchema(_) => ViewDropCause::Schema(self.source_span().cloned()),
             RemovalStatement::DropSequence(statement) => {
                 ViewDropCause::Sequence(Arc::new(statement.clone()))
             }
@@ -972,6 +990,31 @@ impl DropTraversal {
 pub(crate) struct DependencyRemovalPlan(Vec<DependencyRegistration>);
 
 impl DependencyRemovalPlan {
+    /// Validate the entire target set before publishing any registered action.
+    pub(crate) fn analyze_roots(
+        context: &mut impl ParseContext,
+        roots: Vec<DependencyRegistration>,
+        cascade: bool,
+        source: DependencyRemovalSource<'_>,
+        dependency: fn(String) -> AnalysisProblem,
+        unsupported: fn(String) -> AnalysisProblem,
+    ) -> Result<Option<Self>, AnalysisError> {
+        let plan = match DependencyDropAnalysis::default()
+            .resolve_registered_roots(context, roots, cascade)?
+        {
+            Ok(plan) => plan,
+            Err(blocker) => {
+                context.report_analysis_problem(dependency(blocker.removal_name(context)))?;
+                return Ok(None);
+            }
+        };
+        if let Some(blocker) = plan.blocking_removal(context, source)? {
+            context.report_analysis_problem(unsupported(blocker.removal_name(context)))?;
+            return Ok(None);
+        }
+        Ok(Some(plan))
+    }
+
     pub(crate) fn blocking_removal(
         &self,
         context: &impl ParseContext,

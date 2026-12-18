@@ -1,0 +1,10 @@
+CREATE SCHEMA "Old.Schema";
+COMMENT ON SCHEMA "Old.Schema" IS 'old';
+DROP SCHEMA "Old.Schema";
+CREATE SCHEMA "Old.Schema";
+CREATE TABLE "Old.Schema".items(id integer NOT NULL);
+CREATE SCHEMA sibling;
+CREATE SCHEMA retired;
+CREATE TABLE retired.items(id integer);
+CREATE VIEW public.retired_view AS SELECT id FROM retired.items;
+DROP SCHEMA retired CASCADE;

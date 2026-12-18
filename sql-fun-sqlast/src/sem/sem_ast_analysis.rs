@@ -15,8 +15,8 @@ use crate::{
         CreateTable, CreateTableAs, CreateTextSearchConfiguration, CreateTextSearchDictionary,
         CreateTextSearchParser, CreateTextSearchTemplate, CreateTransform, CreateTrigger,
         CreateView, DeleteStatement, DropCast, DropCollation, DropExtension, DropFunction,
-        DropOperator, DropProcedure, DropRule, DropSequence, DropTable, DropTrigger, DropType,
-        DropView, EngineFeatureValidation, EventTriggerChange, ExtensionMembershipChange,
+        DropOperator, DropProcedure, DropRule, DropSchema, DropSequence, DropTable, DropTrigger,
+        DropType, DropView, EngineFeatureValidation, EventTriggerChange, ExtensionMembershipChange,
         InsertStatement, MergeStatement, ObjectPrivilegeChange, ParameterConstraints,
         ProcedureCall, RelationAlteration, RoleMembershipDeclaration, SelectStatement, SemAst,
         SqliteMaintenance, UpdateStatement, UserMappingChange, VariableSet, cast::CreateCast,
@@ -61,6 +61,9 @@ impl SemAst {
             }
             AstStatementNode::DropExtension(ast) => {
                 DropExtension::analyze(ast, context).map(Self::drop_extension)
+            }
+            AstStatementNode::DropSchema(ast) => {
+                DropSchema::analyze(ast, context).map(Self::drop_schema)
             }
             AstStatementNode::DropSequence(ast) => {
                 DropSequence::analyze(ast, context).map(Self::DropSequence)
@@ -384,6 +387,7 @@ impl SemAst {
             }
             AstStatementNode::DropSequence(ast) => DropSequence::analyze_and_apply(ast, context),
             AstStatementNode::DropExtension(ast) => DropExtension::analyze_and_apply(ast, context),
+            AstStatementNode::DropSchema(ast) => DropSchema::analyze_and_apply(ast, context),
             AstStatementNode::DropType(ast) => DropType::analyze_and_apply(ast, context),
             AstStatementNode::DropCast(ast) => DropCast::analyze_and_apply(ast, context),
             AstStatementNode::DropView(ast) => {
@@ -662,6 +666,9 @@ impl SemAst {
     }
     pub(crate) const fn drop_extension(value: DropExtension) -> Self {
         Self::DropExtension(value)
+    }
+    pub(crate) const fn drop_schema(value: DropSchema) -> Self {
+        Self::DropSchema(value)
     }
 
     pub(crate) fn from_create_extension(value: &CreateExtension) -> Self {

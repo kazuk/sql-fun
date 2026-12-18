@@ -9,6 +9,7 @@ mod creation;
 mod delete;
 mod distinct;
 mod drop_extension;
+mod drop_schema;
 mod drop_sequence;
 mod drop_table;
 mod drop_type;
@@ -50,6 +51,7 @@ pub use self::{
     delete::{CursorNameProblem, CursorTargetMismatchProblem, DeleteProblem, DeleteProblemKind},
     distinct::DistinctProblem,
     drop_extension::DropExtensionProblem,
+    drop_schema::DropSchemaProblem,
     drop_sequence::DropSequenceProblem,
     drop_table::DropTableProblem,
     drop_type::DropTypeProblem,
@@ -626,6 +628,8 @@ pub enum AnalysisProblem {
     DropTable(DropTableProblem),
     /// A PostgreSQL extension removal diagnostic.
     DropExtension(DropExtensionProblem),
+    /// A PostgreSQL schema removal diagnostic.
+    DropSchema(DropSchemaProblem),
     /// An ALTER FUNCTION attribute was specified more than once.
     AlterFunctionDuplicateAttribute,
     /// A procedure security attribute was specified more than once.
@@ -1194,6 +1198,7 @@ impl AnalysisProblem {
             Self::DropType(problem) => problem.code(),
             Self::DropTable(problem) => problem.code(),
             Self::DropExtension(problem) => problem.code(),
+            Self::DropSchema(problem) => problem.code(),
             Self::DropFunctionDependency(_) => "drop_function_dependency",
             Self::DropProcedureDependency => "drop_procedure_dependency",
             Self::Ownership(problem) => problem.code(),
@@ -1333,6 +1338,7 @@ impl AnalysisProblem {
             | Self::DropType(_)
             | Self::DropTable(_)
             | Self::DropExtension(_)
+            | Self::DropSchema(_)
             | Self::DropProcedureDependency
             | Self::DropFunctionDependency(_)
             | Self::ForeignDataWrapper(_)
@@ -1538,6 +1544,7 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::DropType(problem) => problem.diagnostic_message(),
             Self::DropTable(problem) => problem.diagnostic_message(),
             Self::DropExtension(problem) => problem.diagnostic_message(),
+            Self::DropSchema(problem) => problem.diagnostic_message(),
             Self::DropProcedureDependency => "cannot drop procedure because other objects depend on it".to_owned(),
             Self::DropFunctionDependency(view) => {
                 format!("cannot drop function because view {view} depends on it")

@@ -909,6 +909,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A PostgreSQL schema removal diagnostic.",
+                  "type": "object",
+                  "properties": {
+                    "DropSchema": {
+                      "$ref": "#/$defs/DropSchemaProblem"
+                    }
+                  },
+                  "required": [
+                    "DropSchema"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "An ALTER FUNCTION attribute was specified more than once.",
                   "type": "string",
                   "const": "AlterFunctionDuplicateAttribute"
@@ -3831,6 +3844,50 @@
                 },
                 {
                   "description": "A registered object in the DROP EXTENSION plan cannot be removed.",
+                  "type": "object",
+                  "properties": {
+                    "UnsupportedRemoval": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnsupportedRemoval"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DropSchemaProblem": {
+              "description": "A diagnostic emitted while planning PostgreSQL schema removal.",
+              "oneOf": [
+                {
+                  "description": "A required schema was absent.",
+                  "type": "object",
+                  "properties": {
+                    "Missing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Missing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered dependency blocks DROP SCHEMA.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered object in the DROP SCHEMA plan cannot be removed.",
                   "type": "object",
                   "properties": {
                     "UnsupportedRemoval": {
@@ -8320,6 +8377,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A PostgreSQL schema removal diagnostic.",
+                  "type": "object",
+                  "properties": {
+                    "DropSchema": {
+                      "$ref": "#/$defs/DropSchemaProblem"
+                    }
+                  },
+                  "required": [
+                    "DropSchema"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "An ALTER FUNCTION attribute was specified more than once.",
                   "type": "string",
                   "const": "AlterFunctionDuplicateAttribute"
@@ -11242,6 +11312,50 @@
                 },
                 {
                   "description": "A registered object in the DROP EXTENSION plan cannot be removed.",
+                  "type": "object",
+                  "properties": {
+                    "UnsupportedRemoval": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnsupportedRemoval"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DropSchemaProblem": {
+              "description": "A diagnostic emitted while planning PostgreSQL schema removal.",
+              "oneOf": [
+                {
+                  "description": "A required schema was absent.",
+                  "type": "object",
+                  "properties": {
+                    "Missing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Missing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered dependency blocks DROP SCHEMA.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered object in the DROP SCHEMA plan cannot be removed.",
                   "type": "object",
                   "properties": {
                     "UnsupportedRemoval": {
@@ -15357,6 +15471,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A PostgreSQL schema removal diagnostic.",
+                  "type": "object",
+                  "properties": {
+                    "DropSchema": {
+                      "$ref": "#/$defs/DropSchemaProblem"
+                    }
+                  },
+                  "required": [
+                    "DropSchema"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "An ALTER FUNCTION attribute was specified more than once.",
                   "type": "string",
                   "const": "AlterFunctionDuplicateAttribute"
@@ -18279,6 +18406,50 @@
                 },
                 {
                   "description": "A registered object in the DROP EXTENSION plan cannot be removed.",
+                  "type": "object",
+                  "properties": {
+                    "UnsupportedRemoval": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnsupportedRemoval"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DropSchemaProblem": {
+              "description": "A diagnostic emitted while planning PostgreSQL schema removal.",
+              "oneOf": [
+                {
+                  "description": "A required schema was absent.",
+                  "type": "object",
+                  "properties": {
+                    "Missing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Missing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered dependency blocks DROP SCHEMA.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered object in the DROP SCHEMA plan cannot be removed.",
                   "type": "object",
                   "properties": {
                     "UnsupportedRemoval": {

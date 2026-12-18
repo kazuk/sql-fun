@@ -1208,14 +1208,12 @@ impl DependencyDropAnalysis {
             .iter()
             .chain(plan.ordered.iter().map(DependencyRegistration::dependent))
         {
-            let routine_views = if plan.has_registered_roots()
-                && matches!(identity, DependencyIdentity::Routine(_))
-            {
-                SchemaFileContext::plan_routine_dependents(context, identity)?
+            let additional_edges = if plan.has_registered_roots() {
+                Self::additional_edges(context, identity, DropTraversal::Restrict)?
             } else {
                 Vec::new()
             };
-            for edge in Self::removal_edges(context, identity).chain(&routine_views) {
+            for edge in Self::removal_edges(context, identity).chain(&additional_edges) {
                 if edge.kind() == DependencyKind::ExtensionOwner
                     && edge.dependent().is_active_extension(context)
                 {
@@ -1314,6 +1312,25 @@ impl DependencyDropAnalysis {
             })
     }
 
+    fn additional_edges(
+        context: &impl ParseContext,
+        target: &DependencyIdentity,
+        traversal: DropTraversal,
+    ) -> Result<Vec<DependencyRegistration>, AnalysisError> {
+        match target {
+            DependencyIdentity::Routine(_) => {
+                SchemaFileContext::plan_routine_dependents(context, target)
+            }
+            DependencyIdentity::Operator(identity) => Ok(
+                SchemaFileContext::plan_operator_dependents(context, identity),
+            ),
+            _ if traversal.uses_additional_edges() => {
+                SchemaFileContext::plan_column_dependents(context, target)
+            }
+            _ => Ok(Vec::new()),
+        }
+    }
+
     fn collect(
         &self,
         context: &impl ParseContext,
@@ -1321,15 +1338,7 @@ impl DependencyDropAnalysis {
         plan: &mut RemovalTraversal,
     ) -> Result<(), AnalysisError> {
         let additional_edges = if plan.traversal.uses_additional_edges() {
-            match target {
-                DependencyIdentity::Routine(_) => {
-                    SchemaFileContext::plan_routine_dependents(context, target)?
-                }
-                DependencyIdentity::Operator(identity) => {
-                    SchemaFileContext::plan_operator_dependents(context, identity)
-                }
-                _ => SchemaFileContext::plan_column_dependents(context, target)?,
-            }
+            Self::additional_edges(context, target, plan.traversal)?
         } else {
             Vec::new()
         };

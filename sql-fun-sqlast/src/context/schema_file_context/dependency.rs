@@ -3174,6 +3174,15 @@ impl CatalogDependent for DependentOperator {
 pub(super) struct DependentSchema(String);
 
 impl DependencyRegistration {
+    pub(crate) fn operator_removal(identity: &OperatorIdentity) -> Self {
+        let identity = Arc::new(identity.clone());
+        Self::new(
+            DependencyIdentity::Operator(identity.clone()),
+            DependencyKind::Normal,
+            Arc::new(DependentOperator::new(identity)),
+        )
+    }
+
     pub(crate) fn schema_removal(name: &str, kind: DependencyKind) -> Self {
         Self::new(
             DependencyIdentity::Schema(name.to_owned()),

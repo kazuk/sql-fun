@@ -84,16 +84,15 @@ For resolved prefix and binary operator calls in view queries, including
 `RESTRICT` and is removed by `CASCADE`. A family entry that can be removed
 independently is removed with its operator.
 
-An operator used only in a view column default or an ordinary rule can
-still be removed while the default or rule remains in the catalog. Full
-operator-drop dependency handling is tracked in
-[#1264](https://github.com/kazuk/sql-fun/issues/1264).
+When a view column default, a table `CHECK` constraint, or the condition or
+action of an ordinary rule uses the operator, `RESTRICT` (the default)
+rejects the entire statement. `CASCADE` removes the dependent default,
+constraint, or rule. The owning view or table survives unless it
+independently depends on the dropped objects.
 
 An index using a removed operator class remains in the analysis catalog.
 Index operator-class binding is tracked in
-[issue #547](https://github.com/kazuk/sql-fun/issues/547). A dependent
-`CHECK` constraint remains in the analysis catalog, as tracked in
-[issue #1146](https://github.com/kazuk/sql-fun/issues/1146).
+[issue #547](https://github.com/kazuk/sql-fun/issues/547).
 
 Rendering a parsed `DROP OPERATOR` statement to PostgreSQL preserves the target
 order, operator names, operand types, `NONE`, and `IF EXISTS`. An omitted drop

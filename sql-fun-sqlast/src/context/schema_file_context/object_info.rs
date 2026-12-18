@@ -214,6 +214,8 @@ impl SchemaCatalog {
         std::sync::Arc::make_mut(&mut self.dropped_indexes).remove(definition.name());
         self.renamed_relations.remove(definition.name());
         self.view_tombstones.remove(definition.name());
+        self.index_names
+            .insert(definition.id(), definition.name().clone());
         self.indexes
             .insert(&definition.name().to_string(), definition.clone());
         self.objects

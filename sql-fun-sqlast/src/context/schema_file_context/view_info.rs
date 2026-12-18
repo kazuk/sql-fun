@@ -1134,7 +1134,7 @@ mod registered_view_drop_tests {
         let view_id = DependencyIdentity::View(catalog.get_view_impl(&view).unwrap().id());
         let materialized_id =
             DependencyIdentity::View(catalog.get_view_impl(&materialized).unwrap().id());
-        let index_id = DependencyIdentity::Index(index.clone());
+        let index_id = DependencyIdentity::Index(catalog.get_index_impl(&index).unwrap().id());
         let row_type = catalog.bind_type_dependency(&DependencyIdentity::named_type(
             TypeReference::concrete_type_ref(&view, false),
         ));
@@ -1182,7 +1182,12 @@ mod registered_view_drop_tests {
         }
         let view = column_rename::name("v");
         let dependent_view = column_rename::name("dependent");
-        let index = DependencyIdentity::Index(column_rename::name("parent_pk"));
+        let index = DependencyIdentity::Index(
+            context
+                .get_index_impl(&column_rename::name("parent_pk"))
+                .unwrap()
+                .id(),
+        );
         let view_id = DependencyIdentity::View(context.get_view_impl(&view).unwrap().id());
         let foreign_key_edge = context.registered_dependents(&index)[0].clone();
         let foreign_key_id = foreign_key_edge.dependent().clone();
@@ -1266,15 +1271,11 @@ mod registered_view_drop_tests {
         let dependent = column_rename::name("dependent");
         let identity = DependencyIdentity::View(catalog.get_view_impl(&mv).unwrap().id());
         let edges = catalog.registered_dependents(&identity);
-        assert!(
-            edges
-                .iter()
-                .any(|edge| edge.dependent() == &DependencyIdentity::Index(idx.clone()))
-        );
-        assert!(
-            !edges
-                .iter()
-                .any(|edge| edge.dependent() == &DependencyIdentity::Index(old.clone()))
+        assert!(edges.iter().any(|edge| edge.dependent()
+            == &DependencyIdentity::Index(parent.get_index_impl(&old).unwrap().id())));
+        assert_eq!(
+            catalog.get_index_impl(&idx).unwrap().id(),
+            parent.get_index_impl(&old).unwrap().id()
         );
         let rejected = apply_ownership_sql(
             column_rename::child(&catalog),

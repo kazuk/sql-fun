@@ -1,3 +1,4 @@
+use crate::sem::IndexId;
 use crate::sem::TableId;
 use crate::sem::{ForeignTableId, TextSearchConfigurationId};
 use crate::{
@@ -4006,7 +4007,7 @@ mod test_access_method_removal {
             &method,
             &extension,
             &table_id,
-            &DependencyIdentity::Index(index),
+            &DependencyIdentity::Index(parent.get_index_impl(&index).unwrap().id()),
         ] {
             assert!(removed.direct_dependencies(identity).is_empty());
             assert!(removed.direct_dependents(identity).is_empty());
@@ -4269,12 +4270,13 @@ mod test_operator_family_removal {
         let class = FullName::with_schema("public", "cls");
         let index = FullName::with_schema("public", "ix");
         // Supply the CREATE INDEX dependency tracked in #1699.
+        let id = context.get_index_impl(&index).unwrap().id();
         context.register_dependency(
             DependencyIdentity::OperatorClass(class.clone(), "btree".into()),
             DependencyRegistration::new(
-                DependencyIdentity::Index(index.clone()),
+                DependencyIdentity::Index(id),
                 DependencyKind::Normal,
-                Arc::new(OwnedIndex(index.clone())),
+                Arc::new(OwnedIndex(id)),
             ),
         );
         let parent = context.freeze();
@@ -4678,12 +4680,12 @@ impl SchemaFileContext {
                     )
                 }
                 DropDependencyKind::Index => {
-                    let Some(name) = dependent.object() else {
+                    let Some(index) = dependent.index_id(context) else {
                         continue;
                     };
                     (
-                        DependencyIdentity::Index(name.clone()),
-                        Arc::new(OwnedIndex(name.clone())),
+                        DependencyIdentity::Index(index),
+                        Arc::new(OwnedIndex(index)),
                     )
                 }
                 DropDependencyKind::GeneratedColumn => {
@@ -4803,7 +4805,7 @@ impl CatalogDependent for DependentTableConstraint {
 }
 
 #[derive(Debug)]
-struct OwnedIndex(FullName);
+struct OwnedIndex(IndexId);
 
 impl CatalogDependent for OwnedIndex {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
@@ -4815,17 +4817,20 @@ impl CatalogDependent for OwnedIndex {
         context: &mut SchemaFileContext,
         _source: DependencyRemovalSource<'_>,
     ) -> Result<(), AnalysisError> {
-        if let Some(index) = context.get_index_impl(&self.0)
-            && let Some(id) = index.target().table_id()
+        let Some(index) = context.get_index_by_id(self.0) else {
+            return Ok(());
+        };
+        let index_name = index.name().clone();
+        if let Some(id) = index.target().table_id()
             && let Some((name, table)) = context.get_table_by_id(id)
         {
             let name = name.clone();
             let mut table = table.clone();
-            if table.clear_replica_identity_index(&self.0) {
+            if table.clear_replica_identity_index(&index_name) {
                 context.inner.catalog.store_table(&name, &table);
             }
         }
-        Arc::make_mut(&mut context.inner.catalog.dropped_indexes).insert(self.0.clone());
+        Arc::make_mut(&mut context.inner.catalog.dropped_indexes).insert(index_name);
         Ok(())
     }
 }
@@ -4928,7 +4933,7 @@ impl SchemaFileContext {
             .target()
             .prepare_index_rename(self, old, new, constraint)?;
         let mut tables = HashMap::new();
-        let original = DependencyIdentity::Index(old.clone());
+        let original = DependencyIdentity::Index(replacement.id());
         let dependents = self.registered_dependents(&original).to_vec();
         for edge in &dependents {
             if let DependencyIdentity::Constraint(id, _)
@@ -4951,11 +4956,7 @@ impl SchemaFileContext {
             definition.rename_supporting_index(old, new);
             self.inner.catalog.store_table(&name, &definition);
         }
-        let destination = DependencyIdentity::Index(new.clone());
-        self.inner
-            .catalog
-            .rekey_dependency_target(&original, &destination);
-        self.clear_dependencies(&original);
+        self.inner.catalog.clear_dependency_sources(&original);
         Arc::make_mut(&mut self.inner.catalog.dropped_indexes).insert(old.clone());
         self.store_created_index(replacement);
         Ok(())
@@ -4971,8 +4972,8 @@ impl SchemaFileContext {
             return;
         }
         let target = index.target();
-        let identity = DependencyIdentity::Index(index.name().clone());
-        let removal = Arc::new(OwnedIndex(index.name().clone()));
+        let identity = DependencyIdentity::Index(index.id());
+        let removal = Arc::new(OwnedIndex(index.id()));
         // PostgreSQL can reach the index through its operator class. The
         // stored index definition retains the method for all index kinds.
         if let Some(method) = self.access_method(index.access_method())
@@ -5052,8 +5053,10 @@ impl SchemaFileContext {
         table: TableId,
         identity: ForeignKeyIdentity,
     ) {
-        let target = if let Some(index) = index {
-            DependencyIdentity::Index(index.clone())
+        let target = if let Some(name) = index
+            && let Some(index) = self.get_index_impl(name)
+        {
+            DependencyIdentity::Index(index.id())
         } else if let Some(id) = referenced {
             // PostgreSQL's autogenerated supporting index may be absent from
             // the analyzed catalog. The foreign key still binds to its table.
@@ -5327,6 +5330,9 @@ mod tests {
         assert!(context.get_index(&old).is_none());
         assert!(context.object_kind(&old).is_none());
         let index = context.get_index(&new).unwrap();
+        let original = parent.get_index(&old).unwrap().id();
+        assert_eq!(index.id(), original);
+        assert_eq!(context.get_index_by_id(original).unwrap().name(), &new);
         assert!(index.belongs_to(&context, &table));
         assert_eq!(context.indexes_for_table(&table).len(), 1);
         assert_eq!(
@@ -5383,7 +5389,34 @@ mod tests {
     }
 
     #[test]
+    fn qualified_index_move_preserves_inherited_identity() -> testresult::TestResult {
+        let context = checks::apply(
+            checks::context(Dialect::postgres()),
+            "CREATE TABLE items (id integer)",
+        )?
+        .into_context();
+        let parent = checks::apply(context, "CREATE INDEX ix ON items (id)")?
+            .into_context()
+            .freeze();
+        let old = FullName::with_schema("public", "ix");
+        let new = FullName::with_schema("archive", "ix");
+        let index = parent.get_index_impl(&old).unwrap();
+        let mut child = schema_layer(std::path::Path::new("move.sql"), &parent);
+        child.apply_index_rename(&old, &index.clone().with_name(&new))?;
+        assert_eq!(child.get_index_by_id(index.id()).unwrap().name(), &new);
+        assert!(child.get_index_impl(&old).is_none());
+        assert_eq!(parent.get_index_by_id(index.id()).unwrap().name(), &old);
+        let identity = DependencyIdentity::Index(index.id());
+        assert_eq!(
+            child.dependency_targets(&identity),
+            parent.dependency_targets(&identity)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn dropping_an_owned_index_masks_a_frozen_definition() -> testresult::TestResult {
+        use crate::context::schema_file_context::dependency::OwnedIndex;
         let base = checks::apply(
             checks::context(Dialect::postgres()),
             "CREATE TABLE items (id integer CONSTRAINT items_pk PRIMARY KEY)",
@@ -5394,7 +5427,7 @@ mod tests {
         let index = FullName::with_schema("public", "items_pk");
         let id = base.get_table_impl(&table).unwrap().id();
         let owner = DependencyIdentity::Constraint(id, "items_pk".to_owned());
-        let dependent = DependencyIdentity::Index(index.clone());
+        let dependent = DependencyIdentity::Index(base.get_index_impl(&index).unwrap().id());
         let context = checks::apply(
             schema_layer(std::path::Path::new("alter.sql"), &base),
             "ALTER TABLE items DROP CONSTRAINT items_pk",
@@ -5409,6 +5442,25 @@ mod tests {
         );
         assert!(context.registered_dependents(&owner).is_empty());
         assert!(context.dependency_targets(&dependent).is_empty());
+        let original = base.get_index_impl(&index).unwrap().id();
+        let sibling = schema_layer(std::path::Path::new("sibling.sql"), &base);
+        assert_eq!(sibling.get_index_by_id(original).unwrap().name(), &index);
+        let removed = context.freeze();
+        let mut recreated = checks::apply(
+            schema_layer(std::path::Path::new("recreate.sql"), &removed),
+            "CREATE INDEX items_pk ON items (id)",
+        )?
+        .into_context();
+        let fresh = recreated.get_index_impl(&index).unwrap().id();
+        assert_ne!(fresh, original);
+        assert!(recreated.get_index_by_id(original).is_none());
+        assert!(sibling.get_index_by_id(fresh).is_none());
+        OwnedIndex(original).remove(
+            &mut recreated,
+            DependencyRemovalSource::from_operator_drop(None),
+        )?;
+        assert_eq!(recreated.get_index_by_id(fresh).unwrap().name(), &index);
+        let context = schema_layer(std::path::Path::new("other.sql"), &removed);
         let context =
             checks::apply(context, "CREATE TABLE items_pk (other integer)")?.into_context();
         assert!(context.get_table(&TableName::from(index.clone())).is_some());
@@ -5437,7 +5489,8 @@ mod tests {
         let id = context.get_table_impl(&original).unwrap().id();
         let owner = DependencyIdentity::Constraint(id, "items_key".to_owned());
         let index = FullName::with_schema("public", "items_key");
-        let dependent = DependencyIdentity::Index(index.clone());
+        let original_id = context.get_index_impl(&index).unwrap().id();
+        let dependent = DependencyIdentity::Index(original_id);
         assert_eq!(
             context.dependency_targets(&dependent),
             &[owner.clone(), DependencyIdentity::Table(id)]
@@ -5475,6 +5528,10 @@ mod tests {
         );
         let context = replacement.into_context();
         let definition = context.get_index_impl(&index).expect("replacement index");
+        assert_ne!(definition.id(), original_id);
+        assert!(context.get_index_by_id(original_id).is_none());
+        assert!(context.dependency_targets(&dependent).is_empty());
+        let dependent = DependencyIdentity::Index(definition.id());
         assert_eq!(
             definition.key_column_names().collect::<Vec<_>>(),
             vec![&ColumnName::from("code")],
@@ -5512,7 +5569,7 @@ mod tests {
         let id = context.get_table(&table).unwrap().id();
         let owner = DependencyIdentity::Constraint(id, "items_key".to_owned());
         let index = FullName::with_schema("public", "items_key");
-        let dependent = DependencyIdentity::Index(index.clone());
+        let dependent = DependencyIdentity::Index(context.get_index_impl(&index).unwrap().id());
         let prior_table = context.get_table(&table).unwrap();
         let prior_history = prior_table.alter_statements();
         assert_eq!(prior_history.len(), 1);
@@ -5612,9 +5669,12 @@ mod tests {
                     context.get_table_impl(&child).unwrap().id(),
                     constraint.to_owned()
                 )),
-                &[DependencyIdentity::Index(FullName::with_schema(
-                    "public", index
-                ))],
+                &[DependencyIdentity::Index(
+                    context
+                        .get_index_impl(&FullName::with_schema("public", index))
+                        .unwrap()
+                        .id()
+                )],
             );
         }
         let rejected = checks::apply(
@@ -5701,7 +5761,9 @@ mod tests {
                 context.get_table_impl(&child).unwrap().id(),
                 "fk".to_owned()
             )),
-            &[DependencyIdentity::Index(expected)],
+            &[DependencyIdentity::Index(
+                context.get_index_impl(&expected).unwrap().id()
+            )],
         );
         assert_eq!(context.problems().len(), 1);
 
@@ -5742,13 +5804,19 @@ mod tests {
             context = checks::apply(context, sql)?.into_context();
         }
         assert!(context.problems().is_empty(), "{:?}", context.problems());
-        let old = DependencyIdentity::Index(FullName::with_schema("public", "old_pk"));
-        let new = DependencyIdentity::Index(FullName::with_schema("public", "new_pk"));
+        let old = FullName::with_schema("public", "old_pk");
+        let new = DependencyIdentity::Index(
+            context
+                .get_index_impl(&FullName::with_schema("public", "new_pk"))
+                .unwrap()
+                .id(),
+        );
         let child = FullName::with_schema("public", "renamed_child");
         let fk = DependencyIdentity::Constraint(
             context.get_table_impl(&child).unwrap().id(),
             "fk".to_owned(),
         );
+        let old = DependencyIdentity::Index(context.get_index_impl(&old).unwrap().id());
         assert!(context.registered_dependents(&old).is_empty());
         assert!(
             context
@@ -5797,10 +5865,12 @@ mod tests {
                 context.get_table_impl(&table).unwrap().id(),
                 "fk".to_owned()
             )),
-            &[DependencyIdentity::Index(FullName::with_schema(
-                "public",
-                "z_remaining"
-            ))],
+            &[DependencyIdentity::Index(
+                context
+                    .get_index_impl(&FullName::with_schema("public", "z_remaining"))
+                    .unwrap()
+                    .id()
+            )],
         );
         Ok(())
     }
@@ -5934,7 +6004,7 @@ mod tests {
             context.get_table_impl(&name).unwrap().id(),
             "positive".to_owned(),
         );
-        let owned = DependencyIdentity::Index(FullName::with_schema("public", "owned"));
+        let owned = DependencyIdentity::Relation(FullName::with_schema("public", "owned"));
         let other = DependencyIdentity::Constraint(
             context.get_table_impl(&name).unwrap().id(),
             "indirect".to_owned(),
@@ -5960,7 +6030,7 @@ mod tests {
             context.get_table_impl(&name).unwrap().id(),
             "second".to_owned(),
         );
-        let blocker = DependencyIdentity::Index(FullName::with_schema("public", "blocking"));
+        let blocker = DependencyIdentity::Relation(FullName::with_schema("public", "blocking"));
         context.register_dependency(
             second.clone(),
             DependencyRegistration::new(

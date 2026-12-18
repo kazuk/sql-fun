@@ -372,6 +372,9 @@ macro_rules! forward_catalog_reads {
             ) -> Vec<&crate::sem::CreateIndex> {
                 crate::context::IndexInfoRead::indexes_for_relation(self.$catalog(), relation)
             }
+            fn get_index_by_id(&self, id: crate::sem::IndexId) -> Option<&crate::sem::CreateIndex> {
+                crate::context::IndexInfoRead::get_index_by_id(self.$catalog(), id)
+            }
             fn get_index_impl(
                 &self,
                 name: &crate::names::FullName,

@@ -243,9 +243,32 @@ pub(crate) enum IndexAdoptionRejection {
     RepeatedColumn,
 }
 
+/// Identity of an index declaration within an in-memory catalog lineage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct IndexId(u64);
+
+impl IndexId {
+    fn next() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        // This counter allocates identities only. Checked increments prevent reuse.
+        let mut current = NEXT.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .expect("index generation counter exhausted");
+            match NEXT.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => return Self(current),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+}
+
 /// Analyzed CREATE INDEX statement.
 #[derive(Debug, Clone)]
 pub struct CreateIndex {
+    id: IndexId,
     if_not_exists: bool,
     access_method: String,
     storage_parameters: std::collections::BTreeMap<String, IndexStorageValue>,
@@ -395,6 +418,11 @@ impl CreateIndex {
     pub fn access_method(&self) -> &str {
         &self.access_method
     }
+    /// Stable identity across renames and catalog layers.
+    pub const fn id(&self) -> IndexId {
+        self.id
+    }
+
     pub(crate) fn set_access_method(&mut self, method: &str) {
         self.access_method = if method.is_empty() {
             "btree".to_owned()
@@ -626,6 +654,7 @@ impl CreateIndex {
     ) -> Self {
         Self {
             if_not_exists: false,
+            id: IndexId::next(),
             access_method: "btree".to_owned(),
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),
@@ -650,6 +679,7 @@ impl CreateIndex {
     pub fn new(name: &FullName, table: &TableName, key_columns: &IndexElementCollection) -> Self {
         Self {
             if_not_exists: false,
+            id: IndexId::next(),
             access_method: "btree".to_owned(),
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),
@@ -709,6 +739,7 @@ impl CreateIndex {
     ) -> Self {
         Self {
             if_not_exists: false,
+            id: IndexId::next(),
             access_method: "btree".to_owned(),
             storage_parameters: std::collections::BTreeMap::new(),
             statistics: std::collections::BTreeMap::new(),

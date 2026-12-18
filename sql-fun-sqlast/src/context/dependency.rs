@@ -1,5 +1,6 @@
 //! Direct, target-side catalog dependency registrations.
 
+use crate::sem::IndexId;
 use crate::sem::{ForeignTableId, TextSearchConfigurationId, TransformIdentity};
 use crate::sem::{SequenceId, UserMappingIdentity};
 use crate::{
@@ -80,8 +81,8 @@ pub enum DependencyIdentity {
     ViewColumnDefault(ViewId, ColumnName),
     /// A constraint identified by its canonical table and local constraint name.
     Constraint(TableId, String),
-    /// An index identified by its canonical catalog name.
-    Index(FullName),
+    /// An index identified by its declaration.
+    Index(IndexId),
     /// An operator identified by its qualified name and exact operand types.
     Operator(Arc<OperatorIdentity>),
     /// A transform keyed by bound type and language.
@@ -366,6 +367,7 @@ impl DependencyIdentity {
             | Self::InlineCheck(id, _, _)
             | Self::Constraint(id, _)
             | Self::InlineForeignKey(id, _) => Some(context.get_table_by_id(*id)?.0),
+            Self::Index(id) => Some(context.get_index_by_id(*id)?.name()),
             Self::Sequence(id) => Some(context.get_sequence_by_id(*id)?.0),
             Self::Type(reference) => reference.effective_name(context),
             Self::Transform(identity) => identity.data_type().effective_name(context),
@@ -414,8 +416,9 @@ impl DependencyIdentity {
 
     pub(crate) const fn relation_name(&self) -> Option<&FullName> {
         match self {
-            Self::Relation(name) | Self::Column(name, _) | Self::Index(name) => Some(name),
-            Self::Schema(_)
+            Self::Relation(name) | Self::Column(name, _) => Some(name),
+            Self::Index(_)
+            | Self::Schema(_)
             | Self::Extension(_)
             | Self::Opaque(_)
             | Self::AccessMethod(_)
@@ -1119,9 +1122,8 @@ pub(crate) struct DependencyDropAnalysis {
 }
 
 impl DependencyDropAnalysis {
-    pub(crate) fn removes_index(&self, index: &FullName) -> bool {
-        self.removed
-            .contains(&DependencyIdentity::Index(index.clone()))
+    pub(crate) fn removes_index(&self, index: IndexId) -> bool {
+        self.removed.contains(&DependencyIdentity::Index(index))
     }
 
     pub(crate) fn resolve(

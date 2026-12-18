@@ -8,7 +8,7 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnAttributeAction,
-        ColumnDefinition, CreateTable, SemAst, SourcePathWithSpan, TableId,
+        ColumnDefinition, CreateTable, IndexId, SemAst, SourcePathWithSpan, TableId,
         problem::AlterColumnProblem,
     },
 };
@@ -119,6 +119,10 @@ impl DropDependency {
     pub fn member(&self) -> &str {
         &self.member
     }
+    pub(crate) fn index_id(&self, context: &impl ParseContext) -> Option<IndexId> {
+        Some(context.get_index_impl(self.object()?)?.id())
+    }
+
     pub(crate) fn constraint_identity(&self, table: TableId) -> DependencyIdentity {
         self.bound_identity
             .clone()

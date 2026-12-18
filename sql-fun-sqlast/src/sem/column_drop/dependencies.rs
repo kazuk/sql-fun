@@ -55,9 +55,9 @@ impl ColumnDrop {
                     DropDependencyKind::View => context
                         .get_view_impl(dependency.relation())
                         .is_some_and(|view| source.removes_view(view.id())),
-                    DropDependencyKind::Index => dependency.object().is_some_and(|name| {
-                        source.removes(&DependencyIdentity::Index(name.clone()))
-                    }),
+                    DropDependencyKind::Index => dependency
+                        .index_id(context)
+                        .is_some_and(|id| source.removes(&DependencyIdentity::Index(id))),
                     DropDependencyKind::Constraint => context
                         .get_table_impl(dependency.relation())
                         .is_some_and(|table| {

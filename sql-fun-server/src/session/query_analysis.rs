@@ -605,7 +605,11 @@ impl QueryResult {
                 statement.span().offset(),
             ));
         }
-        let mut typed = true;
+        // A conflicting use can leave the first selected binding visible.
+        let mut typed = !context
+            .problems()
+            .iter()
+            .any(|problem| matches!(problem, AnalysisProblem::ParameterConstraint(_)));
         for parameter in context.parameter_constraints().iter() {
             let ty = named_type(parameter.binding_type().as_ref(), &context);
             typed &= ty.is_some();
@@ -644,10 +648,10 @@ impl QueryResult {
         }
         self.complete = typed
             && self.sql.is_some()
-            && !context.problems().iter().any(|problem| {
-                problem.severity() == ::sql_fun_core::analysis_problem::DiagnosticSeverity::Error
-            })
-            && self.problems.len() == context.problems().len();
+            && self
+                .columns
+                .iter()
+                .all(|column| column.column_type().is_some());
         context
     }
 

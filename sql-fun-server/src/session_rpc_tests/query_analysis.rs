@@ -187,6 +187,51 @@ async fn query_rpc_catalog_input(
     connection.finish().await.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn query_rpc_distinguishes_type_completeness_from_errors() {
+    let project = query_project();
+    // Compare the serialized type contract and diagnostics on the same connection.
+    let mut connection = heavy::Connection::start(16384, 2).await;
+    connection.authenticate().await;
+    let initialized = connection
+        .rpc(
+            "initialize_schema_context",
+            &project.rpc_request("CREATE TABLE entries(id int4);"),
+        )
+        .await;
+    let response = connection
+        .rpc(
+            "analyze_query",
+            &json!({
+                "context_handle": initialized["result"]["context_handle"],
+                "query": {"Text": "SELECT $1::int4 AS id ORDER BY missing; SELECT ROW(1, 2);"}
+            }),
+        )
+        .await;
+    let items = &response["result"]["queries"]["items"];
+    let typed = &items[0];
+    assert_eq!(typed["complete"], true, "{response}");
+    assert_eq!(
+        typed["parameters"]["items"][0]["parameter_type"]["local_name"],
+        "int4"
+    );
+    assert_eq!(
+        typed["result_columns"]["items"][0]["column_type"]["local_name"],
+        "int4"
+    );
+    let problem = &typed["probrems"]["items"][0];
+    assert_eq!(problem["code"], "column_not_found_in_source");
+    assert_eq!(problem["severity"], "error");
+
+    let anonymous = &items[1];
+    assert_eq!(anonymous["complete"], false, "{response}");
+    assert_eq!(anonymous["probrems"]["total_length"], 0, "{response}");
+    assert_eq!(anonymous["result_columns"]["total_length"], 1);
+    assert!(anonymous["result_columns"]["items"][0]["column_type"].is_null());
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
 #[rstest::rstest]
 #[case::unknown_column("SELECT missing FROM entries", "column_not_found_in_source")]
 #[case::unknown_relation("SELECT id FROM missing", "relation_not_found")]

@@ -19,8 +19,8 @@ use ::sql_fun_sqlast::context::{
     dependency::{DependencyEdge, DependencyIdentity},
 };
 use ::sql_fun_sqlast::sem::{
-    ActivationMode, CreateTrigger, SemAst, TriggerBody, TriggerEvent, TriggerGranularity,
-    TriggerTiming,
+    ActivationMode, CreateTrigger, SemAst, TriggerBody, TriggerEvent, TriggerFunction,
+    TriggerGranularity, TriggerTiming,
 };
 
 pub(super) struct TriggerTarget<'a> {
@@ -36,6 +36,23 @@ impl<'a> TriggerTarget<'a> {
             identity: DependencyIdentity::Trigger(definition.identity().clone().into()),
             definition,
         }
+    }
+
+    fn postgres_attributes(
+        &self,
+        attrs: DescribeTriggerAttributes,
+        function: &TriggerFunction,
+    ) -> DescribeTriggerAttributes {
+        let constraint = self.definition.constraint().map(|options| {
+            DescribeTriggerConstraint::new(options.relation(self.catalog).map(qualified_name))
+                .with_deferrable(options.deferrable())
+                .with_initially_deferred(options.initially_deferred())
+        });
+        let call = DescribeTriggerFunction::new(
+            qualified_name(function.name()),
+            function.arguments().to_vec(),
+        );
+        attrs.with_function(call, constraint)
     }
 }
 
@@ -57,7 +74,6 @@ impl DescribeTarget for TriggerTarget<'_> {
     fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
         let trigger = self.definition;
         let target = trigger.target(self.catalog).map(qualified_name);
-        let missing_target = target.is_none();
         let timing = match trigger.timing() {
             TriggerTiming::Before => DescribeTriggerTiming::before(),
             TriggerTiming::After => DescribeTriggerTiming::after(),
@@ -78,7 +94,7 @@ impl DescribeTarget for TriggerTarget<'_> {
             .with_replaces(trigger.replaces())
             .with_if_not_exists(trigger.if_not_exists())
             .with_temporary(trigger.temporary());
-        let mut attrs = DescribeTriggerAttributes::new(
+        let attrs = DescribeTriggerAttributes::new(
             qualified_name(trigger.identity().name()),
             target,
             timing,
@@ -87,23 +103,17 @@ impl DescribeTarget for TriggerTarget<'_> {
             flags,
             trigger.predicate().is_some(),
         );
-        if let Some(function) = function {
-            let constraint = trigger.constraint().map(|c| {
-                DescribeTriggerConstraint::new(
-                    c.relation(self.catalog).map(qualified_name),
-                    c.deferrable(),
-                    c.initially_deferred(),
-                )
+        let attrs = match function {
+            Some(function) => self.postgres_attributes(attrs, function),
+            None => attrs,
+        };
+        let missing_from = trigger
+            .constraint()
+            .zip(attrs.constraint().as_ref())
+            .is_some_and(|(binding, projected)| {
+                binding.has_relation() && projected.relation().is_none()
             });
-            attrs = attrs.with_function(
-                DescribeTriggerFunction::new(
-                    qualified_name(function.name()),
-                    function.arguments().to_vec(),
-                ),
-                constraint,
-            );
-        }
-        Ok(if missing_target {
+        Ok(if attrs.target().is_none() || missing_from {
             DescribeMetadata::Partial(attrs)
         } else {
             DescribeMetadata::Present(attrs)
@@ -124,26 +134,7 @@ impl DescribeTarget for TriggerTarget<'_> {
                 )
             })
             .collect();
-        let commands = match self.definition.body() {
-            TriggerBody::Function(_) => None,
-            TriggerBody::Commands(statements) => {
-                Some(statements.iter().map(command).collect::<Vec<_>>())
-            }
-        };
-        let partial = transitions
-            .iter()
-            .any(|transition| transition.relation().is_none())
-            || commands.as_ref().is_some_and(|commands| {
-                commands
-                    .iter()
-                    .any(|c| matches!(c, DescribeTriggerCommand::Unknown))
-            });
-        let children = DescribeTriggerChildren::new(events, transitions, commands);
-        Ok(if partial {
-            DescribeMetadata::Partial(children)
-        } else {
-            DescribeMetadata::Present(children)
-        })
+        Ok(child_metadata(events, transitions, self.definition.body()))
     }
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
@@ -166,6 +157,137 @@ impl DescribeTarget for TriggerTarget<'_> {
                 .iter()
                 .map(DependencyEdge::dependent),
         )
+    }
+}
+
+#[cfg(test)]
+mod test_trigger_attributes {
+    use crate::{
+        session::describe_object::{DescribeTarget, trigger::TriggerTarget},
+        test_helpers::trigger_project,
+    };
+    use ::sql_fun_server_api::payloads::DescribeMetadata;
+    use ::sql_fun_sqlast::{
+        PostgresDialect,
+        context::{BaseContext, TriggerInfoRead},
+        names::FullName,
+        sem::TriggerIdentity,
+    };
+
+    #[test]
+    fn constraint_from_distinguishes_omission_from_an_unavailable_binding() {
+        let project = trigger_project();
+        let (args, metadata) = project.schema_environment();
+        let base = BaseContext::new(&args, &metadata).unwrap().into();
+        let owner = project.schema(
+            "owner.sql",
+            "
+            CREATE TABLE public.items (id int4);
+            CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';",
+        );
+        let owner =
+            PostgresDialect::parse_schema_file(&owner, &base, &mut None, &args, &metadata).unwrap();
+        let dump = project.schema(
+            "triggers.sql",
+            "
+            CREATE TABLE public.source_items (id int4);
+            CREATE CONSTRAINT TRIGGER linked AFTER UPDATE ON public.items FROM public.source_items
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.audit();
+            CREATE CONSTRAINT TRIGGER standalone AFTER UPDATE ON public.items
+                FOR EACH ROW EXECUTE FUNCTION public.audit();",
+        );
+        let parsed = PostgresDialect::parse_schema_file(
+            &dump,
+            owner.base_context(),
+            &mut None,
+            &args,
+            &metadata,
+        )
+        .unwrap();
+        let catalog = parsed.base_context();
+        let definition = |name: &str| {
+            catalog
+                .trigger(&TriggerIdentity::postgres(
+                    &FullName::with_schema("public", "items"),
+                    &FullName::with_schema("public", name),
+                ))
+                .unwrap()
+        };
+        let linked = definition("linked");
+        let Ok(DescribeMetadata::Present(attrs)) = TriggerTarget::new(catalog, linked).attributes()
+        else {
+            panic!("expected resolved FROM")
+        };
+        let constraint = attrs.constraint().as_ref().unwrap();
+        assert_eq!(
+            constraint.relation().as_ref().unwrap(),
+            &["public", "source_items"]
+        );
+        assert!(*constraint.deferrable());
+        assert!(*constraint.initially_deferred());
+
+        // Only the owner is visible in the earlier layer.
+        let earlier = owner.base_context();
+        let Ok(DescribeMetadata::Partial(attrs)) = TriggerTarget::new(earlier, linked).attributes()
+        else {
+            panic!("missing FROM binding must be partial")
+        };
+        assert!(attrs.target().is_some());
+        let constraint = attrs.constraint().as_ref().unwrap();
+        assert!(constraint.relation().is_none());
+        assert!(*constraint.initially_deferred());
+        let Ok(DescribeMetadata::Present(attrs)) =
+            TriggerTarget::new(earlier, definition("standalone")).attributes()
+        else {
+            panic!("omitting FROM is complete")
+        };
+        assert!(attrs.constraint().as_ref().unwrap().relation().is_none());
+    }
+}
+
+fn child_metadata(
+    events: Vec<DescribeTriggerEvent>,
+    transitions: Vec<DescribeTriggerTransition>,
+    body: &TriggerBody,
+) -> DescribeMetadata<DescribeTriggerChildren> {
+    let commands = match body {
+        TriggerBody::Function(_) => None,
+        TriggerBody::Commands(statements) => {
+            Some(statements.iter().map(command).collect::<Vec<_>>())
+        }
+    };
+    let partial = transitions
+        .iter()
+        .any(|transition| transition.relation().is_none())
+        || commands.as_ref().is_some_and(|commands| {
+            commands
+                .iter()
+                .any(|c| matches!(c, DescribeTriggerCommand::Unknown))
+        });
+    let children = DescribeTriggerChildren::new(events, transitions, commands);
+    if partial {
+        DescribeMetadata::Partial(children)
+    } else {
+        DescribeMetadata::Present(children)
+    }
+}
+
+#[cfg(test)]
+mod test_child_metadata {
+    use crate::session::describe_object::trigger::child_metadata;
+    use ::sql_fun_server_api::payloads::{DescribeMetadata, DescribeTriggerCommand};
+    use ::sql_fun_sqlast::sem::{SemAst, TriggerBody};
+
+    #[test]
+    fn unresolved_command_preserves_its_position_and_marks_children_partial() {
+        let body = TriggerBody::commands(&[SemAst::UnresolvedStatement]);
+        let DescribeMetadata::Partial(children) = child_metadata(vec![], vec![], &body) else {
+            panic!("an unresolved command leaves children incomplete");
+        };
+        assert!(matches!(
+            children.commands().as_deref(),
+            Some([DescribeTriggerCommand::Unknown])
+        ));
     }
 }
 

@@ -433,6 +433,11 @@ impl TriggerConstraint {
             initially_deferred,
         }
     }
+    /// Whether FROM supplied a binding, even if its current name is unavailable.
+    pub const fn has_relation(&self) -> bool {
+        self.relation.is_some()
+    }
+
     /// Referenced relation identity.
     pub fn relation<'a>(
         &'a self,

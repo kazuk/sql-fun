@@ -210,3 +210,17 @@ pub(crate) fn cast_request() -> (SchemaProject, ::serde_json::Value) {
     "#);
     (project, request)
 }
+
+/// Supply the PostgreSQL trigger pseudo-type for offline description tests.
+pub(crate) fn trigger_project() -> SchemaProject {
+    let project = SchemaProject::new();
+    std::fs::write(
+        project.home().join("postgres/17/pg_type.json"),
+        r#"[
+        {"schema":"pg_catalog","name":"int4","collatable":false},
+        {"schema":"pg_catalog","name":"trigger","collatable":false}
+    ]"#,
+    )
+    .unwrap();
+    project
+}

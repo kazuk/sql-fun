@@ -2,7 +2,7 @@ use std::fmt::Write;
 
 use crate::analysis_problem::{DiagnosticMetadata, DiagnosticSeverity, FullName};
 
-/// Classification of a rejected index alteration or a statistics warning.
+/// Classification of an index diagnostic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ::serde::Serialize, ::serde::Deserialize)]
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 pub enum IndexProblemKind {
@@ -38,6 +38,8 @@ pub enum IndexProblemKind {
     StatisticsTooLow,
     /// `PostgreSQL` lowers a statistics target above 10000 to 10000.
     StatisticsClamped,
+    /// ALTER INDEX RENAME names another relation kind.
+    RenameKindMismatch,
 }
 impl IndexProblemKind {
     /// Classify: missing target.
@@ -108,7 +110,7 @@ impl IndexProblemKind {
     /// Diagnostic is warning.
     #[must_use]
     pub const fn is_warning(self) -> bool {
-        matches!(self, Self::StatisticsClamped)
+        matches!(self, Self::StatisticsClamped | Self::RenameKindMismatch)
     }
     #[expect(
         clippy::match_same_arms,
@@ -132,12 +134,14 @@ impl IndexProblemKind {
             Self::IncludedColumn => "index_invalid_alteration",
             Self::StatisticsTooLow => "index_invalid_alteration",
             Self::StatisticsClamped => "index_statistics_clamped",
+            Self::RenameKindMismatch => "index_rename_kind_mismatch",
         }
     }
     pub(super) const fn message(self) -> &'static str {
         match self {
             Self::MissingTarget => "index does not exist",
             Self::WrongKind => "relation is not an index",
+            Self::RenameKindMismatch => "ALTER INDEX RENAME targets a non-index relation",
             Self::InvalidCreateTarget => "cannot create an index on this relation kind",
             Self::InvalidNamespace => "unrecognized index parameter namespace",
             Self::UnknownParameter => "unrecognized index storage parameter",
@@ -177,6 +181,13 @@ impl IndexProblem {
             value: None,
             column: None,
         }
+    }
+    /// Report the resolved relation kind for an ALTER INDEX rename.
+    #[must_use]
+    pub fn rename_kind_mismatch(target: impl Into<FullName>, actual: &str) -> Self {
+        let mut problem = Self::target(target, IndexProblemKind::RenameKindMismatch);
+        problem.value = Some(actual.to_owned());
+        problem
     }
     /// Diagnostic parameter.
     #[must_use]
@@ -219,7 +230,7 @@ impl IndexProblem {
     pub fn parameter_name(&self) -> Option<&str> {
         self.parameter.as_deref()
     }
-    /// Requested value, before validation or clamping.
+    /// Requested value before validation or clamping, or the resolved rename target kind.
     #[must_use]
     pub fn value(&self) -> Option<&str> {
         self.value.as_deref()

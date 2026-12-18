@@ -430,7 +430,13 @@ impl<'a> StatementAnalysis<'a> {
         // The analyzer consumes its context even on fatal errors.
         let catalog = context.retain_catalog();
         let context = match SemAst::from_ast(statement, context, cache_context) {
-            Ok(pair) => self.complete(&mut result, pair, output.as_mut(), analyze_access),
+            Ok(pair) => self.complete(
+                &mut result,
+                pair,
+                output.as_mut(),
+                analyze_access,
+                lint_configuration,
+            ),
             Err(error) => {
                 result.report(self, QueryAnalysisStage::analysis(), &error.to_string());
                 request_context(self.source, self.schema, &catalog, lint_configuration)
@@ -464,6 +470,7 @@ impl<'a> StatementAnalysis<'a> {
         mut pair: ::sql_fun_sqlast::AstAndContextPair<SchemaFileContext>,
         output: Option<&mut Statement>,
         analyze_access: bool,
+        configuration: &::sql_fun_core::LintConfigurations,
     ) -> SchemaFileContext {
         if self.schema.has_project_schema() {
             match pair.lint_deprecated() {
@@ -496,6 +503,7 @@ impl<'a> StatementAnalysis<'a> {
             self.source,
             self.statement,
             self.mapping,
+            configuration,
         )
     }
 
@@ -576,6 +584,7 @@ impl QueryResult {
         source: &QuerySource,
         statement: &Statement,
         mapping: &SourceMap,
+        configuration: &::sql_fun_core::LintConfigurations,
     ) -> SchemaFileContext {
         let dialect = pair.context().metadata().sql_dialect();
         let text = &mapping.rendered
@@ -612,7 +621,7 @@ impl QueryResult {
                 self.problems.push(
                     AnalysisProbrem::new(
                         problem.code(),
-                        DiagnosticSeverity::from(problem.severity()),
+                        DiagnosticSeverity::from(configuration.diagnostic_severity(problem)),
                         &source.path,
                         None,
                     )
@@ -625,7 +634,7 @@ impl QueryResult {
                 self.problems.push(
                     AnalysisProbrem::new(
                         problem.code(),
-                        DiagnosticSeverity::from(problem.severity()),
+                        DiagnosticSeverity::from(configuration.diagnostic_severity(problem)),
                         &source.path,
                         span,
                     )
@@ -1025,13 +1034,12 @@ expect = true
 "#,
         )
         .unwrap();
-        context.set_lint_configuration(
-            &::sql_fun_core::LintConfigurations::load_from(file.path()).unwrap(),
-        );
+        let configuration = ::sql_fun_core::LintConfigurations::load_from(file.path()).unwrap();
+        context.set_lint_configuration(&configuration);
         let pair = SemAst::from_ast(&statement, context, &mut create_cache_context()).unwrap();
         let mut result = QueryResult::for_statement(&statement, &mapping);
         result.sql = Some(sql.to_owned());
-        analysis.complete(&mut result, pair, None, false);
+        analysis.complete(&mut result, pair, None, false, &configuration);
         assert!(result.complete);
         assert_eq!(result.columns.len(), 1);
         assert_eq!(result.problems.len(), 1);

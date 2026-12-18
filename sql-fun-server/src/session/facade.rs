@@ -134,8 +134,11 @@ impl<'request, 'ctx> Session<'request, 'ctx> {
             .lint_expectations
             .insert(context_handle.clone(), lint_expectations);
         let retained = self.context(&context_handle).expect("registered schema");
-        let mut diagnostics = Diagnostics::from(retained);
-        diagnostics.warnings = dump_warnings;
+        let mut diagnostics = Diagnostics {
+            layers: retained.analysis().diagnostics(),
+            configuration: self.lint_configuration(&context_handle)?,
+            warnings: dump_warnings,
+        };
         diagnostics.warnings.extend(warnings);
         let handle = self.register_collection(diagnostics, Diagnostics::len, Diagnostics::map)?;
         // Reading and decoding this page cannot fail for the mapping below. Roll
@@ -277,17 +280,9 @@ mod tests;
 
 /// This source borrows cached diagnostics and maps only the requested items.
 struct Diagnostics<'ctx> {
+    configuration: Arc<::sql_fun_core::LintConfigurations>,
     layers: &'ctx [Arc<LayerDiagnostics>],
     warnings: Vec<AnalysisProbrem>,
-}
-
-impl<'ctx> From<&'ctx InitializedSchema> for Diagnostics<'ctx> {
-    fn from(schema: &'ctx InitializedSchema) -> Self {
-        Self {
-            layers: schema.analysis().diagnostics(),
-            warnings: Vec::new(),
-        }
-    }
 }
 
 impl Diagnostics<'_> {
@@ -313,28 +308,24 @@ struct Diagnostic<'ctx> {
 
 #[derive(Clone, Copy)]
 enum DiagnosticItem<'a> {
-    Schema(Diagnostic<'a>),
+    Schema(Diagnostic<'a>, &'a ::sql_fun_core::LintConfigurations),
     Configuration(&'a AnalysisProbrem),
 }
 
 impl<'a> DiagnosticItem<'a> {
-    const fn schema(diagnostic: Diagnostic<'a>) -> Self {
-        Self::Schema(diagnostic)
-    }
-
     const fn configuration(problem: &'a AnalysisProbrem) -> Self {
         Self::Configuration(problem)
     }
 
     fn into_value(self) -> ::serde_json::Value {
-        let item = match self {
-            Self::Schema(item) => item,
+        let (item, configuration) = match self {
+            Self::Schema(item, configuration) => (item, configuration),
             Self::Configuration(problem) => {
                 return ::serde_json::to_value(problem).expect("diagnostic serializes");
             }
         };
         let span = item.problem.statement_relative_span().map(Self::span);
-        let severity = DiagnosticSeverity::from(item.problem.severity());
+        let severity = DiagnosticSeverity::from(configuration.diagnostic_severity(item.problem));
         ::serde_json::to_value(
             AnalysisProbrem::new(item.problem.code(), severity, item.path, span)
                 .with_presentation(item.presentation),
@@ -356,7 +347,7 @@ impl<'read> IntoIterator for &'read Diagnostics<'_> {
             self.layers
                 .iter()
                 .flat_map(LayerProblems::items)
-                .map(DiagnosticItem::schema)
+                .map(|item| DiagnosticItem::Schema(item, &self.configuration))
                 .chain(self.warnings.iter().map(DiagnosticItem::configuration)),
         )
     }

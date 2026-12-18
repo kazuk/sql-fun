@@ -3085,7 +3085,7 @@
               ]
             },
             "IndexProblemKind": {
-              "description": "Classification of a rejected index alteration or a statistics warning.",
+              "description": "Classification of an index diagnostic.",
               "oneOf": [
                 {
                   "description": "No relation occupies the requested name.",
@@ -3166,6 +3166,11 @@
                   "description": "`PostgreSQL` lowers a statistics target above 10000 to 10000.",
                   "type": "string",
                   "const": "StatisticsClamped"
+                },
+                {
+                  "description": "ALTER INDEX RENAME names another relation kind.",
+                  "type": "string",
+                  "const": "RenameKindMismatch"
                 }
               ]
             },
@@ -10662,7 +10667,7 @@
               ]
             },
             "IndexProblemKind": {
-              "description": "Classification of a rejected index alteration or a statistics warning.",
+              "description": "Classification of an index diagnostic.",
               "oneOf": [
                 {
                   "description": "No relation occupies the requested name.",
@@ -10743,6 +10748,11 @@
                   "description": "`PostgreSQL` lowers a statistics target above 10000 to 10000.",
                   "type": "string",
                   "const": "StatisticsClamped"
+                },
+                {
+                  "description": "ALTER INDEX RENAME names another relation kind.",
+                  "type": "string",
+                  "const": "RenameKindMismatch"
                 }
               ]
             },
@@ -17865,7 +17875,7 @@
               ]
             },
             "IndexProblemKind": {
-              "description": "Classification of a rejected index alteration or a statistics warning.",
+              "description": "Classification of an index diagnostic.",
               "oneOf": [
                 {
                   "description": "No relation occupies the requested name.",
@@ -17946,6 +17956,11 @@
                   "description": "`PostgreSQL` lowers a statistics target above 10000 to 10000.",
                   "type": "string",
                   "const": "StatisticsClamped"
+                },
+                {
+                  "description": "ALTER INDEX RENAME names another relation kind.",
+                  "type": "string",
+                  "const": "RenameKindMismatch"
                 }
               ]
             },

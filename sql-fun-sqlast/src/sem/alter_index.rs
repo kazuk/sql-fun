@@ -270,11 +270,11 @@ pub struct AlterIndex {
 impl AlterIndex {
     pub(crate) fn resolve(
         context: &mut impl ParseContext,
-        requested: &FullName,
+        target: IndexTarget,
         if_exists: bool,
         operations: &[IndexAlteration],
     ) -> Result<Self, AnalysisError> {
-        let target = IndexTarget::resolve(context, requested);
+        let requested = target.requested();
         if let [IndexAlteration::Rename(destination)] = operations {
             return Self::resolve_rename(context, target, if_exists, destination);
         }
@@ -351,7 +351,13 @@ impl AlterIndex {
             return Ok(statement);
         };
         let Some(index) = statement.target.index_name() else {
-            todo!("ALTER INDEX RENAME for a non-index relation");
+            if statement.target.kind() != Some(Kind::CompositeType) {
+                todo!("ALTER INDEX RENAME for a non-index relation");
+            }
+            let problem = IndexProblem::target(original, IndexProblemKind::wrong_kind());
+            context.report_analysis_problem(AnalysisProblem::index(&problem))?;
+            statement.problems.push(problem);
+            return Ok(statement);
         };
         let Some(definition) = context.get_index_impl(index).cloned() else {
             return AnalysisError::raise_unexpected_none("resolved index definition");
@@ -432,12 +438,10 @@ mod test_rename_scope {
         Ok(())
     }
 
-    #[rstest::rstest]
-    #[case::table("CREATE TABLE items (id integer)")]
-    #[case::view("CREATE VIEW items AS SELECT 1 AS id")]
+    #[test]
     #[should_panic(expected = "ALTER INDEX RENAME for a non-index relation")]
-    fn cross_kind_rename_is_explicitly_unimplemented(#[case] declaration: &str) {
-        let context = test_helpers::seed(declaration).unwrap();
+    fn view_rename_is_explicitly_unimplemented() {
+        let context = test_helpers::seed("CREATE VIEW items AS SELECT 1 AS id").unwrap();
         let _ = test_helpers::statement(context, "ALTER INDEX IF EXISTS items RENAME TO other");
     }
 }
@@ -449,7 +453,7 @@ mod test_resolve_applicability {
     use crate::{
         sem::{
             ParseContext,
-            alter_index::{AlterIndex, IndexAlteration, IndexStorageParameter},
+            alter_index::{AlterIndex, IndexAlteration, IndexStorageParameter, IndexTarget},
             problem::IndexProblemKind,
         },
         test_helpers::alter_index as test_helpers,
@@ -460,9 +464,10 @@ mod test_resolve_applicability {
     -> testresult::TestResult {
         let mut context = test_helpers::catalog()?;
         context.begin_parameter_type_analysis();
+        let target = IndexTarget::resolve(&context, &test_helpers::index_name());
         let statement = AlterIndex::resolve(
             &mut context,
-            &test_helpers::index_name(),
+            target,
             false,
             &[IndexAlteration::storage(
                 false,

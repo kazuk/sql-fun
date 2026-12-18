@@ -222,6 +222,7 @@ repository do not establish corresponding `.md` URLs on the documentation site.
 - [index_invalid_create_target](index_invalid_create_target.md)
 - [index_invalid_expression](index_invalid_expression.md)
 - [index_not_found](index_not_found.md)
+- [index_rename_kind_mismatch](index_rename_kind_mismatch.md)
 - [index_statistics_clamped](index_statistics_clamped.md)
 - [invalid_oid_alias_literal](invalid_oid_alias_literal.md)
 - [inference_candidate_space_unsupported](inference_candidate_space_unsupported.md)

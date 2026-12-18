@@ -6,3 +6,5 @@ ALTER INDEX rename_items_key RENAME TO rename_items_pk;
 CREATE SCHEMA rename_other;
 CREATE TABLE rename_other.items (id integer);
 CREATE INDEX "Renamed.Extra" ON rename_other.items (id);
+CREATE SEQUENCE rename_counter;
+CREATE TYPE rename_pair AS (a integer, b integer);

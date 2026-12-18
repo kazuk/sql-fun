@@ -1334,22 +1334,6 @@ impl DependencyDropAnalysis {
             .filter(|edge| !edge.is_inert())
     }
 
-    pub(crate) fn resolve_view_column_cascade(
-        context: &impl ParseContext,
-        views: &[ViewId],
-    ) -> Result<Vec<DependencyRegistration>, AnalysisError> {
-        let targets: Vec<_> = views
-            .iter()
-            .filter_map(|id| context.get_view_by_id(*id))
-            .flat_map(|(_, view)| view.column_dependencies())
-            .collect();
-        Self::default()
-            .resolve_all(context, &targets, true)?
-            .map_err(|_| {
-                AnalysisError::unexpected_input_error("cascading view column removal was blocked")
-            })
-    }
-
     fn additional_edges(
         context: &impl ParseContext,
         target: &DependencyIdentity,

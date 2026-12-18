@@ -351,7 +351,7 @@ impl SchemaFileContext {
             if original == index.name() {
                 self.inner
                     .catalog
-                    .clear_dependency_sources(&DependencyIdentity::Index(original.clone()));
+                    .clear_dependency_sources(&DependencyIdentity::Index(index.id()));
                 self.store_created_index(index)?;
             } else {
                 if !self.permits_relation_creation(index.name(), Kind::index(), false, false)? {

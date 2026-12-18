@@ -4819,6 +4819,9 @@ impl CatalogDependent for DependentTableConstraint {
 pub(crate) struct OwnedIndex(IndexId);
 
 impl OwnedIndex {
+    pub(super) const fn new(id: IndexId) -> Self {
+        Self(id)
+    }
     pub(crate) fn drop_registration(id: IndexId) -> DependencyRegistration {
         DependencyRegistration::new(
             DependencyIdentity::Index(id),
@@ -4979,19 +4982,11 @@ impl SchemaFileContext {
         }
         self.inner.catalog.clear_dependency_sources(&original);
         Arc::make_mut(&mut self.inner.catalog.dropped_indexes).insert(old.clone());
-        self.store_created_index(replacement);
+        self.store_created_index(replacement)?;
         Ok(())
     }
 
-    pub(super) fn store_created_index(&mut self, index: &CreateIndex) {
-        self.inner.catalog.store_index(index);
-        self.register_index_owner(index);
-    }
-
-    pub(super) fn register_index_owner(&mut self, index: &CreateIndex) {
-        if self.dialect() != Dialect::postgres() {
-            return;
-        }
+    pub(super) fn register_index_methods(&mut self, index: &CreateIndex) {
         let target = index.target();
         let identity = DependencyIdentity::Index(index.id());
         let removal = Arc::new(OwnedIndex(index.id()));
@@ -5021,18 +5016,6 @@ impl SchemaFileContext {
                 DependencyIdentity::AccessMethod(method.name().to_owned()),
                 normal,
             );
-        }
-        let action = DependencyRegistration::new(identity, DependencyKind::Owned, removal);
-        if let Some(id) = target.table_id() {
-            if let Some(constraint) = index.owning_constraint() {
-                self.register_dependency(
-                    DependencyIdentity::Constraint(id, constraint.to_owned()),
-                    action.clone(),
-                );
-            }
-            self.register_dependency(DependencyIdentity::Table(id), action);
-        } else if let Some(id) = target.view_id() {
-            self.register_dependency(DependencyIdentity::View(id), action);
         }
     }
 }

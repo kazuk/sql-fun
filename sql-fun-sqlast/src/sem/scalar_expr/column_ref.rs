@@ -706,4 +706,5 @@ crate::sem::definition::definition_enum!(ColumnReferenceExpr {
     ],
     transparent: [],
     unit: [],
+    bound: [ForeignColumn],
 });

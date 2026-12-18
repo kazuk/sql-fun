@@ -5,9 +5,10 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
-        ExtensionDefinition, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead, SequenceInfoRead, TableInfoRead,
-        TextSearchConfigurationInfoRead, TextSearchDictionaryInfoRead, TextSearchParserInfoRead,
-        TextSearchTemplateInfoRead, TypeInfoRead, ViewInfoRead,
+        ExtensionDefinition, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead,
+        SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
+        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
+        TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{
             SchemaCatalog, SchemaFileContext,

@@ -1,4 +1,4 @@
-use crate::sem::TableId;
+use crate::sem::{CatalogNameLookup, TableId};
 mod arbiter;
 mod ddl;
 mod settings;
@@ -115,10 +115,26 @@ impl From<&SemScalarExpr> for IndexElement {
     }
 }
 
+#[derive(Debug, Clone)]
+enum IndexOperatorClass {
+    Explicit(CatalogNameLookup),
+    Default(FullName),
+}
+
+impl IndexOperatorClass {
+    const fn resolved_name(&self) -> Option<&FullName> {
+        match self {
+            Self::Explicit(binding) => binding.resolved_name(),
+            Self::Default(name) => Some(name),
+        }
+    }
+}
+
 /// combine column and sort order , `col_name`
 #[derive(Debug, Clone)]
 pub struct IndexElementWithOrder {
     element: IndexElement,
+    operator_class: Option<Box<IndexOperatorClass>>,
     #[cfg_attr(not(test), expect(dead_code))]
     col_name: Option<String>,
     #[cfg_attr(not(test), expect(dead_code))]
@@ -131,6 +147,7 @@ impl IndexElementWithOrder {
     pub fn new(element: &IndexElement, order: SortOrder, col_name: &Option<String>) -> Self {
         Self {
             element: element.clone(),
+            operator_class: None,
             col_name: col_name.clone(),
             order,
         }
@@ -200,6 +217,7 @@ mod index_element_collection_tests {
                 element: IndexElement::ColumnName(name),
                 col_name,
                 order,
+                ..
             } => {
                 assert_eq!(name, &ColumnName::from("id"));
                 assert!(col_name.is_none());
@@ -212,6 +230,7 @@ mod index_element_collection_tests {
                 element: IndexElement::ColumnName(name),
                 col_name,
                 order,
+                ..
             } => {
                 assert_eq!(name, &ColumnName::from("name"));
                 assert!(col_name.is_none());
@@ -412,6 +431,13 @@ impl CreateIndex {
         self.include_columns
             .rename_relation(old, new, &mut visitor)?;
         optional(&mut self.predicate, &mut visitor)
+    }
+
+    pub(crate) fn operator_classes(&self) -> impl Iterator<Item = &FullName> {
+        self.key_columns
+            .0
+            .iter()
+            .filter_map(|key| key.operator_class.as_ref()?.resolved_name())
     }
 
     /// Index access method retained from CREATE INDEX.

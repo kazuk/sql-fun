@@ -3967,6 +3967,9 @@ mod test_access_method_removal {
             "index_method",
         );
         let class = FullName::with_schema("public", "method_class");
+        let selected = DependencyIdentity::OperatorClass(class.clone(), "index_method".into());
+        let index_id = DependencyIdentity::Index(parent.get_index_impl(&index).unwrap().id());
+        assert!(parent.dependency_targets(&index_id).contains(&selected));
         let member = OwnershipIdentity::named(
             ObjectKind::ACCESS_METHOD,
             &FullName::from_local_name("Table Method"),
@@ -4232,10 +4235,7 @@ mod test_operator_family_removal {
         context::{
             BaseParseContext, ConflictInfoRead, ExtensionInfoRead, IndexInfoRead,
             OperatorFamilyInfoRead, ParseContext,
-            dependency::{
-                DependencyIdentity, DependencyKind, DependencyRegistration,
-                OperatorFamilySortIdentity,
-            },
+            dependency::{DependencyIdentity, DependencyKind, OperatorFamilySortIdentity},
         },
         names::{FullName, SchemaName},
         sem::{OperatorFamilyKey, OwnershipIdentity, PgBuiltInType},
@@ -4243,7 +4243,6 @@ mod test_operator_family_removal {
     };
     use std::sync::Arc;
 
-    use crate::context::schema_file_context::dependency::OwnedIndex;
     #[test]
     fn drop_operator_family_follows_registered_class_dependencies() -> testresult::TestResult {
         let mut builtin = Masters::new().context();
@@ -4251,7 +4250,7 @@ mod test_operator_family_removal {
         builtin.setup_type(PgBuiltInType::int4());
         let mut context = schema_creation::child(builtin.freeze());
         context.set_search_path(&[SchemaName::from("public")]);
-        let mut context = schema_creation::apply(context,
+        let context = schema_creation::apply(context,
             "CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
              CREATE ACCESS METHOD gist TYPE INDEX HANDLER handler;
              CREATE SCHEMA other;
@@ -4269,16 +4268,6 @@ mod test_operator_family_removal {
         let key = OperatorFamilyKey::new(name.clone(), "btree");
         let class = FullName::with_schema("public", "cls");
         let index = FullName::with_schema("public", "ix");
-        // Supply the CREATE INDEX dependency tracked in #1699.
-        let id = context.get_index_impl(&index).unwrap().id();
-        context.register_dependency(
-            DependencyIdentity::OperatorClass(class.clone(), "btree".into()),
-            DependencyRegistration::new(
-                DependencyIdentity::Index(id),
-                DependencyKind::Normal,
-                Arc::new(OwnedIndex(id)),
-            ),
-        );
         let parent = context.freeze();
         let rejected = schema_creation::apply(
             schema_creation::child(parent.clone()),
@@ -4974,18 +4963,20 @@ impl SchemaFileContext {
         let target = index.target();
         let identity = DependencyIdentity::Index(index.id());
         let removal = Arc::new(OwnedIndex(index.id()));
-        // PostgreSQL can reach the index through its operator class. The
-        // stored index definition retains the method for all index kinds.
+        let normal =
+            DependencyRegistration::new(identity.clone(), DependencyKind::Normal, removal.clone());
+        for name in index.operator_classes() {
+            self.register_dependency(
+                DependencyIdentity::OperatorClass(name.clone(), index.access_method().to_owned()),
+                normal.clone(),
+            );
+        }
         if let Some(method) = self.access_method(index.access_method())
             && method.kind() == AccessMethodKind::Index
         {
             self.register_dependency(
                 DependencyIdentity::AccessMethod(method.name().to_owned()),
-                DependencyRegistration::new(
-                    identity.clone(),
-                    DependencyKind::Normal,
-                    removal.clone(),
-                ),
+                normal,
             );
         }
         let action = DependencyRegistration::new(identity, DependencyKind::Owned, removal);
@@ -5001,7 +4992,111 @@ impl SchemaFileContext {
             self.register_dependency(DependencyIdentity::View(id), action);
         }
     }
+}
 
+#[cfg(test)]
+mod test_index_operator_classes {
+    use crate::{
+        context::{
+            BaseParseContext, IndexInfoRead, ParseContext,
+            dependency::{DependencyIdentity, DependencyKind},
+        },
+        names::{FullName, SchemaName},
+        test_helpers::{
+            heavy,
+            schema_creation::{apply, child},
+        },
+    };
+
+    #[test]
+    fn selected_classes_follow_index_identity_across_catalog_layers() -> testresult::TestResult {
+        let mut context = child(heavy::selected_root::selected_root()?);
+        context.set_search_path(&[SchemaName::from("public"), SchemaName::from("pg_catalog")]);
+        let context = apply(context, "CREATE ACCESS METHOD btree TYPE INDEX HANDLER pg_catalog.bthandler;
+            CREATE OPERATOR FAMILY public.f USING btree;
+            CREATE OPERATOR CLASS public.c FOR TYPE int USING btree FAMILY public.f AS
+                OPERATOR 1 pg_catalog.< (int,int), FUNCTION 1 pg_catalog.btint4cmp(int,int);
+            CREATE TABLE public.t(i int, j int, label text);
+            CREATE INDEX ix ON public.t(i public.c);
+            CREATE UNIQUE INDEX multi ON public.t(i DESC, (j + 1) public.c, j public.c) INCLUDE (label);")?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let parent = context.freeze();
+        let name = FullName::with_schema("public", "ix");
+        let id = parent.get_index_impl(&name).unwrap().id();
+        let class =
+            DependencyIdentity::OperatorClass(FullName::with_schema("public", "c"), "btree".into());
+        let edges = parent.registered_dependents(&class);
+        assert_eq!(edges.len(), 2);
+        assert!(
+            edges
+                .iter()
+                .all(|edge| edge.kind() == DependencyKind::Normal)
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|edge| edge.dependent() == &DependencyIdentity::Index(id))
+        );
+        let multi = parent
+            .get_index_impl(&FullName::with_schema("public", "multi"))
+            .unwrap();
+        assert_eq!(multi.operator_classes().count(), 3);
+        let rejected = apply(
+            child(parent.clone()),
+            "CREATE INDEX invalid_key ON public.t(i public.c) INCLUDE (missing);",
+        )?;
+        assert!(!rejected.problems().is_empty());
+        assert_eq!(rejected.registered_dependents(&class).len(), 2);
+        let context = apply(
+            child(parent.clone()),
+            "ALTER INDEX public.ix RENAME TO renamed;
+            CREATE INDEX IF NOT EXISTS renamed ON public.t(i pg_catalog.int4_ops);",
+        )?;
+        let renamed = FullName::with_schema("public", "renamed");
+        assert_eq!(context.get_index_by_id(id).unwrap().name(), &renamed);
+        assert!(
+            context
+                .dependency_targets(&DependencyIdentity::Index(id))
+                .contains(&class)
+        );
+        assert_eq!(context.registered_dependents(&class).len(), 2);
+        let mut context = context;
+        let moved = FullName::with_schema("archive", "renamed");
+        let replacement = context
+            .get_index_by_id(id)
+            .unwrap()
+            .clone()
+            .with_name(&moved);
+        context.apply_index_rename(&renamed, &replacement)?;
+        assert_eq!(context.get_index_by_id(id).unwrap().name(), &moved);
+        assert!(
+            context
+                .dependency_targets(&DependencyIdentity::Index(id))
+                .contains(&class)
+        );
+        let context = apply(
+            context,
+            "DROP TABLE public.t;
+            CREATE TABLE public.t(i int);
+            CREATE INDEX ix ON public.t USING hash(i pg_catalog.int4_ops);",
+        )?;
+        assert!(context.registered_dependents(&class).is_empty());
+        assert!(context.get_index_by_id(id).is_none());
+        let fresh = context.get_index_impl(&name).unwrap().id();
+        assert_ne!(fresh, id);
+        let targets = context.dependency_targets(&DependencyIdentity::Index(fresh));
+        let ops = FullName::with_schema("pg_catalog", "int4_ops");
+        assert!(targets.contains(&DependencyIdentity::OperatorClass(
+            ops.clone(),
+            "hash".into()
+        )));
+        assert!(!targets.contains(&DependencyIdentity::OperatorClass(ops, "btree".into())));
+        assert_eq!(parent.registered_dependents(&class).len(), 2);
+        Ok(())
+    }
+}
+
+impl SchemaFileContext {
     pub(super) fn register_new_foreign_keys(
         &mut self,
         table: &CreateTable,

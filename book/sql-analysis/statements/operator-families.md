@@ -68,7 +68,6 @@ operators and support functions remain available. With `RESTRICT` (the
 default), a registered dependency such as an index that needs one of those
 classes blocks the entire drop. `CASCADE` also removes those dependents.
 
-sql-fun can miss dependent indexes because `CREATE INDEX` does not yet
-register operator-class dependencies ([#1699](https://github.com/kazuk/sql-fun/issues/1699),
-[#547](https://github.com/kazuk/sql-fun/issues/547)). In this case analysis can
-accept a drop PostgreSQL would reject or keep an index PostgreSQL would remove.
+For example, if [CREATE INDEX](create-index.md) selects a class in the
+family, dropping that family with `CASCADE` removes the index and leaves
+its table in place.

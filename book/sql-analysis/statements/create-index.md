@@ -33,6 +33,13 @@ analysis catalog. See [OID alias literals](../expressions/types-and-casts.md#oid
 for the supported forms. Index dependency registration for these references
 is tracked in [#1508](https://github.com/kazuk/sql-fun/issues/1508).
 
+Each PostgreSQL index key depends on the operator class selected for its
+access method. For example, `CREATE INDEX ix ON t (i public.c)` depends on
+the B-tree class `public.c`. When the class is omitted, sql-fun records the
+default class if the catalog identifies one for the key type and method.
+An unresolved explicit class does not select the default. INCLUDE columns
+do not select operator classes. Renaming an index preserves these dependencies.
+
 A declaration on a partitioned parent records the index on that parent.
 A declaration on a leaf table records a separate index on the leaf. Parent
 declarations do not generate child index entries in the analysis catalog.
@@ -52,9 +59,9 @@ Syntax options such as concurrency, tablespace and null-distinctness must not be
 treated as executed or fully validated merely because they are retained in
 syntax.
 
-Index-element collation and operator-class references still lack complete
-semantic binding. Concurrency, NULLS NOT DISTINCT and tablespace properties
-also do not have complete analyzed application
+Index-element collations and operator-class compatibility with key types
+are still incompletely validated. Concurrency, NULLS NOT DISTINCT and
+tablespace properties also do not have complete analyzed application
 ([#547](https://github.com/kazuk/sql-fun/issues/547)). Expression-key scope,
 partial predicates and supported B-tree storage settings are already analyzed;
 the remaining modifier gap does not mean those implemented parts are absent.

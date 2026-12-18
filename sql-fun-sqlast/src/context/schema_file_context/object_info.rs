@@ -15,7 +15,7 @@ use crate::{
             conversion_info::DependentConversion,
             dependency::{
                 DependentAccessMethod, DependentCollation, DependentNamedType, DependentOperator,
-                DependentOperatorClass, DependentOperatorFamily, DependentSchema,
+                DependentOperatorClass, DependentOperatorFamily,
             },
             event_trigger_info::DependentEventTrigger,
             foreign_data_info::DependentForeignData,
@@ -265,7 +265,10 @@ impl SchemaFileContext {
     ) -> Option<DependencyRegistration> {
         let name = member.name();
         match member.kind() {
-            ObjectKind::SCHEMA => Some(DependentSchema::registration(name.name().as_str())),
+            ObjectKind::SCHEMA => Some(DependencyRegistration::schema_removal(
+                name.name().as_str(),
+                DependencyKind::ExtensionMember,
+            )),
             ObjectKind::FOREIGN_TABLE => {
                 let id = self.foreign_table(name)?.id();
                 Some(DependencyRegistration::new(

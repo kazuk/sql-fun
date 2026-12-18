@@ -1,0 +1,32 @@
+[
+  {
+    "name": "recreated_schema_accepts_new_objects",
+    "sql": "SELECT id FROM \"Old.Schema\".items",
+    "expected": {"diagnostics": [], "columns": [{"name": "id", "type": {"schema_name": "pg_catalog", "local_name": "int4", "is_array": false}, "nullability": "not_null"}]}
+  },
+  {
+    "name": "restrict_blocks_all_targets",
+    "sql": "DROP SCHEMA sibling, \"Old.Schema\"",
+    "expected": {"diagnostics": ["drop_schema_dependency"], "columns": []}
+  },
+  {
+    "name": "missing_target",
+    "sql": "DROP SCHEMA sibling, retired CASCADE",
+    "expected": {"diagnostics": ["drop_schema_missing"], "columns": []}
+  },
+  {
+    "name": "skip_missing_and_deduplicate",
+    "sql": "DROP SCHEMA IF EXISTS retired, sibling, sibling RESTRICT",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "cascade_releases_external_view_name",
+    "sql": "CREATE VIEW public.retired_view AS SELECT 1 AS id",
+    "expected": {"diagnostics": [], "columns": []}
+  },
+  {
+    "name": "pinned_schema",
+    "sql": "DROP SCHEMA pg_toast CASCADE",
+    "expected": {"diagnostics": ["drop_schema_unsupported_removal"], "columns": []}
+  }
+]

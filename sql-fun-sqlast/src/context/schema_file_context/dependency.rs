@@ -3172,12 +3172,12 @@ impl CatalogDependent for DependentOperator {
 #[derive(Debug)]
 pub(super) struct DependentSchema(String);
 
-impl DependentSchema {
-    pub(super) fn registration(name: &str) -> DependencyRegistration {
-        DependencyRegistration::new(
+impl DependencyRegistration {
+    pub(crate) fn schema_removal(name: &str, kind: DependencyKind) -> Self {
+        Self::new(
             DependencyIdentity::Schema(name.to_owned()),
-            DependencyKind::ExtensionMember,
-            Arc::new(Self(name.to_owned())),
+            kind,
+            Arc::new(DependentSchema(name.to_owned())),
         )
     }
 }
@@ -3199,6 +3199,10 @@ impl CatalogDependent for DependentSchema {
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             context.inner.catalog.apply_extension_membership(&change);
         }
+        let key = FullName::from_local_name(&self.0)
+            .to_sql(Dialect::postgres())
+            .map_err(|error| AnalysisError::unexpected_input_error(&error.to_string()))?;
+        context.inner.catalog.schema_comments.insert(&key, None);
         context.inner.catalog.schemas.insert(&self.0, None);
         Ok(())
     }
@@ -3215,6 +3219,36 @@ mod test_schema_removal {
         names::FullName,
         test_helpers::schema_creation::{apply, child, postgres},
     };
+
+    #[rstest::rstest]
+    fn drop_schema_resets_metadata(
+        #[values(false, true)] inherited: bool,
+    ) -> testresult::TestResult {
+        let original = postgres(
+            r#"CREATE SCHEMA "a.b" AUTHORIZATION alice;
+            GRANT USAGE ON SCHEMA "a.b" TO bob;
+            COMMENT ON SCHEMA "a.b" IS 'old';"#,
+        )?;
+        assert_eq!(original.schema_comment("a.b"), Some("old"));
+        let definition = original.schema_definition("a.b").unwrap();
+        assert!(definition.owner().is_some());
+        assert_eq!(definition.privilege_declarations().len(), 1);
+        let layer = if inherited {
+            child(original.freeze())
+        } else {
+            original
+        };
+        let removed = apply(layer, r#"DROP SCHEMA "a.b""#)?;
+        assert!(removed.schema_definition("a.b").is_none());
+        let fresh = apply(removed, r#"CREATE SCHEMA "a.b""#)?;
+        let definition = fresh.schema_definition("a.b").unwrap();
+        assert!(definition.owner().is_none());
+        assert!(definition.privilege_declarations().is_empty());
+        assert_eq!(fresh.schema_comment("a.b"), None);
+        let updated = apply(fresh, r#"COMMENT ON SCHEMA "a.b" IS 'new'"#)?;
+        assert_eq!(updated.schema_comment("a.b"), Some("new"));
+        Ok(())
+    }
 
     fn schema_contents(
         attach_first: bool,

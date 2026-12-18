@@ -7,8 +7,7 @@ use crate::{
     context::{
         ParseContext,
         dependency::{
-            DependencyDropAnalysis, DependencyIdentity, DependencyKind, DependencyRegistration,
-            DependencyRemovalPlan, DependencyRemovalSource,
+            DependencyKind, DependencyRegistration, DependencyRemovalPlan, DependencyRemovalSource,
         },
     },
     sem::{
@@ -83,7 +82,14 @@ impl DropExtension {
         let Some(roots) = statement.resolve_roots(context)? else {
             return Ok(statement);
         };
-        statement.removals = statement.plan(roots, statement.behavior.is_cascade(), context)?;
+        statement.removals = DependencyRemovalPlan::analyze_roots(
+            context,
+            roots,
+            statement.behavior.is_cascade(),
+            DependencyRemovalSource::from_extension_drop(&statement),
+            AnalysisProblem::drop_extension_dependency,
+            AnalysisProblem::drop_extension_unsupported_removal,
+        )?;
         Ok(statement)
     }
 
@@ -113,41 +119,6 @@ impl DropExtension {
         } else {
             Ok(None)
         }
-    }
-
-    fn plan(
-        &self,
-        roots: Vec<DependencyRegistration>,
-        cascade: bool,
-        context: &mut impl ParseContext,
-    ) -> Result<Option<DependencyRemovalPlan>, AnalysisError> {
-        let removals = match DependencyDropAnalysis::default()
-            .resolve_registered_roots(context, roots, cascade)?
-        {
-            Ok(removals) => removals,
-            Err(blocker) => {
-                let name = diagnostic_name(&blocker, context);
-                context
-                    .report_analysis_problem(AnalysisProblem::drop_extension_dependency(name))?;
-                return Ok(None);
-            }
-        };
-        let source = DependencyRemovalSource::from_extension_drop(self);
-        if let Some(blocker) = removals.blocking_removal(context, source)? {
-            let name = diagnostic_name(blocker, context);
-            context.report_analysis_problem(
-                AnalysisProblem::drop_extension_unsupported_removal(name),
-            )?;
-            return Ok(None);
-        }
-        Ok(Some(removals))
-    }
-}
-
-fn diagnostic_name(identity: &DependencyIdentity, context: &impl ParseContext) -> String {
-    match identity.diagnostic_name(context) {
-        Some(name) => name.to_string(),
-        None => "a registered dependent object".to_owned(),
     }
 }
 

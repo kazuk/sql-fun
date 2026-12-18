@@ -24,6 +24,8 @@ each statement's own semantic/application boundaries. It does not make arbitrary
 utility grammar inside CREATE SCHEMA supported. SQLite's attached-database
 namespaces do not implement PostgreSQL CREATE SCHEMA semantics.
 
+See [DROP SCHEMA](drop-schema.md) for removal and same-name recreation.
+
 ## Diagnostics
 
 - [conflicting_creation](../../diagnostics/conflicting_creation.md): the schema

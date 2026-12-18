@@ -41,6 +41,11 @@ pub trait OwnershipInfoRead {
         false
     }
 
+    /// Effective comment for an exact schema name across catalog layers.
+    fn schema_comment(&self, _name: &str) -> Option<&str> {
+        None
+    }
+
     /// Retained schema DDL by exact global schema name.
     fn schema_definition(&self, _name: &str) -> Option<&CreateSchema> {
         None

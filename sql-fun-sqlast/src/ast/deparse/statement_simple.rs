@@ -1,7 +1,7 @@
 use crate::ast::{
     AlterFunction, AlterOwner, AlterProcedure, AlterSequence, CastTarget, Comment, Dialect,
-    DropBehavior, DropExtension, DropFunction, DropProcedure, DropSequence, DropTable, DropType,
-    EnumType, Expr, Extension, Literal, Name, ObjectArgument, ObjectKind, ObjectTarget,
+    DropBehavior, DropExtension, DropFunction, DropProcedure, DropSchema, DropSequence, DropTable,
+    DropType, EnumType, Expr, Extension, Literal, Name, ObjectArgument, ObjectKind, ObjectTarget,
     ProcedureChange, Role, Sequence, SyntaxOption, SyntaxValue, VariableSet, VariableSetKind, View,
     ViewCheckOption,
     create_cast::{CastContext, CastMethod, CreateCast},
@@ -690,6 +690,31 @@ mod drop_extension_tests {
     #[case::cascade("DROP EXTENSION IF EXISTS hstore, lo, hstore CASCADE")]
     fn preserves_postgres_structure(#[case] sql: &str) {
         assert_native_deparse_round_trip(sql);
+    }
+}
+
+impl SqlEmit for DropSchema {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("DROP SCHEMA")?;
+        writer.sql("DROP SCHEMA ");
+        if self.if_exists() {
+            writer.sql("IF EXISTS ");
+        }
+        writer.names(self.names(), ", ")?;
+        if self.behavior() == DropBehavior::Cascade {
+            writer.sql(" CASCADE");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod drop_schema_tests {
+    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+
+    #[test]
+    fn retains_quoted_targets_and_behavior() {
+        assert_native_deparse_round_trip(r#"DROP SCHEMA IF EXISTS "a.b", other CASCADE"#);
     }
 }
 

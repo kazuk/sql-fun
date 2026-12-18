@@ -1379,6 +1379,90 @@ async fn describe_text_search_template_by_listed_id() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn describe_schema_by_listed_id() {
+    let project = SchemaProject::new();
+    std::fs::write(
+        project.builtin_sql(),
+        r#"CREATE SCHEMA IF NOT EXISTS "My.Schema";"#,
+    )
+    .unwrap();
+    let mut request = project.rpc_request(
+        r#"
+        CREATE SCHEMA "my.schema" AUTHORIZATION CURRENT_USER
+          CREATE TABLE entries (id integer)
+          CREATE SEQUENCE counter;
+        CREATE SCHEMA IF NOT EXISTS "my.schema";
+        CREATE TABLE "my.schema".later (id integer);
+        GRANT USAGE ON SCHEMA "my.schema" TO PUBLIC;
+        COMMENT ON SCHEMA "my.schema" IS 'sample';
+    "#,
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    request["schema_level"] = ::serde_json::json!("default");
+    let parent = connection.rpc("initialize_schema_context", &request).await;
+    let base = &parent["result"]["context_handle"];
+    for source in [base, context] {
+        let listed = connection
+            .rpc(
+                "list_object",
+                &::serde_json::json!({"context_handle":source,"object_kinds":["Schema"]}),
+            )
+            .await;
+        let id = &listed["result"]["items"][0]["resource_id"];
+        assert!(id.is_string(), "{initialized} {parent} {listed}");
+        let reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle":context,"resource_id":id}),
+            )
+            .await;
+        let result = &reply["result"];
+        assert_eq!(&result["resource_id"], id, "{reply}");
+        for key in ["creation", "alterations", "dependencies", "dependents"] {
+            assert_eq!(result[key]["status"], "not_retained");
+        }
+        let definition = &result["definition"];
+        assert_eq!(definition["kind"], "Schema");
+        let attrs = &definition["attributes"]["value"];
+        let children = &definition["children"]["value"];
+        if source == base {
+            assert_eq!(id, "schema:My%2ESchema");
+            assert_eq!(attrs["name"], "My.Schema");
+            assert_eq!(attrs["if_not_exists"], true);
+            assert!(attrs["owner"].is_null());
+            assert_eq!(children, &::serde_json::json!([]));
+        } else {
+            assert_eq!(id, "schema:my%2Eschema");
+            assert_eq!(attrs["name"], "my.schema");
+            assert_eq!(attrs["comment"], "sample");
+            assert_eq!(attrs["if_not_exists"], false);
+            assert_eq!(attrs["owner"]["kind"], "session");
+            assert_eq!(attrs["privileges"].as_array().unwrap().len(), 1);
+            assert_eq!(
+                children,
+                &::serde_json::json!([{"kind":"table","value":["entries"]},{"kind":"sequence","value":["counter"]}])
+            );
+        }
+        let parent_reply = connection
+            .rpc(
+                "describe_object",
+                &::serde_json::json!({"context_handle":base,"resource_id":id}),
+            )
+            .await;
+        if source == base {
+            assert_eq!(&parent_reply["result"], result);
+        } else {
+            assert_eq!(parent_reply["error"]["code"], -32054, "{parent_reply}");
+        }
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn describe_access_method_by_listed_id() {
     let project = SchemaProject::new();
     let request = project.rpc_request(

@@ -7391,6 +7391,20 @@
                   ]
                 },
                 {
+                  "description": "A schema definition.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "Schema"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeSchemaDefinition",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
                   "description": "A database-wide access method.",
                   "type": "object",
                   "properties": {
@@ -11613,6 +11627,356 @@
                 "children": {
                   "description": "A text search template has no child definitions.",
                   "$ref": "#/$defs/DescribeMetadata6"
+                }
+              },
+              "required": [
+                "attributes",
+                "children"
+              ]
+            },
+            "DescribeMetadata25": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeSchemaAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeSchemaAttributes"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeSchemaAttributes": {
+              "description": "Retained schema properties.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Exact catalog name.",
+                  "type": "string"
+                },
+                "if_not_exists": {
+                  "description": "Whether the establishing statement used IF NOT EXISTS.",
+                  "type": "boolean"
+                },
+                "owner": {
+                  "description": "Explicit or subsequently assigned owner.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribePrivilegeRole"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "privileges": {
+                  "description": "Recorded GRANT and REVOKE statements in order.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/DescribePrivilegeDeclaration"
+                  }
+                },
+                "comment": {
+                  "description": "Recorded schema comment.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "extension": {
+                  "description": "Owning extension when recorded.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "if_not_exists",
+                "privileges"
+              ]
+            },
+            "DescribeMetadata24": {
+              "description": "Retention state of a description category.",
+              "oneOf": [
+                {
+                  "description": "The complete retained value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "present"
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/DescribeSchemaElement"
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "The category is known to have no value.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "absent"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The category has no retained data.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "not_retained"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "description": "The retained subset of an incompletely recorded category.",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "partial"
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/DescribeSchemaElement"
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeSchemaElement": {
+              "description": "A statement embedded in the original schema declaration.",
+              "oneOf": [
+                {
+                  "description": "Table name components.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "table"
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "View name components.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "view"
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "Sequence name components.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "sequence"
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "Index name components.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "index"
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "Trigger name and optional parent relation.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "trigger"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribeSchemaTrigger"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ]
+                },
+                {
+                  "description": "Privileges declared inline.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "privileges"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/DescribePrivilegeDeclaration"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "DescribeSchemaTrigger": {
+              "description": "Identity of an inline trigger.",
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Trigger name components.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "relation": {
+                  "description": "Parent relation components.",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "DescribeSchemaDefinition": {
+              "description": "Typed definition of a schema.",
+              "type": "object",
+              "properties": {
+                "attributes": {
+                  "description": "The retained schema properties.",
+                  "$ref": "#/$defs/DescribeMetadata23"
+                },
+                "children": {
+                  "description": "Statements embedded in CREATE SCHEMA, in source order.",
+                  "$ref": "#/$defs/DescribeMetadata24"
                 }
               },
               "required": [

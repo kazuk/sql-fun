@@ -36,6 +36,11 @@ pub trait OwnershipInfoRead {
         Vec::new()
     }
 
+    /// Recorded comment for an exact schema name, if available.
+    fn schema_comment(&self, _name: &str) -> Option<&str> {
+        None
+    }
+
     /// Retained schema DDL by exact global schema name.
     fn schema_definition(&self, _name: &str) -> Option<&CreateSchema> {
         None

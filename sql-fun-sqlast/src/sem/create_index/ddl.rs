@@ -1,5 +1,6 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use crate::sem::create_index::IndexOperatorClass;
 use crate::{
     AstAndContextPair,
     ast::{Dialect, IndexExpression as AstIndexExpression, ddl::Index as AstIndex},
@@ -14,6 +15,60 @@ use crate::{
 };
 
 use ::sql_fun_core::analysis_problem::{IndexProblem, IndexProblemKind};
+
+impl IndexElementWithOrder {
+    fn default_class(
+        &self,
+        classes: &OperatorClasses<'_>,
+        method: &str,
+        context: &impl ParseContext,
+    ) -> Option<FullName> {
+        let ty = match &self.element {
+            IndexElement::BoundColumn(binding) => binding.get_type(),
+            IndexElement::Expr(expr) => expr.get_type(),
+            IndexElement::ColumnName(_) => None,
+        }?
+        .domain_base_type(context)?;
+        classes
+            .default_for(context, &ty, method)
+            .map(|(class, _)| class.qualified_name())
+    }
+
+    fn bind_operator_class(
+        &mut self,
+        syntax: &AstIndexExpression,
+        classes: &OperatorClasses<'_>,
+        method: &str,
+        context: &impl ParseContext,
+    ) {
+        let selected = if syntax.operator_class().is_empty() {
+            self.default_class(classes, method, context)
+                .map(IndexOperatorClass::Default)
+        } else {
+            FullName::from_ast_name(syntax.operator_class())
+                .ok()
+                .map(|name| {
+                    IndexOperatorClass::Explicit(context.lookup_operator_class(&name, method))
+                })
+        };
+        self.operator_class = selected.map(Box::new);
+    }
+
+    fn has_default_class(
+        &self,
+        classes: &OperatorClasses<'_>,
+        method: &str,
+        context: &impl ParseContext,
+    ) -> bool {
+        let Some(binding) = &self.operator_class else {
+            return false;
+        };
+        let Some(class) = binding.resolved_name() else {
+            return false;
+        };
+        self.default_class(classes, method, context).as_ref() == Some(class)
+    }
+}
 
 impl CreateIndex {
     pub(crate) fn elements_from_ast_in(
@@ -173,22 +228,9 @@ impl CreateIndex {
         index = index.with_if_not_exists(ast.if_not_exists());
         index.set_predicate(predicate);
         index.nulls_not_distinct = ast.nulls_not_distinct();
-        if context.dialect() == Dialect::postgres()
-            && ast.unique()
-            && let Some(id) = target.table_id()
-            && let Some((_, table)) = context.get_table_by_id(id)
-        {
-            index.nondefault_key_modifiers =
-                ast.keys()
-                    .iter()
-                    .zip(&index.key_columns.0)
-                    .any(|(syntax, key)| {
-                        let column = match key.element.column_name() {
-                            Some(name) => table.get_column_def(name),
-                            None => None,
-                        };
-                        Self::nondefault_key_modifiers(syntax, column, context)
-                    });
+        index.set_access_method(ast.access_method());
+        if context.dialect() == Dialect::postgres() {
+            index.bind_key_modifiers(ast, context);
         }
         index.applicable = index.validate_elements(context)?
             && index.predicate.as_ref().is_none_or(|value| {
@@ -198,6 +240,27 @@ impl CreateIndex {
             });
         index.applicable &= Self::retain_ast_storage(ast, context, &mut index)?;
         Ok(index)
+    }
+
+    fn bind_key_modifiers(&mut self, ast: &AstIndex, context: &impl ParseContext) {
+        let unique_table = match self.target().table_id() {
+            Some(id) if ast.unique() => context.get_table_by_id(id),
+            _ => None,
+        };
+        let classes = OperatorClasses::new(context.operator_classes());
+        for (syntax, key) in ast.keys().iter().zip(&mut self.key_columns.0) {
+            key.bind_operator_class(syntax, &classes, &self.access_method, context);
+            if let Some((_, table)) = unique_table {
+                let column = match key.element.column_name() {
+                    Some(name) => table.get_column_def(name),
+                    None => None,
+                };
+                self.nondefault_key_modifiers |=
+                    Self::nondefault_key_modifiers(syntax, column, context)
+                        || (!syntax.operator_class().is_empty()
+                            && !key.has_default_class(&classes, &self.access_method, context));
+            }
+        }
     }
 
     fn nondefault_key_modifiers(
@@ -225,25 +288,7 @@ impl CreateIndex {
                 return true;
             }
         }
-        if key.operator_class().is_empty() {
-            return false;
-        }
-        let Ok(name) = FullName::from_ast_name(key.operator_class()) else {
-            return true;
-        };
-        let binding = context.lookup_operator_class(&name, "btree");
-        let (Some(name), Some(column)) = (binding.resolved_name(), column) else {
-            return true;
-        };
-        let Some(ty) = column.get_type() else {
-            return true;
-        };
-        let Some(ty) = ty.domain_base_type(context) else {
-            return true;
-        };
-        OperatorClasses::new(context.operator_classes())
-            .default_for(context, &ty, "btree")
-            .is_none_or(|(default, _)| &default.qualified_name() != name)
+        false
     }
 
     fn declared_key_collation<'a>(
@@ -540,7 +585,6 @@ impl CreateIndex {
         context: &mut impl ParseContext,
         index: &mut Self,
     ) -> Result<bool, AnalysisError> {
-        index.set_access_method(ast.access_method());
         if index.access_method() != "btree" {
             return Ok(true);
         }

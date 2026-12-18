@@ -279,7 +279,7 @@ fn inline_constraints(
     Ok(result)
 }
 
-fn replica_identity(value: &ReplicaIdentity) -> DescribeReplicaIdentity {
+pub(super) fn replica_identity(value: &ReplicaIdentity) -> DescribeReplicaIdentity {
     match value {
         ReplicaIdentity::Default => DescribeReplicaIdentity::Default,
         ReplicaIdentity::Full => DescribeReplicaIdentity::Full,

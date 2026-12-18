@@ -110,8 +110,9 @@ pub use self::type_definition::{
 };
 
 pub use self::view::{
-    DescribeViewAttributes, DescribeViewCheckOption, DescribeViewColumn, DescribeViewDefinition,
-    DescribeViewOption, DescribeViewQuery,
+    DescribeMaterializedViewAttributes, DescribeMaterializedViewDefinition, DescribeViewAttributes,
+    DescribeViewCheckOption, DescribeViewColumn, DescribeViewDefinition, DescribeViewOption,
+    DescribeViewQuery,
 };
 
 use crate::payloads::{CollectionTraversal, ContextHandle};
@@ -416,6 +417,8 @@ pub enum DescribeDefinition {
     Rule(DescribeRuleDefinition),
     /// A PostgreSQL or SQLite trigger.
     Trigger(DescribeTriggerDefinition),
+    /// A PostgreSQL materialized view.
+    MaterializedView(DescribeMaterializedViewDefinition),
     /// An ordinary view.
     View(DescribeViewDefinition),
     /// An aggregate overload.

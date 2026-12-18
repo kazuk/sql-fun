@@ -32,12 +32,19 @@ pub struct CreateTableAs {
 }
 
 impl CreateTableAs {
-    pub(crate) fn access_method(&self) -> Option<&str> {
+    /// Explicitly selected table access method, if specified.
+    pub fn access_method(&self) -> Option<&str> {
         self.access_method.as_deref()
     }
 
-    pub(super) const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
+    /// Location of the defining statement, when recorded.
+    pub const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
         self.creation_location.as_ref()
+    }
+
+    /// Applied alterations in statement order.
+    pub fn alter_statements(&self) -> &[AlterView] {
+        &self.alter_statements
     }
 
     /// Object privilege declarations in statement order.
@@ -90,7 +97,8 @@ impl CreateTableAs {
             .result_columns()
     }
 
-    pub(crate) const fn if_not_exists(&self) -> bool {
+    /// Whether the creating statement specified IF NOT EXISTS.
+    pub const fn if_not_exists(&self) -> bool {
         self.if_not_exists
     }
     pub(crate) const fn with_if_not_exists(mut self, value: bool) -> Self {
@@ -138,7 +146,7 @@ impl CreateTableAs {
     }
 
     /// Configured PostgreSQL replica identity for this materialized view.
-    pub(crate) const fn replica_identity(&self) -> &ReplicaIdentity {
+    pub const fn replica_identity(&self) -> &ReplicaIdentity {
         &self.replica_identity
     }
 

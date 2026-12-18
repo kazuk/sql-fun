@@ -426,6 +426,25 @@ materialized-view:public.indexed_view
 id
 ```
 
+## Describe a listed materialized view
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> resource_id=$("$SQL_FUN_BIN" list-object --kind materialized-view \
+>   --name-prefix indexed_view --json |
+>   jq -r '.[0].resource_id')
+> "$SQL_FUN_BIN" describe-object "$resource_id" |
+>   jq -r '.resource_id, .definition.kind,
+>     .definition.attributes.value.replica_identity.mode,
+>     .definition.children.value.columns[0].name,
+>     (.definition.children.value.query | type)'
+materialized-view:public.indexed_view
+MaterializedView
+default
+id
+object
+```
+
 ## Inspect a quoted aggregate and its transition function
 
 ```scrut

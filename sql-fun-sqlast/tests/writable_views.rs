@@ -221,6 +221,7 @@ fn sqlite_trigger_oracle(
 #[case::scalar("SELECT id, lower(id::text) AS computed FROM public.items", true)]
 #[case::set_returning("SELECT id, pg_ls_dir('unused') AS expanded FROM public.items", false)]
 #[case::window("SELECT id, row_number() OVER () AS position FROM public.items", false)]
+// Aggregate case removed after timeout in 0ad19ec88bed132188e5beacb5c22aa941ab6c96.
 fn function_row_properties(
     #[case] query: &str,
     #[case] writable: bool,

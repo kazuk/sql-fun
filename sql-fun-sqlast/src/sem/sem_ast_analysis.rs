@@ -15,11 +15,12 @@ use crate::{
         CreateTable, CreateTableAs, CreateTextSearchConfiguration, CreateTextSearchDictionary,
         CreateTextSearchParser, CreateTextSearchTemplate, CreateTransform, CreateTrigger,
         CreateView, DeleteStatement, DropCast, DropCollation, DropExtension, DropFunction,
-        DropOperator, DropProcedure, DropRule, DropOperatorFamily, DropSchema, DropSequence, DropTable, DropTrigger,
-        DropType, DropView, EngineFeatureValidation, EventTriggerChange, ExtensionMembershipChange,
-        InsertStatement, MergeStatement, ObjectPrivilegeChange, ParameterConstraints,
-        ProcedureCall, RelationAlteration, RoleMembershipDeclaration, SelectStatement, SemAst,
-        SqliteMaintenance, UpdateStatement, UserMappingChange, VariableSet, cast::CreateCast,
+        DropOperator, DropOperatorFamily, DropProcedure, DropRule, DropSchema, DropSequence,
+        DropTable, DropTrigger, DropType, DropView, EngineFeatureValidation, EventTriggerChange,
+        ExtensionMembershipChange, InsertStatement, MergeStatement, ObjectPrivilegeChange,
+        ParameterConstraints, ProcedureCall, RelationAlteration, RoleMembershipDeclaration,
+        SelectStatement, SemAst, SqliteMaintenance, UpdateStatement, UserMappingChange,
+        VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -93,8 +94,9 @@ impl SemAst {
             }
             AstStatementNode::DropCollation(ast) => DropCollation::analyze(ast, context)
                 .map(|statement| Self::DropCollation(Box::new(statement))),
-            AstStatementNode::DropOperatorFamily(ast) => DropOperatorFamily::analyze(ast, context)
-                .map(|s| Self::DropOperatorFamily(Box::new(s))),
+            AstStatementNode::DropOperatorFamily(ast) => {
+                DropOperatorFamily::analyze(ast, context).map(Self::drop_operator_family)
+            }
             AstStatementNode::AlterTextSearchConfiguration(ast) => {
                 AlterTextSearchConfiguration::analyze(ast, context)
                     .map(|statement| Self::AlterTextSearchConfiguration(Box::new(statement)))
@@ -669,6 +671,10 @@ impl SemAst {
     pub(crate) fn from_variable_set(value: &VariableSet) -> Self {
         Self::VariableSet(value.clone())
     }
+    pub(crate) fn drop_operator_family(statement: DropOperatorFamily) -> Self {
+        Self::DropOperatorFamily(Box::new(statement))
+    }
+
     pub(crate) const fn drop_extension(value: DropExtension) -> Self {
         Self::DropExtension(value)
     }

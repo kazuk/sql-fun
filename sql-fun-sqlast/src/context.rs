@@ -42,7 +42,7 @@ mod type_hint;
 mod type_info;
 mod view_info;
 
-pub(crate) use self::schema_file_context::IndexRenameTargetUpdate;
+pub(crate) use self::schema_file_context::{DependentOperatorFamily, IndexRenameTargetUpdate};
 use crate::sem::{TypeDefinition, TypeReference};
 
 pub(crate) mod operator_lookup;
@@ -105,11 +105,11 @@ use crate::{
         AlterIndex, AlterOperator, AlterOwner, AnalysisError, AnalysisState, CollationDefinition,
         Comment, CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateFunction,
         CreateIndex, CreateOperator, CreateSchema, CreateTable, CursorInfo, DropCast,
-        DropCollation, DropExtension, DropOperator, DropOperatorFamily, DropSchema, ExtensionMembershipChange,
-        InputTypeConstraint, Kind, LanguageDefinition, ObjectPrivilegeChange,
-        OwnedObjectDefinition, ParameterConstraints, Role, RoleMembershipDeclaration,
-        SamplingMethodLookup, SelectStatement, SemScalarExpr, VariableSet,
-        parameter_resolution::ParameterResolution, problem::CreationProblem,
+        DropCollation, DropExtension, DropOperator, DropOperatorFamily, DropSchema,
+        ExtensionMembershipChange, InputTypeConstraint, Kind, LanguageDefinition,
+        ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints, Role,
+        RoleMembershipDeclaration, SamplingMethodLookup, SelectStatement, SemScalarExpr,
+        VariableSet, parameter_resolution::ParameterResolution, problem::CreationProblem,
     },
 };
 

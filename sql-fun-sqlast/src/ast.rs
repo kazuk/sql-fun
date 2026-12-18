@@ -589,6 +589,10 @@ impl StatementNode {
         Self::View(value)
     }
 
+    fn drop_operator_family(value: operator_family::DropOperatorFamily) -> Self {
+        Self::DropOperatorFamily(Box::new(value))
+    }
+
     fn create_operator_family(value: operator_family::CreateOperatorFamily) -> Self {
         Self::CreateOperatorFamily(Box::new(value))
     }

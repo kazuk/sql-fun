@@ -73,7 +73,6 @@ impl OperatorFamilyKey {
 /// Complete family state published by a schema layer.
 #[derive(Clone, Debug)]
 pub struct OperatorFamily {
-    builtin: bool,
     key: OperatorFamilyKey,
     members: HashMap<FamilySlot, FamilyMember>,
 }
@@ -88,8 +87,15 @@ impl OperatorFamily {
         Self {
             key,
             members: HashMap::new(),
-            builtin: false,
         }
+    }
+
+    pub(crate) fn is_system_required(&self) -> bool {
+        // A whole-family drop also removes its slots. Extracted user families
+        // can share the seed catalog, but cannot own bootstrap slots.
+        self.members
+            .values()
+            .any(|member| matches!(member.owner, MemberOwner::Builtin))
     }
 
     pub(crate) fn search_strategies(
@@ -248,7 +254,7 @@ pub(crate) fn report_family_problem(
     context: &mut impl ParseContext,
     message: impl Into<String>,
 ) -> Result<(), AnalysisError> {
-    context.report_analysis_problem(AnalysisProblem::InvalidOperatorFamilyDeclaration(
+    context.report_analysis_problem(AnalysisProblem::invalid_operator_family_declaration(
         message.into(),
     ))
 }

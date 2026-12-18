@@ -9,6 +9,11 @@ mod foreign_server;
 mod function;
 mod index;
 mod operator;
+mod operator_class;
+pub use self::operator_class::{
+    DescribeOperatorClassAttributes, DescribeOperatorClassDefinition, DescribeOperatorClassMember,
+    DescribeOperatorClassMemberKind,
+};
 mod privilege;
 mod rule;
 mod sequence;
@@ -409,6 +414,8 @@ pub enum DescribeDefinition {
     Procedure(DescribeProcedureDefinition),
     /// A function overload.
     Function(DescribeFunctionDefinition),
+    /// An operator class scoped to an index access method.
+    OperatorClass(DescribeOperatorClassDefinition),
     /// An exact operator overload.
     Operator(DescribeOperatorDefinition),
     /// A declared conversion between two types.

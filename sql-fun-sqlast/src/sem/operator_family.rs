@@ -16,7 +16,8 @@ use crate::{
     context::{BaseParseContext, ParseContext},
     names::{FullName, OperatorName},
     sem::{
-        AccessMethodKind, AnalysisError, AnalysisProblem, OperatorIdentity, TypeReference,
+        AccessMethodKind, AnalysisError, AnalysisProblem, OperatorClassDefinition,
+        OperatorIdentity, TypeReference,
         search_path::{postgres_creation_schema, search_schemas},
     },
 };
@@ -30,12 +31,12 @@ pub struct OperatorFamilyKey {
 
 impl OperatorFamilyKey {
     /// The schema-qualified name of the operator family.
-    pub(crate) const fn name(&self) -> &FullName {
+    pub const fn name(&self) -> &FullName {
         &self.name
     }
 
     /// The index access method of the operator family.
-    pub(crate) fn method(&self) -> &str {
+    pub fn method(&self) -> &str {
         &self.method
     }
 
@@ -81,6 +82,31 @@ impl OperatorFamily {
     /// Exact identity of this family.
     pub const fn key(&self) -> &OperatorFamilyKey {
         &self.key
+    }
+
+    /// Members attributed to this exact class within its family.
+    pub fn class_members<'a>(
+        &'a self,
+        class: &OperatorClassDefinition,
+    ) -> impl Iterator<Item = OperatorClassMember<'a>> {
+        let name = class.qualified_name();
+        let matches_family = class.belongs_to(&self.key);
+        self.members.iter().filter_map(move |(slot, member)| {
+            if matches_family
+                && matches!(&member.owner, MemberOwner::Class(owner) if **owner == name)
+            {
+                Some(OperatorClassMember { slot, member })
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Whether every member has explicit ownership information.
+    pub fn has_complete_ownership(&self) -> bool {
+        self.members
+            .values()
+            .all(|member| member.owner != MemberOwner::Builtin)
     }
 
     pub(crate) fn new(key: OperatorFamilyKey) -> Self {
@@ -344,5 +370,41 @@ impl CreateOperatorFamily {
         } else {
             context
         }
+    }
+}
+
+/// Borrowed view of a class-owned operator family slot.
+pub struct OperatorClassMember<'a> {
+    slot: &'a FamilySlot,
+    member: &'a FamilyMember,
+}
+
+impl OperatorClassMember<'_> {
+    /// Strategy or support number.
+    pub const fn number(&self) -> i32 {
+        self.slot.number
+    }
+    /// Whether this slot holds a strategy operator.
+    pub const fn is_operator(&self) -> bool {
+        matches!(self.slot.kind, MemberKind::Operator)
+    }
+    /// Left slot type.
+    pub fn left(&self) -> &TypeReference {
+        &self.slot.left
+    }
+    /// Right slot type.
+    pub fn right(&self) -> &TypeReference {
+        &self.slot.right
+    }
+    /// Object name, if valid.
+    pub fn name(&self) -> Option<FullName> {
+        match &self.member.object {
+            MemberObject::Operator(name) => name.full_name(),
+            MemberObject::Function(name) => Some(name.clone()),
+        }
+    }
+    /// Ordering family for an ordering operator.
+    pub fn order_family(&self) -> Option<&OperatorFamilyKey> {
+        self.member.order_family.as_deref()
     }
 }

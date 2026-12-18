@@ -224,3 +224,56 @@ pub(crate) fn trigger_project() -> SchemaProject {
     .unwrap();
     project
 }
+
+/// Same-name classes across methods and schemas, including a shared family.
+pub(crate) fn operator_class_request() -> (SchemaProject, ::serde_json::Value) {
+    let project = SchemaProject::new();
+    let builtin = project.home().join("postgres/17");
+    std::fs::write(
+        builtin.join("operator_families.json"),
+        r#"[{"schema":"pg_catalog","name":"integer_ops","access_method":"btree",
+            "operators":[[3,["pg_catalog","int4",false],["pg_catalog","int4",false],
+                ["pg_catalog","="],null,null]],"functions":[]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        builtin.join("pg_type.json"),
+        r#"[
+        {"schema":"pg_catalog","name":"int4","collatable":false},
+        {"schema":"pg_catalog","name":"bool","collatable":false}
+    ]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        builtin.join("binary_op.json"),
+        r#"{
+            "=":[{"left":"int4","right":"int4","result":"bool","strict":true}],
+            "<":[{"left":"int4","right":"int4","result":"bool","strict":true}]
+        }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.builtin_sql(),
+        r#"
+        CREATE TYPE public.old_type AS ENUM ('old');
+        CREATE ACCESS METHOD first_am TYPE INDEX HANDLER idx;
+        CREATE ACCESS METHOD "second.am" TYPE INDEX HANDLER idx;
+        CREATE OPERATOR CLASS public.hidden FOR TYPE integer USING first_am AS STORAGE public.old_type;
+        CREATE OPERATOR CLASS public.inherited FOR TYPE integer USING first_am AS STORAGE integer;
+    "#,
+    )
+    .unwrap();
+    let request = project.rpc_request(r#"
+        DROP TYPE public.old_type CASCADE;
+        CREATE TYPE public.key_type AS ENUM ('key');
+        CREATE SCHEMA other;
+        CREATE OPERATOR FAMILY public.shared USING first_am;
+        CREATE FUNCTION public.compare(integer,integer) RETURNS integer AS 'fixture' LANGUAGE C;
+        CREATE OPERATOR CLASS public."A.B" DEFAULT FOR TYPE integer USING first_am FAMILY public.shared AS
+            FUNCTION 1 public.compare(integer,integer), OPERATOR 2 pg_catalog.= (integer,integer);
+        CREATE OPERATOR CLASS other."A.B" FOR TYPE integer USING first_am FAMILY public.shared AS
+            OPERATOR 3 pg_catalog.< (integer,integer);
+        CREATE OPERATOR CLASS public."A.B" FOR TYPE integer USING "second.am" AS STORAGE public.key_type;
+    "#);
+    (project, request)
+}

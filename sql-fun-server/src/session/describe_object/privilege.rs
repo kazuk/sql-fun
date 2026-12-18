@@ -4,7 +4,9 @@ use ::sql_fun_server_api::payloads::{
     DescribeDeclaredPrivilege, DescribePrivilegeDeclaration, DescribePrivilegeOperation,
     DescribePrivilegeRole, DescribeRevokeOptions,
 };
-use ::sql_fun_sqlast::sem::{ObjectPrivilegeDeclaration, PrivilegeOperation, PrivilegeRole};
+use ::sql_fun_sqlast::sem::{
+    ObjectPrivilegeDeclaration, OwnerSpecification, PrivilegeOperation, PrivilegeRole,
+};
 
 pub(super) fn declaration(value: &ObjectPrivilegeDeclaration) -> DescribePrivilegeDeclaration {
     let operation = match value.operation() {
@@ -37,14 +39,15 @@ pub(super) fn declaration(value: &ObjectPrivilegeDeclaration) -> DescribePrivile
 fn role(value: &PrivilegeRole) -> Option<DescribePrivilegeRole> {
     match value {
         PrivilegeRole::Public => Some(DescribePrivilegeRole::Public),
-        PrivilegeRole::Role(owner) => {
-            if let Some(name) = owner.name() {
-                Some(DescribePrivilegeRole::Named(name.to_owned()))
-            } else {
-                owner
-                    .session_keyword()
-                    .map(|keyword| DescribePrivilegeRole::Session(keyword.to_owned()))
-            }
-        }
+        PrivilegeRole::Role(value) => owner(value),
+    }
+}
+pub(super) fn owner(owner: &OwnerSpecification) -> Option<DescribePrivilegeRole> {
+    if let Some(name) = owner.name() {
+        Some(DescribePrivilegeRole::Named(name.to_owned()))
+    } else {
+        owner
+            .session_keyword()
+            .map(|keyword| DescribePrivilegeRole::Session(keyword.to_owned()))
     }
 }

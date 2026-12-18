@@ -417,7 +417,8 @@ impl ObjectKind {
     pub const PROCEDURE: Self = Self(30);
     pub(crate) const PUBLICATION: Self = Self(31);
     pub(crate) const ROUTINE: Self = Self(35);
-    pub(crate) const SCHEMA: Self = Self(37);
+    /// A database schema.
+    pub const SCHEMA: Self = Self(37);
     pub(crate) const SEQUENCE: Self = Self(38);
     pub(crate) const SUBSCRIPTION: Self = Self(39);
     pub(crate) const STATISTICS: Self = Self(40);

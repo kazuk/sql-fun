@@ -788,6 +788,12 @@ pub enum AnalysisProblem {
 }
 
 impl AnalysisProblem {
+    /// Report an operator declaration or change that cannot be applied.
+    #[must_use]
+    pub const fn invalid_operator_declaration(message: String, span: Option<StringSpan>) -> Self {
+        Self::InvalidOperatorDeclaration(message, span)
+    }
+
     /// Report an operator family declaration or change that cannot be applied.
     #[must_use]
     pub const fn invalid_operator_family_declaration(message: String) -> Self {

@@ -42,7 +42,9 @@ mod type_hint;
 mod type_info;
 mod view_info;
 
-pub(crate) use self::schema_file_context::{DependentOperatorFamily, IndexRenameTargetUpdate};
+pub(crate) use self::schema_file_context::{
+    DependentOperator, DependentOperatorFamily, IndexRenameTargetUpdate,
+};
 use crate::sem::{TypeDefinition, TypeReference};
 
 pub(crate) mod operator_lookup;

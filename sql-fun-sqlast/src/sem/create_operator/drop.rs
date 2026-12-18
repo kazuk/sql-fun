@@ -2,7 +2,7 @@ use crate::{
     AstAndContextPair,
     ast::{DropBehavior, create_operator as ast},
     context::{
-        ParseContext, SchemaFileContext,
+        DependentOperator, ParseContext, SchemaFileContext,
         dependency::{DependencyRegistration, DependencyRemovalPlan, DependencyRemovalSource},
     },
     names::{FullName, OperatorName},
@@ -137,7 +137,7 @@ impl DropOperator {
             .iter()
             .filter_map(|target| match target {
                 DropOperatorTarget::Resolved(identity) => {
-                    Some(DependencyRegistration::operator_removal(identity))
+                    Some(DependentOperator::drop_registration(identity))
                 }
                 _ => None,
             })
@@ -151,13 +151,13 @@ impl DropOperator {
             self.cascade(),
             DependencyRemovalSource::from_operator_drop(self.source.as_ref()),
             |name| {
-                AnalysisProblem::InvalidOperatorDeclaration(
+                AnalysisProblem::invalid_operator_declaration(
                     format!("a dependency involving {name} blocks the operator drop"),
                     None,
                 )
             },
             |name| {
-                AnalysisProblem::InvalidOperatorDeclaration(
+                AnalysisProblem::invalid_operator_declaration(
                     format!("cannot drop the operator because {name} cannot be removed"),
                     None,
                 )
@@ -215,8 +215,9 @@ impl DropOperator {
         message: String,
     ) -> Result<DropOperatorTarget, AnalysisError> {
         let span = context.get_span().map(Into::into);
-        context
-            .report_analysis_problem(AnalysisProblem::InvalidOperatorDeclaration(message, span))?;
+        context.report_analysis_problem(AnalysisProblem::invalid_operator_declaration(
+            message, span,
+        ))?;
         Ok(DropOperatorTarget::Rejected)
     }
 
@@ -268,9 +269,11 @@ mod tests {
             "CREATE FUNCTION op(integer, integer) RETURNS integer LANGUAGE sql AS 'SELECT 1';
              CREATE OPERATOR %% (LEFTARG=integer, RIGHTARG=integer, FUNCTION=op);
              CREATE OPERATOR ## (LEFTARG=integer, RIGHTARG=integer, FUNCTION=op);
-             CREATE VIEW v AS SELECT 1 AS x;
+             CREATE VIEW v AS SELECT 1 AS x, 2 AS y;
+             ALTER VIEW v ALTER COLUMN y SET DEFAULT 42;
              ALTER VIEW v ALTER COLUMN x SET DEFAULT 1 %% 2;
              CREATE TABLE t (x integer, CONSTRAINT c CHECK ((x %% 1) IS NOT NULL));
+             CREATE RULE keep_rule AS ON INSERT TO t DO ALSO SELECT new.x;
              CREATE RULE cond AS ON INSERT TO t WHERE ((new.x %% 1) IS NULL) DO NOTHING;
              CREATE RULE act AS ON INSERT TO t DO ALSO SELECT (new.x %% 1) ## 2;",
         )?;
@@ -279,7 +282,7 @@ mod tests {
         let table = FullName::with_schema("public", "t");
         let view = FullName::with_schema("public", "v");
         let rules = parent.get_table_impl(&table).unwrap().rules().identities();
-        assert_eq!(rules.len(), 2);
+        assert_eq!(rules.len(), 3);
         let rejected = apply_ownership_sql(
             schema_creation::child(parent.clone()),
             "DROP OPERATOR ## (integer, integer), %% (integer, integer) RESTRICT",
@@ -293,7 +296,7 @@ mod tests {
         )?;
         assert!(child.problems().is_empty(), "{:?}", child.problems());
         let retained = child.get_table_impl(&table).unwrap();
-        assert!(retained.rules().identities().is_empty());
+        assert_eq!(retained.rules().identities().len(), 1);
         assert_eq!(retained.table_check_expressions().count(), 0);
         let original = parent.get_table_impl(&table).unwrap();
         assert_eq!(original.table_check_expressions().count(), 1);
@@ -302,9 +305,11 @@ mod tests {
             .unwrap()
             .ordinary_definition()
             .unwrap();
-        assert!(retained_view.column_defaults().is_empty());
+        assert!(matches!(retained_view.column_defaults(), [(column, _)] if column.as_str() == "y"));
         for rule in rules {
-            assert!(child.rule(rule).is_none());
+            let survives = rule.name().name().as_str() == "keep_rule";
+            assert_eq!(retained.rules().identities().contains(rule), survives);
+            assert_eq!(child.rule(rule).is_some(), survives);
             assert!(parent.rule(rule).is_some());
             assert!(rejected.context().rule(rule).is_some());
         }
@@ -323,7 +328,7 @@ mod tests {
             .unwrap()
             .ordinary_definition()
             .unwrap();
-        assert_eq!(original_view.column_defaults().len(), 1);
+        assert_eq!(original_view.column_defaults().len(), 2);
         Ok(())
     }
 

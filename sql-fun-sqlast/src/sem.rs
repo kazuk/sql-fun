@@ -50,8 +50,8 @@ pub(crate) mod operator_family;
 pub use drop_operator_class::DropOperatorClass;
 pub use operator_family::DropOperatorFamily;
 pub use operator_family::{
-    AlterOperatorFamily, CreateOperatorFamily, OperatorClassMember, OperatorFamily,
-    OperatorFamilyKey,
+    AlterOperatorFamily, CreateOperatorFamily, OperatorFamily, OperatorFamilyKey,
+    OperatorFamilyMember,
 };
 mod create_base_type;
 pub use self::create_base_type::{

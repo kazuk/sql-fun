@@ -88,14 +88,14 @@ impl OperatorFamily {
     pub fn class_members<'a>(
         &'a self,
         class: &OperatorClassDefinition,
-    ) -> impl Iterator<Item = OperatorClassMember<'a>> {
+    ) -> impl Iterator<Item = OperatorFamilyMember<'a>> {
         let name = class.qualified_name();
         let matches_family = class.belongs_to(&self.key);
         self.members.iter().filter_map(move |(slot, member)| {
             if matches_family
                 && matches!(&member.owner, MemberOwner::Class(owner) if **owner == name)
             {
-                Some(OperatorClassMember { slot, member })
+                Some(OperatorFamilyMember { slot, member })
             } else {
                 None
             }
@@ -373,13 +373,13 @@ impl CreateOperatorFamily {
     }
 }
 
-/// Borrowed view of a class-owned operator family slot.
-pub struct OperatorClassMember<'a> {
+/// Borrowed view of an operator family slot.
+pub struct OperatorFamilyMember<'a> {
     slot: &'a FamilySlot,
     member: &'a FamilyMember,
 }
 
-impl OperatorClassMember<'_> {
+impl OperatorFamilyMember<'_> {
     /// Strategy or support number.
     pub const fn number(&self) -> i32 {
         self.slot.number

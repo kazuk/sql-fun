@@ -3,9 +3,9 @@ use crate::{
     schema_cache::test_helpers::SchemaProject,
     test_helpers::{
         project_with_database_name,
-        assert_layered_source_locations, cast_request, foreign_data_wrapper_project, heavy,
-        operator_class_request, sequence_default_project, text_search_template_request,
-        trigger_project,
+        assert_layered_source_locations, assert_operator_class_definition, cast_request,
+        foreign_data_wrapper_project, heavy, operator_class_request, sequence_default_project,
+        text_search_template_request, trigger_project,
     },
 };
 use std::sync::{Arc, OnceLock};
@@ -2511,49 +2511,4 @@ async fn describe_operator_class_by_listed_id() {
     }
     connection.end_requests().await;
     connection.finish().await.unwrap();
-}
-
-fn assert_operator_class_definition(result: &::serde_json::Value, numbers: &[i32]) {
-    let definition = &result["definition"];
-    assert_eq!(definition["kind"], "OperatorClass");
-    let attrs = &definition["attributes"]["value"];
-    assert_eq!(attrs["default"], numbers.len() == 2);
-    assert_eq!(
-        attrs["input_type"],
-        ::serde_json::json!(["pg_catalog", "int4"])
-    );
-    let children = definition["children"]["value"].as_array().unwrap();
-    assert_eq!(
-        children
-            .iter()
-            .map(|child| &child["number"])
-            .collect::<Vec<_>>(),
-        numbers,
-        "{result}"
-    );
-    if numbers.len() == 2 {
-        assert_eq!(children[0]["kind"], "Operator");
-        assert_eq!(children[1]["kind"], "Function");
-        assert_eq!(
-            children[1]["name"],
-            ::serde_json::json!(["public", "compare"])
-        );
-    }
-    if numbers.is_empty() {
-        assert_eq!(
-            attrs["storage"],
-            ::serde_json::json!(["public", "key_type"])
-        );
-        assert_eq!(attrs["access_method"], "second.am");
-    } else {
-        assert!(attrs["storage"].is_null());
-        assert_eq!(attrs["family"], "operator-family:public.shared:first_am");
-        assert!(
-            result["dependencies"]["value"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|edge| edge["resource_id"] == attrs["family"])
-        );
-    }
 }

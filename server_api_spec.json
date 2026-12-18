@@ -10957,7 +10957,7 @@
                     "value": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/$defs/DescribeOperatorClassMember"
+                        "$ref": "#/$defs/DescribeOperatorFamilyMember"
                       }
                     }
                   },
@@ -11003,7 +11003,7 @@
                     "value": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/$defs/DescribeOperatorClassMember"
+                        "$ref": "#/$defs/DescribeOperatorFamilyMember"
                       }
                     }
                   },
@@ -11014,13 +11014,13 @@
                 }
               ]
             },
-            "DescribeOperatorClassMember": {
-              "description": "A class-owned strategy operator or support function.",
+            "DescribeOperatorFamilyMember": {
+              "description": "An operator family member representing a strategy operator or support function.",
               "type": "object",
               "properties": {
                 "kind": {
                   "description": "Meaning of the number.",
-                  "$ref": "#/$defs/DescribeOperatorClassMemberKind"
+                  "$ref": "#/$defs/DescribeOperatorFamilyMemberKind"
                 },
                 "number": {
                   "description": "Strategy or support number.",
@@ -11058,8 +11058,8 @@
                 "name"
               ]
             },
-            "DescribeOperatorClassMemberKind": {
-              "description": "Kind of class member.",
+            "DescribeOperatorFamilyMemberKind": {
+              "description": "Kind of operator family member.",
               "oneOf": [
                 {
                   "description": "Strategy operator.",

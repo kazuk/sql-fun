@@ -1,4 +1,4 @@
-use crate::payloads::{DescribeDefinition, DescribeMetadata, DescribeTypeReference};
+use crate::payloads::{DescribeDefinition, DescribeMetadata, DescribeOperatorFamilyMember};
 
 /// Typed definition of a PostgreSQL operator class.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
@@ -7,19 +7,19 @@ pub struct DescribeOperatorClassDefinition {
     /// The retained PostgreSQL operator class properties.
     attributes: DescribeMetadata<DescribeOperatorClassAttributes>,
     /// Members owned by this class.
-    children: DescribeMetadata<Vec<DescribeOperatorClassMember>>,
+    children: DescribeMetadata<Vec<DescribeOperatorFamilyMember>>,
 }
 
 impl
     From<(
         DescribeMetadata<DescribeOperatorClassAttributes>,
-        DescribeMetadata<Vec<DescribeOperatorClassMember>>,
+        DescribeMetadata<Vec<DescribeOperatorFamilyMember>>,
     )> for DescribeDefinition
 {
     fn from(
         (attributes, children): (
             DescribeMetadata<DescribeOperatorClassAttributes>,
-            DescribeMetadata<Vec<DescribeOperatorClassMember>>,
+            DescribeMetadata<Vec<DescribeOperatorFamilyMember>>,
         ),
     ) -> Self {
         Self::OperatorClass(DescribeOperatorClassDefinition {
@@ -67,54 +67,4 @@ impl DescribeOperatorClassAttributes {
             storage,
         }
     }
-}
-
-/// A class-owned strategy operator or support function.
-#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
-#[derive(::serde::Serialize, ::serde::Deserialize, ::derive_getters::Getters)]
-pub struct DescribeOperatorClassMember {
-    /// Meaning of the number.
-    kind: DescribeOperatorClassMemberKind,
-    /// Strategy or support number.
-    number: i32,
-    /// Left slot type.
-    left: DescribeTypeReference,
-    /// Right slot type.
-    right: DescribeTypeReference,
-    /// Retained object name components.
-    name: Vec<String>,
-    /// Ordering family resource ID for an ordering operator.
-    order_family: Option<String>,
-}
-
-impl DescribeOperatorClassMember {
-    /// Construct from retained catalog properties.
-    #[must_use]
-    pub const fn new(
-        kind: DescribeOperatorClassMemberKind,
-        number: i32,
-        left: DescribeTypeReference,
-        right: DescribeTypeReference,
-        name: Vec<String>,
-        order_family: Option<String>,
-    ) -> Self {
-        Self {
-            kind,
-            number,
-            left,
-            right,
-            name,
-            order_family,
-        }
-    }
-}
-
-/// Kind of class member.
-#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
-#[derive(::serde::Serialize, ::serde::Deserialize)]
-pub enum DescribeOperatorClassMemberKind {
-    /// Strategy operator.
-    Operator,
-    /// Support function.
-    Function,
 }

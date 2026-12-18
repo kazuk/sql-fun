@@ -32,7 +32,7 @@ use crate::{
         CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
         CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
         CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropCast,
-        DropCollation, DropExtension, DropOperator, DropSchema, EventTriggerDefinition,
+        DropCollation, DropExtension, DropOperator, DropOperatorFamily, DropSchema, EventTriggerDefinition,
         ExtensionMembershipChange, ForeignServerDefinition, FunctionTombstone, ImplicitChange,
         InsertConflict, Kind, LanguageDefinition, ObjectPrivilegeChange, OperatorClassDefinition,
         OperatorDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity, OperatorLinks,
@@ -286,6 +286,11 @@ impl SchemaFileContext {
     }
 }
 
+impl DependencyRegistration {
+    pub(crate) fn operator_family_removal(key: &OperatorFamilyKey) -> Self {
+        DependentOperatorFamily::registration(key, DependencyKind::Normal)
+    }
+}
 impl SchemaCatalog {
     fn new(
         sql_source_file: SourceFileHandle,
@@ -1806,6 +1811,18 @@ impl ParseContext for SchemaFileContext {
         );
         self.record_named_extension_member(ObjectKind::COLLATION, &name);
         self
+    }
+    fn apply_drop_operator_family(
+        mut self,
+        drop: &DropOperatorFamily,
+    ) -> Result<Self, AnalysisError> {
+        if let Some(plan) = drop.removals() {
+            plan.apply(
+                &mut self,
+                DependencyRemovalSource::from_family_drop(drop.source()),
+            )?;
+        }
+        Ok(self)
     }
     fn apply_drop_collation(mut self, drop: &DropCollation) -> Result<Self, AnalysisError> {
         if !drop.applicable() {

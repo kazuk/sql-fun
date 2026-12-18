@@ -187,6 +187,8 @@ pub enum StatementKind {
     CreateCollation,
     /// PostgreSQL DROP COLLATION.
     DropCollation,
+    /// PostgreSQL DROP OPERATOR FAMILY.
+    DropOperatorFamily,
     /// PostgreSQL CREATE TEXT SEARCH CONFIGURATION declaration.
     CreateTextSearchConfiguration,
     /// PostgreSQL text search configuration mapping change.
@@ -310,6 +312,7 @@ impl std::fmt::Display for StatementKind {
             Self::CreateTextSearchParser => "CREATE TEXT SEARCH PARSER",
             Self::CreateCollation => "CREATE COLLATION",
             Self::DropCollation => "DROP COLLATION",
+            Self::DropOperatorFamily => "DROP OPERATOR FAMILY",
             Self::AlterTextSearchConfiguration => "ALTER TEXT SEARCH CONFIGURATION",
             Self::CreateTextSearchConfiguration => "CREATE TEXT SEARCH CONFIGURATION",
             Self::CreateTextSearchDictionary => "CREATE TEXT SEARCH DICTIONARY",
@@ -580,6 +583,7 @@ impl StatementNode {
             Self::CreateTextSearchParser(_) => StatementKind::CreateTextSearchParser,
             Self::CreateCollation(..) => StatementKind::CreateCollation,
             Self::DropCollation(_) => StatementKind::DropCollation,
+            Self::DropOperatorFamily(_) => StatementKind::DropOperatorFamily,
             Self::AlterTextSearchConfiguration(_) => StatementKind::AlterTextSearchConfiguration,
             Self::CreateTextSearchConfiguration(_) => StatementKind::CreateTextSearchConfiguration,
             Self::CreateTextSearchDictionary(_) => StatementKind::CreateTextSearchDictionary,

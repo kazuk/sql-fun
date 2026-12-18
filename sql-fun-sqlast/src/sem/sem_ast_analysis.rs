@@ -15,7 +15,7 @@ use crate::{
         CreateTable, CreateTableAs, CreateTextSearchConfiguration, CreateTextSearchDictionary,
         CreateTextSearchParser, CreateTextSearchTemplate, CreateTransform, CreateTrigger,
         CreateView, DeleteStatement, DropCast, DropCollation, DropExtension, DropFunction,
-        DropOperator, DropProcedure, DropRule, DropSchema, DropSequence, DropTable, DropTrigger,
+        DropOperator, DropProcedure, DropRule, DropOperatorFamily, DropSchema, DropSequence, DropTable, DropTrigger,
         DropType, DropView, EngineFeatureValidation, EventTriggerChange, ExtensionMembershipChange,
         InsertStatement, MergeStatement, ObjectPrivilegeChange, ParameterConstraints,
         ProcedureCall, RelationAlteration, RoleMembershipDeclaration, SelectStatement, SemAst,
@@ -93,6 +93,8 @@ impl SemAst {
             }
             AstStatementNode::DropCollation(ast) => DropCollation::analyze(ast, context)
                 .map(|statement| Self::DropCollation(Box::new(statement))),
+            AstStatementNode::DropOperatorFamily(ast) => DropOperatorFamily::analyze(ast, context)
+                .map(|s| Self::DropOperatorFamily(Box::new(s))),
             AstStatementNode::AlterTextSearchConfiguration(ast) => {
                 AlterTextSearchConfiguration::analyze(ast, context)
                     .map(|statement| Self::AlterTextSearchConfiguration(Box::new(statement)))
@@ -433,6 +435,9 @@ impl SemAst {
                 CreateCollation::analyze_and_apply(ast, *if_not_exists, context)
             }
             AstStatementNode::DropCollation(ast) => DropCollation::analyze_and_apply(ast, context),
+            AstStatementNode::DropOperatorFamily(ast) => {
+                DropOperatorFamily::analyze_and_apply(ast, context)
+            }
             AstStatementNode::AlterTextSearchConfiguration(ast) => {
                 AlterTextSearchConfiguration::analyze_and_apply(ast, context)
             }

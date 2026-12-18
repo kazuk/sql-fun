@@ -354,6 +354,7 @@ pub(crate) enum StatementNode {
     CreateConversion(conversion::CreateConversion),
     CreateCollation(option_declaration::OptionDeclaration, bool),
     DropCollation(DropCollation),
+    DropOperatorFamily(Box<operator_family::DropOperatorFamily>),
     AlterTextSearchConfiguration(Box<mapping::Mapping>),
     CreateTextSearchConfiguration(option_declaration::OptionDeclaration),
     CreateTextSearchDictionary(option_declaration::OptionDeclaration),

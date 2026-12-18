@@ -1,4 +1,4 @@
-# CREATE OPERATOR FAMILY and ALTER OPERATOR FAMILY
+# CREATE, ALTER and DROP OPERATOR FAMILY
 
 `CREATE OPERATOR FAMILY` declares a PostgreSQL operator family for an existing
 index access method. Families can share a schema and name if their methods
@@ -47,3 +47,24 @@ PostgreSQL checks the named routine and its native calling contract.
 
 See PostgreSQL's [ALTER OPERATOR FAMILY documentation](https://www.postgresql.org/docs/18/sql-alteropfamily.html)
 for additional forms.
+
+## DROP OPERATOR FAMILY
+
+```sql
+DROP OPERATOR FAMILY IF EXISTS public.project_family USING btree RESTRICT;
+```
+
+The access method is required. An unqualified name uses the search path.
+Families with the same name under another method or in another schema remain
+available. `IF EXISTS` skips a missing family. An unknown method still causes
+an error.
+
+Dropping the family also removes its operator classes and memberships. The
+operators and support functions remain available. With `RESTRICT` (the
+default), a registered dependency such as an index that needs one of those
+classes blocks the entire drop. `CASCADE` also removes those dependents.
+
+sql-fun can miss dependent indexes because `CREATE INDEX` does not yet
+register operator-class dependencies ([#1699](https://github.com/kazuk/sql-fun/issues/1699),
+[#547](https://github.com/kazuk/sql-fun/issues/547)). In this case analysis can
+accept a drop PostgreSQL would reject or keep an index PostgreSQL would remove.

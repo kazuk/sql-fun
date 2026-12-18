@@ -49,11 +49,19 @@ enum MemberTarget {
 }
 
 #[derive(Clone, Debug)]
-struct AccessMethodObject {
+pub(crate) struct AccessMethodObject {
     name: Name,
     method: String,
 }
 
+impl AccessMethodObject {
+    pub(crate) const fn name(&self) -> &Name {
+        &self.name
+    }
+    pub(crate) fn method(&self) -> &str {
+        &self.method
+    }
+}
 impl SqlEmit for AccessMethodObject {
     fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         self.name.emit(writer)?;

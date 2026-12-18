@@ -45,7 +45,9 @@ mod create_text_search_dictionary;
 mod create_text_search_parser;
 mod create_text_search_template;
 pub use create_operator_class::{ClassFailure, CreateOperatorClass};
+mod drop_operator_class;
 pub(crate) mod operator_family;
+pub use drop_operator_class::DropOperatorClass;
 pub use operator_family::DropOperatorFamily;
 pub use operator_family::{
     AlterOperatorFamily, CreateOperatorFamily, OperatorFamily, OperatorFamilyKey,
@@ -494,6 +496,8 @@ pub enum SemAst {
     CreateCollation(Box<CreateCollation>),
     /// PostgreSQL DROP COLLATION.
     DropCollation(Box<DropCollation>),
+    /// PostgreSQL DROP OPERATOR CLASS.
+    DropOperatorClass(Box<DropOperatorClass>),
     /// PostgreSQL DROP OPERATOR FAMILY.
     DropOperatorFamily(Box<DropOperatorFamily>),
     /// PostgreSQL CREATE TEXT SEARCH CONFIGURATION declaration.

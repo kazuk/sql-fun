@@ -15,12 +15,12 @@ use crate::{
         CreateTable, CreateTableAs, CreateTextSearchConfiguration, CreateTextSearchDictionary,
         CreateTextSearchParser, CreateTextSearchTemplate, CreateTransform, CreateTrigger,
         CreateView, DeleteStatement, DropCast, DropCollation, DropExtension, DropFunction,
-        DropIndex, DropOperator, DropOperatorFamily, DropProcedure, DropRule, DropSchema,
-        DropSequence, DropTable, DropTrigger, DropType, DropView, EngineFeatureValidation,
-        EventTriggerChange, ExtensionMembershipChange, InsertStatement, MergeStatement,
-        ObjectPrivilegeChange, ParameterConstraints, ProcedureCall, RelationAlteration,
-        RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance, UpdateStatement,
-        UserMappingChange, VariableSet, cast::CreateCast,
+        DropIndex, DropOperator, DropOperatorClass, DropOperatorFamily, DropProcedure, DropRule,
+        DropSchema, DropSequence, DropTable, DropTrigger, DropType, DropView,
+        EngineFeatureValidation, EventTriggerChange, ExtensionMembershipChange, InsertStatement,
+        MergeStatement, ObjectPrivilegeChange, ParameterConstraints, ProcedureCall,
+        RelationAlteration, RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance,
+        UpdateStatement, UserMappingChange, VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -97,6 +97,9 @@ impl SemAst {
             }
             AstStatementNode::DropCollation(ast) => DropCollation::analyze(ast, context)
                 .map(|statement| Self::DropCollation(Box::new(statement))),
+            AstStatementNode::DropOperatorClass(ast) => {
+                DropOperatorClass::analyze(ast, context).map(Self::drop_operator_class)
+            }
             AstStatementNode::DropOperatorFamily(ast) => {
                 DropOperatorFamily::analyze(ast, context).map(Self::drop_operator_family)
             }
@@ -441,6 +444,9 @@ impl SemAst {
                 CreateCollation::analyze_and_apply(ast, *if_not_exists, context)
             }
             AstStatementNode::DropCollation(ast) => DropCollation::analyze_and_apply(ast, context),
+            AstStatementNode::DropOperatorClass(ast) => {
+                DropOperatorClass::analyze_and_apply(ast, context)
+            }
             AstStatementNode::DropOperatorFamily(ast) => {
                 DropOperatorFamily::analyze_and_apply(ast, context)
             }
@@ -674,6 +680,9 @@ impl SemAst {
     }
     pub(crate) fn from_variable_set(value: &VariableSet) -> Self {
         Self::VariableSet(value.clone())
+    }
+    pub(crate) fn drop_operator_class(statement: DropOperatorClass) -> Self {
+        Self::DropOperatorClass(Box::new(statement))
     }
     pub(crate) fn drop_operator_family(statement: DropOperatorFamily) -> Self {
         Self::DropOperatorFamily(Box::new(statement))

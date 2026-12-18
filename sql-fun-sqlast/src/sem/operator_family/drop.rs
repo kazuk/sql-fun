@@ -1,6 +1,6 @@
 //! Standalone removal of a method-qualified PostgreSQL operator family.
 use crate::{
-    ast::{DropBehavior, operator_family::DropOperatorFamily as Syntax},
+    ast::{DropBehavior, operator_family::DropAccessMethodObject as Syntax},
     context::{
         DependentOperatorFamily, ParseContext,
         dependency::{DependencyRemovalPlan, DependencyRemovalSource},

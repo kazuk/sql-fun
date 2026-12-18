@@ -354,7 +354,8 @@ pub(crate) enum StatementNode {
     CreateConversion(conversion::CreateConversion),
     CreateCollation(option_declaration::OptionDeclaration, bool),
     DropCollation(DropCollation),
-    DropOperatorFamily(Box<operator_family::DropOperatorFamily>),
+    DropOperatorClass(Box<operator_family::DropAccessMethodObject>),
+    DropOperatorFamily(Box<operator_family::DropAccessMethodObject>),
     AlterTextSearchConfiguration(Box<mapping::Mapping>),
     CreateTextSearchConfiguration(option_declaration::OptionDeclaration),
     CreateTextSearchDictionary(option_declaration::OptionDeclaration),
@@ -590,7 +591,10 @@ impl StatementNode {
         Self::View(value)
     }
 
-    fn drop_operator_family(value: operator_family::DropOperatorFamily) -> Self {
+    fn drop_operator_class(value: operator_family::DropAccessMethodObject) -> Self {
+        Self::DropOperatorClass(Box::new(value))
+    }
+    fn drop_operator_family(value: operator_family::DropAccessMethodObject) -> Self {
         Self::DropOperatorFamily(Box::new(value))
     }
 

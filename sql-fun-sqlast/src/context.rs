@@ -43,7 +43,8 @@ mod type_info;
 mod view_info;
 
 pub(crate) use self::schema_file_context::{
-    DependentOperator, DependentOperatorFamily, IndexRenameTargetUpdate, OwnedIndex,
+    DependentOperator, DependentOperatorClass, DependentOperatorFamily, IndexRenameTargetUpdate,
+    OwnedIndex,
 };
 use crate::sem::{TypeDefinition, TypeReference};
 
@@ -107,10 +108,10 @@ use crate::{
         AlterIndex, AlterOperator, AlterOwner, AnalysisError, AnalysisState, CollationDefinition,
         Comment, CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateFunction,
         CreateIndex, CreateOperator, CreateSchema, CreateTable, CursorInfo, DropCast,
-        DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorFamily, DropSchema,
-        ExtensionMembershipChange, InputTypeConstraint, Kind, LanguageDefinition,
-        ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints, Role,
-        RoleMembershipDeclaration, SamplingMethodLookup, SelectStatement, SemScalarExpr,
+        DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorClass,
+        DropOperatorFamily, DropSchema, ExtensionMembershipChange, InputTypeConstraint, Kind,
+        LanguageDefinition, ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints,
+        Role, RoleMembershipDeclaration, SamplingMethodLookup, SelectStatement, SemScalarExpr,
         VariableSet, parameter_resolution::ParameterResolution, problem::CreationProblem,
     },
 };
@@ -157,6 +158,8 @@ where
     fn install_collation(self, definition: &CollationDefinition) -> Self;
     /// Apply a preflighted DROP COLLATION.
     fn apply_drop_collation(self, drop: &DropCollation) -> Result<Self, AnalysisError>;
+    /// Apply a validated DROP OPERATOR CLASS.
+    fn apply_drop_operator_class(self, drop: &DropOperatorClass) -> Result<Self, AnalysisError>;
     /// Apply a validated DROP OPERATOR FAMILY.
     fn apply_drop_operator_family(self, drop: &DropOperatorFamily) -> Result<Self, AnalysisError>;
     /// Identity of the declaration visible under a resolved catalog name.

@@ -322,6 +322,12 @@ pub struct OperatorClassDefinition {
 }
 
 impl OperatorClassDefinition {
+    pub(crate) const fn is_system_required(&self) -> bool {
+        // Deserialization skips declared_input. Only SQL declarations supply it.
+        // Every class loaded from a master is fixed, even outside pg_catalog.
+        self.declared_input.is_none()
+    }
+
     pub(crate) fn from_declaration(
         name: &FullName,
         family: &OperatorFamilyKey,

@@ -10,9 +10,9 @@ use crate::{
     sem::{
         AccessMethodDefinition, AlterConstraint, AlterTable, AnalysisError, AnalysisProblem,
         ColumnDrop, CreateTable, DropExtension, DropFunction, DropIndex, DropSchema, DropSequence,
-        DropTable, DropView, LanguageDefinition, OperatorFamily, OperatorFamilyKey,
-        OperatorIdentity, OwnershipIdentity, RuleIdentity, SourcePathWithSpan, TableId,
-        TriggerIdentity, TypeReference, ViewDropCause, ViewId,
+        DropTable, DropView, LanguageDefinition, OperatorClassDefinition, OperatorFamily,
+        OperatorFamilyKey, OperatorIdentity, OwnershipIdentity, RuleIdentity, SourcePathWithSpan,
+        TableId, TriggerIdentity, TypeReference, ViewDropCause, ViewId,
     },
 };
 use std::{
@@ -323,6 +323,9 @@ impl DependencyIdentity {
             Self::Collation(name) => context
                 .collation_definition(name)
                 .is_some_and(|definition| definition.is_system_required(context)),
+            Self::OperatorClass(name, method) => context
+                .operator_class_definition(name, method)
+                .is_some_and(OperatorClassDefinition::is_system_required),
             Self::OperatorFamily(key) => context
                 .operator_family(key)
                 .is_some_and(OperatorFamily::is_system_required),
@@ -542,6 +545,7 @@ enum RemovalStatement<'a> {
     DropOperator(Option<&'a SourcePathWithSpan>),
     DropType(Option<&'a SourcePathWithSpan>),
     DropCollation(Option<&'a SourcePathWithSpan>),
+    DropOperatorClass(Option<&'a SourcePathWithSpan>),
     DropOperatorFamily(Option<&'a SourcePathWithSpan>),
     DropEventTrigger(Option<&'a SourcePathWithSpan>),
     DropProcedure(Option<&'a SourcePathWithSpan>),
@@ -596,6 +600,12 @@ impl<'a> DependencyRemovalSource<'a> {
         }
     }
 
+    pub(crate) const fn from_class_drop(source: Option<&'a SourcePathWithSpan>) -> Self {
+        Self {
+            statement: RemovalStatement::DropOperatorClass(source),
+            dependents: &[],
+        }
+    }
     pub(crate) const fn from_family_drop(source: Option<&'a SourcePathWithSpan>) -> Self {
         Self {
             statement: RemovalStatement::DropOperatorFamily(source),
@@ -710,6 +720,7 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::DropOperator(source)
             | RemovalStatement::DropType(source)
             | RemovalStatement::DropCollation(source)
+            | RemovalStatement::DropOperatorClass(source)
             | RemovalStatement::DropOperatorFamily(source)
             | RemovalStatement::DropEventTrigger(source)
             | RemovalStatement::DropProcedure(source)
@@ -771,6 +782,7 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::DropOperator(_) => ViewDropCause::Operator,
             RemovalStatement::DropType(_) => ViewDropCause::Type,
             RemovalStatement::DropCollation(_) => ViewDropCause::Collation,
+            RemovalStatement::DropOperatorClass(_) => ViewDropCause::OperatorClass,
             RemovalStatement::DropOperatorFamily(_) => ViewDropCause::OperatorFamily,
             RemovalStatement::DropEventTrigger(_) => ViewDropCause::EventTrigger,
             RemovalStatement::DropProcedure(_) => ViewDropCause::procedure(),

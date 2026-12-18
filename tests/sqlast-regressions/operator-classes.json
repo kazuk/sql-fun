@@ -235,5 +235,95 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "drop-unreferenced-class",
+    "sql": "DROP OPERATOR CLASS public.project_ops USING btree",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-missing-class",
+    "sql": "DROP OPERATOR CLASS missing USING btree",
+    "expected": {
+      "diagnostics": [
+        "invalid_operator_family_declaration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "skip-missing-class",
+    "sql": "DROP OPERATOR CLASS IF EXISTS missing USING btree",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "skip-missing-class-schema",
+    "sql": "DROP OPERATOR CLASS IF EXISTS missing_schema.c USING btree",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-class-unknown-method",
+    "sql": "DROP OPERATOR CLASS IF EXISTS c USING absent_method",
+    "expected": {
+      "diagnostics": [
+        "invalid_operator_family_declaration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-class-index-default-restrict",
+    "sql": "DROP OPERATOR CLASS indexed_ops USING btree",
+    "expected": {
+      "diagnostics": [
+        "invalid_operator_family_declaration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-class-index-cascade",
+    "sql": "DROP OPERATOR CLASS indexed_ops USING btree CASCADE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-class-constraint-restrict",
+    "sql": "DROP OPERATOR CLASS mood_ops USING btree RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "invalid_operator_family_declaration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-class-constraint-cascade",
+    "sql": "DROP OPERATOR CLASS mood_ops USING btree CASCADE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "drop-required-class",
+    "sql": "DROP OPERATOR CLASS IF EXISTS pg_catalog.int4_ops USING btree CASCADE",
+    "expected": {
+      "diagnostics": [
+        "invalid_operator_family_declaration"
+      ],
+      "columns": []
+    }
   }
 ]

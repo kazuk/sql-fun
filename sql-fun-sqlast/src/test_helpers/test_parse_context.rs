@@ -22,13 +22,13 @@ use crate::{
         CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper,
         CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
         CreateTableAs, CreateTrigger, CreateView, CursorInfo, DataSource, DropCollation,
-        DropExtension, DropIndex, DropOperatorFamily, DropSchema, DropSequence, DropTable,
-        DropType, DropView, EventTriggerChange, EventTriggerDefinition, ExtensionMembershipChange,
-        ForeignServerDefinition, FromClause, FunctionOverloadCollection, FunctionParam,
-        InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
-        OperatorFamily, OverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
-        ParameterConstraints, Role, RuleIdentity, SamplingMethodLookup, SourcePathWithSpan,
-        TextSearchConfigurationDefinition, TextSearchConfigurationId,
+        DropExtension, DropIndex, DropOperatorClass, DropOperatorFamily, DropSchema, DropSequence,
+        DropTable, DropType, DropView, EventTriggerChange, EventTriggerDefinition,
+        ExtensionMembershipChange, ForeignServerDefinition, FromClause, FunctionOverloadCollection,
+        FunctionParam, InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition,
+        OperatorDefinition, OperatorFamily, OverloadVariant, OwnedObjectDefinition,
+        OwnershipIdentity, ParameterConstraints, Role, RuleIdentity, SamplingMethodLookup,
+        SourcePathWithSpan, TextSearchConfigurationDefinition, TextSearchConfigurationId,
         TextSearchDictionaryDefinition, TextSearchParserDefinition, TextSearchTemplateDefinition,
         TriggerIdentity, TypeDefinition, TypeReference, UserMappingIdentity, VariableSet,
         ViewDeleteSupport, ViewId, ViewInsertSupport, ViewLike, ViewMergeSupport,
@@ -1070,6 +1070,9 @@ impl TransformationInfoWrite for TestParseContext {
 impl ParseContext for TestParseContext {
     fn install_collation(self, _: &CollationDefinition) -> Self {
         unimplemented!()
+    }
+    fn apply_drop_operator_class(self, _: &DropOperatorClass) -> Result<Self, AnalysisError> {
+        Ok(self)
     }
     fn apply_drop_operator_family(self, _: &DropOperatorFamily) -> Result<Self, AnalysisError> {
         Ok(self)

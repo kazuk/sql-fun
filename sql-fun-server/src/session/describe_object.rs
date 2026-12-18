@@ -9,6 +9,7 @@ mod function;
 mod index;
 mod operator;
 mod operator_class;
+mod operator_family_member;
 mod privilege;
 mod rule;
 mod sequence;
@@ -561,7 +562,7 @@ fn reference(
             return Some(object_reference(&operator_class::class_id(name, method)));
         }
         DependencyIdentity::OperatorFamily(key) => {
-            return Some(object_reference(&operator_class::family_id(key)));
+            return Some(object_reference(&operator_family_member::family_id(key)));
         }
         DependencyIdentity::Index(name) => ("index", name),
         DependencyIdentity::Table(id) | DependencyIdentity::ColumnDefault(id, _) => {

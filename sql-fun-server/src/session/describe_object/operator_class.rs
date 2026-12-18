@@ -4,15 +4,16 @@ use crate::{
     json_rpc::JsonRpcError,
     session::{
         describe_object::{
-            DescribeTarget, qualified_name, related_references, retained_subset, type_reference,
+            DescribeTarget,
+            operator_family_member::{family_id, project_members},
+            qualified_name, related_references, retained_subset,
         },
-        resource_id::{named_resource_id, resource_type},
+        resource_id::named_resource_id,
     },
 };
 use ::sql_fun_server_api::payloads::{
     DescribeLocation, DescribeMetadata, DescribeOperatorClassAttributes,
-    DescribeOperatorClassMember, DescribeOperatorClassMemberKind, DescribeReference,
-    ListObjectKind,
+    DescribeOperatorFamilyMember, DescribeReference, ListObjectKind,
 };
 use ::sql_fun_sqlast::{
     context::{
@@ -28,14 +29,6 @@ pub(super) fn class_id(name: &FullName, method: &str) -> String {
         NamedCatalogKind::OperatorClass(method),
         ListObjectKind::OperatorClass.resource_token(),
         name,
-    )
-}
-
-pub(super) fn family_id(key: &OperatorFamilyKey) -> String {
-    named_resource_id(
-        NamedCatalogKind::OperatorFamily(key.method()),
-        ListObjectKind::OperatorFamily.resource_token(),
-        key.name(),
     )
 }
 
@@ -68,7 +61,7 @@ impl<'a> OperatorClassTarget<'a> {
 
 impl DescribeTarget for OperatorClassTarget<'_> {
     type Attributes = DescribeOperatorClassAttributes;
-    type Children = Vec<DescribeOperatorClassMember>;
+    type Children = Vec<DescribeOperatorFamilyMember>;
 
     fn creation(&self) -> DescribeMetadata<DescribeLocation> {
         DescribeMetadata::NotRetained
@@ -99,32 +92,7 @@ impl DescribeTarget for OperatorClassTarget<'_> {
             return Ok(DescribeMetadata::NotRetained);
         };
         let mut slots: Vec<_> = family.class_members(self.class).collect();
-        slots.sort_by_cached_key(|slot| {
-            (
-                !slot.is_operator(),
-                slot.number(),
-                resource_type(Some(slot.left()), self.catalog),
-                resource_type(Some(slot.right()), self.catalog),
-            )
-        });
-        let members: Vec<_> = slots
-            .iter()
-            .filter_map(|slot| {
-                let kind = if slot.is_operator() {
-                    DescribeOperatorClassMemberKind::Operator
-                } else {
-                    DescribeOperatorClassMemberKind::Function
-                };
-                Some(DescribeOperatorClassMember::new(
-                    kind,
-                    slot.number(),
-                    type_reference(self.catalog, slot.left(), None),
-                    type_reference(self.catalog, slot.right(), None),
-                    qualified_name(&slot.name()?),
-                    slot.order_family().map(family_id),
-                ))
-            })
-            .collect();
+        let members = project_members(self.catalog, &mut slots);
         Ok(
             if family.has_complete_ownership() && slots.len() == members.len() {
                 DescribeMetadata::Present(members)

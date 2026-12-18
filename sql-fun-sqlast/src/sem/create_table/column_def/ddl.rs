@@ -477,11 +477,16 @@ impl ColumnDefinition {
         context: &impl ParseContext,
         expression: &SemScalarExpr,
     ) -> bool {
+        Self::accepts_assignment(self.get_type(), context, expression)
+    }
+
+    fn accepts_assignment(
+        target: Option<&TypeReference>,
+        context: &impl ParseContext,
+        expression: &SemScalarExpr,
+    ) -> bool {
         if context.dialect() == AstDialect::postgres() {
-            match (
-                SemScalarExpr::common_type_input(expression),
-                self.get_type(),
-            ) {
+            match (SemScalarExpr::common_type_input(expression), target) {
                 (Some(source), Some(target)) => {
                     source == CommonType::unknown()
                         || source.assignment_match_context(target, context).is_some()
@@ -500,7 +505,7 @@ impl ColumnDefinition {
         let Some(expression) = self.default_expression() else {
             return Ok(());
         };
-        if !self.accepts_default(context, expression)? {
+        if !Self::accepts_default(self.get_type(), context, expression)? {
             self.reject_declaration();
             context.report_problem(AnalysisProblem::alter_column(
                 table,
@@ -511,31 +516,33 @@ impl ColumnDefinition {
         Ok(())
     }
 
-    pub(crate) fn default_change_problem(
-        &self,
-        context: &impl ParseContext,
-        candidate: Option<&SemScalarExpr>,
-    ) -> Result<Option<AlterColumnProblem>, AnalysisError> {
+    pub(crate) fn default_target_problem(&self) -> Option<AlterColumnProblem> {
         if self.has_identity() {
-            return Ok(Some(AlterColumnProblem::IdentityDefault));
+            Some(AlterColumnProblem::identity_default())
+        } else if self.has_generation() {
+            Some(AlterColumnProblem::generated_default())
+        } else {
+            None
         }
-        if self.has_generation() {
-            return Ok(Some(AlterColumnProblem::GeneratedDefault));
-        }
-        if let Some(expression) = candidate
-            && !self.accepts_default(context, expression)?
-        {
-            let target = self.get_type().map_or_else(
+    }
+
+    pub(crate) fn default_expression_problem(
+        target: Option<&TypeReference>,
+        context: &impl ParseContext,
+        expression: &SemScalarExpr,
+    ) -> Result<Option<AlterColumnProblem>, AnalysisError> {
+        if !Self::accepts_default(target, context, expression)? {
+            let target = target.map_or_else(
                 || "the column type".to_owned(),
                 |ty| ty.diagnostic_type(context).to_string(),
             );
-            return Ok(Some(AlterColumnProblem::SetDefault(target)));
+            return Ok(Some(AlterColumnProblem::set_default(&target)));
         }
         Ok(None)
     }
 
     fn accepts_default(
-        &self,
+        target: Option<&TypeReference>,
         context: &impl ParseContext,
         expression: &SemScalarExpr,
     ) -> Result<bool, AnalysisError> {
@@ -544,7 +551,7 @@ impl ColumnDefinition {
             valid: true,
         };
         expression.visit(&mut validation)?;
-        Ok(validation.valid && self.accepts_expression(context, expression))
+        Ok(validation.valid && Self::accepts_assignment(target, context, expression))
     }
 }
 

@@ -216,5 +216,35 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "id-before-expression",
+    "sql": "ALTER TABLE default_items ALTER COLUMN id SET DEFAULT missing_reference",
+    "expected": {
+      "diagnostics": [
+        "alter_column_identity_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "stored_value-before-expression",
+    "sql": "ALTER TABLE default_items ALTER COLUMN stored_value SET DEFAULT missing_reference",
+    "expected": {
+      "diagnostics": [
+        "alter_column_generated_default"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "absent-before-expression",
+    "sql": "ALTER TABLE default_items ALTER COLUMN absent SET DEFAULT missing_reference",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_table"
+      ],
+      "columns": []
+    }
   }
 ]

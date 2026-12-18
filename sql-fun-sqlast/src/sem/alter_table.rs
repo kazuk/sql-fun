@@ -554,6 +554,8 @@ impl AlterView {
 pub enum AlterObjSubCommand {
     /// A command whose target validation rejected the operation.
     Rejected(Box<Self>),
+    /// The target rejected a default change before expression analysis.
+    RejectedDefaultTarget(ColumnName),
     /// Completed trigger or rule activation.
     Activation(ActivationChange),
     /// Completed row-security action and target outcome.
@@ -640,7 +642,7 @@ impl AlterObjSubCommand {
                 Self::visit_column(visitor, relation, table, default.column_name())?;
                 default.expr().visit(visitor)
             }
-            Self::DropColumnDefault(column) => {
+            Self::DropColumnDefault(column) | Self::RejectedDefaultTarget(column) => {
                 Self::visit_column(visitor, relation, table, column)?;
                 Ok(())
             }
@@ -786,7 +788,7 @@ impl AlterObjSubCommand {
 
     pub(super) fn declaration_can_apply(&self) -> bool {
         match self {
-            Self::Rejected(_) => false,
+            Self::Rejected(_) | Self::RejectedDefaultTarget(_) => false,
             Self::ChangeOwner(owner) => owner.can_apply(),
             Self::RowSecurity(change) => change.can_apply() || self.is_skipped(),
             Self::ReplicaIdentity(change) => change.can_apply() || self.is_skipped(),
@@ -892,6 +894,10 @@ impl AlterObjSubCommand {
     pub(crate) fn resolved_owner(owner: &OwnerSpecification) -> Self {
         Self::ChangeOwner(owner.clone())
     }
+    pub(crate) fn rejected_default_target(column: &ColumnName) -> Self {
+        Self::RejectedDefaultTarget(column.clone())
+    }
+
     pub(crate) fn drop_column_default(column: &ColumnName) -> Self {
         Self::DropColumnDefault(column.clone())
     }

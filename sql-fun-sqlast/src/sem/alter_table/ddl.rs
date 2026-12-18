@@ -179,26 +179,29 @@ impl AlterObjSubCommand {
         expr: Option<&AstExpr>,
     ) -> Result<Self, AnalysisError> {
         let name = ColumnName::from(name);
-        let change = match expr {
-            Some(expr) => Self::SetTableColumnDefault(Box::new(
-                DefaultColumnConstraint::from_ast_expression(context, table, &name, expr)?,
-            )),
-            None => Self::drop_column_default(&name),
-        };
         let Some(definition) = context.get_table(table) else {
-            return Ok(Self::Rejected(Box::new(change)));
+            return Ok(Self::rejected_default_target(&name));
         };
         let Some(column) = definition.get_column_def(&name) else {
             context.report_analysis_problem(AnalysisProblem::column_not_found_in_table(
                 table, &name,
             ))?;
-            return Ok(Self::Rejected(Box::new(change)));
+            return Ok(Self::rejected_default_target(&name));
         };
-        let candidate = match &change {
-            Self::SetTableColumnDefault(default) => Some(default.expr()),
-            _ => None,
+        if let Some(problem) = column.default_target_problem() {
+            context
+                .report_analysis_problem(AnalysisProblem::alter_column(table, &name, &problem))?;
+            return Ok(Self::rejected_default_target(&name));
+        }
+        let Some(expr) = expr else {
+            return Ok(Self::drop_column_default(&name));
         };
-        if let Some(problem) = column.default_change_problem(context, candidate)? {
+        let target = column.get_type().cloned();
+        let default = DefaultColumnConstraint::from_ast_expression(context, table, &name, expr)?;
+        let problem =
+            ColumnDefinition::default_expression_problem(target.as_ref(), context, default.expr())?;
+        let change = Self::SetTableColumnDefault(Box::new(default));
+        if let Some(problem) = problem {
             context
                 .report_analysis_problem(AnalysisProblem::alter_column(table, &name, &problem))?;
             return Ok(Self::Rejected(Box::new(change)));

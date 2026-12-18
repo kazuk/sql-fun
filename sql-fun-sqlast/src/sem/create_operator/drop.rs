@@ -93,7 +93,7 @@ impl DropOperator {
     }
 
     /// Whether the statement can update the catalog.
-    pub fn applicable(&self) -> bool {
+    pub const fn applicable(&self) -> bool {
         self.removals.is_some()
     }
 

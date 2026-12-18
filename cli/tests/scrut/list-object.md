@@ -412,7 +412,8 @@ $ cd "$SQL_FUN_API_FIXTURE/list-project"
 >     "$SQL_FUN_BIN" describe-object "$resource_id" |
 >       jq -r '.resource_id,
 >         .definition.attributes.value.relation.value.resource_id,
->         (.dependencies.value[] | .kind, (.resource_id // .owner_resource_id), .name)'
+>         (.dependencies.value[] |
+>           .kind, (.resource_id // .owner_resource_id), .name)'
 >   done
 index:public.bound_target
 table:public.renamed_target

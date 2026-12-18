@@ -549,7 +549,7 @@ fn related_references<'a>(
 
 const fn relation_token(kind: Kind) -> &'static str {
     match kind {
-        Kind::Table => "table",
+        Kind::Table | Kind::ForeignTable => "table",
         Kind::View => "view",
         Kind::MaterializedView => "materialized-view",
         Kind::Sequence => "sequence",
@@ -592,7 +592,12 @@ fn reference(
         DependencyIdentity::OperatorFamily(key) => {
             return Some(object_reference(&operator_family_member::family_id(key)));
         }
-        DependencyIdentity::Index(name) => ("index", name),
+        DependencyIdentity::ForeignTable(id) => ("table", catalog.foreign_table_by_id(*id)?.name()),
+        DependencyIdentity::TextSearchConfiguration(id) => (
+            ListObjectKind::TextSearchConfiguration.resource_token(),
+            catalog.text_search_configuration_by_id(*id)?.name(),
+        ),
+        DependencyIdentity::Index(id) => ("index", catalog.get_index_by_id(*id)?.name()),
         DependencyIdentity::Table(id) | DependencyIdentity::ColumnDefault(id, _) => {
             ("table", catalog.get_table_by_id(*id)?.0)
         }
@@ -649,6 +654,8 @@ fn reference(
         DependencyIdentity::Cast(pair) => return Some(cast_reference(catalog, pair)),
         DependencyIdentity::GeneratedColumn(..)
         | DependencyIdentity::Opaque(_)
+        | DependencyIdentity::Transform(_)
+        | DependencyIdentity::Schema(_)
         | DependencyIdentity::Collation(_)
         | DependencyIdentity::EventTrigger(_)
         | DependencyIdentity::Conversion(_)

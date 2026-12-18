@@ -108,6 +108,7 @@ macro_rules! definition_enum {
         nested: [$($nested:ident),* $(,)?],
         transparent: [$($transparent:ident),* $(,)?],
         unit: [$($unit:ident),* $(,)?]
+        $(, bound: [$($bound:ident),*])?
         $(, tuples: [$($tuple:ident($($item:ident),+)),* $(,)?])? $(,)?
     }) => {
         impl $crate::sem::definition::Definition for $type {
@@ -127,6 +128,7 @@ macro_rules! definition_enum {
                     ),)*
                     $(Self::$transparent(value) => value.serialize_definition(serializer, catalog),)*
                     $(Self::$unit => serializer.serialize_str(stringify!($unit)),)*
+                    $($(Self::$bound(_, value) => $crate::sem::definition::variant(serializer, stringify!($bound), &$crate::sem::definition::DefinitionRef::with_catalog(value, catalog)),)*)?
                     $($(Self::$tuple($($item),+) => $crate::sem::definition::variant(
                         serializer, stringify!($tuple), &($($item,)+),
                     ),)*)?

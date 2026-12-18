@@ -1128,7 +1128,10 @@ mod registered_view_drop_tests {
         let materialized_id =
             DependencyIdentity::View(catalog.get_view_impl(&materialized).unwrap().id());
         let index_id = DependencyIdentity::Index(catalog.get_index_impl(&index).unwrap().id());
-        let index_column = DependencyIdentity::ViewColumn(catalog.get_view_impl(&materialized).unwrap().id(), ColumnName::from("n"));
+        let index_column = DependencyIdentity::ViewColumn(
+            catalog.get_view_impl(&materialized).unwrap().id(),
+            ColumnName::from("n"),
+        );
         let row_type = catalog.bind_type_dependency(&DependencyIdentity::named_type(
             TypeReference::concrete_type_ref(&view, false),
         ));

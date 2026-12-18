@@ -2,11 +2,10 @@ use crate::{
     Api,
     schema_cache::test_helpers::SchemaProject,
     test_helpers::{
-        project_with_database_name,
         assert_family_members, assert_layered_source_locations, assert_materialized_view_metadata,
         assert_operator_class_definition, cast_request, foreign_data_wrapper_project, heavy,
-        materialized_view_request, operator_class_request, sequence_default_project,
-        text_search_template_request, trigger_project,
+        materialized_view_request, operator_class_request, project_with_database_name,
+        sequence_default_project, text_search_template_request, trigger_project,
     },
 };
 use std::sync::{Arc, OnceLock};
@@ -898,7 +897,7 @@ async fn describe_table_dependencies_follow_default_changes() {
             vec![nextval, key, a, b],
         ),
         (
-            "ALTER TABLE public.child ALTER COLUMN y SET DEFAULT 0;",
+            "ALTER TABLE public.child ALTER COLUMN y SET DEFAULT '0'::bigint;",
             1,
             vec![nextval, key, b],
         ),

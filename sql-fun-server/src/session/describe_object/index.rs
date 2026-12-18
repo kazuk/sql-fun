@@ -121,7 +121,7 @@ impl DescribeTarget for IndexTarget<'_> {
     }
 
     fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        let identity = DependencyIdentity::Index(self.index.name().clone());
+        let identity = DependencyIdentity::Index(self.index.id());
         retained_subset(
             self.catalog
                 .direct_dependencies(&identity)
@@ -132,7 +132,7 @@ impl DescribeTarget for IndexTarget<'_> {
     }
 
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        let identity = DependencyIdentity::Index(self.index.name().clone());
+        let identity = DependencyIdentity::Index(self.index.id());
         retained_subset(
             self.catalog
                 .direct_dependents(&identity)

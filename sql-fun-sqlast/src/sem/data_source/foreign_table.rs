@@ -192,3 +192,20 @@ impl ForeignTableDataSource {
         Ok(table.names())
     }
 }
+
+impl crate::sem::definition::Definition for ForeignTableDataSource {
+    fn serialize_definition<S: serde::Serializer>(
+        &self,
+        serializer: S,
+        catalog: crate::sem::definition::Catalog<'_>,
+    ) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct as _;
+        let mut fields = serializer.serialize_struct("ForeignTableDataSource", 2)?;
+        fields.serialize_field("alias", &self.alias)?;
+        let name = catalog
+            .and_then(|c| c.foreign_table_by_id(self.id))
+            .map(|table| table.name());
+        fields.serialize_field("name", &name)?;
+        fields.end()
+    }
+}

@@ -3,16 +3,15 @@
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        AccessMethodInfoRead, BaseParseContext, OperatorInfoRead, OwnershipInfoRead, ParseContext,
-        SchemaFileContext,
+        BaseParseContext, OperatorInfoRead, OwnershipInfoRead, ParseContext, SchemaFileContext,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::dependency::OwnedIndex,
     },
     names::ColumnName,
     sem::{
-        AccessMethodKind, AnalysisError, CreateIndex, IndexElement, MembershipExpr,
-        OperatorIdentity, OwnershipIdentity, SemScalarExpr, SequenceId, TableId, TypeCastExpr,
-        TypeReference, ViewId, cast_resolution::CastResolution, traversal::SemanticVisitor,
+        AnalysisError, CreateIndex, IndexElement, MembershipExpr, OperatorIdentity,
+        OwnershipIdentity, SemScalarExpr, SequenceId, TableId, TypeCastExpr, TypeReference, ViewId,
+        cast_resolution::CastResolution, traversal::SemanticVisitor,
     },
 };
 use std::{collections::HashSet, sync::Arc};
@@ -24,21 +23,6 @@ impl SchemaFileContext {
         }
         self.inner.catalog.store_index(index);
         Ok(())
-    }
-
-    pub(super) fn rename_index_dependencies(
-        &mut self,
-        original: &DependencyIdentity,
-        destination: &DependencyIdentity,
-        replacement: &CreateIndex,
-    ) {
-        let action = Arc::new(OwnedIndex::new(replacement.name().clone()));
-        for edge in self.direct_dependencies(original) {
-            self.register_dependency(
-                edge.target().clone(),
-                DependencyRegistration::new(destination.clone(), edge.kind(), action.clone()),
-            );
-        }
     }
 
     fn register_index_dependencies(&mut self, index: &CreateIndex) -> Result<(), AnalysisError> {
@@ -58,19 +42,14 @@ impl SchemaFileContext {
         } else {
             index.target().view_id().map(DependencyIdentity::View)
         };
-        let index_identity = DependencyIdentity::Index(index.name().clone());
-        let action = Arc::new(OwnedIndex::new(index.name().clone()));
+        let index_identity = DependencyIdentity::Index(index.id());
+        let action = Arc::new(OwnedIndex::new(index.id()));
         let types: Vec<_> = references
             .types
             .iter()
             .filter_map(|ty| self.inner.catalog.catalog_type_dependency(ty))
             .collect();
-        let mut external = references.external;
-        if let Some(method) = self.access_method(index.access_method())
-            && method.kind() == AccessMethodKind::Index
-        {
-            external.push(DependencyIdentity::AccessMethod(method.name().to_owned()));
-        }
+        let external = references.external;
         let has_simple_column =
             index
                 .keys()
@@ -89,6 +68,7 @@ impl SchemaFileContext {
             }
             columns
         };
+        self.register_index_methods(index);
         let mut registered = HashSet::new();
         for target in automatic
             .into_iter()
@@ -275,7 +255,12 @@ mod test_index_dependencies {
         let table = FullName::with_schema("public", "items");
         let table_id = context.get_table_impl(&table).unwrap().id();
         let original = FullName::with_schema("public", "idx_expr");
-        let constant = DependencyIdentity::Index(FullName::with_schema("public", "idx_const"));
+        let constant = DependencyIdentity::Index(
+            context
+                .get_index_impl(&FullName::with_schema("public", "idx_const"))
+                .unwrap()
+                .id(),
+        );
         assert_eq!(
             context.dependency_targets(&constant),
             &[DependencyIdentity::Table(table_id)]
@@ -287,18 +272,14 @@ mod test_index_dependencies {
             context = apply_ownership_sql(context, sql)?.into_context();
         }
         let index = FullName::with_schema("public", "idx_active");
-        let identity = DependencyIdentity::Index(index.clone());
+        let identity = DependencyIdentity::Index(context.get_index_impl(&index).unwrap().id());
         for column in ["id", "extra", "active"] {
             let target = DependencyIdentity::TableColumn(table_id, ColumnName::from(column));
             assert!(context.direct_dependents(&target).iter().any(|edge| {
                 edge.dependent() == &identity && edge.kind() == DependencyKind::Owned
             }));
         }
-        assert!(
-            context
-                .dependency_targets(&DependencyIdentity::Index(original))
-                .is_empty()
-        );
+        assert!(context.get_index_impl(&original).is_none());
         assert!(
             context
                 .dependency_targets(&identity)
@@ -352,7 +333,6 @@ mod test_index_dependencies {
         let original = FullName::with_schema("public", "original");
         let renamed = FullName::with_schema("public", "renamed");
         let index = FullName::with_schema("public", "seq_idx");
-        let identity = DependencyIdentity::Index(index.clone());
         let parent = schema_creation::apply(
             serial::context(),
             "CREATE TABLE public.items (id integer);
@@ -360,6 +340,7 @@ mod test_index_dependencies {
              CREATE INDEX seq_idx ON public.items (('public.original'::regclass));",
         )?
         .freeze();
+        let identity = DependencyIdentity::Index(parent.get_index_impl(&index).unwrap().id());
         let id = parent.get_sequence_impl(&original).unwrap().id();
         let child = schema_creation::apply(
             schema_creation::child(parent.clone()),

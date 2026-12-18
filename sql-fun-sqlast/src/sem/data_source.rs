@@ -526,6 +526,7 @@ crate::sem::definition::definition_enum!(DataSource {
     plain: [CteQuery],
     nested: [
         Table,
+        ForeignTable,
         View,
         JoinExpr,
         MergeRecord,

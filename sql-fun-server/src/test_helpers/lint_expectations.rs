@@ -11,6 +11,10 @@ pub(crate) struct LintProject {
 }
 impl LintProject {
     pub(crate) fn new(declarations: &str) -> Self {
+        Self::with_schema(declarations, "CREATE TABLE retained (id int4, value int4);")
+    }
+
+    pub(crate) fn with_schema(declarations: &str, sql: &str) -> Self {
         let project = SchemaProject::new();
         let metadata_path = project.home().join("Cargo.toml");
         let metadata = std::fs::read_to_string(&metadata_path).unwrap().replace(
@@ -18,7 +22,7 @@ impl LintProject {
             "[package.metadata.database.products]\nlint_configuration = 'lint.toml'",
         );
         std::fs::write(metadata_path, metadata).unwrap();
-        let request = project.rpc_request("CREATE TABLE retained (id int4, value int4);");
+        let request = project.rpc_request(sql);
         let fixture = Self { project, request };
         fixture.configure(declarations);
         fixture

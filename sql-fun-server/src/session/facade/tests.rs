@@ -15,6 +15,49 @@ use std::{
 };
 
 #[tokio::test]
+async fn rename_severity_changes_delivery_only() {
+    use crate::test_helpers::lint_expectations::{LintProject, rpc, rpc_failed};
+    use ::serde_json::json;
+
+    let project = LintProject::with_schema(
+        "",
+        "CREATE TABLE items (id int4); ALTER INDEX items RENAME TO products;",
+    );
+    let api = Api {
+        schema_cache: OnceLock::new(),
+    };
+    let wrapper = SessionWrapper::new();
+    let mut state = SessionState::new(NonZeroUsize::new(8).unwrap());
+    let mut session = Session::new(&wrapper.contexts, &mut state);
+    for severity in ["warning", "error"] {
+        let initialized = session
+            .process_request(&api, &rpc("initialize_schema_context", project.request()))
+            .await
+            .unwrap_or_else(rpc_failed);
+        let problem = &initialized["problems"]["items"][0];
+        assert_eq!(
+            problem["code"], "index_rename_kind_mismatch",
+            "{initialized}"
+        );
+        assert_eq!(problem["severity"], severity);
+        let query = json!({"context_handle":initialized["context_handle"], "query":{"Text":"ALTER INDEX products RENAME TO goods; SELECT id FROM goods; SELECT id FROM products;"}});
+        let response = session
+            .process_request(&api, &rpc("analyze_query", &query))
+            .await
+            .unwrap_or_else(rpc_failed);
+        let items = &response["queries"]["items"];
+        assert_eq!(
+            items[0]["probrems"]["items"][0]["severity"], severity,
+            "{response}"
+        );
+        assert_eq!(items[1]["probrems"]["total_length"], 0, "{response}");
+        assert_eq!(items[1]["result_columns"]["total_length"], 1);
+        assert_ne!(items[2]["probrems"]["total_length"], 0);
+        project.configure("[lint.index_rename_kind_mismatch]\nseverity = 'error'");
+    }
+}
+
+#[tokio::test]
 async fn schema_registrations_own_separate_reusable_analysis_caches() {
     let project = SchemaProject::new();
     let service = project.service();

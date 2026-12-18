@@ -568,9 +568,10 @@ Rust tests cover the retained default URI, executable operands and parameter
 constraints. Development probes on PostgreSQL 15–19 independently checked the
 static/runtime distinction for a single DEFAULT namespace.
 
-Issue #661 uses the `index-rename` project schema on PostgreSQL 17/18/19
+Issues #661 and #1387 use the `index-rename` project schema on PostgreSQL 17/18/19
 in source-tree and installed checks. It exercises renamed and retired names,
-quoted identifiers, destination schemas, collisions, and missing targets.
+quoted identifiers, destination schemas, collisions, missing targets and
+cross-kind table and sequence rename diagnostics.
 Rust schema-chain tests retain search-path precedence, owning constraints,
 foreign-key and replica-identity links, and frozen-layer isolation.
 

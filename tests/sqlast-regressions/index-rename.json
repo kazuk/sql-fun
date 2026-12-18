@@ -80,5 +80,46 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "cross-kind-table",
+    "sql": "ALTER INDEX public.rename_items RENAME TO moved_items",
+    "expected": {
+      "diagnostics": [
+        "index_rename_kind_mismatch"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cross-kind-sequence",
+    "sql": "ALTER INDEX IF EXISTS rename_counter RENAME TO moved_counter",
+    "expected": {
+      "diagnostics": [
+        "index_rename_kind_mismatch"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cross-kind-conflict",
+    "sql": "ALTER INDEX rename_items RENAME TO rename_occupied",
+    "expected": {
+      "diagnostics": [
+        "index_rename_kind_mismatch",
+        "conflicting_creation"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "composite-type-rejected",
+    "sql": "ALTER INDEX IF EXISTS rename_pair RENAME TO new_pair",
+    "expected": {
+      "diagnostics": [
+        "index_invalid_alteration"
+      ],
+      "columns": []
+    }
   }
 ]

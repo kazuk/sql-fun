@@ -118,3 +118,22 @@ configuration errors.
 The rule emits warnings for newly assigned names in SQL analysis. Project
 schema dump warnings are emitted when the dump is read. Cached schema results,
 builtin schemas and extension scripts do not emit these warnings.
+
+## PostgreSQL ALTER INDEX rename
+
+When `ALTER INDEX ... RENAME TO` resolves to a table or sequence, sql-fun
+reports [index_rename_kind_mismatch](diagnostics/index_rename_kind_mismatch.md)
+as a warning by default. To treat this diagnostic as an error, add the
+following to the selected lint file.
+
+```toml
+[lint.index_rename_kind_mismatch]
+severity = "error"
+```
+
+Use `"warning"` or omit the setting for the default classification.
+For example, [sql-fun test](cli/test.md#schema-diagnostics) normally stops
+on an error during schema initialization and continues on a warning.
+Either way, analysis applies a valid rename. A conflicting destination
+still prevents the rename. Older versions that ignore this field cannot
+enforce the requested severity.

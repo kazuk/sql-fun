@@ -14,8 +14,11 @@ use crate::{
         AlterObjSubCommand, AlterSequence, AlterTable, AlterView, AnalysisError, AnalysisProblem,
         ColumnAddition, ColumnAttributeAction, ColumnDrop, ColumnRename, Constraint,
         EngineFeatureValidation, IndexAlteration, Kind, ReplicaIdentityChange, ResolutionFailure,
-        RowSecurityChange, SemAst, SourcePathWithSpan, ViewLike, alter_table::IndexAdoptions,
-        problem::ViewProblem, search_path::expand_relation_search_path,
+        RowSecurityChange, SemAst, SourcePathWithSpan, ViewLike,
+        alter_index::IndexTarget,
+        alter_table::IndexAdoptions,
+        problem::{IndexProblem, ViewProblem},
+        search_path::expand_relation_search_path,
     },
 };
 
@@ -416,7 +419,7 @@ impl RelationAlteration {
                 Self::sequence_from_ast_commands(context, name, syntax_commands, source, if_exists)
             }
             AstAlterRelationKind::Index => {
-                Self::index_from_ast_commands(context, name, syntax_commands, if_exists)
+                Self::index_from_ast_commands(context, name, syntax_commands, if_exists, source)
             }
             AstAlterRelationKind::ForeignTable | AstAlterRelationKind::CompositeType => todo!(),
             AstAlterRelationKind::Domain => Err(AnalysisError::unexpected_input_error(
@@ -430,15 +433,122 @@ impl RelationAlteration {
         name: &FullName,
         syntax_commands: &[AstAlterCommand],
         if_exists: bool,
+        source: Option<&SourcePathWithSpan>,
     ) -> Result<SemAst, AnalysisError> {
+        let target = IndexTarget::resolve(context, name);
+        if let (
+            [command @ AstAlterCommand::Rename(_)],
+            Some(actual @ (Kind::Table | Kind::Sequence)),
+            Some(original),
+        ) = (syntax_commands, target.kind(), target.relation_name())
+        {
+            let mismatch = IndexProblem::rename_kind_mismatch(original, &actual.to_string());
+            context.report_analysis_problem(AnalysisProblem::index(&mismatch))?;
+            if actual == Kind::Sequence {
+                return Self::sequence_from_ast_commands(
+                    context,
+                    original,
+                    syntax_commands,
+                    source,
+                    if_exists,
+                );
+            }
+            let table = TableName::from(original.clone());
+            return Self::table_rename(
+                context,
+                &TableName::from(name.clone()),
+                Some(table),
+                false,
+                command,
+                source,
+            );
+        }
         let mut operations = Vec::new();
         for command in syntax_commands {
             operations.push(IndexAlteration::from_ast_command(command, context)?);
         }
-        let statement = AlterIndex::resolve(context, name, if_exists, &operations)?;
+        let statement = AlterIndex::resolve(context, target, if_exists, &operations)?;
         Ok(SemAst::alter_index(&statement))
     }
+}
 
+#[cfg(test)]
+mod test_index_rename {
+    use crate::{
+        ast::StatementNode,
+        context::ObjectInfoRead as _,
+        names::FullName,
+        sem::{Kind, ParseContext as _, RelationAlteration, problem::IndexProblemKind},
+        test_helpers::{alter_index, ownership::ownership_statement, source_span},
+    };
+
+    #[rstest::rstest]
+    #[case::available("other", None)]
+    #[case::conflict("occupied", Some(Kind::Table))]
+    fn discarded_diagnostics_preserve_rename_decision(
+        #[case] destination: &str,
+        #[case] original_kind: Option<Kind>,
+    ) -> testresult::TestResult {
+        let mut context =
+            alter_index::seed("CREATE TABLE items(id integer); CREATE TABLE occupied(id integer)")?;
+        let sql = format!("ALTER INDEX items RENAME TO {destination}");
+        let StatementNode::AlterRelation(relation) = ownership_statement(&sql)? else {
+            panic!("expected ALTER INDEX");
+        };
+        context.begin_parameter_type_analysis();
+        let result =
+            RelationAlteration::from_ast_inner(&relation, &mut context, Some(&source_span()));
+        let discarded = context.analysis_state_mut().take_problems();
+        assert_eq!(discarded.len(), 1);
+        let statement = context.finish_analysis(result)?;
+        let context = statement.apply_relation_alter(context)?;
+        // Creation conflicts are delivered directly, independently of the queued mismatch.
+        assert_eq!(
+            context.problems().len(),
+            usize::from(original_kind.is_some())
+        );
+        assert_eq!(
+            context.object_kind(&FullName::with_schema("public", "items")),
+            original_kind
+        );
+        assert_eq!(
+            context.object_kind(&FullName::with_schema("public", destination)),
+            Some(Kind::Table)
+        );
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::table("CREATE TABLE items (id integer)", Kind::Table)]
+    #[case::sequence("CREATE SEQUENCE items", Kind::Sequence)]
+    fn applies_native_rename(
+        #[case] declaration: &str,
+        #[case] kind: Kind,
+    ) -> testresult::TestResult {
+        let context = alter_index::seed(declaration)?;
+        let context =
+            alter_index::statement(context, "ALTER INDEX IF EXISTS items RENAME TO other")?
+                .into_context();
+        let [problem] = context.problems() else {
+            panic!("expected mismatch warning")
+        };
+        assert_eq!(
+            problem.index_problem().unwrap().kind(),
+            IndexProblemKind::RenameKindMismatch
+        );
+        assert_eq!(
+            context.object_kind(&FullName::with_schema("public", "items")),
+            None
+        );
+        assert_eq!(
+            context.object_kind(&FullName::with_schema("public", "other")),
+            Some(kind)
+        );
+        Ok(())
+    }
+}
+
+impl RelationAlteration {
     pub(crate) fn table_from_ast_commands(
         context: &mut impl ParseContext,
         name: &FullName,
@@ -590,9 +700,6 @@ impl RelationAlteration {
         context: &mut impl ParseContext,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<SemAst, AnalysisError> {
-        let Some(source) = source else {
-            return AnalysisError::raise_unexpected_none("table rename source");
-        };
         let [command] = ast.commands().as_slice() else {
             return AnalysisError::raise_unexpected_input("table rename must stand alone");
         };
@@ -612,7 +719,21 @@ impl RelationAlteration {
         if target.is_none() && !skipped {
             context.report_analysis_problem(AnalysisProblem::relation_not_found(&requested))?;
         }
-        let original = target.as_ref().unwrap_or(&requested).full_name();
+        Self::table_rename(context, &requested, target, skipped, command, source)
+    }
+
+    fn table_rename(
+        context: &mut impl ParseContext,
+        requested: &TableName,
+        target: Option<TableName>,
+        skipped: bool,
+        command: &AstAlterCommand,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Result<SemAst, AnalysisError> {
+        let Some(source) = source else {
+            return AnalysisError::raise_unexpected_none("table rename source");
+        };
+        let original = target.as_ref().unwrap_or(requested).full_name();
         let destination = AlterTable::rename_destination_from_ast(command, original)?;
         destination
             .full_name()
@@ -634,7 +755,7 @@ impl RelationAlteration {
             false
         };
         Ok(SemAst::alter_table(
-            &AlterTable::table_rename(&requested, target.as_ref(), &destination, permitted, source)
+            &AlterTable::table_rename(requested, target.as_ref(), &destination, permitted, source)
                 .with_missing_target_skip(skipped),
         ))
     }

@@ -1,5 +1,6 @@
 //! Loads immutable lint definitions without interpreting their semantic applicability.
 
+use crate::analysis_problem::{AnalysisProblem, DiagnosticSeverity, IndexProblemKind};
 use std::{
     error::Error as StdError,
     path::{Path, PathBuf},
@@ -18,6 +19,20 @@ struct LintItems {
     deprecated: Vec<DeprecatedLintItem>,
     #[serde(default)]
     long_identifier: LongIdentifierLint,
+    #[serde(default)]
+    index_rename_kind_mismatch: RenameMismatchLint,
+}
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+struct RenameMismatchLint {
+    severity: Option<RenameSeverity>,
+}
+
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum RenameSeverity {
+    Warning,
+    Error,
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize)]
@@ -28,6 +43,22 @@ struct LongIdentifierLint {
 }
 
 impl LintConfigurations {
+    /// Classify a completed diagnostic for delivery without changing SQL analysis.
+    #[must_use]
+    pub fn diagnostic_severity(&self, problem: &AnalysisProblem) -> DiagnosticSeverity {
+        if matches!(
+            self.lint.index_rename_kind_mismatch.severity,
+            Some(RenameSeverity::Error)
+        ) && problem
+            .index_problem()
+            .is_some_and(|index| index.kind() == IndexProblemKind::RenameKindMismatch)
+        {
+            DiagnosticSeverity::Error
+        } else {
+            problem.severity()
+        }
+    }
+
     /// Load an explicitly selected file. An existing empty file has no definitions.
     ///
     /// # Errors

@@ -4983,21 +4983,23 @@ impl SchemaFileContext {
         let target = index.target();
         let identity = DependencyIdentity::Index(index.id());
         let removal = Arc::new(OwnedIndex(index.id()));
-        let normal =
-            DependencyRegistration::new(identity.clone(), DependencyKind::Normal, removal.clone());
-        let class_edge = match (target.table_id(), index.owning_constraint()) {
+        let normal = match (target.table_id(), index.owning_constraint()) {
             (Some(id), Some(name)) => DependencyRegistration::new(
                 identity.clone(),
                 DependencyKind::Normal,
                 Arc::new(DependentTableConstraint(id, name.to_owned())),
             )
             .with_removal_target(DependencyIdentity::Constraint(id, name.to_owned())),
-            _ => normal.clone(),
+            _ => DependencyRegistration::new(
+                identity.clone(),
+                DependencyKind::Normal,
+                removal.clone(),
+            ),
         };
         for name in index.operator_classes() {
             self.register_dependency(
                 DependencyIdentity::OperatorClass(name.clone(), index.access_method().to_owned()),
-                class_edge.clone(),
+                normal.clone(),
             );
         }
         if let Some(method) = self.access_method(index.access_method())
@@ -5020,6 +5022,119 @@ impl SchemaFileContext {
         } else if let Some(id) = target.view_id() {
             self.register_dependency(DependencyIdentity::View(id), action);
         }
+    }
+}
+
+#[cfg(test)]
+mod test_index_access_method {
+    use crate::{
+        context::{
+            AccessMethodInfoRead, ExtensionInfoRead, IndexInfoRead, ParseContext, TableInfoRead,
+        },
+        names::{FullName, SchemaName},
+        sem::PgBuiltInType,
+        test_helpers::{
+            conflict_masters::Masters,
+            schema_creation::{apply, child},
+        },
+    };
+
+    #[rstest::rstest]
+    #[case::unique("UNIQUE", false)]
+    #[case::primary("PRIMARY KEY", false)]
+    #[case::protected_builtin("UNIQUE", true)]
+    fn cascade_respects_index_ownership(
+        #[case] kind: &str,
+        #[case] builtin: bool,
+    ) -> testresult::TestResult {
+        let mut types = Masters::new().context();
+        types.setup_type(PgBuiltInType::int4());
+        let mut methods = child(types.freeze());
+        if builtin {
+            methods.enter_builtin_snapshot();
+        }
+        let methods = apply(
+            methods,
+            "CREATE ACCESS METHOD btree TYPE INDEX HANDLER bthandler;",
+        )?;
+        let mut extension = child(methods.freeze());
+        extension.enter_extension_script("probe", Some("public"));
+        let extension = apply(
+            extension,
+            "CREATE ACCESS METHOD other_method TYPE INDEX HANDLER hashhandler;",
+        )?;
+        let mut project = child(extension.freeze());
+        project.set_search_path(&[SchemaName::from("public")]);
+        let project = apply(
+            project,
+            &format!(
+                "ALTER EXTENSION probe ADD ACCESS METHOD btree;
+             CREATE TABLE t(i integer NOT NULL);
+             CREATE INDEX standalone ON t(i);
+             CREATE UNIQUE INDEX ix ON t(i);
+             ALTER TABLE t ADD CONSTRAINT adopted {kind} USING INDEX ix;
+             CREATE TABLE r(i integer, CONSTRAINT fk FOREIGN KEY(i) REFERENCES t(i));"
+            ),
+        )?;
+        assert!(project.problems().is_empty(), "{:?}", project.problems());
+        let adopted = FullName::with_schema("public", "adopted");
+        let standalone = FullName::with_schema("public", "standalone");
+        let table = FullName::with_schema("public", "t");
+        let referencing = FullName::with_schema("public", "r");
+        assert_eq!(
+            project
+                .get_index_impl(&adopted)
+                .unwrap()
+                .owning_constraint(),
+            Some("adopted")
+        );
+        assert!(project.get_index_impl(&standalone).is_some());
+        assert!(
+            project
+                .get_table_impl(&referencing)
+                .unwrap()
+                .constraint("fk")
+                .is_some()
+        );
+
+        let result = apply(project, "DROP EXTENSION probe CASCADE;")?;
+        if builtin {
+            assert_eq!(result.problems().len(), 1);
+            assert_eq!(
+                result.problems()[0].code(),
+                "drop_extension_unsupported_removal"
+            );
+        } else {
+            assert!(result.problems().is_empty(), "{:?}", result.problems());
+        }
+        assert_eq!(result.extension_exists("probe"), builtin);
+        assert_eq!(result.access_method("btree").is_some(), builtin);
+        assert_eq!(result.get_index_impl(&standalone).is_some(), builtin);
+        assert_eq!(result.get_index_impl(&adopted).is_some(), builtin);
+        assert_eq!(
+            result
+                .get_table_impl(&table)
+                .unwrap()
+                .constraint("adopted")
+                .is_some(),
+            builtin
+        );
+        assert_eq!(
+            result
+                .get_table_impl(&referencing)
+                .unwrap()
+                .constraint("fk")
+                .is_some(),
+            builtin
+        );
+        if !builtin {
+            let reused = apply(
+                result,
+                "ALTER TABLE t ADD CONSTRAINT adopted CHECK (i IS NOT NULL);",
+            )?;
+            assert!(reused.problems().is_empty(), "{:?}", reused.problems());
+        }
+        Ok(())
     }
 }
 

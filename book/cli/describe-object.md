@@ -34,7 +34,10 @@ and extension membership. An omitted owner in the SQL can leave `owner`
 null. The command does not guess the role that ran the statement.
 
 `definition.children.value` lists statements embedded in `CREATE SCHEMA`
-in declaration order. An empty list can also mean that all objects were
+in declaration order. If a statement has no resolved definition, its
+position is marked `unknown` and the list status is `partial`. For example,
+`CREATE TABLE IF NOT EXISTS` can skip an existing table. An empty list
+can also mean that all objects were
 created separately. Use `sql-fun list-object --schema 'My.Schema'` to
 browse current objects. Schema creation and alteration locations and
 dependents are unavailable. Dependencies are partial when an extension

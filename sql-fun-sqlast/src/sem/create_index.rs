@@ -122,6 +122,14 @@ enum IndexOperatorClass {
 }
 
 impl IndexOperatorClass {
+    fn explicit(binding: CatalogNameLookup) -> Box<Self> {
+        Box::new(Self::Explicit(binding))
+    }
+
+    fn default_class(name: FullName) -> Box<Self> {
+        Box::new(Self::Default(name))
+    }
+
     const fn resolved_name(&self) -> Option<&FullName> {
         match self {
             Self::Explicit(binding) => binding.resolved_name(),

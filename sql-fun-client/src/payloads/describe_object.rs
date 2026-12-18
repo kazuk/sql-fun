@@ -10,8 +10,12 @@ mod function;
 mod index;
 mod operator;
 mod operator_class;
+mod operator_family;
 mod operator_family_member;
 pub use self::operator_class::{DescribeOperatorClassAttributes, DescribeOperatorClassDefinition};
+pub use self::operator_family::{
+    DescribeOperatorFamilyAttributes, DescribeOperatorFamilyDefinition,
+};
 pub use self::operator_family_member::{
     DescribeOperatorFamilyMember, DescribeOperatorFamilyMemberKind,
 };
@@ -422,6 +426,8 @@ pub enum DescribeDefinition {
     Function(DescribeFunctionDefinition),
     /// An operator class scoped to an index access method.
     OperatorClass(DescribeOperatorClassDefinition),
+    /// An operator family scoped to an index access method.
+    OperatorFamily(DescribeOperatorFamilyDefinition),
     /// An exact operator overload.
     Operator(DescribeOperatorDefinition),
     /// A declared conversion between two types.

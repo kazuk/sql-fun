@@ -9,6 +9,7 @@ mod function;
 mod index;
 mod operator;
 mod operator_class;
+mod operator_family;
 mod operator_family_member;
 mod privilege;
 mod rule;
@@ -132,6 +133,12 @@ fn describe(
             wire,
             &function::AggregateTarget::new(catalog, name, &routine),
         )),
+        (ResourceKey::OperatorFamily(..), ResolvedTarget::OperatorFamily(family)) => {
+            Some(assemble(
+                wire,
+                &operator_family::OperatorFamilyTarget::new(catalog, family),
+            ))
+        }
         (ResourceKey::OperatorClass(..), ResolvedTarget::OperatorClass(class)) => Some(assemble(
             wire,
             &operator_class::OperatorClassTarget::new(catalog, class),
@@ -255,6 +262,7 @@ mod test_sqlite_description {
                 kind,
                 NamedCatalogKind::TextSearchDictionary
                     | NamedCatalogKind::OperatorClass(_)
+                    | NamedCatalogKind::OperatorFamily(_)
                     | NamedCatalogKind::Schema
                     | NamedCatalogKind::Rule(_)
                     | NamedCatalogKind::AccessMethod
@@ -273,6 +281,13 @@ mod test_sqlite_description {
             describe(
                 catalog.base_context(),
                 "operator-class:pg_catalog.int4_ops:btree"
+            )
+            .is_err()
+        );
+        assert!(
+            describe(
+                catalog.base_context(),
+                "operator-family:pg_catalog.integer_ops:btree"
             )
             .is_err()
         );

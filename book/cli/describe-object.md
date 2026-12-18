@@ -306,6 +306,25 @@ the information was unavailable. A false flag is a recorded value.
 Operator source locations and ALTER history are unavailable. Direct dependency
 lists can be incomplete and are unavailable for postfix operators.
 
+## Operator families
+
+Copy the entire PostgreSQL family ID, including the access method. Two
+methods can have families with the same qualified name.
+
+```sh
+sql-fun list-object --schema-level builtin --kind operator-family
+sql-fun describe-object --schema-level builtin 'operator-family:pg_catalog.integer_ops:btree'
+```
+
+The attributes give the qualified name and access method. Children include
+strategy operators and support functions across all classes in the family,
+including members added directly to the family. Each entry gives the member
+name, slot number and left and right slot types. Ordering operators also
+identify their ordering family. An empty list means the family has no members.
+
+Creation and alteration locations are unavailable. Dependency lists can be
+incomplete. SQLite has no operator families.
+
 ## Operator classes
 
 PostgreSQL can use the same class name for different index access methods.

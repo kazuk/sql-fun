@@ -16,6 +16,10 @@ this way. Dropping an independent membership leaves the operator or routine
 itself available. If any requested change fails, the entire statement leaves
 the family unchanged.
 
+PostgreSQL accepts standalone `DROP OPERATOR FAMILY name USING method`.
+Schema initialization in sql-fun fails on this statement
+([#1697](https://github.com/kazuk/sql-fun/issues/1697)).
+
 An operator family can be added to or detached from an extension with
 `ALTER EXTENSION … ADD/DROP OPERATOR FAMILY … USING …`. When a
 [DROP TABLE cascade](drop-table.md) removes the extension, its operator

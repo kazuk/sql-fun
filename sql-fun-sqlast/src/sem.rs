@@ -41,8 +41,8 @@ mod create_text_search_template;
 pub use create_operator_class::{ClassFailure, CreateOperatorClass};
 pub(crate) mod operator_family;
 pub use operator_family::{
-    AlterOperatorFamily, CreateOperatorFamily, OperatorClassMember, OperatorFamily,
-    OperatorFamilyKey,
+    AlterOperatorFamily, CreateOperatorFamily, OperatorFamily, OperatorFamilyKey,
+    OperatorFamilyMember,
 };
 mod create_base_type;
 pub use self::create_base_type::{

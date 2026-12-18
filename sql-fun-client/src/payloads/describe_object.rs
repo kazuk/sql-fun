@@ -10,9 +10,10 @@ mod function;
 mod index;
 mod operator;
 mod operator_class;
-pub use self::operator_class::{
-    DescribeOperatorClassAttributes, DescribeOperatorClassDefinition, DescribeOperatorClassMember,
-    DescribeOperatorClassMemberKind,
+mod operator_family_member;
+pub use self::operator_class::{DescribeOperatorClassAttributes, DescribeOperatorClassDefinition};
+pub use self::operator_family_member::{
+    DescribeOperatorFamilyMember, DescribeOperatorFamilyMemberKind,
 };
 mod privilege;
 mod rule;

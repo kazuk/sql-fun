@@ -258,10 +258,61 @@ pub(crate) fn operator_class_request() -> (SchemaProject, ::serde_json::Value) {
         CREATE OPERATOR FAMILY public.shared USING first_am;
         CREATE FUNCTION public.compare(integer,integer) RETURNS integer AS 'fixture' LANGUAGE C;
         CREATE OPERATOR CLASS public."A.B" DEFAULT FOR TYPE integer USING first_am FAMILY public.shared AS
-            FUNCTION 1 public.compare(integer,integer), OPERATOR 2 pg_catalog.= (integer,integer);
+            FUNCTION 1 public.compare(integer,integer), OPERATOR 2 pg_catalog.= (integer,integer) FOR ORDER BY pg_catalog.integer_ops;
         CREATE OPERATOR CLASS other."A.B" FOR TYPE integer USING first_am FAMILY public.shared AS
             OPERATOR 3 pg_catalog.< (integer,integer);
         CREATE OPERATOR CLASS public."A.B" FOR TYPE integer USING "second.am" AS STORAGE public.key_type;
     "#);
     (project, request)
+}
+
+/// Check ownership and retained slot metadata for the shared family fixture.
+pub(crate) fn assert_operator_class_definition(result: &::serde_json::Value, numbers: &[i32]) {
+    let definition = &result["definition"];
+    assert_eq!(definition["kind"], "OperatorClass");
+    let attrs = &definition["attributes"]["value"];
+    assert_eq!(attrs["default"], numbers.len() == 2);
+    assert_eq!(
+        attrs["input_type"],
+        ::serde_json::json!(["pg_catalog", "int4"])
+    );
+    let children = definition["children"]["value"].as_array().unwrap();
+    assert_eq!(
+        children
+            .iter()
+            .map(|child| &child["number"])
+            .collect::<Vec<_>>(),
+        numbers,
+        "{result}"
+    );
+    if numbers.len() == 2 {
+        assert_eq!(children[0]["kind"], "Operator");
+        assert_eq!(
+            children[0]["order_family"],
+            "operator-family:pg_catalog.integer_ops:btree"
+        );
+        assert!(children[1]["order_family"].is_null());
+        assert_eq!(children[1]["kind"], "Function");
+        assert_eq!(
+            children[1]["name"],
+            ::serde_json::json!(["public", "compare"])
+        );
+    }
+    if numbers.is_empty() {
+        assert_eq!(
+            attrs["storage"],
+            ::serde_json::json!(["public", "key_type"])
+        );
+        assert_eq!(attrs["access_method"], "second.am");
+    } else {
+        assert!(attrs["storage"].is_null());
+        assert_eq!(attrs["family"], "operator-family:public.shared:first_am");
+        assert!(
+            result["dependencies"]["value"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|edge| edge["resource_id"] == attrs["family"])
+        );
+    }
 }

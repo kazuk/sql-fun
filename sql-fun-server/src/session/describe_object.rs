@@ -8,6 +8,7 @@ mod foreign_server;
 mod function;
 mod index;
 mod operator;
+mod operator_class;
 mod privilege;
 mod rule;
 mod sequence;
@@ -124,6 +125,10 @@ fn describe(
         (_, ResolvedTarget::Routine(RoutineKind::Aggregate, name, routine)) => Some(assemble(
             wire,
             &function::AggregateTarget::new(catalog, name, &routine),
+        )),
+        (ResourceKey::OperatorClass(..), ResolvedTarget::OperatorClass(class)) => Some(assemble(
+            wire,
+            &operator_class::OperatorClassTarget::new(catalog, class),
         )),
         (ResourceKey::Operator(..), operator) => {
             operator::OperatorTarget::from_resolved(catalog, &operator)
@@ -243,6 +248,7 @@ mod test_sqlite_description {
             assert!(!matches!(
                 kind,
                 NamedCatalogKind::TextSearchDictionary
+                    | NamedCatalogKind::OperatorClass(_)
                     | NamedCatalogKind::Rule(_)
                     | NamedCatalogKind::AccessMethod
                     | NamedCatalogKind::ForeignDataWrapper
@@ -256,6 +262,13 @@ mod test_sqlite_description {
             panic!("unexpected dictionary in SQLite");
         };
         assert_eq!(::serde_json::to_value(error).unwrap()["code"], -32054);
+        assert!(
+            describe(
+                catalog.base_context(),
+                "operator-class:pg_catalog.int4_ops:btree"
+            )
+            .is_err()
+        );
         assert!(describe(catalog.base_context(), "text-search-template:public.plain").is_err());
         assert!(
             describe(
@@ -544,6 +557,12 @@ fn reference(
                 ),
             ));
         }
+        DependencyIdentity::OperatorClass(name, method) => {
+            return Some(object_reference(&operator_class::class_id(name, method)));
+        }
+        DependencyIdentity::OperatorFamily(key) => {
+            return Some(object_reference(&operator_class::family_id(key)));
+        }
         DependencyIdentity::Index(name) => ("index", name),
         DependencyIdentity::Table(id) | DependencyIdentity::ColumnDefault(id, _) => {
             ("table", catalog.get_table_by_id(*id)?.0)
@@ -606,10 +625,8 @@ fn reference(
         | DependencyIdentity::Conversion(_)
         | DependencyIdentity::TextSearchParser(_)
         | DependencyIdentity::UserMapping(_)
-        | DependencyIdentity::OperatorFamily(_)
         | DependencyIdentity::OperatorFamilySortMembers(_)
-        | DependencyIdentity::InlineCheck(..)
-        | DependencyIdentity::OperatorClass(..) => return None,
+        | DependencyIdentity::InlineCheck(..) => return None,
         DependencyIdentity::Trigger(identity) => return trigger_reference(catalog, identity),
     };
     Some(DescribeReference::Object(DescribeObjectReference::from(
@@ -651,7 +668,11 @@ fn attachment_reference(
     name: &FullName,
 ) -> DescribeReference {
     let id = named_resource_id(kind, wire.resource_token(), name);
-    DescribeReference::Object(DescribeObjectReference::from(id.as_str()))
+    object_reference(&id)
+}
+
+fn object_reference(id: &str) -> DescribeReference {
+    DescribeReference::Object(DescribeObjectReference::from(id))
 }
 
 fn table_column_reference(
@@ -773,6 +794,34 @@ mod tests {
             panic!("language descriptions have no provider");
         };
         assert_eq!(::serde_json::to_value(error).unwrap()["code"], -32031);
+    }
+
+    #[tokio::test]
+    async fn describe_operator_class_reference_preserves_the_family_dependent() {
+        let project = SchemaProject::new();
+        std::fs::write(project.builtin_sql(), r#"
+            CREATE ACCESS METHOD "test.am" TYPE INDEX HANDLER idx;
+            CREATE OPERATOR CLASS public."my.class" FOR TYPE integer USING "test.am" AS STORAGE integer;
+        "#).unwrap();
+        let schema = project.initialized_schema(&project.service()).await;
+        let catalog = schema.base_context();
+        let family =
+            DependencyIdentity::OperatorFamily(::sql_fun_sqlast::sem::OperatorFamilyKey::new(
+                FullName::with_schema("public", "my.class"),
+                "test.am",
+            ));
+        let edges = catalog.direct_dependents(&family);
+        let [edge] = edges.as_slice() else {
+            panic!("expected one dependent class")
+        };
+        let Some(DescribeReference::Object(object)) = reference(catalog, edge.dependent()) else {
+            panic!("expected a class resource");
+        };
+        assert_eq!(
+            object.resource_id(),
+            "operator-class:public.my%2Eclass:test%2Eam"
+        );
+        assert!(describe(catalog, object.resource_id()).is_ok());
     }
 
     struct RetainedTable;

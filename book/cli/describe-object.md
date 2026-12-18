@@ -199,6 +199,27 @@ schema context initialization is tracked in [#1448][sqlite-initialization].
 
 [sqlite-initialization]: https://github.com/kazuk/sql-fun/issues/1448
 
+## Materialized views
+
+Use `sql-fun list-object --kind materialized-view` to find the ID. For
+example, to inspect the PostgreSQL materialized view `public."item.summary"`,
+run `sql-fun describe-object 'materialized-view:public.item%2Esummary'`.
+
+Read `definition.children.value.columns` in output order. Each column includes
+its effective name, resolved type and defining expression where available.
+The retained query is in `definition.children.value.query`, using the same
+structure as [ordinary views](#ordinary-views).
+
+The attributes include whether CREATE specified `IF NOT EXISTS`, the retained
+owner, replica identity and recorded GRANT and REVOKE declarations. An explicit
+`USING` clause supplies an `access_method.resource_id`. Without that clause,
+`access_method` is null. The description cannot tell you whether the view is
+currently populated or when it was last refreshed.
+
+Use the CREATE and ALTER locations to find the defining statements. Check the
+status of dependencies and dependents before relying on the lists. A
+`partial` list shows only the relationships retained by schema analysis.
+
 ## Sequences
 
 For a `sequence:` resource ID, the attributes include temporary status,

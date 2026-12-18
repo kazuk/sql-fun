@@ -379,3 +379,81 @@ pub(crate) fn assert_operator_class_definition(result: &::serde_json::Value, num
         );
     }
 }
+
+pub(crate) fn assert_materialized_view_metadata(result: &::serde_json::Value) {
+    let definition = &result["definition"];
+    assert_eq!(definition["kind"], "MaterializedView");
+    let attributes = &definition["attributes"]["value"];
+    assert_eq!(attributes["if_not_exists"], true);
+    assert_eq!(
+        attributes["access_method"]["resource_id"],
+        "access-method:Store%2EA"
+    );
+    assert_eq!(attributes["owner"], "CURRENT_USER");
+    assert_eq!(attributes["replica_identity"]["mode"], "default");
+    assert_eq!(
+        attributes["privilege_declarations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let children = &definition["children"]["value"];
+    let columns = &children["columns"];
+    assert_eq!(columns[0]["name"], "amount");
+    assert_eq!(columns[1]["name"], "item_id");
+    assert_eq!(
+        columns[0]["sql_type"]["resource_id"],
+        "type:pg_catalog.int4"
+    );
+    assert!(columns[0]["expression"].is_object());
+    assert!(columns[0].get("default").is_none());
+    assert!(children["query"].is_object());
+    for (category, id) in [
+        ("dependencies", "table:public.items"),
+        ("dependents", "view:public.consumer"),
+        ("dependents", "index:public.lookup"),
+    ] {
+        assert_eq!(result[category]["status"], "partial");
+        assert!(
+            result[category]["value"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["resource_id"] == id),
+            "{result}"
+        );
+    }
+}
+
+pub(crate) fn materialized_view_request(
+    create: &str,
+    alter: &str,
+) -> (SchemaProject, ::serde_json::Value) {
+    let project = SchemaProject::new();
+    std::fs::write(
+        project.builtin_sql(),
+        format!(
+            r#"
+        CREATE ACCESS METHOD "Store.A" TYPE TABLE HANDLER handler;
+        CREATE TABLE public.items (id int4, quantity int4);
+        {create};
+        CREATE MATERIALIZED VIEW public.removed AS SELECT id FROM public.items;
+        CREATE MATERIALIZED VIEW public.reused AS SELECT id FROM public.items;
+    "#
+        ),
+    )
+    .unwrap();
+    let request = project.rpc_request(&format!(
+        r#"
+        {alter};
+        GRANT SELECT ON public."item.summary" TO PUBLIC;
+        CREATE VIEW public.consumer AS SELECT amount FROM public."item.summary";
+        CREATE INDEX lookup ON public."item.summary" (amount);
+        DROP MATERIALIZED VIEW public.removed;
+        DROP MATERIALIZED VIEW public.reused;
+        CREATE MATERIALIZED VIEW public.reused AS SELECT 1 AS replacement;
+    "#
+    ));
+    (project, request)
+}

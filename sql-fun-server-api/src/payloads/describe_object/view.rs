@@ -1,6 +1,6 @@
 use crate::payloads::{
     DescribeDefinition, DescribeMetadata, DescribePrivilegeDeclaration, DescribeReference,
-    DescribeTypeReference,
+    DescribeReplicaIdentity, DescribeTypeReference,
 };
 use ::serde_json::Value;
 
@@ -42,6 +42,83 @@ impl
             attributes,
             children,
         })
+    }
+}
+
+/// Typed definition of a materialized view.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+pub struct DescribeMaterializedViewDefinition {
+    attributes: DescribeMetadata<DescribeMaterializedViewAttributes>,
+    children: DescribeMetadata<DescribeViewQuery>,
+}
+
+impl DescribeMaterializedViewDefinition {
+    /// Read retained view attributes.
+    #[must_use]
+    pub const fn attributes(&self) -> &DescribeMetadata<DescribeMaterializedViewAttributes> {
+        &self.attributes
+    }
+
+    /// Read the retained view query and output columns.
+    #[must_use]
+    pub const fn children(&self) -> &DescribeMetadata<DescribeViewQuery> {
+        &self.children
+    }
+}
+
+impl
+    From<(
+        DescribeMetadata<DescribeMaterializedViewAttributes>,
+        DescribeMetadata<DescribeViewQuery>,
+    )> for DescribeDefinition
+{
+    fn from(
+        (attributes, children): (
+            DescribeMetadata<DescribeMaterializedViewAttributes>,
+            DescribeMetadata<DescribeViewQuery>,
+        ),
+    ) -> Self {
+        Self::MaterializedView(DescribeMaterializedViewDefinition {
+            attributes,
+            children,
+        })
+    }
+}
+
+/// Retained materialized view properties.
+#[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
+#[derive(::serde::Serialize, ::serde::Deserialize, ::derive_getters::Getters)]
+pub struct DescribeMaterializedViewAttributes {
+    /// Whether the defining statement specified IF NOT EXISTS.
+    if_not_exists: bool,
+    /// Resource ID of the explicitly selected table access method.
+    access_method: Option<DescribeReference>,
+    /// Retained owner name or session keyword.
+    owner: Option<String>,
+    /// Effective replica identity.
+    replica_identity: DescribeReplicaIdentity,
+    /// Recorded GRANT and REVOKE declarations in application order.
+    privilege_declarations: Vec<DescribePrivilegeDeclaration>,
+}
+
+impl DescribeMaterializedViewAttributes {
+    /// Construct from the retained materialized view definition.
+    #[must_use]
+    pub const fn new(
+        if_not_exists: bool,
+        access_method: Option<DescribeReference>,
+        owner: Option<String>,
+        replica_identity: DescribeReplicaIdentity,
+        privilege_declarations: Vec<DescribePrivilegeDeclaration>,
+    ) -> Self {
+        Self {
+            if_not_exists,
+            access_method,
+            owner,
+            replica_identity,
+            privilege_declarations,
+        }
     }
 }
 

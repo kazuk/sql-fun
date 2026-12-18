@@ -22,8 +22,8 @@ use crate::{
         CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateForeignDataWrapper,
         CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
         CreateTableAs, CreateTrigger, CreateView, CursorInfo, DataSource, DropCollation,
-        DropExtension, DropOperatorFamily, DropSchema, DropSequence, DropTable, DropType, DropView,
-        EventTriggerChange, EventTriggerDefinition, ExtensionMembershipChange,
+        DropExtension, DropIndex, DropOperatorFamily, DropSchema, DropSequence, DropTable,
+        DropType, DropView, EventTriggerChange, EventTriggerDefinition, ExtensionMembershipChange,
         ForeignServerDefinition, FromClause, FunctionOverloadCollection, FunctionParam,
         InsertArbiter, InsertInferenceModifiers, Kind, OperatorClassDefinition, OperatorDefinition,
         OperatorFamily, OverloadVariant, OwnedObjectDefinition, OwnershipIdentity,
@@ -1292,6 +1292,9 @@ impl ParseContext for TestParseContext {
     }
 
     fn apply_drop_extension(self, _statement: &DropExtension) -> Result<Self, AnalysisError> {
+        todo!()
+    }
+    fn apply_drop_index(self, _statement: &DropIndex) -> Result<Self, AnalysisError> {
         todo!()
     }
     fn apply_drop_schema(self, _statement: &DropSchema) -> Result<Self, AnalysisError> {

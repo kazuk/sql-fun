@@ -1,0 +1,124 @@
+[
+  {
+    "name": "missing",
+    "sql": "DROP INDEX absent",
+    "expected": {
+      "diagnostics": [
+        "drop_index_missing"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "skip",
+    "sql": "DROP INDEX IF EXISTS absent, extra",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "wrong-kind",
+    "sql": "DROP INDEX IF EXISTS parent_item",
+    "expected": {
+      "diagnostics": [
+        "drop_index_wrong_kind"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "qualified",
+    "sql": "DROP INDEX later.parent_item",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "adopted",
+    "sql": "DROP INDEX adopted_key CASCADE",
+    "expected": {
+      "diagnostics": [
+        "drop_index_constraint_owned"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "default",
+    "sql": "DROP INDEX item_key",
+    "expected": {
+      "diagnostics": [
+        "drop_index_dependency"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "restrict",
+    "sql": "DROP INDEX extra, item_key RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "drop_index_dependency"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cascade",
+    "sql": "DROP INDEX item_key CASCADE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "concurrent",
+    "sql": "DROP INDEX CONCURRENTLY extra",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "multiple",
+    "sql": "DROP INDEX CONCURRENTLY extra, item_key",
+    "expected": {
+      "diagnostics": [
+        "drop_index_concurrent"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "concurrent-cascade",
+    "sql": "DROP INDEX CONCURRENTLY extra CASCADE",
+    "expected": {
+      "diagnostics": [
+        "drop_index_concurrent"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "database",
+    "sql": "DROP INDEX IF EXISTS other_db.public.extra",
+    "expected": {
+      "diagnostics": [
+        "drop_index_cross_database"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "partitioned",
+    "sql": "DROP INDEX CONCURRENTLY parts_key",
+    "expected": {
+      "diagnostics": [
+        "drop_index_concurrent"
+      ],
+      "columns": []
+    }
+  }
+]

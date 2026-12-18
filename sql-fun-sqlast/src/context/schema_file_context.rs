@@ -32,7 +32,7 @@ use crate::{
         CastDefinition, CatalogNameLookup, CollationDefinition, Comment, ConflictArbiterInference,
         CreateExtension, CreateForeignDataWrapper, CreateFunction, CreateIndex, CreateOperator,
         CreateRule, CreateSchema, CreateTrigger, CursorInfo, DatabaseCollation, DropCast,
-        DropCollation, DropExtension, DropOperator, DropOperatorFamily, DropSchema,
+        DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorFamily, DropSchema,
         EventTriggerDefinition, ExtensionMembershipChange, ForeignServerDefinition,
         FunctionTombstone, ImplicitChange, InsertConflict, Kind, LanguageDefinition,
         ObjectPrivilegeChange, OperatorClassDefinition, OperatorDefinition, OperatorFamily,
@@ -1850,6 +1850,15 @@ impl ParseContext for SchemaFileContext {
             removals.apply(
                 &mut self,
                 DependencyRemovalSource::from_extension_drop(statement),
+            )?;
+        }
+        Ok(self)
+    }
+    fn apply_drop_index(mut self, statement: &DropIndex) -> Result<Self, AnalysisError> {
+        if let Some(removals) = statement.removals() {
+            removals.apply(
+                &mut self,
+                DependencyRemovalSource::from_index_drop(statement),
             )?;
         }
         Ok(self)

@@ -381,6 +381,7 @@ pub(crate) enum StatementNode {
     DropView(DropView),
     DropSequence(DropSequence),
     DropExtension(DropExtension),
+    DropIndex(DropIndex),
     DropSchema(DropSchema),
     DropType(DropType),
     #[allow(
@@ -640,6 +641,9 @@ impl StatementNode {
     const fn drop_extension(value: DropExtension) -> Self {
         Self::DropExtension(value)
     }
+    const fn drop_index(value: DropIndex) -> Self {
+        Self::DropIndex(value)
+    }
 
     const fn drop_schema(value: DropSchema) -> Self {
         Self::DropSchema(value)
@@ -847,6 +851,16 @@ impl AlterSequence {
     }
 }
 
+#[derive(Debug, Clone, derive_getters::Getters)]
+pub(crate) struct DropIndex {
+    names: Vec<Name>,
+    #[getter(copy)]
+    if_exists: bool,
+    #[getter(copy)]
+    concurrent: bool,
+    #[getter(copy)]
+    behavior: DropBehavior,
+}
 #[derive(Debug, Clone, derive_getters::Getters)]
 pub(crate) struct DropExtension {
     names: Vec<String>,

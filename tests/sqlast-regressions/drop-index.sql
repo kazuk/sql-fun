@@ -1,0 +1,12 @@
+CREATE TABLE parent_item (k integer);
+CREATE UNIQUE INDEX item_key ON parent_item(k);
+CREATE TABLE child_item (k integer REFERENCES parent_item(k));
+CREATE INDEX extra ON parent_item(k);
+CREATE TABLE adopted (k integer);
+CREATE UNIQUE INDEX adopted_key ON adopted(k);
+ALTER TABLE adopted ADD UNIQUE USING INDEX adopted_key;
+CREATE SCHEMA later;
+CREATE TABLE later.items (k integer);
+CREATE INDEX parent_item ON later.items(k);
+CREATE TABLE parts (k integer) PARTITION BY RANGE (k);
+CREATE INDEX parts_key ON parts(k);

@@ -11,8 +11,8 @@ SQL parser can be analyzed or executed.
   [ALTER TABLE](statements/alter-table.md), and [DROP TABLE](statements/drop-table.md).
 - Views: [CREATE VIEW](statements/create-view.md) and
   [ALTER VIEW](statements/alter-view.md).
-- Indexes: [CREATE INDEX](statements/create-index.md) and
-  [ALTER INDEX](statements/alter-index.md).
+- Indexes: [CREATE INDEX](statements/create-index.md),
+  [ALTER INDEX](statements/alter-index.md), and [DROP INDEX](statements/drop-index.md).
 - Write behavior: [CREATE/DROP RULE](statements/rules.md) and
   [CREATE/DROP TRIGGER](statements/triggers.md).
 - Event triggers: [CREATE EVENT TRIGGER](statements/create-event-trigger.md),

@@ -4806,6 +4806,15 @@ impl CatalogDependent for DependentTableConstraint {
 #[derive(Debug)]
 struct OwnedIndex(IndexId);
 
+impl DependencyRegistration {
+    pub(crate) fn index_removal(id: IndexId) -> Self {
+        Self::new(
+            DependencyIdentity::Index(id),
+            DependencyKind::Normal,
+            Arc::new(OwnedIndex(id)),
+        )
+    }
+}
 impl CatalogDependent for OwnedIndex {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
         true
@@ -5133,6 +5142,25 @@ mod test_index_operator_classes {
         assert_eq!(targets.iter().filter(|target| **target == class).count(), 1);
         assert!(edges.iter().any(|edge| edge.dependent() == &multi_id));
         assert_eq!(multi.operator_classes().count(), 3);
+        let replaced = apply(
+            child(parent.clone()),
+            "ALTER INDEX public.ix RENAME TO renamed;
+             DROP INDEX public.renamed;
+             CREATE INDEX renamed ON public.t(j);
+             DROP OPERATOR FAMILY public.f USING btree CASCADE;",
+        )?;
+        assert!(replaced.problems().is_empty(), "{:?}", replaced.problems());
+        assert!(
+            replaced
+                .dependency_targets(&DependencyIdentity::Index(id))
+                .is_empty()
+        );
+        assert!(
+            replaced
+                .get_index_impl(&FullName::with_schema("public", "renamed"))
+                .is_some()
+        );
+        assert!(replaced.get_index_by_id(multi.id()).is_none());
         let rejected = apply(
             child(parent.clone()),
             "CREATE INDEX invalid_key ON public.t(i public.c) INCLUDE (missing);",

@@ -107,7 +107,7 @@ use crate::{
         AlterIndex, AlterOperator, AlterOwner, AnalysisError, AnalysisState, CollationDefinition,
         Comment, CreateCompositeType, CreateDomain, CreateEnum, CreateExtension, CreateFunction,
         CreateIndex, CreateOperator, CreateSchema, CreateTable, CursorInfo, DropCast,
-        DropCollation, DropExtension, DropOperator, DropOperatorFamily, DropSchema,
+        DropCollation, DropExtension, DropIndex, DropOperator, DropOperatorFamily, DropSchema,
         ExtensionMembershipChange, InputTypeConstraint, Kind, LanguageDefinition,
         ObjectPrivilegeChange, OwnedObjectDefinition, ParameterConstraints, Role,
         RoleMembershipDeclaration, SamplingMethodLookup, SelectStatement, SemScalarExpr,
@@ -739,6 +739,8 @@ where
 
     /// Apply a validated PostgreSQL DROP EXTENSION statement.
     fn apply_drop_extension(self, statement: &DropExtension) -> Result<Self, AnalysisError>;
+    /// Apply a validated PostgreSQL DROP INDEX statement.
+    fn apply_drop_index(self, statement: &DropIndex) -> Result<Self, AnalysisError>;
 
     /// Apply a validated PostgreSQL DROP SCHEMA statement.
     fn apply_drop_schema(self, statement: &DropSchema) -> Result<Self, AnalysisError>;

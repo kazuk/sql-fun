@@ -32,3 +32,9 @@ PostgreSQL 17 catalog, so parsing fails before SQL analysis begins.
 To analyze a legacy dump, remove the `RECHECK` clause from the affected
 operator-class declarations. This preserves their meaning in PostgreSQL 17.
 [Issue #1221](https://github.com/kazuk/sql-fun/issues/1221) records this limitation.
+
+## Direct removal
+
+PostgreSQL permits `DROP OPERATOR CLASS`. sql-fun cannot analyze this
+statement or reflect its effects on dependent indexes
+([#1707](https://github.com/kazuk/sql-fun/issues/1707)).

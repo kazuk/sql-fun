@@ -24,6 +24,11 @@ each statement's own semantic/application boundaries. It does not make arbitrary
 utility grammar inside CREATE SCHEMA supported. SQLite's attached-database
 namespaces do not implement PostgreSQL CREATE SCHEMA semantics.
 
+PostgreSQL accepts `DROP SCHEMA`, but sql-fun currently rejects it during
+analysis. A dump that drops a schema and creates another with the same name
+cannot be used to inspect the replacement schema. See
+[#1695](https://github.com/kazuk/sql-fun/issues/1695).
+
 ## Diagnostics
 
 - [conflicting_creation](../../diagnostics/conflicting_creation.md): the schema

@@ -1379,6 +1379,118 @@ async fn describe_text_search_template_by_listed_id() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn describe_schema_inline_elements_and_membership() {
+    let project = trigger_project();
+    let request = project.rpc_request(
+        r"
+        CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+        CREATE EXTENSION sample WITH SCHEMA public;
+        CREATE SCHEMA bundle
+          CREATE TABLE entries(id int4)
+          CREATE TABLE IF NOT EXISTS entries(ignored int4)
+          CREATE VIEW visible AS SELECT id FROM entries
+          CREATE INDEX ix ON entries(id)
+          CREATE TRIGGER audit BEFORE INSERT ON entries EXECUTE FUNCTION public.audit()
+          GRANT SELECT ON entries TO PUBLIC;
+        ALTER EXTENSION sample ADD SCHEMA bundle;
+        CREATE TABLE bundle.later(id int4);
+    ",
+    );
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let initialized = connection.rpc("initialize_schema_context", &request).await;
+    let context = &initialized["result"]["context_handle"];
+    let reply = connection
+        .rpc(
+            "describe_object",
+            &::serde_json::json!({"context_handle":context,"resource_id":"schema:bundle"}),
+        )
+        .await;
+    let result = &reply["result"];
+    assert_eq!(
+        result["definition"]["attributes"]["value"]["extension"], "sample",
+        "{initialized} {reply}"
+    );
+    assert_eq!(result["dependencies"]["status"], "partial", "{reply}");
+    assert_eq!(
+        result["dependencies"]["value"][0]["resource_id"],
+        "extension:sample"
+    );
+    let children = &result["definition"]["children"];
+    assert_eq!(children["status"], "partial", "{reply}");
+    let elements = children["value"].as_array().unwrap();
+    assert_eq!(elements.len(), 6, "{reply}");
+    assert_eq!(elements[0]["kind"], "table");
+    assert_eq!(elements[1]["kind"], "unknown");
+    assert_eq!(elements[2]["kind"], "view");
+    assert_eq!(elements[3]["kind"], "index");
+    assert_eq!(elements[4]["kind"], "trigger");
+    assert_eq!(elements[5]["kind"], "privileges");
+    assert_eq!(
+        elements[2]["value"],
+        ::serde_json::json!(["bundle", "visible"]),
+        "{reply}"
+    );
+    assert_eq!(
+        elements[3]["value"],
+        ::serde_json::json!(["bundle", "ix"]),
+        "{reply}"
+    );
+    assert_eq!(
+        elements[4]["value"]["name"],
+        ::serde_json::json!(["bundle", "audit"]),
+        "{reply}"
+    );
+    assert_eq!(
+        elements[4]["value"]["relation"],
+        ::serde_json::json!(["bundle", "entries"]),
+        "{reply}"
+    );
+    assert_eq!(elements[5]["value"]["privileges"][0]["name"], "select");
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn describe_schema_removed_comments_mask_the_parent() {
+    let project = SchemaProject::new();
+    std::fs::write(
+        project.builtin_sql(),
+        "CREATE SCHEMA first;
+         CREATE SCHEMA second;
+         COMMENT ON SCHEMA first IS 'one';
+         COMMENT ON SCHEMA second IS 'two';",
+    )
+    .unwrap();
+    let mut request =
+        project.rpc_request("COMMENT ON SCHEMA first IS NULL; COMMENT ON SCHEMA second IS '';");
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    for level in ["default", "project"] {
+        request["schema_level"] = ::serde_json::json!(level);
+        let initialized = connection.rpc("initialize_schema_context", &request).await;
+        let context = &initialized["result"]["context_handle"];
+        for (id, text) in [("schema:first", "one"), ("schema:second", "two")] {
+            let reply = connection
+                .rpc(
+                    "describe_object",
+                    &::serde_json::json!({"context_handle":context,"resource_id":id}),
+                )
+                .await;
+            let attributes = &reply["result"]["definition"]["attributes"]["value"];
+            let expected = if level == "default" { Some(text) } else { None };
+            assert_eq!(
+                attributes.get("comment"),
+                Some(&::serde_json::json!(expected)),
+                "{initialized} {reply}"
+            );
+        }
+    }
+    connection.end_requests().await;
+    connection.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn describe_schema_by_listed_id() {
     let project = SchemaProject::new();
     std::fs::write(

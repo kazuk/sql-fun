@@ -78,7 +78,7 @@ impl OwnershipInfoRead for SchemaCatalog {
             .to_sql(Dialect::postgres())
             .ok()?;
         if let Some((ObjectKind::SCHEMA, text)) = self.comments.get(&key) {
-            return Some(text);
+            return if text.is_empty() { None } else { Some(text) };
         }
         self.base.schema_comment(name)
     }

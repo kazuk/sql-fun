@@ -33,7 +33,7 @@ analysis catalog. See [OID alias literals](../expressions/types-and-casts.md#oid
 for the supported forms. Index dependency registration for these references
 is tracked in [#1508](https://github.com/kazuk/sql-fun/issues/1508).
 
-Each PostgreSQL index key depends on the operator class selected for its
+Each key in a PostgreSQL `CREATE INDEX` depends on the class selected for its
 access method. For example, `CREATE INDEX ix ON t (i public.c)` depends on
 the B-tree class `public.c`. When the class is omitted, sql-fun records the
 default class if the catalog identifies one for the key type and method.

@@ -14,6 +14,12 @@ conflicts](../statements.md) explain namespaces and IF NOT EXISTS behavior.
 CREATE TABLE public.items (id integer PRIMARY KEY, label text);
 ```
 
+When a PRIMARY KEY or UNIQUE constraint creates an index implicitly,
+sql-fun does not track the index's default operator class. As a result,
+`DROP OPERATOR FAMILY` can miss a blocker under RESTRICT or leave the
+constraint and index behind under CASCADE
+([#1704](https://github.com/kazuk/sql-fun/issues/1704)).
+
 For an ordinary PostgreSQL `CREATE TABLE` in a project schema dump, use a
 dump that matches the selected datasource. With `database-name = "db"`,
 `CREATE TABLE db.public.items (id integer)` creates the same catalog entry

@@ -41,17 +41,16 @@ impl IndexElementWithOrder {
         method: &str,
         context: &impl ParseContext,
     ) {
-        let selected = if syntax.operator_class().is_empty() {
+        self.operator_class = if syntax.operator_class().is_empty() {
             self.default_class(classes, method, context)
-                .map(IndexOperatorClass::Default)
+                .map(IndexOperatorClass::default_class)
         } else {
             FullName::from_ast_name(syntax.operator_class())
                 .ok()
                 .map(|name| {
-                    IndexOperatorClass::Explicit(context.lookup_operator_class(&name, method))
+                    IndexOperatorClass::explicit(context.lookup_operator_class(&name, method))
                 })
         };
-        self.operator_class = selected.map(Box::new);
     }
 
     fn has_default_class(

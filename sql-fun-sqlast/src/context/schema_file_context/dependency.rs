@@ -26,7 +26,7 @@ use crate::{
     },
     names::{ColumnName, FullName, OperatorName},
     sem::{
-        AccessMethodKind, AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop, Constraint,
+        AccessMethodKind, AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop,
         ConstraintTarget, CreateCompositeType, CreateIndex, CreateRule, CreateTable,
         DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
         ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
@@ -4701,12 +4701,8 @@ impl SchemaFileContext {
                     let identity = dependent.constraint_identity(table.id());
                     let action: Arc<dyn CatalogDependent> = match &identity {
                         DependencyIdentity::Constraint(id, member) => {
-                            if let Some(constraint) = table.catalog_constraint(member) {
-                                Arc::new(DependentTableConstraint(
-                                    *id,
-                                    member.clone(),
-                                    Box::new(constraint.clone()),
-                                ))
+                            if table.catalog_constraint(member).is_some() {
+                                Arc::new(DependentTableConstraint(*id, member.clone()))
                             } else if table
                                 .named_inline_constraints(member)
                                 .any(|item| item.as_check().is_some())
@@ -4767,7 +4763,7 @@ impl SchemaFileContext {
 }
 
 #[derive(Debug)]
-struct DependentTableConstraint(TableId, String, Box<Constraint>);
+struct DependentTableConstraint(TableId, String);
 
 impl CatalogDependent for DependentTableConstraint {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
@@ -4786,7 +4782,12 @@ impl CatalogDependent for DependentTableConstraint {
             return AnalysisError::raise_unexpected_input("dependent constraint table is missing");
         };
         let (name, mut table) = (name.clone(), table.clone());
-        table.remove_constraint(&self.1, &ConstraintTarget::Table(self.2.clone()));
+        // Index adoption registers its edges before the table publishes the constraint.
+        let Some(constraint) = table.catalog_constraint(&self.1) else {
+            return AnalysisError::raise_unexpected_input("dependent table constraint is missing");
+        };
+        let target = ConstraintTarget::Table(Box::new(constraint.clone()));
+        table.remove_constraint(&self.1, &target);
         source.record_table_history(&mut table);
         context.inner.catalog.store_table(&name, &table);
         Ok(())
@@ -4965,10 +4966,19 @@ impl SchemaFileContext {
         let removal = Arc::new(OwnedIndex(index.id()));
         let normal =
             DependencyRegistration::new(identity.clone(), DependencyKind::Normal, removal.clone());
+        let class_edge = match (target.table_id(), index.owning_constraint()) {
+            (Some(id), Some(name)) => DependencyRegistration::new(
+                identity.clone(),
+                DependencyKind::Normal,
+                Arc::new(DependentTableConstraint(id, name.to_owned())),
+            )
+            .with_removal_target(DependencyIdentity::Constraint(id, name.to_owned())),
+            _ => normal.clone(),
+        };
         for name in index.operator_classes() {
             self.register_dependency(
                 DependencyIdentity::OperatorClass(name.clone(), index.access_method().to_owned()),
-                normal.clone(),
+                class_edge.clone(),
             );
         }
         if let Some(method) = self.access_method(index.access_method())
@@ -5008,6 +5018,70 @@ mod test_index_operator_classes {
         },
     };
 
+    #[rstest::rstest]
+    #[case::unique("UNIQUE")]
+    #[case::primary("PRIMARY KEY")]
+    fn default_class_cascade_removes_adopted_constraint(
+        #[case] kind: &str,
+    ) -> testresult::TestResult {
+        use crate::{
+            context::TableInfoRead, sem::PgBuiltInType, test_helpers::conflict_masters::Masters,
+        };
+        let mut builtin = Masters::new().context();
+        builtin.setup_type(PgBuiltInType::int4());
+        let mut context = child(builtin.freeze());
+        context.set_search_path(&[SchemaName::from("public")]);
+        let context = apply(context, &format!("CREATE ACCESS METHOD btree TYPE INDEX HANDLER handler;
+            CREATE OPERATOR FAMILY f USING btree;
+            CREATE OPERATOR CLASS c DEFAULT FOR TYPE integer USING btree FAMILY f AS STORAGE integer;
+            CREATE TABLE t(i integer NOT NULL);
+            CREATE UNIQUE INDEX ix ON t(i);
+            ALTER TABLE t ADD CONSTRAINT adopted {kind} USING INDEX ix;
+            CREATE TABLE referencing_t(i integer, CONSTRAINT fk FOREIGN KEY(i) REFERENCES t(i));"))?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let name = FullName::with_schema("public", "adopted");
+        let table = FullName::with_schema("public", "t");
+        let class =
+            DependencyIdentity::OperatorClass(FullName::with_schema("public", "c"), "btree".into());
+        let index = DependencyIdentity::Index(context.get_index_impl(&name).unwrap().id());
+        assert!(context.dependency_targets(&index).contains(&class));
+        assert_eq!(context.registered_dependents(&class)[0].dependent(), &index);
+        assert!(
+            context
+                .get_table_impl(&table)
+                .unwrap()
+                .constraint("adopted")
+                .is_some()
+        );
+        let child_table = FullName::with_schema("public", "referencing_t");
+        assert!(
+            context
+                .get_table_impl(&child_table)
+                .unwrap()
+                .constraint("fk")
+                .is_some()
+        );
+        let removed = apply(context, "DROP OPERATOR FAMILY f USING btree CASCADE")?;
+        assert!(removed.problems().is_empty(), "{:?}", removed.problems());
+        assert!(removed.get_index_impl(&name).is_none());
+        assert!(
+            removed
+                .get_table_impl(&table)
+                .unwrap()
+                .constraint("adopted")
+                .is_none()
+        );
+        assert!(
+            removed
+                .get_table_impl(&child_table)
+                .unwrap()
+                .constraint("fk")
+                .is_none()
+        );
+        assert!(removed.dependency_targets(&index).is_empty());
+        Ok(())
+    }
+
     #[test]
     fn selected_classes_follow_index_identity_across_catalog_layers() -> testresult::TestResult {
         let mut context = child(heavy::selected_root::selected_root()?);
@@ -5040,6 +5114,15 @@ mod test_index_operator_classes {
         let multi = parent
             .get_index_impl(&FullName::with_schema("public", "multi"))
             .unwrap();
+        let multi_id = DependencyIdentity::Index(multi.id());
+        let targets = parent.dependency_targets(&multi_id);
+        let default = DependencyIdentity::OperatorClass(
+            FullName::with_schema("pg_catalog", "int4_ops"),
+            "btree".into(),
+        );
+        assert!(targets.contains(&default));
+        assert_eq!(targets.iter().filter(|target| **target == class).count(), 1);
+        assert!(edges.iter().any(|edge| edge.dependent() == &multi_id));
         assert_eq!(multi.operator_classes().count(), 3);
         let rejected = apply(
             child(parent.clone()),

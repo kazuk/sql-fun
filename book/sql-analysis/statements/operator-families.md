@@ -70,4 +70,7 @@ classes blocks the entire drop. `CASCADE` also removes those dependents.
 
 For example, if [CREATE INDEX](create-index.md) selects a class in the
 family, dropping that family with `CASCADE` removes the index and leaves
-its table in place.
+its table in place. If a PRIMARY KEY or UNIQUE constraint has adopted
+that index, CASCADE also removes the constraint. For indexes created
+implicitly by constraints, sql-fun can miss this dependency
+([#1704](https://github.com/kazuk/sql-fun/issues/1704)).

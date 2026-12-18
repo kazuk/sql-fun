@@ -39,3 +39,9 @@ CREATE OPERATOR public.@ (LEFTARG = integer[], RIGHTARG = integer[], FUNCTION = 
 DROP OPERATOR @ (_int4, _int4);
 CREATE OPERATOR public.~ (LEFTARG = integer[], RIGHTARG = integer[], FUNCTION = public.drop_operator__int4);
 DROP OPERATOR ~ (_int4, _int4);
+
+CREATE VIEW public.operator_defaults AS SELECT 1 AS n;
+ALTER VIEW public.operator_defaults ALTER COLUMN n SET DEFAULT OPERATOR(public.%%) 1;
+CREATE OPERATOR public.## (
+    LEFTARG = integer, RIGHTARG = integer, FUNCTION = public.drop_operator_binary
+);

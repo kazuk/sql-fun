@@ -3,10 +3,7 @@ use crate::{
     ast::{DropBehavior, create_operator as ast},
     context::{
         ParseContext, SchemaFileContext,
-        dependency::{
-            DependencyDropAnalysis, DependencyIdentity, DependencyRegistration,
-            DependencyRemovalSource,
-        },
+        dependency::{DependencyRegistration, DependencyRemovalPlan, DependencyRemovalSource},
     },
     names::{FullName, OperatorName},
     sem::{
@@ -33,8 +30,7 @@ pub struct DropOperator {
     targets: Vec<DropOperatorTarget>,
     behavior: DropBehavior,
     valid: bool,
-    dependent_removals: Vec<Box<dyn CascadeRemoval>>,
-    dependency_removals: Vec<DependencyRegistration>,
+    removals: Option<DependencyRemovalPlan>,
 }
 
 /// Identity of a catalog removal registration.
@@ -98,11 +94,7 @@ impl DropOperator {
 
     /// Whether the statement can update the catalog.
     pub fn applicable(&self) -> bool {
-        self.valid
-            && self
-                .targets
-                .iter()
-                .any(|target| matches!(target, DropOperatorTarget::Resolved(_)))
+        self.removals.is_some()
     }
 
     pub(crate) fn analyze_and_apply<C: ParseContext>(
@@ -121,52 +113,58 @@ impl DropOperator {
         ast: &ast::DropOperator,
         context: &mut impl ParseContext,
     ) -> Result<Self, AnalysisError> {
-        let mut targets = Vec::with_capacity(ast.targets().len());
-        let mut valid = true;
+        let mut statement = Self {
+            source: context.get_source_path_with_span().cloned(),
+            targets: Vec::with_capacity(ast.targets().len()),
+            behavior: ast.behavior(),
+            valid: true,
+            removals: None,
+        };
         for signature in ast.targets() {
             let target = Self::resolve_target(signature, ast.if_exists(), context)?;
-            valid &= !matches!(target, DropOperatorTarget::Rejected);
-            targets.push(target);
+            statement.valid &= !matches!(target, DropOperatorTarget::Rejected);
+            statement.targets.push(target);
         }
-        let mut dependent_removals = Vec::new();
-        if valid {
-            dependent_removals = registered_operator_removals(context, &targets);
-            if ast.behavior() != DropBehavior::Cascade
-                && let Some(problem) = dependent_removals.iter().find_map(|action| {
-                    let name = match action.target() {
-                        CascadeTarget::View(id) => context.get_view_by_id(id).map(|(name, _)| name),
-                        CascadeTarget::OperatorFamily(..) => None,
-                    };
-                    action.restrict_problem(name)
-                })
-            {
-                Self::reject(context, problem)?;
-                valid = false;
-            }
+        if statement.valid {
+            statement.plan_removals(context)?;
         }
-        let dependency_removals = if valid {
-            let views: Vec<_> = dependent_removals
-                .iter()
-                .filter_map(|removal| {
-                    if let CascadeTarget::View(id) = removal.target() {
-                        Some(id)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            DependencyDropAnalysis::resolve_view_column_cascade(context, &views)?
-        } else {
-            Vec::new()
-        };
-        Ok(Self {
-            source: context.get_source_path_with_span().cloned(),
-            targets,
-            behavior: ast.behavior(),
-            valid,
-            dependent_removals,
-            dependency_removals,
-        })
+        Ok(statement)
+    }
+
+    fn plan_removals(&mut self, context: &mut impl ParseContext) -> Result<(), AnalysisError> {
+        let roots: Vec<_> = self
+            .targets
+            .iter()
+            .filter_map(|target| match target {
+                DropOperatorTarget::Resolved(identity) => {
+                    Some(DependencyRegistration::operator_removal(identity))
+                }
+                _ => None,
+            })
+            .collect();
+        if roots.is_empty() {
+            return Ok(());
+        }
+        self.removals = DependencyRemovalPlan::analyze_roots(
+            context,
+            roots,
+            self.cascade(),
+            DependencyRemovalSource::from_operator_drop(self.source.as_ref()),
+            |name| {
+                AnalysisProblem::InvalidOperatorDeclaration(
+                    format!("a dependency involving {name} blocks the operator drop"),
+                    None,
+                )
+            },
+            |name| {
+                AnalysisProblem::InvalidOperatorDeclaration(
+                    format!("cannot drop the operator because {name} cannot be removed"),
+                    None,
+                )
+            },
+        )?;
+        self.valid = self.removals.is_some();
+        Ok(())
     }
 
     fn resolve_target(
@@ -198,19 +196,6 @@ impl DropOperator {
             && let Some((identity, _)) =
                 OperatorIdentity::resolve(&name, left_type.as_ref(), &right_type, context)
         {
-            if context.operator_is_system_required(&identity) {
-                return Self::reject(
-                    context,
-                    format!("operator {name} is required by the database system"),
-                );
-            }
-            if let Some(member) = identity.extension_member()
-                && let Some(extension) = context.extension_membership(&member)
-                && context.active_extension() != Some(extension)
-            {
-                let message = format!("extension {extension} requires operator {member}");
-                return Self::reject(context, message);
-            }
             return Ok(DropOperatorTarget::Resolved(Box::new(identity)));
         }
         if if_exists {
@@ -249,53 +234,14 @@ impl DropOperator {
     }
 
     pub(crate) fn apply(&self, context: &mut SchemaFileContext) -> Result<(), AnalysisError> {
-        if !self.applicable() {
-            return Ok(());
-        }
-        context.apply_dependency_removals(
-            &self.dependency_removals,
-            DependencyRemovalSource::from_operator_drop(self.source.as_ref()),
-        )?;
-        for target in &self.dependent_removals {
-            target.remove(context)?;
-        }
-        let mut removed = std::collections::HashSet::new();
-        for target in &self.targets {
-            if let DropOperatorTarget::Resolved(identity) = target
-                && removed.insert(identity)
-            {
-                context.remove_operator(identity)?;
-            }
+        if let Some(plan) = &self.removals {
+            plan.apply(
+                context,
+                DependencyRemovalSource::from_operator_drop(self.source.as_ref()),
+            )?;
         }
         Ok(())
     }
-}
-
-fn registered_operator_removals(
-    context: &impl ParseContext,
-    targets: &[DropOperatorTarget],
-) -> Vec<Box<dyn CascadeRemoval>> {
-    let mut pending = std::collections::VecDeque::new();
-    for target in targets {
-        if let DropOperatorTarget::Resolved(identity) = target {
-            pending.extend(DropOperator::direct_dependent_removals(context, identity));
-        }
-    }
-    let mut visited = std::collections::HashSet::new();
-    let mut removals = Vec::new();
-    while let Some(removal) = pending.pop_front() {
-        if visited.insert(removal.target()) {
-            let edges = match removal.target() {
-                CascadeTarget::View(id) => {
-                    context.registered_dependents(&DependencyIdentity::View(id))
-                }
-                CascadeTarget::OperatorFamily(..) => &[],
-            };
-            pending.extend(removal.dependents(edges));
-            removals.push(removal);
-        }
-    }
-    removals
 }
 
 #[cfg(test)]
@@ -310,6 +256,76 @@ mod tests {
             TestParseContext, ownership::apply_ownership_sql, schema_layer, source_span,
         },
     };
+
+    #[test]
+    fn grouped_drop_removes_defaults_and_rules_without_their_owners() -> testresult::TestResult {
+        use crate::{
+            context::{RuleInfoRead, TableInfoRead, ViewInfoRead},
+            test_helpers::schema_creation,
+        };
+
+        let parent = schema_creation::postgres(
+            "CREATE FUNCTION op(integer, integer) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+             CREATE OPERATOR %% (LEFTARG=integer, RIGHTARG=integer, FUNCTION=op);
+             CREATE OPERATOR ## (LEFTARG=integer, RIGHTARG=integer, FUNCTION=op);
+             CREATE VIEW v AS SELECT 1 AS x;
+             ALTER VIEW v ALTER COLUMN x SET DEFAULT 1 %% 2;
+             CREATE TABLE t (x integer, CONSTRAINT c CHECK ((x %% 1) IS NOT NULL));
+             CREATE RULE cond AS ON INSERT TO t WHERE ((new.x %% 1) IS NULL) DO NOTHING;
+             CREATE RULE act AS ON INSERT TO t DO ALSO SELECT (new.x %% 1) ## 2;",
+        )?;
+        assert!(parent.problems().is_empty(), "{:?}", parent.problems());
+        let parent = parent.freeze();
+        let table = FullName::with_schema("public", "t");
+        let view = FullName::with_schema("public", "v");
+        let rules = parent.get_table_impl(&table).unwrap().rules().identities();
+        assert_eq!(rules.len(), 2);
+        let rejected = apply_ownership_sql(
+            schema_creation::child(parent.clone()),
+            "DROP OPERATOR ## (integer, integer), %% (integer, integer) RESTRICT",
+        )?;
+        assert!(
+            matches!(rejected.ast(), SemAst::DropOperator(drop) if !drop.valid() && !drop.applicable())
+        );
+        let child = schema_creation::apply(
+            schema_creation::child(parent.clone()),
+            "DROP OPERATOR ## (integer, integer), %% (integer, integer) CASCADE;",
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        let retained = child.get_table_impl(&table).unwrap();
+        assert!(retained.rules().identities().is_empty());
+        assert_eq!(retained.table_check_expressions().count(), 0);
+        let original = parent.get_table_impl(&table).unwrap();
+        assert_eq!(original.table_check_expressions().count(), 1);
+        let retained_view = child
+            .get_view_impl(&view)
+            .unwrap()
+            .ordinary_definition()
+            .unwrap();
+        assert!(retained_view.column_defaults().is_empty());
+        for rule in rules {
+            assert!(child.rule(rule).is_none());
+            assert!(parent.rule(rule).is_some());
+            assert!(rejected.context().rule(rule).is_some());
+        }
+        for name in ["%%", "##"] {
+            let name = OperatorName::from_parts(Some("public"), name);
+            assert!(
+                rejected
+                    .context()
+                    .get_operator_op(&name, true, true)
+                    .is_some()
+            );
+            assert!(child.get_operator_op(&name, true, true).is_none());
+        }
+        let original_view = parent
+            .get_view_impl(&view)
+            .unwrap()
+            .ordinary_definition()
+            .unwrap();
+        assert_eq!(original_view.column_defaults().len(), 1);
+        Ok(())
+    }
 
     #[test]
     fn class_dependency_blocks_restrict_and_cascades_from_a_child_layer() -> testresult::TestResult

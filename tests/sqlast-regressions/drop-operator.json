@@ -171,5 +171,23 @@
         }
       ]
     }
+  },
+  {
+    "name": "default-blocks-group",
+    "sql": "DROP OPERATOR public.## (integer, integer), public.%% (NONE, integer) RESTRICT",
+    "expected": {
+      "diagnostics": [
+        "invalid_operator_declaration"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "cascade-default",
+    "sql": "DROP OPERATOR public.%% (NONE, integer) CASCADE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

@@ -4804,17 +4804,18 @@ impl CatalogDependent for DependentTableConstraint {
 }
 
 #[derive(Debug)]
-struct OwnedIndex(IndexId);
+pub(crate) struct OwnedIndex(IndexId);
 
-impl DependencyRegistration {
-    pub(crate) fn index_removal(id: IndexId) -> Self {
-        Self::new(
+impl OwnedIndex {
+    pub(crate) fn drop_registration(id: IndexId) -> DependencyRegistration {
+        DependencyRegistration::new(
             DependencyIdentity::Index(id),
             DependencyKind::Normal,
-            Arc::new(OwnedIndex(id)),
+            Arc::new(Self(id)),
         )
     }
 }
+
 impl CatalogDependent for OwnedIndex {
     fn supports_removal(&self, _source: DependencyRemovalSource<'_>) -> bool {
         true

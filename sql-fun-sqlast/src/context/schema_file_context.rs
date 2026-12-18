@@ -68,7 +68,7 @@ mod column_rename_tests;
 #[cfg(test)]
 mod creation_tests;
 mod dependency;
-pub(crate) use self::dependency::{DependentOperator, DependentOperatorFamily};
+pub(crate) use self::dependency::{DependentOperator, DependentOperatorFamily, OwnedIndex};
 mod event_trigger_info;
 mod foreign_data_info;
 mod foreign_table_info;

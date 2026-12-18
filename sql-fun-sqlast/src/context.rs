@@ -43,7 +43,7 @@ mod type_info;
 mod view_info;
 
 pub(crate) use self::schema_file_context::{
-    DependentOperator, DependentOperatorFamily, IndexRenameTargetUpdate,
+    DependentOperator, DependentOperatorFamily, IndexRenameTargetUpdate, OwnedIndex,
 };
 use crate::sem::{TypeDefinition, TypeReference};
 

@@ -21,6 +21,48 @@ pub enum DropIndexProblem {
 }
 
 impl DropIndexProblem {
+    /// Report an index reference to another database.
+    #[must_use]
+    pub fn cross_database(name: &impl std::fmt::Display) -> Self {
+        Self::CrossDatabase(name.to_string())
+    }
+
+    /// Describe a restriction on concurrent removal.
+    #[must_use]
+    pub fn concurrent(restriction: &str) -> Self {
+        Self::Concurrent(restriction.to_owned())
+    }
+
+    /// Identify an index owned by a constraint.
+    #[must_use]
+    pub fn constraint_owned(name: &impl std::fmt::Display) -> Self {
+        Self::ConstraintOwned(name.to_string())
+    }
+
+    /// Identify a visible relation of the wrong kind.
+    #[must_use]
+    pub fn wrong_kind(name: &impl std::fmt::Display) -> Self {
+        Self::WrongKind(name.to_string())
+    }
+
+    /// Identify an index that could not be found.
+    #[must_use]
+    pub fn missing(name: &impl std::fmt::Display) -> Self {
+        Self::Missing(name.to_string())
+    }
+
+    /// Identify a dependent that blocks removal.
+    #[must_use]
+    pub const fn dependency(name: String) -> Self {
+        Self::Dependency(name)
+    }
+
+    /// Identify a required removal that cannot be applied.
+    #[must_use]
+    pub const fn unsupported_removal(name: String) -> Self {
+        Self::UnsupportedRemoval(name)
+    }
+
     pub(super) const fn code(&self) -> &'static str {
         match self {
             Self::Missing(_) => "drop_index_missing",
@@ -55,15 +97,21 @@ impl DiagnosticMessage for DropIndexProblem {
 }
 
 impl AnalysisProblem {
+    /// Report a PostgreSQL index removal diagnostic.
+    #[must_use]
+    pub const fn drop_index(problem: DropIndexProblem) -> Self {
+        Self::DropIndex(problem)
+    }
+
     /// Report a dependency that blocks DROP INDEX.
     #[must_use]
     pub const fn drop_index_dependency(name: String) -> Self {
-        Self::DropIndex(DropIndexProblem::Dependency(name))
+        Self::drop_index(DropIndexProblem::dependency(name))
     }
 
     /// Report a required removal that DROP INDEX cannot apply.
     #[must_use]
     pub const fn drop_index_unsupported_removal(name: String) -> Self {
-        Self::DropIndex(DropIndexProblem::UnsupportedRemoval(name))
+        Self::drop_index(DropIndexProblem::unsupported_removal(name))
     }
 }

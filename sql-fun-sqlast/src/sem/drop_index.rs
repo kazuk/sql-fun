@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use crate::{
     ast,
     context::{
-        ParseContext,
+        OwnedIndex, ParseContext,
         dependency::{DependencyRegistration, DependencyRemovalPlan, DependencyRemovalSource},
     },
     sem::{
@@ -53,7 +53,7 @@ impl DropIndexTarget {
     ) -> Option<DropIndexProblem> {
         let requested = &self.requested;
         if postgres_database(requested.catalog().map(CatalogName::as_str), context).is_err() {
-            return Some(DropIndexProblem::CrossDatabase(requested.to_string()));
+            return Some(DropIndexProblem::cross_database(requested));
         }
         let name = FullName::new(&None, &requested.schema().cloned(), requested.name());
         let lookup = IndexTarget::resolve(context, &name);
@@ -63,16 +63,16 @@ impl DropIndexTarget {
         };
         let Some(index) = index else {
             if let Some(relation) = lookup.relation_name() {
-                return Some(DropIndexProblem::WrongKind(relation.to_string()));
+                return Some(DropIndexProblem::wrong_kind(relation));
             }
             if if_exists {
                 return None;
             }
-            return Some(DropIndexProblem::Missing(requested.to_string()));
+            return Some(DropIndexProblem::missing(requested));
         };
         self.id = Some(index.id());
         if index.owning_constraint().is_some() {
-            return Some(DropIndexProblem::ConstraintOwned(index.name().to_string()));
+            return Some(DropIndexProblem::constraint_owned(index.name()));
         }
         if concurrent
             && let Some(id) = index.target().table_id()
@@ -80,7 +80,7 @@ impl DropIndexTarget {
             && table.is_partitioned()
             && !table.temporary()
         {
-            return Some(DropIndexProblem::Concurrent("partitioned indexes".into()));
+            return Some(DropIndexProblem::concurrent("partitioned indexes"));
         }
         None
     }
@@ -183,8 +183,8 @@ impl DropIndex {
             } else {
                 "CASCADE"
             };
-            context.report_analysis_problem(AnalysisProblem::DropIndex(
-                DropIndexProblem::Concurrent(reason.into()),
+            context.report_analysis_problem(AnalysisProblem::drop_index(
+                DropIndexProblem::concurrent(reason),
             ))?;
             applicable = false;
         }
@@ -197,11 +197,11 @@ impl DropIndex {
             );
             if let Some(problem) = target.problem() {
                 applicable = false;
-                context.report_analysis_problem(AnalysisProblem::DropIndex(problem.clone()))?;
+                context.report_analysis_problem(AnalysisProblem::drop_index(problem.clone()))?;
             } else if let Some(id) = target.id()
                 && seen.insert(id)
             {
-                roots.push(DependencyRegistration::index_removal(id));
+                roots.push(OwnedIndex::drop_registration(id));
             }
             self.targets.push(target);
         }

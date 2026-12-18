@@ -3213,6 +3213,29 @@
                   "const": "AddDefault"
                 },
                 {
+                  "description": "The candidate default is invalid for the target type.",
+                  "type": "object",
+                  "properties": {
+                    "SetDefault": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "SetDefault"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Identity columns manage their own values.",
+                  "type": "string",
+                  "const": "IdentityDefault"
+                },
+                {
+                  "description": "Generated columns use generation expressions.",
+                  "type": "string",
+                  "const": "GeneratedDefault"
+                },
+                {
                   "description": "Added column has contradictory NULL and NOT NULL declarations.",
                   "type": "string",
                   "const": "AddNullability"
@@ -10601,6 +10624,29 @@
                   "const": "AddDefault"
                 },
                 {
+                  "description": "The candidate default is invalid for the target type.",
+                  "type": "object",
+                  "properties": {
+                    "SetDefault": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "SetDefault"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Identity columns manage their own values.",
+                  "type": "string",
+                  "const": "IdentityDefault"
+                },
+                {
+                  "description": "Generated columns use generation expressions.",
+                  "type": "string",
+                  "const": "GeneratedDefault"
+                },
+                {
                   "description": "Added column has contradictory NULL and NOT NULL declarations.",
                   "type": "string",
                   "const": "AddNullability"
@@ -17613,6 +17659,29 @@
                   "description": "An added default is not a valid scalar assignment to the column.",
                   "type": "string",
                   "const": "AddDefault"
+                },
+                {
+                  "description": "The candidate default is invalid for the target type.",
+                  "type": "object",
+                  "properties": {
+                    "SetDefault": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "SetDefault"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "Identity columns manage their own values.",
+                  "type": "string",
+                  "const": "IdentityDefault"
+                },
+                {
+                  "description": "Generated columns use generation expressions.",
+                  "type": "string",
+                  "const": "GeneratedDefault"
                 },
                 {
                   "description": "Added column has contradictory NULL and NOT NULL declarations.",

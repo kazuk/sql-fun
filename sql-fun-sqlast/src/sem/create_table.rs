@@ -1191,7 +1191,7 @@ impl CreateTable {
                 AlterObjSubCommand::SetTableColumnDefault(default) => {
                     self.apply_analyzed_default(default);
                 }
-                AlterObjSubCommand::DropColumnDefault(_) => todo!(),
+                AlterObjSubCommand::DropColumnDefault(column) => self.clear_column_default(column),
                 AlterObjSubCommand::AddConstraint(constraint) => {
                     if self.reuses_not_null(constraint)
                         || alter_table.reuses_added_column_not_null(constraint)

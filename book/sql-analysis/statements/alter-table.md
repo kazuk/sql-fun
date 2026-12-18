@@ -13,12 +13,15 @@ existence clause leaves the catalog and history unchanged.
 
 ### Column defaults
 
-`ALTER COLUMN SET DEFAULT` checks that the target column exists. Analysis does
-not yet check whether the default expression can be assigned to the column's
-type. For example, PostgreSQL rejects a boolean default for an integer column,
-but sql-fun can retain it. `ALTER COLUMN DROP DEFAULT` for a table can terminate
-analysis because its semantic implementation is missing.
-[#1407](https://github.com/kazuk/sql-fun/issues/1407) tracks both gaps.
+For ordinary PostgreSQL columns, `ALTER COLUMN SET DEFAULT` replaces the
+default with a scalar expression assignable to the column type. For example,
+an integer column accepts a numeric default but rejects a boolean one.
+`ALTER COLUMN DROP DEFAULT` removes the default and succeeds even when none
+is set. Replacing or removing a default releases its previous sequence
+references unless the new expression also uses them.
+
+Both actions require an existing column. Identity columns and generated
+columns (stored or virtual) reject both actions and retain their definitions.
 
 ### Selecting a clustering index
 
@@ -494,6 +497,13 @@ analysis](create-type.md#dialect-and-engine-specific-behavior).
   a column has repeated type changes in one statement.
 - [alter_column_type_conversion](../../diagnostics/alter_column_type_conversion.md):
   a row value cannot be assigned to the destination type.
+- [alter_column_set_default](../../diagnostics/alter_column_set_default.md)
+  The default expression is unresolved, prohibited or incompatible with the
+  column type.
+- [alter_column_identity_default](../../diagnostics/alter_column_identity_default.md)
+  SET DEFAULT and DROP DEFAULT cannot change an identity column.
+- [alter_column_generated_default](../../diagnostics/alter_column_generated_default.md)
+  SET DEFAULT and DROP DEFAULT cannot change a generated column.
 - [alter_column_default_conversion](../../diagnostics/alter_column_default_conversion.md):
   the existing default cannot be assigned to the destination type.
 - [alter_column_using_expression](../../diagnostics/alter_column_using_expression.md):

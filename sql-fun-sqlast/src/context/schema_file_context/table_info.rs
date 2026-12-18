@@ -948,6 +948,77 @@ mod alter_table_application_tests {
     }
 
     #[rstest::rstest]
+    #[case::type_mismatch("a SET DEFAULT true")]
+    #[case::identity_set("id SET DEFAULT 1")]
+    #[case::identity_drop("id DROP DEFAULT")]
+    #[case::generated_set("g SET DEFAULT 1")]
+    #[case::generated_drop("g DROP DEFAULT")]
+    fn rejected_default_preserves_catalog_without_diagnostics(
+        #[case] action: &str,
+    ) -> testresult::TestResult {
+        use crate::{
+            context::{
+                BaseParseContext, SequenceInfoRead,
+                dependency::{DependencyIdentity, DependencyKind},
+            },
+            names::ColumnName,
+            test_helpers::serial,
+        };
+
+        let mut context = schema_creation::apply(
+            serial::context(),
+            "CREATE TABLE t(id integer GENERATED ALWAYS AS IDENTITY, a serial, b integer,
+                g integer GENERATED ALWAYS AS (1) STORED);
+             ALTER TABLE t ALTER b SET DEFAULT 42;",
+        )?;
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let name = FullName::with_schema("public", "t");
+        let before = context.get_table_impl(&name).unwrap().clone();
+        assert_eq!(before.alter_statements().len(), 1);
+        let sequence = FullName::with_schema("public", "t_id_seq");
+        let identity = context.get_sequence_impl(&sequence).unwrap().clone();
+        let owner = DependencyIdentity::TableColumn(before.id(), ColumnName::from("id"));
+
+        let default = DependencyIdentity::ColumnDefault(before.id(), ColumnName::from("a"));
+        let dependencies = context.dependency_targets(&default).to_vec();
+        assert_eq!(serial::sequence_targets(&dependencies).len(), 1);
+
+        let sql = format!("ALTER TABLE t ALTER a DROP DEFAULT, ALTER {action}");
+        let statement = public_analysis::statement(&sql, Dialect::postgres());
+        let StatementNode::AlterRelation(syntax) = statement.node() else {
+            panic!("ALTER TABLE");
+        };
+        context.begin_parameter_type_analysis();
+        let ast = RelationAlteration::from_ast_inner(syntax, &mut context, Some(&source_span()))?;
+        assert!(!context.analysis_state_mut().take_problems().is_empty());
+        let ast = context.finish_analysis(Ok(ast))?;
+        assert!(matches!(
+            context.apply_alter_table(ast.alter_table_statement().unwrap()),
+            Err(AlterTableApplicationError::Rejected)
+        ));
+        let after = context.get_table_impl(&name).unwrap();
+        assert_eq!(after.id(), before.id());
+        assert_eq!(after.alter_statements().len(), 1);
+        for name in ["id", "a", "g", "b"] {
+            let column = ColumnName::from(name);
+            assert_eq!(
+                after.get_column_def(&column),
+                before.get_column_def(&column)
+            );
+        }
+        let retained = context.get_sequence_impl(&sequence).unwrap();
+        assert_eq!(retained.id(), identity.id());
+        assert_eq!(retained.owning_table_id(), Some(before.id()));
+        assert_eq!(retained.owning_column(), Some(&ColumnName::from("id")));
+        assert!(context.registered_dependents(&owner).iter().any(|edge| {
+            edge.dependent() == &DependencyIdentity::Sequence(identity.id())
+                && edge.kind() == DependencyKind::Internal
+        }));
+        assert_eq!(context.dependency_targets(&default), dependencies);
+        Ok(())
+    }
+
+    #[rstest::rstest]
     #[case::missing("missing_index", "index_not_found")]
     #[case::foreign("other_index", "index_invalid_alteration")]
     fn cluster_target_rejection_survives_suppressed_diagnostics(

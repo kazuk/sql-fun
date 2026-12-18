@@ -15,12 +15,12 @@ use crate::{
         CreateTable, CreateTableAs, CreateTextSearchConfiguration, CreateTextSearchDictionary,
         CreateTextSearchParser, CreateTextSearchTemplate, CreateTransform, CreateTrigger,
         CreateView, DeleteStatement, DropCast, DropCollation, DropExtension, DropFunction,
-        DropOperator, DropOperatorFamily, DropProcedure, DropRule, DropSchema, DropSequence,
-        DropTable, DropTrigger, DropType, DropView, EngineFeatureValidation, EventTriggerChange,
-        ExtensionMembershipChange, InsertStatement, MergeStatement, ObjectPrivilegeChange,
-        ParameterConstraints, ProcedureCall, RelationAlteration, RoleMembershipDeclaration,
-        SelectStatement, SemAst, SqliteMaintenance, UpdateStatement, UserMappingChange,
-        VariableSet, cast::CreateCast,
+        DropIndex, DropOperator, DropOperatorFamily, DropProcedure, DropRule, DropSchema,
+        DropSequence, DropTable, DropTrigger, DropType, DropView, EngineFeatureValidation,
+        EventTriggerChange, ExtensionMembershipChange, InsertStatement, MergeStatement,
+        ObjectPrivilegeChange, ParameterConstraints, ProcedureCall, RelationAlteration,
+        RoleMembershipDeclaration, SelectStatement, SemAst, SqliteMaintenance, UpdateStatement,
+        UserMappingChange, VariableSet, cast::CreateCast,
     },
     stack::with_stack,
 };
@@ -62,6 +62,9 @@ impl SemAst {
             }
             AstStatementNode::DropExtension(ast) => {
                 DropExtension::analyze(ast, context).map(Self::drop_extension)
+            }
+            AstStatementNode::DropIndex(ast) => {
+                DropIndex::analyze(ast, context).map(Self::drop_index)
             }
             AstStatementNode::DropSchema(ast) => {
                 DropSchema::analyze(ast, context).map(Self::drop_schema)
@@ -391,6 +394,7 @@ impl SemAst {
             }
             AstStatementNode::DropSequence(ast) => DropSequence::analyze_and_apply(ast, context),
             AstStatementNode::DropExtension(ast) => DropExtension::analyze_and_apply(ast, context),
+            AstStatementNode::DropIndex(ast) => DropIndex::analyze_and_apply(ast, context),
             AstStatementNode::DropSchema(ast) => DropSchema::analyze_and_apply(ast, context),
             AstStatementNode::DropType(ast) => DropType::analyze_and_apply(ast, context),
             AstStatementNode::DropCast(ast) => DropCast::analyze_and_apply(ast, context),
@@ -677,6 +681,9 @@ impl SemAst {
 
     pub(crate) const fn drop_extension(value: DropExtension) -> Self {
         Self::DropExtension(value)
+    }
+    pub(crate) const fn drop_index(value: DropIndex) -> Self {
+        Self::DropIndex(value)
     }
     pub(crate) const fn drop_schema(value: DropSchema) -> Self {
         Self::DropSchema(value)

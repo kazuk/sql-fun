@@ -5,9 +5,9 @@ use crate::{
         AlterTypeSettings, BooleanExpr, BooleanOperator, Call, CallKind, Case, CaseArm, Cast,
         CastTarget, Collate, Comment, CompositeType, CreateOperator, CreateRule, CreateTrigger,
         CreateType, CurrentOf, DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior,
-        DropCollation, DropExtension, DropFunction, DropMaterializedView, DropProcedure, DropRule,
-        DropSchema, DropSequence, DropTable, DropTrigger, DropType, DropView, EnumType, Expr,
-        Extension, ExtensionMembership, ForeignDataWrapper, ForeignServer, ForeignTable,
+        DropCollation, DropExtension, DropFunction, DropIndex, DropMaterializedView, DropProcedure,
+        DropRule, DropSchema, DropSequence, DropTable, DropTrigger, DropType, DropView, EnumType,
+        Expr, Extension, ExtensionMembership, ForeignDataWrapper, ForeignServer, ForeignTable,
         Indirection, Insert, Literal, Merge, Name, NamedArgument, Notify, NullTest, ObjectArgument,
         ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter,
         ProcedureChange, Query, Role, RoleMembership, Sequence, Slice, SqlValue, StatementNode,
@@ -1179,6 +1179,7 @@ impl StatementNode {
             Some(syn::ObjectType::ObjectExtension) => {
                 Ok(Self::drop_extension(DropExtension::try_from(drop)?))
             }
+            Some(syn::ObjectType::ObjectIndex) => Ok(Self::drop_index(DropIndex::try_from(drop)?)),
             Some(syn::ObjectType::ObjectSchema) => {
                 Ok(Self::drop_schema(DropSchema::try_from(drop)?))
             }
@@ -1753,6 +1754,17 @@ impl TryFromWithTokens<&syn::DropStmt> for DropType {
     }
 }
 
+impl TryFrom<&syn::DropStmt> for DropIndex {
+    type Error = AnalysisError;
+    fn try_from(value: &syn::DropStmt) -> Result<Self, Self::Error> {
+        Ok(Self {
+            names: drop_relation_names(value)?,
+            if_exists: value.get_missing_ok(),
+            concurrent: value.get_concurrent(),
+            behavior: DropBehavior::try_from(value.get_behavior().as_inner())?,
+        })
+    }
+}
 impl TryFrom<&syn::DropStmt> for DropExtension {
     type Error = AnalysisError;
 

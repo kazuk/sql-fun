@@ -909,6 +909,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A PostgreSQL index removal diagnostic.",
+                  "type": "object",
+                  "properties": {
+                    "DropIndex": {
+                      "$ref": "#/$defs/DropIndexProblem"
+                    }
+                  },
+                  "required": [
+                    "DropIndex"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A PostgreSQL schema removal diagnostic.",
                   "type": "object",
                   "properties": {
@@ -3844,6 +3857,102 @@
                 },
                 {
                   "description": "A registered object in the DROP EXTENSION plan cannot be removed.",
+                  "type": "object",
+                  "properties": {
+                    "UnsupportedRemoval": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnsupportedRemoval"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DropIndexProblem": {
+              "description": "A diagnostic emitted while planning PostgreSQL index removal.",
+              "oneOf": [
+                {
+                  "description": "The qualifier selects a different database.",
+                  "type": "object",
+                  "properties": {
+                    "CrossDatabase": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "CrossDatabase"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "DROP INDEX CONCURRENTLY does not support the target.",
+                  "type": "object",
+                  "properties": {
+                    "Concurrent": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Concurrent"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A constraint owns the target index.",
+                  "type": "object",
+                  "properties": {
+                    "ConstraintOwned": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ConstraintOwned"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The visible relation is not an index.",
+                  "type": "object",
+                  "properties": {
+                    "WrongKind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "WrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "No visible index matches the target.",
+                  "type": "object",
+                  "properties": {
+                    "Missing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Missing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered dependency blocks DROP INDEX.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered object in the DROP INDEX plan cannot be removed.",
                   "type": "object",
                   "properties": {
                     "UnsupportedRemoval": {
@@ -8377,6 +8486,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A PostgreSQL index removal diagnostic.",
+                  "type": "object",
+                  "properties": {
+                    "DropIndex": {
+                      "$ref": "#/$defs/DropIndexProblem"
+                    }
+                  },
+                  "required": [
+                    "DropIndex"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A PostgreSQL schema removal diagnostic.",
                   "type": "object",
                   "properties": {
@@ -11312,6 +11434,102 @@
                 },
                 {
                   "description": "A registered object in the DROP EXTENSION plan cannot be removed.",
+                  "type": "object",
+                  "properties": {
+                    "UnsupportedRemoval": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnsupportedRemoval"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DropIndexProblem": {
+              "description": "A diagnostic emitted while planning PostgreSQL index removal.",
+              "oneOf": [
+                {
+                  "description": "The qualifier selects a different database.",
+                  "type": "object",
+                  "properties": {
+                    "CrossDatabase": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "CrossDatabase"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "DROP INDEX CONCURRENTLY does not support the target.",
+                  "type": "object",
+                  "properties": {
+                    "Concurrent": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Concurrent"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A constraint owns the target index.",
+                  "type": "object",
+                  "properties": {
+                    "ConstraintOwned": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ConstraintOwned"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The visible relation is not an index.",
+                  "type": "object",
+                  "properties": {
+                    "WrongKind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "WrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "No visible index matches the target.",
+                  "type": "object",
+                  "properties": {
+                    "Missing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Missing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered dependency blocks DROP INDEX.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered object in the DROP INDEX plan cannot be removed.",
                   "type": "object",
                   "properties": {
                     "UnsupportedRemoval": {
@@ -15471,6 +15689,19 @@
                   "additionalProperties": false
                 },
                 {
+                  "description": "A PostgreSQL index removal diagnostic.",
+                  "type": "object",
+                  "properties": {
+                    "DropIndex": {
+                      "$ref": "#/$defs/DropIndexProblem"
+                    }
+                  },
+                  "required": [
+                    "DropIndex"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "description": "A PostgreSQL schema removal diagnostic.",
                   "type": "object",
                   "properties": {
@@ -18406,6 +18637,102 @@
                 },
                 {
                   "description": "A registered object in the DROP EXTENSION plan cannot be removed.",
+                  "type": "object",
+                  "properties": {
+                    "UnsupportedRemoval": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "UnsupportedRemoval"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "DropIndexProblem": {
+              "description": "A diagnostic emitted while planning PostgreSQL index removal.",
+              "oneOf": [
+                {
+                  "description": "The qualifier selects a different database.",
+                  "type": "object",
+                  "properties": {
+                    "CrossDatabase": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "CrossDatabase"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "DROP INDEX CONCURRENTLY does not support the target.",
+                  "type": "object",
+                  "properties": {
+                    "Concurrent": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Concurrent"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A constraint owns the target index.",
+                  "type": "object",
+                  "properties": {
+                    "ConstraintOwned": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ConstraintOwned"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "The visible relation is not an index.",
+                  "type": "object",
+                  "properties": {
+                    "WrongKind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "WrongKind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "No visible index matches the target.",
+                  "type": "object",
+                  "properties": {
+                    "Missing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Missing"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered dependency blocks DROP INDEX.",
+                  "type": "object",
+                  "properties": {
+                    "Dependency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "Dependency"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "description": "A registered object in the DROP INDEX plan cannot be removed.",
                   "type": "object",
                   "properties": {
                     "UnsupportedRemoval": {

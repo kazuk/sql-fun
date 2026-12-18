@@ -9,6 +9,7 @@ mod creation;
 mod delete;
 mod distinct;
 mod drop_extension;
+mod drop_index;
 mod drop_schema;
 mod drop_sequence;
 mod drop_table;
@@ -51,6 +52,7 @@ pub use self::{
     delete::{CursorNameProblem, CursorTargetMismatchProblem, DeleteProblem, DeleteProblemKind},
     distinct::DistinctProblem,
     drop_extension::DropExtensionProblem,
+    drop_index::DropIndexProblem,
     drop_schema::DropSchemaProblem,
     drop_sequence::DropSequenceProblem,
     drop_table::DropTableProblem,
@@ -628,6 +630,8 @@ pub enum AnalysisProblem {
     DropTable(DropTableProblem),
     /// A PostgreSQL extension removal diagnostic.
     DropExtension(DropExtensionProblem),
+    /// A PostgreSQL index removal diagnostic.
+    DropIndex(DropIndexProblem),
     /// A PostgreSQL schema removal diagnostic.
     DropSchema(DropSchemaProblem),
     /// An ALTER FUNCTION attribute was specified more than once.
@@ -1210,6 +1214,7 @@ impl AnalysisProblem {
             Self::DropType(problem) => problem.code(),
             Self::DropTable(problem) => problem.code(),
             Self::DropExtension(problem) => problem.code(),
+            Self::DropIndex(problem) => problem.code(),
             Self::DropSchema(problem) => problem.code(),
             Self::DropFunctionDependency(_) => "drop_function_dependency",
             Self::DropProcedureDependency => "drop_procedure_dependency",
@@ -1350,6 +1355,7 @@ impl AnalysisProblem {
             | Self::DropType(_)
             | Self::DropTable(_)
             | Self::DropExtension(_)
+            | Self::DropIndex(_)
             | Self::DropSchema(_)
             | Self::DropProcedureDependency
             | Self::DropFunctionDependency(_)
@@ -1556,6 +1562,7 @@ impl DiagnosticMessage for AnalysisProblem {
             Self::DropType(problem) => problem.diagnostic_message(),
             Self::DropTable(problem) => problem.diagnostic_message(),
             Self::DropExtension(problem) => problem.diagnostic_message(),
+            Self::DropIndex(problem) => problem.diagnostic_message(),
             Self::DropSchema(problem) => problem.diagnostic_message(),
             Self::DropProcedureDependency => "cannot drop procedure because other objects depend on it".to_owned(),
             Self::DropFunctionDependency(view) => {

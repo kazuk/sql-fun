@@ -9,10 +9,10 @@ use crate::{
     names::{ColumnName, FullName},
     sem::{
         AccessMethodDefinition, AlterConstraint, AlterTable, AnalysisError, AnalysisProblem,
-        ColumnDrop, CreateTable, DropExtension, DropFunction, DropSchema, DropSequence, DropTable,
-        DropView, LanguageDefinition, OperatorFamily, OperatorFamilyKey, OperatorIdentity,
-        OwnershipIdentity, RuleIdentity, SourcePathWithSpan, TableId, TriggerIdentity,
-        TypeReference, ViewDropCause, ViewId,
+        ColumnDrop, CreateTable, DropExtension, DropFunction, DropIndex, DropSchema, DropSequence,
+        DropTable, DropView, LanguageDefinition, OperatorFamily, OperatorFamilyKey,
+        OperatorIdentity, OwnershipIdentity, RuleIdentity, SourcePathWithSpan, TableId,
+        TriggerIdentity, TypeReference, ViewDropCause, ViewId,
     },
 };
 use std::{
@@ -548,6 +548,7 @@ enum RemovalStatement<'a> {
     DropCast(Option<&'a SourcePathWithSpan>),
     DropTable(&'a DropTable),
     DropExtension(&'a DropExtension),
+    DropIndex(&'a DropIndex),
     DropSchema(&'a DropSchema),
 }
 
@@ -648,6 +649,12 @@ impl<'a> DependencyRemovalSource<'a> {
             dependents: &[],
         }
     }
+    pub(crate) const fn from_index_drop(statement: &'a DropIndex) -> Self {
+        Self {
+            statement: RemovalStatement::DropIndex(statement),
+            dependents: &[],
+        }
+    }
 
     pub(crate) const fn from_schema_drop(statement: &'a DropSchema) -> Self {
         Self {
@@ -709,6 +716,7 @@ impl<'a> DependencyRemovalSource<'a> {
             | RemovalStatement::DropCast(source) => source,
             RemovalStatement::DropTable(statement) => statement.postgres_plan()?.source(),
             RemovalStatement::DropExtension(statement) => statement.source(),
+            RemovalStatement::DropIndex(statement) => statement.source(),
             RemovalStatement::DropSchema(statement) => statement.source(),
         }
     }
@@ -771,6 +779,7 @@ impl<'a> DependencyRemovalSource<'a> {
             RemovalStatement::DropExtension(_) => {
                 ViewDropCause::Extension(self.source_span().cloned())
             }
+            RemovalStatement::DropIndex(_) => ViewDropCause::Index(self.source_span().cloned()),
             RemovalStatement::DropSchema(_) => ViewDropCause::Schema(self.source_span().cloned()),
             RemovalStatement::DropSequence(statement) => {
                 ViewDropCause::Sequence(Arc::new(statement.clone()))

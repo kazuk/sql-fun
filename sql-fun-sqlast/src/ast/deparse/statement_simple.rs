@@ -1,9 +1,9 @@
 use crate::ast::{
     AlterFunction, AlterOwner, AlterProcedure, AlterSequence, CastTarget, Comment, Dialect,
-    DropBehavior, DropExtension, DropFunction, DropProcedure, DropSchema, DropSequence, DropTable,
-    DropType, EnumType, Expr, Extension, Literal, Name, ObjectArgument, ObjectKind, ObjectTarget,
-    ProcedureChange, Role, Sequence, SyntaxOption, SyntaxValue, VariableSet, VariableSetKind, View,
-    ViewCheckOption,
+    DropBehavior, DropExtension, DropFunction, DropIndex, DropProcedure, DropSchema, DropSequence,
+    DropTable, DropType, EnumType, Expr, Extension, Literal, Name, ObjectArgument, ObjectKind,
+    ObjectTarget, ProcedureChange, Role, Sequence, SyntaxOption, SyntaxValue, VariableSet,
+    VariableSetKind, View, ViewCheckOption,
     create_cast::{CastContext, CastMethod, CreateCast},
     create_transform::CreateTransform,
     ddl::FunctionOption,
@@ -688,6 +688,36 @@ mod drop_extension_tests {
     #[case::default("DROP EXTENSION hstore")]
     #[case::restrict(r#"DROP EXTENSION "Hi.there", hstore RESTRICT"#)]
     #[case::cascade("DROP EXTENSION IF EXISTS hstore, lo, hstore CASCADE")]
+    fn preserves_postgres_structure(#[case] sql: &str) {
+        assert_native_deparse_round_trip(sql);
+    }
+}
+
+impl SqlEmit for DropIndex {
+    fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        writer.postgres_only("DROP INDEX")?;
+        writer.sql("DROP INDEX ");
+        if self.concurrent() {
+            writer.sql("CONCURRENTLY ");
+        }
+        if self.if_exists() {
+            writer.sql("IF EXISTS ");
+        }
+        writer.list(self.names(), ", ")?;
+        if self.behavior() == DropBehavior::Cascade {
+            writer.sql(" CASCADE");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod drop_index_tests {
+    use crate::test_helpers::deparse_statements::assert_native_deparse_round_trip;
+
+    #[rstest::rstest]
+    #[case::concurrent(r#"DROP INDEX CONCURRENTLY IF EXISTS public."I.x" RESTRICT"#)]
+    #[case::multiple("DROP INDEX a, s.b CASCADE")]
     fn preserves_postgres_structure(#[case] sql: &str) {
         assert_native_deparse_round_trip(sql);
     }

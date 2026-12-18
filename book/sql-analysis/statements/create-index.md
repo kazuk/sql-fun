@@ -88,3 +88,5 @@ A predicate that cannot be implicitly converted to boolean reports
 [query_predicate_type](../../diagnostics/query_predicate_type.md).
 Prohibited index expressions and system-column references report
 [index_invalid_expression](../../diagnostics/index_invalid_expression.md).
+
+See [DROP INDEX](drop-index.md) for PostgreSQL index removal.

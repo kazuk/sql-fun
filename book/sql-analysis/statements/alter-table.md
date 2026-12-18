@@ -431,7 +431,8 @@ NOT NULL. Nullable INCLUDE columns are permitted. The index name is looked up
 in the table's schema. DROP NOT NULL on a selected key column produces
 [alter_column_replica_identity](../../diagnostics/alter_column_replica_identity.md).
 A missing or ineligible index leaves the catalog
-unchanged. Dropping the selected index through a supported constraint drop
+unchanged. Dropping the selected index with [DROP INDEX](drop-index.md)
+or a supported constraint drop
 clears the association and leaves the configured mode as USING INDEX. Changing
 a partitioned parent affects only that parent.
 

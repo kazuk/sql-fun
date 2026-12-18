@@ -16,7 +16,7 @@ pub struct IndexTarget {
     kind: Option<Kind>,
 }
 impl IndexTarget {
-    fn resolve(context: &impl ParseContext, requested: &FullName) -> Self {
+    pub(super) fn resolve(context: &impl ParseContext, requested: &FullName) -> Self {
         let found = expand_relation_search_path(context, requested, |name| {
             let kind = context.object_kind(name)?;
             Some((name.clone(), kind))

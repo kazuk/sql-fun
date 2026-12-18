@@ -1161,7 +1161,7 @@ impl CreateTable {
         for cmd in alter_table.commands() {
             match cmd {
                 AlterObjSubCommand::Activation(_) => {}
-                AlterObjSubCommand::Rejected(_) => {
+                AlterObjSubCommand::Rejected(_) | AlterObjSubCommand::RejectedDefaultTarget(_) => {
                     return AnalysisError::raise_unexpected_input("rejected ALTER TABLE command");
                 }
                 AlterObjSubCommand::ReplicaIdentity(change) => {

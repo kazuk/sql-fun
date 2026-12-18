@@ -100,6 +100,21 @@ impl AlterColumnProblem {
     pub const fn add_default() -> Self {
         Self::AddDefault
     }
+    /// An invalid default expression or assignment to the target type.
+    #[must_use]
+    pub fn set_default(target: &str) -> Self {
+        Self::SetDefault(target.to_owned())
+    }
+    /// An identity column cannot accept a default change.
+    #[must_use]
+    pub const fn identity_default() -> Self {
+        Self::IdentityDefault
+    }
+    /// A generated column cannot accept a default change.
+    #[must_use]
+    pub const fn generated_default() -> Self {
+        Self::GeneratedDefault
+    }
     /// Parser extension rejected by the SQLite engine.
     #[must_use]
     pub const fn definition_syntax() -> Self {

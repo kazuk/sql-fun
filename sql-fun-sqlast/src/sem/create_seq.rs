@@ -315,6 +315,7 @@ impl CreateSequence {
                 | AlterObjSubCommand::ChangeConstraint(_)
                 | AlterObjSubCommand::ClusterOn(_)
                 | AlterObjSubCommand::Rejected(_)
+                | AlterObjSubCommand::RejectedDefaultTarget(_)
                 | AlterObjSubCommand::RenameTo(_)
                 | AlterObjSubCommand::AddColumn(_)
                 | AlterObjSubCommand::AlterColumn(_, _)

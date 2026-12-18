@@ -558,6 +558,11 @@ const fn relation_token(kind: Kind) -> &'static str {
     }
 }
 
+fn table_resource_id(catalog: &dyn BaseParseContext, id: TableId) -> Option<String> {
+    let (name, _) = catalog.get_table_by_id(id)?;
+    Some(format!("table:{}", resource_name(name)))
+}
+
 fn reference(
     catalog: &dyn BaseParseContext,
     identity: &DependencyIdentity,
@@ -566,24 +571,12 @@ fn reference(
     let (kind, name) = match identity {
         DependencyIdentity::Constraint(owner, name) => {
             return Some(DescribeReference::Constraint(
-                DescribeConstraintReference::new(
-                    &format!(
-                        "table:{}",
-                        resource_name(catalog.get_table_by_id(*owner)?.0)
-                    ),
-                    name,
-                ),
+                DescribeConstraintReference::new(&table_resource_id(catalog, *owner)?, name),
             ));
         }
         DependencyIdentity::InlineForeignKey(owner, slot) => {
             return Some(DescribeReference::InlineForeignKey(
-                DescribeInlineForeignKeyReference::new(
-                    &format!(
-                        "table:{}",
-                        resource_name(catalog.get_table_by_id(*owner)?.0)
-                    ),
-                    *slot,
-                ),
+                DescribeInlineForeignKeyReference::new(&table_resource_id(catalog, *owner)?, *slot),
             ));
         }
         DependencyIdentity::OperatorClass(name, method) => {

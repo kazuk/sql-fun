@@ -250,13 +250,10 @@ impl SchemaFileContext {
             return Ok(());
         };
         let source = DependencyRemovalSource::from_table_drop(statement);
-        let staged = TableCatalogStage::new(self);
-        let context = &mut *staged.context;
-        context.apply_dependency_removals(application.dependents(), source)?;
+        self.apply_dependency_removals(application.dependents(), source)?;
         for &(id, _) in application.tables() {
-            context.remove_table_for_drop(id, source)?;
+            self.remove_table_for_drop(id, source)?;
         }
-        staged.commit();
         Ok(())
     }
 

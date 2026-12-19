@@ -245,12 +245,10 @@
     }
   },
   {
-    "name": "unsupported-mixed-cluster",
+    "name": "cluster-adopted-index",
     "sql": "ALTER TABLE adopt_candidates ADD CONSTRAINT adopt_clustered UNIQUE USING INDEX adopt_candidate, CLUSTER ON adopt_clustered",
     "expected": {
-      "diagnostics": [
-        "query_analysis"
-      ],
+      "diagnostics": [],
       "columns": []
     }
   },

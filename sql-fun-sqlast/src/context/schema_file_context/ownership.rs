@@ -656,19 +656,17 @@ impl SchemaFileContext {
         }
         let declaration = change.declaration();
         for &oid in change.large_object_targets() {
-            let declarations = self
-                .inner
-                .catalog
-                .large_objects
-                .entry(oid)
-                .or_insert_with(|| LargeObjectDeclarations {
-                    privileges: self
-                        .inner
-                        .catalog
-                        .base
-                        .large_object_privilege_declarations(oid)
-                        .to_vec(),
-                });
+            let catalog = &mut *self.inner.catalog;
+            let declarations =
+                catalog
+                    .large_objects
+                    .entry(oid)
+                    .or_insert_with(|| LargeObjectDeclarations {
+                        privileges: catalog
+                            .base
+                            .large_object_privilege_declarations(oid)
+                            .to_vec(),
+                    });
             declarations.privileges.push(declaration.clone());
         }
         for identity in change.targets() {

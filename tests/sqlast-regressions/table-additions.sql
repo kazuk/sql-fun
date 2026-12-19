@@ -7,3 +7,6 @@ CREATE TABLE addition_serial(a integer);
 ALTER TABLE addition_serial ADD COLUMN id serial;
 CREATE TABLE addition_checked(a integer);
 ALTER TABLE addition_checked ADD COLUMN b integer REFERENCES addition_parent(id) CHECK(b > 0), ADD COLUMN c integer CHECK(c > 0) REFERENCES addition_parent(id);
+CREATE TABLE mixed_columns(a text);
+ALTER TABLE mixed_columns ADD COLUMN b integer, DROP COLUMN a;
+ALTER TABLE mixed_columns ADD COLUMN b text, DROP COLUMN b;

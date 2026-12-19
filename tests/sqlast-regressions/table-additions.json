@@ -282,5 +282,23 @@
         }
       ]
     }
+  },
+  {
+    "name": "mixed-column-replacement",
+    "sql": "SELECT * FROM mixed_columns",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "b",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
   }
 ]

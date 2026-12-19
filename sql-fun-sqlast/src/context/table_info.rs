@@ -1,6 +1,6 @@
 use crate::{
     names::FullName,
-    sem::{AlterTable, AnalysisError, CreateTable, DropTable, TableId},
+    sem::{AlterTable, AnalysisError, CreateTable, DropTable, SemAst, TableAlterRequest, TableId},
 };
 
 /// get table definition
@@ -39,6 +39,15 @@ pub trait TableInfoWrite
 where
     Self: Sized,
 {
+    /// Run a table alteration with a writable child catalog when available.
+    /// Analysis-only contexts without catalog storage use the semantic handlers directly.
+    fn execute_table_alter(
+        &mut self,
+        _request: TableAlterRequest<'_>,
+    ) -> Option<Result<SemAst, AnalysisError>> {
+        None
+    }
+
     /// Apply an analyzed ALTER TABLE to the current catalog.
     ///
     /// Rejection and fatal failures leave the effective catalog and history unchanged.

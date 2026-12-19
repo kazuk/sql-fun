@@ -2,12 +2,13 @@
 
 use crate::{
     AstAndContextPair,
+    ast::ddl::AlterOperation,
     ast::{
         AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation,
         AlterRelationKind as AstAlterRelationKind, ColumnConstraint as AstColumnConstraint,
         Dialect as AstDialect,
     },
-    context::ParseContext,
+    context::{AlterTableApplicationError, ParseContext, SchemaFileContext},
     names::{FullName, LocalName, TableName},
     sem::{
         ActivationChange, AlterColumnDefinition, AlterColumnType, AlterConstraint, AlterIndex,
@@ -21,6 +22,127 @@ use crate::{
         search_path::expand_relation_search_path,
     },
 };
+
+/// PostgreSQL execution order for the supported table operations.
+/// Declaration handlers complete key and expression work against the prospective row.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum AlterPass {
+    Drop,
+    Type,
+    Declare,
+    Attributes,
+    Constraints,
+    Miscellaneous,
+}
+
+impl AlterPass {
+    fn postgres(command: &AstAlterCommand) -> Self {
+        match command {
+            AstAlterCommand::DropColumn(_) => Self::Drop,
+            AstAlterCommand::AddColumn(_) | AstAlterCommand::Constraint(_) => Self::Declare,
+            AstAlterCommand::Postgres(command) => match command.operation() {
+                AlterOperation::DropColumn
+                | AlterOperation::DropConstraint
+                | AlterOperation::DropNotNull
+                | AlterOperation::DropExpression => Self::Drop,
+                AlterOperation::AlterColumnType => Self::Type,
+                AlterOperation::AddColumn | AlterOperation::AddConstraint => Self::Declare,
+                AlterOperation::SetNotNull => Self::Attributes,
+                AlterOperation::AlterConstraint | AlterOperation::ColumnDefault => {
+                    Self::Constraints
+                }
+                _ => Self::Miscellaneous,
+            },
+            _ => Self::Miscellaneous,
+        }
+    }
+}
+
+/// A table statement and its source association for context-owned execution.
+pub struct TableAlterRequest<'a> {
+    ast: &'a AstAlterRelation,
+    source: Option<&'a SourcePathWithSpan>,
+    publish: bool,
+}
+
+impl<'a> TableAlterRequest<'a> {
+    pub(crate) const fn new(
+        ast: &'a AstAlterRelation,
+        source: Option<&'a SourcePathWithSpan>,
+        publish: bool,
+    ) -> Self {
+        Self {
+            ast,
+            source,
+            publish,
+        }
+    }
+
+    pub(crate) const fn publishes(&self) -> bool {
+        self.publish
+    }
+
+    // Keep coordinated declarations together so checks can bind forward references.
+    fn schedule(&self, dialect: AstDialect) -> Vec<AstAlterRelation> {
+        if dialect != AstDialect::postgres()
+            || self.ast.commands().len() < 2
+            || AlterColumnType::is_ast_relation(self.ast)
+        {
+            return vec![self.ast.clone()];
+        }
+        let mut ordered = self.ast.commands().clone();
+        ordered.sort_by_key(AlterPass::postgres);
+        // Keep one dependency inventory for successive removals of the same kind.
+        // Replica identity can resolve to a view, which owns its complete action list.
+        ordered
+            .chunk_by(|left, right| match (left, right) {
+                (AstAlterCommand::Postgres(a), AstAlterCommand::Postgres(b)) => {
+                    matches!(
+                        (a.operation(), b.operation()),
+                        (AlterOperation::DropColumn, AlterOperation::DropColumn)
+                            | (
+                                AlterOperation::DropConstraint,
+                                AlterOperation::DropConstraint
+                            )
+                            | (
+                                AlterOperation::ReplicaIdentity,
+                                AlterOperation::ReplicaIdentity
+                            )
+                    ) || (AlterPass::postgres(left) == AlterPass::Declare
+                        && AlterPass::postgres(right) == AlterPass::Declare)
+                }
+                _ => false,
+            })
+            .map(|commands| self.ast.with_commands(commands.to_vec()))
+            .collect()
+    }
+
+    pub(crate) fn analyze(&self, context: &mut SchemaFileContext) -> Result<SemAst, AnalysisError> {
+        let schedule = self.schedule(context.dialect());
+        let mut completed = Vec::new();
+        for ast in &schedule {
+            let result = RelationAlteration::from_ast_inner(ast, context, self.source)?;
+            let SemAst::AlterTable(mut table) = result else {
+                return Ok(result);
+            };
+            if self.publish || schedule.len() > 1 {
+                match context.validate_alter_pass(&table) {
+                    Ok(()) => {}
+                    Err(AlterTableApplicationError::Rejected) => {
+                        table.reject_application();
+                        completed.push(table);
+                        break;
+                    }
+                    Err(AlterTableApplicationError::Fatal(error)) => {
+                        return Err(error);
+                    }
+                }
+            }
+            completed.push(table);
+        }
+        Ok(SemAst::AlterTable(AlterTable::scheduled(completed)))
+    }
+}
 
 /// The target and applicability of a PostgreSQL type rename.
 #[derive(Debug, Clone)]
@@ -114,6 +236,17 @@ impl RelationAlteration {
             let context = context.apply_alter_view(&change)?;
             return Ok(AstAndContextPair::new(SemAst::alter_view(&change), context));
         }
+        if ast.kind().supports_table_column_attributes()
+            && let Some(result) =
+                context.execute_table_alter(TableAlterRequest::new(ast, source, true))
+        {
+            let statement = result?;
+            // PostgreSQL also accepts ALTER TABLE syntax for certain view actions.
+            if !matches!(statement, SemAst::AlterTable(_)) {
+                context = statement.apply_relation_alter(context)?;
+            }
+            return Ok(AstAndContextPair::new(statement, context));
+        }
         context.begin_parameter_type_analysis();
         let result = Self::from_ast_inner(ast, &mut context, source);
         let statement = context.finish_analysis(result)?;
@@ -162,6 +295,7 @@ impl RelationAlteration {
         let mut statement = Self::analyze_commands(ast, context, source)?;
         if let SemAst::AlterTable(table) = &mut statement {
             table.bind_target(context);
+            table.resolve_implicit_indexes()?;
         }
         Ok(statement)
     }

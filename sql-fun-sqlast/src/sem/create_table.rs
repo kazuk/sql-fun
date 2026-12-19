@@ -17,10 +17,10 @@ use crate::{
         ColumnAttributeAction, ColumnConstraint, ColumnDrop, ColumnDropOutcome,
         ColumnNullabilityConstraint, ColumnRename, Constraint, ConstraintAction,
         ConstraintChangeOutcome, ConstraintNames, ConstraintTarget, CreateIndex, CreateSequence,
-        DefaultColumnConstraint, ForeignKeyColumnConstraint, ForeignKeyConstraint, ImplicitChange,
-        IndirectionExpr, InsertArbiter, Kind, ObjectPrivilegeDeclaration, OwnerSpecification,
-        ReplicaIdentity, RuleIdentity, RuleReferences, SemScalarExpr, SequenceId,
-        SourcePathWithSpan, SystemColumnRef, TriggerReferences, TypeReference,
+        DefaultColumnConstraint, ForeignKeyColumnConstraint, ForeignKeyConstraint, IndirectionExpr,
+        InsertArbiter, Kind, ObjectPrivilegeDeclaration, OwnerSpecification, ReplicaIdentity,
+        RuleIdentity, RuleReferences, SemScalarExpr, SequenceId, SourcePathWithSpan,
+        SystemColumnRef, TriggerReferences, TypeReference,
         alter_table::AlterObjSubCommand,
         problem::{AlterColumnProblem, CreationProblem},
         traversal::{RelationRenamer, SemanticVisitor, SemanticVisitorMut},
@@ -1205,12 +1205,18 @@ impl CreateTable {
     }
 
     /// apply `alter table` statement
-    pub(crate) fn stage_alter(
+    pub(crate) fn stage_alter(&mut self, alter_table: &AlterTable) -> Result<(), AnalysisError> {
+        self.stage_alter_pass(alter_table, Some(alter_table))
+    }
+
+    pub(crate) fn stage_alter_pass(
         &mut self,
         alter_table: &AlterTable,
-    ) -> Result<Vec<ImplicitChange>, AnalysisError> {
-        self.alter_statements.push(alter_table.clone());
-        let mut implicit_changes = Vec::new();
+        history: Option<&AlterTable>,
+    ) -> Result<(), AnalysisError> {
+        if let Some(statement) = history {
+            self.alter_statements.push(statement.clone());
+        }
         for cmd in alter_table.commands() {
             match cmd {
                 AlterObjSubCommand::Activation(_) => {}
@@ -1255,7 +1261,7 @@ impl CreateTable {
                         self.apply_not_null_constraint(constraint);
                         self.record_declared_constraint(constraint)?;
                     } else {
-                        implicit_changes.extend(self.apply_added_constraint(constraint)?);
+                        self.apply_added_constraint(constraint)?;
                     }
                 }
                 AlterObjSubCommand::ClusterOn(index_name) => {
@@ -1275,8 +1281,8 @@ impl CreateTable {
                 }
                 AlterObjSubCommand::DropColumn(change)
                     if change.outcome() == ColumnDropOutcome::Skipped => {}
-                AlterObjSubCommand::DropColumn(_) => {
-                    todo!("DROP COLUMN catalog application (#1076)")
+                AlterObjSubCommand::DropColumn(change) => {
+                    self.stage_column_removal(change.bound_column());
                 }
             }
         }
@@ -1284,7 +1290,7 @@ impl CreateTable {
         if alter_table.addition_indexes().is_some() {
             self.apply_primary_key_nullability();
         }
-        Ok(implicit_changes)
+        Ok(())
     }
 
     pub(crate) fn apply_constraint_change(&mut self, change: &AlterConstraint) {
@@ -1526,10 +1532,7 @@ impl CreateTable {
         }
     }
 
-    fn apply_added_constraint(
-        &mut self,
-        constraint: &Constraint,
-    ) -> Result<Vec<ImplicitChange>, AnalysisError> {
+    fn apply_added_constraint(&mut self, constraint: &Constraint) -> Result<(), AnalysisError> {
         self.apply_not_null_constraint(constraint);
         if constraint.as_check().is_some() || matches!(constraint, Constraint::NotNull(..)) {
             self.record_declared_constraint(constraint)?;
@@ -1537,7 +1540,7 @@ impl CreateTable {
             self.constraints
                 .insert(constraint.name().to_owned(), constraint.clone());
         }
-        constraint.implicit_changes(self.name())
+        Ok(())
     }
 
     pub(crate) fn record_declared_constraint(

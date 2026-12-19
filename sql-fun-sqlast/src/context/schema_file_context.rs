@@ -106,6 +106,35 @@ use crate::context::type_info::{GeneratedArrayNames, TypeDefinitionCollection};
 use ::sql_fun_core::SqlFunArgs;
 use std::{path::Path, sync::Arc};
 
+/// A derived ALTER layer shares the current catalog only during validation.
+/// Writing the parent while a child still observes it violates that boundary.
+#[derive(Debug)]
+struct WritableCatalog(Arc<SchemaCatalog>);
+
+impl WritableCatalog {
+    fn new(catalog: SchemaCatalog) -> Self {
+        Self(Arc::new(catalog))
+    }
+
+    fn shared_base(&self) -> FrozenBaseContext {
+        FrozenBaseContext::from_shared(self.0.clone())
+    }
+}
+
+impl std::ops::Deref for WritableCatalog {
+    type Target = SchemaCatalog;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for WritableCatalog {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::get_mut(&mut self.0).expect("ALTER validation must release the parent before writing")
+    }
+}
+
 /// Mutable schema layer built over an immutable base.
 ///
 /// Definitions and search-path changes belong to this layer. Consuming it with
@@ -121,7 +150,7 @@ struct SchemaFileContextInner {
     // Remains local even when a nested CREATE SCHEMA freezes a catalog layer.
     project_metadata: Option<Box<::sql_fun_core::SqlFunMetadata>>,
     lint_configuration: ::sql_fun_core::LintConfigurations,
-    catalog: Box<SchemaCatalog>,
+    catalog: WritableCatalog,
     active_extension: Option<String>,
     builtin_snapshot: bool,
     statement_span: StringSpan,
@@ -264,15 +293,19 @@ impl SchemaFileContext {
         args: &SqlFunArgs,
         metadata: &::sql_fun_core::SqlFunMetadata,
     ) -> Self {
+        Self::from_source(SourceFileHandle::new(sql_source_path), base, args, metadata)
+    }
+
+    fn from_source(
+        source: SourceFileHandle,
+        base: &FrozenBaseContext,
+        args: &SqlFunArgs,
+        metadata: &::sql_fun_core::SqlFunMetadata,
+    ) -> Self {
         Self {
             inner: Box::new(SchemaFileContextInner {
                 project_metadata: None,
-                catalog: Box::new(SchemaCatalog::new(
-                    SourceFileHandle::new(sql_source_path),
-                    base,
-                    args,
-                    metadata,
-                )),
+                catalog: WritableCatalog::new(SchemaCatalog::new(source, base, args, metadata)),
                 lint_configuration: Default::default(),
                 statement_span: StringSpan::default(),
                 active_extension: None,
@@ -383,7 +416,7 @@ impl SchemaFileContext {
         &self.inner.problems
     }
 
-    pub(super) const fn catalog(&self) -> &SchemaCatalog {
+    pub(super) fn catalog(&self) -> &SchemaCatalog {
         &self.inner.catalog
     }
 
@@ -2073,8 +2106,8 @@ impl ParseContext for SchemaFileContext {
         let source_file = self.inner.catalog.sql_source_file.clone();
         let args = self.inner.catalog.args.clone();
         let metadata = self.inner.catalog.metadata.clone();
-        let baseline = FrozenBaseContext::from_boxed(self.inner.catalog);
-        self.inner.catalog = Box::new(SchemaCatalog::new(
+        let baseline = FrozenBaseContext::from_shared(self.inner.catalog.0);
+        self.inner.catalog = WritableCatalog::new(SchemaCatalog::new(
             source_file.clone(),
             &baseline,
             &args,
@@ -2151,11 +2184,11 @@ impl ParseContext for SchemaFileContext {
     }
 
     fn retain_catalog(&self) -> FrozenBaseContext {
-        FrozenBaseContext::from_boxed(self.inner.catalog.clone())
+        FrozenBaseContext::new((*self.inner.catalog).clone())
     }
 
     fn freeze(self) -> FrozenBaseContext {
-        FrozenBaseContext::from_boxed(self.inner.catalog)
+        FrozenBaseContext::from_shared(self.inner.catalog.0)
     }
 
     fn set_search_path(&mut self, search_path: &[SchemaName]) {

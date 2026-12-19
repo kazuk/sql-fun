@@ -4,7 +4,10 @@ mod dependencies;
 
 use crate::{
     ast::{AlterCommand as AstCommand, AlterRelation as AstRelation, Dialect, ddl::AlterOperation},
-    context::{ParseContext, dependency::DependencyIdentity},
+    context::{
+        ParseContext,
+        dependency::{DependencyDropAnalysis, DependencyIdentity, DependencyRegistration},
+    },
     names::{ColumnName, FullName, TableName},
     sem::{
         AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, ColumnAttributeAction,
@@ -165,6 +168,7 @@ pub struct ColumnDrop {
     relation_if_exists: bool,
     outcome: ColumnDropOutcome,
     dependencies: Vec<DropDependency>,
+    removals: Vec<DependencyRegistration>,
     knowledge_gaps: Vec<DropKnowledgeGap>,
     problems: Vec<AlterColumnProblem>,
 }
@@ -181,6 +185,14 @@ impl ColumnDrop {
     pub const fn original(&self) -> Option<&ColumnDefinition> {
         self.original.as_ref()
     }
+    pub(crate) const fn bound_column(&self) -> &ColumnName {
+        self.original()
+            .expect("applicable DROP COLUMN")
+            .name()
+            .as_ref()
+            .expect("bound column name")
+    }
+
     /// Whether ONLY was explicitly requested for the relation.
     pub const fn only(&self) -> bool {
         self.only
@@ -243,6 +255,7 @@ impl ColumnDrop {
             relation_if_exists: false,
             outcome: ColumnDropOutcome::applicable(),
             dependencies: Vec::new(),
+            removals: Vec::new(),
             knowledge_gaps: vec![
                 DropKnowledgeGap::SequenceOwnership,
                 DropKnowledgeGap::ApplicationClosure,
@@ -291,6 +304,39 @@ impl ColumnDrop {
         }
         Ok(())
     }
+    pub(crate) fn removals(&self) -> &[DependencyRegistration] {
+        &self.removals
+    }
+
+    fn plan_removal(
+        &mut self,
+        context: &mut impl ParseContext,
+        id: TableId,
+        drops: &mut DependencyDropAnalysis,
+    ) -> Result<(), AnalysisError> {
+        if self.outcome != ColumnDropOutcome::Applicable || context.dialect() != Dialect::postgres()
+        {
+            return Ok(());
+        }
+        let column = self.bound_column().clone();
+        let target = DependencyIdentity::TableColumn(id, column);
+        if let Some(edges) = drops.resolve(context, target, self.cascade)? {
+            self.removals = edges;
+        } else {
+            let problem = AlterColumnProblem::drop_dependency(
+                self.table.full_name(),
+                self.requested.as_str(),
+            );
+            context.report_problem(AnalysisProblem::alter_column(
+                &self.table,
+                &self.requested,
+                &problem,
+            ))?;
+            self.reject(problem);
+        }
+        Ok(())
+    }
+
     fn stage(&self, table: &mut CreateTable, retired: &mut Vec<DropDependency>) {
         if self.outcome != ColumnDropOutcome::applicable() {
             return;
@@ -353,6 +399,7 @@ impl ColumnDrop {
                 .is_none();
         let mut commands = Vec::new();
         let mut retired = Vec::new();
+        let mut drops = DependencyDropAnalysis::default();
         // PostgreSQL executes column removals before column-attribute changes.
         let mut ordered: Vec<_> = ast.commands().iter().collect();
         ordered.sort_by_key(|command| {
@@ -377,6 +424,7 @@ impl ColumnDrop {
                 change.relation_if_exists = ast.if_exists();
                 change.finish(context, &retired)?;
                 if let Some(staged) = &mut staged {
+                    change.plan_removal(context, staged.id(), &mut drops)?;
                     change.stage(staged, &mut retired);
                 }
                 commands.push(AlterObjSubCommand::drop_column(&change));

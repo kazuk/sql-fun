@@ -145,7 +145,7 @@ mod query;
 mod query_access;
 mod query_metadata;
 mod relation_alteration;
-pub use self::relation_alteration::TypeRename;
+pub use self::relation_alteration::{TableAlterRequest, TypeRename};
 mod replica_identity;
 mod resolution;
 mod resolved_types;

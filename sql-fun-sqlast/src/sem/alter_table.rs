@@ -13,8 +13,8 @@ use crate::{
         Constraint, ConstraintChangeOutcome, ConstraintNames, CreateIndex, CreateSequence,
         CreateTable, CreateView, DefaultColumnConstraint, Kind, OwnerSpecification, ParseContext,
         RelationAlteration, ReplicaIdentityChange, ReplicaIdentityOutcome, RowSecurityChange,
-        RowSecurityOutcome, SemScalarExpr, SourcePathWithSpan, ViewId, problem::ViewProblem,
-        traversal::SemanticVisitor,
+        RowSecurityOutcome, SemScalarExpr, SourcePathWithSpan, TableAlterRequest, ViewId,
+        problem::ViewProblem, traversal::SemanticVisitor,
     },
 };
 
@@ -36,6 +36,10 @@ pub struct AlterTable {
     addition_sequences: Vec<CreateSequence>,
     #[getter(skip)]
     adopted_indexes: IndexAdoptions,
+    #[getter(skip)]
+    passes: Vec<Self>,
+    #[getter(skip)]
+    implicit_indexes: Vec<CreateIndex>,
 }
 
 #[derive(Debug, Clone)]
@@ -138,6 +142,27 @@ impl AlterTable {
         statement
     }
 
+    // Allocate index identities once, before the validation and publication passes.
+    pub(crate) fn resolve_implicit_indexes(&mut self) -> Result<(), AnalysisError> {
+        if self.addition_indexes.is_none()
+            && self.implicit_indexes.is_empty()
+            && self.passes.is_empty()
+        {
+            for command in &self.commands {
+                if let Some(constraint) = command.added_constraint() {
+                    for change in constraint.implicit_changes(&self.table)? {
+                        self.implicit_indexes.push(change.into_index());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn implicit_indexes(&self) -> &[CreateIndex] {
+        &self.implicit_indexes
+    }
+
     pub(crate) fn addition_indexes(&self) -> Option<&[CreateIndex]> {
         self.addition_indexes.as_deref()
     }
@@ -169,6 +194,11 @@ impl AlterTable {
             return AnalysisError::raise_unexpected_input("statement and context dialects differ");
         }
         let source = context.get_source_path_with_span().cloned();
+        if let Some(result) =
+            context.execute_table_alter(TableAlterRequest::new(relation, source.as_ref(), false))
+        {
+            return Ok(AstAndContextPair::new(result?, context));
+        }
         context.begin_parameter_type_analysis();
         let result = RelationAlteration::from_ast_inner(relation, &mut context, source.as_ref());
         let analyzed = context.finish_analysis(result)?;
@@ -272,6 +302,35 @@ impl AlterTable {
             return None;
         };
         command.column_rename_change()
+    }
+
+    pub(crate) fn scheduled(mut passes: Vec<Self>) -> Self {
+        if passes.len() == 1 {
+            return passes.pop().expect("one pass");
+        }
+        let first = &passes[0];
+        let commands = passes
+            .iter()
+            .flat_map(|pass| pass.commands.iter().cloned())
+            .collect::<Vec<_>>();
+        let mut result = Self::new(&first.table, &commands, &first.source_span);
+        result.resolved_target.clone_from(&first.resolved_target);
+        result.analysis_rejected = passes.iter().any(|pass| pass.validate_analysis().is_err());
+        result.skipped_missing_target = passes.iter().all(Self::is_no_op);
+        result.passes = passes;
+        result
+    }
+
+    pub(crate) fn passes(&self) -> &[Self] {
+        if self.passes.is_empty() {
+            std::slice::from_ref(self)
+        } else {
+            &self.passes
+        }
+    }
+
+    pub(crate) const fn reject_application(&mut self) {
+        self.analysis_rejected = true;
     }
 
     pub(crate) fn validate_analysis(&self) -> Result<(), AlterTableApplicationError> {
@@ -467,6 +526,8 @@ impl AlterTable {
             addition_indexes: None,
             addition_sequences: Vec::new(),
             adopted_indexes: IndexAdoptions::default(),
+            passes: Vec::new(),
+            implicit_indexes: Vec::new(),
         }
     }
 }

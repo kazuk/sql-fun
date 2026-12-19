@@ -6545,7 +6545,8 @@ mod tests {
         assert_eq!(table.alter_statements().len(), 1);
         assert!(context.registered_dependents(&target).is_empty());
         assert!(context.registered_dependents(&owned).is_empty());
-        assert_eq!(removals.load(Ordering::Relaxed), 2);
+        // Two dependent removals in validation and the same two at publication.
+        assert_eq!(removals.load(Ordering::Relaxed), 4);
         assert_eq!(context.registered_dependents(&second).len(), 1);
         assert_eq!(base.registered_dependents(&target).len(), 1);
         assert_eq!(base.registered_dependents(&owned).len(), 1);

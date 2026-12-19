@@ -88,9 +88,10 @@ This increment does not implement all ADD COLUMN definitions:
   unique keys remain [#563](https://github.com/kazuk/sql-fun/issues/563). The existing CREATE
   [declaration limitations](create-table.md#remaining-declaration-limitations)
   also apply to the corresponding added-column definitions.
-- Combinations with other unimplemented ALTER operations, such as
-  `ADD COLUMN b integer, DROP COLUMN a`, remain explicitly unimplemented
-  ([#1063](https://github.com/kazuk/sql-fun/issues/1063)). General expression
+- PostgreSQL processes column removals before additions in one statement.
+  For example, `ADD COLUMN b integer, DROP COLUMN a` replaces `a` with `b`.
+  Reusing the removed name creates a new column. If either action fails,
+  later statements see the original table and indexes. General expression
   analysis across ALTER row states is tracked separately by
   [#1062](https://github.com/kazuk/sql-fun/issues/1062).
 - Incompatible PostgreSQL foreign-key column types, for example adding
@@ -216,10 +217,9 @@ PostgreSQL checks the existing rows when needed. Dropping the constraint also
 drops its backing index.
 
 An adoption can share a statement with supported column additions,
-column attributes, or other constraint changes. Combining adoption and
-`CLUSTER ON` in the same ALTER TABLE is unsupported, including when
-`CLUSTER ON` names the adopted index after its rename
-([#1063](https://github.com/kazuk/sql-fun/issues/1063)).
+column attributes, or other constraint changes. A subsequent `CLUSTER ON`
+in the same statement uses the adopted index's new name. If the lookup
+fails, the original index keeps its name and ownership.
 
 ### Column attributes
 
@@ -395,12 +395,10 @@ and unbound generation-expression analysis remains
 proof that a removal is safe. Other mixed ALTER command groups remain
 unimplemented ([#1077](https://github.com/kazuk/sql-fun/issues/1077)).
 
-Analysis does not change the schema catalog or source history. Catalog
-application, complete dependency closure and subsequent-query effects remain
-unimplemented ([#1076](https://github.com/kazuk/sql-fun/issues/1076)); loading a
-schema that attempts an applicable removal can still reach an unimplemented
-application path. Local semantic acceptance does not guarantee final application
-acceptance. This capability does not execute database migrations.
+When loading PostgreSQL schemas, later queries see the surviving columns
+after a successful removal. Dependent indexes on a removed column disappear.
+SQLite catalog application and complete dependency handling remain tracked
+in [#1076](https://github.com/kazuk/sql-fun/issues/1076).
 
 ### PostgreSQL row-level security
 
@@ -457,7 +455,7 @@ The analysis-only capabilities above do not imply catalog application support.
 
 | Operation | Missing behavior | Tracking issue |
 | --- | --- | --- |
-| DROP COLUMN | Catalog application and complete dependent catalog changes; standalone analysis is described above | [#1076](https://github.com/kazuk/sql-fun/issues/1076) |
+| DROP COLUMN | SQLite catalog application and complete dependent catalog changes; standalone analysis is described above | [#1076](https://github.com/kazuk/sql-fun/issues/1076) |
 | Relation physical/storage settings | DROP CLUSTER, SET LOGGED/UNLOGGED, version-applicable DROP OIDS, access method, tablespace and relation options | [#534](https://github.com/kazuk/sql-fun/issues/534) |
 | INHERIT / NO INHERIT and OF / NOT OF | Inheritance and typed-table associations | [#536](https://github.com/kazuk/sql-fun/issues/536) |
 | ATTACH / DETACH PARTITION and DETACH PARTITION FINALIZE | Bounds, concurrency and parent/child relationships | [#539](https://github.com/kazuk/sql-fun/issues/539) |

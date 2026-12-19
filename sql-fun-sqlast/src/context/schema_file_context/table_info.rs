@@ -13,9 +13,9 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
-        ConstraintAction, ConstraintChangeOutcome, CreateIndex, CreateTable, DropTable,
-        ExtensionMembershipChange, ImplicitChange, Kind, OwnershipIdentity, TableId,
-        problem::CreationProblem, search_path::expand_relation_search_path,
+        ColumnDropOutcome, ConstraintAction, ConstraintChangeOutcome, CreateIndex, CreateTable,
+        DropTable, ExtensionMembershipChange, Kind, OwnershipIdentity, SemAst, TableAlterRequest,
+        TableId, problem::CreationProblem, search_path::expand_relation_search_path,
     },
 };
 
@@ -294,7 +294,6 @@ impl SchemaFileContext {
         &mut self,
         statement: &AlterTable,
         table: &FullName,
-        changes: Vec<ImplicitChange>,
     ) -> Result<Vec<CreateIndex>, AlterTableApplicationError> {
         let candidates: Vec<_> = if let Some(indexes) = statement.addition_indexes() {
             indexes
@@ -303,9 +302,11 @@ impl SchemaFileContext {
                 .cloned()
                 .collect()
         } else {
-            changes
-                .into_iter()
-                .map(|change| change.into_index().with_table_identity(table))
+            statement
+                .implicit_indexes()
+                .iter()
+                .cloned()
+                .map(|index| index.with_table_identity(table))
                 .collect()
         };
         let mut indexes = Vec::new();
@@ -422,9 +423,39 @@ impl SchemaFileContext {
         Ok(())
     }
 
+    fn apply_column_dependents(
+        &mut self,
+        id: TableId,
+        alter_table: &AlterTable,
+    ) -> Result<(), AnalysisError> {
+        for change in alter_table
+            .commands()
+            .iter()
+            .filter_map(AlterObjSubCommand::column_drop)
+        {
+            if change.outcome() != ColumnDropOutcome::Applicable {
+                continue;
+            }
+            if self.dialect() != Dialect::postgres() {
+                todo!("SQLite DROP COLUMN catalog application (#1076)");
+            }
+            let column = change.bound_column().clone();
+            self.apply_dependency_removals(
+                change.removals(),
+                DependencyRemovalSource::from_alter_table(alter_table),
+            )?;
+            self.clear_dependencies(&DependencyIdentity::TableColumn(id, column.clone()));
+            self.clear_dependencies(&DependencyIdentity::ColumnDefault(id, column.clone()));
+            self.clear_dependencies(&DependencyIdentity::GeneratedColumn(id, column));
+        }
+
+        Ok(())
+    }
+
     fn prepare_alter_table(
         &mut self,
         alter_table: &AlterTable,
+        history: Option<&AlterTable>,
     ) -> Result<(), AlterTableApplicationError> {
         if let Some(destination) = alter_table.rename_destination() {
             return self
@@ -448,6 +479,16 @@ impl SchemaFileContext {
             return Err(AlterTableApplicationError::Rejected);
         };
 
+        if alter_table
+            .commands()
+            .iter()
+            .any(|command| command.column_drop().is_some())
+        {
+            self.apply_column_dependents(table.id(), alter_table)?;
+            if let Some(updated) = self.get_table_impl(&key) {
+                table = updated.clone();
+            }
+        }
         if alter_table.has_constraint_changes() {
             self.apply_registered_constraint_removals(table.id(), alter_table)?;
             if let Some(updated) = self.get_table_impl(&key) {
@@ -481,12 +522,12 @@ impl SchemaFileContext {
                 previous_table.apply_constraint_change(change);
             }
         }
-        let implicit_changes = table.stage_alter(alter_table)?;
+        table.stage_alter_pass(alter_table, history)?;
         table.name_explicit_not_null_constraints(self, &key);
         if alter_table.adds_primary_key() {
             table.retain_primary_key_not_null_names(self, &key)?;
         }
-        let indexes = self.alter_indexes(alter_table, &key, implicit_changes)?;
+        let indexes = self.alter_indexes(alter_table, &key)?;
         table.record_added_sequences(alter_table.addition_sequences());
         self.apply_activation_effects(alter_table)?;
         if self.dialect() == Dialect::postgres() {
@@ -694,36 +735,147 @@ mod test_index_adoption {
     }
 }
 
-// Keep the original catalog available until the table changes can be published.
-struct TableCatalogStage<'a> {
-    context: &'a mut SchemaFileContext,
-    original: Option<Box<SchemaCatalog>>,
-}
+impl SchemaFileContext {
+    fn alter_layer(&self) -> Self {
+        let parent = &self.inner;
+        let mut layer = Self::from_source(
+            parent.catalog.sql_source_file.clone(),
+            &parent.catalog.shared_base(),
+            &parent.catalog.args,
+            &parent.catalog.metadata,
+        );
+        layer
+            .inner
+            .parameter_type_hints
+            .clone_from(&parent.parameter_type_hints);
+        layer.inner.catalog.source = parent.catalog.source.clone();
+        layer
+            .inner
+            .project_metadata
+            .clone_from(&parent.project_metadata);
+        layer
+            .inner
+            .lint_configuration
+            .clone_from(&parent.lint_configuration);
+        layer
+            .inner
+            .active_extension
+            .clone_from(&parent.active_extension);
+        layer.inner.statement_span = parent.statement_span;
+        layer.inner.builtin_snapshot = parent.builtin_snapshot;
+        layer
+            .inner
+            .diagnostic_source
+            .clone_from(&parent.diagnostic_source);
+        layer
+    }
 
-impl<'a> TableCatalogStage<'a> {
-    fn new(context: &'a mut SchemaFileContext) -> Self {
-        let staged = context.inner.catalog.clone();
-        let original = std::mem::replace(&mut context.inner.catalog, staged);
-        Self {
-            context,
-            original: Some(original),
+    pub(crate) fn validate_alter_pass(
+        &mut self,
+        statement: &AlterTable,
+    ) -> Result<(), AlterTableApplicationError> {
+        statement.validate_analysis()?;
+        if !statement.is_no_op() {
+            self.prepare_alter_table(statement, Some(statement))?;
+        }
+        Ok(())
+    }
+
+    fn publish_alter(&mut self, statement: &AlterTable) {
+        let mut history = Some(statement);
+        for pass in statement.passes().iter().filter(|pass| !pass.is_no_op()) {
+            self.prepare_alter_table(pass, history.take())
+                .expect("validated ALTER TABLE failed during final application");
         }
     }
 
-    fn commit(mut self) {
-        self.original = None;
+    fn take_alter_diagnostics(&mut self, mut layer: Self) {
+        self.inner.problems.append(&mut layer.inner.problems);
+        self.inner
+            .presentations
+            .append(&mut layer.inner.presentations);
+        self.inner.parameter_constraints = layer.inner.parameter_constraints;
     }
 }
 
-impl Drop for TableCatalogStage<'_> {
-    fn drop(&mut self) {
-        if let Some(original) = self.original.take() {
-            self.context.inner.catalog = original;
+#[cfg(test)]
+mod publication_tests {
+    use crate::{
+        ast::Dialect,
+        context::{IndexInfoRead, TableInfoRead},
+        names::FullName,
+        sem::AlterTable,
+        test_helpers::{public_analysis, schema_creation},
+    };
+
+    #[test]
+    fn validation_and_publication_share_the_new_index_identity() -> testresult::TestResult {
+        let initial = schema_creation::postgres("CREATE TABLE t(a integer)")?;
+        let sql = public_analysis::statement(
+            "ALTER TABLE t DROP COLUMN IF EXISTS absent, ADD CONSTRAINT new_key UNIQUE (a), CLUSTER ON new_key",
+            Dialect::postgres(),
+        );
+        let (ast, mut context) = AlterTable::analyze(&sql, initial)?.into_parts();
+        let statement = ast.alter_table_statement().unwrap();
+        assert!(statement.passes()[0].is_no_op());
+        let name = FullName::with_schema("public", "new_key");
+        let table = FullName::with_schema("public", "t");
+        let mut layer = context.alter_layer();
+        for pass in statement.passes() {
+            layer.validate_alter_pass(pass)?;
         }
+        let id = layer.get_index_impl(&name).unwrap().id();
+        assert_eq!(
+            layer.get_table_impl(&table).unwrap().clustered_on(),
+            Some("new_key")
+        );
+        drop(layer);
+        assert!(context.get_index_impl(&name).is_none());
+        context.publish_alter(statement);
+        assert_eq!(context.get_index_impl(&name).unwrap().id(), id);
+        let result = context.get_table_impl(&table).unwrap();
+        assert_eq!(result.clustered_on(), Some("new_key"));
+        assert_eq!(result.alter_statements().len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    #[should_panic(expected = "validated ALTER TABLE failed during final application")]
+    fn publication_requires_the_validated_destination() {
+        let initial = schema_creation::postgres("CREATE TABLE t(a integer)").unwrap();
+        let sql =
+            public_analysis::statement("ALTER TABLE t ADD COLUMN b integer", Dialect::postgres());
+        let (ast, context) = AlterTable::analyze(&sql, initial).unwrap().into_parts();
+        let statement = ast.alter_table_statement().unwrap();
+        context
+            .alter_layer()
+            .validate_alter_pass(statement)
+            .unwrap();
+        let mut wrong_destination =
+            schema_creation::postgres("CREATE TABLE other(a integer)").unwrap();
+        wrong_destination.publish_alter(statement);
     }
 }
 
 impl TableInfoWrite for SchemaFileContext {
+    fn execute_table_alter(
+        &mut self,
+        request: TableAlterRequest<'_>,
+    ) -> Option<Result<SemAst, AnalysisError>> {
+        let mut layer = self.alter_layer();
+        layer.begin_parameter_type_analysis();
+        let result = request.analyze(&mut layer);
+        let result = layer.finish_analysis(result);
+        self.take_alter_diagnostics(layer);
+        if request.publishes()
+            && let Ok(SemAst::AlterTable(table)) = &result
+            && table.validate_analysis().is_ok()
+        {
+            self.publish_alter(table);
+        }
+        Some(result)
+    }
+
     #[tracing::instrument(skip(self))]
     fn apply_alter_table(
         &mut self,
@@ -734,9 +886,17 @@ impl TableInfoWrite for SchemaFileContext {
             return Ok(AlterTableApplication::NoOp);
         }
 
-        let staged = TableCatalogStage::new(self);
-        staged.context.prepare_alter_table(alter_table)?;
-        staged.commit();
+        let mut resolved = alter_table.clone();
+        resolved.resolve_implicit_indexes()?;
+        let mut layer = self.alter_layer();
+        for pass in resolved.passes() {
+            if let Err(error) = layer.validate_alter_pass(pass) {
+                self.take_alter_diagnostics(layer);
+                return Err(error);
+            }
+        }
+        drop(layer);
+        self.publish_alter(&resolved);
         Ok(AlterTableApplication::Applied)
     }
 

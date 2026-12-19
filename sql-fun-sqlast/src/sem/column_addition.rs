@@ -958,11 +958,131 @@ mod schema_chain_tests {
 
     use crate::{
         ast::Dialect,
-        context::{BaseParseContext, ParseContext},
+        context::{BaseParseContext, IndexInfoRead, ParseContext},
         names::{ColumnName, FullName, TableName},
         sem::{AlterTable, PgBuiltInType},
         test_helpers::{checks, public_analysis, schema_layer},
     };
+
+    #[rstest::rstest]
+    #[case::add_first("ADD COLUMN b integer, DROP COLUMN a", "b")]
+    #[case::drop_first("DROP COLUMN a, ADD COLUMN b integer", "b")]
+    #[case::replace("ADD COLUMN a integer, DROP COLUMN a", "a")]
+    fn scheduled_removal_precedes_addition(
+        #[case] actions: &str,
+        #[case] name: &str,
+    ) -> testresult::TestResult {
+        let context = checks::apply(
+            checks::context(Dialect::postgres()),
+            "CREATE TABLE t(a text)",
+        )?
+        .into_context();
+        let base = checks::apply(context, "CREATE INDEX old_idx ON t(a)")?
+            .into_context()
+            .freeze();
+        let context = schema_layer(std::path::Path::new("mixed.sql"), &base);
+        let pair = checks::apply(context, &format!("ALTER TABLE t {actions}"))?;
+        let statement = pair.ast().alter_table_statement().unwrap();
+        assert!(
+            statement.validate_analysis().is_ok(),
+            "{:?}",
+            pair.context().problems()
+        );
+        assert!(
+            statement.commands()[0]
+                .column_drop()
+                .unwrap()
+                .original()
+                .is_some()
+        );
+        assert!(
+            statement.commands()[1]
+                .column_addition()
+                .unwrap()
+                .can_apply()
+        );
+        let index = FullName::with_schema("public", "old_idx");
+        assert!(base.get_index_impl(&index).is_some());
+        assert!(pair.context().get_index_impl(&index).is_none());
+        let pair = checks::apply(pair.into_context(), "SELECT * FROM t")?;
+        let column = pair
+            .ast()
+            .select_statement()
+            .unwrap()
+            .get_result_column_def(&ColumnName::from(name))
+            .unwrap();
+        assert_eq!(column.get_type(), Some(&PgBuiltInType::int4()));
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_addition_preserves_column_and_index() -> testresult::TestResult {
+        let context = checks::apply(
+            checks::context(Dialect::postgres()),
+            "CREATE TABLE t(a integer, b integer)",
+        )?
+        .into_context();
+        let context = checks::apply(context, "CREATE INDEX old_idx ON t(a)")?.into_context();
+        let pair = checks::apply(context, "ALTER TABLE t DROP COLUMN a, ADD COLUMN b integer")?;
+        assert!(!pair.context().problems().is_empty());
+        assert!(
+            pair.context()
+                .get_index_impl(&FullName::with_schema("public", "old_idx"))
+                .is_some()
+        );
+        let table = pair
+            .context()
+            .get_table(&TableName::from(FullName::with_schema("public", "t")))
+            .unwrap();
+        assert!(table.has_column(&ColumnName::from("a")));
+        assert!(table.alter_statements().is_empty());
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::renamed("adopted", true)]
+    #[case::old_name("original", false)]
+    fn cluster_sees_adopted_index(
+        #[case] target: &str,
+        #[case] accepted: bool,
+    ) -> testresult::TestResult {
+        let context = checks::apply(
+            checks::context(Dialect::postgres()),
+            "CREATE TABLE t(a integer)",
+        )?
+        .into_context();
+        let context =
+            checks::apply(context, "CREATE UNIQUE INDEX original ON t(a)")?.into_context();
+        let original = FullName::with_schema("public", "original");
+        let id = context.get_index_impl(&original).unwrap().id();
+        let pair = checks::apply(
+            context,
+            &format!(
+                "ALTER TABLE t ADD CONSTRAINT adopted UNIQUE USING INDEX original, CLUSTER ON {target}"
+            ),
+        )?;
+        assert_eq!(
+            pair.context().problems().is_empty(),
+            accepted,
+            "{:?}",
+            pair.context().problems()
+        );
+        let index = pair.context().get_index_by_id(id).unwrap();
+        assert_eq!(
+            index.owning_constraint(),
+            if accepted { Some("adopted") } else { None }
+        );
+        assert_eq!(pair.context().get_index_impl(&original).is_none(), accepted);
+        let table = pair
+            .context()
+            .get_table(&TableName::from(FullName::with_schema("public", "t")))
+            .unwrap();
+        assert_eq!(
+            table.clustered_on(),
+            if accepted { Some("adopted") } else { None }
+        );
+        Ok(())
+    }
 
     #[test]
     fn addition_updates_later_queries_and_preserves_the_base_layer() -> testresult::TestResult {

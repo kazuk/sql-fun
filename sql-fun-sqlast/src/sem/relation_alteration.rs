@@ -82,16 +82,25 @@ impl<'a> TableAlterRequest<'a> {
         self.publish
     }
 
+    fn ordered(ast: &AstAlterRelation, dialect: AstDialect) -> Vec<AstAlterCommand> {
+        let mut ordered = ast.commands().clone();
+        if dialect == AstDialect::postgres() {
+            ordered.sort_by_key(AlterPass::postgres);
+        }
+        ordered
+    }
+
     // Keep coordinated declarations together so checks can bind forward references.
     fn schedule(&self, dialect: AstDialect) -> Vec<AstAlterRelation> {
-        if dialect != AstDialect::postgres()
-            || self.ast.commands().len() < 2
-            || AlterColumnType::is_ast_relation(self.ast)
-        {
+        if dialect != AstDialect::postgres() {
             return vec![self.ast.clone()];
         }
-        let mut ordered = self.ast.commands().clone();
-        ordered.sort_by_key(AlterPass::postgres);
+        let ordered = Self::ordered(self.ast, dialect);
+        if AlterColumnType::is_ast_relation(self.ast)
+            && !AlterColumnType::supports_commands(&ordered)
+        {
+            todo!("unsupported ALTER COLUMN TYPE combination (#1057, #1077)");
+        }
         // Keep one dependency inventory for successive removals of the same kind.
         // Replica identity can resolve to a view, which owns its complete action list.
         ordered
@@ -99,7 +108,10 @@ impl<'a> TableAlterRequest<'a> {
                 (AstAlterCommand::Postgres(a), AstAlterCommand::Postgres(b)) => {
                     matches!(
                         (a.operation(), b.operation()),
-                        (AlterOperation::DropColumn, AlterOperation::DropColumn)
+                        (
+                            AlterOperation::AlterColumnType,
+                            AlterOperation::AlterColumnType
+                        ) | (AlterOperation::DropColumn, AlterOperation::DropColumn)
                             | (
                                 AlterOperation::DropConstraint,
                                 AlterOperation::DropConstraint
@@ -117,30 +129,150 @@ impl<'a> TableAlterRequest<'a> {
             .collect()
     }
 
-    pub(crate) fn analyze(&self, context: &mut SchemaFileContext) -> Result<SemAst, AnalysisError> {
+    pub(crate) fn analyze(
+        &self,
+        context: &mut SchemaFileContext,
+        original: &SchemaFileContext,
+    ) -> Result<SemAst, AnalysisError> {
         let schedule = self.schedule(context.dialect());
         let mut completed = Vec::new();
         for ast in &schedule {
-            let result = RelationAlteration::from_ast_inner(ast, context, self.source)?;
+            // Type application is still unsupported (#1057). Analyze the whole
+            // type pass together for duplicate detection and original-row USING.
+            let types = AlterColumnType::is_ast_relation(ast);
+            let result = if types {
+                AlterColumnType::analyze_relation(ast, context, self.source, Some(original))?
+            } else {
+                RelationAlteration::from_ast_inner(ast, context, self.source)?
+            };
             let SemAst::AlterTable(mut table) = result else {
                 return Ok(result);
             };
-            if self.publish || schedule.len() > 1 {
+            if !types && (self.publish || schedule.len() > 1) {
                 match context.validate_alter_pass(&table) {
                     Ok(()) => {}
-                    Err(AlterTableApplicationError::Rejected) => {
-                        table.reject_application();
-                        completed.push(table);
-                        break;
-                    }
-                    Err(AlterTableApplicationError::Fatal(error)) => {
-                        return Err(error);
-                    }
+                    // A rejection rules out publication, but later commands
+                    // still need bindings and independent semantic outcomes.
+                    Err(AlterTableApplicationError::Rejected) => table.reject_application(),
+                    Err(AlterTableApplicationError::Fatal(error)) => return Err(error),
                 }
             }
             completed.push(table);
         }
-        Ok(SemAst::AlterTable(AlterTable::scheduled(completed)))
+        let statement = AlterTable::scheduled(completed);
+        if self.publish
+            && !statement.is_no_op()
+            && statement.validate_analysis().is_ok()
+            && AlterColumnType::is_ast_relation(self.ast)
+        {
+            todo!("ALTER COLUMN TYPE catalog application (#1057)");
+        }
+        Ok(SemAst::AlterTable(statement))
+    }
+}
+
+#[cfg(test)]
+mod scheduled_table_tests {
+    use crate::{
+        ast::Dialect,
+        context::BaseParseContext,
+        sem::{AlterTable, PgBuiltInType},
+        test_helpers::{checks, column_attributes, public_analysis},
+    };
+
+    #[test]
+    fn rejected_pass_retains_later_bindings_without_publication() -> testresult::TestResult {
+        let context = column_attributes::seed("CREATE TABLE t(a integer)", "17")?;
+        let result = checks::apply(
+            context,
+            "ALTER TABLE t ALTER COLUMN absent SET NOT NULL, ALTER COLUMN a SET NOT NULL",
+        )?;
+        let alter = result.ast().alter_table_statement().unwrap();
+        assert!(alter.validate_analysis().is_err());
+        let [missing, resolved] = alter.commands().as_slice() else {
+            panic!("expected both ALTER commands");
+        };
+        let missing = missing.column_attribute_change().unwrap();
+        assert!(!missing.can_apply());
+        assert!(missing.binding().definition().is_none());
+        assert_eq!(result.context().problems().len(), 1);
+        assert_eq!(
+            result.context().problems()[0].code(),
+            "alter_column_missing_column"
+        );
+        let resolved = resolved.column_attribute_change().unwrap();
+        assert!(resolved.can_apply());
+        assert_eq!(
+            resolved.binding().definition().unwrap().is_not_null(),
+            Some(false)
+        );
+        assert!(
+            result
+                .context()
+                .get_table(&column_attributes::table_name())
+                .unwrap()
+                .alter_statements()
+                .is_empty()
+        );
+        column_attributes::assert_select_nullability(result.into_context(), "a", Some(false))?;
+        Ok(())
+    }
+
+    #[test]
+    fn type_pass_keeps_original_row_between_attribute_changes() -> testresult::TestResult {
+        let context = checks::apply(
+            checks::context(Dialect::postgres()),
+            "CREATE TABLE t(a integer NOT NULL, b integer)",
+        )?
+        .into_context();
+        let sql = public_analysis::statement(
+            "ALTER TABLE t ALTER a SET NOT NULL, ALTER a TYPE boolean USING true, ALTER b TYPE integer USING a, ALTER a DROP NOT NULL",
+            Dialect::postgres(),
+        );
+        let result = AlterTable::analyze(&sql, context)?;
+        let alter = result.ast().alter_table_statement().unwrap();
+        assert!(
+            alter.validate_analysis().is_ok(),
+            "{:?}",
+            result.context().problems()
+        );
+        let [drop, first, second, set] = alter.commands().as_slice() else {
+            panic!("expected attribute removal, both type changes and attribute addition");
+        };
+        assert_eq!(
+            drop.column_attribute_change()
+                .unwrap()
+                .action()
+                .not_null_value(),
+            Some(false)
+        );
+        assert_eq!(
+            first
+                .column_type_change()
+                .unwrap()
+                .original()
+                .unwrap()
+                .is_not_null(),
+            Some(true)
+        );
+        assert_eq!(
+            second.column_type_change().unwrap().value().source(),
+            Some(&PgBuiltInType::int4())
+        );
+        assert_eq!(
+            set.column_attribute_change()
+                .unwrap()
+                .binding()
+                .definition()
+                .unwrap()
+                .is_not_null(),
+            Some(false)
+        );
+        assert_eq!(
+            column_attributes::column(result.context(), "a").is_not_null(),
+            Some(true)
+        );
+        Ok(())
     }
 }
 
@@ -353,7 +485,13 @@ impl RelationAlteration {
             return AlterColumnDefinition::analyze_relation(ast, context, source);
         }
         if ast.kind().supports_table_column_attributes() && AlterColumnType::is_ast_relation(ast) {
-            return AlterColumnType::analyze_relation(ast, context, source);
+            let ordered = TableAlterRequest::ordered(ast, context.dialect());
+            return AlterColumnType::analyze_relation(
+                &ast.with_commands(ordered),
+                context,
+                source,
+                None,
+            );
         }
         if ast.kind().supports_table_column_attributes() && Self::has_ast_column_rename(ast) {
             return Self::from_ast_column_rename(ast, context, source);

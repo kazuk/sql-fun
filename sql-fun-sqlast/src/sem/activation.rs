@@ -120,7 +120,7 @@ impl ActivationChange {
         self.outcome.can_apply()
     }
 
-    fn from_ast(command: &AlterCommand) -> Option<Self> {
+    pub(super) fn from_ast(command: &AlterCommand) -> Option<Self> {
         let AlterCommand::Postgres(command) = command else {
             return None;
         };

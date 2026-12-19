@@ -5,13 +5,13 @@ use crate::{
         AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation, Expr as AstExpr,
         ddl::{AlterColumnType as AstAlterColumnType, AlterDefinition as AstAlterDefinition},
     },
-    context::ParseContext,
+    context::{ParseContext, TableInfoRead},
     names::{ColumnName, FullName, TableName},
     sem::{
-        AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem, CastContext,
-        ColumnAttributeAction, ColumnDefinition, CommonType, CreateTable, DeclarationCollation,
-        ScalarAnalysisContext, SemAst, SemScalarExpr, SourcePathWithSpan, TypeReference,
-        WithTypmod, problem::AlterColumnProblem, traversal::SemanticVisitor,
+        ActivationChange, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
+        CastContext, ColumnAttributeAction, ColumnDefinition, CommonType, CreateTable,
+        DeclarationCollation, ScalarAnalysisContext, SemAst, SemScalarExpr, SourcePathWithSpan,
+        TypeReference, WithTypmod, problem::AlterColumnProblem, traversal::SemanticVisitor,
     },
 };
 
@@ -553,24 +553,14 @@ impl AlterColumnType {
             .iter()
             .any(|command| Self::ast_definition(command).is_some())
     }
-    fn ordered_commands(ast: &AstAlterRelation) -> Vec<&AstAlterCommand> {
-        // Attribute removals precede type analysis; additions and miscellaneous
-        // attributes follow it. USING always binds against the original row.
-        let mut ordered: Vec<_> = ast.commands().iter().collect();
-        ordered.sort_by_key(|command| {
-            if Self::ast_definition(command).is_some() {
-                1
-            } else {
-                match ColumnAttributeAction::phase_from_ast_command(command) {
-                    Some(0) => 0,
-                    Some(1) => 2,
-                    Some(_) => 3,
-                    None => 4,
-                }
-            }
-        });
-        ordered
+    pub(crate) fn supports_commands(commands: &[AstAlterCommand]) -> bool {
+        commands.iter().all(|command| {
+            Self::ast_definition(command).is_some()
+                || ColumnAttributeAction::phase_from_ast_command(command).is_some()
+                || ActivationChange::from_ast(command).is_some()
+        })
     }
+
     fn ast_definition(command: &AstAlterCommand) -> Option<(&str, &AstAlterColumnType)> {
         if let AstAlterCommand::Postgres(command) = command
             && let AstAlterDefinition::ColumnType(definition) = command.definition()
@@ -583,6 +573,7 @@ impl AlterColumnType {
         ast: &AstAlterRelation,
         context: &mut impl ParseContext,
         source: Option<&SourcePathWithSpan>,
+        original: Option<&dyn TableInfoRead>,
     ) -> Result<SemAst, AnalysisError> {
         let source = source.ok_or_else(|| {
             AnalysisError::unexpected_input_error("ALTER COLUMN source association")
@@ -591,7 +582,8 @@ impl AlterColumnType {
         let target = context.resolve_table_name(&requested);
         let table = target.as_ref().unwrap_or(&requested);
         let definition = if let Some(name) = &target {
-            context.get_table_impl(name.full_name()).cloned()
+            let row: &dyn TableInfoRead = original.unwrap_or(context);
+            row.get_table_impl(name.full_name()).cloned()
         } else {
             None
         };
@@ -602,8 +594,7 @@ impl AlterColumnType {
         let mut names = Vec::new();
         let mut commands = Vec::new();
         let mut staged = definition.clone();
-        let ordered = Self::ordered_commands(ast);
-        for command in ordered {
+        for command in ast.commands() {
             if let Some((name, syntax)) = Self::ast_definition(command) {
                 let column = ColumnName::from(name);
                 let duplicate = names.contains(&column);
@@ -630,10 +621,11 @@ impl AlterColumnType {
                 todo!("type changes mixed with other unimplemented ALTER operations");
             }
         }
-        Ok(SemAst::alter_table(
-            &AlterTable::analyzed_column_types(table, target.as_ref(), &commands, source)
-                .with_missing_target_skip(skipped),
-        ))
+        let mut statement =
+            AlterTable::analyzed_column_types(table, target.as_ref(), &commands, source)
+                .with_missing_target_skip(skipped);
+        statement.bind_target(context);
+        Ok(SemAst::AlterTable(statement))
     }
 }
 

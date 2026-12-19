@@ -62,7 +62,7 @@ catalog objects. A `regclass` literal that binds a sequence can contribute a
 dependency. An OID alias literal such as `'public.t'::regclass` for a table
 or `'public.f(int)'::regprocedure` for a function lacks that target binding
 in index analysis ([#1522](https://github.com/kazuk/sql-fun/issues/1522)).
-See [index descriptions](../../cli/describe-object.md#indexes) for how
+See [index descriptions](../../cli/describe-object/index.md) for how
 registered relationships are reported.
 
 ## Dialect and engine-specific behavior

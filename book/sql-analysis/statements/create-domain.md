@@ -57,7 +57,7 @@ Declaration collations can emit their shared lookup and capability diagnostics.
 
 ## Catalog descriptions
 
-The [Type description](../../cli/describe-object.md#types) includes the
+The [Type description](../../cli/describe-object/type.md) includes the
 resolved domain base, retained modifiers, and explicit collation. Its
 attributes are partial because the catalog does not retain the full
 DEFAULT, NOT NULL, and CHECK definitions

@@ -190,7 +190,7 @@ diagnostics.
 
 ## Catalog descriptions
 
-The [Type description](../../cli/describe-object.md#types) exposes retained
+The [Type description](../../cli/describe-object/type.md) exposes retained
 live base-type properties such as category and storage. Support callback
 names and other written base-type options can be present in analyzed
 statements without being retained on the live catalog type

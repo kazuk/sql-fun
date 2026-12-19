@@ -864,7 +864,7 @@ impl TableInfoWrite for SchemaFileContext {
     ) -> Option<Result<SemAst, AnalysisError>> {
         let mut layer = self.alter_layer();
         layer.begin_parameter_type_analysis();
-        let result = request.analyze(&mut layer);
+        let result = request.analyze(&mut layer, self);
         let result = layer.finish_analysis(result);
         self.take_alter_diagnostics(layer);
         if request.publishes()

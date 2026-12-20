@@ -1,0 +1,45 @@
+#!/bin/bash
+set -euo pipefail
+
+usage() {
+    echo 'Usage: push preview|publish SOURCE REMOTE BRANCH [--set-upstream] [--force-with-lease=OID]' >&2
+    exit 2
+}
+
+(($# >= 4)) || usage
+case "$1" in
+    preview) options=(--dry-run --porcelain) ;;
+    publish) options=() ;;
+    *) usage ;;
+esac
+src=$2
+remote=$3
+branch=$4
+shift 4
+
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+local_dir="$script_dir/../../../../.local"
+source "$local_dir/lib/agent-git.sh"
+real_git=$(agent_real_git "$local_dir/agent-bin")
+
+"$real_git" remote get-url --push -- "$remote" >/dev/null
+"$real_git" check-ref-format "refs/heads/$branch" || usage
+dest="refs/heads/$branch"
+if [[ "$src" != HEAD ]]; then
+    src="refs/heads/$src"
+    "$real_git" check-ref-format "$src" || usage
+fi
+
+for option in "$@"; do
+    if [[ "$option" == --set-upstream ]]; then
+        options+=(--set-upstream)
+    elif [[ "$option" =~ ^--force-with-lease=([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+        options+=("--force-with-lease=$dest:${BASH_REMATCH[1]}")
+    else
+        usage
+    fi
+done
+
+# Keep configured tag following and mirror mode from expanding the refspec.
+exec "$real_git" -c "remote.$remote.mirror=false" push --no-follow-tags \
+    "${options[@]}" -- "$remote" "$src:$dest"

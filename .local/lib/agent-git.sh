@@ -34,25 +34,3 @@ agent_real_git() {
 
     realpath "$real_git"
 }
-
-# Print the zero-based position of the subcommand after Git global options.
-agent_git_command_index() {
-    local index=0
-    while (($#)); do
-        case "$1" in
-            -C|-c|--git-dir|--work-tree|--namespace|--config-env|--exec-path)
-                ((index += 2))
-                (($# >= 2)) || break
-                shift 2
-                ;;
-            --|[!-]*|"")
-                break
-                ;;
-            *)
-                ((index += 1))
-                shift
-                ;;
-        esac
-    done
-    echo "$index"
-}

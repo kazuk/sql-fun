@@ -11,10 +11,11 @@ use crate::{
         AlterColumnType, AlterConstraint, AnalysisError, AnalysisProblem, ColumnAddition,
         ColumnConstraintTrait, ColumnDefinition, ColumnDrop, ColumnDropOutcome, ColumnRename,
         Constraint, ConstraintChangeOutcome, ConstraintNames, CreateIndex, CreateSequence,
-        CreateTable, CreateView, DefaultColumnConstraint, Kind, OwnerSpecification, ParseContext,
-        RelationAlteration, ReplicaIdentityChange, ReplicaIdentityOutcome, RowSecurityChange,
-        RowSecurityOutcome, SemScalarExpr, SourcePathWithSpan, TableAlterRequest, ViewId,
-        problem::ViewProblem, traversal::SemanticVisitor,
+        CreateTable, CreateView, DefaultColumnConstraint, IndexStorageChange, Kind,
+        OwnerSpecification, ParseContext, RelationAlteration, ReplicaIdentityChange,
+        ReplicaIdentityOutcome, RowSecurityChange, RowSecurityOutcome, SemScalarExpr,
+        SourcePathWithSpan, TableAlterRequest, ViewId, problem::ViewProblem,
+        traversal::SemanticVisitor,
     },
 };
 
@@ -302,6 +303,48 @@ impl AlterTable {
             return None;
         };
         command.column_rename_change()
+    }
+
+    pub(crate) fn validate_storage_changes(
+        &mut self,
+        original: &impl ParseContext,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        if self.is_no_op() || self.analysis_rejected {
+            return Ok(());
+        }
+        let mut tablespace = false;
+        let mut persistence = false;
+        for command in &self.commands {
+            let message = match command {
+                AlterObjSubCommand::SetTablespace(_) if tablespace => {
+                    "cannot have multiple SET TABLESPACE subcommands"
+                }
+                AlterObjSubCommand::SetTablespace(_) => {
+                    tablespace = true;
+                    continue;
+                }
+                AlterObjSubCommand::SetUnlogged(_) if persistence => {
+                    "cannot change persistence setting twice"
+                }
+                AlterObjSubCommand::SetUnlogged(value) => {
+                    // PostgreSQL only schedules a rewrite for a real change.
+                    if let Some(name) = self.resolved_target(original)
+                        && let Some(table) = original.get_table_impl(name.full_name())
+                    {
+                        persistence = table.is_unlogged() != *value;
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            self.analysis_rejected = true;
+            context.report_analysis_problem(AnalysisProblem::query_analysis(
+                sql_fun_core::analysis_problem::QueryAnalysisStage::Analysis,
+                message,
+            ))?;
+        }
+        Ok(())
     }
 
     pub(crate) fn scheduled(mut passes: Vec<Self>) -> Self {
@@ -639,6 +682,12 @@ pub enum AlterObjSubCommand {
     /// Analyzed constraint change with catalog application deferred to #1146.
     ChangeConstraint(Box<AlterConstraint>),
     ClusterOn(String),
+    DropCluster,
+    SetUnlogged(bool),
+    DropOids,
+    SetTablespace(String),
+    SetAccessMethod(Result<Option<String>, String>),
+    Storage(IndexStorageChange),
 
     RenameTo(TableName),
     AddColumn(Box<ColumnAddition>),
@@ -850,6 +899,7 @@ impl AlterObjSubCommand {
     pub(super) fn declaration_can_apply(&self) -> bool {
         match self {
             Self::Rejected(_) | Self::RejectedDefaultTarget(_) => false,
+            Self::SetAccessMethod(method) => method.is_ok(),
             Self::ChangeOwner(owner) => owner.can_apply(),
             Self::RowSecurity(change) => change.can_apply() || self.is_skipped(),
             Self::ReplicaIdentity(change) => change.can_apply() || self.is_skipped(),

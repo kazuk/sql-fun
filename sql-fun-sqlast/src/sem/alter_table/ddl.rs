@@ -13,17 +13,45 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName, LocalName, TableName},
     sem::{
-        AlterColumnAttributes, AlterConstraint, AlterObjSubCommand, AlterTable, AlterView,
-        AnalysisError, AnalysisProblem, ColumnAddition, ColumnAttributeAction,
-        ColumnAttributeBinding, ColumnDefinition, ColumnDrop, ColumnRename, Constraint,
-        CreateTable, DefaultColumnConstraint, FromClause, OwnerSpecification, ResolutionFailure,
-        ScalarAnalysisContext, SemScalarExpr, SourcePathWithSpan, WithClause,
+        AccessMethodDefinition, AlterColumnAttributes, AlterConstraint, AlterObjSubCommand,
+        AlterTable, AlterView, AnalysisError, AnalysisProblem, ColumnAddition,
+        ColumnAttributeAction, ColumnAttributeBinding, ColumnDefinition, ColumnDrop, ColumnRename,
+        Constraint, CreateTable, DefaultColumnConstraint, FromClause, IndexStorageChange,
+        IndexStorageParameter, OwnerSpecification, ResolutionFailure, ScalarAnalysisContext,
+        SemScalarExpr, SourcePathWithSpan, WithClause,
         problem::{AlterColumnProblem, IndexProblem, IndexProblemKind, ViewProblem},
         search_path::expand_relation_search_path,
     },
 };
 
 impl AlterObjSubCommand {
+    fn table_method(name: &str, context: &mut impl ParseContext) -> Result<Self, AnalysisError> {
+        let method = if name.is_empty() {
+            if context.postgres_version().is_some_and(|v| v.major() < 17) {
+                Err("SET ACCESS METHOD DEFAULT requires PostgreSQL 17 or later".to_owned())
+            } else {
+                Ok(None)
+            }
+        } else {
+            AccessMethodDefinition::resolve_table_method(Some(name), context)
+        };
+        if let Err(message) = &method {
+            context.report_analysis_problem(AnalysisProblem::query_analysis(
+                sql_fun_core::analysis_problem::QueryAnalysisStage::Analysis,
+                message,
+            ))?;
+        }
+        Ok(Self::SetAccessMethod(method))
+    }
+
+    fn storage_parameters(
+        ast: &AstPostgresAlterCommand,
+        reset: bool,
+    ) -> Result<Self, AnalysisError> {
+        let parameters = IndexStorageParameter::from_ast_definition_list(ast.definition())?;
+        Ok(Self::Storage(IndexStorageChange::new(reset, &parameters)))
+    }
+
     #[cfg(test)]
     pub(crate) fn from_ast_and_report<TContext: ParseContext>(
         ast: &AstAlterCommand,
@@ -395,6 +423,17 @@ impl AlterObjSubCommand {
         context: &mut impl ParseContext,
         table: &TableName,
     ) -> Result<Self, AnalysisError> {
+        match ast.operation() {
+            AstAlterOperation::DropCluster => return Ok(Self::DropCluster),
+            AstAlterOperation::DropOids => return Ok(Self::DropOids),
+            AstAlterOperation::SetLogged => return Ok(Self::SetUnlogged(false)),
+            AstAlterOperation::SetUnlogged => return Ok(Self::SetUnlogged(true)),
+            AstAlterOperation::SetTablespace => return Ok(Self::SetTablespace(ast.name().clone())),
+            AstAlterOperation::SetAccessMethod => return Self::table_method(ast.name(), context),
+            AstAlterOperation::SetRelOptions => return Self::storage_parameters(ast, false),
+            AstAlterOperation::ResetRelOptions => return Self::storage_parameters(ast, true),
+            _ => (),
+        }
         if matches!(ast.operation(), AstAlterOperation::ColumnDefault) {
             let expression = match ast.definition() {
                 AstAlterDefinition::None => None,

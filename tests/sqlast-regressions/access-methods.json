@@ -22,5 +22,45 @@
       "diagnostics": ["duplicate_access_method", "query_deparse"],
       "columns": []
     }
+  },
+  {
+    "name": "alter-table-method-project",
+    "sql": "ALTER TABLE method_target SET ACCESS METHOD project_method",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "alter-table-method-builtin",
+    "sql": "ALTER TABLE method_target SET ACCESS METHOD heap",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "alter-table-method-default",
+    "sql": "ALTER TABLE method_target SET ACCESS METHOD DEFAULT",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "alter-table-method-wrong-kind",
+    "sql": "ALTER TABLE method_target SET ACCESS METHOD btree",
+    "expected": {
+      "diagnostics": ["query_analysis"],
+      "columns": []
+    }
+  },
+  {
+    "name": "alter-table-method-missing",
+    "sql": "ALTER TABLE method_target SET ACCESS METHOD absent_method",
+    "expected": {
+      "diagnostics": ["query_analysis"],
+      "columns": []
+    }
   }
 ]

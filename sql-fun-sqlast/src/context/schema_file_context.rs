@@ -2356,6 +2356,52 @@ impl ParseContext for SchemaFileContext {
 }
 
 #[cfg(test)]
+#[rstest::rstest]
+#[case::dump("SET search_path TO public, callbacks, pg_catalog;", false, Some(vec!["public", "callbacks", "pg_catalog"]), false)]
+#[case::single("SET SESSION search_path = app", false, Some(vec!["app"]), false)]
+#[case::local(r#"SET LOCAL search_path TO "$user", "Mi,X", PUBLIC"#, true, Some(vec!["$user", "Mi,X", "public"]), false)]
+#[case::quoted("SET search_path TO 'public, callbacks'", false, Some(vec!["public, callbacks"]), false)]
+#[case::empty("SET search_path TO ''", false, Some(vec![""]), false)]
+#[case::numeric("SET search_path TO 123", false, Some(vec!["123"]), false)]
+#[case::default("SET search_path TO DEFAULT", false, None, false)]
+#[case::current("SET search_path FROM CURRENT", false, None, true)]
+fn search_path_assignment_preserves_schema_context(
+    #[case] sql: &str,
+    #[case] local: bool,
+    #[case] names: Option<Vec<&str>>,
+    #[case] current: bool,
+) -> testresult::TestResult {
+    use crate::{
+        CacheContext,
+        ast::Dialect,
+        context::SearchPathRead,
+        parse_statements,
+        sem::{SearchPathValue, SemAst},
+        test_helpers::{schema_layer, search_path},
+    };
+
+    let base = search_path::catalog_with_search_path(&["public"]);
+    let context = schema_layer(std::path::Path::new("schema.sql"), &base);
+    let statement = parse_statements(sql, Dialect::postgres())
+        .next()
+        .expect("statement")?;
+    let (ast, context) =
+        SemAst::from_ast(&statement, context, &mut CacheContext::new())?.into_parts();
+    let SemAst::SetSearchPath(setting) = ast else {
+        panic!("expected search path assignment");
+    };
+    assert_eq!(setting.is_local(), local);
+    match setting.value() {
+        SearchPathValue::Names(values) => assert_eq!(*values, names.expect("explicit names")),
+        SearchPathValue::Default => assert!(names.is_none() && !current),
+        SearchPathValue::Current => assert!(names.is_none() && current),
+    }
+    assert_eq!(context.get_search_path(), base.get_search_path());
+    assert_eq!(context.inner.catalog.variables.len(), 0);
+    Ok(())
+}
+
+#[cfg(test)]
 mod test_index_provenance {
     use std::path::Path;
 

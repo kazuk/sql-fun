@@ -1,8 +1,62 @@
 use crate::{
-    ast::VariableSet as AstVariableSet,
+    ast::{Expr, Literal, VariableSet as AstVariableSet, VariableSetKind},
     context::ParseContext,
     sem::{AnalysisError, AstAndContextPair, ScalarAnalysisContext, SemAst, SemScalarExpr},
 };
+
+/// PostgreSQL search path setting in schema SQL.
+#[derive(Debug, Clone, derive_getters::Getters)]
+pub struct SearchPathAssignment {
+    #[getter(copy)]
+    is_local: bool,
+    value: SearchPathValue,
+}
+
+/// Source of a PostgreSQL search path setting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SearchPathValue {
+    /// Ordered arguments, including quoted names and empty strings.
+    Names(Vec<String>),
+    /// Use the session default.
+    Default,
+    /// Capture the current session value.
+    Current,
+}
+
+impl SearchPathValue {
+    fn from_ast(ast: &AstVariableSet) -> Result<Option<Self>, AnalysisError> {
+        if !ast.name().eq_ignore_ascii_case("search_path") {
+            return Ok(None);
+        }
+        match ast.kind() {
+            VariableSetKind::Value => {
+                let mut names = Vec::new();
+                for argument in ast.arguments() {
+                    let name = match argument {
+                        Expr::Literal(Literal::String(value) | Literal::Numeric(value)) => {
+                            value.clone()
+                        }
+                        Expr::Literal(Literal::Integer(value)) => value.to_string(),
+                        _ => {
+                            return AnalysisError::raise_unexpected_input("search_path argument");
+                        }
+                    };
+                    names.push(name);
+                }
+                Ok(Some(Self::Names(names)))
+            }
+            VariableSetKind::Default => Ok(Some(Self::Default)),
+            VariableSetKind::Current => Ok(Some(Self::Current)),
+            VariableSetKind::Multi | VariableSetKind::Reset | VariableSetKind::ResetAll => Ok(None),
+        }
+    }
+}
+
+impl SemAst {
+    const fn set_search_path(is_local: bool, value: SearchPathValue) -> Self {
+        Self::SetSearchPath(SearchPathAssignment { is_local, value })
+    }
+}
 
 /// set a variable
 #[derive(Debug, Clone)]
@@ -42,6 +96,11 @@ impl VariableSet {
     where
         TContext: ParseContext,
     {
+        if let Some(value) = SearchPathValue::from_ast(ast)? {
+            // The schema loader's session settings do not describe the application session.
+            let statement = SemAst::set_search_path(ast.is_local(), value);
+            return Ok(AstAndContextPair::new(statement, context));
+        }
         let [argument] = ast.arguments().as_slice() else {
             return AnalysisError::raise_unexpected_input("VariableSetStmt.args len!=1");
         };

@@ -2,7 +2,7 @@
 
 ## Overview
 
-The current PostgreSQL variable-setting analysis resolves a single supplied
+For ordinary PostgreSQL settings, sql-fun resolves a single supplied
 expression and records the variable name/value in the analysis context.
 
 ```sql
@@ -16,11 +16,22 @@ inputs](../../installation.md).
 
 ## Dialect and engine-specific behavior
 
-The semantic path requires exactly one argument. General RESET, DEFAULT, FROM
-CURRENT, transaction options and multiargument setting forms may be retained by
-syntax but are not completed by that path. A project schema containing
-`SET search_path TO public, app;` can stop analysis during schema
-initialization. See [#1183](https://github.com/kazuk/sql-fun/issues/1183).
+PostgreSQL project schemas can contain search path assignments such as
+
+```sql
+SET search_path TO public, callbacks, pg_catalog;
+```
+
+sql-fun records the ordered arguments, including quoted names and empty
+strings. It also recognizes `SET LOCAL`, `SET SESSION`, `DEFAULT` and
+`FROM CURRENT`. It does not expand `"$user"` or simulate session settings.
+These statements leave the search path used for subsequent schema statements
+and application queries unchanged. Configure the analysis search path through
+the datasource independently of the session that produced the dump.
+
+Other settings still require one expression. General RESET, DEFAULT,
+FROM CURRENT, transaction options and multiargument forms may be parsed
+without completing analysis.
 `RESET search_path;` can also stop schema initialization because it supplies
 no value. See [#1748](https://github.com/kazuk/sql-fun/issues/1748).
 Recording a setting is not evidence

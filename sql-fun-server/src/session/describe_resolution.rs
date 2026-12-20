@@ -12,9 +12,9 @@ use ::sql_fun_sqlast::{
     sem::{
         AccessMethodDefinition, BinaryOperatorDefinition, CastDefinition, CreateForeignDataWrapper,
         CreateFunction, CreateIndex, CreateRule, CreateSchema, CreateSequence, CreateTable,
-        CreateTrigger, ForeignServerDefinition, Kind as RelationKind, LanguageDefinition,
-        OperatorClassDefinition, OperatorDefinition, OperatorFamily, OperatorFamilyKey,
-        OverloadVariant, RuleIdentity, TextSearchDictionaryDefinition,
+        CreateTrigger, ForeignServerDefinition, ForeignTableDefinition, Kind as RelationKind,
+        LanguageDefinition, OperatorClassDefinition, OperatorDefinition, OperatorFamily,
+        OperatorFamilyKey, OverloadVariant, RuleIdentity, TextSearchDictionaryDefinition,
         TextSearchTemplateDefinition, TriggerIdentity, TypeDefinition, TypeReference,
         UnaryOperatorDefinition, ViewLike,
     },
@@ -28,6 +28,7 @@ pub(super) enum ResolvedTarget<'a> {
     Schema(&'a CreateSchema),
     Language(&'a LanguageDefinition),
     Table(&'a CreateTable),
+    ForeignTable(&'a ForeignTableDefinition),
     View(&'a ViewLike),
     MaterializedView(&'a ViewLike),
     Sequence(&'a CreateSequence),
@@ -73,7 +74,7 @@ impl ResolvedTarget<'_> {
         match self {
             Self::Schema(_) => Kind::Schema,
             Self::Language(_) => Kind::Language,
-            Self::Table(_) => Kind::Table,
+            Self::Table(_) | Self::ForeignTable(_) => Kind::Table,
             Self::View(_) => Kind::View,
             Self::MaterializedView(_) => Kind::MaterializedView,
             Self::Sequence(_) => Kind::Sequence,
@@ -140,6 +141,9 @@ fn lookup<'a>(
             .text_search_dictionary(name)
             .map(Target::TextSearchDictionary),
         Key::Type(name) => catalog.get_type_impl(name).map(Target::Type),
+        Key::Table(name) if visible_relation(catalog, name, RelationKind::ForeignTable) => {
+            catalog.foreign_table(name).map(Target::ForeignTable)
+        }
         Key::Table(name) if visible_relation(catalog, name, RelationKind::Table) => {
             catalog.get_table_impl(name).map(Target::Table)
         }

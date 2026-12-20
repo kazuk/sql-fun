@@ -61,6 +61,12 @@ Only `present` and `partial` carry a `value`. Distinguish known absence
 [shared response](../cli/describe-object.md#reading-a-description)
 for child references and nullable fields.
 
+For a table, read `definition.children.value.links` to identify its direct
+inheritance parents and children and its associated composite type in this
+context. The [table reference](../cli/describe-object/table.md) describes
+the ordering and optional type reference. A dependency alone does not
+identify which of these relationships exists.
+
 ## Inspection errors
 
 Malformed IDs return JSON-RPC error `-32602`. A missing or masked resource

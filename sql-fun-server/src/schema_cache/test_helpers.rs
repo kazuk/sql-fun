@@ -19,10 +19,16 @@ impl SchemaProject {
         &self,
         service: &SchemaCacheService,
     ) -> std::sync::Arc<InitializedSchema> {
-        let dump = self.schema(
-            "registry.sql",
-            "CREATE TABLE retained (id int4, value int4);",
-        );
+        self.initialized_schema_with_sql(service, "CREATE TABLE retained (id int4, value int4);")
+            .await
+    }
+
+    pub(crate) async fn initialized_schema_with_sql(
+        &self,
+        service: &SchemaCacheService,
+        sql: &str,
+    ) -> std::sync::Arc<InitializedSchema> {
+        let dump = self.schema("registry.sql", sql);
         let selection = self.selection("products", &[], &dump, &Self::hash(&dump));
         std::sync::Arc::new(service.initialize(&selection).await.unwrap())
     }

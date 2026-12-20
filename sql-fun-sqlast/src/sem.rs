@@ -331,7 +331,7 @@ pub use {
         create_seq::{CreateSequence, SequenceId},
         create_table::{
             ColumnCollation, ColumnCollection, ColumnDefinition, CreateTable, DropTable,
-            RangeComponent, TableId, TablePartitionBound,
+            InheritanceChange, RangeComponent, TableId, TablePartitionBound, TypedTableChange,
         },
         create_table_as::CreateTableAs,
         create_view::CreateView,

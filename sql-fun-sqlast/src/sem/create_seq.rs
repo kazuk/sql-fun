@@ -319,6 +319,8 @@ impl CreateSequence {
                 | AlterObjSubCommand::SetUnlogged(_)
                 | AlterObjSubCommand::DropOids
                 | AlterObjSubCommand::SetTablespace(_)
+                | AlterObjSubCommand::Inheritance(..)
+                | AlterObjSubCommand::TypedTable(..)
                 | AlterObjSubCommand::SetAccessMethod(_)
                 | AlterObjSubCommand::Storage(_)
                 | AlterObjSubCommand::ClusterOn(_)

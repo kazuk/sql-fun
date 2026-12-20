@@ -424,6 +424,23 @@ impl AlterObjSubCommand {
         table: &TableName,
     ) -> Result<Self, AnalysisError> {
         match ast.operation() {
+            AstAlterOperation::AddInherit
+            | AstAlterOperation::DropInherit
+            | AstAlterOperation::AddOf
+            | AstAlterOperation::DropOf => {
+                let target = match context.resolve_relation_name(table.full_name()) {
+                    Some(key) => context.get_table_impl(&key).cloned(),
+                    None => None,
+                };
+                let (command, failure) = CreateTable::association(target.as_ref(), ast, context)?;
+                if let Some(message) = failure {
+                    context.report_analysis_problem(AnalysisProblem::query_analysis(
+                        sql_fun_core::analysis_problem::QueryAnalysisStage::Analysis,
+                        &message,
+                    ))?;
+                }
+                return Ok(command);
+            }
             AstAlterOperation::DropCluster => return Ok(Self::DropCluster),
             AstAlterOperation::DropOids => return Ok(Self::DropOids),
             AstAlterOperation::SetLogged => return Ok(Self::SetUnlogged(false)),

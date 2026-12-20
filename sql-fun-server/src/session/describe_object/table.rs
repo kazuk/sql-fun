@@ -20,12 +20,12 @@ use ::sql_fun_server_api::payloads::{
 };
 use ::sql_fun_sqlast::{
     ast::{Deferrability, Dialect, ForeignKeyAction, ForeignKeyMatchType, GeneratedColumnMode},
-    context::{BaseParseContext, NamedCatalogKind},
+    context::{BaseParseContext, NamedCatalogKind, dependency::DependencyIdentity},
     names::{ColumnName, FullName},
     sem::{
         ColumnConstraint, ColumnConstraintTrait, ColumnDefinition, ColumnNullabilityConstraint,
-        Constraint, CreateTable, PrimaryKeyColumnConstraint, ReplicaIdentity, SemScalarExpr,
-        TableId, TriggerIdentity,
+        Constraint, CreateTable, ForeignTableDefinition, PrimaryKeyColumnConstraint,
+        ReplicaIdentity, SemScalarExpr, TableId, TriggerIdentity,
     },
 };
 
@@ -87,7 +87,7 @@ impl DescribeTarget for TableTarget<'_> {
             self.table
                 .columns()
                 .filter_map(|column| column.name().as_ref().map(|name| (name, column)))
-                .map(|(name, column)| self.column(name, column))
+                .map(|(name, column)| describe_column(self.catalog, name, column))
                 .collect::<Result<_, JsonRpcError>>()?,
             self.table
                 .named_constraints()
@@ -125,6 +125,90 @@ impl DescribeTarget for TableTarget<'_> {
             self.table
                 .dependency_identities()
                 .flat_map(|identity| self.catalog.registered_dependents(&identity))
+                .filter_map(|edge| reference(self.catalog, edge.dependent()))
+                .collect(),
+        )
+    }
+}
+
+pub(super) struct ForeignTableTarget<'a> {
+    catalog: &'a dyn BaseParseContext,
+    table: &'a ForeignTableDefinition,
+}
+
+impl<'a> ForeignTableTarget<'a> {
+    pub(super) const fn new(
+        catalog: &'a dyn BaseParseContext,
+        table: &'a ForeignTableDefinition,
+    ) -> Self {
+        Self { catalog, table }
+    }
+}
+
+impl DescribeTarget for ForeignTableTarget<'_> {
+    type Attributes = DescribeTableAttributes;
+    type Children = DescribeTableChildren;
+
+    fn creation(&self) -> DescribeMetadata<DescribeLocation> {
+        DescribeMetadata::NotRetained
+    }
+
+    fn alterations(&self) -> DescribeMetadata<Vec<DescribeLocation>> {
+        DescribeMetadata::NotRetained
+    }
+
+    fn attributes(&self) -> Result<DescribeMetadata<Self::Attributes>, JsonRpcError> {
+        Ok(DescribeMetadata::NotRetained)
+    }
+
+    fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
+        let id = DependencyIdentity::ForeignTable(self.table.id());
+        let links = DescribeTableLinks::new(
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            inheritance_ids(self.catalog, self.table.parents()),
+            inheritance_ids(self.catalog, self.catalog.inheritance_children(&id)),
+            None,
+        );
+        let columns = self
+            .table
+            .columns()
+            .columns()
+            .filter_map(|column| {
+                column
+                    .name()
+                    .as_ref()
+                    .map(|name| describe_column(self.catalog, name, column))
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(DescribeMetadata::Partial(DescribeTableChildren::new(
+            columns,
+            vec![],
+            vec![],
+            vec![],
+            links,
+        )))
+    }
+
+    fn dependencies(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+        let id = DependencyIdentity::ForeignTable(self.table.id());
+        retained_subset(
+            self.catalog
+                .dependency_targets(&id)
+                .iter()
+                .filter_map(|target| reference(self.catalog, target))
+                .collect(),
+        )
+    }
+
+    fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
+        let id = DependencyIdentity::ForeignTable(self.table.id());
+        retained_subset(
+            self.catalog
+                .registered_dependents(&id)
+                .iter()
                 .filter_map(|edge| reference(self.catalog, edge.dependent()))
                 .collect(),
         )
@@ -297,23 +381,23 @@ fn table_resource_id(catalog: &dyn BaseParseContext, table: Option<TableId>) -> 
     Some(format!("table:{}", resource_name(name)))
 }
 
-impl TableTarget<'_> {
-    fn column(
-        &self,
-        name: &ColumnName,
-        column: &ColumnDefinition,
-    ) -> Result<DescribeTableColumn, JsonRpcError> {
-        Ok(DescribeTableColumn::new(
-            name.as_str().to_owned(),
-            column
-                .get_type()
-                .map(|data_type| type_reference(self.catalog, data_type, column.requested_type())),
-            column.is_not_null(),
-            column_declaration(self.catalog, column)?,
-            inline_constraints(self.catalog, column)?,
-        ))
-    }
+fn describe_column(
+    catalog: &dyn BaseParseContext,
+    name: &ColumnName,
+    column: &ColumnDefinition,
+) -> Result<DescribeTableColumn, JsonRpcError> {
+    Ok(DescribeTableColumn::new(
+        name.as_str().to_owned(),
+        column
+            .get_type()
+            .map(|data_type| type_reference(catalog, data_type, column.requested_type())),
+        column.is_not_null(),
+        column_declaration(catalog, column)?,
+        inline_constraints(catalog, column)?,
+    ))
+}
 
+impl TableTarget<'_> {
     fn constraint(
         &self,
         name: &str,
@@ -434,8 +518,41 @@ impl TableTarget<'_> {
                 ))
             })
             .collect();
-        DescribeTableLinks::new(indexes, sequences, triggers, rules)
+        let parents = if self.table.is_partition() {
+            Vec::new()
+        } else {
+            inheritance_ids(self.catalog, self.table.parents())
+        };
+        let children = self
+            .catalog
+            .inheritance_children(&DependencyIdentity::Table(self.table.id()));
+        let ty = self
+            .table
+            .of_type()
+            .map(|ty| type_reference(self.catalog, ty, None));
+        DescribeTableLinks::new(
+            indexes,
+            sequences,
+            triggers,
+            rules,
+            parents,
+            inheritance_ids(self.catalog, children),
+            ty,
+        )
     }
+}
+
+fn inheritance_ids(
+    catalog: &dyn BaseParseContext,
+    identities: &[DependencyIdentity],
+) -> Vec<String> {
+    identities
+        .iter()
+        .filter_map(|id| match reference(catalog, id)? {
+            DescribeReference::Object(object) => Some(object.resource_id().to_owned()),
+            _ => None,
+        })
+        .collect()
 }
 
 fn foreign_options(

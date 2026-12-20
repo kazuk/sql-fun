@@ -62,6 +62,12 @@ impl TriggerRelation {
 }
 
 impl TriggerIdentity {
+    pub(crate) fn on_table(table: TableId, name: &FullName) -> Self {
+        Self {
+            name: name.clone(),
+            relation: Some(TriggerRelation::Table(table)),
+        }
+    }
     /// A relation-scoped PostgreSQL trigger.
     pub fn postgres(relation: &FullName, name: &FullName) -> Self {
         Self {
@@ -488,6 +494,7 @@ impl TriggerTransition {
 /// Completed CREATE TRIGGER semantics. Applying it is a separate catalog operation.
 #[derive(Debug, Clone)]
 pub struct CreateTrigger {
+    partition_parent: Option<TriggerIdentity>,
     activation: ActivationMode,
     identity: TriggerIdentity,
     sqlite_target: Option<TriggerRelation>,
@@ -505,6 +512,19 @@ pub struct CreateTrigger {
     source: Option<SourcePathWithSpan>,
 }
 impl CreateTrigger {
+    /// Direct parent of this partition trigger.
+    pub const fn partition_parent(&self) -> Option<&TriggerIdentity> {
+        self.partition_parent.as_ref()
+    }
+    pub(crate) fn clone_for_partition(&self, child: TableId) -> Self {
+        let mut copy = self.clone();
+        copy.partition_parent = Some(self.identity.clone());
+        copy.identity = self
+            .identity
+            .clone()
+            .with_bound_relation(TriggerRelation::Table(child));
+        copy
+    }
     /// Effective PostgreSQL activation state.
     pub const fn activation(&self) -> ActivationMode {
         self.activation
@@ -616,6 +636,7 @@ impl CreateTrigger {
         body: &TriggerBody,
     ) -> Self {
         Self {
+            partition_parent: None,
             activation: ActivationMode::default(),
             identity: identity.clone().bind(context),
             sqlite_target: if context.dialect() == Dialect::sqlite() {

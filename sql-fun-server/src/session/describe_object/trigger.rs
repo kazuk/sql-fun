@@ -3,7 +3,7 @@
 use crate::{
     json_rpc::JsonRpcError,
     session::describe_object::{
-        DescribeTarget, qualified_name, related_references, retained_location,
+        DescribeTarget, qualified_name, reference, related_references, retained_location,
     },
 };
 
@@ -102,7 +102,14 @@ impl DescribeTarget for TriggerTarget<'_> {
             activation,
             flags,
             trigger.predicate().is_some(),
-        );
+        )
+        .with_partition_parent(match trigger.partition_parent() {
+            Some(id) => reference(
+                self.catalog,
+                &DependencyIdentity::Trigger(id.clone().into()),
+            ),
+            None => None,
+        });
         let attrs = match function {
             Some(function) => self.postgres_attributes(attrs, function),
             None => attrs,

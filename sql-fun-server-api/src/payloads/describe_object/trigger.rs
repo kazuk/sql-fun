@@ -1,4 +1,4 @@
-use crate::payloads::{DescribeDefinition, DescribeMetadata};
+use crate::payloads::{DescribeDefinition, DescribeMetadata, DescribeReference};
 
 /// A relation-scoped PostgreSQL or schema-scoped SQLite trigger.
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
@@ -376,6 +376,8 @@ impl DescribeTriggerFlags {
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize, ::derive_getters::Getters)]
 pub struct DescribeTriggerAttributes {
+    /// Direct partition parent in the selected catalog.
+    partition_parent: Option<DescribeReference>,
     /// PostgreSQL constraint settings, if specified.
     constraint: Option<DescribeTriggerConstraint>,
     /// PostgreSQL function call, absent for SQLite.
@@ -396,6 +398,13 @@ pub struct DescribeTriggerAttributes {
     flags: DescribeTriggerFlags,
 }
 impl DescribeTriggerAttributes {
+    /// Record the direct partition parent.
+    #[must_use]
+    pub fn with_partition_parent(mut self, parent: Option<DescribeReference>) -> Self {
+        self.partition_parent = parent;
+        self
+    }
+
     /// Construct the retained attributes.
     #[must_use]
     pub const fn new(
@@ -408,6 +417,7 @@ impl DescribeTriggerAttributes {
         has_predicate: bool,
     ) -> Self {
         Self {
+            partition_parent: None,
             constraint: None,
             function: None,
             name,

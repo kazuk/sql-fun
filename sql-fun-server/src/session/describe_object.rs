@@ -858,6 +858,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn describe_partition_associations() {
+        use crate::test_helpers::trigger_project;
+        let project = trigger_project();
+        std::fs::write(
+            project.builtin_sql(),
+            "
+        CREATE TABLE public.p(i int4) PARTITION BY LIST(i);
+        CREATE INDEX pi ON public.p(i);
+        CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+        CREATE TRIGGER audit BEFORE INSERT ON public.p FOR EACH ROW EXECUTE FUNCTION public.audit();
+        CREATE TABLE public.c(i int4);
+        ALTER TABLE public.p ATTACH PARTITION public.c FOR VALUES IN (1);
+        ",
+        )
+        .unwrap();
+        let service = project.service();
+        let before = project.initialized_schema(&service).await;
+        let after = project
+            .initialized_schema_with_sql(
+                &service,
+                "ALTER TABLE public.p DETACH PARTITION public.c;",
+            )
+            .await;
+        let read = |catalog: &dyn BaseParseContext, id: &str| {
+            ::serde_json::to_value(describe(catalog, id).unwrap_or_else(|_| panic!("missing {id}")))
+                .unwrap()
+        };
+        let attached = before.base_context();
+        let detached = after.base_context();
+        let links = |catalog: &dyn BaseParseContext, id: &str| {
+            read(catalog, id)["definition"]["children"]["value"]["links"].clone()
+        };
+        assert_eq!(
+            links(attached, "table:public.c")["partition_parent"],
+            "table:public.p"
+        );
+        assert_eq!(
+            links(attached, "table:public.p")["partition_children"],
+            ::serde_json::json!(["table:public.c"])
+        );
+        assert_eq!(
+            links(attached, "table:public.p")["inheritance_children"],
+            ::serde_json::json!([])
+        );
+        for (catalog, expected) in [(attached, true), (detached, false)] {
+            for (id, category, target) in [
+                ("table:public.c", "dependencies", "table:public.p"),
+                ("table:public.p", "dependents", "table:public.c"),
+            ] {
+                let found = read(catalog, id)[category]["value"]
+                    .as_array()
+                    .is_some_and(|refs| refs.iter().any(|item| item["resource_id"] == target));
+                assert_eq!(found, expected, "{id} {category}");
+            }
+        }
+        let index = "index:public.c_i_idx";
+        let trigger = "trigger:public.c:public.audit";
+        for (id, parent) in [
+            (index, "index:public.pi"),
+            (trigger, "trigger:public.p:public.audit"),
+        ] {
+            assert_eq!(
+                read(attached, id)["definition"]["attributes"]["value"]["partition_parent"]["resource_id"],
+                parent
+            );
+        }
+        assert!(links(detached, "table:public.c")["partition_parent"].is_null());
+        assert!(
+            read(detached, index)["definition"]["attributes"]["value"]["partition_parent"]
+                .is_null()
+        );
+        assert!(describe(detached, trigger).is_err());
+    }
+
+    #[tokio::test]
     async fn describe_table_associations() {
         let project = SchemaProject::new();
         std::fs::write(

@@ -1,5 +1,9 @@
 # Trigger
 
+For a cloned row trigger, `partition_parent` in the attributes references
+the trigger on the direct parent table. Other triggers have a null parent.
+Detaching the partition removes the clone.
+
 Copy the complete ID from `sql-fun list-object --kind trigger`. PostgreSQL
 allows the same trigger name on different relations, so the ID includes
 the owning table or view. For example, a trigger named `"log:id"` on

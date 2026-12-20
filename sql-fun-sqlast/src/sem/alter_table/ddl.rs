@@ -424,7 +424,10 @@ impl AlterObjSubCommand {
         table: &TableName,
     ) -> Result<Self, AnalysisError> {
         match ast.operation() {
-            AstAlterOperation::AddInherit
+            AstAlterOperation::AttachPartition
+            | AstAlterOperation::DetachPartition
+            | AstAlterOperation::DetachPartitionFinalize
+            | AstAlterOperation::AddInherit
             | AstAlterOperation::DropInherit
             | AstAlterOperation::AddOf
             | AstAlterOperation::DropOf => {

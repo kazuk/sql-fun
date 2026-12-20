@@ -289,7 +289,7 @@ pub(crate) struct ReplicaIdentity {
     kind: String,
     index: String,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct AlterPartition {
     relation: Name,
     bound: Option<PartitionBound>,

@@ -62,6 +62,10 @@ order and `links.inheritance_children` for direct child IDs. Both use
 links. Partition attachments are separate. A foreign table returns partial
 children information including columns and inheritance links.
 
+Use `links.partition_parent` for the direct parent table ID or null and
+`links.partition_children` for the direct partition IDs. A partitioned
+partition can have both a parent and children.
+
 For a typed table, `links.of_type` is a type reference. Use its
 `resource_id` to inspect the composite type. A new `OF` replaces that
 reference and `NOT OF` returns it to null.

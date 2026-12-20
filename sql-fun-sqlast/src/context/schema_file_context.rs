@@ -1290,9 +1290,7 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
         let table = self
             .get_table_impl(relation)
             .expect("resolved activation relation");
-        if table.is_partition() {
-            todo!("catalog retrieval of trigger clones on a partition (#546)");
-        }
+
         table
             .triggers()
             .names()
@@ -1303,6 +1301,24 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
             .collect()
     }
 
+    fn partition_trigger_clones(&self, identity: &TriggerIdentity) -> Vec<TriggerIdentity> {
+        let parent = identity.clone().bind_in_catalog(self);
+        let Some(id) = parent.table_id() else {
+            return Vec::new();
+        };
+        let mut result = Vec::new();
+        for child in self.partition_children(&DependencyIdentity::Table(id)) {
+            if let DependencyIdentity::Table(child) = child
+                && let Some((key, _)) = self.get_table_by_id(*child)
+                && let Some(trigger) = self.trigger(&TriggerIdentity::postgres(key, parent.name()))
+                && trigger.partition_parent() == Some(&parent)
+            {
+                result.push(trigger.identity().clone());
+                result.extend(self.partition_trigger_clones(trigger.identity()));
+            }
+        }
+        result
+    }
     fn trigger_entry(&self, identity: &TriggerIdentity) -> Option<Option<&CreateTrigger>> {
         if let Some(entry) = self.triggers.get(identity) {
             Some(entry.as_ref())
@@ -1607,8 +1623,11 @@ impl SchemaFileContext {
     }
 }
 
-impl crate::context::TriggerInfoWrite for SchemaFileContext {
-    fn register_trigger(mut self, trigger: &CreateTrigger) -> Result<Self, AnalysisError> {
+impl SchemaFileContext {
+    fn register_trigger_definition(
+        &mut self,
+        trigger: &CreateTrigger,
+    ) -> Result<(), AnalysisError> {
         if self.dialect() == Dialect::postgres() {
             let mut references = TypeReferences::default();
             trigger.visit_references(&mut references)?;
@@ -1647,6 +1666,12 @@ impl crate::context::TriggerInfoWrite for SchemaFileContext {
             }
         }
         self.store_trigger(trigger);
+        Ok(())
+    }
+}
+impl crate::context::TriggerInfoWrite for SchemaFileContext {
+    fn register_trigger(mut self, trigger: &CreateTrigger) -> Result<Self, AnalysisError> {
+        self.register_trigger_definition(trigger)?;
         Ok(self)
     }
     fn associate_trigger(

@@ -33,6 +33,8 @@ impl
 #[cfg_attr(feature = "openrpc-schema", derive(::schemars::JsonSchema))]
 #[derive(::serde::Serialize, ::serde::Deserialize, ::derive_getters::Getters)]
 pub struct DescribeIndexAttributes {
+    /// Direct partition parent in the selected catalog.
+    partition_parent: Option<DescribeReference>,
     /// Indexed table or materialized view.
     relation: DescribeMetadata<DescribeReference>,
     /// Whether the index enforces uniqueness.
@@ -48,6 +50,13 @@ pub struct DescribeIndexAttributes {
 }
 
 impl DescribeIndexAttributes {
+    /// Record the direct partition parent.
+    #[must_use]
+    pub fn with_partition_parent(mut self, parent: Option<DescribeReference>) -> Self {
+        self.partition_parent = parent;
+        self
+    }
+
     /// Construct attributes from the catalog definition.
     #[must_use]
     pub const fn new(
@@ -59,6 +68,7 @@ impl DescribeIndexAttributes {
         settings: DescribeIndexSettings,
     ) -> Self {
         Self {
+            partition_parent: None,
             relation,
             unique,
             deferrable,

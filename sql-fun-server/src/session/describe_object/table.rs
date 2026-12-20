@@ -90,9 +90,9 @@ impl DescribeTarget for TableTarget<'_> {
                 .map(|(name, column)| describe_column(self.catalog, name, column))
                 .collect::<Result<_, JsonRpcError>>()?,
             self.table
-                .named_constraints()
-                .into_iter()
-                .map(|(name, constraint)| self.constraint(name, constraint))
+                .effective_constraints(self.catalog)
+                .iter()
+                .map(|constraint| self.constraint(constraint.name(), constraint))
                 .collect::<Result<_, JsonRpcError>>()?,
             self.table
                 .privilege_declarations()
@@ -538,6 +538,18 @@ impl TableTarget<'_> {
             parents,
             inheritance_ids(self.catalog, children),
             ty,
+        )
+        .with_partitions(
+            if self.table.is_partition() {
+                inheritance_ids(self.catalog, self.table.parents()).pop()
+            } else {
+                None
+            },
+            inheritance_ids(
+                self.catalog,
+                self.catalog
+                    .partition_children(&DependencyIdentity::Table(self.table.id())),
+            ),
         )
     }
 }

@@ -1008,7 +1008,7 @@ impl EnumType {
 pub(crate) struct VariableSet {
     #[getter(copy)]
     kind: VariableSetKind,
-    #[getter(skip)]
+    #[getter(copy)]
     is_local: bool,
     name: String,
     arguments: Vec<Expr>,

@@ -391,7 +391,7 @@ pub use {
             UpdateAssignment, UpdateCursor, UpdateQueryValue, UpdateStatement, UpdateValue,
             ViewUpdateSupport,
         },
-        variable_set::VariableSet,
+        variable_set::{SearchPathAssignment, SearchPathValue, VariableSet},
         view_like::{ViewId, ViewLike},
         wildcard_expansion::{
             WildcardExpansion, WildcardExpansionCollection, WildcardRewriteError,
@@ -659,6 +659,8 @@ pub enum SemAst {
 
     /// variable set statement
     VariableSet(VariableSet),
+    /// PostgreSQL search path assignment retained without changing the analysis session.
+    SetSearchPath(SearchPathAssignment),
 }
 
 impl SemAst {

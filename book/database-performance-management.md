@@ -121,13 +121,10 @@ management described. Conversely, selecting queries with a high execution count
 in actual workloads as targets for query performance management is also a
 practical strategy for database performance management.
 
-To obtain information on query usage in actual workloads, it is necessary to use
-database query logs, application execution logs, and other such log information.
-As an alternative to relying on logs, one can periodically sample the currently
-running queries from PostgreSQL session information. The former approach
-(provided there are no missing log entries) allows you to obtain the exact
-number of executions. The latter efficiently picks up queries that have
-relatively long execution times or are executed frequently.
+Use database query logs or application execution logs to measure query usage
+in actual workloads. Complete logs give you exact execution counts. You can
+also sample active queries periodically from PostgreSQL session information.
+Sampling is more likely to capture long-running or frequent queries.
 
 ### Application execution logs
 

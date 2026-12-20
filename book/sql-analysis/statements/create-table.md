@@ -94,11 +94,10 @@ For an explicit sequence name, a database qualifier must match the explicitly
 configured database name. See
 [qualified names](../expressions/names.md).
 
-When an explicit sequence name specifies a different schema, PostgreSQL checks
-that schema. It looks for a table or ordinary view in the sequence's schema
-with the same
-local name and a column with the same name. The search path does not supply a substitute.
-For example, given `b.items(id integer)`, this declaration creates a sequence
+If the sequence name specifies another schema, PostgreSQL searches that schema
+for a table or ordinary view with the same local name. The relation must have
+a column with the same name. The search path cannot supply a substitute. For
+example, given `b.items(id integer)`, this declaration creates a sequence
 owned by `b.items.id` while `a.items.id` remains the identity column.
 
 ```sql
@@ -253,17 +252,15 @@ method rejects the declaration. Changing the method on an existing table
 with `ALTER TABLE ... SET ACCESS METHOD` is tracked in
 [#534](https://github.com/kazuk/sql-fun/issues/534).
 
-Constraint modifier analysis is incomplete
-([#563](https://github.com/kazuk/sql-fun/issues/563)): initial deferral,
-validation/NO INHERIT flags, NULLS NOT DISTINCT, included columns and constraint
-index/storage options are not all retained. Analysis does not validate all
-these properties. Schema analysis retains whether named PostgreSQL primary and
-unique
-keys are deferrable when checking foreign-key eligibility. Retained
-foreign-key delete-column lists are supported metadata; that does not complete
-the other modifiers. Column declaration collations are analyzed as described
-above, but column compression and storage attributes are not yet applied by
-CREATE TABLE analysis
+Analysis does not yet retain and validate all constraint modifiers
+([#563](https://github.com/kazuk/sql-fun/issues/563)). Gaps include initial
+deferral, validation and NO INHERIT flags, NULLS NOT DISTINCT, included
+columns, and constraint index and storage options. For foreign-key
+eligibility, analysis retains whether named PostgreSQL primary and unique keys
+are deferrable. Retained foreign-key delete-column lists are supported
+metadata; that does not complete the other modifiers. Column declaration
+collations are analyzed as described above, but column compression and storage
+attributes are not yet applied by CREATE TABLE analysis
 ([#564](https://github.com/kazuk/sql-fun/issues/564)).
 
 ### PostgreSQL 18 constraint declarations

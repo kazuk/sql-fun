@@ -52,12 +52,10 @@ promise that the generated API will become an official `sql-fun` feature.
 Users may adopt, modify, or reject the example. In all three cases, feedback is
 useful.
 
-Especially valuable feedback includes why an application did not adopt the
-example. An existing framework may own transactions, or the application may
-require another pool.
-
-The application manages credentials or TLS elsewhere, avoids generated source, or
-uses a different execution model.
+If you decided against adopting the example, please tell us why. An existing
+framework may own transactions, or your application may require a different
+pool. Your application may also manage credentials or TLS elsewhere, avoid
+generated source, or use a different execution model.
 
 The project does not promise to make every application accept one common
 template. The objective is to identify patterns shared by enough users to justify

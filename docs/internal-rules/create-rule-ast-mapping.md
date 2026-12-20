@@ -105,18 +105,17 @@ TABLESAMPLE, JSON_TABLE and XMLTABLE through the existing common payloads.
 Grouping retains expression, empty, ROLLUP, CUBE, grouping sets and simple groups.
 
 Expressions reuse `Expr::convert_postgres` and its type-local converters:
-literals, column/star/OLD/NEW references, parameters, unary/binary and quantified
-operators, Boolean/NULL/truth tests. They also cover casts and type
-modifiers/arrays, COLLATE,
-calls and their modifiers/windows, CASE, subqueries, rows/arrays/lists. Other
-cases include
+literals, column/star/OLD/NEW references, parameters, unary/binary and
+quantified operators and Boolean/NULL/truth tests. The converters also handle
+casts and type modifiers/arrays, COLLATE, calls and their modifiers/windows,
+CASE, subqueries, rows/arrays/lists. Other cases include
 indirection/subscripts, named arguments, SQL value/default/current-of forms,
 GROUPING, and SQL JSON/XML payloads. Their source-specific options remain in
 common payloads; no semantic resolution is performed. Existing unsupported
 nested conversions keep their explicit failure boundaries; discovering another
 missing parser-produced form requires an owning issue and checklist update,
-not silent omission. The NOTIFY alternative now uses the owned
-conversion described above.
+not silent omission. The NOTIFY alternative now uses the owned conversion
+described above.
 
 ## Integration and staged semantics
 

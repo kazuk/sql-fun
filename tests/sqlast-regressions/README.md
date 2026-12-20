@@ -150,14 +150,13 @@ shared source and installed paths; parameter diagnostics retain their existing
 policy (tracked separately in #766).
 
 [Issue #766 evidence](inventory-parameter-bindings.md) records unresolved
-application input bindings as errors. The
-`parameter-bindings` fixture checks native and application placeholders,
-explicit input hints, known result columns with unresolved inputs, unrestricted
-and conflicting inputs. It also checks array-index assignment coercion,
-repeated placeholders
-and a later independent input. Both PostgreSQL 17/18 catalog installations run
-these contracts through the shared source and installed paths. Internal tests
-retain the distinction between empty, singleton, non-singleton and unrestricted
+application input bindings as errors. The `parameter-bindings` fixture checks
+native and application placeholders, explicit input hints, known result
+columns with unresolved inputs, and unrestricted and conflicting inputs. It
+also checks array-index assignment coercion, repeated placeholders and a later
+independent input. Both PostgreSQL 17/18 catalog installations run these
+contracts through the shared source and installed paths. Internal tests retain
+the distinction between empty, singleton, non-singleton and unrestricted
 domains; server and CLI tests check completion, severity and exit behavior.
 
 Issue #487 truth-test contracts live in `truth-tests.json`, selected with the
@@ -187,17 +186,17 @@ serialization, correlated domains and SQLite feature contracts; see
 [the distinctness inventory](inventory-distinctness.md).
 
 Issue #802 adds `bounded-parameter-inference.json` with 49 project-schema
-cases per PostgreSQL 17/18 catalog. The shared source and installed paths check
-both distinctness predicates, ambiguous default candidates, explicit scalar,
-binary and custom input types, SQL-established array types. They also check SQL-established
-non-default types, and repeated parameters constrained by another occurrence in
-either order.
-Rust tests retain default membership, correlated explicit assignment inspection,
-resumption after an intermediate solve, array-only unresolved inputs, and
-invariance under unrelated catalog growth. Additional cases cover late datetime
-constraints, unresolved expression results that require unsupported catalog-wide
-inference, later array/RETURNING context, and analysis recovery. Comparisons
-use the existing 55-case `distinctness` group without timing pass/fail thresholds.
+cases per PostgreSQL 17/18 catalog. The shared source and installed paths
+check both distinctness predicates, ambiguous default candidates, explicit
+scalar, binary and custom input types, and SQL-established array types. They
+also check SQL-established non-default types and repeated parameters
+constrained by another occurrence in either order. Rust tests retain default
+membership, correlated explicit assignment inspection, resumption after an
+intermediate solve, array-only unresolved inputs, and invariance under
+unrelated catalog growth. Additional cases cover late datetime constraints,
+unresolved expression results that require unsupported catalog-wide inference,
+later array/RETURNING context, and analysis recovery. Comparisons use the
+existing 55-case `distinctness` group without timing pass/fail thresholds.
 
 Table rename contracts for #527 live in `table-renames.json`, selected with
 `table-renames.sql` on PostgreSQL 17/18 through both source and installed checks.
@@ -248,19 +247,20 @@ schema level. An unknown NULL is coerced independently for each comparison when
 no scalar-array common type exists; incompatible comparisons still report errors.
 These cases run in both source and installed checks.
 
-Issue #799 adds `domain-operators` and `domain-operators-default` on PostgreSQL
-17/18 through both maintained paths. They cover source-domain/base comparisons,
-nested domains, implicit coercion to/from domains, preferred builtin versus
-domain overloads, domains over arrays. They also cover distinctness, membership,
-parameters, unknown literals and invalid comparisons, plus shipped
-`information_schema.sql_identifier` comparisons with `name` and `text`.
-The shared cast repair restores bundled-schema initialization and all 1,802
-cases temporarily ignored by #856 and #861; the temporary inventory and bypass
-are removed.
-Rust tests retain identity/coercion distinctions, inherited/frozen catalog behavior,
-exact/domain-only operator signatures, base-type operator ranking and correlated
-constraints. Custom operator DDL is not supported by the schema loader; controlled
-operator competition remains at the Rust binding/inference boundary.
+Issue #799 adds `domain-operators` and `domain-operators-default` on
+PostgreSQL 17/18 through both maintained paths. They cover source-domain/base
+comparisons, nested domains, implicit coercion to/from domains, preferred
+builtin versus domain overloads, and domains over arrays. They also cover
+distinctness, membership, parameters, unknown literals and invalid
+comparisons, plus shipped `information_schema.sql_identifier` comparisons with
+`name` and `text`. The shared cast repair restores bundled-schema
+initialization and all 1,802 cases temporarily ignored by #856 and #861; the
+temporary inventory and bypass are removed. Rust tests retain
+identity/coercion distinctions, inherited/frozen catalog behavior,
+exact/domain-only operator signatures, base-type operator ranking and
+correlated constraints. Custom operator DDL is not supported by the schema
+loader; controlled operator competition remains at the Rust binding/inference
+boundary.
 
 ## Declaration collations
 
@@ -347,17 +347,17 @@ check maintains these fast queue, report and scheduling contracts.
 Issue #486 row-constructor contracts live in `rows.json`, selected with
 `rows.sql` for PostgreSQL 17/18 in both source and installed checks. The cases
 cover empty/single/implicit/nested rows, ordered member/star projection, field
-nullability, aliases, source stars. They also cover named/generic record casts
-(including field
-coercions and nested casts), function/array and COALESCE consumers, and invalid
-members/arguments. COALESCE and named
-composite members retain their existing conservative nullability policy.
-Rust tests retain ordered semantic fields, serialization, parameter-field
-relationships and internal-list contracts. SQLite tests use the embedded oracle
-for scalar grouping, invalid row projection/scalar operands, and legal row
-membership and IS comparisons. Existing UPDATE tests cover
-legal SQLite tuple assignments. Bare relation-name whole-row binding remains
-[#614](https://github.com/kazuk/sql-fun/issues/614); nested explicit rows use the existing qualified-star expansion.
+nullability, aliases and source stars. They also cover named/generic record
+casts (including field coercions and nested casts), function/array and
+COALESCE consumers, and invalid members/arguments. COALESCE and named
+composite members retain their existing conservative nullability policy. Rust
+tests retain ordered semantic fields, serialization, parameter-field
+relationships and internal-list contracts. SQLite tests use the embedded
+oracle for scalar grouping, invalid row projection/scalar operands, and legal
+row membership and IS comparisons. Existing UPDATE tests cover legal SQLite
+tuple assignments. Bare relation-name whole-row binding remains
+[#614](https://github.com/kazuk/sql-fun/issues/614); nested explicit rows use
+the existing qualified-star expansion.
 
 Issue #885 adds paired `postgres18-syntax-17.json` and
 `postgres18-syntax-18.json` fixtures for implemented behavior and engine-version
@@ -409,12 +409,12 @@ paths retain intentional TODOs owned by #907, #908 and #909 respectively.
 
 Issue #515 set-operation outputs are covered by `set-operations.json` on
 PostgreSQL 17/18 through both maintained paths. UNION/INTERSECT/EXCEPT and ALL
-cases check common types, left-side names, nullability, shape/type diagnostics,
-nested/derived/CTE consumers. They also check domains, arrays, explicit
-parameter inputs and
-INSERT/UPDATE assignments from parameter-free set results.
-Rust retains coercion, serialization, parameter-domain, catalog-application and
-SQLite contracts; see [the set-operation inventory](inventory-set-operations.md).
+cases check common types, left-side names, nullability, shape/type
+diagnostics, and nested/derived/CTE consumers. They also check domains,
+arrays, explicit parameter inputs and INSERT/UPDATE assignments from
+parameter-free set results. Rust retains coercion, serialization,
+parameter-domain, catalog-application and SQLite contracts; see
+[the set-operation inventory](inventory-set-operations.md).
 
 Issue #516 extends `rows.json` with GREATEST over anonymous rows, nested
 anonymous-record arrays, and COALESCE over structural arrays on PostgreSQL
@@ -496,12 +496,12 @@ original separation from #991 by the maintainer.
 
 ## Ordinary ADD COLUMN (#528)
 
-`table-additions` uses explicit project schemas and real PostgreSQL 17/18 builtin
-catalogs to verify query columns after additions, fixed existing-view shapes,
-serial metadata. It also checks supported constraints, skip/duplicate
-decisions, default
-assignment diagnostics and mixed column-attribute phases. Its manifest entries
-participate in both source-tree and installed-distribution checks.
+`table-additions` uses explicit project schemas and real PostgreSQL 17/18
+builtin catalogs to verify query columns after additions, fixed existing-view
+shapes, and serial metadata. It also checks supported constraints,
+skip/duplicate decisions, default assignment diagnostics and mixed
+column-attribute phases. Its manifest entries participate in both source-tree
+and installed-distribution checks.
 
 Rust schema-chain tests retain declaration applicability, canonical bindings,
 source history, implicit objects, freeze/base-layer preservation and rejected

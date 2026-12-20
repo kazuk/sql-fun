@@ -83,8 +83,8 @@ The nested retention audit delegates to these existing boundaries:
   alternatives, predicates, grouping/HAVING, windows, ordering and LIMIT/OFFSET
   through `ast/sqlite/query.rs`.
 - Expressions reuse `Expr::convert_sqlite`: literals, identifiers, qualification,
-  parentheses, unary/binary, BETWEEN, NULL tests, CASE, CAST, COLLATE, calls/star
-  calls. They also cover subqueries/EXISTS, IN list/select/table, LIKE,
+  parentheses, unary/binary, BETWEEN, NULL tests, CASE, CAST, COLLATE and calls/star
+  calls. The converter also handles subqueries/EXISTS, IN list/select/table, LIKE,
   variables, RAISE,
   arrays/subscripts/field access and DEFAULT. RAISE preserves its action/message;
   this does not implement #495's semantics.

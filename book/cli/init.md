@@ -85,11 +85,12 @@ questions; interactive setup explains their consequences before continuing.
 Back revisits show context for the current answers.
 
 The final review shows the resolved home and whether it will be created or
-reused. It also lists selected engines and datasources, PostgreSQL source and per-version
-installation paths, and the diagnostic-theme operation. It also identifies
-external tools and network access required by those operations. Connection
-strings are not repeated in this review. SQLite remains available for selection,
-with its current setup limitation explained before selection and in the review.
+reused. It lists the selected engines and datasources, PostgreSQL source and
+per-version installation paths, and the diagnostic-theme operation. The review
+identifies external tools and network access required by those operations.
+Connection strings are not repeated in this review. SQLite remains available
+for selection, with its current setup limitation explained before selection
+and in the review.
 
 After all answers have been validated, explicitly select **Ok** or **Cancel**
 with Space, then press Enter. Neither action is selected initially or when you

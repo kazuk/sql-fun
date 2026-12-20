@@ -7,21 +7,21 @@ repository on a Linux host with Docker Engine access:
 tests/postgres-e2e/run.sh --local
 ```
 
-The command builds the local CLI/server, starts disposable PostgreSQL 18,
-applies `schema.sql` with `psql`, generates a fresh lockfile with
-`sql-fun check`. It validates the generated CRUD/query inventory against
-`inventory.toml`, checks
-validation without writes and deterministic regeneration, and executes the
-ordinary Cargo consumer. Parameters explicitly declare their
-SQL types using `${id:bigint}` and `${name:text}`. Rust assertions verify bound
-integer and text values through `INSERT`, `SELECT`, `UPDATE`, and `DELETE`,
-including RETURNING, a self-join, a CTE, a scalar subquery and a view.
-Failure in any phase makes the command fail. Containers, server processes, generated
-lockfiles, inventories, and temporary state are cleaned up on exit or handled interruption.
-Dependency artifacts persist in the repository's `target/` (or an explicitly
-supplied `CARGO_TARGET_DIR`) and are reused across queries and subsequent local
-runs. The consumer itself is rebuilt against each run's generated lockfile.
-CI discards build artifacts after E2E execution.
+The command builds the local CLI and server and starts a disposable PostgreSQL
+18 instance. It applies `schema.sql` with `psql` and generates a fresh
+lockfile with `sql-fun check`. It compares the generated CRUD query inventory
+with `inventory.toml`, checks validation without writes and deterministic
+regeneration, and runs the ordinary Cargo consumer. Parameters explicitly
+declare their SQL types using `${id:bigint}` and `${name:text}`. Rust
+assertions verify bound integer and text values through `INSERT`, `SELECT`,
+`UPDATE`, and `DELETE`, including RETURNING, a self-join, a CTE, a scalar
+subquery and a view. Failure in any phase makes the command fail. Containers,
+server processes, generated lockfiles, inventories, and temporary state are
+cleaned up on exit or handled interruption. Dependency artifacts persist in
+the repository's `target/` (or an explicitly supplied `CARGO_TARGET_DIR`) and
+are reused across queries and subsequent local runs. The consumer itself is
+rebuilt against each run's generated lockfile. CI discards build artifacts
+after E2E execution.
 
 In addition to the [contributor setup](../../CONTRIBUTING.md#getting-started),
 install the PostgreSQL client (`sudo apt-get install postgresql-client` on

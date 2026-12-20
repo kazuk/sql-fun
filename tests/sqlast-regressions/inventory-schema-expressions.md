@@ -62,13 +62,13 @@ COALESCE and parameter-dependent CASE. The original fixture case names remain
 unchanged.
 
 The matrix checks both operand orders, identical domain arrays, unknown NULL
-operands in either position, scalar domain/base mixtures, domains over arrays.
-It also checks nested domains over arrays, nested domain elements and numeric
-promotion.
-CASE uses a boolean condition parameter to exercise its existing shared
-common-type path, which considers ELSE before THEN. Thus a domain-element array
-can remain the common type when it appears first; reversing the order can select
-the base array instead. Domain-over-array controls still select ordinary `integer[]`.
+operands in either position, scalar domain/base mixtures, and domains over
+arrays. It also checks nested domains over arrays, nested domain elements and
+numeric promotion. CASE uses a boolean condition parameter to exercise its
+existing shared common-type path, which considers ELSE before THEN. Thus a
+domain-element array can remain the common type when it appears first;
+reversing the order can select the base array instead. Domain-over-array
+controls still select ordinary `integer[]`.
 
 The 50 matrix expressions (including the two corrected cases) were checked
 with `pg_typeof` on PostgreSQL 15 through 18 using small transactions and

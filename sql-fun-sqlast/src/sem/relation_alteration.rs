@@ -177,6 +177,7 @@ mod scheduled_table_tests {
     use crate::{
         ast::Dialect,
         context::BaseParseContext,
+        names::ColumnName,
         sem::{AlterTable, PgBuiltInType},
         test_helpers::{checks, column_attributes, public_analysis, schema_creation},
     };
@@ -206,6 +207,44 @@ mod scheduled_table_tests {
             .unwrap();
         assert!(table.storage_parameters().is_empty());
         assert!(table.alter_statements().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn repeated_table_method_changes_are_atomic() -> testresult::TestResult {
+        let context = schema_creation::postgres(
+            "CREATE ACCESS METHOD am1 TYPE TABLE HANDLER handler1;
+             CREATE ACCESS METHOD am2 TYPE TABLE HANDLER handler2;
+             CREATE TABLE t(a int4) USING am1",
+        )?;
+        let rejected = checks::apply(
+            context,
+            "ALTER TABLE t ADD COLUMN b int4, SET ACCESS METHOD am2, SET ACCESS METHOD am1",
+        )?;
+        assert!(
+            rejected
+                .ast()
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_err()
+        );
+        assert_eq!(rejected.context().problems()[0].code(), "query_analysis");
+        let table = rejected
+            .context()
+            .get_table(&column_attributes::table_name())
+            .unwrap();
+        assert!(!table.has_column(&ColumnName::from("b")));
+        assert_eq!(table.access_method(), Some("am1"));
+        let accepted = checks::apply(
+            rejected.into_context(),
+            "ALTER TABLE t SET ACCESS METHOD am1, SET ACCESS METHOD am2",
+        )?;
+        let table = accepted
+            .context()
+            .get_table(&column_attributes::table_name())
+            .unwrap();
+        assert_eq!(table.access_method(), Some("am2"));
         Ok(())
     }
 

@@ -1803,6 +1803,51 @@ async fn describe_access_method_by_listed_id() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn describe_access_method_after_table_changes() {
+    let create = "CREATE ACCESS METHOD am1 TYPE TABLE HANDLER handler1;
+                  CREATE ACCESS METHOD am2 TYPE TABLE HANDLER handler2;
+                  CREATE TABLE public.t (a int4) USING am1;";
+    let change = "ALTER TABLE public.t SET ACCESS METHOD am2;";
+    for (sql, expected) in [
+        (create.to_owned(), Some("am1")),
+        (format!("{create} {change}"), Some("am2")),
+        (
+            format!("{create} {change} ALTER TABLE public.t SET ACCESS METHOD DEFAULT;"),
+            None,
+        ),
+        (
+            format!(
+                "{create} ALTER TABLE public.t ADD COLUMN b int4, SET ACCESS METHOD am2, SET ACCESS METHOD am2;"
+            ),
+            Some("am1"),
+        ),
+    ] {
+        let mut connection = heavy::Connection::start(4096, 2).await;
+        connection.authenticate().await;
+        let project = SchemaProject::new();
+        let request = project.rpc_request(&sql);
+        let initialized = connection.rpc("initialize_schema_context", &request).await;
+        let context = &initialized["result"]["context_handle"];
+        assert!(context.is_string(), "{initialized}");
+        for method in ["am1", "am2"] {
+            let id = format!("access-method:{method}");
+            let reply = connection.describe_object(context, &id).await;
+            let dependents = &reply["result"]["dependents"];
+            if expected == Some(method) {
+                assert_eq!(dependents["status"], "partial", "{sql} {reply}");
+                let entries = dependents["value"].as_array().unwrap();
+                assert_eq!(entries.len(), 1);
+                assert_eq!(entries[0]["resource_id"], "table:public.t");
+            } else {
+                assert_eq!(dependents["status"], "not_retained", "{sql} {reply}");
+            }
+        }
+        connection.end_requests().await;
+        connection.finish().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn describe_access_method_respects_selected_context() {
     let project = SchemaProject::new();
     std::fs::write(

@@ -452,6 +452,24 @@ impl SchemaFileContext {
         Ok(())
     }
 
+    fn sync_table_method(&mut self, table: &CreateTable, previous: Option<&str>) {
+        if previous == table.access_method() {
+            return;
+        }
+        if let Some(method) = previous {
+            self.unregister_dependency(
+                &DependencyIdentity::AccessMethod(method.to_owned()),
+                &DependencyIdentity::Table(table.id()),
+            );
+        }
+        if let Some(method) = table.access_method() {
+            self.register_dependency(
+                DependencyIdentity::AccessMethod(method.to_owned()),
+                DependentTable::registration(table.id(), DependencyKind::Normal),
+            );
+        }
+    }
+
     fn prepare_alter_table(
         &mut self,
         alter_table: &AlterTable,
@@ -531,6 +549,7 @@ impl SchemaFileContext {
         table.record_added_sequences(alter_table.addition_sequences());
         self.apply_activation_effects(alter_table)?;
         if self.dialect() == Dialect::postgres() {
+            self.sync_table_method(&table, previous_table.access_method());
             self.inner.catalog.update_column_types(
                 table.id(),
                 previous_table.declared_columns(),
@@ -926,12 +945,7 @@ impl TableInfoWrite for SchemaFileContext {
         self.inner.catalog.register_created_expressions(name)?;
         self.register_new_foreign_keys(table, None);
         if self.dialect() == Dialect::postgres() {
-            if let Some(method) = table.access_method() {
-                self.register_dependency(
-                    DependencyIdentity::AccessMethod(method.to_owned()),
-                    DependentTable::registration(table.id(), DependencyKind::Normal),
-                );
-            }
+            self.sync_table_method(table, None);
             for target in table.partition_modifier_dependencies() {
                 self.register_dependency(
                     target,

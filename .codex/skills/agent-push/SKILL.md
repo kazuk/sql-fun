@@ -61,8 +61,9 @@ Include surrounding control flow where needed, preserve behavior and avoid
 unrelated cleanup.
 
 Run `.local/bin/check-test-flow` without `--step` before submitting the PR.
-Targeted steps supplement this run during development. Routine pushes do not
-by themselves require a full run.
+Targeted steps supplement this run during development. Before each push,
+run the applicable checks on the completed revision. Stop if verification
+leaves changes for the caller to review.
 
 ## Publish
 
@@ -78,8 +79,8 @@ example assumes Markdown changes and a successful full run on SOURCE.
 
 Supply `--verified` only for a completed, successful full run on the exact
 outgoing revision. These inputs record the agent’s review and verification.
-Without matching full verification, the script runs the standard
-`markdown-lint` step including Vale for Markdown changes in a clean checkout
-of SOURCE. Report failures and stop. If the comparison changes, repeat preview
-and review. If Git rejects the push, investigate before retrying. Never
-escalate to a force push without authorization.
+For Markdown changes, the script requires a clean checkout of SOURCE even
+when reusing a full run. Without a matching run, it runs `markdown-lint`
+including Vale and checks the checkout again. Report failures and stop.
+Repeat preview and review if the comparison changes. If Git rejects the push,
+investigate before retrying. Never force a push without authorization.

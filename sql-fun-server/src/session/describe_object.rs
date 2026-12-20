@@ -857,13 +857,7 @@ mod tests {
         assert!(describe(catalog, object.resource_id()).is_ok());
     }
 
-    #[tokio::test]
-    async fn describe_partition_associations() {
-        use crate::test_helpers::trigger_project;
-        let project = trigger_project();
-        std::fs::write(
-            project.builtin_sql(),
-            "
+    const PARTITION_SUBTREE: &str = "
         CREATE TABLE public.p(i int4) PARTITION BY LIST(i);
         CREATE INDEX pi ON public.p(i);
         CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
@@ -873,9 +867,13 @@ mod tests {
         CREATE INDEX leaf_existing ON public.leaf(i);
         CREATE TABLE public.second PARTITION OF public.c FOR VALUES IN (2);
         ALTER TABLE public.p ATTACH PARTITION public.c FOR VALUES IN (1);
-        ",
-        )
-        .unwrap();
+        ";
+
+    #[tokio::test]
+    async fn describe_partition_associations() {
+        use crate::test_helpers::trigger_project;
+        let project = trigger_project();
+        std::fs::write(project.builtin_sql(), PARTITION_SUBTREE).unwrap();
         let service = project.service();
         let before = project.initialized_schema(&service).await;
         let after = project
@@ -946,13 +944,13 @@ mod tests {
         let conflict = project
             .initialized_schema_with_sql(
                 &service,
-                               "
+                "
                 ALTER TABLE public.p DETACH PARTITION public.c;
                 CREATE TRIGGER audit BEFORE INSERT ON public.leaf FOR EACH ROW EXECUTE FUNCTION public.audit();
                 ALTER TABLE public.p ATTACH PARTITION public.c FOR VALUES IN (1);
                 ",
-                           )
-                           .await;
+            )
+            .await;
         let catalog = conflict.base_context();
         assert!(
             conflict

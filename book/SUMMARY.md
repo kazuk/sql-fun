@@ -65,6 +65,8 @@
     - [uuid-ossp](./postgres-extensions/bundled/uuid-ossp.md)
     - [xml2](./postgres-extensions/bundled/xml2.md)
   - [Configure a non-bundled PostgreSQL extension](./postgres-extensions/external.md)
+    - [pgvector](./postgres-extensions/pgvector.md)
+    - [pg_lake](./postgres-extensions/pg_lake.md)
 - [SQL Analysis Reference](./sql-analysis.md)
   - [Top-level statements](./sql-analysis/statements.md)
     - [SELECT](./sql-analysis/statements/select.md)

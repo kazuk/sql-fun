@@ -106,8 +106,9 @@ impl TableDataSource {
         };
         let name = TableName::from(name.clone());
 
+        let columns = table.effective_columns(context);
         let column_def = if let Some(index) = self.alias.derived_column_index(column) {
-            if let Some(column_def) = table.get_column_at(index) {
+            if let Some(column_def) = columns.get_at(index) {
                 Some(column_def)
             } else {
                 context.report_analysis_problem(
@@ -116,7 +117,7 @@ impl TableDataSource {
                 None
             }
         } else if let Some(column_def) =
-            table.get_column_def_with_skip_count(column, self.alias.len_derived_column())
+            columns.get_column_def_with_skip_count(column, self.alias.len_derived_column())
         {
             Some(column_def)
         } else if let Some(column_type) = SystemColumnRef::lookup_type(context, column) {
@@ -192,8 +193,11 @@ impl TableDataSource {
         index: usize,
         nullable: bool,
     ) -> SemScalarExpr {
-        let definition = if let Some(table) = self.definition(context) {
-            table.get_column_at(index)
+        let columns = self
+            .definition(context)
+            .map(|table| table.effective_columns(context));
+        let definition = if let Some(columns) = columns.as_ref() {
+            columns.get_at(index)
         } else {
             None
         };

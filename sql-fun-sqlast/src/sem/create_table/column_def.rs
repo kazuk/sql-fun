@@ -312,6 +312,10 @@ impl ColumnDefinition {
         self.constraints
             .retain(|constraint| constraint.as_generated().is_none());
     }
+    pub(super) fn clear_partition_nullability(&mut self) {
+        self.constraints.retain(|c| c.as_nullability().is_none());
+        self.set_not_null(None);
+    }
     pub(crate) fn apply_attribute_nullability(&mut self, table: &TableName, value: bool) {
         if value
             && let Some(existing) =

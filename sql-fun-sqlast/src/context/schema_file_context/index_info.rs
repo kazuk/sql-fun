@@ -25,6 +25,18 @@ impl SchemaFileContext {
         Ok(())
     }
 
+    pub(super) fn register_partition_index(&mut self, index: &CreateIndex) {
+        if let Some(parent) = index.partition_parent() {
+            self.register_dependency(
+                DependencyIdentity::Index(*parent),
+                DependencyRegistration::new(
+                    DependencyIdentity::Index(index.id()),
+                    DependencyKind::Owned,
+                    Arc::new(OwnedIndex::new(index.id())),
+                ),
+            );
+        }
+    }
     fn register_index_dependencies(&mut self, index: &CreateIndex) -> Result<(), AnalysisError> {
         let mut references = IndexReferences {
             context: self,
@@ -69,6 +81,7 @@ impl SchemaFileContext {
             columns
         };
         self.register_index_methods(index);
+        self.register_partition_index(index);
         let mut registered = HashSet::new();
         for target in automatic
             .into_iter()
@@ -96,6 +109,40 @@ impl SchemaFileContext {
                     action.clone(),
                 ),
             );
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod partition_indexes {
+    use crate::{
+        context::{IndexInfoRead, ParseContext},
+        test_helpers::{column_rename, ownership::apply_ownership_sql},
+    };
+    #[test]
+    fn partition_index_drop_follows_attachment() -> testresult::TestResult {
+        let frozen = column_rename::schema(&[
+            "CREATE TABLE p(i integer) PARTITION BY LIST(i)",
+            "CREATE INDEX pi ON p(i)",
+            "CREATE TABLE c(i integer)",
+            "CREATE INDEX ci ON c(i)",
+            "ALTER TABLE p ATTACH PARTITION c FOR VALUES IN (1)",
+            "CREATE TABLE d PARTITION OF p FOR VALUES IN (2)",
+        ])?
+        .freeze();
+        for detached in [false, true] {
+            let mut child = column_rename::child(&frozen);
+            if detached {
+                child =
+                    apply_ownership_sql(child, "ALTER TABLE p DETACH PARTITION c")?.into_context();
+            }
+            let child = apply_ownership_sql(child, "DROP INDEX pi")?.into_context();
+            for (index, exists) in [("pi", false), ("ci", detached), ("d_i_idx", false)] {
+                let name = column_rename::name(index);
+                assert!(frozen.get_index_impl(&name).is_some());
+                assert_eq!(child.get_index_impl(&name).is_some(), exists, "{index}");
+            }
         }
         Ok(())
     }

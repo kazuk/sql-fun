@@ -54,6 +54,14 @@
     }
   },
   {
+    "name": "concurrent multi-column range",
+    "sql": "ALTER TABLE r DETACH PARTITION rc CONCURRENTLY",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
     "name": "finalize",
     "sql": "ALTER TABLE p DETACH PARTITION c FINALIZE",
     "expected": {

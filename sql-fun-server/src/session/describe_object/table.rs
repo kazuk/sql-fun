@@ -85,12 +85,16 @@ impl DescribeTarget for TableTarget<'_> {
     fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {
         Ok(DescribeMetadata::Present(DescribeTableChildren::new(
             self.table
+                .effective_columns(self.catalog)
                 .columns()
                 .filter_map(|column| column.name().as_ref().map(|name| (name, column)))
                 .map(|(name, column)| describe_column(self.catalog, name, column))
                 .collect::<Result<_, JsonRpcError>>()?,
             self.table
                 .effective_constraints(self.catalog)
+                .map_err(|_| {
+                    JsonRpcError::describe_error(-32603, "could not bind partition constraints")
+                })?
                 .iter()
                 .map(|constraint| self.constraint(constraint.name(), constraint))
                 .collect::<Result<_, JsonRpcError>>()?,

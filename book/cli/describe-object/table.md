@@ -66,6 +66,10 @@ Use `links.partition_parent` for the direct parent table ID or null and
 `links.partition_children` for the direct partition IDs. A partitioned
 partition can have both a parent and children.
 
+While a partition is attached, its columns and constraints reflect inherited
+NOT NULL and CHECK constraints. CHECK expressions refer to the partition's
+own columns. Detaching preserves these constraints locally.
+
 For a typed table, `links.of_type` is a type reference. Use its
 `resource_id` to inspect the composite type. A new `OF` replaces that
 reference and `NOT OF` returns it to null.

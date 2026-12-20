@@ -1,12 +1,17 @@
 # pgvector
 
-Use this guide to make pgvector v0.8.7 types, functions, and operators
-available to offline SQL analysis. Follow the
-[installation guide](../installation.md) to set up the sql-fun CLI, server,
-and PostgreSQL 18 builtin catalog. Use a build that includes the
+## Tested versions
+
+The offline checks used pgvector v0.8.7 and the PostgreSQL 18.3 builtin
+catalog. For the distance query below, use a sql-fun build that includes the
 [operator lookup fix](https://github.com/kazuk/sql-fun/pull/1297).
 
-## Stage the extension files
+## Setup
+
+### Stage the extension files
+
+Follow the [installation guide](../installation.md) to set up the sql-fun CLI,
+server and PostgreSQL 18 builtin catalog.
 
 Start in a scratch directory. Set `sql_fun_home` to the absolute path of
 your sql-fun home containing the PostgreSQL 18 builtin catalog. If an
@@ -32,7 +37,7 @@ For another catalog major, use the corresponding directory under
 directory explicitly, use `--postgres-extensions-dir` or
 `SQL_FUN_EXTENSIONS_DIR`. See the [CLI common options](../cli/index.md).
 
-## Select pgvector in a datasource
+### Select the extension in a datasource
 
 Save this example as `Cargo.toml` in the scratch directory.
 
@@ -54,7 +59,9 @@ This selection uses `default_version` from `vector.control`, which is
 `extensions = [{ name = "vector", version = "0.8.7" }]`. sql-fun loads the
 installation script and any updates needed to reach the selected version.
 
-## Analyze a distance expression
+## Initialization and SQL analysis
+
+### Analyze a distance expression
 
 Save the query and run [`analyze` at the extensions schema level](../cli/analyze.md#schema-loading).
 
@@ -64,8 +71,12 @@ sql-fun --sql-fun-home "$sql_fun_home" --metadata-file "$PWD/Cargo.toml" \
   --datasource vector_example analyze --schema-level extensions --sql-file distance.sql
 ```
 
-The command succeeds and reports a result column named `distance` with
-type `pg_catalog.float8`. The
+The command loads pgvector and reports a result column named `distance` with
+type `pg_catalog.float8`.
+
+## Limitations and validation evidence
+
+The
 [validation record](https://github.com/kazuk/sql-fun/blob/442c4ccc/docs/design-docs/pgvector-offline-validation.md)
 also shows the cast and function probes for this setup.
 

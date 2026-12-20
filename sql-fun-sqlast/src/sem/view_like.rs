@@ -51,6 +51,13 @@ impl ViewLike {
         self.id
     }
 
+    pub(crate) fn updated_materialized(&self, definition: &CreateTableAs) -> Self {
+        Self {
+            id: self.id,
+            definition: ViewDefinition::MaterializedView(Box::new(definition.clone())),
+        }
+    }
+
     pub(crate) fn replacement(view: &CreateView, previous: &Self) -> Self {
         let mut view = view.clone();
         if let Some(previous) = previous.ordinary_definition() {
@@ -256,7 +263,7 @@ impl ViewLike {
         context: &mut impl ParseContext,
         alter_view: &AlterView,
     ) -> Result<bool, AnalysisError> {
-        if alter_view.replica_identity_applicability() == Some(false) {
+        if !alter_view.can_apply() {
             return Ok(false);
         }
         match &mut self.definition {

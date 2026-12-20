@@ -2,8 +2,8 @@ use crate::sem::{InheritanceChange, PartitionChange, TableId, TypedTableChange};
 mod ddl;
 
 use crate::{
-    AstAndContextPair,
-    ast::{AlterRelation as AstAlterRelation, Statement, StatementNode},
+    AstAndContextPair, StringSpan,
+    ast::{AlterRelation as AstAlterRelation, Dialect, Statement, StatementNode},
     context::{AlterTableApplicationError, GetSourcePathWithSpan},
     names::{ColumnName, FullName, TableName},
     sem::{
@@ -589,9 +589,36 @@ impl AlterTable {
     }
 }
 
-/// analyzed alter view statement
+/// Completed analysis outcomes that prevent catalog publication.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ViewAlterRejection {
+    /// The requested relation was absent.
+    Missing(FullName),
+    /// IF EXISTS skipped an absent relation.
+    Skipped(FullName),
+    /// The resolved relation cannot be altered using this spelling.
+    WrongKind(FullName),
+    /// The requested output column was absent.
+    MissingColumn(ColumnName),
+    /// An output column already uses the requested name.
+    DuplicateColumn(ColumnName),
+    /// The destination schema was absent.
+    MissingSchema(FullName),
+    /// A view, row type, index or owned sequence would collide.
+    Occupied(FullName),
+    /// The owner filter did not resolve.
+    InvalidOwner(OwnerSpecification),
+    /// The owner or tablespace of a possible match is unknown.
+    Indeterminate(FullName),
+    /// The command at this zero-based position failed validation.
+    InvalidAction(usize),
+}
+
+/// Analyzed ALTER VIEW statement.
 #[derive(Debug, Clone, derive_getters::Getters)]
 pub struct AlterView {
+    #[getter(skip)]
+    rejected: Option<Box<(ViewAlterRejection, Statement)>>,
     #[getter(skip)]
     bulk_targets: Option<Vec<ViewId>>,
     view: Option<ViewId>,
@@ -603,6 +630,34 @@ pub struct AlterView {
 }
 
 impl AlterView {
+    /// Whether this statement can update the catalog, independent of diagnostics.
+    pub fn can_apply(&self) -> bool {
+        self.rejected.is_none() && self.replica_identity_applicability() != Some(false)
+    }
+
+    /// Recorded failure or IF EXISTS skip for view-specific operations.
+    pub fn rejection(&self) -> Option<&ViewAlterRejection> {
+        self.rejected.as_deref().map(|(reason, _)| reason)
+    }
+
+    /// Original syntax for a rejected or skipped view-specific operation.
+    pub fn rejected_statement(&self) -> Option<&Statement> {
+        self.rejected.as_deref().map(|(_, request)| request)
+    }
+
+    pub(crate) fn rejected(mut self, ast: &AstAlterRelation, reason: ViewAlterRejection) -> Self {
+        let span = self
+            .source_location()
+            .map_or(StringSpan::default(), |source| *source.span());
+        let request = Statement::from_node(
+            StatementNode::AlterRelation(ast.clone()),
+            Dialect::postgres(),
+            span,
+        );
+        self.rejected = Some(Box::new((reason, request)));
+        self
+    }
+
     /// Source location of this ALTER statement, when available.
     pub const fn source_location(&self) -> Option<&SourcePathWithSpan> {
         self.source_location.as_ref()
@@ -668,6 +723,7 @@ impl AlterView {
     ) -> Self {
         Self {
             view,
+            rejected: None,
             bulk_targets: None,
             ineligible_relation: ineligible_relation.cloned(),
             commands: commands.to_vec(),
@@ -691,6 +747,9 @@ impl AlterView {
     }
 
     pub(crate) fn apply<C: ParseContext>(&self, mut context: C) -> Result<C, AnalysisError> {
+        if !self.can_apply() {
+            return Ok(context);
+        }
         let Some(targets) = &self.bulk_targets else {
             return context.apply_alter_view(self);
         };

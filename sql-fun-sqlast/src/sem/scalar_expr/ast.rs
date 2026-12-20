@@ -27,8 +27,12 @@ impl SemScalarExpr {
         scope: &ScalarAnalysisContext<'_>,
     ) -> Result<Self, AnalysisError> {
         let (alias, column) = match ast.parts() {
-            [column] => (None, column),
-            [alias, column] => (Some(AliasName::from(alias.as_str())), column),
+            [column] => {
+                return Ok(scope
+                    .resolve_scalar_name(context, &ColumnName::from(column.as_str()))?
+                    .mark_unqualified_column());
+            }
+            [alias, column] => (AliasName::from(alias.as_str()), column),
             [schema, table, column] => {
                 return scope.resolve_qualified_column(
                     context,
@@ -48,15 +52,11 @@ impl SemScalarExpr {
         let value = scope
             .resolve_column(
                 &mut *context,
-                alias.as_ref(),
+                Some(&alias),
                 &ColumnName::from(column.as_str()),
             )?
             .0;
-        Ok(if alias.is_none() {
-            value.mark_unqualified_column()
-        } else {
-            value
-        })
+        Ok(value)
     }
 }
 

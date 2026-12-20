@@ -2317,6 +2317,15 @@ mod test_trigger_lifecycle {
     #[case::unknown_function(
         "CREATE TRIGGER audit BEFORE INSERT ON items EXECUTE FUNCTION absent()"
     )]
+    #[case::bare_insert(
+        "CREATE TRIGGER audit BEFORE INSERT ON items FOR EACH ROW WHEN (OLD IS NULL) EXECUTE FUNCTION audit_fn()"
+    )]
+    #[case::bare_delete(
+        "CREATE TRIGGER audit BEFORE DELETE ON items FOR EACH ROW WHEN (NEW IS NULL) EXECUTE FUNCTION audit_fn()"
+    )]
+    #[case::bare_update(
+        "CREATE TRIGGER audit BEFORE UPDATE ON items WHEN (NEW IS NULL) EXECUTE FUNCTION audit_fn()"
+    )]
     #[case::old_insert(
         "CREATE TRIGGER audit BEFORE INSERT ON items FOR EACH ROW WHEN (OLD.id IS NULL) EXECUTE FUNCTION audit_fn()"
     )]

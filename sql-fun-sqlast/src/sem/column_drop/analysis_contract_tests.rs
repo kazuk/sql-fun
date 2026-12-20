@@ -456,6 +456,9 @@ fn generated_dependencies_use_supplied_bindings(
 }
 
 #[rstest::rstest]
+#[case::bare_row("t", true)]
+#[case::bare_removed_field("(t).a", false)]
+#[case::bare_other_field("(t).b", true)]
 #[case::whole_row("(t.*) IS NULL", true)]
 #[case::removed_field("(t.*).a", false)]
 #[case::other_field("(t.*).b", true)]

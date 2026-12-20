@@ -20,10 +20,17 @@ an eligible existing definition.
 
 SQLite accepts unknown `UPDATE OF` column names. Analysis determines a column's
 type only when it exists in the target relation. Trigger expressions and SQLite
-body commands share the existing expression/DML support limits. Whole-row
-expressions such as PostgreSQL `WHEN (NEW IS NOT NULL)`
-([#614](https://github.com/kazuk/sql-fun/issues/614)) remain unsupported. An
-invalid trigger definition does not become available to subsequent schema
+body commands share the existing expression/DML support limits.
+
+PostgreSQL row triggers can refer to whole rows in `WHEN` conditions.
+An INSERT trigger can test `NEW`, a DELETE trigger can test `OLD`, and an
+UPDATE trigger can reference both. Statement triggers have neither row.
+For example, `WHEN (NEW IS NOT NULL)` is supported. PostgreSQL also accepts
+`WHEN (OLD IS DISTINCT FROM NEW)` on UPDATE, but analysis currently fails to
+resolve equality for the two named rows
+([#804](https://github.com/kazuk/sql-fun/issues/804)).
+
+An invalid trigger definition does not become available to subsequent schema
 analysis. PostgreSQL `DROP TRIGGER` resolves the ON relation and its trigger
 name within that relation. `IF EXISTS` accepts a missing trigger or relation
 without changing the schema. After a successful drop, the trigger is no longer

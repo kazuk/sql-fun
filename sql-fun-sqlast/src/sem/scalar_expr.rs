@@ -322,7 +322,7 @@ impl ListExpr {
 pub enum SemScalarExpr {
     /// Bound expression-backed FROM column, retaining its value and null extension.
     SourceColumn(Box<SourceColumnExpr>),
-    /// A qualified whole-row value with its completed source lookup.
+    /// A whole-row value with its completed source lookup.
     WholeRow(Box<WholeRowExpr>),
     /// Anonymous SQL row constructor.
     Row(RowExpr),

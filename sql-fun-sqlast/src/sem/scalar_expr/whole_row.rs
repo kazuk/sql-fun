@@ -306,7 +306,7 @@ impl SemScalarExpr {
                 .is_some_and(|ty| ty.is_record() && ty.is_array() != Some(true))
     }
 
-    /// Completed qualified whole-row binding, including failed lookup outcomes.
+    /// Completed whole-row binding, including failed lookup outcomes.
     pub fn as_whole_row(&self) -> Option<&WholeRowExpr> {
         match self {
             Self::WholeRow(row) => Some(row),

@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+source "${script_dir}/../lib/agent-git.sh"
+
+args=("$@")
+index=$(agent_git_command_index "$@")
+if [[ "${args[index]:-}" != push ]]; then
+    echo 'Usage: agent-push [git global options] push [push arguments...]' >&2
+    exit 2
+fi
+
+real_git=$(agent_real_git "${script_dir}/../agent-bin")
+exec "$real_git" "$@"

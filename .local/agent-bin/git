@@ -14,34 +14,15 @@ EOF
 }
 
 args=("$@")
-index=0
-command=""
+index=$(agent_git_command_index "$@")
+command="${args[index]:-}"
 
-while ((index < ${#args[@]})); do
-    argument="${args[index]}"
-    case "$argument" in
-        --)
-            ((index += 1))
-            break
-            ;;
-        -C|-c|--git-dir|--work-tree|--namespace|--config-env|--exec-path)
-            ((index += 2))
-            ;;
-        -C?*|-c?*|--git-dir=*|--work-tree=*|--namespace=*|--config-env=*|--exec-path=*)
-            ((index += 1))
-            ;;
-        -*)
-            ((index += 1))
-            ;;
-        *)
-            command="$argument"
-            ((index += 1))
-            break
-            ;;
-    esac
-done
+if [[ "$command" == "push" ]]; then
+    echo 'Direct `git push` is disabled. Read .codex/skills/agent-push/SKILL.md and follow the agent-push skill.' >&2
+    exit 2
+fi
 
-if [[ "$command" == "worktree" && "${args[index]:-}" == "add" ]]; then
+if [[ "$command" == "worktree" && "${args[index+1]:-}" == "add" ]]; then
     reject_worktree_add
 fi
 

@@ -25,9 +25,8 @@ skill's `SKILL.md` for its requirements and detailed workflow before using it.
 
 You can build and run tests using the `check-test-flow` script.
 
-- Before submitting a pull request, run `.local/bin/check-test-flow` without
-  `--step`. Targeted `--step` runs are supplemental checks for iterative
-  development and debugging; they do not replace the full pre-PR verification.
+- Follow the [agent-push skill](.codex/skills/agent-push/SKILL.md) before
+  pushing and before PR submission, even when no push is needed.
 - Run `check-test-flow` and `update-stats` sequentially, never concurrently.
   Their tests share temporary build directories and can interfere with each
   other's cleanup.
@@ -555,12 +554,6 @@ directly:
   rules and fix any violations. Include test code, constructors, and callers in
   this review. A successful build or test run does not establish guideline
   compliance.
-- Before submitting a pull request, review functions materially enlarged by the
-  change. If the resulting function combines distinct responsibilities or is
-  difficult to follow, refactor the affected function into cohesive helpers as
-  part of the implementation. Do not limit the refactor to newly added lines
-  when the surrounding flow also needs separation; preserve behavior and keep
-  unrelated cleanup outside the task scope.
 - Existing code is not a justification for repeating a pattern that conflicts
   with the guidelines. Keep corrections within the scope of the task rather than
   expanding into unrelated cleanup.

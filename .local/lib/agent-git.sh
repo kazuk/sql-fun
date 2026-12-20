@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Utilities shared by the agent Git wrapper and controlled worktree helper.
+# Utilities shared by the agent Git wrapper and its helpers.
 
 agent_real_git() {
     local agent_bin="$1"
@@ -33,4 +33,26 @@ agent_real_git() {
     fi
 
     realpath "$real_git"
+}
+
+# Print the zero-based position of the subcommand after Git global options.
+agent_git_command_index() {
+    local index=0
+    while (($#)); do
+        case "$1" in
+            -C|-c|--git-dir|--work-tree|--namespace|--config-env|--exec-path)
+                ((index += 2))
+                (($# >= 2)) || break
+                shift 2
+                ;;
+            --|[!-]*|"")
+                break
+                ;;
+            *)
+                ((index += 1))
+                shift
+                ;;
+        esac
+    done
+    echo "$index"
 }

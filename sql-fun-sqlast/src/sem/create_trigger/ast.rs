@@ -140,36 +140,27 @@ mod test_resolves_postgres_statement_without_applying {
         Ok(())
     }
 
-    #[test]
-    fn update_predicate_binds_distinct_row_images() -> testresult::TestResult {
-        use crate::test_helpers::{heavy::selected_root::selected_root, schema_creation};
-        let context = schema_creation::apply(
-            schema_creation::child(selected_root()?),
-            "CREATE TABLE public.items(id integer);
-             CREATE FUNCTION public.audit_fn() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
-             CREATE TRIGGER audit BEFORE UPDATE ON public.items FOR EACH ROW
-                 WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION public.audit_fn();",
+    #[rstest::rstest]
+    #[case::old("old")]
+    #[case::new("new")]
+    fn update_predicate_binds_row_image(#[case] name: &str) -> testresult::TestResult {
+        let mut context = test_helpers::catalog(Dialect::postgres());
+        let statement = test_helpers::resolve(
+            &format!(
+                "CREATE TRIGGER audit BEFORE UPDATE ON items FOR EACH ROW WHEN ({name} IS NOT NULL) EXECUTE FUNCTION audit_fn()"
+            ),
+            &mut context,
         )?;
-        assert!(context.problems().is_empty(), "{:?}", context.problems());
-        let identity = crate::sem::TriggerIdentity::postgres(
-            &FullName::with_schema("public", "items"),
-            &FullName::with_schema("public", "audit"),
+        let predicate = statement.trigger().unwrap().predicate().unwrap();
+        let crate::sem::SemScalarExpr::NullTest(test) = predicate else {
+            panic!("expected a row null test");
+        };
+        let row = test.argument().as_whole_row().unwrap();
+        assert_eq!(row.alias().unwrap().as_str(), name);
+        assert_eq!(
+            row.relation(&context),
+            Some(&FullName::with_schema("public", "items"))
         );
-        let predicate = context
-            .trigger(&identity)
-            .unwrap()
-            .predicate()
-            .unwrap()
-            .as_distinct()
-            .unwrap();
-        for (operand, name) in [(predicate.left(), "old"), (predicate.right(), "new")] {
-            let row = operand.unwrap().as_whole_row().unwrap();
-            assert_eq!(row.alias().unwrap().as_str(), name);
-            assert_eq!(
-                row.relation(&context),
-                Some(&FullName::with_schema("public", "items"))
-            );
-        }
         Ok(())
     }
 

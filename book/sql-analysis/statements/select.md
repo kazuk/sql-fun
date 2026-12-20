@@ -20,7 +20,7 @@ SELECT i.id AS item_id, i.label FROM public.items AS i WHERE i.id = $1;
 
 WITH, WHERE, GROUP BY, HAVING, WINDOW/OVER, ORDER BY and LIMIT/OFFSET have
 [shared clause pages](../clauses.md). Binding names in a clause does not
-establish complete runtime aggregate/window legality. Supported DISTINCT and
+establish complete runtime aggregate and window legality. Supported DISTINCT and
 DISTINCT ON expressions participate in analysis and parameter constraints.
 
 ### Set operations
@@ -80,7 +80,7 @@ results retain the left output type rather than PostgreSQL common-type
 coercions; width is checked, but full compound type validation remains
 incomplete.
 
-SQLite table/view column lookup uses ASCII case-insensitive matching, but
+SQLite table and view column lookup uses ASCII case-insensitive matching, but
 derived-query and CTE output column matching remains case-sensitive in some
 paths. Use matching spelling for those outputs; see the exact [name-resolution
 boundaries](../expressions/names.md). Arithmetic/comparison and

@@ -142,7 +142,7 @@ Both `analyze` and `test` accept `--schema-level`:
 
 | Value | Loaded schema |
 | --- | --- |
-| `builtin` | Builtin catalog/type/function/operator definitions only |
+| `builtin` | Builtin catalog, type, function and operator definitions only |
 | `default` | Builtins plus the server's bundled `schema.sql` |
 | `extensions` | Default SQL plus selected extensions and their prerequisites |
 | `project` | Extensions plus the selected project schema dump |

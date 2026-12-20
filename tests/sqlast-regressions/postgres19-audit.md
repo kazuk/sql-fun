@@ -49,7 +49,8 @@ preparing it with an explicit integer parameter is valid.
 Row descriptions do not expose result nullability. The audit retains those
 assertions as analysis contracts. Targeted PostgreSQL 19 probes confirmed
 NULL from an array NULL element and out-of-range access, a non-NULL array
-from an empty subquery, outer-join null extension using unmatched VALUES
+from an empty subquery. They also confirmed outer-join null extension using
+unmatched VALUES
 rows, and the results of an omitted CASE ELSE and a COALESCE with a non-NULL
 fallback. These witnesses cover those specific inputs. The ledger does not
 claim independent field-by-field nullability verification.

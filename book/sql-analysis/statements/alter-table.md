@@ -216,9 +216,9 @@ also retains named NOT NULL declarations (including NOT VALID), WITHOUT OVERLAPS
 keys, and PERIOD foreign-key bindings for subsequent schema analysis. Enforcement
 and inheritance attribute changes remain [#887](https://github.com/kazuk/sql-fun/issues/887).
 
-PostgreSQL 18.1 accepted adding a named NOT NULL constraint with NOT VALID
-under a different name when a primary key had already created a NOT NULL
-constraint for the column. Starting with
+In PostgreSQL 18.1, a primary key had already created a NOT NULL constraint for
+the column. PostgreSQL still accepted a differently named NOT NULL constraint
+with NOT VALID. Starting with
 [PostgreSQL 18.2](https://www.postgresql.org/docs/18/release-18-2.html),
 the supplied name must match the existing NOT NULL constraint name.
 sql-fun targets the 18.2 and later behavior for PostgreSQL 18 analysis.
@@ -285,11 +285,12 @@ statements can still be analyzed. Analysis updates schema metadata; it does not
 scan database rows to establish that existing values satisfy a new constraint.
 
 Applying combinations with column type changes remains
-[#1057](https://github.com/kazuk/sql-fun/issues/1057). Combining these operations with
+[#1057](https://github.com/kazuk/sql-fun/issues/1057). Unsupported operations include combining these operations with
 other ALTER commands, changing a generation
-expression with `SET EXPRESSION`, changing storage/compression, generic foreign
+expression with `SET EXPRESSION`, changing storage or compression. Other gaps
+include generic foreign
 column options, and applying column attributes through ALTER INDEX or ALTER
-FOREIGN TABLE or materialized views remain unimplemented. Version-dependent
+FOREIGN TABLE or materialized views. Version-dependent
 validation for custom PostgreSQL version identifiers remains unimplemented.
 Inheritance and partition propagation are also outside the currently modeled
 schema behavior.
@@ -355,12 +356,12 @@ supports `IF EXISTS` for an absent table. SQLite accepts same-name renames and
 uses case-insensitive identifier lookup. With the `sqlite` feature, unaliased
 outputs that directly reference the renamed source column follow it; a rename
 that makes retained view or trigger references ambiguous or invalid is rejected
-atomically. SQLite support remains incomplete: renames that require updating
+atomically. Analysis of SQLite renames fails in two unresolved cases. One
+requires updating
 expression-derived implicit output names, such as `a+1`
-([#867](https://github.com/kazuk/sql-fun/issues/867)), or reconstructing
-wildcard outputs after `NATURAL JOIN` column matching changes
-([#868](https://github.com/kazuk/sql-fun/issues/868)), stop with an explicit
-analysis failure. These SQLite-only paths do not affect
+([#867](https://github.com/kazuk/sql-fun/issues/867)). The other requires
+reconstructing wildcard outputs after `NATURAL JOIN` column matching changes
+([#868](https://github.com/kazuk/sql-fun/issues/868)). These SQLite-only paths do not affect
 PostgreSQL column renames.
 
 Propagation covers dependencies already retained by semantic analysis. This
@@ -415,7 +416,7 @@ RESTRICT/CASCADE, repeated removals and combinations with supported column
 attributes. SQLite uses case-insensitive column lookup and rejects removal of
 its final non-generated column or a column required by a retained key, index,
 CHECK, view or trigger. An inline CHECK on the removed SQLite column is
-removed with that column; a view's `SELECT *` requires later output
+removed with that column. A view's `SELECT *` requires later output
 reconstruction rather than rejection merely because its expansion contains the
 removed column.
 

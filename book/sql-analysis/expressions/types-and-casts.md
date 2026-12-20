@@ -44,7 +44,7 @@ some converted elements are NULL.
 select common types using PostgreSQL categories, preferred-type facts and
 implicit conversions. Unknown SQL literals and unresolved client inputs are
 different: all-unknown literals select text as the common scalar or array
-element type in these operations, while results depending on unknown input types
+element type in these operations. Results depending on unknown input types
 may remain undetermined.
 
 ### Declaration type modifiers
@@ -65,8 +65,8 @@ array elements or when converting to a domain with a modified base type.
 sql-fun does not determine whether PostgreSQL selects a size coercion, so its
 dependency analysis does not detect references to functions invoked by that
 step. For example, a view that casts a column to the same user-defined type
-with a length modifier can depend on a size coercion function in PostgreSQL
-even when the dependency is absent from sql-fun's analysis.
+with a length modifier can depend on a size coercion function in PostgreSQL.
+Analysis in sql-fun can miss this dependency.
 
 sql-fun retains declaration modifiers and validates them where supported.
 Those checks describe the declared type.
@@ -123,7 +123,7 @@ coverage are tracked in [#1557](https://github.com/kazuk/sql-fun/issues/1557).
 
 SQLite CAST interprets the declared name using SQLite affinity rules, without
 requiring a PostgreSQL cast declaration. This does not provide complete SQLite
-function/operator type-affinity analysis or runtime constraint validation.
+function and operator type-affinity analysis or runtime constraint validation.
 PostgreSQL named types, domains and catalog conversions are not silently applied
 to SQLite expressions. Names must be resolved in the configured analysis
 context; analysis does not query a live database for missing types.

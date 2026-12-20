@@ -99,7 +99,7 @@ Authentication is preconfigured through `PGUSER`, `PGPASSWORD`, and
 `psql -h postgres18` from the builder, explicitly selecting the version to query.
 
 Consult real PostgreSQL behavior when implementing or testing SQL parsing, type
-resolution, implicit casts, function/operator overload resolution, NULL semantics,
+resolution, implicit casts, function and operator overload resolution, NULL semantics,
 and other PostgreSQL semantics. Compare versions where behavior may differ.
 These servers are development oracles, not dependencies of ordinary or offline
 tests. Use only small datasets needed to verify behavior. Bulk data loading,
@@ -167,7 +167,7 @@ for operational details.
   repository-wide correctness risks promptly; reporting a problem does not
   make its repair a prerequisite for the current task.
 - Before proposing a prerequisite fix or pausing implementation, investigate
-  the problem's actual effect on the original task's acceptance criteria and
+  the problem's actual effect on the original task's acceptance criteria. Check
   whether the task can be completed within its approved scope without fixing
   that problem. Judge blocking status by this dependency, not by the problem's
   severity, shared nature, or importance to other consumers.
@@ -397,7 +397,8 @@ directly:
   be fixed before merge; a passing CI job alone does not satisfy merge readiness.
 - If a pre-existing test reaches the timeout under standard local verification
   or CI during otherwise unrelated implementation work, delete the timed-out
-  case, or the entire test if it is not parameterized. The timeout itself is a
+  case. Delete the entire test if it is not parameterized. The timeout itself
+  is a
   development-workflow obstruction; deletion is mandatory, not a choice to
   refer to the maintainer. Do not request additional approval, a scope decision,
   or a separate prerequisite issue or PR for this deletion. Apply the same rule
@@ -416,7 +417,7 @@ directly:
 - Before waiting for PR CI, fetch the target branch and check the current
   PR head for merge conflicts and any requirement to be up to date.
 - If merge conflicts or an up-to-date branch requirement prevent merging,
-  rebase onto the latest target branch, resolve conflicts, run the
+  rebase onto the latest target branch and resolve conflicts. Run the
   appropriate local checks, and push the updated head before waiting for CI.
 - Do not rebase merely because the target branch has advanced.
 - Distinguish pending checks and required reviews from merge conflicts
@@ -453,9 +454,10 @@ directly:
   supplied explicitly through the operation's documented inputs.
 - Inspecting user-owned assets is itself an action covered by explicit choice.
   Do not discover, open, parse, enumerate, or use project files, metadata,
-  configuration, repositories, or other user-owned inputs merely because they
-  are reachable from the current directory, environment, or another ambient
-  source. The command's documented semantics or an explicit user choice must
+  configuration, repositories, or other user-owned inputs based on ambient
+  access alone. This includes access through the current directory or
+  environment. The command's documented semantics or an explicit user choice
+  must
   authorize that access.
 - Treat ambient values as input only where the command contract explicitly says
   they are inputs. Their presence alone is not consent to inspect related user
@@ -540,8 +542,8 @@ directly:
   `docs/internal-rules/rust-coding-guideline.md` and identify the rules that
   apply to the change.
 - Keep syntax-specific interpretation thin by composing shared semantic
-  operations. Extend the responsible shared types when an operation is missing;
-  do not duplicate shared decisions or collection logic in individual syntax
+  operations. Extend the responsible shared types when an operation is missing.
+  Do not duplicate shared decisions or collection logic in individual syntax
   handlers to avoid introducing syntax-specific dependencies into shared code.
   Apply the responsibility and review rules in the "Grow shared operations"
   section of
@@ -580,7 +582,7 @@ directly:
   path, such as the standard local flow, CI, or another regularly invoked test
   suite. A test without a maintained execution path is dead code, not coverage.
   Temporary test harnesses, fixtures, and comparison scripts are allowed while
-  developing or validating a change, but remove them before marking the pull
+  developing or validating a change. Remove them before marking the pull
   request ready for review unless they have a long-term execution owner.
 - Explicit user instructions take precedence over the guidelines. Explain any
   necessary departure from the guidelines and its reason; do not silently treat

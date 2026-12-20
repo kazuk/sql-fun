@@ -29,8 +29,9 @@ explicitly rejected pending their implementations. Scalar, correlated and ARRAY
 subqueries use the shared query-expression support rules. Exact result
 compatibility for known built-in modifier-capable types (such as varchar,
 numeric and timestamp, including arrays) is rejected because complete
-type-modifier checking is not implemented (#619), even when their base types
-match. NOTIFY actions are retained in written order with their channel and
+type-modifier checking is not implemented (#619). This applies even when their
+base types match. NOTIFY actions are retained in written order with their
+channel and
 optional payload when parsing SQL. Their semantic analysis remains unsupported
 ([#1097](https://github.com/kazuk/sql-fun/issues/1097)); a rule containing NOTIFY
 is diagnosed as an unsupported action and is not registered. No rewrite

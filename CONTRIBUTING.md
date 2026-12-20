@@ -162,8 +162,9 @@ separate from normal verification and CI.
 
 ## Release workflow validation
 
-For additional local workflow syntax validation, optionally install
+Use the optional workflow validator
 [`actionlint` 1.7.12](https://github.com/rhysd/actionlint/releases/tag/v1.7.12).
+
 Download the archive for your platform from that release, verify it against the
 published checksums, and put the extracted executable on `PATH`. It is an
 optional contributor tool, not a runtime or standard CI-image prerequisite.
@@ -245,6 +246,15 @@ Run the Markdown checks from the repository root:
 This excludes Git submodules, whose Markdown is maintained externally, while
 checking this repository's Markdown files. The standard check flow uses the same
 exclusions.
+
+After rumdl, Vale checks tracked Markdown for sentences over 30 words, ambiguous
+slash pairs and Latin abbreviations. Explain whether both terms apply or readers
+should choose one. Keep literal syntax in code spans.
+
+The check uses Vale on `PATH` when available. Otherwise, on Linux and macOS
+(x86-64 or ARM64), it uses Python 3 to download Vale 3.32.0 from GitHub once.
+It verifies the archive and caches the binary under `~/.cache/sql-fun/vale`.
+Subsequent runs use the cache offline.
 
 Use `rumdl fmt <path>` to apply automatic fixes to your Markdown files, then
 review the diff and rerun the check.

@@ -95,7 +95,8 @@ inspect without line wrapping. Inspect:
 
 - `report.txt`: native heaptrack text, with allocation counts, temporary
   allocations, peak consumers, unfreed allocations and top call stacks (20 per
-  category), passed through the standard `c++filt --format=rust` filter so current
+  category). The text passes through the standard `c++filt --format=rust`
+  filter so current
   Rust symbol names are readable. Backtrace merging is disabled because heaptrack
   warns that merged
   peak figures are incorrect. Suppressions are disabled.

@@ -68,7 +68,7 @@ With the `sqlite` feature, SQLite uses `database.table_or_alias.column`, where
 `database` is an explicitly referenced SQLite namespace such as `main`.
 PostgreSQL's four-component column form is invalid in SQLite.
 
-SQLite table/view qualification and CTE relation-name lookup use ASCII
+SQLite table and view qualification and CTE relation-name lookup use ASCII
 case-insensitive matching. Derived-query and CTE output-column lookup still
 requires matching spelling, as does window-name binding. Those incomplete
 output-column and window paths do not make differently cased identifiers

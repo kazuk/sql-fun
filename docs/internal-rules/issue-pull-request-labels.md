@@ -80,7 +80,7 @@ action is the blocker preventing an otherwise ready task from proceeding.
 
 Remove `require-human-work` as soon as the human-only action has been
 completed or the automation limitation no longer applies. Removal does not need
-to be performed by the human who completed the action: an agent or automation
+to be performed by the human who completed the action. An agent or automation
 should remove the label when it can verify that work can proceed again. Prefer
 clearing stale labels opportunistically during continued work rather than
 waiting for a human to remember to remove them.

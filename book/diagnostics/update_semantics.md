@@ -8,7 +8,7 @@ Code: `update_semantics`. Severity: Error.
 
 UPDATE violates a checked target, assignment, predicate, cursor or result rule.
 Causes include overlapping targets, invalid DEFAULT subfield use,
-generated/identity assignments, read-only views, conversion failures, RETURNING
+generated and identity assignments, read-only views, conversion failures, RETURNING
 scope, CTE aliases, or SQLite index hints.
 
 ## What analysis knows and does not know
@@ -20,7 +20,7 @@ legal.
 ## How to address it
 
 Correct the reported assignment or predicate, remove overlapping writes, and
-respect generated/identity and view-write restrictions. Check cursor and
+respect generated, identity and view-write restrictions. Check cursor and
 RETURNING scope independently where named.
 
 ## Example

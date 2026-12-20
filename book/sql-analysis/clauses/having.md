@@ -21,7 +21,7 @@ semantics. Analysis does not calculate groups or execute the filter.
 
 SQLite makes applicable output aliases available to its HAVING expression lookup
 and does not apply PostgreSQL boolean constraints. Its full grouping/HAVING
-legality and type-affinity checks remain incomplete. PostgreSQL aggregate/window
+legality and type-affinity checks remain incomplete. PostgreSQL aggregate and window
 legality is also not completely validated merely because names and GROUPING
 arguments resolve.
 

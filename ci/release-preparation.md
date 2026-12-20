@@ -28,7 +28,7 @@ Tag pushes do not start preparation.
 
 Preparation builds and validates distributable packages from recorded source
 `R`, retains the complete prepared asset set, and creates and pushes the
-immutable project tag at `R`, then creates or repairs a draft GitHub Release
+immutable project tag at `R`. It then creates or repairs a draft GitHub Release
 with the complete public asset set. Normal-CI binaries from `S` are never distributed.
 
 Before the first stable v0.1 publication, verify the CLI/server manifests at `R`
@@ -170,7 +170,7 @@ output stay outside the checkout.
 The run summary links the draft and records the source revisions, retained
 artifact locator and required assets. New drafts use the project tag as their
 title and contain source information plus a table of exact publishable workspace
-crate versions from `R` for review; drafts with a prerelease name are marked
+crate versions from `R` for review. Drafts with a prerelease name are marked
 prerelease. Preparation never publishes the draft.
 
 Before publishing, review the notes, stable/prerelease classification, tag and
@@ -203,10 +203,11 @@ are unavailable.
 An Actions rerun checks out the original event's SHA, so it cannot pick up a
 preparation code fix merged later. Before any release-state commit `R` or
 immutable tag exists, explicitly select a new source revision containing the
-fix and require successful normal CI and available required inputs for that
+fix. Require successful normal CI and available required inputs for that
 exact revision. If it descends from the existing release branch tip, fast-forward
-that branch to the selected source to start a new preparation run with the same
-release identity, preserving the failed history. Do not substitute the new
+that branch to the selected source. This starts a new preparation run with the
+same release identity and preserves the failed history. Do not substitute the
+new
 revision's CI evidence for the original SHA.
 
 A successful release-state push records `R` permanently. Rerunning the original

@@ -8,8 +8,8 @@ The error code is `invalid_function_signature`.
 
 PostgreSQL function analysis reports this error when a declaration has an
 invalid signature. Examples include an unresolved parameter or explicit
-return type, a missing schema for an implicit shell, a type modifier on a
-shell return type, or a SQL-language function returning a shell.
+return type, a missing schema for an implicit shell or a type modifier on a
+shell return type. A SQL-language function returning a shell also fails.
 
 ## What analysis knows and does not know
 

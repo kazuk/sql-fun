@@ -106,8 +106,10 @@ Grouping retains expression, empty, ROLLUP, CUBE, grouping sets and simple group
 
 Expressions reuse `Expr::convert_postgres` and its type-local converters:
 literals, column/star/OLD/NEW references, parameters, unary/binary and quantified
-operators, Boolean/NULL/truth tests, casts and type modifiers/arrays, COLLATE,
-calls and their modifiers/windows, CASE, subqueries, rows/arrays/lists,
+operators, Boolean/NULL/truth tests. They also cover casts and type
+modifiers/arrays, COLLATE,
+calls and their modifiers/windows, CASE, subqueries, rows/arrays/lists. Other
+cases include
 indirection/subscripts, named arguments, SQL value/default/current-of forms,
 GROUPING, and SQL JSON/XML payloads. Their source-specific options remain in
 common payloads; no semantic resolution is performed. Existing unsupported

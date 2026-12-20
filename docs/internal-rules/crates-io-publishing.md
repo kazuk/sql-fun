@@ -84,7 +84,7 @@ forward-only release decision, preserving existing history and published bytes.
 
 The workflow supplies the explicit product `--release-tag` to `publish-crates`.
 Before any crate upload, the publisher checks registry existence for all selected
-versions and validates binstall metadata for each **new** CLI/server version
+versions. It validates binstall metadata for each **new** CLI/server version
 against that tag and the producer's archive inventory. Missing or inconsistent
 metadata stops publication. Existing exact versions are skipped without requiring
 their original metadata to name this newer product release. This preflight does
@@ -180,7 +180,7 @@ Rerun the original Actions run after resolving a failure. Release-specific
 concurrency prevents simultaneous runs for the same tag. Already-present exact
 crate/version pairs are skipped and missing pairs continue in dependency order.
 If the merge or Pages failed after crates.io succeeded, rerunning skips existing
-crate versions, validates the same branch/tag handoff, and skips the merge when
+crate versions. It validates the same branch/tag handoff and skips the merge when
 its history is already incorporated before resuming Pages. Pages upload/deployment
 uses an attempt-specific Actions artifact name so reruns cannot collide with a
 previous attempt's immutable upload. Recovery is forward-only: no tags,

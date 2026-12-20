@@ -34,7 +34,7 @@ the target alias and rejects qualified stars. SQLite does not support MERGE.
 General SQLite expression/type-affinity limitations apply to its outputs.
 
 Implicit PostgreSQL row images depend on the configured engine version and
-statement. [DELETE](../statements/delete.md) owns its old/new image visibility
+statement. [DELETE](../statements/delete.md) owns its old and new image visibility
 and nullability; [MERGE](../statements/merge.md) owns its action-dependent
 images. Their PostgreSQL 18 support does not establish row-image support for
 every DML statement.

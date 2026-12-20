@@ -53,9 +53,11 @@ Users may adopt, modify, or reject the example. In all three cases, feedback is
 useful.
 
 Especially valuable feedback includes why an application did not adopt the
-example: an existing framework owns transactions, a different pool is required,
-credentials or TLS are managed elsewhere, generated source is undesirable, or
-the execution model is not connection-pool based.
+example. An existing framework may own transactions, or the application may
+require another pool.
+
+The application manages credentials or TLS elsewhere, avoids generated source, or
+uses a different execution model.
 
 The project does not promise to make every application accept one common
 template. The objective is to identify patterns shared by enough users to justify
@@ -150,7 +152,7 @@ It should not require a new `sql-fun` runtime framework or global connection
 registry.
 
 Whether a selected connector or pool crate has its own runtime dependencies is a
-property of that generated integration, not a new runtime dependency imposed by
+property of that generated integration. It does not add a runtime dependency to
 the `sql-fun` query/codegen model itself.
 
 ## Rust 1.99 and a Possible Proc-Macro Surface
@@ -170,9 +172,9 @@ It is not a prerequisite for exploring the generator itself. A Tera-based
 example can generate the same module into a normal Rust source file on older
 supported toolchains.
 
-The current `sql-fun` MSRV is lower than Rust 1.99. A proc-macro API using this
-syntax should only be considered once the project MSRV has independently moved
-to Rust 1.99 or newer. This feature should not itself be used as the reason to
+The `sql-fun` MSRV predates Rust 1.99. Consider this proc-macro API only after an
+independent MSRV increase to Rust 1.99 or later. This feature should not itself
+be used as the reason to
 raise the MSRV.
 
 ## Open Questions

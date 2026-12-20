@@ -47,7 +47,7 @@ distinct.
 
 Supported `IF NOT EXISTS` forms preserve existing definitions. PostgreSQL `OR
 REPLACE` permits compatible view and routine replacements; it does not permit
-replacing an unrelated object kind. SQLite table/view names are compared without
+replacing an unrelated object kind. SQLite table and view names are compared without
 ASCII case distinctions, including quoted names. SQLite `CREATE INDEX` semantic
 analysis and automatically generated database index names remain unsupported.
 SQLite tables with repeated constraint names also remain unsupported by schema

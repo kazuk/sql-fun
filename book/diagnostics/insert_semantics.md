@@ -7,7 +7,7 @@ Code: `insert_semantics`. Severity: Error.
 ## When it is reported
 
 INSERT violates a checked source, destination or conflict rule. Causes include
-source/destination width, repeated targets, read-only views, generated/identity
+source/destination width, repeated targets, read-only views, generated and identity
 assignments, assignment conversions, RETURNING scope, conflict
 arbiters/predicates, or CTE aliases.
 
@@ -20,7 +20,7 @@ metadata differs from proof that the database rejects the operation.
 ## How to address it
 
 Follow the specific explanation: align columns and source values, respect
-generated/identity rules, use a writable target and supported assignment types,
+generated and identity rules, use a writable target and supported assignment types,
 and select valid conflict targets. PostgreSQL and SQLite have different UPSERT
 and RETURNING rules.
 

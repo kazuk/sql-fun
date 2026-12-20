@@ -39,7 +39,8 @@ If you're writing raw SQL and wish Rust could help more: this is it.
 
 ## Schema-aware validation
 
-Just place a schema dump file (e.g., `schema.develop.sql`) in the same folder as
+Just place a schema dump file (for example, `schema.develop.sql`) in the same
+folder as
 your Cargo.toml.
 
 ```console
@@ -49,7 +50,7 @@ pg_dump ... -s > schema.develop.sql
 `sql-fun` will validate your SQL against the schema—ensuring all referenced
 tables and columns actually exist.
 
-If you use multiple schemas (e.g., dev vs prod),
+If you use multiple schemas (for example, dev vs prod),
 
 you can switch between them by setting the `SQL_FUN_SCHEMA` environment
 variable.

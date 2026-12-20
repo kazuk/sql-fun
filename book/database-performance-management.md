@@ -12,9 +12,8 @@ Of course, to obtain accurate cost estimates, it is necessary to have a database
 with a data volume and appropriate data distribution equivalent to that of the
 production DB server.
 
-Since a database connection is required, and it is necessary to connect to a
-database containing a substantial amount of data, it is recommended to perform
-these operations on a CI server.
+We recommend running these checks on a CI server because they require a
+connection to a database containing substantial data.
 
 ## Query Performance Management
 
@@ -67,7 +66,7 @@ PostgreSQL Documentation:
 
 The next step is to use the `EXPLAIN` SQL command. In PostgreSQL, the
 `GENERIC_PLAN` parameter can be utilized to obtain the worst-case execution plan
-for a query. While PostgreSQL may actually use a better plan in practice, if the
+for a query. PostgreSQL may use a better plan in practice. If the
 optimizer determines that the benefit of a custom plan is limited, the
 `GENERIC_PLAN` will ultimately be chosen for query execution.
 
@@ -82,10 +81,9 @@ parameter data.
 
 Example: Explain all queries in your application
 
-> This example assumes that you have already set the necessary PostgreSQL client
-> environment variables (such as PGHOST, PGPORT, PGUSER, PGDATABASE, etc.), so
-> that you can connect to your database using the psql command without
-> specifying additional connection options.
+> Set the PostgreSQL client environment variables (such as PGHOST, PGPORT,
+> PGUSER and PGDATABASE) before running this example. You must be able to
+> connect with psql without additional connection options.
 
 ```bash
 #!/bin/bash
@@ -128,7 +126,7 @@ database query logs, application execution logs, and other such log information.
 As an alternative to relying on logs, one can periodically sample the currently
 running queries from PostgreSQL session information. The former approach
 (provided there are no missing log entries) allows you to obtain the exact
-number of executions, while the latter efficiently picks up queries that have
+number of executions. The latter efficiently picks up queries that have
 relatively long execution times or are executed frequently.
 
 ### Application execution logs
@@ -170,9 +168,8 @@ logs.
 
 ### Implement your "Database Performance Management"
 
-Since the way application logs are collected and managed is unique to each case,
-it is not possible to provide a concrete example of how to calculate the actual
-execution count. However, all the necessary components are in place.
+How you calculate the actual execution count depends on how your application
+collects and manages logs. However, all the necessary components are in place.
 
 To reiterate:
 

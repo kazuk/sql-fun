@@ -40,7 +40,7 @@ API surfaces determines the required level.
 
 This contract is defined for stable-to-stable compatibility. Version-numbering
 details for pre-1.0 crates and prerelease identifiers follow Cargo's SemVer
-guidance rather than a separate sql-fun policy; the release implementation must
+guidance rather than a separate sql-fun policy. The release implementation must
 apply the appropriate baseline/version interpretation.
 
 ## Cargo features and coverage
@@ -143,7 +143,7 @@ Observed capabilities and boundaries:
 
 The additional [capability investigation](semver-analyzer-probe.md) verifies
 **cargo-public-api 0.52.0** against the same format-61 rustdoc JSON pairs used by
-cargo-semver-checks 0.51.0, including function-like, derive and attribute macros.
+cargo-semver-checks 0.51.0. This includes function-like, derive and attribute macros.
 Apply the following repository policy. Comparator and CI implementation remain
 separate work:
 
@@ -162,7 +162,7 @@ separate work:
    features require Major even with no API diff. New opt-in feature coverage
    must not suppress any released selected coverage. New APIs in that coverage
    require at least Minor under this policy.
-4. Validate the complete old/new coverage, tool versions, compiler/target and
+4. Validate the complete old and new coverage, tool versions, compiler/target and
    JSON producer/schema provenance explicitly. A missing, unreadable,
    incompatible or failed artifact/tool is validation failure, not a SemVer
    verdict. Do not classify failures as Major or treat them as passes.
@@ -173,7 +173,7 @@ separate work:
 This rule conservatively assigns Major to the measured harmless generic
 parameter rename. That is a repository gate requirement, not a claim that Cargo
 defines the change as breaking. The concrete-type versus `Self` control is
-outside project inputs: the workspace's enforced `use_self` lint already
+outside project inputs. The workspace's enforced `use_self` lint already
 requires `Self` on both sides wherever applicable, so that spelling transition
 does not arise in repository comparisons. It is not an unresolved policy case
 and does not require normalization or an exception. Public value-parameter

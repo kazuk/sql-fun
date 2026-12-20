@@ -97,7 +97,7 @@ metadata; install the selected builtin and extension catalogs explicitly.
 Range/multirange construction and subtype metadata remain incomplete
 ([#914](https://github.com/kazuk/sql-fun/issues/914)); supported array/row
 polymorphism does not establish those operations. Function name resolution and
-modifier binding do not establish complete aggregate/window legality checking.
+modifier binding do not establish complete aggregate and window legality checking.
 
 SQLite function type affinity and general overload-dependent inference remain
 incomplete. PostgreSQL overload and implicit-cast behavior must not be

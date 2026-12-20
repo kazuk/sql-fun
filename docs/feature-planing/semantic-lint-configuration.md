@@ -82,7 +82,7 @@ Sem node {
 ```
 
 The context captured at this point should contain the information that made the
-match meaningful: the resolved identity, relevant argument/type bindings,
+match meaningful. Include the resolved identity, relevant argument/type bindings,
 source span, and other semantic facts needed by diagnostics or rewrites. This
 avoids reconstructing resolution decisions later and also allows generated
 semantic nodes, such as implicit casts, to carry lint matches when they are
@@ -219,7 +219,7 @@ deprecation condition is no longer matched and the migration can proceed to
 cleanup.
 
 This is deliberately different from claiming that a database column is always
-safe to drop. The observation is limited to the query/schema ownership visible
+safe to drop. The observation is limited to the query and schema ownership visible
 to the configured `sql-fun` project.
 
 Persistent project guidelines do not need `condition_not_met`; they can remain
@@ -279,7 +279,7 @@ This keeps the producer simple: each `sql-fun` project reports what its own
 semantic analysis observed. An external consumer or aggregation step owns the
 knowledge of which projects constitute the required coverage for a shared
 database. `sql-fun` therefore does not need to infer repository topology,
-deployment topology, or application ownership in order to support
+deployment topology, or application ownership to support
 cross-project schema-object deprecation.
 
 ## Rewrite Metadata

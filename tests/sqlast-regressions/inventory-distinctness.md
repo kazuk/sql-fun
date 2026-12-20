@@ -16,7 +16,9 @@ the aggregate case exceeded the per-case budget. SQLite
 feature tests use the existing bundled rusqlite dependency for small oracle
 comparisons and assert operand retention and unconstrained affinities.
 
-Development oracle checks used PostgreSQL 15.19, 16.15, 17.6 and 18.1. All four
+Development oracle checks used PostgreSQL 15.19, 16.15, 17.6 and 18.1.
+
+All four
 agree on the basic NULL truth table, integer/bigint comparison, row field NULL
 comparison, boolean result type, and rejection of an untyped parameter compared
 only with bare NULL. PostgreSQL 18 additionally confirmed:

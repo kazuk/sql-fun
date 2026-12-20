@@ -1,8 +1,10 @@
 use crate::{
     ast::Dialect,
     context::ParseContext,
+    names::FullName,
     sem::{
-        AnalysisError, AnalysisProblem, CatalogNameLookup, TypeReference, problem::CollateProblem,
+        AnalysisError, AnalysisProblem, CatalogNameLookup, TypeDefinition, TypeReference,
+        problem::CollateProblem,
     },
 };
 
@@ -26,6 +28,37 @@ enum DeclarationCollationOutcome {
 }
 
 impl DeclarationCollation {
+    fn explicit_name(&self) -> Option<&FullName> {
+        self.lookup()?.resolved_name()
+    }
+
+    /// Compare declarations of the same type, including its inherited domain collation.
+    pub(crate) fn matches_effective(
+        &self,
+        other: &Self,
+        ty: &TypeReference,
+        context: &impl ParseContext,
+    ) -> bool {
+        let explicit = match (self.explicit_name(), other.explicit_name()) {
+            (Some(left), Some(right)) => return left == right,
+            (None, None) => return true,
+            (Some(name), None) | (None, Some(name)) => name,
+        };
+        let mut current = ty;
+        while let Some(TypeDefinition::Domain(domain)) = current.definition_from_catalog(context) {
+            if let Some(name) = domain.declaration_collation().explicit_name() {
+                return name == explicit;
+            }
+            let Some(base) = domain.base_type() else {
+                return false;
+            };
+            current = base;
+        }
+        context
+            .database_collation()
+            .is_some_and(|db| db.default_collation().qualified_name() == *explicit)
+    }
+
     pub(crate) const fn omitted() -> &'static Self {
         static OMITTED: DeclarationCollation = DeclarationCollation {
             lookup: None,

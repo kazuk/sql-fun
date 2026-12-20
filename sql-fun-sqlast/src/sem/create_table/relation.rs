@@ -11,7 +11,8 @@ use crate::{
         AlterObjSubCommand, AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection,
         ColumnConstraint, ColumnDefinition, CommonType, Constraint, CreateTable,
         DeclarationCollation, IndexStorageChange, IndexStorageParameter, ScalarAnalysisContext,
-        SemScalarExpr, TableExpression, TypeDefinition, TypeReference, WithTypmod,
+        SemScalarExpr, TableExpression, TriggerGranularity, TriggerIdentity, TypeDefinition,
+        TypeReference, WithTypmod,
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
@@ -1069,6 +1070,19 @@ impl CreateTable {
         if !attach {
             return Ok(None);
         }
+        if let Some((name, _)) = context.get_table_by_id(self.id()) {
+            for trigger_name in self.triggers().names() {
+                let identity = TriggerIdentity::postgres(name, trigger_name);
+                if let Some(trigger) = context.trigger(&identity)
+                    && trigger.granularity() == TriggerGranularity::Row
+                    && !trigger.transitions().is_empty()
+                {
+                    return Ok(Some(format!(
+                        "row trigger {trigger_name} with transition tables prevents inheritance"
+                    )));
+                }
+            }
+        }
         if self.would_cycle(id, context) {
             return Ok(Some("circular inheritance not allowed".into()));
         }
@@ -1205,15 +1219,14 @@ fn same_attribute(
     fn modifier(declaration: Option<&WithTypmod<TypeReference>>) -> Option<i32> {
         declaration?.typmod()
     }
-    fn explicit_name(collation: &DeclarationCollation) -> Option<&FullName> {
-        collation.lookup()?.resolved_name()
-    }
-    column
-        .get_type()
-        .zip(ty)
-        .is_some_and(|(a, b)| a.same_catalog_type(b, context))
+    let Some((actual, expected)) = column.get_type().zip(ty) else {
+        return false;
+    };
+    actual.same_catalog_type(expected, context)
         && modifier(column.requested_type()) == modifier(declaration)
-        && explicit_name(column.declaration_collation()) == explicit_name(collation)
+        && column
+            .declaration_collation()
+            .matches_effective(collation, actual, context)
 }
 
 #[cfg(test)]

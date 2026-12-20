@@ -5,9 +5,12 @@
 This check used [pg_lake v3.7.5](https://github.com/Snowflake-Labs/pg_lake/tree/v3.7.5),
 the PostgreSQL 18.7 builtin catalog and the sql-fun CLI and server from
 [617a9b04](https://github.com/kazuk/sql-fun/tree/617a9b04).
-The control files specify SQL version `3.7`.
+The `pg_lake.control` file sets `default_version` to `3.7`. Each dependency
+has its own control file and version history.
 
-## Stage the extension files
+## Setup
+
+### Stage the extension files
 
 Follow the [installation guide](../installation.md). Start in a scratch
 directory and set `sql_fun_home` to the absolute path of a fresh sql-fun
@@ -25,7 +28,7 @@ do
 done
 ```
 
-## Select pg_lake in a datasource
+### Select the extension in a datasource
 
 Save this as `Cargo.toml` in the scratch directory.
 
@@ -42,7 +45,9 @@ connector = "tokio-postgres"
 extensions = [{ name = "pg_lake" }]
 ```
 
-## Check initialization
+## Initialization and SQL analysis
+
+### Check initialization
 
 Compare the builtin catalog with the same catalog after requesting
 `pg_lake`. The loader follows the control files' dependency lists,
@@ -61,7 +66,7 @@ initialization failed** before the query could be analyzed. The error was
 `unexpected input :top-level PostgreSQL statement`. The API returned no
 context handle for inspecting pg_lake objects.
 
-## Locate the failure
+### Locate the failure
 
 To repeat the dependency checks, replace `pg_lake` in the datasource
 selection with one name at a time and repeat the commands above.
@@ -79,7 +84,7 @@ selection with one name at a time and repeat the commands above.
 - `pg_extension_base`, `pg_map` and `btree_gist` each passed the
   initialization check in isolation.
 
-## Check a dependency function
+### Check a dependency function
 
 With only `pg_map` selected, analyze each statement separately at the
 extensions level.
@@ -94,7 +99,7 @@ The first and third calls reported `function_overload_resolution_failed`.
 The second returned `pg_catalog.regtype`. The explicit casts show that
 sql-fun can resolve the declared function in isolation.
 
-## Unverified pg_lake queries
+## Limitations and validation evidence
 
 Initialization blocked analysis of the [upstream examples](https://github.com/Snowflake-Labs/pg_lake/tree/v3.7.5#readme).
 Support remains unverified for foreign tables with file-derived or explicit

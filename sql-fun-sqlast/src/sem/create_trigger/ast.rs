@@ -119,6 +119,7 @@ mod test_resolves_postgres_statement_without_applying {
         ast::Dialect,
         context::{TableInfoRead, TriggerInfoRead},
         names::FullName,
+        sem::SemScalarExpr,
         test_helpers::trigger as test_helpers,
     };
 
@@ -152,7 +153,7 @@ mod test_resolves_postgres_statement_without_applying {
             &mut context,
         )?;
         let predicate = statement.trigger().unwrap().predicate().unwrap();
-        let crate::sem::SemScalarExpr::NullTest(test) = predicate else {
+        let SemScalarExpr::NullTest(test) = predicate else {
             panic!("expected a row null test");
         };
         let row = test.argument().as_whole_row().unwrap();

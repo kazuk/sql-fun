@@ -34,6 +34,15 @@ pub struct CreateTableAs {
 }
 
 impl CreateTableAs {
+    pub(crate) fn renamed_cluster_index(&self, old: &FullName, new: &FullName) -> Option<Self> {
+        if self.clustered_on() != Some(old.name().as_str()) || old.name() == new.name() {
+            return None;
+        }
+        let mut updated = self.clone();
+        updated.clustered_on = Some(new.name().as_str().to_owned());
+        Some(updated)
+    }
+
     /// Last explicitly selected tablespace.
     pub fn tablespace(&self) -> Option<&str> {
         self.tablespace.as_deref()

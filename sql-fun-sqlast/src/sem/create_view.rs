@@ -288,17 +288,15 @@ impl CreateView {
         self.query.has_column(column)
     }
 
-    /// Apply `ALTER VIEW`, returning false after reporting an invalid column.
+    /// Apply a validated `ALTER VIEW` statement.
     /// Rejected changes leave the view unchanged.
     pub fn apply_alter(
         &mut self,
-        context: &mut impl ParseContext,
+        _context: &mut impl ParseContext,
         alter_view: &AlterView,
     ) -> Result<bool, AnalysisError> {
-        for command in alter_view.commands() {
-            if !command.validate_for_view(context, self)? {
-                return Ok(false);
-            }
+        if !alter_view.can_apply() {
+            return Ok(false);
         }
         self.alter_statements.push(alter_view.clone());
 

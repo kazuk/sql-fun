@@ -18,7 +18,7 @@ use crate::{
         ColumnAttributeAction, ColumnAttributeBinding, ColumnDefinition, ColumnDrop, ColumnRename,
         Constraint, CreateTable, DefaultColumnConstraint, FromClause, IndexStorageChange,
         IndexStorageParameter, OwnerSpecification, ResolutionFailure, ScalarAnalysisContext,
-        SemScalarExpr, SourcePathWithSpan, ViewLike, WithClause,
+        SemScalarExpr, SourcePathWithSpan, ViewAlterRejection, ViewLike, WithClause,
         problem::{AlterColumnProblem, IndexProblem, IndexProblemKind, ViewProblem},
         search_path::expand_relation_search_path,
     },
@@ -497,24 +497,44 @@ impl AlterView {
         }) else {
             return Ok(None);
         };
+        let view = context
+            .get_view_impl(&name)
+            .expect("resolved ordinary view");
+        let id = view.id();
+        let definition = view
+            .ordinary_definition()
+            .expect("ordinary definition")
+            .clone();
         let mut actions = Vec::new();
-        for command in ast.commands() {
-            let Some(action) = AlterObjSubCommand::from_ast_view_action(command, context)? else {
-                if matches!(ast.kind(), AstAlterRelationKind::Table) && actions.is_empty() {
+        for (position, command) in ast.commands().iter().enumerate() {
+            let result = AlterObjSubCommand::from_ast_view_action(command, context);
+            let valid = match ResolutionFailure::finish(result, context)? {
+                Some(Some(action)) => {
+                    let valid = action.validate_for_view(context, &definition)?;
+                    actions.push(action);
+                    valid
+                }
+                Some(None)
+                    if matches!(ast.kind(), AstAlterRelationKind::Table) && actions.is_empty() =>
+                {
                     return Ok(None);
                 }
-                return Err(ResolutionFailure::view(&ViewProblem::invalid_alter()));
+                Some(None) => {
+                    context.report_analysis_problem(AnalysisProblem::view(
+                        &ViewProblem::invalid_alter(),
+                    ))?;
+                    false
+                }
+                None => false,
             };
-            actions.push(action);
+            if !valid {
+                let change = Self::new(Some(id), None, &actions, source);
+                return Ok(Some(
+                    change.rejected(ast, ViewAlterRejection::InvalidAction(position)),
+                ));
+            }
         }
-        let mut view = context
-            .get_view_impl(&name)
-            .expect("resolved ordinary View")
-            .clone();
-        let change = Self::new(Some(view.id()), None, &actions, source);
-        if !view.apply_alter(context, &change)? {
-            return Err(ResolutionFailure::reported());
-        }
+        let change = Self::new(Some(id), None, &actions, source);
         Ok(Some(change))
     }
 }

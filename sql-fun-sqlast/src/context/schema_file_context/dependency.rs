@@ -27,7 +27,7 @@ use crate::{
     names::{ColumnName, FullName, OperatorName},
     sem::{
         AccessMethodKind, AnalysisError, CascadeTarget, ColumnCollection, ColumnDrop,
-        ConstraintTarget, CreateCompositeType, CreateIndex, CreateRule, CreateTable,
+        ConstraintTarget, CreateCompositeType, CreateIndex, CreateRule, CreateTable, CreateTableAs,
         DropDependencyKind, DropFunction, DropOperator, ExtensionMembershipChange,
         ForeignKeyColumnConstraint, OperatorFamilyKey, OperatorIdentity, OwnershipIdentity,
         RuleEvent, RuleIdentity, SequenceId, TableExpression, TypeDefinition, TypeReference,
@@ -4930,6 +4930,17 @@ impl CatalogDependent for RegisteredForeignKey {
 /// A staged edit to the relation that owns a renamed index.
 pub(crate) trait IndexRenameTargetUpdate {
     fn apply(&self, context: &mut SchemaFileContext, name: &FullName) -> Result<(), AnalysisError>;
+}
+
+impl IndexRenameTargetUpdate for CreateTableAs {
+    fn apply(&self, context: &mut SchemaFileContext, name: &FullName) -> Result<(), AnalysisError> {
+        let Some(view) = context.get_view_impl(name) else {
+            return AnalysisError::raise_unexpected_none("renamed index materialized view");
+        };
+        let updated = view.updated_materialized(self);
+        context.inner.catalog.views.insert(name, &updated);
+        Ok(())
+    }
 }
 
 impl IndexRenameTargetUpdate for CreateTable {

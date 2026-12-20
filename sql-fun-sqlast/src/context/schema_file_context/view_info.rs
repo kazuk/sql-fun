@@ -2,9 +2,8 @@ use crate::{
     TrieMap,
     ast::{Dialect, ObjectKind},
     context::{
-        BaseParseContext, ExtensionInfoRead, IndexInfoRead, ObjectInfoRead, ParseContext,
-        SequenceInfoRead, TableInfoRead, TriggerInfoWrite, TypeInfoRead, ViewDependents,
-        ViewInfoRead, ViewInfoWrite,
+        BaseParseContext, ExtensionInfoRead, IndexInfoRead, ParseContext, SequenceInfoRead,
+        TableInfoRead, TriggerInfoWrite, TypeInfoRead, ViewDependents, ViewInfoRead, ViewInfoWrite,
         dependency::{
             CatalogDependent, DependencyDropAnalysis, DependencyIdentity, DependencyKind,
             DependencyRegistration, DependencyRemovalSource,
@@ -16,7 +15,7 @@ use crate::{
         AlterObjSubCommand, AlterView, AnalysisError, AnalysisProblem, CascadeRemoval,
         CascadeTarget, CreateTableAs, CreateView, DropView, ExtensionMembershipChange, Kind,
         OwnershipIdentity, TypeReference, ViewId, ViewLike, ViewTombstone,
-        problem::{CreationProblem, ViewProblem},
+        problem::CreationProblem,
     },
 };
 use std::{collections::HashMap, sync::Arc};
@@ -186,22 +185,10 @@ impl SchemaFileContext {
         {
             for index in self.indexes_for_view(view.id()) {
                 let target = index.name().replace_schema(schema);
-                if self.object_kind(&target).is_some() {
-                    self.report_analysis_problem(AnalysisProblem::view(
-                        &ViewProblem::invalid_target(&target),
-                    ))?;
-                    return Ok(());
-                }
                 indexes.push((index.name().clone(), index.clone().with_name(&target)));
             }
             for sequence in self.sequences_owned_by(&old) {
                 let target = sequence.name().replace_schema(schema);
-                if self.object_kind(&target).is_some() {
-                    self.report_analysis_problem(AnalysisProblem::view(
-                        &ViewProblem::invalid_target(&target),
-                    ))?;
-                    return Ok(());
-                }
                 moves.push((sequence, target));
             }
         }
@@ -227,9 +214,13 @@ impl SchemaFileContext {
             ObjectKind::VIEW
         };
         catalog.rename_extension_member(kind, key, new);
+        let row_type = catalog.type_id_impl(key);
+        catalog.vacate_generated_array_name(new);
         catalog.renamed_relations.insert(key.clone());
         catalog.renamed_types.insert(key.clone());
-        catalog.store_view(new, view)
+        catalog.store_view_with_type(new, view, row_type)?;
+        catalog.rename_generated_array(new);
+        Ok(())
     }
 
     fn remove_view_for_drop(
@@ -612,7 +603,7 @@ impl ViewInfoWrite for SchemaFileContext {
     where
         Self: Sized,
     {
-        if alter_view.replica_identity_applicability() == Some(false) {
+        if !alter_view.can_apply() {
             return Ok(self);
         }
         let Some(id) = *alter_view.view() else {
@@ -1042,11 +1033,131 @@ mod registered_view_drop_tests {
             TableInfoRead, TypeInfoRead, ViewInfoRead, dependency::DependencyIdentity,
         },
         names::{ColumnName, FullName},
-        sem::TypeReference,
+        sem::{SemAst, TypeReference, ViewAlterRejection},
         test_helpers::{
             column_rename, oid_alias, ownership::apply_ownership_sql, schema_creation, serial,
         },
     };
+
+    #[rstest::rstest]
+    #[case::ordinary("VIEW")]
+    #[case::materialized("MATERIALIZED VIEW")]
+    fn bound_row_and_array_follow_view_relocation(#[case] kind: &str) -> testresult::TestResult {
+        let parent = schema_creation::postgres(&format!(
+            "CREATE SCHEMA reports;
+             CREATE {kind} public.v AS SELECT 1 AS id;
+             CREATE TABLE public.holder (item public.v, items public.v[]);"
+        ))?
+        .freeze();
+        let original = column_rename::name("v");
+        let id = parent.type_id_impl(&original).unwrap();
+        let array = parent
+            .array_type_by_catalog_name(&column_rename::name("_v"))
+            .unwrap();
+        let child = schema_creation::apply(
+            column_rename::child(&parent),
+            &format!(
+                "ALTER {kind} public.v RENAME TO renamed;
+             ALTER {kind} public.renamed SET SCHEMA reports;
+             CREATE {kind} public.v AS SELECT 2 AS other;
+             SELECT (item).id FROM public.holder;"
+            ),
+        )?;
+        assert!(child.problems().is_empty(), "{:?}", child.problems());
+        let moved = FullName::with_schema("reports", "renamed");
+        assert_eq!(child.type_id_impl(&moved), Some(id));
+        assert_ne!(child.type_id_impl(&original), Some(id));
+        assert_eq!(child.type_name_impl(id), Some(&moved));
+        assert_eq!(
+            child.array_type_by_catalog_name(&FullName::with_schema("reports", "_renamed")),
+            Some(array.clone())
+        );
+        assert_ne!(
+            child.array_type_by_catalog_name(&column_rename::name("_v")),
+            Some(array.clone())
+        );
+        assert_eq!(
+            parent.array_type_by_catalog_name(&column_rename::name("_v")),
+            Some(array)
+        );
+        let holder = child
+            .get_table_impl(&column_rename::name("holder"))
+            .unwrap();
+        for (column, is_array) in [("item", false), ("items", true)] {
+            let bound = holder.get_column_def(&ColumnName::from(column)).unwrap();
+            assert_eq!(
+                bound.get_type_cloned(),
+                TypeReference::bind_catalog_name(&child, &moved, is_array)
+            );
+        }
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::sequence(
+        "CREATE VIEW public.v AS SELECT 1 AS id; CREATE SEQUENCE public.taken OWNED BY public.v.id",
+        "ALTER VIEW public.v SET SCHEMA reports"
+    )]
+    #[case::index(
+        "CREATE MATERIALIZED VIEW public.v AS SELECT 1 AS id; CREATE INDEX taken ON public.v (id)",
+        "ALTER MATERIALIZED VIEW public.v SET SCHEMA reports"
+    )]
+    #[case::missing_column(
+        "CREATE VIEW public.v AS SELECT 1 AS id",
+        "ALTER VIEW public.v RENAME COLUMN absent TO renamed"
+    )]
+    fn suppressed_rejection_retains_binding(
+        #[case] create: &str,
+        #[case] sql: &str,
+    ) -> testresult::TestResult {
+        let parent = schema_creation::postgres(&format!(
+            "CREATE SCHEMA reports; CREATE TABLE reports.taken (id integer); {create};"
+        ))?
+        .freeze();
+        let name = column_rename::name("v");
+        let id = parent.get_view_impl(&name).unwrap().id();
+        let mut context = column_rename::child(&parent);
+        context.begin_parameter_type_analysis();
+        let result = apply_ownership_sql(context, sql)?;
+        let SemAst::AlterView(change) = result.ast() else {
+            panic!("expected an analyzed view alteration")
+        };
+        assert_eq!(*change.view(), Some(id));
+        assert!(!change.can_apply());
+        let reason = change.rejection().unwrap();
+        assert!(change.rejected_statement().is_some());
+        if let Some(rename) = change.commands()[0].column_rename_change() {
+            assert!(rename.source().is_none());
+            assert!(!rename.can_apply());
+            assert_eq!(rename.destination().as_str(), "renamed");
+            assert_eq!(reason, &ViewAlterRejection::MissingColumn("absent".into()));
+        } else {
+            assert_eq!(
+                reason,
+                &ViewAlterRejection::Occupied(FullName::with_schema("reports", "taken"))
+            );
+        }
+        let mut context = result.into_context();
+        assert_eq!(context.analysis_state_mut().take_problems().len(), 1);
+        context.finish_analysis(Ok(()))?;
+        assert!(context.problems().is_empty());
+        let (key, view) = context.get_view_by_id(id).unwrap();
+        assert_eq!(key, &name);
+        assert!(view.has_column(&ColumnName::from("id")));
+        if let Some(definition) = view.ordinary_definition() {
+            assert!(definition.alter_statements().is_empty());
+        } else {
+            assert!(
+                view.materialized_definition()
+                    .unwrap()
+                    .alter_statements()
+                    .is_empty()
+            );
+        }
+        let query = apply_ownership_sql(context, "SELECT id FROM public.v")?;
+        assert!(query.context().problems().is_empty());
+        Ok(())
+    }
 
     #[test]
     fn materialized_extension_dependency_controls_removal() -> testresult::TestResult {
@@ -1542,6 +1653,7 @@ mod registered_view_drop_tests {
         let parent = column_rename::schema(&[
             "CREATE MATERIALIZED VIEW public.mv AS SELECT 1::integer AS n",
             "CREATE INDEX mv_idx ON public.mv (n)",
+            "ALTER MATERIALIZED VIEW public.mv CLUSTER ON mv_idx",
             "CREATE VIEW public.dependent AS SELECT n FROM public.mv WHERE NULL::public.mv IS NULL",
         ])?
         .freeze();
@@ -1552,6 +1664,24 @@ mod registered_view_drop_tests {
         .into_context()
         .freeze();
         let mv = column_rename::name("mv");
+        assert_eq!(
+            parent
+                .get_view_impl(&mv)
+                .unwrap()
+                .materialized_definition()
+                .unwrap()
+                .clustered_on(),
+            Some("mv_idx")
+        );
+        assert_eq!(
+            catalog
+                .get_view_impl(&mv)
+                .unwrap()
+                .materialized_definition()
+                .unwrap()
+                .clustered_on(),
+            Some("mv_key")
+        );
         let idx = column_rename::name("mv_key");
         let old = column_rename::name("mv_idx");
         let dependent = column_rename::name("dependent");

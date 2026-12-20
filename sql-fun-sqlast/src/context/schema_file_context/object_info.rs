@@ -7,7 +7,7 @@ use crate::{
         AccessMethodInfoRead, BaseParseContext, ConversionInfoRead, EventTriggerInfoRead,
         ExtensionDefinition, ExtensionInfoRead, ForeignTableInfoRead, ObjectInfoRead,
         SequenceInfoRead, TableInfoRead, TextSearchConfigurationInfoRead,
-        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead,
+        TextSearchDictionaryInfoRead, TextSearchParserInfoRead, TextSearchTemplateInfoRead, TypeId,
         TypeInfoRead, ViewInfoRead,
         dependency::{DependencyIdentity, DependencyKind, DependencyRegistration},
         schema_file_context::{
@@ -193,6 +193,15 @@ impl SchemaCatalog {
         name: &FullName,
         definition: &ViewLike,
     ) -> Result<(), AnalysisError> {
+        self.store_view_with_type(name, definition, self.type_id_impl(name))
+    }
+
+    pub(super) fn store_view_with_type(
+        &mut self,
+        name: &FullName,
+        definition: &ViewLike,
+        row_type_id: Option<TypeId>,
+    ) -> Result<(), AnalysisError> {
         let name = self.relation_identity(name);
         let row_type = if Dialect::from(self.metadata()) == Dialect::postgres() {
             Some(
@@ -214,7 +223,6 @@ impl SchemaCatalog {
             let columns = previous.column_dependencies().collect::<Vec<_>>();
             self.clear_view_column_types(columns);
         }
-        let row_type_id = self.type_id_impl(&name);
         self.renamed_relations.remove(&name);
         self.renamed_types.remove(&name);
         self.view_tombstones.remove(&name);

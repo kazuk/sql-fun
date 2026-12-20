@@ -299,7 +299,7 @@ pub use {
         alter_seq::{
             AlterSequence, SequenceDependency, SequenceLookup, SequenceRename, SequenceSchemaMove,
         },
-        alter_table::{AlterTable, AlterView},
+        alter_table::{AlterTable, AlterView, ViewAlterRejection},
         analysis_state::AnalysisState,
         cast::{CastContext, CastDefinition, CastMethod, ResolvedCast},
         cast_resolution::CastResolution,

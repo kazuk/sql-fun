@@ -15,7 +15,8 @@ use crate::{
         AlterObjSubCommand, AlterSequence, AlterTable, AlterView, AnalysisError, AnalysisProblem,
         ColumnAddition, ColumnAttributeAction, ColumnDrop, ColumnRename, Constraint,
         EngineFeatureValidation, IndexAlteration, Kind, OwnerSpecification, ReplicaIdentityChange,
-        ResolutionFailure, RowSecurityChange, SemAst, SourcePathWithSpan, ViewLike,
+        ResolutionFailure, RowSecurityChange, SemAst, SourcePathWithSpan, ViewAlterRejection,
+        ViewLike,
         alter_index::IndexTarget,
         alter_table::IndexAdoptions,
         problem::{IndexProblem, ViewProblem},
@@ -493,16 +494,20 @@ impl RelationAlteration {
 
     fn move_materialized_views(
         context: &mut impl ParseContext,
-        tablespace: &str,
+        ast: &AstAlterRelation,
         roles: &[AstRole],
         destination: &str,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<SemAst, AnalysisError> {
+        let requested = FullName::from_ast_name(ast.name())?;
+        let tablespace = requested.name().as_str();
         let mut owners = Vec::new();
         for role in roles {
             let owner = OwnerSpecification::from_ast(role, context)?;
             if !owner.can_apply() {
-                return Ok(SemAst::unresolved_statement());
+                let change = AlterView::move_all(Vec::new(), destination, source)
+                    .rejected(ast, ViewAlterRejection::InvalidOwner(owner));
+                return Ok(SemAst::alter_view(&change));
             }
             owners.push(owner);
         }
@@ -540,7 +545,9 @@ impl RelationAlteration {
                             "cannot determine tablespace or owner for materialized view {name}"
                         ),
                     ))?;
-                    return Ok(SemAst::unresolved_statement());
+                    let change = AlterView::move_all(targets, destination, source)
+                        .rejected(ast, ViewAlterRejection::Indeterminate(name));
+                    return Ok(SemAst::alter_view(&change));
                 }
             }
         }
@@ -573,14 +580,8 @@ impl RelationAlteration {
         if let [AstAlterCommand::MoveAllTablespace(roles, destination, _)] =
             ast.commands().as_slice()
         {
-            return Self::move_materialized_views(
-                context,
-                requested.name().as_str(),
-                roles,
-                destination,
-                source,
-            )
-            .map(Some);
+            return Self::move_materialized_views(context, ast, roles, destination, source)
+                .map(Some);
         }
         let target = context.resolve_relation_name(&requested);
         let column_rename = matches!(
@@ -607,7 +608,13 @@ impl RelationAlteration {
                     &ViewProblem::invalid_target(&requested),
                 ))?;
             }
-            return Ok(Some(SemAst::unresolved_statement()));
+            let reason = match &target {
+                Some(name) => ViewAlterRejection::WrongKind(name.clone()),
+                None if ast.if_exists() => ViewAlterRejection::Skipped(requested),
+                None => ViewAlterRejection::Missing(requested),
+            };
+            let change = AlterView::new(None, target.as_ref(), &[], source).rejected(ast, reason);
+            return Ok(Some(SemAst::alter_view(&change)));
         };
         // PostgreSQL checks the actual relation for RENAME COLUMN across all three spellings.
         if !column_rename
@@ -615,99 +622,137 @@ impl RelationAlteration {
             && view.is_materialized()
                 != matches!(ast.kind(), AstAlterRelationKind::MaterializedView)
         {
+            let change = AlterView::new(Some(view.id()), None, &[], source)
+                .rejected(ast, ViewAlterRejection::WrongKind(name.clone()));
             context.report_analysis_problem(AnalysisProblem::view(
                 &ViewProblem::invalid_target(name),
             ))?;
-            return Ok(Some(SemAst::unresolved_statement()));
+            return Ok(Some(SemAst::alter_view(&change)));
         }
+        if !view.is_materialized()
+            && !matches!(
+                ast.commands().as_slice(),
+                [AstAlterCommand::RenameColumn(..)
+                    | AstAlterCommand::Rename(_)
+                    | AstAlterCommand::SetSchema(_)]
+            )
+        {
+            return Ok(None);
+        }
+        Self::bound_view_statement(ast, name, &view.clone(), context, source)
+    }
+
+    fn bound_view_statement(
+        ast: &AstAlterRelation,
+        name: &FullName,
+        view: &ViewLike,
+        context: &mut impl ParseContext,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Result<Option<SemAst>, AnalysisError> {
         let id = view.id();
-        let actions = match ast.commands().as_slice() {
+        let change = match ast.commands().as_slice() {
             [command @ AstAlterCommand::RenameColumn(..)] => {
                 let (from, to) = ColumnRename::names_from_ast(command)?;
                 let table = TableName::from(name.clone());
-                let Some(column) = view.get_column_def(&from) else {
+                let column = view.get_column_def(&from);
+                let duplicate = view.has_column(&to);
+                let rename =
+                    ColumnRename::new(&table, &from, column.as_ref(), &to, !duplicate, false)
+                        .for_view(id);
+                let action = AlterObjSubCommand::analyzed_column_rename(&rename);
+                let mut change = AlterView::new(Some(id), None, &[action], source);
+                if column.is_none() {
                     context.report_analysis_problem(AnalysisProblem::column_not_found_in_table(
                         &table, &from,
                     ))?;
-                    return Ok(Some(SemAst::unresolved_statement()));
-                };
-                if view.has_column(&to) {
+                    change = change.rejected(ast, ViewAlterRejection::MissingColumn(from));
+                } else if duplicate {
                     context.report_analysis_problem(AnalysisProblem::column_already_exists(
                         &table, &to,
                     ))?;
-                    return Ok(Some(SemAst::unresolved_statement()));
+                    change = change.rejected(ast, ViewAlterRejection::DuplicateColumn(to));
                 }
-                let rename =
-                    ColumnRename::new(&table, &from, Some(&column), &to, true, false).for_view(id);
-                vec![AlterObjSubCommand::analyzed_column_rename(&rename)]
+                change
             }
             [command @ (AstAlterCommand::Rename(target) | AstAlterCommand::SetSchema(target))] => {
                 let target = FullName::from_ast_name(target)?;
-                let Some(destination) = Self::view_destination(
-                    context,
-                    name,
-                    &target,
-                    matches!(command, AstAlterCommand::SetSchema(_)),
-                )?
-                else {
-                    return Ok(Some(SemAst::unresolved_statement()));
+                let schema_move = matches!(command, AstAlterCommand::SetSchema(_));
+                let destination = if schema_move {
+                    name.replace_schema(&SchemaName::from(target.name().as_str()))
+                } else {
+                    FullName::new(&None, &name.schema().cloned(), target.name())
                 };
-                vec![AlterObjSubCommand::rename_to(&TableName::from(destination))]
+                let action = AlterObjSubCommand::rename_to(&TableName::from(destination.clone()));
+                let mut change = AlterView::new(Some(id), None, &[action], source);
+                if let Some(reason) =
+                    Self::view_destination(context, name, &destination, view, schema_move)
+                {
+                    let conflict = match &reason {
+                        ViewAlterRejection::Occupied(conflict) => conflict,
+                        _ => &target,
+                    };
+                    context.report_analysis_problem(AnalysisProblem::view(
+                        &ViewProblem::invalid_target(conflict),
+                    ))?;
+                    change = change.rejected(ast, reason);
+                }
+                change
             }
             commands if view.is_materialized() => {
-                let view = view.clone();
                 let mut actions = Vec::new();
                 for command in commands {
                     let Some(action) =
-                        AlterObjSubCommand::materialized_action(command, context, name, &view)?
+                        AlterObjSubCommand::materialized_action(command, context, name, view)?
                     else {
                         context.report_analysis_problem(AnalysisProblem::view(
                             &ViewProblem::invalid_alter(),
                         ))?;
-                        return Ok(Some(SemAst::unresolved_statement()));
+                        let change = AlterView::new(Some(id), None, &actions, source)
+                            .rejected(ast, ViewAlterRejection::InvalidAction(actions.len()));
+                        return Ok(Some(SemAst::alter_view(&change)));
                     };
                     actions.push(action);
                 }
-                actions
+                AlterView::new(Some(id), None, &actions, source)
             }
             _ => return Ok(None),
         };
-        Ok(Some(SemAst::alter_view(&AlterView::new(
-            Some(id),
-            None,
-            &actions,
-            source,
-        ))))
+        Ok(Some(SemAst::alter_view(&change)))
     }
 
     fn view_destination(
-        context: &mut impl ParseContext,
+        context: &impl ParseContext,
         name: &FullName,
-        target: &FullName,
+        destination: &FullName,
+        view: &ViewLike,
         schema_move: bool,
-    ) -> Result<Option<FullName>, AnalysisError> {
-        let destination = if schema_move {
-            let schema = SchemaName::from(target.name().as_str());
-            if postgres_creation_schema(context, Some(&schema)).is_none() {
-                context.report_analysis_problem(AnalysisProblem::view(
-                    &ViewProblem::invalid_target(target),
-                ))?;
-                return Ok(None);
-            }
-            name.replace_schema(&schema)
-        } else {
-            FullName::new(&None, &name.schema().cloned(), target.name())
-        };
-        if !(schema_move && name == &destination)
-            && (context.object_kind(&destination).is_some()
-                || context.get_type_impl(&destination).is_some())
-        {
-            context.report_analysis_problem(AnalysisProblem::view(
-                &ViewProblem::invalid_target(&destination),
-            ))?;
-            return Ok(None);
+    ) -> Option<ViewAlterRejection> {
+        if schema_move && name == destination {
+            return None;
         }
-        Ok(Some(destination))
+        if schema_move && postgres_creation_schema(context, destination.schema()).is_none() {
+            return Some(ViewAlterRejection::MissingSchema(destination.clone()));
+        }
+        if context.object_kind(destination).is_some()
+            || context.get_type_impl(destination).is_some()
+        {
+            return Some(ViewAlterRejection::Occupied(destination.clone()));
+        }
+        if schema_move && let Some(schema) = destination.schema() {
+            let indexes = context.indexes_for_view(view.id());
+            let sequences = context.sequences_owned_by(&TableName::from(name.clone()));
+            let associated = indexes
+                .iter()
+                .map(|index| index.name())
+                .chain(sequences.iter().map(|sequence| sequence.name()));
+            for object in associated {
+                let target = object.replace_schema(schema);
+                if context.object_kind(&target).is_some() {
+                    return Some(ViewAlterRejection::Occupied(target));
+                }
+            }
+        }
+        None
     }
 
     pub(crate) fn from_ast_and_apply_with_source<TContext: ParseContext>(

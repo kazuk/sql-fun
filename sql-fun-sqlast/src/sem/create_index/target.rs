@@ -251,6 +251,18 @@ impl IndexTargetBehavior for CreateTable {
 }
 
 impl IndexTargetBehavior for CreateTableAs {
+    fn prepare_index_rename(
+        &self,
+        old: &FullName,
+        new: &FullName,
+        _constraint: Option<&str>,
+    ) -> Result<Option<Box<dyn IndexRenameTargetUpdate>>, AnalysisError> {
+        let Some(updated) = self.renamed_cluster_index(old, new) else {
+            return Ok(None);
+        };
+        Ok(Some(Box::new(updated)))
+    }
+
     fn index_key_is_not_null(&self, _column: &ColumnName) -> bool {
         false
     }

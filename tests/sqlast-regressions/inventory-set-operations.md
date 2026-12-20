@@ -10,11 +10,11 @@ manifest. Both source-tree and installed-distribution verification run these
 contracts through the CLI, client and analysis server.
 
 The cases cover both operand orders for numeric widening, DISTINCT and ALL,
-operator-specific NULL guarantees, incompatible types, unequal widths,
+operator-specific NULL guarantees, incompatible types, unequal widths, and
 left-side names. They also cover unknown strings/NULL, pairwise nested
-resolution, derived tables,
-CTEs and explicit CTE aliases, domains, arrays, ORDER BY, explicit parameter
-types and preservation of independent valid output columns.
+resolution, derived tables, CTEs and explicit CTE aliases, domains, arrays,
+ORDER BY, explicit parameter types and preservation of independent valid
+output columns.
 
 Assignment cases validate the combined output of parameter-free sets for INSERT
 and UPDATE row subqueries. All three operators reject boolean-to-integer

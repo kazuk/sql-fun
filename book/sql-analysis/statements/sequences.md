@@ -103,20 +103,18 @@ different relation kind still produces a diagnostic.
 
 ## Dialect and engine-specific behavior
 
-The current metadata application is narrower than PostgreSQL's full sequence
-command behavior. The increment/start/minimum/maximum/cache/cycle options and
-runtime sequence state must not be inferred as validated/applied from retained
-syntax. Remaining sequence option analysis is tracked in
-[#545](https://github.com/kazuk/sql-fun/issues/545). ALTER TABLE DROP
-COLUMN and DROP DEFAULT do not apply the respective removals to the catalog
-([#1076](https://github.com/kazuk/sql-fun/issues/1076),
+Retaining sequence syntax does not guarantee that analysis validates or
+applies the increment, start, minimum, maximum, cache or cycle options. The
+same limitation applies to runtime sequence state. Remaining sequence option
+analysis is tracked in [#545](https://github.com/kazuk/sql-fun/issues/545).
+ALTER TABLE DROP COLUMN and DROP DEFAULT do not apply the respective removals
+to the catalog ([#1076](https://github.com/kazuk/sql-fun/issues/1076),
 [#1407](https://github.com/kazuk/sql-fun/issues/1407)). PostgreSQL
 [DROP TABLE](drop-table.md) removes owned sequences with their owning table.
 An external default that uses an owned sequence blocks RESTRICT. CASCADE
-removes that default from the surviving table.
-An unresolved OWNED BY relation prevents the sequence declaration from
-applying. PostgreSQL also accepts foreign-table columns. Binding to those
-columns in schema analysis depends on
+removes that default from the surviving table. An unresolved OWNED BY relation
+prevents the sequence declaration from applying. PostgreSQL also accepts
+foreign-table columns. Binding to those columns in schema analysis depends on
 [CREATE FOREIGN TABLE support](https://github.com/kazuk/sql-fun/issues/956).
 The sequence-option form of ALTER SEQUENCE still reports a missing sequence
 with IF EXISTS.

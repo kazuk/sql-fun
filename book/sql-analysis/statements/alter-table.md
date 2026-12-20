@@ -284,16 +284,15 @@ operation leaves the catalog unchanged for the whole statement, and later
 statements can still be analyzed. Analysis updates schema metadata; it does not
 scan database rows to establish that existing values satisfy a new constraint.
 
-Applying combinations with column type changes remains
-[#1057](https://github.com/kazuk/sql-fun/issues/1057). Unsupported operations include combining these operations with
-other ALTER commands, changing a generation
-expression with `SET EXPRESSION`, changing storage or compression. Other gaps
-include generic foreign
-column options, and applying column attributes through ALTER INDEX or ALTER
-FOREIGN TABLE or materialized views. Version-dependent
-validation for custom PostgreSQL version identifiers remains unimplemented.
-Inheritance and partition propagation are also outside the currently modeled
-schema behavior.
+Issue [#1057](https://github.com/kazuk/sql-fun/issues/1057) tracks
+combinations with column type changes. Analysis does not yet support combining
+these operations with other ALTER commands or changing a generation expression
+with `SET EXPRESSION`. Other gaps include storage and compression changes and
+generic foreign column options. Analysis also cannot apply column attributes
+through ALTER INDEX, ALTER FOREIGN TABLE or materialized views.
+Version-dependent validation for custom PostgreSQL version identifiers remains
+unimplemented. Inheritance and partition propagation are also outside the
+currently modeled schema behavior.
 
 ### Column type analysis
 

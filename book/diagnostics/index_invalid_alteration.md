@@ -6,13 +6,13 @@ Code: `index_invalid_alteration`. Severity: Error.
 
 ## When it is reported
 
-ALTER INDEX fails target or operation validation: a missing or wrong-kind
-relation, invalid option namespace/name/value, duplicate SET option, RESET
-value or invalid column ordinal. Also check for statistics on a non-expression
-or included
-column, or statistics below -1. ALTER TABLE CLUSTER ON also reports this code
-when the named index belongs to another table. ALTER TABLE ADD CONSTRAINT
-USING INDEX reports this code for a missing, wrong-kind, or ineligible index.
+ALTER INDEX can fail if the relation is missing or has the wrong type. Check
+the option namespace, name and value, duplicate SET options, values supplied
+to RESET and invalid column ordinals. Statistics can also cause this error on
+a non-expression or included column, or for values below -1. ALTER TABLE
+CLUSTER ON also reports this code when the named index belongs to another
+table. ALTER TABLE ADD CONSTRAINT USING INDEX reports this code for a missing,
+wrong-kind, or ineligible index.
 
 ## What analysis knows and does not know
 

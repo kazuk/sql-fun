@@ -9,15 +9,14 @@ is not a dependency of these maintained tests.
 
 The observable contracts are ordered result names, types, conservative
 nullability, and complete diagnostics. Cases cover SQL value forms, COALESCE,
-GREATEST/LEAST, NULLIF, CAST, EXTRACT, ordinary/mixed function lists, named
-composites. They also cover implicit and positional aliases,
-qualified/unqualified lookup,
-duplicates, missing columns, ordinality, outer joins, lateral references,
-parameter-dependent values, and recovery after rejected inputs. Cast cases
-retain the names of arrays and scalar subquery outputs. Illegal nested SRFs
-and aggregate and window calls retain diagnostics; a subquery keeps its own
-aggregate scope. Existing record-definition fixtures remain in
-`schema-table-functions.json` (#393).
+GREATEST/LEAST, NULLIF, CAST, EXTRACT, ordinary/mixed function lists, and
+named composites. They also cover implicit and positional aliases,
+qualified/unqualified lookup, duplicates, missing columns, ordinality, outer
+joins, lateral references, parameter-dependent values, and recovery after
+rejected inputs. Cast cases retain the names of arrays and scalar subquery
+outputs. Illegal nested SRFs and aggregate and window calls retain
+diagnostics; a subquery keeps its own aggregate scope. Existing
+record-definition fixtures remain in `schema-table-functions.json` (#393).
 
 Small read-only development probes on PostgreSQL 17/18 agreed on:
 
@@ -44,14 +43,13 @@ fabricated type. The explicitly hinted scalar/composite cases verify known
 output metadata without adding another hint syntax.
 
 Focused Rust tests beside the element implementation retain assertions that
-cannot be represented by CLI expectations. These include
-source-versus-expression identity,
-visible column binding, expression/operand retention after rejection. Rust also
-checks
-serialization (including the existing ordinary-invocation wire shape), legacy
-analysis entry points, unselected-operand traversal, and correlated parameter
-constraints. They use small explicit catalogs via crate-root helpers, without
-loading builtin catalogs per test.
+cannot be represented by CLI expectations. These tests distinguish sources
+from expressions and check visible column bindings. They verify expression and
+operand retention after rejection. They also cover serialization (including
+the existing ordinary-invocation wire shape), legacy analysis entry points,
+unselected-operand traversal and correlated parameter constraints. They use
+small explicit catalogs via crate-root helpers, without loading builtin
+catalogs per test.
 
 Review regressions distinguish lateral bound columns from nested SRF invocations,
 and identity casts from converting casts for named-argument SRFs. Placement uses

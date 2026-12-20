@@ -341,8 +341,8 @@ The earlier round-two placement check compared test-module positions with the
 previous Rust item. It reported mechanical adjacency, not a per-test mapping
 from assertions to the implementation that provides the behavior. At that
 checkpoint, six groups still needed a behavior placement audit. The report
-listsoperator names and resolution, SQLite
-and PostgreSQL patterns, ordering operators, and name-resolution phase.
+lists operator names and resolution, SQLite and PostgreSQL patterns, ordering
+operators, and the name-resolution phase.
 
 Three common-AST syntax synchronization tests remain inline under
 `ast/public/wildcard.rs`. The historical placement report lists six focused

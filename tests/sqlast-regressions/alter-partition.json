@@ -1,0 +1,64 @@
+[
+  {
+    "name": "attach",
+    "sql": "ALTER TABLE p ATTACH PARTITION c FOR VALUES IN (1)",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "wrong-strategy",
+    "sql": "ALTER TABLE p ATTACH PARTITION c FOR VALUES FROM (1) TO (3)",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "already-attached",
+    "sql": "ALTER TABLE p ATTACH PARTITION d FOR VALUES IN (1)",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "not-attached",
+    "sql": "ALTER TABLE p DETACH PARTITION c",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "detach",
+    "sql": "ALTER TABLE p DETACH PARTITION d",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "concurrent",
+    "sql": "ALTER TABLE p DETACH PARTITION d CONCURRENTLY",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "finalize",
+    "sql": "ALTER TABLE p DETACH PARTITION c FINALIZE",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  }
+]

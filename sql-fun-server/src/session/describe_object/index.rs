@@ -94,14 +94,20 @@ impl DescribeTarget for IndexTarget<'_> {
         );
 
         // Additional index modifiers are tracked in #547.
-        Ok(DescribeMetadata::Partial(DescribeIndexAttributes::new(
-            relation,
-            self.index.is_unique(),
-            self.index.is_deferrable(),
-            owning_constraint,
-            predicate,
-            settings,
-        )))
+        Ok(DescribeMetadata::Partial(
+            DescribeIndexAttributes::new(
+                relation,
+                self.index.is_unique(),
+                self.index.is_deferrable(),
+                owning_constraint,
+                predicate,
+                settings,
+            )
+            .with_partition_parent(match self.index.partition_parent() {
+                Some(id) => reference(self.catalog, &DependencyIdentity::Index(*id)),
+                None => None,
+            }),
+        ))
     }
 
     fn children(&self) -> Result<DescribeMetadata<Self::Children>, JsonRpcError> {

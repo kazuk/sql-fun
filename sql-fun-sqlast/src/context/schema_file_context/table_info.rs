@@ -3,19 +3,21 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         AlterTableApplication, AlterTableApplicationError, BaseParseContext, ExtensionInfoRead,
-        GetSourcePathWithSpan, ParseContext, TableInfoRead, TableInfoWrite,
+        GetSourcePathWithSpan, IndexInfoRead, ParseContext, TableInfoRead, TableInfoWrite,
+        TriggerInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
         },
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
-    names::{ColumnName, FullName, TableName},
+    names::{ColumnName, FullName, LocalName, TableName},
     sem::{
         ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
-        ColumnDropOutcome, ConstraintAction, ConstraintChangeOutcome, CreateIndex, CreateTable,
-        DropTable, ExtensionMembershipChange, Kind, OwnershipIdentity, SemAst, TableAlterRequest,
-        TableId, problem::CreationProblem, search_path::expand_relation_search_path,
+        ColumnDropOutcome, Constraint, ConstraintAction, ConstraintChangeOutcome, CreateIndex,
+        CreateTable, DropTable, ExtensionMembershipChange, Kind, OwnershipIdentity, SemAst,
+        TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity, problem::CreationProblem,
+        search_path::expand_relation_search_path,
     },
 };
 
@@ -173,6 +175,7 @@ impl CatalogDependent for NamedCheck {
 #[derive(Clone, Debug, Default)]
 pub struct TableDefinitionCollection {
     children: std::collections::HashMap<DependencyIdentity, Vec<DependencyIdentity>>,
+    partitions: std::collections::HashMap<DependencyIdentity, Vec<DependencyIdentity>>,
     definitions: TrieMap<CreateTable>,
     names: Vec<FullName>,
     names_by_id: std::collections::HashMap<TableId, FullName>,
@@ -238,6 +241,29 @@ impl SchemaCatalog {
             }
         }
     }
+    pub(super) fn sync_partitions(
+        &mut self,
+        child: &DependencyIdentity,
+        old: &[DependencyIdentity],
+        new: &[DependencyIdentity],
+    ) {
+        for parent in old.iter().chain(new) {
+            let attach = new.contains(parent);
+            if attach == old.contains(parent) {
+                continue;
+            }
+            let children = self
+                .tables
+                .partitions
+                .entry(parent.clone())
+                .or_insert_with(|| self.base.partition_children(parent).to_vec());
+            if attach {
+                children.push(child.clone());
+            } else {
+                children.retain(|id| id != child);
+            }
+        }
+    }
 }
 
 impl TableInfoRead for SchemaCatalog {
@@ -246,6 +272,14 @@ impl TableInfoRead for SchemaCatalog {
             .children
             .get(parent)
             .map_or_else(|| self.base.inheritance_children(parent), Vec::as_slice)
+    }
+
+    /// Direct partitions in the effective catalog.
+    fn partition_children(&self, parent: &DependencyIdentity) -> &[DependencyIdentity] {
+        self.tables
+            .partitions
+            .get(parent)
+            .map_or_else(|| self.base.partition_children(parent), Vec::as_slice)
     }
 
     fn get_table_by_id(&self, id: TableId) -> Option<(&FullName, &CreateTable)> {
@@ -306,7 +340,13 @@ impl SchemaFileContext {
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             self.inner.catalog.apply_extension_membership(&change);
         }
-        if !table.is_partition() {
+        if table.is_partition() {
+            self.inner.catalog.sync_partitions(
+                &DependencyIdentity::Table(id),
+                table.parents(),
+                &[],
+            );
+        } else {
             self.inner.catalog.sync_inheritance(
                 &DependencyIdentity::Table(id),
                 table.parents(),
@@ -493,10 +533,157 @@ impl SchemaFileContext {
         Ok(())
     }
 
+    fn apply_partition_changes(
+        &mut self,
+        table: &CreateTable,
+        alter_table: &AlterTable,
+    ) -> Result<(), AnalysisError> {
+        for command in alter_table.commands() {
+            if let AlterObjSubCommand::Partition(change) = command
+                && !change.finalize()
+            {
+                let (name, original) = self
+                    .get_table_by_id(change.child().expect("validated partition"))
+                    .expect("visible partition");
+                let name = name.clone();
+                let original = original.clone();
+                let mut child = original.clone();
+                if change.attach() {
+                    child.attach_foreign_keys(table)?;
+                    self.register_new_foreign_keys(&child, Some(&original));
+                } else {
+                    child.materialize_partition_checks(self)?;
+                    if change.concurrent() {
+                        child.retain_detach_check(table, self)?;
+                    }
+                }
+                self.partition_objects(table, &mut child, change.attach())?;
+                child.apply_partition(change);
+                self.sync_associations(&child, Some(&original));
+                self.inner
+                    .catalog
+                    .sync_table_expression_dependencies(&mut child, &original)?;
+                self.inner.catalog.store_table(&name, &child);
+            }
+        }
+        Ok(())
+    }
+    fn partition_objects(
+        &mut self,
+        parent: &CreateTable,
+        child: &mut CreateTable,
+        attach: bool,
+    ) -> Result<(), AnalysisError> {
+        let indexes = self
+            .indexes_for_table_id(parent.id())
+            .into_iter()
+            .cloned()
+            .collect::<Vec<_>>();
+        for index in indexes {
+            if attach {
+                let constraint = match index.owning_constraint() {
+                    Some(name) => parent.constraint(name),
+                    None => None,
+                };
+                self.attach_partition_index(&index, child, constraint)?;
+            } else if let Some(mut copy) = self
+                .indexes_for_table_id(child.id())
+                .into_iter()
+                .find(|i| i.partition_parent() == Some(&index.id()))
+                .cloned()
+            {
+                copy.detach_index();
+                self.inner.catalog.store_index(&copy);
+            }
+        }
+        for name in parent.triggers().names() {
+            let identity = TriggerIdentity::on_table(parent.id(), name);
+            let Some(trigger) = self.trigger(&identity) else {
+                continue;
+            };
+            if trigger.granularity() != TriggerGranularity::Row {
+                continue;
+            }
+            let copy = trigger.clone_for_partition(child.id());
+            if attach {
+                self.register_trigger_definition(&copy)?;
+                child.associate_trigger(name);
+            } else if self
+                .trigger(copy.identity())
+                .is_some_and(|t| t.partition_parent() == copy.partition_parent())
+            {
+                self.inner.catalog.mask_trigger(copy.identity());
+                child.dissociate_trigger(name);
+            }
+        }
+        Ok(())
+    }
+    fn attach_partition_index(
+        &mut self,
+        index: &CreateIndex,
+        child: &mut CreateTable,
+        constraint: Option<&Constraint>,
+    ) -> Result<(), AnalysisError> {
+        let (table, _) = self
+            .get_table_by_id(child.id())
+            .expect("registered partition");
+        let keys = index
+            .key_column_names()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("_");
+        let stem = match constraint {
+            Some(Constraint::PrimaryKey(_)) => format!("{}_pkey", table.local_name()),
+            Some(Constraint::Unique(_)) => format!("{}_{}_key", table.local_name(), keys),
+            _ => format!(
+                "{}_{}_idx",
+                table.local_name(),
+                if keys.is_empty() { "expr" } else { &keys }
+            ),
+        };
+        let mut suffix = 0;
+        let name = loop {
+            let local = if suffix == 0 {
+                stem.clone()
+            } else {
+                format!("{stem}{suffix}")
+            };
+            let candidate = FullName::new(
+                &table.catalog().cloned(),
+                &table.schema().cloned(),
+                &LocalName::from(local.as_str()),
+            );
+            if self.get_index_impl(&candidate).is_none()
+                && self.resolve_relation_name(&candidate).is_none()
+            {
+                break candidate;
+            }
+            suffix += 1;
+        };
+        let copy = index.for_partition(child, &name, self)?;
+        if let Some(mut existing) = self
+            .indexes_for_table_id(child.id())
+            .into_iter()
+            .find(|i| i.matches_partition_index(&copy))
+            .cloned()
+        {
+            existing.attach_to_index(index.id());
+            self.inner.catalog.store_index(&existing);
+            return Ok(());
+        }
+        if let Some(mut key) = constraint.cloned() {
+            key.rename_index_backed_constraint(name.name().as_str());
+            child.record_declared_constraint(&key)?;
+        }
+        self.store_created_index(&copy)
+    }
     fn sync_associations(&mut self, table: &CreateTable, previous: Option<&CreateTable>) {
         let child = DependencyIdentity::Table(table.id());
         let old = previous.map_or(&[][..], CreateTable::parents);
-        let kind = if table.is_partition() {
+        let kind = if table.is_partition() || previous.is_some_and(CreateTable::is_partition) {
+            self.inner
+                .catalog
+                .sync_partitions(&child, old, table.parents());
             DependencyKind::Owned
         } else {
             self.inner
@@ -631,6 +818,7 @@ impl SchemaFileContext {
         table.record_added_sequences(alter_table.addition_sequences());
         self.apply_activation_effects(alter_table)?;
         if self.dialect() == Dialect::postgres() {
+            self.apply_partition_changes(&table, alter_table)?;
             self.sync_associations(&table, Some(&previous_table));
             self.sync_table_method(&table, previous_table.access_method());
             self.inner.catalog.update_column_types(
@@ -1029,6 +1217,17 @@ impl TableInfoWrite for SchemaFileContext {
         self.register_new_foreign_keys(table, None);
         if self.dialect() == Dialect::postgres() {
             self.sync_associations(table, None);
+            if let Some(DependencyIdentity::Table(parent)) = table.partition_parent()
+                && let Some((_, parent)) = self.get_table_by_id(*parent)
+            {
+                let parent = parent.clone();
+                let mut child = self
+                    .get_table_impl(name)
+                    .expect("created partition")
+                    .clone();
+                self.partition_objects(&parent, &mut child, true)?;
+                self.inner.catalog.store_table(name, &child);
+            }
             self.sync_table_method(table, None);
             for target in table.partition_modifier_dependencies() {
                 self.register_dependency(
@@ -1188,6 +1387,48 @@ mod alter_table_application_tests {
                 .len(),
             1
         );
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_partition_preserves_both_directions_without_diagnostics() -> testresult::TestResult
+    {
+        use crate::context::{BaseParseContext, dependency::DependencyIdentity};
+        use crate::{sem::TableAlterRequest, test_helpers::serial};
+        let mut context = schema_creation::apply(
+            serial::context(),
+            "CREATE TABLE p(a integer) PARTITION BY LIST(a); CREATE TABLE c(a integer);",
+        )?;
+        let name = FullName::with_schema("public", "c");
+        let parent = DependencyIdentity::Table(
+            context
+                .get_table_impl(&FullName::with_schema("public", "p"))
+                .unwrap()
+                .id(),
+        );
+        let child = DependencyIdentity::Table(context.get_table_impl(&name).unwrap().id());
+        let statement = public_analysis::statement(
+            "ALTER TABLE p ATTACH PARTITION c FOR VALUES FROM (1) TO (3)",
+            Dialect::postgres(),
+        );
+        let StatementNode::AlterRelation(syntax) = statement.node() else {
+            panic!("ALTER TABLE");
+        };
+        let mut layer = context.alter_layer();
+        layer.begin_parameter_type_analysis();
+        let source = source_span();
+        let request = TableAlterRequest::new(syntax, Some(&source), false);
+        let ast = request.analyze(&mut layer, &context)?;
+        assert!(!layer.analysis_state_mut().take_problems().is_empty());
+        let ast = layer.finish_analysis(Ok(ast))?;
+        drop(layer);
+        assert!(matches!(
+            context.apply_alter_table(ast.alter_table_statement().unwrap()),
+            Err(AlterTableApplicationError::Rejected)
+        ));
+        assert!(context.get_table_impl(&name).unwrap().parents().is_empty());
+        assert!(context.partition_children(&parent).is_empty());
+        assert!(!context.dependency_targets(&child).contains(&parent));
         Ok(())
     }
 

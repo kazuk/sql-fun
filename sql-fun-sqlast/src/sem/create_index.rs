@@ -149,6 +149,10 @@ pub struct IndexElementWithOrder {
 }
 
 impl IndexElementWithOrder {
+    fn resolved_class(&self) -> Option<&FullName> {
+        self.operator_class.as_deref()?.resolved_name()
+    }
+
     /// Retained column or expression definition.
     pub const fn element(&self) -> &IndexElement {
         &self.element
@@ -180,6 +184,21 @@ impl IndexElementWithOrder {
 pub struct IndexElementCollection(Vec<IndexElementWithOrder>);
 
 impl IndexElementCollection {
+    fn matches_partition(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len()
+            && self.0.iter().zip(&other.0).all(|(a, b)| {
+                a.order == b.order
+                    && a.resolved_class() == b.resolved_class()
+                    && match (&a.element, &b.element) {
+                        (IndexElement::Expr(x), IndexElement::Expr(y)) => x == y,
+                        _ => {
+                            a.element.column_name().is_some()
+                                && a.element.column_name() == b.element.column_name()
+                        }
+                    }
+            })
+    }
+
     fn visit_references<V: SemanticVisitor>(
         &self,
         target: &IndexTargetBinding,
@@ -309,6 +328,7 @@ impl IndexId {
 /// Analyzed CREATE INDEX statement.
 #[derive(Debug, Clone)]
 pub struct CreateIndex {
+    partition_parent: Option<IndexId>,
     id: IndexId,
     if_not_exists: bool,
     access_method: String,
@@ -332,6 +352,59 @@ pub struct CreateIndex {
 }
 
 impl CreateIndex {
+    pub(crate) const fn attach_to_index(&mut self, parent: IndexId) {
+        self.partition_parent = Some(parent);
+    }
+    pub(crate) const fn detach_index(&mut self) {
+        self.partition_parent = None;
+    }
+    pub(crate) fn matches_partition_index(&self, other: &Self) -> bool {
+        self.partition_parent.is_none()
+            && self.access_method == other.access_method
+            && self.unique == other.unique
+            && self.constraint_owned == other.constraint_owned
+            && self.deferrable == other.deferrable
+            && self.nulls_not_distinct == other.nulls_not_distinct
+            && self.predicate == other.predicate
+            && self.key_columns.matches_partition(&other.key_columns)
+            && self
+                .include_columns
+                .matches_partition(&other.include_columns)
+    }
+    pub(crate) fn for_partition(
+        &self,
+        child: &CreateTable,
+        name: &FullName,
+        context: &mut impl ParseContext,
+    ) -> Result<Self, AnalysisError> {
+        let mut copy = self.clone().with_name(name);
+        copy.target = IndexTargetBinding::table(child.name(), child.is_partitioned());
+        copy.target.bind_table(child.id());
+        copy.id = IndexId::next();
+        copy.partition_parent = Some(self.id);
+        copy.applied_alter_locations.clear();
+        for entry in copy
+            .key_columns
+            .0
+            .iter_mut()
+            .chain(&mut copy.include_columns.0)
+        {
+            if let Some(name) = entry.element.column_name() {
+                entry.element = IndexElement::ColumnName(name.clone());
+            } else if let IndexElement::Expr(expr) = &mut entry.element {
+                child.rebind_partition_expression(expr, context)?;
+            }
+        }
+        if let Some(expr) = &mut copy.predicate {
+            child.rebind_partition_expression(expr, context)?;
+        }
+        Ok(copy)
+    }
+
+    /// Direct parent of this partition index.
+    pub const fn partition_parent(&self) -> Option<&IndexId> {
+        self.partition_parent.as_ref()
+    }
     /// Source of the statement that established this index.
     #[must_use]
     pub const fn creation_location(&self) -> Option<&SourcePathWithSpan> {
@@ -739,6 +812,7 @@ impl CreateIndex {
     ) -> Self {
         Self {
             if_not_exists: false,
+            partition_parent: None,
             id: IndexId::next(),
             access_method: "btree".to_owned(),
             storage_parameters: std::collections::BTreeMap::new(),
@@ -764,6 +838,7 @@ impl CreateIndex {
     pub fn new(name: &FullName, table: &TableName, key_columns: &IndexElementCollection) -> Self {
         Self {
             if_not_exists: false,
+            partition_parent: None,
             id: IndexId::next(),
             access_method: "btree".to_owned(),
             storage_parameters: std::collections::BTreeMap::new(),
@@ -824,6 +899,7 @@ impl CreateIndex {
     ) -> Self {
         Self {
             if_not_exists: false,
+            partition_parent: None,
             id: IndexId::next(),
             access_method: "btree".to_owned(),
             storage_parameters: std::collections::BTreeMap::new(),

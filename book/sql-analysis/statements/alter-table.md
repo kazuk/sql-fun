@@ -515,6 +515,25 @@ Combining the action with other ALTER TABLE operations remains unsupported
 targets and their index diagnostics, see
 [ALTER VIEW](alter-view.md#postgresql-materialized-view-replica-identity).
 
+### PostgreSQL table partitions
+
+`ATTACH PARTITION` associates an existing table with a partitioned table.
+The child keeps its identity and column order. Analysis checks columns by
+name and checks the bound against the partition strategy and key types.
+It does not evaluate expressions, scan rows or compare bound values for
+ordering or overlap.
+
+`DETACH PARTITION` removes the link and bound. The child keeps its indexes
+and retained constraints. Row triggers cloned from the parent are removed.
+A successful `CONCURRENTLY` operation completes the detach. A default
+partition prevents concurrent detach. For PostgreSQL 15–18, analysis retains
+a local CHECK for LIST and single-column RANGE bounds. PostgreSQL 19 no
+longer generates that CHECK.
+
+`DETACH PARTITION ... FINALIZE` records the operation and target in the
+parent's alteration history. Offline analysis does not simulate pending
+transactions or require an interrupted operation.
+
 ### Other unimplemented alterations
 
 The following retained PostgreSQL operations still have unimplemented paths.
@@ -523,7 +542,7 @@ The analysis-only capabilities above do not imply catalog application support.
 | Operation | Missing behavior | Tracking issue |
 | --- | --- | --- |
 | DROP COLUMN | SQLite catalog application and complete dependent catalog changes; standalone analysis is described above | [#1076](https://github.com/kazuk/sql-fun/issues/1076) |
-| ATTACH / DETACH PARTITION and DETACH PARTITION FINALIZE | Bounds, concurrency and parent/child relationships | [#539](https://github.com/kazuk/sql-fun/issues/539) |
+| ATTACH / DETACH PARTITION | Foreign partitions and concurrent-detach CHECK constraints for HASH and multi-column RANGE | [#539](https://github.com/kazuk/sql-fun/issues/539) |
 | ADD / SET / DROP IDENTITY | Identity-column transitions and sequence options | [#540](https://github.com/kazuk/sql-fun/issues/540) |
 
 ALTER FOREIGN TABLE analysis also remains unimplemented

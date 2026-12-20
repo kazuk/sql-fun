@@ -1,4 +1,4 @@
-use crate::sem::{InheritanceChange, TableId, TypedTableChange};
+use crate::sem::{InheritanceChange, PartitionChange, TableId, TypedTableChange};
 mod ddl;
 
 use crate::{
@@ -702,6 +702,8 @@ pub enum AlterObjSubCommand {
     SetTablespace(String),
     /// INHERIT or NO INHERIT.
     Inheritance(Box<InheritanceChange>),
+    /// Attach, detach or finalize a partition.
+    Partition(Box<PartitionChange>),
     /// OF or NOT OF.
     TypedTable(Box<TypedTableChange>),
     SetAccessMethod(Result<Option<String>, String>),
@@ -917,6 +919,7 @@ impl AlterObjSubCommand {
     pub(super) fn declaration_can_apply(&self) -> bool {
         match self {
             Self::Rejected(_) | Self::RejectedDefaultTarget(_) => false,
+            Self::Partition(change) => change.applicable(),
             Self::Inheritance(change) => *change.applicable(),
             Self::TypedTable(change) => *change.applicable(),
             Self::SetAccessMethod(method) => method.is_ok(),

@@ -11,6 +11,11 @@ pub trait TableInfoRead {
         &[]
     }
 
+    /// Direct partitions in the effective catalog.
+    fn partition_children(&self, _parent: &DependencyIdentity) -> &[DependencyIdentity] {
+        &[]
+    }
+
     /// Resolve a visible table identity in the effective catalog.
     fn get_table_by_id(&self, _id: TableId) -> Option<(&FullName, &CreateTable)> {
         None

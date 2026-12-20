@@ -773,6 +773,8 @@ pub struct DescribeTableLinks {
     rules: Vec<String>,
     inheritance_parents: Vec<String>,
     inheritance_children: Vec<String>,
+    partition_parent: Option<String>,
+    partition_children: Vec<String>,
     of_type: Option<DescribeTypeReference>,
 }
 
@@ -795,8 +797,29 @@ impl DescribeTableLinks {
             rules,
             inheritance_parents,
             inheritance_children,
+            partition_parent: None,
+            partition_children: Vec::new(),
             of_type,
         }
+    }
+
+    /// Include direct partition links in the selected catalog.
+    #[must_use]
+    pub fn with_partitions(mut self, parent: Option<String>, children: Vec<String>) -> Self {
+        self.partition_parent = parent;
+        self.partition_children = children;
+        self
+    }
+    /// Direct partition parent resource ID.
+    #[must_use]
+    pub fn partition_parent(&self) -> Option<&str> {
+        self.partition_parent.as_deref()
+    }
+
+    /// Direct partition child resource IDs.
+    #[must_use]
+    pub fn partition_children(&self) -> &[String] {
+        &self.partition_children
     }
 
     /// Direct inheritance parents in declaration order.

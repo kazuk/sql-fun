@@ -8916,6 +8916,18 @@
                     "type": "string"
                   }
                 },
+                "partition_parent": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "partition_children": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "of_type": {
                   "anyOf": [
                     {
@@ -8933,7 +8945,8 @@
                 "triggers",
                 "rules",
                 "inheritance_parents",
-                "inheritance_children"
+                "inheritance_children",
+                "partition_children"
               ]
             },
             "DescribeTableDefinition": {
@@ -9313,6 +9326,17 @@
               "description": "Trigger and target names in catalog order and firing properties.",
               "type": "object",
               "properties": {
+                "partition_parent": {
+                  "description": "Direct partition parent in the selected catalog.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeReference"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "constraint": {
                   "description": "PostgreSQL constraint settings, if specified.",
                   "anyOf": [
@@ -9386,6 +9410,105 @@
                 "granularity",
                 "has_predicate",
                 "flags"
+              ]
+            },
+            "DescribeReference": {
+              "description": "A retained endpoint of a catalog dependency.",
+              "oneOf": [
+                {
+                  "description": "An independently identifiable catalog object.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "object"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeObjectReference",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A column within its owning relation.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "column"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeColumnReference",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "A constraint with a retained name.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "constraint"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeConstraintReference",
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "description": "An unnamed inline foreign key with a retained declaration position.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "inline_foreign_key"
+                    }
+                  },
+                  "$ref": "#/$defs/DescribeInlineForeignKeyReference",
+                  "required": [
+                    "kind"
+                  ]
+                }
+              ]
+            },
+            "DescribeColumnReference": {
+              "description": "A named column within its owning relation.",
+              "type": "object",
+              "properties": {
+                "owner_resource_id": {
+                  "description": "Canonical identity of the owning relation.",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Stored column name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "owner_resource_id",
+                "name"
+              ]
+            },
+            "DescribeInlineForeignKeyReference": {
+              "description": "An unnamed inline foreign key within its owning table.",
+              "type": "object",
+              "properties": {
+                "owner_resource_id": {
+                  "description": "Canonical identity of the owning table.",
+                  "type": "string"
+                },
+                "slot": {
+                  "description": "Declaration slot in the owning table.",
+                  "type": "integer",
+                  "format": "uint",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "owner_resource_id",
+                "slot"
               ]
             },
             "DescribeTriggerConstraint": {
@@ -9869,105 +9992,6 @@
                 "if_not_exists",
                 "replica_identity",
                 "privilege_declarations"
-              ]
-            },
-            "DescribeReference": {
-              "description": "A retained endpoint of a catalog dependency.",
-              "oneOf": [
-                {
-                  "description": "An independently identifiable catalog object.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "object"
-                    }
-                  },
-                  "$ref": "#/$defs/DescribeObjectReference",
-                  "required": [
-                    "kind"
-                  ]
-                },
-                {
-                  "description": "A column within its owning relation.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "column"
-                    }
-                  },
-                  "$ref": "#/$defs/DescribeColumnReference",
-                  "required": [
-                    "kind"
-                  ]
-                },
-                {
-                  "description": "A constraint with a retained name.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "constraint"
-                    }
-                  },
-                  "$ref": "#/$defs/DescribeConstraintReference",
-                  "required": [
-                    "kind"
-                  ]
-                },
-                {
-                  "description": "An unnamed inline foreign key with a retained declaration position.",
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "inline_foreign_key"
-                    }
-                  },
-                  "$ref": "#/$defs/DescribeInlineForeignKeyReference",
-                  "required": [
-                    "kind"
-                  ]
-                }
-              ]
-            },
-            "DescribeColumnReference": {
-              "description": "A named column within its owning relation.",
-              "type": "object",
-              "properties": {
-                "owner_resource_id": {
-                  "description": "Canonical identity of the owning relation.",
-                  "type": "string"
-                },
-                "name": {
-                  "description": "Stored column name.",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "owner_resource_id",
-                "name"
-              ]
-            },
-            "DescribeInlineForeignKeyReference": {
-              "description": "An unnamed inline foreign key within its owning table.",
-              "type": "object",
-              "properties": {
-                "owner_resource_id": {
-                  "description": "Canonical identity of the owning table.",
-                  "type": "string"
-                },
-                "slot": {
-                  "description": "Declaration slot in the owning table.",
-                  "type": "integer",
-                  "format": "uint",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "owner_resource_id",
-                "slot"
               ]
             },
             "DescribeMetadata10": {
@@ -13304,6 +13328,17 @@
               "description": "Index properties retained in the effective catalog.",
               "type": "object",
               "properties": {
+                "partition_parent": {
+                  "description": "Direct partition parent in the selected catalog.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeReference"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "relation": {
                   "description": "Indexed table or materialized view.",
                   "$ref": "#/$defs/DescribeMetadata21"

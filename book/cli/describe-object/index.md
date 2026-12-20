@@ -4,6 +4,10 @@
 sql-fun describe-object 'index:public.items_idx'
 ```
 
+For an attached partition index, `partition_parent` in the attributes
+references its direct parent index. After detachment, the index remains on
+the child table and this field is null.
+
 For an `index:` resource ID, attributes report the indexed relation,
 uniqueness, deferrability, owning constraint, retained predicate, and effective
 catalog settings. The relation uses the same resource ID as `list-object`.

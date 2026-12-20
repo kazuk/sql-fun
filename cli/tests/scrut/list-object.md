@@ -690,3 +690,31 @@ operator-family:pg_catalog.integer_ops:btree
 true
 null
 ```
+
+## Follow partition links in the effective schema
+
+```scrut
+$ cd "$SQL_FUN_API_FIXTURE/list-project"
+> cat > sqlfun.develop.sql <<'SQL'
+> CREATE TABLE public.events(id int4) PARTITION BY LIST(id);
+> CREATE INDEX events_idx ON public.events(id);
+> CREATE FUNCTION public.audit_row() RETURNS trigger
+>   LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+> CREATE TRIGGER audit AFTER INSERT ON public.events
+>   FOR EACH ROW EXECUTE FUNCTION public.audit_row();
+> CREATE TABLE public.recent(id int4);
+> ALTER TABLE public.events ATTACH PARTITION public.recent FOR VALUES IN (1);
+> SQL
+> "$SQL_FUN_BIN" describe-object table:public.events |
+>   jq -c '.definition.children.value.links | [.partition_children, .inheritance_children]'
+> "$SQL_FUN_BIN" describe-object table:public.recent |
+>   jq -r '.definition.children.value.links.partition_parent'
+> for id in index:public.recent_id_idx trigger:public.recent:public.audit; do
+>   "$SQL_FUN_BIN" describe-object "$id" |
+>     jq -r '.definition.attributes.value.partition_parent.resource_id'
+> done
+[["table:public.recent"],[]]
+table:public.events
+index:public.events_idx
+trigger:public.events:public.audit
+```

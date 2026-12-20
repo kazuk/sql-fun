@@ -8,7 +8,7 @@ pub(crate) mod relation;
 pub use self::column_def::{ColumnCollation, ColumnDefinition};
 pub(crate) use self::generated_sequences::GeneratedSequences;
 pub use self::relation::{
-    InheritanceChange, RangeComponent, TablePartitionBound, TypedTableChange,
+    InheritanceChange, PartitionChange, RangeComponent, TablePartitionBound, TypedTableChange,
 };
 use crate::{
     ast::{CreateTableMode, Dialect},
@@ -1266,6 +1266,7 @@ impl CreateTable {
                         self.apply_added_constraint(constraint)?;
                     }
                 }
+                AlterObjSubCommand::Partition(_) => (),
                 AlterObjSubCommand::Inheritance(change) => self.change_parent(change),
                 AlterObjSubCommand::TypedTable(change) => self.change_of_type(change),
                 AlterObjSubCommand::DropCluster => self.cluster_on = None,
@@ -1394,7 +1395,7 @@ impl CreateTable {
             if self.named_not_null(&column).is_some() {
                 continue;
             }
-            let name = self.choose_not_null_name(context, identity, &column);
+            let name = self.choose_column_constraint_name(context, identity, &column, "not_null");
             let mut value = ColumnNullabilityConstraint::new(&self.name, &column, true, None, None);
             value.retain_declaration(Some(&name), false);
             let constraint = Constraint::NotNull(value, true);
@@ -1433,12 +1434,14 @@ impl CreateTable {
                 continue;
             }
             if unnamed_inline {
-                let name = self.choose_not_null_name(context, identity, &column);
+                let name =
+                    self.choose_column_constraint_name(context, identity, &column, "not_null");
                 if let Some(definition) = self.columns.get_column_mut(&column) {
                     definition.name_unnamed_not_null(&name);
                 }
             } else if let Some(key) = unnamed_table_key {
-                let name = self.choose_not_null_name(context, identity, &column);
+                let name =
+                    self.choose_column_constraint_name(context, identity, &column, "not_null");
                 if let Some(Constraint::NotNull(mut value, applicable)) =
                     self.constraints.remove(key)
                 {
@@ -1450,19 +1453,20 @@ impl CreateTable {
         }
     }
 
-    fn choose_not_null_name(
+    fn choose_column_constraint_name(
         &self,
         context: &impl ParseContext,
         identity: &FullName,
         column: &ColumnName,
+        base: &str,
     ) -> String {
         let table_name = identity.local_name();
         let column_name = column.as_str();
         for pass in 0.. {
             let label = if pass == 0 {
-                "not_null".to_owned()
+                base.to_owned()
             } else {
-                format!("not_null{pass}")
+                format!("{base}{pass}")
             };
             let mut table_len = table_name.len();
             let mut column_len = column_name.len();

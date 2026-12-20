@@ -6,6 +6,7 @@ versions, setup commands and known limitations.
 
 - [pgvector](pgvector.md) shows how to check the result type of a distance expression.
 - [pg_lake](pg_lake.md) covers an extension with several dependencies.
+- [Citus](citus.md) covers separate checks for Citus and Citus Columnar.
 
 ## Stage the extension files
 

@@ -11,6 +11,11 @@ validation. A rejected statement leaves the previous schema visible to later
 statements, including dependent objects. An alteration skipped by a supported
 existence clause leaves the catalog and history unchanged.
 
+PostgreSQL allows `ALTER TABLE items SET SCHEMA archive;`. sql-fun reports
+`unsupported_statement` for this form. A schema or extension script that
+moves a table this way can fail to initialize. See
+[#1747](https://github.com/kazuk/sql-fun/issues/1747).
+
 ### Inheritance and typed tables
 
 PostgreSQL `INHERIT parent` requires the child to have compatible columns

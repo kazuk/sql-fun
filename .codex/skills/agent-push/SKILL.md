@@ -10,19 +10,23 @@ permission to publish, delete refs, or rewrite history.
 
 ## Identify outgoing changes
 
-Replace only the executable name in the intended Git command. Keep all global
-options in order. Insert `--dry-run --porcelain` immediately after `push` to
-preview the mappings without publishing. For example:
+From the repository root, run the attached script with an operation, source
+(HEAD or a local branch name), configured remote and destination branch name.
+Use short branch names. Each invocation targets one branch. For example:
 
 ```bash
-agent-push -C repo push --dry-run --porcelain -u origin HEAD:refs/heads/topic
+.codex/skills/agent-push/scripts/push preview HEAD origin topic --set-upstream
 ```
 
-Check each push URL and source-to-destination mapping against the intended
-publication, including configured defaults, renamed branches and extra refs.
-Use the same repository and global options for inspection. Resolve each source
-with `git rev-parse` even when it differs from HEAD. Clarify ambiguous destinations
-or bases before proceeding.
+Preview runs Git in dry-run porcelain mode. Check the mapping and every URL
+from `git remote get-url --push --all origin` for the selected remote. Confirm
+that each endpoint is authorized. Resolve SOURCE with `git rev-parse HEAD` or
+`git rev-parse refs/heads/NAME` for a named source. Clarify ambiguous bases
+or destinations before proceeding.
+
+Use `--set-upstream` when tracking is requested. For an authorized rewrite,
+supply `--force-with-lease=OLD` with the full reviewed destination commit ID
+in both operations. The lease applies only to the destination branch.
 
 - For an existing branch, fetch the destination ref from the actual push URL
   and record its current tip as OLD. Review `git log OLD..SOURCE` and
@@ -30,7 +34,6 @@ or bases before proceeding.
   `git log SOURCE..OLD` for commits that would disappear.
 - For a new branch, refresh the integration base specified by the task or PR.
   Use `git merge-base BASE SOURCE` as OLD in the same log and diff commands.
-- Check deletions and tag changes individually against the intended effect.
 
 Review the committed changes and changed paths for each mapping. Uncommitted
 edits are excluded. Repeat affected comparisons if the source or destination
@@ -50,10 +53,10 @@ by themselves require a full run.
 
 ## Publish
 
-For an authorized push, run the reviewed command without the preview flags:
+After review, repeat the same inputs with the `publish` operation:
 
 ```bash
-agent-push -C repo push -u origin HEAD:refs/heads/topic
+.codex/skills/agent-push/scripts/push publish HEAD origin topic --set-upstream
 ```
 
 If Git rejects the push, inspect the reason and refresh the review before

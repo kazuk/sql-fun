@@ -1,0 +1,8 @@
+# Follow Google v0.8.0 Latin for examples and clarifications.
+extends: existence
+level: error
+message: "Replace '%s' with 'for example' or 'that is'."
+ignorecase: true
+nonword: true
+tokens:
+  - '\b(?:eg|ie|e\.g\.|i\.e\.)(?=[,;\s]|$)'

@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Print the cached Vale path for hosts outside the development image."""
+
+import hashlib
+import platform
+import shutil
+import tarfile
+import tempfile
+import urllib.request
+from pathlib import Path
+
+VERSION = "3.32.0"
+# SHA-256 digests from the official Vale release assets.
+DIGESTS = {
+    ("Linux", "x86_64"): ("Linux_64-bit", "2ef171fe912ba94b3d0c41460920140484704c78d5fcb21207b7279938124252"),
+    ("Linux", "aarch64"): ("Linux_arm64", "5c51964e2cdac552a960603a66f08a9bc117843761dbafc579aa701390bfe7f3"),
+    ("Darwin", "x86_64"): ("macOS_64-bit", "5d4532d2b4c8afa52631c51b4609683a64f4eef6d5890db809cc0d3dc8d650f5"),
+    ("Darwin", "arm64"): ("macOS_arm64", "890a9d03d22e3552f5086f456f6f9e87dd4d50ffb77619a113fe3410c32be260"),
+}
+
+host = (platform.system(), platform.machine())
+if host not in DIGESTS:
+    raise SystemExit(f"No Vale archive for {host}. Install vale on PATH.")
+asset, digest = DIGESTS[host]
+cache = Path.home() / ".cache" / "sql-fun" / "vale" / VERSION / asset
+binary = cache / "vale"
+if not binary.exists():
+    cache.mkdir(parents=True, exist_ok=True)
+    url = f"https://github.com/vale-cli/vale/releases/download/v{VERSION}/vale_{VERSION}_{asset}.tar.gz"
+    with tempfile.TemporaryDirectory(dir=cache) as tmp:
+        archive = Path(tmp) / "vale.tar.gz"
+        urllib.request.urlretrieve(url, archive)
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
+            raise SystemExit(f"Vale archive checksum mismatch for {asset}")
+        executable = Path(tmp) / "vale"
+        with tarfile.open(archive) as package, executable.open("wb") as output:
+            shutil.copyfileobj(package.extractfile("vale"), output)
+        executable.chmod(0o755)
+        executable.replace(binary)
+print(binary)

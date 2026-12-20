@@ -12,9 +12,9 @@ use crate::{
     context::BaseParseContext,
     names::ColumnName,
     sem::{
-        AccessKind, AnalysisError, CreateCompositeType, FromClause, InsertTarget, ParseContext,
-        SelectClauses, SemScalarExpr, SemanticQuery, SemanticValues, TypeDefinition, TypeReference,
-        WithClause,
+        AccessKind, AnalysisError, ColumnRename, CreateCompositeType, FromClause, InsertTarget,
+        ParseContext, SelectClauses, SemScalarExpr, SemanticQuery, SemanticValues, TypeDefinition,
+        TypeReference, WithClause,
         create_table::ColumnDefinition,
         traversal::{SemanticVisitor, SemanticVisitorMut, optional, visit_optional},
     },
@@ -86,6 +86,19 @@ impl SelectStatement {
             Self::Set(query) => query.has_width(width),
         }
     }
+    pub(crate) fn rename_view_output(&mut self, rename: &ColumnRename) {
+        let names = self
+            .result_columns()
+            .column_names()
+            .cloned()
+            .map(|mut name| {
+                rename.rename_name(&mut name);
+                name.as_str().to_owned()
+            })
+            .collect::<Vec<_>>();
+        self.rename_columns(&names);
+    }
+
     pub(crate) fn rename_columns(&mut self, names: &[String]) {
         match self {
             Self::Simple(query) => query.result_columns.rename(names),

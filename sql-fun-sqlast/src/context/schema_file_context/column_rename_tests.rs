@@ -94,7 +94,6 @@ fn rename_preserves_attributes_order_history_and_parent(
 #[case::missing_column("ALTER TABLE t RENAME missing TO c", 1)]
 #[case::missing_relation("ALTER TABLE missing RENAME a TO c", 1)]
 #[case::skip("ALTER TABLE IF EXISTS missing RENAME a TO c", 0)]
-#[case::wrong_kind("ALTER TABLE IF EXISTS v RENAME a TO c", 1)]
 fn rejection_and_skip_are_atomic(
     #[case] sql: &str,
     #[case] count: usize,

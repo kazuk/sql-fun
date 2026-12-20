@@ -48,3 +48,8 @@ role, attached objects and permission history. In `columns`, `name`,
 
 See the [shared response](../describe-object.md#reading-a-description) for
 `View` metadata states, source ranges and both relationship lists.
+
+After a rename or schema move, use the current resource ID from
+`list-object`. A renamed output column carries its separate default.
+The options reflect applied SET and RESET statements. Use the CREATE and
+ALTER locations to trace changes across schema files.

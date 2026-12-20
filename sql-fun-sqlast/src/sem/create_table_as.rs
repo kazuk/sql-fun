@@ -24,6 +24,8 @@ pub struct CreateTableAs {
     query: Box<SemAst>,
     obj_type: Kind,
     access_method: Option<String>,
+    tablespace: Option<String>,
+    clustered_on: Option<String>,
     creation_location: Option<SourcePathWithSpan>,
     owner: Option<OwnerSpecification>,
     replica_identity: ReplicaIdentity,
@@ -32,6 +34,16 @@ pub struct CreateTableAs {
 }
 
 impl CreateTableAs {
+    /// Last explicitly selected tablespace.
+    pub fn tablespace(&self) -> Option<&str> {
+        self.tablespace.as_deref()
+    }
+
+    /// Index selected for clustering, if any.
+    pub fn clustered_on(&self) -> Option<&str> {
+        self.clustered_on.as_deref()
+    }
+
     /// Explicitly selected table access method, if specified.
     pub fn access_method(&self) -> Option<&str> {
         self.access_method.as_deref()
@@ -126,6 +138,8 @@ impl CreateTableAs {
                 Kind::Table
             },
             access_method: None,
+            tablespace: None,
+            clustered_on: None,
             creation_location: None,
             owner: None,
             replica_identity: ReplicaIdentity::default(),
@@ -160,6 +174,27 @@ impl CreateTableAs {
                         self.change_owner(new_owner);
                     }
                 }
+                AlterObjSubCommand::RenameTo(destination) => {
+                    self.name.clone_from(destination.full_name())
+                }
+                AlterObjSubCommand::RenameColumn(rename) => {
+                    let mut query = self.query().clone();
+                    query.rename_view_output(rename);
+                    *self.query = SemAst::select(&query);
+                }
+                AlterObjSubCommand::SetTablespace(name) => self.tablespace = Some(name.clone()),
+                AlterObjSubCommand::SetAccessMethod(Ok(method)) => {
+                    self.access_method.clone_from(method)
+                }
+                AlterObjSubCommand::ClusterOn(index) => self.clustered_on = Some(index.clone()),
+                AlterObjSubCommand::DropCluster => self.clustered_on = None,
+                // Physical declarations are retained in the ordered ALTER history.
+                AlterObjSubCommand::DependsOnExtension(_)
+                | AlterObjSubCommand::NoDependsOnExtension(_)
+                | AlterObjSubCommand::Storage(_)
+                | AlterObjSubCommand::ColumnAttributes(_)
+                | AlterObjSubCommand::ColumnStorage(..)
+                | AlterObjSubCommand::ColumnCompression(..) => (),
                 AlterObjSubCommand::ReplicaIdentity(change) => {
                     self.replica_identity = change.identity().clone();
                 }
@@ -276,6 +311,7 @@ impl CreateTableAs {
             .with_if_not_exists(ast.if_not_exists());
         table_as.creation_location = Some(source.clone());
         table_as.access_method = method;
+        table_as.tablespace.clone_from(ast.into().tablespace());
         let context = if ast.materialized() {
             context.apply_create_table_as(&table_as)?
         } else {

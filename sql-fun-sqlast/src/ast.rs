@@ -307,6 +307,9 @@ pub(crate) enum AlterCommand {
     Constraint(TableConstraint),
     Cluster(String),
     Rename(Name),
+    SetSchema(Name),
+    ExtensionDependency(String, bool),
+    MoveAllTablespace(Vec<Role>, String, bool),
     AddColumn(Column),
     AlterColumn(String, Column),
     RenameColumn(String, String),
@@ -2113,7 +2116,6 @@ pub(crate) struct Into {
     options: Vec<SyntaxOption>,
     #[getter(skip)]
     on_commit: Option<CommitAction>,
-    #[getter(skip)]
     tablespace: Option<String>,
     #[getter(skip)]
     skip_data: bool,

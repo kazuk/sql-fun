@@ -944,7 +944,7 @@ impl SemAst {
                 Ok(_) | Err(AlterTableApplicationError::Rejected) => Ok(context),
                 Err(AlterTableApplicationError::Fatal(error)) => Err(error),
             },
-            Self::AlterView(view) => context.apply_alter_view(view),
+            Self::AlterView(view) => view.apply(context),
             Self::AlterSequence(sequence) => context.apply_alter_sequence(sequence),
             Self::AlterIndex(index) => context.apply_alter_index(index),
             Self::RenameType(rename) => {

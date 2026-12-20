@@ -2,13 +2,14 @@ mod ddl;
 use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
-        AlterView, AnalysisError, ColumnRename, ObjectPrivilegeDeclaration, OwnerSpecification,
-        ParseContext, ResultColumnCollection, RuleIdentity, RuleReferences, SelectStatement,
-        SemScalarExpr, SourcePathWithSpan, TriggerReferences, ViewCheckOption, ViewColumnLineage,
-        ViewOption,
+        AlterView, AnalysisError, AnalysisProblem, ColumnRename, IndexStorageChange,
+        ObjectPrivilegeDeclaration, OwnerSpecification, ParseContext, ResultColumnCollection,
+        RuleIdentity, RuleReferences, ScalarConstExpr, SelectStatement, SemScalarExpr,
+        SourcePathWithSpan, TriggerReferences, ViewCheckOption, ViewColumnLineage, ViewOption,
         create_table::ColumnDefinition,
         problem::ViewProblem,
         traversal::{ColumnRenamer, RelationRenamer, SemanticVisitorMut},
+        view_write::automatic_view_source,
     },
 };
 
@@ -53,6 +54,17 @@ impl CreateView {
 
     pub(crate) fn append_privilege(&mut self, declaration: &ObjectPrivilegeDeclaration) {
         self.privilege_declarations.push(declaration.clone());
+    }
+
+    pub(crate) fn relocate(&mut self, name: &FullName) {
+        self.name.clone_from(name);
+    }
+
+    pub(crate) fn rename_output(&mut self, rename: &ColumnRename) {
+        self.query.rename_view_output(rename);
+        for (name, _) in &mut self.defaults {
+            rename.rename_name(name);
+        }
     }
 
     pub(crate) fn rename_column(&mut self, rename: &ColumnRename) -> Result<(), AnalysisError> {
@@ -301,5 +313,74 @@ impl CreateView {
     #[must_use]
     pub const fn is_materialized(&self) -> bool {
         self.materialized
+    }
+}
+
+impl CreateView {
+    pub(crate) fn validate_options(
+        &self,
+        context: &mut impl ParseContext,
+        change: &IndexStorageChange,
+    ) -> Result<bool, AnalysisError> {
+        let mut seen = std::collections::HashSet::new();
+        for parameter in change.parameters() {
+            let value = parameter.value().map(str::to_ascii_lowercase);
+            let valid = if change.is_reset() {
+                value.is_none()
+            } else if parameter.namespace().is_some() || !seen.insert(parameter.name()) {
+                false
+            } else {
+                match parameter.name() {
+                    "security_barrier" | "security_invoker" => {
+                        value.as_deref().is_none_or(|value| {
+                            !value.is_empty()
+                                && value != "o"
+                                && ["true", "false", "yes", "no", "on", "off", "1", "0"]
+                                    .iter()
+                                    .any(|word| word.starts_with(value))
+                        })
+                    }
+                    "check_option" => {
+                        matches!(value.as_deref(), Some("local" | "cascaded"))
+                            && automatic_view_source(context, self.query())?.is_some()
+                    }
+                    _ => false,
+                }
+            };
+            if !valid {
+                context.report_analysis_problem(AnalysisProblem::view(
+                    &ViewProblem::invalid_alter(),
+                ))?;
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn apply_options(&mut self, change: &IndexStorageChange) {
+        for parameter in change.parameters() {
+            self.options.retain(|option| {
+                option.name() != parameter.name() || option.namespace() != parameter.namespace()
+            });
+            if parameter.name() == "check_option" && parameter.namespace().is_none() {
+                self.check_option = if change.is_reset() {
+                    ViewCheckOption::none()
+                } else if parameter
+                    .value()
+                    .is_some_and(|v| v.eq_ignore_ascii_case("local"))
+                {
+                    ViewCheckOption::local()
+                } else {
+                    ViewCheckOption::cascaded()
+                };
+            }
+            if !change.is_reset() {
+                let value = parameter
+                    .value()
+                    .map(|v| SemScalarExpr::literal(&ScalarConstExpr::string(v)));
+                self.options
+                    .push(ViewOption::new(None, parameter.name(), value.as_ref()));
+            }
+        }
     }
 }

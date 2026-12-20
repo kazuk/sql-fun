@@ -592,6 +592,8 @@ impl AlterTable {
 /// analyzed alter view statement
 #[derive(Debug, Clone, derive_getters::Getters)]
 pub struct AlterView {
+    #[getter(skip)]
+    bulk_targets: Option<Vec<ViewId>>,
     view: Option<ViewId>,
     #[getter(skip)]
     ineligible_relation: Option<FullName>,
@@ -611,6 +613,11 @@ impl AlterView {
         visitor: &mut V,
     ) -> Result<(), AnalysisError> {
         let mut binding = None;
+        if let Some(targets) = &self.bulk_targets {
+            for id in targets {
+                visitor.schema_view(*id)?;
+            }
+        }
         if let Some(id) = self.view {
             visitor.schema_view(id)?;
         } else if let Some(name) = &self.ineligible_relation {
@@ -661,10 +668,37 @@ impl AlterView {
     ) -> Self {
         Self {
             view,
+            bulk_targets: None,
             ineligible_relation: ineligible_relation.cloned(),
             commands: commands.to_vec(),
             source_location: source.cloned(),
         }
+    }
+
+    pub(crate) fn move_all(
+        targets: Vec<ViewId>,
+        destination: &str,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Self {
+        let mut change = Self::new(
+            None,
+            None,
+            &[AlterObjSubCommand::SetTablespace(destination.to_owned())],
+            source,
+        );
+        change.bulk_targets = Some(targets);
+        change
+    }
+
+    pub(crate) fn apply<C: ParseContext>(&self, mut context: C) -> Result<C, AnalysisError> {
+        let Some(targets) = &self.bulk_targets else {
+            return context.apply_alter_view(self);
+        };
+        for id in targets {
+            let change = Self::new(Some(*id), None, &self.commands, self.source_location());
+            context = context.apply_alter_view(&change)?;
+        }
+        Ok(context)
     }
 }
 
@@ -708,6 +742,14 @@ pub enum AlterObjSubCommand {
     TypedTable(Box<TypedTableChange>),
     SetAccessMethod(Result<Option<String>, String>),
     Storage(IndexStorageChange),
+    /// Materialized view column storage strategy.
+    ColumnStorage(ColumnName, String),
+    /// Register an automatic extension dependency.
+    DependsOnExtension(String),
+    /// Remove an automatic extension dependency.
+    NoDependsOnExtension(String),
+    /// Materialized view column compression method.
+    ColumnCompression(ColumnName, String),
 
     RenameTo(TableName),
     AddColumn(Box<ColumnAddition>),
@@ -1094,6 +1136,7 @@ impl AlterObjSubCommand {
         let name = match self {
             Self::SetColumnDefault(name, _) | Self::DropColumnDefault(name) => name,
             Self::ChangeOwner(owner) => return Ok(owner.can_apply()),
+            Self::Storage(change) => return view.validate_options(context, change),
             _ => return Ok(true),
         };
         if view.has_column(name) {
@@ -1106,6 +1149,9 @@ impl AlterObjSubCommand {
     }
     pub(crate) fn apply_to_view(&self, view: &mut CreateView) {
         match self {
+            Self::RenameTo(destination) => view.relocate(destination.full_name()),
+            Self::RenameColumn(rename) => view.rename_output(rename),
+            Self::Storage(change) => view.apply_options(change),
             Self::ChangeOwner(owner) => view.change_owner(owner),
             Self::SetColumnDefault(name, value) => view
                 .change_column_default(name, Some(value))

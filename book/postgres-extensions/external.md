@@ -1,76 +1,35 @@
 # Configure a non-bundled PostgreSQL extension
 
-Use this guide to make pgvector v0.8.7 types, functions, and operators
-available to offline SQL analysis. Follow the
-[installation guide](../installation.md) to set up the sql-fun CLI, server,
-and PostgreSQL 18 builtin catalog. Use a build that includes the
-[operator lookup fix](https://github.com/kazuk/sql-fun/pull/1297).
+You can supply PostgreSQL extension files for offline SQL analysis without
+installing the extension on a running server. Check the examples for tested
+versions, setup commands and known limitations.
+
+- [pgvector](pgvector.md) shows how to check the result type of a distance expression.
+- [pg_lake](pg_lake.md) covers an extension with several dependencies.
 
 ## Stage the extension files
 
-Start in a scratch directory. Set `sql_fun_home` to the absolute path of
-your sql-fun home containing the PostgreSQL 18 builtin catalog. If an
-older catalog was extracted from a database with pgvector installed,
-regenerate it with an updated sql-fun in a fresh home before staging the
-extension files.
+Follow the [installation guide](../installation.md) to install the CLI,
+server and builtin catalog for your PostgreSQL major version. Use a clean
+catalog to avoid conflicts with objects already present in an extracted catalog.
 
-Obtain the files from the
-[pgvector v0.8.7 source](https://github.com/pgvector/pgvector/tree/v0.8.7)
-and place them side by side in the PostgreSQL 18 extension directory.
-The versioned installation script is a copy of upstream `sql/vector.sql`.
+Choose an extension release compatible with that major version. Copy its
+control file, versioned installation script and required update scripts into
+`<sql-fun-home>/postgres/<major>/extensions/`. Include the files for dependencies
+listed in `requires` and their dependencies. If you select another directory
+with [`--postgres-extensions-dir` or `SQL_FUN_EXTENSIONS_DIR`](../cli/index.md),
+keep the required files together there.
 
-```sh
-git clone --depth 1 --branch v0.8.7 https://github.com/pgvector/pgvector.git
-extension_dir="$sql_fun_home/postgres/18/extensions"
-mkdir -p "$extension_dir"
-cp pgvector/vector.control pgvector/sql/vector--*--*.sql "$extension_dir/"
-cp pgvector/sql/vector.sql "$extension_dir/vector--0.8.7.sql"
-```
+## Select and check the extension
 
-For another catalog major, use the corresponding directory under
-`<sql-fun-home>/postgres/<major>/extensions/`. To select a different
-directory explicitly, use `--postgres-extensions-dir` or
-`SQL_FUN_EXTENSIONS_DIR`. See the [CLI common options](../cli/index.md).
+In the datasource's Cargo metadata, set `extensions` to a list of entries
+such as `{ name = "vector" }`. Use the name from the control filename
+without `.control`. To request a particular SQL version, add `version` to
+the entry. Otherwise sql-fun uses the control file's `default_version`,
+which can differ from the release number.
 
-## Select pgvector in a datasource
-
-Save this example as `Cargo.toml` in the scratch directory.
-
-```toml
-[package]
-name = "pgvector-offline-example"
-version = "0.1.0"
-
-[package.metadata.database.vector_example]
-engine = "PostgreSQL"
-dialect = "postgres"
-version = "18"
-connector = "tokio-postgres"
-extensions = [{ name = "vector" }]
-```
-
-This selection uses `default_version` from `vector.control`, which is
-`0.8.7` for these files. To pin that version, use
-`extensions = [{ name = "vector", version = "0.8.7" }]`. sql-fun loads the
-installation script and any updates needed to reach the selected version.
-
-## Analyze a distance expression
-
-Save the query and run [`analyze` at the extensions schema level](../cli/analyze.md#schema-loading).
-
-```sh
-printf '%s\n' "SELECT '[1,2,3]'::vector <-> '[4,5,6]'::vector AS distance;" > distance.sql
-sql-fun --sql-fun-home "$sql_fun_home" --metadata-file "$PWD/Cargo.toml" \
-  --datasource vector_example analyze --schema-level extensions --sql-file distance.sql
-```
-
-The command succeeds and reports a result column named `distance` with
-type `pg_catalog.float8`. The
-[validation record](https://github.com/kazuk/sql-fun/blob/442c4ccc/docs/design-docs/pgvector-offline-validation.md)
-also shows the cast and function probes for this setup.
-
-sql-fun interprets the extension's SQL declarations offline to resolve
-types, functions, and operators. Installing the extension in a database
-and executing its functions are PostgreSQL operations. See the
-[CREATE EXTENSION reference](../sql-analysis/statements/create-extension.md)
-for the scope of extension analysis.
+Run [`analyze --schema-level extensions`](../cli/analyze.md#schema-loading)
+with that datasource. Start with `SELECT 1` to check initialization, then
+check the inferred result types and diagnostics for queries that use the
+extension. See [CREATE EXTENSION](../sql-analysis/statements/create-extension.md)
+for the limits of offline analysis.

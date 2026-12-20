@@ -1,0 +1,7 @@
+# Narrow the Google v0.8.0 Slashes guideline to ambiguous technical pairs.
+extends: existence
+message: "State the relationship in '%s'."
+level: error
+scope: sentence
+tokens:
+  - "(?:insertion/update|query/schema|line/column|table/view|function/operator|aggregate/window|old/new|generated/identity|trigger/rule|rule/trigger)"

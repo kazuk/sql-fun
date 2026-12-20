@@ -1,0 +1,7 @@
+# Local implementation of the Microsoft v0.16.0 SentenceLength guideline.
+extends: occurrence
+scope: sentence
+level: error
+message: Split this sentence or shorten it to 30 words or fewer.
+token: '\b\w+\b'
+max: 30

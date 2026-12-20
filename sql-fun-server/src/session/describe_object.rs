@@ -870,6 +870,8 @@ mod tests {
         CREATE TRIGGER audit BEFORE INSERT ON public.p FOR EACH ROW EXECUTE FUNCTION public.audit();
         CREATE TABLE public.c(i int4) PARTITION BY LIST(i);
         CREATE TABLE public.leaf PARTITION OF public.c FOR VALUES IN (1);
+        CREATE INDEX leaf_existing ON public.leaf(i);
+        CREATE TABLE public.second PARTITION OF public.c FOR VALUES IN (2);
         ALTER TABLE public.p ATTACH PARTITION public.c FOR VALUES IN (1);
         ",
         )
@@ -915,6 +917,14 @@ mod tests {
             }
         }
         let index = "index:public.c_i_idx";
+        for catalog in [attached, detached] {
+            for leaf in ["index:public.leaf_existing", "index:public.second_i_idx"] {
+                assert_eq!(
+                    read(catalog, leaf)["definition"]["attributes"]["value"]["partition_parent"]["resource_id"],
+                    index
+                );
+            }
+        }
         let trigger = "trigger:public.c:public.audit";
         for (id, parent) in [
             (index, "index:public.pi"),

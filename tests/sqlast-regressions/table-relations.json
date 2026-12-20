@@ -139,5 +139,37 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "attach",
+    "sql": "ALTER TABLE association_child INHERIT association_parent",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "detach",
+    "sql": "ALTER TABLE inherited_row NO INHERIT root_row",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "associate",
+    "sql": "ALTER TABLE association_child OF row_shape",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "disassociate",
+    "sql": "ALTER TABLE typed_row NOT OF",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

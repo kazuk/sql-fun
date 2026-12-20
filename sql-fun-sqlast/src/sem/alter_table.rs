@@ -1,4 +1,4 @@
-use crate::sem::TableId;
+use crate::sem::{InheritanceChange, TableId, TypedTableChange};
 mod ddl;
 
 use crate::{
@@ -700,6 +700,10 @@ pub enum AlterObjSubCommand {
     SetUnlogged(bool),
     DropOids,
     SetTablespace(String),
+    /// INHERIT or NO INHERIT.
+    Inheritance(Box<InheritanceChange>),
+    /// OF or NOT OF.
+    TypedTable(Box<TypedTableChange>),
     SetAccessMethod(Result<Option<String>, String>),
     Storage(IndexStorageChange),
 
@@ -913,6 +917,8 @@ impl AlterObjSubCommand {
     pub(super) fn declaration_can_apply(&self) -> bool {
         match self {
             Self::Rejected(_) | Self::RejectedDefaultTarget(_) => false,
+            Self::Inheritance(change) => *change.applicable(),
+            Self::TypedTable(change) => *change.applicable(),
             Self::SetAccessMethod(method) => method.is_ok(),
             Self::ChangeOwner(owner) => owner.can_apply(),
             Self::RowSecurity(change) => change.can_apply() || self.is_skipped(),

@@ -771,6 +771,9 @@ pub struct DescribeTableLinks {
     serial_sequences: Vec<String>,
     triggers: Vec<String>,
     rules: Vec<String>,
+    inheritance_parents: Vec<String>,
+    inheritance_children: Vec<String>,
+    of_type: Option<DescribeTypeReference>,
 }
 
 impl DescribeTableLinks {
@@ -781,13 +784,37 @@ impl DescribeTableLinks {
         serial_sequences: Vec<String>,
         triggers: Vec<String>,
         rules: Vec<String>,
+        inheritance_parents: Vec<String>,
+        inheritance_children: Vec<String>,
+        of_type: Option<DescribeTypeReference>,
     ) -> Self {
         Self {
             indexes,
             serial_sequences,
             triggers,
             rules,
+            inheritance_parents,
+            inheritance_children,
+            of_type,
         }
+    }
+
+    /// Direct inheritance parents in declaration order.
+    #[must_use]
+    pub fn inheritance_parents(&self) -> &[String] {
+        &self.inheritance_parents
+    }
+
+    /// Direct inheritance children in the selected catalog.
+    #[must_use]
+    pub fn inheritance_children(&self) -> &[String] {
+        &self.inheritance_children
+    }
+
+    /// Composite type associated with a typed table.
+    #[must_use]
+    pub const fn of_type(&self) -> Option<&DescribeTypeReference> {
+        self.of_type.as_ref()
     }
 
     /// Index resource IDs.

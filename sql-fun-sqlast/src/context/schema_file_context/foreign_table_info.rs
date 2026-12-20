@@ -90,6 +90,11 @@ impl ForeignTableInfoWrite for SchemaFileContext {
         catalog
             .foreign_tables
             .insert(table.name().clone(), Some(table.clone()));
+        catalog.sync_inheritance(
+            &DependencyIdentity::ForeignTable(table.id()),
+            &[],
+            table.parents(),
+        );
         let action = DependencyRegistration::new(
             DependencyIdentity::ForeignTable(table.id()),
             DependencyKind::Normal,
@@ -128,6 +133,8 @@ impl CatalogDependent for ForeignTableId {
             return Ok(());
         };
         let name = table.name().clone();
+        let parents = table.parents().to_vec();
+        catalog.sync_inheritance(&DependencyIdentity::ForeignTable(*self), &parents, &[]);
         let member = OwnershipIdentity::named(ObjectKind::FOREIGN_TABLE, &name);
         if let Some(extension) = catalog.extension_membership(&member) {
             let change =

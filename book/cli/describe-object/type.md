@@ -23,8 +23,9 @@ and [CREATE DOMAIN](../../sql-analysis/statements/create-domain.md#catalog-descr
 Creation can point to the generating statement of a relation row type. A
 builtin loaded without originating SQL has an `absent` creation location.
 Type creation and applied ALTER locations are otherwise limited by catalog
-retention. Retained direct references appear as partial dependencies. General
-reverse type dependencies are currently `not_retained`. Follow the work in
+retention. Retained direct references appear as partial dependencies. Composite
+types report registered table and column uses as partial dependents.
+Other reverse type dependencies are currently `not_retained`. Follow the work in
 [#1462](https://github.com/kazuk/sql-fun/issues/1462),
 [#1460](https://github.com/kazuk/sql-fun/issues/1460), and
 [#1461](https://github.com/kazuk/sql-fun/issues/1461).

@@ -3,14 +3,15 @@ use crate::{
     ast::{
         ColumnConstraint as SyntaxConstraint, CommitAction, Expr, IndexExpression, PartitionBound,
         PartitionDatum, Table, TableExtras,
+        ddl::{AlterDefinition, AlterOperation, PostgresAlterCommand},
     },
     context::{ParseContext, dependency::DependencyIdentity},
     names::{ColumnName, FullName, TableName},
     sem::{
-        AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection, ColumnConstraint,
-        ColumnDefinition, CommonType, Constraint, CreateTable, IndexStorageChange,
-        IndexStorageParameter, ScalarAnalysisContext, SemScalarExpr, TableExpression,
-        TypeReference,
+        AlterObjSubCommand, AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection,
+        ColumnConstraint, ColumnDefinition, CommonType, Constraint, CreateTable,
+        DeclarationCollation, IndexStorageChange, IndexStorageParameter, ScalarAnalysisContext,
+        SemScalarExpr, TableExpression, TypeDefinition, TypeReference, WithTypmod,
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
@@ -536,16 +537,8 @@ impl InheritedRow {
             .extend(self.columns.copy_foreign_columns(source, None, overrides));
         self.checks
             .extend(checks.filter(|c| !c.no_inherit()).cloned());
-        for (_, column) in source.named_columns() {
-            self.checks.extend(
-                column
-                    .constraints()
-                    .iter()
-                    .filter_map(|c| c.as_check())
-                    .filter(|c| !c.no_inherit())
-                    .map(CheckConstraint::from_foreign_inline),
-            );
-        }
+        self.checks
+            .extend(inline_checks(source).filter(|c| !c.no_inherit()));
     }
 
     fn partition_constraints(&mut self, parent: &CreateTable) {
@@ -910,6 +903,319 @@ impl<C: ParseContext> SemanticVisitorMut for ChildRow<'_, C> {
     }
 }
 
+fn inline_checks(columns: &ColumnCollection) -> impl Iterator<Item = CheckConstraint> {
+    columns
+        .columns()
+        .flat_map(|column| column.constraints())
+        .filter_map(ColumnConstraint::as_check)
+        .map(CheckConstraint::from_foreign_inline)
+}
+
+/// A resolved or rejected INHERIT or NO INHERIT request.
+#[derive(Clone, Debug, derive_getters::Getters)]
+pub struct InheritanceChange {
+    requested: FullName,
+    parent: Option<DependencyIdentity>,
+    attach: bool,
+    applicable: bool,
+}
+
+/// A typed-table association request. NOT OF has no requested type.
+#[derive(Clone, Debug, derive_getters::Getters)]
+pub struct TypedTableChange {
+    requested: Option<TypeReference>,
+    bound: Option<TypeReference>,
+    applicable: bool,
+}
+
+impl CreateTable {
+    pub(super) fn change_parent(&mut self, change: &InheritanceChange) {
+        let parent = change.parent.as_ref().expect("validated parent");
+        let parents = &mut self.relation.get_or_insert_default().parents;
+        if change.attach {
+            parents.push(parent.clone());
+        } else {
+            parents.retain(|id| id != parent);
+        }
+    }
+
+    pub(super) fn change_of_type(&mut self, change: &TypedTableChange) {
+        self.relation.get_or_insert_default().of_type = change.bound.clone();
+    }
+
+    pub(crate) fn association(
+        table: Option<&Self>,
+        command: &PostgresAlterCommand,
+        context: &mut impl ParseContext,
+    ) -> Result<(AlterObjSubCommand, Option<String>), AnalysisError> {
+        if let AlterDefinition::Relation(name) = command.definition() {
+            let requested = FullName::from_ast_name(name)?;
+            let attach = matches!(command.operation(), AlterOperation::AddInherit);
+            let parent = if let Some(key) = context.resolve_relation_name(&requested) {
+                if let Some(parent) = context.get_table_impl(&key) {
+                    Some(DependencyIdentity::Table(parent.id()))
+                } else {
+                    context
+                        .foreign_table(&key)
+                        .map(|t| DependencyIdentity::ForeignTable(t.id()))
+                }
+            } else {
+                None
+            };
+            let failure = match (table, &parent) {
+                (Some(child), Some(id)) => child.validate_parent(id, attach, context)?,
+                _ => Some(format!(
+                    "could not resolve inheritance relation {requested}"
+                )),
+            };
+            return Ok((
+                AlterObjSubCommand::Inheritance(Box::new(InheritanceChange {
+                    requested,
+                    parent,
+                    attach,
+                    applicable: failure.is_none(),
+                })),
+                failure,
+            ));
+        }
+        Self::typed_association(table, command, context)
+    }
+
+    fn typed_association(
+        table: Option<&Self>,
+        command: &PostgresAlterCommand,
+        context: &impl ParseContext,
+    ) -> Result<(AlterObjSubCommand, Option<String>), AnalysisError> {
+        let requested = match command.definition() {
+            AlterDefinition::Type(name) => Some(TypeReference::from_ast(name)?),
+            AlterDefinition::None => None,
+            _ => return AnalysisError::raise_unexpected_input("typed table association"),
+        };
+        let bound = match &requested {
+            Some(ty) => context.resolve_bound_type(ty),
+            None => None,
+        };
+        let definition = match &bound {
+            Some(ty) if ty.is_array() != Some(true) => ty.definition_from_catalog(context),
+            _ => None,
+        };
+        let failure = match table {
+            None => Some("missing typed table"),
+            Some(child) if requested.is_none() => {
+                if child.of_type().is_none() {
+                    Some("table is not a typed table")
+                } else {
+                    None
+                }
+            }
+            Some(child) if !child.parents().is_empty() => Some("typed tables cannot inherit"),
+            Some(child) => match definition {
+                Some(TypeDefinition::CompositeType(def))
+                    if def
+                        .name()
+                        .is_none_or(|name| context.foreign_table(name).is_none()) =>
+                {
+                    let mut columns = child.declared_columns().named_columns();
+                    let matches = def.fields().all(|field| {
+                        columns.next().is_some_and(|(name, column)| {
+                            name.as_str() == field.name()
+                                && same_attribute(
+                                    column,
+                                    field.get_type().as_ref(),
+                                    field.requested_type(),
+                                    field.declaration_collation(),
+                                    context,
+                                )
+                        })
+                    });
+                    if matches && columns.next().is_none() {
+                        None
+                    } else {
+                        Some("table does not match composite type")
+                    }
+                }
+                _ => Some("OF requires a composite type"),
+            },
+        };
+        Ok((
+            AlterObjSubCommand::TypedTable(Box::new(TypedTableChange {
+                requested,
+                bound,
+                applicable: failure.is_none(),
+            })),
+            failure.map(str::to_owned),
+        ))
+    }
+
+    fn validate_parent(
+        &self,
+        id: &DependencyIdentity,
+        attach: bool,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<String>, AnalysisError> {
+        if self.is_partition() || self.is_partitioned() || self.of_type().is_some() {
+            return Ok(Some("table cannot participate in inheritance".into()));
+        }
+        if self.parents().contains(id) == attach {
+            return Ok(Some(
+                if attach {
+                    "duplicate inheritance parent"
+                } else {
+                    "relation is not a parent"
+                }
+                .into(),
+            ));
+        }
+        if !attach {
+            return Ok(None);
+        }
+        if self.would_cycle(id, context) {
+            return Ok(Some("circular inheritance not allowed".into()));
+        }
+        self.validate_parent_row(id, context)
+    }
+
+    fn validate_parent_row(
+        &self,
+        id: &DependencyIdentity,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<String>, AnalysisError> {
+        let (columns, mut checks): (_, Vec<_>) = match id {
+            DependencyIdentity::Table(parent) => {
+                let (_, table) = context
+                    .get_table_by_id(*parent)
+                    .ok_or_else(|| AnalysisError::unexpected_input_error("resolved parent"))?;
+                if table.is_partition()
+                    || table.is_partitioned()
+                    || table.temporary() && !self.temporary()
+                {
+                    return Ok(Some("invalid inheritance parent".into()));
+                }
+                (table.declared_columns(), table.checks().cloned().collect())
+            }
+            DependencyIdentity::ForeignTable(parent) => {
+                let table = context.foreign_table_by_id(*parent).ok_or_else(|| {
+                    AnalysisError::unexpected_input_error("resolved foreign parent")
+                })?;
+                (table.columns(), table.checks().to_vec())
+            }
+            _ => return AnalysisError::raise_unexpected_input("inheritance parent"),
+        };
+        checks.extend(inline_checks(columns));
+        let legacy_generation = context.postgres_version().is_some_and(|v| v.major() < 16);
+        let mut generations = Vec::new();
+        for (name, parent) in columns.named_columns() {
+            let Some(child) = self.get_column_def(name) else {
+                return Ok(Some(format!("missing inherited column {name}")));
+            };
+            if !same_attribute(
+                child,
+                parent.get_type(),
+                parent.requested_type(),
+                parent.declaration_collation(),
+                context,
+            ) {
+                return Ok(Some(format!("incompatible inherited column {name}")));
+            }
+            if parent.is_not_null() == Some(true)
+                && (child.is_not_null() != Some(true)
+                    || child
+                        .constraints()
+                        .iter()
+                        .any(|c| matches!(c, ColumnConstraint::Nullability(n) if n.no_inherit())))
+                && !parent
+                    .constraints()
+                    .iter()
+                    .any(|c| matches!(c, ColumnConstraint::Nullability(n) if n.no_inherit()))
+            {
+                return Ok(Some(format!("column {name} must be marked NOT NULL")));
+            }
+            match (parent.generated_constraint(), child.generated_constraint()) {
+                (Some(a), Some(b)) if legacy_generation => {
+                    generations.push((a.expression().clone(), b.expression()))
+                }
+                (Some(_), Some(_))
+                    if parent.has_virtual_generation() == child.has_virtual_generation() => {}
+                (None, None) => (),
+                (None, Some(_)) if legacy_generation => (),
+                _ => return Ok(Some(format!("incompatible generated column {name}"))),
+            }
+        }
+        let scope = ScalarAnalysisContext::declared_table(self, self.name());
+        let mut row = ChildRow {
+            scope: &scope,
+            context,
+        };
+        for (mut expression, child) in generations {
+            expression.walk(&mut row)?;
+            if &expression != child {
+                return Ok(Some("conflicting generation expression".into()));
+            }
+        }
+        let inline: Vec<_> = inline_checks(self.declared_columns()).collect();
+        for mut check in checks.into_iter().filter(|c| !c.no_inherit()) {
+            check.bind_child(self.id());
+            check.walk(&mut row)?;
+            if !self.checks().chain(&inline).any(|c| {
+                !c.no_inherit()
+                    && (!check.validated() || c.validated())
+                    && c.same_inherited_check(&check)
+            }) {
+                return Ok(Some(format!(
+                    "missing or incompatible inherited constraint {}",
+                    check.name()
+                )));
+            }
+        }
+        Ok(None)
+    }
+
+    fn would_cycle(&self, parent: &DependencyIdentity, context: &impl ParseContext) -> bool {
+        let mut pending = vec![parent.clone()];
+        let mut visited = HashSet::new();
+        while let Some(id) = pending.pop() {
+            if id == DependencyIdentity::Table(self.id()) {
+                return true;
+            }
+            if !visited.insert(id.clone()) {
+                continue;
+            }
+            let parents = match id {
+                DependencyIdentity::Table(id) => {
+                    context.get_table_by_id(id).map(|(_, t)| t.parents())
+                }
+                DependencyIdentity::ForeignTable(id) => {
+                    context.foreign_table_by_id(id).map(|t| t.parents())
+                }
+                _ => None,
+            };
+            pending.extend_from_slice(parents.unwrap_or_default());
+        }
+        false
+    }
+}
+
+fn same_attribute(
+    column: &ColumnDefinition,
+    ty: Option<&TypeReference>,
+    declaration: Option<&WithTypmod<TypeReference>>,
+    collation: &DeclarationCollation,
+    context: &impl ParseContext,
+) -> bool {
+    fn modifier(declaration: Option<&WithTypmod<TypeReference>>) -> Option<i32> {
+        declaration?.typmod()
+    }
+    fn explicit_name(collation: &DeclarationCollation) -> Option<&FullName> {
+        collation.lookup()?.resolved_name()
+    }
+    column
+        .get_type()
+        .zip(ty)
+        .is_some_and(|(a, b)| a.same_catalog_type(b, context))
+        && modifier(column.requested_type()) == modifier(declaration)
+        && explicit_name(column.declaration_collation()) == explicit_name(collation)
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{
@@ -919,6 +1225,38 @@ mod tests {
         test_helpers::column_rename,
         test_helpers::ownership::{apply_ownership_sql, ownership_context},
     };
+    #[test]
+    fn inheritance_links_follow_identity_across_catalog_layers() -> testresult::TestResult {
+        use crate::context::dependency::DependencyIdentity;
+        let frozen = column_rename::schema(&[
+            "CREATE TABLE p(i integer CONSTRAINT positive CHECK (i IS NOT NULL))",
+            "CREATE TABLE c(i integer CONSTRAINT positive CHECK (i IS NOT NULL))",
+            "ALTER TABLE c INHERIT p",
+        ])?
+        .freeze();
+        let p = column_rename::name("p");
+        let c = column_rename::name("c");
+        let parent = DependencyIdentity::Table(frozen.get_table_impl(&p).unwrap().id());
+        let child = DependencyIdentity::Table(frozen.get_table_impl(&c).unwrap().id());
+        let mut context = column_rename::child(&frozen);
+        for sql in [
+            "ALTER TABLE p RENAME TO renamed",
+            "ALTER TABLE renamed INHERIT c",
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+        }
+        assert!(!context.problems().is_empty());
+        assert!(context.inheritance_children(&child).is_empty());
+        assert_eq!(
+            context.inheritance_children(&parent),
+            std::slice::from_ref(&child)
+        );
+        let context = apply_ownership_sql(context, "DROP TABLE c")?.into_context();
+        assert!(context.inheritance_children(&parent).is_empty());
+        assert_eq!(frozen.inheritance_children(&parent), [child]);
+        Ok(())
+    }
+
     #[test]
     fn inherited_check_uses_child_identity_in_derived_catalog() -> testresult::TestResult {
         let frozen = column_rename::schema(&[

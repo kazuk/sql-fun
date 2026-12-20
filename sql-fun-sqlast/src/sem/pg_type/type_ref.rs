@@ -52,7 +52,8 @@ impl BoundTypeReference {
 }
 
 impl TypeReference {
-    pub(crate) const fn bound(id: TypeId, array: bool) -> Self {
+    /// Reference a type by its identity in the current catalog lineage.
+    pub const fn bound(id: TypeId, array: bool) -> Self {
         Self::Bound(BoundTypeReference { id, array })
     }
 

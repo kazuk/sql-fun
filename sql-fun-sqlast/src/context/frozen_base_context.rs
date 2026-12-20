@@ -453,6 +453,10 @@ macro_rules! forward_catalog_reads {
         }
 
         impl crate::context::TableInfoRead for $context {
+            fn inheritance_children(&self, parent: &crate::context::dependency::DependencyIdentity) -> &[crate::context::dependency::DependencyIdentity] {
+                crate::context::TableInfoRead::inheritance_children(self.$catalog(), parent)
+            }
+
             fn get_table_by_id(
                 &self,
                 id: crate::sem::TableId,

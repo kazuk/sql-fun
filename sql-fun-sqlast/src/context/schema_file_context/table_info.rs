@@ -172,6 +172,7 @@ impl CatalogDependent for NamedCheck {
 
 #[derive(Clone, Debug, Default)]
 pub struct TableDefinitionCollection {
+    children: std::collections::HashMap<DependencyIdentity, Vec<DependencyIdentity>>,
     definitions: TrieMap<CreateTable>,
     names: Vec<FullName>,
     names_by_id: std::collections::HashMap<TableId, FullName>,
@@ -213,7 +214,40 @@ impl TableDefinitionCollection {
     }
 }
 
+impl SchemaCatalog {
+    pub(super) fn sync_inheritance(
+        &mut self,
+        child: &DependencyIdentity,
+        old: &[DependencyIdentity],
+        new: &[DependencyIdentity],
+    ) {
+        for parent in old.iter().chain(new) {
+            let attach = new.contains(parent);
+            if attach == old.contains(parent) {
+                continue;
+            }
+            let children = self
+                .tables
+                .children
+                .entry(parent.clone())
+                .or_insert_with(|| self.base.inheritance_children(parent).to_vec());
+            if attach {
+                children.push(child.clone());
+            } else {
+                children.retain(|id| id != child);
+            }
+        }
+    }
+}
+
 impl TableInfoRead for SchemaCatalog {
+    fn inheritance_children(&self, parent: &DependencyIdentity) -> &[DependencyIdentity] {
+        self.tables
+            .children
+            .get(parent)
+            .map_or_else(|| self.base.inheritance_children(parent), Vec::as_slice)
+    }
+
     fn get_table_by_id(&self, id: TableId) -> Option<(&FullName, &CreateTable)> {
         let name = match self.tables.names_by_id.get(&id) {
             Some(name) => name,
@@ -271,6 +305,13 @@ impl SchemaFileContext {
             let change =
                 ExtensionMembershipChange::removed(extension, &member, source.source_span());
             self.inner.catalog.apply_extension_membership(&change);
+        }
+        if !table.is_partition() {
+            self.inner.catalog.sync_inheritance(
+                &DependencyIdentity::Table(id),
+                table.parents(),
+                &[],
+            );
         }
         self.inner.catalog.clear_dropped_table_dependencies(&table);
         self.inner.catalog.tables.names_by_id.remove(&id);
@@ -452,6 +493,47 @@ impl SchemaFileContext {
         Ok(())
     }
 
+    fn sync_associations(&mut self, table: &CreateTable, previous: Option<&CreateTable>) {
+        let child = DependencyIdentity::Table(table.id());
+        let old = previous.map_or(&[][..], CreateTable::parents);
+        let kind = if table.is_partition() {
+            DependencyKind::Owned
+        } else {
+            self.inner
+                .catalog
+                .sync_inheritance(&child, old, table.parents());
+            DependencyKind::Normal
+        };
+        let action = DependentTable::registration(table.id(), kind);
+        for parent in old {
+            if !table.parents().contains(parent) {
+                self.unregister_dependency(parent, &child);
+            }
+        }
+        for parent in table.parents() {
+            if !old.contains(parent) {
+                self.register_dependency(parent.clone(), action.clone());
+            }
+        }
+        let type_target = |table: Option<&CreateTable>| {
+            self.inner
+                .catalog
+                .catalog_type_dependency(table?.of_type()?)
+        };
+        let old_type = type_target(previous);
+        let new_type = type_target(Some(table));
+        if old_type != new_type {
+            if let Some(target) = old_type
+                && !table.partition_modifier_dependencies().contains(&target)
+            {
+                self.unregister_dependency(&target, &child);
+            }
+            if let Some(target) = new_type {
+                self.register_dependency(target, action);
+            }
+        }
+    }
+
     fn sync_table_method(&mut self, table: &CreateTable, previous: Option<&str>) {
         if previous == table.access_method() {
             return;
@@ -549,6 +631,7 @@ impl SchemaFileContext {
         table.record_added_sequences(alter_table.addition_sequences());
         self.apply_activation_effects(alter_table)?;
         if self.dialect() == Dialect::postgres() {
+            self.sync_associations(&table, Some(&previous_table));
             self.sync_table_method(&table, previous_table.access_method());
             self.inner.catalog.update_column_types(
                 table.id(),
@@ -945,26 +1028,13 @@ impl TableInfoWrite for SchemaFileContext {
         self.inner.catalog.register_created_expressions(name)?;
         self.register_new_foreign_keys(table, None);
         if self.dialect() == Dialect::postgres() {
+            self.sync_associations(table, None);
             self.sync_table_method(table, None);
             for target in table.partition_modifier_dependencies() {
                 self.register_dependency(
                     target,
                     DependentTable::registration(table.id(), DependencyKind::Normal),
                 );
-            }
-            let kind = if table.is_partition() {
-                DependencyKind::Owned
-            } else {
-                DependencyKind::Normal
-            };
-            let action = DependentTable::registration(table.id(), kind);
-            for parent in table.parents() {
-                self.register_dependency(parent.clone(), action.clone());
-            }
-            if let Some(ty) = table.of_type()
-                && let Some(target) = self.inner.catalog.catalog_type_dependency(ty)
-            {
-                self.register_dependency(target, action);
             }
             self.inner.catalog.register_table_column_types(table);
         }
@@ -1118,6 +1188,46 @@ mod alter_table_application_tests {
                 .len(),
             1
         );
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_inheritance_preserves_both_directions_without_diagnostics() -> testresult::TestResult
+    {
+        use crate::context::{BaseParseContext, dependency::DependencyIdentity};
+        use crate::{sem::TableAlterRequest, test_helpers::serial};
+        let mut context = schema_creation::apply(
+            serial::context(),
+            "CREATE TABLE p(a integer); CREATE TABLE c(a integer);",
+        )?;
+        let name = FullName::with_schema("public", "c");
+        let parent = DependencyIdentity::Table(
+            context
+                .get_table_impl(&FullName::with_schema("public", "p"))
+                .unwrap()
+                .id(),
+        );
+        let child = DependencyIdentity::Table(context.get_table_impl(&name).unwrap().id());
+        let statement =
+            public_analysis::statement("ALTER TABLE c INHERIT p, INHERIT p", Dialect::postgres());
+        let StatementNode::AlterRelation(syntax) = statement.node() else {
+            panic!("ALTER TABLE");
+        };
+        let mut layer = context.alter_layer();
+        layer.begin_parameter_type_analysis();
+        let source = source_span();
+        let request = TableAlterRequest::new(syntax, Some(&source), false);
+        let ast = request.analyze(&mut layer, &context)?;
+        assert!(!layer.analysis_state_mut().take_problems().is_empty());
+        let ast = layer.finish_analysis(Ok(ast))?;
+        drop(layer);
+        assert!(matches!(
+            context.apply_alter_table(ast.alter_table_statement().unwrap()),
+            Err(AlterTableApplicationError::Rejected)
+        ));
+        assert!(context.get_table_impl(&name).unwrap().parents().is_empty());
+        assert!(context.inheritance_children(&parent).is_empty());
+        assert!(!context.dependency_targets(&child).contains(&parent));
         Ok(())
     }
 

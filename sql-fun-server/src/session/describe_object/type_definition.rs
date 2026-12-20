@@ -269,8 +269,27 @@ impl DescribeTarget for TypeTarget<'_> {
     }
 
     fn dependents(&self) -> DescribeMetadata<Vec<DescribeReference>> {
-        // The catalog cannot enumerate general named-type dependents yet (#1461).
-        DescribeMetadata::NotRetained
+        if !matches!(self.definition, TypeDefinition::CompositeType(_)) {
+            return DescribeMetadata::NotRetained;
+        }
+        let Some(id) = self.catalog.type_id_impl(self.name) else {
+            return DescribeMetadata::NotRetained;
+        };
+        let target = DependencyIdentity::Type(TypeReference::bound(id, false));
+        retained_subset(
+            self.catalog
+                .registered_dependents(&target)
+                .iter()
+                .map(::sql_fun_sqlast::context::dependency::DependencyRegistration::dependent)
+                .filter(|id| {
+                    matches!(
+                        id,
+                        DependencyIdentity::Table(_) | DependencyIdentity::TableColumn(..)
+                    )
+                })
+                .filter_map(|id| reference(self.catalog, id))
+                .collect(),
+        )
     }
 }
 

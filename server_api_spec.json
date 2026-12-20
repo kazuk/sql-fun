@@ -8903,13 +8903,37 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "inheritance_parents": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "inheritance_children": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "of_type": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DescribeTypeReference"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
                 "indexes",
                 "serial_sequences",
                 "triggers",
-                "rules"
+                "rules",
+                "inheritance_parents",
+                "inheritance_children"
               ]
             },
             "DescribeTableDefinition": {

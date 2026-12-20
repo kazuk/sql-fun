@@ -7,7 +7,9 @@ mod generated_sequences;
 pub(crate) mod relation;
 pub use self::column_def::{ColumnCollation, ColumnDefinition};
 pub(crate) use self::generated_sequences::GeneratedSequences;
-pub use self::relation::{RangeComponent, TablePartitionBound};
+pub use self::relation::{
+    InheritanceChange, RangeComponent, TablePartitionBound, TypedTableChange,
+};
 use crate::{
     ast::{CreateTableMode, Dialect},
     context::{GetSourcePathWithSpan, ParseContext, dependency::DependencyIdentity},
@@ -1264,6 +1266,8 @@ impl CreateTable {
                         self.apply_added_constraint(constraint)?;
                     }
                 }
+                AlterObjSubCommand::Inheritance(change) => self.change_parent(change),
+                AlterObjSubCommand::TypedTable(change) => self.change_of_type(change),
                 AlterObjSubCommand::DropCluster => self.cluster_on = None,
                 AlterObjSubCommand::DropOids => (),
                 AlterObjSubCommand::SetUnlogged(value) => self.set_unlogged(*value),

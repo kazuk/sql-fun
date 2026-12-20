@@ -1,3 +1,4 @@
+use crate::context::dependency::DependencyIdentity;
 use crate::{
     names::FullName,
     sem::{AlterTable, AnalysisError, CreateTable, DropTable, SemAst, TableAlterRequest, TableId},
@@ -5,6 +6,11 @@ use crate::{
 
 /// get table definition
 pub trait TableInfoRead {
+    /// Direct inheritance children, excluding partition attachments.
+    fn inheritance_children(&self, _parent: &DependencyIdentity) -> &[DependencyIdentity] {
+        &[]
+    }
+
     /// Resolve a visible table identity in the effective catalog.
     fn get_table_by_id(&self, _id: TableId) -> Option<(&FullName, &CreateTable)> {
         None

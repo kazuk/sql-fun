@@ -11,6 +11,25 @@ validation. A rejected statement leaves the previous schema visible to later
 statements, including dependent objects. An alteration skipped by a supported
 existence clause leaves the catalog and history unchanged.
 
+### Inheritance and typed tables
+
+PostgreSQL `INHERIT parent` requires the child to have compatible columns
+and inheritable constraints already. The child can have additional columns.
+Duplicate parents and inheritance cycles are rejected. `NO INHERIT parent`
+removes a direct association and leaves the columns, constraints and other
+parents in place. Recursive changes to descendants are tracked in
+[#546](https://github.com/kazuk/sql-fun/issues/546).
+
+`OF composite_type` associates a table with a composite type whose fields
+match the table columns in order. A second `OF` can replace that type.
+`NOT OF` removes the association from a typed table and retains its columns.
+Inspect the [table links](../../cli/describe-object/table.md) to check the
+current associations.
+
+For tables originally created with `CREATE TABLE OF`, missing field length
+or collation information can lead to incorrect compatibility results even
+after `NOT OF` ([#1740](https://github.com/kazuk/sql-fun/issues/1740)).
+
 ### Column defaults
 
 For ordinary PostgreSQL columns, `ALTER COLUMN SET DEFAULT` replaces the
@@ -493,7 +512,6 @@ The analysis-only capabilities above do not imply catalog application support.
 | Operation | Missing behavior | Tracking issue |
 | --- | --- | --- |
 | DROP COLUMN | SQLite catalog application and complete dependent catalog changes; standalone analysis is described above | [#1076](https://github.com/kazuk/sql-fun/issues/1076) |
-| INHERIT / NO INHERIT and OF / NOT OF | Inheritance and typed-table associations | [#536](https://github.com/kazuk/sql-fun/issues/536) |
 | ATTACH / DETACH PARTITION and DETACH PARTITION FINALIZE | Bounds, concurrency and parent/child relationships | [#539](https://github.com/kazuk/sql-fun/issues/539) |
 | ADD / SET / DROP IDENTITY | Identity-column transitions and sequence options | [#540](https://github.com/kazuk/sql-fun/issues/540) |
 

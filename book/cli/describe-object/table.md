@@ -56,6 +56,16 @@ Read `privileges` for the table and `row_type_privileges` for its row
 type. The `links` object groups related IDs by `indexes`,
 `serial_sequences`, `triggers` and `rules`.
 
+Use `links.inheritance_parents` for direct parent resource IDs in declaration
+order and `links.inheritance_children` for direct child IDs. Both use
+`table:` IDs, including for foreign tables. Empty lists indicate no direct
+links. Partition attachments are separate. A foreign table returns partial
+children information including columns and inheritance links.
+
+For a typed table, `links.of_type` is a type reference. Use its
+`resource_id` to inspect the composite type. A new `OF` replaces that
+reference and `NOT OF` returns it to null.
+
 ## History and relationships
 
 Creation requires a retained source range. Applied ALTER locations

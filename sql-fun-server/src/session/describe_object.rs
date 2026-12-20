@@ -104,6 +104,10 @@ fn describe(
                 &cast::CastTarget::new(catalog, source, target, definition),
             ))
         }
+        (ResourceKey::Table(_), ResolvedTarget::ForeignTable(definition)) => Some(assemble(
+            wire,
+            &table::ForeignTableTarget::new(catalog, definition),
+        )),
         (ResourceKey::Table(name), ResolvedTarget::Table(table)) => {
             Some(assemble(wire, &TableTarget::new(catalog, name, table)))
         }
@@ -851,6 +855,107 @@ mod tests {
             "operator-class:public.my%2Eclass:test%2Eam"
         );
         assert!(describe(catalog, object.resource_id()).is_ok());
+    }
+
+    #[tokio::test]
+    async fn describe_table_associations() {
+        let project = SchemaProject::new();
+        std::fs::write(
+            project.builtin_sql(),
+            r"
+            CREATE FOREIGN DATA WRAPPER wrapper;
+            CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
+            CREATE FOREIGN TABLE public.remote_parent (a int4) SERVER srv;
+            CREATE TABLE public.local_child () INHERITS (public.remote_parent);
+            CREATE TABLE public.p (a int4);
+            CREATE TABLE public.q (a int4);
+            CREATE TABLE public.c () INHERITS (public.p);
+            CREATE TABLE public.d () INHERITS (public.q, public.p);
+            ALTER TABLE public.c INHERIT public.q;
+            ALTER TABLE public.c NO INHERIT public.p;
+            CREATE TYPE public.t AS (a int4);
+            CREATE TYPE public.u AS (a int4);
+            CREATE TABLE public.x (a int4);
+            ALTER TABLE public.x OF public.t;
+            ALTER TABLE public.x OF public.u;
+            CREATE TABLE public.y OF public.t;
+            ALTER TABLE public.y NOT OF;
+        ",
+        )
+        .unwrap();
+        let service = project.service();
+        let before = project.initialized_schema(&service).await;
+        let schema = project
+            .initialized_schema_with_sql(
+                &service,
+                "
+            ALTER TABLE public.c NO INHERIT public.q, NO INHERIT public.p;
+            ALTER TABLE public.x NOT OF, NOT OF;
+        ",
+            )
+            .await;
+        assert!(
+            !schema
+                .analysis()
+                .diagnostics()
+                .iter()
+                .all(|layer| layer.problems().is_empty())
+        );
+        let description = |catalog: &dyn BaseParseContext, id: &str| {
+            ::serde_json::to_value(describe(catalog, id).unwrap_or_else(|_| panic!("missing {id}")))
+                .unwrap()
+        };
+        let read = |id: &str| description(schema.base_context(), id);
+        for id in [
+            "table:public.c",
+            "table:public.q",
+            "table:public.p",
+            "table:public.x",
+            "type:public.u",
+        ] {
+            assert_eq!(description(before.base_context(), id), read(id));
+        }
+        let links = |id: &str| read(id)["definition"]["children"]["value"]["links"].clone();
+        assert_eq!(
+            links("table:public.d")["inheritance_parents"],
+            ::serde_json::json!(["table:public.q", "table:public.p"])
+        );
+        assert_eq!(
+            links("table:public.c")["inheritance_parents"],
+            ::serde_json::json!(["table:public.q"])
+        );
+        assert_eq!(
+            links("table:public.p")["inheritance_children"],
+            ::serde_json::json!(["table:public.d"])
+        );
+        assert_eq!(
+            links("table:public.q")["inheritance_children"],
+            ::serde_json::json!(["table:public.d", "table:public.c"])
+        );
+        assert_eq!(
+            links("table:public.x")["of_type"]["resource_id"],
+            "type:public.u"
+        );
+        let has = |id, category: &str, target| {
+            read(id)[category]["value"]
+                .as_array()
+                .is_some_and(|refs| refs.iter().any(|item| item["resource_id"] == target))
+        };
+        assert!(has("type:public.u", "dependents", "table:public.x"));
+        assert!(!has("type:public.t", "dependents", "table:public.x"));
+        assert!(!has("type:public.t", "dependents", "table:public.y"));
+        assert!(has("table:public.x", "dependencies", "type:public.u"));
+        assert!(has("table:public.q", "dependents", "table:public.c"));
+        assert!(!has("table:public.p", "dependents", "table:public.c"));
+        assert_eq!(
+            links("table:public.remote_parent")["inheritance_children"],
+            ::serde_json::json!(["table:public.local_child"])
+        );
+        assert_eq!(
+            links("table:public.local_child")["inheritance_parents"],
+            ::serde_json::json!(["table:public.remote_parent"])
+        );
+        assert!(links("table:public.y")["of_type"].is_null());
     }
 
     struct RetainedTable;

@@ -868,7 +868,8 @@ mod tests {
         CREATE INDEX pi ON public.p(i);
         CREATE FUNCTION public.audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
         CREATE TRIGGER audit BEFORE INSERT ON public.p FOR EACH ROW EXECUTE FUNCTION public.audit();
-        CREATE TABLE public.c(i int4);
+        CREATE TABLE public.c(i int4) PARTITION BY LIST(i);
+        CREATE TABLE public.leaf PARTITION OF public.c FOR VALUES IN (1);
         ALTER TABLE public.p ATTACH PARTITION public.c FOR VALUES IN (1);
         ",
         )
@@ -918,6 +919,7 @@ mod tests {
         for (id, parent) in [
             (index, "index:public.pi"),
             (trigger, "trigger:public.p:public.audit"),
+            ("trigger:public.leaf:public.audit", trigger),
         ] {
             assert_eq!(
                 read(attached, id)["definition"]["attributes"]["value"]["partition_parent"]["resource_id"],
@@ -930,6 +932,32 @@ mod tests {
                 .is_null()
         );
         assert!(describe(detached, trigger).is_err());
+        assert!(describe(detached, "trigger:public.leaf:public.audit").is_err());
+        let conflict = project
+            .initialized_schema_with_sql(
+                &service,
+                               "
+                ALTER TABLE public.p DETACH PARTITION public.c;
+                CREATE TRIGGER audit BEFORE INSERT ON public.leaf FOR EACH ROW EXECUTE FUNCTION public.audit();
+                ALTER TABLE public.p ATTACH PARTITION public.c FOR VALUES IN (1);
+                ",
+                           )
+                           .await;
+        let catalog = conflict.base_context();
+        assert!(
+            conflict
+                .analysis()
+                .diagnostics()
+                .iter()
+                .any(|layer| !layer.problems().is_empty())
+        );
+        assert!(links(catalog, "table:public.c")["partition_parent"].is_null());
+        assert!(describe(catalog, trigger).is_err());
+        assert!(
+            read(catalog, "trigger:public.leaf:public.audit")["definition"]["attributes"]["value"]
+                ["partition_parent"]
+                .is_null()
+        );
     }
 
     #[tokio::test]

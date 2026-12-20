@@ -360,11 +360,18 @@ impl ForeignTableDefinition {
             }
             return Ok(None);
         }
+        let effective;
+        let constraints;
         let (id, source, checks) = if let Some(table) = context.get_table_impl(&key) {
+            effective = table.effective_columns(context);
+            constraints = table.effective_constraints(context)?;
             (
                 DependencyIdentity::Table(table.id()),
-                table.declared_columns(),
-                table.checks().collect::<Vec<_>>(),
+                effective.as_ref(),
+                constraints
+                    .iter()
+                    .filter_map(|c| c.as_check())
+                    .collect::<Vec<_>>(),
             )
         } else if let Some(table) = context.foreign_table(&key) {
             (

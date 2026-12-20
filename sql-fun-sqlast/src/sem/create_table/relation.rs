@@ -6,10 +6,11 @@ use crate::{
         ddl::{AlterDefinition, AlterOperation, PostgresAlterCommand},
     },
     context::{ParseContext, TableInfoRead, dependency::DependencyIdentity},
-    names::{ColumnName, FullName, OperatorName, TableName},
+    names::{AliasName, ColumnName, FullName, OperatorName, TableName},
     sem::{
         AlterObjSubCommand, AnalysisError, AnalysisProblem, ArithExpr, CheckConstraint,
-        ColumnCollection, ColumnConstraint, ColumnDefinition, CommonType, Constraint, CreateTable,
+        ColumnCollection, ColumnConstraint, ColumnConstraintTrait, ColumnDefinition,
+        ColumnNullabilityConstraint, ColumnReferenceExpr, CommonType, Constraint, CreateTable,
         DeclarationCollation, DistinctExpr, IndexStorageChange, IndexStorageParameter,
         ScalarAnalysisContext, SemScalarExpr, TableExpression, TableId, TriggerGranularity,
         TriggerIdentity, TypeDefinition, TypeReference, WithTypmod,
@@ -44,6 +45,47 @@ pub enum TablePartitionBound<'a> {
 }
 
 impl<'a> RangeComponent<'a> {
+    // Each key compares strictly unless all preceding keys matched. A trailing
+    // sentinel decides whether equality at the preceding key is sufficient.
+    fn endpoint(
+        keys: &[SemScalarExpr],
+        tuple: &[Self],
+        lower: bool,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<SemScalarExpr>, AnalysisError> {
+        let mut suffix = None;
+        let mut inclusive = lower;
+        for (key, component) in keys.iter().zip(tuple).rev() {
+            let Self::Expression(value) = component else {
+                inclusive = matches!(component, Self::MinValue) == lower;
+                continue;
+            };
+            let compare = |op: &str, context: &mut _| {
+                ArithExpr::build_op(
+                    context,
+                    &OperatorName::from_parts(None, op),
+                    Some(key.clone()),
+                    Some((*value).clone()),
+                )
+                .map(|(expr, _)| expr)
+            };
+            let op = match (lower, inclusive && suffix.is_none()) {
+                (true, true) => ">=",
+                (true, false) => ">",
+                (false, true) => "<=",
+                (false, false) => "<",
+            };
+            let strict = compare(op, context)?;
+            suffix = Some(if let Some(rest) = suffix {
+                let equal = compare("=", context)?;
+                SemScalarExpr::logical_or(&[strict, SemScalarExpr::logical_and(&[equal, rest])])
+            } else {
+                strict
+            });
+        }
+        Ok(suffix)
+    }
+
     const fn min_value() -> Self {
         Self::MinValue
     }
@@ -764,9 +806,17 @@ impl CreateTable {
         &mut self,
         context: &mut impl ParseContext,
     ) -> Result<(), AnalysisError> {
+        let conflict = self.partition_check_conflict(context)?;
         let Some(relation) = &mut self.relation else {
             return Ok(());
         };
+        if let Some(message) = conflict {
+            context.report_analysis_problem(AnalysisProblem::query_analysis(
+                QueryAnalysisStage::Analysis,
+                &message,
+            ))?;
+            relation.failures.push(message);
+        }
         if relation.strategy.is_none() {
             return Ok(());
         }
@@ -823,6 +873,13 @@ impl CreateTable {
             constraints,
             mut relation,
         } = InheritedRow::resolve(ast.extras(), ast.temporary(), &overrides, context)?;
+        if ast.is_partition() {
+            // The copied row supplies the shape. Nullability follows the current
+            // ancestry, while declarations below belong to the child itself.
+            for column in &mut columns.0 {
+                column.clear_partition_nullability();
+            }
+        }
         for constraint in constraints {
             self.record_declared_constraint(&constraint)?;
         }
@@ -930,6 +987,66 @@ fn inline_checks(columns: &ColumnCollection) -> impl Iterator<Item = CheckConstr
         .map(CheckConstraint::from_foreign_inline)
 }
 
+// Rebind an already validated expression without a diagnostic-producing
+// ParseContext. This is also used by read-only frozen catalog lookups.
+struct PartitionRow {
+    id: TableId,
+    alias: AliasName,
+    columns: ColumnCollection,
+}
+impl PartitionRow {
+    fn new(table: &CreateTable) -> Self {
+        Self {
+            id: table.id(),
+            alias: AliasName::from(table.name().full_name().name().as_str()),
+            columns: table.declared_columns().check_scope_columns(),
+        }
+    }
+    fn merge_check(
+        &mut self,
+        check: CheckConstraint,
+        local: &[CheckConstraint],
+        result: &mut Vec<Constraint>,
+    ) -> Result<(), AnalysisError> {
+        let mut check = self.bind(check)?;
+        for existing in result.iter().filter_map(Constraint::as_check).chain(local) {
+            if existing.same_inherited_check(&check)
+                && !existing.no_inherit()
+                && (!check.validated() || existing.validated())
+            {
+                return Ok(());
+            }
+            if !check.name().is_empty() && existing.name() == check.name() {
+                check.disallow();
+            }
+        }
+        result.push(Constraint::Check(check));
+        Ok(())
+    }
+
+    fn bind(&mut self, mut check: CheckConstraint) -> Result<CheckConstraint, AnalysisError> {
+        check.bind_child(self.id);
+        check.walk(self)?;
+        Ok(check)
+    }
+}
+impl SemanticVisitorMut for PartitionRow {
+    fn walk_source_column_values(&self) -> bool {
+        false
+    }
+    fn expression(&mut self, expr: &mut SemScalarExpr) -> Result<(), AnalysisError> {
+        if let SemScalarExpr::ColumnRef(reference) = expr {
+            let name = reference.get_column_name();
+            let Some(column) = self.columns.get_column_def(name) else {
+                return AnalysisError::raise_unexpected_input("missing partition CHECK column");
+            };
+            *reference =
+                ColumnReferenceExpr::table_column(&self.alias, name, self.id, Some(column), false);
+        }
+        Ok(())
+    }
+}
+
 /// A retained partition request, including unresolved targets.
 #[derive(Debug, Clone)]
 pub struct PartitionChange {
@@ -1028,7 +1145,7 @@ impl PartitionChange {
         for name in parent.triggers().names() {
             if let Some(t) = context.trigger(&TriggerIdentity::on_table(parent.id(), name))
                 && t.granularity() == TriggerGranularity::Row
-                && child.triggers().names().contains(name)
+                && child.partition_trigger_conflict(name, context)
             {
                 return Ok(Some(format!("trigger {name} already exists on partition")));
             }
@@ -1068,18 +1185,33 @@ impl CreateTable {
         }
         Ok(())
     }
-    fn has_default_partition(&self, context: &impl ParseContext) -> bool {
+    fn partition_trigger_conflict(&self, name: &FullName, context: &impl ParseContext) -> bool {
+        if context
+            .trigger(&TriggerIdentity::on_table(self.id(), name))
+            .is_some()
+        {
+            return true;
+        }
+        self.direct_partitions(context)
+            .any(|table| table.partition_trigger_conflict(name, context))
+    }
+    fn direct_partitions<'a>(
+        &self,
+        context: &'a impl TableInfoRead,
+    ) -> impl Iterator<Item = &'a Self> {
         context
             .partition_children(&DependencyIdentity::Table(self.id()))
             .iter()
-            .any(|key| {
-                let DependencyIdentity::Table(id) = key else {
-                    return false;
+            .filter_map(|id| {
+                let DependencyIdentity::Table(id) = id else {
+                    return None;
                 };
-                context.get_table_by_id(*id).is_some_and(|(_, child)| {
-                    matches!(child.partition_bound(), Some(TablePartitionBound::Default))
-                })
+                Some(context.get_table_by_id(*id)?.1)
             })
+    }
+    fn has_default_partition(&self, context: &impl ParseContext) -> bool {
+        self.direct_partitions(context)
+            .any(|child| matches!(child.partition_bound(), Some(TablePartitionBound::Default)))
     }
     pub(crate) fn rebind_partition_expression(
         &self,
@@ -1092,38 +1224,137 @@ impl CreateTable {
             context,
         })
     }
-    /// Local constraints plus CHECK constraints supplied by direct and indirect partition parents.
+    fn partition_ancestors<'a>(
+        &'a self,
+        context: &'a (impl TableInfoRead + ?Sized),
+    ) -> impl Iterator<Item = &'a Self> {
+        std::iter::successors(Some(self), move |table| {
+            let DependencyIdentity::Table(id) = table.partition_parent()? else {
+                return None;
+            };
+            Some(context.get_table_by_id(*id)?.1)
+        })
+        .skip(1)
+    }
+
+    fn inheritable_not_null(&self, name: &ColumnName) -> Option<ColumnNullabilityConstraint> {
+        let column = self.get_column_def(name)?;
+        let explicit = self.constraints.values().find_map(|c| match c {
+            Constraint::NotNull(n, true) if n.column_name() == name => Some(n),
+            _ => None,
+        });
+        let declared = match explicit {
+            Some(n) => Some(n),
+            None => column
+                .constraints()
+                .iter()
+                .filter_map(ColumnConstraint::as_nullability)
+                .find(|n| n.is_not_null()),
+        };
+        if let Some(n) = declared {
+            if n.no_inherit() {
+                return None;
+            }
+            return Some(n.clone());
+        }
+        if column.is_not_null() == Some(true) {
+            return Some(ColumnNullabilityConstraint::new(
+                self.name(),
+                name,
+                true,
+                None,
+                None,
+            ));
+        }
+        None
+    }
+
+    /// Column metadata including the current partition ancestors' NOT NULL constraints.
+    pub fn effective_columns<'a>(
+        &'a self,
+        context: &(impl TableInfoRead + ?Sized),
+    ) -> std::borrow::Cow<'a, ColumnCollection> {
+        let mut columns = std::borrow::Cow::Borrowed(self.declared_columns());
+        for parent in self.partition_ancestors(context) {
+            for (name, _) in parent.declared_columns().named_columns() {
+                if parent
+                    .inheritable_not_null(name)
+                    .is_some_and(|n| n.is_validated())
+                    && let Some(column) = columns.to_mut().get_column_mut(name)
+                {
+                    column.set_not_null(Some(true));
+                }
+            }
+        }
+        columns
+    }
+
+    /// Local constraints and inherited declarations bound to this table.
+    /// Incompatible same-name checks remain visible as rejected constraints.
     pub fn effective_constraints(
         &self,
         context: &(impl TableInfoRead + ?Sized),
-    ) -> Vec<Constraint> {
+    ) -> Result<Vec<Constraint>, AnalysisError> {
         let mut result = self
             .named_constraints()
             .into_iter()
             .map(|(_, c)| c.clone())
             .collect::<Vec<_>>();
-        let mut parent = self.partition_parent();
-        while let Some(DependencyIdentity::Table(id)) = parent {
-            let Some((_, table)) = context.get_table_by_id(*id) else {
-                break;
-            };
-            for check in table
-                .checks()
-                .cloned()
-                .chain(inline_checks(table.declared_columns()))
-                .filter(|c| !c.no_inherit())
-            {
-                if !result.iter().any(|c| c.name() == check.name())
-                    && !inline_checks(self.declared_columns()).any(|c| c.name() == check.name())
+        if !self.is_partition() {
+            return Ok(result);
+        }
+        let mut row = PartitionRow::new(self);
+        let local = inline_checks(self.declared_columns())
+            .map(|c| row.bind(c))
+            .collect::<Result<Vec<_>, _>>()?;
+        for parent in self.partition_ancestors(context) {
+            for (name, _) in parent.declared_columns().named_columns() {
+                if self.inheritable_not_null(name).is_none()
+                    && !result.iter().any(
+                        |c| matches!(c, Constraint::NotNull(n, true) if n.column_name() == name),
+                    )
+                    && let Some(n) = parent.inheritable_not_null(name)
                 {
-                    result.push(Constraint::Check(check));
+                    result.push(Constraint::NotNull(n.for_partition(self.name()), true));
                 }
             }
-            parent = table.partition_parent();
+            for check in parent
+                .checks()
+                .cloned()
+                .chain(inline_checks(parent.declared_columns()))
+                .filter(|c| !c.no_inherit())
+            {
+                row.merge_check(check, &local, &mut result)?;
+            }
         }
         result.sort_by(|a, b| a.name().cmp(b.name()));
-        result
+        Ok(result)
     }
+
+    pub(crate) fn partition_check_conflict(
+        &self,
+        context: &impl TableInfoRead,
+    ) -> Result<Option<String>, AnalysisError> {
+        if self.is_partition() {
+            for constraint in self.effective_constraints(context)? {
+                if let Constraint::Check(check) = constraint
+                    && !check.can_apply()
+                {
+                    return Ok(Some(format!(
+                        "incompatible partition CHECK {}",
+                        check.name()
+                    )));
+                }
+            }
+        }
+        for child in self.direct_partitions(context) {
+            if let Some(message) = child.partition_check_conflict(context)? {
+                return Ok(Some(message));
+            }
+        }
+        Ok(None)
+    }
+
     // PostgreSQL before 19 leaves a local CHECK after concurrent detach.
     // Preserve semantic operands without evaluating the boundary expressions.
     pub(crate) fn retain_detach_check(
@@ -1151,18 +1382,16 @@ impl CreateTable {
                 }
                 SemScalarExpr::logical_or(&terms)
             }
-            Some(TablePartitionBound::Range(lower, upper)) if keys.len() == 1 => {
-                let mut terms = vec![SemScalarExpr::null_test(key, true)];
-                for (endpoint, op) in [(lower, ">="), (upper, "<")] {
-                    if let [RangeComponent::Expression(value)] = endpoint.as_slice() {
-                        let name = OperatorName::from_parts(None, op);
-                        let (expr, _) = ArithExpr::build_op(
-                            context,
-                            &name,
-                            Some(key.clone()),
-                            Some((*value).clone()),
-                        )?;
-                        terms.push(expr);
+            Some(TablePartitionBound::Range(lower, upper)) => {
+                let mut terms = keys
+                    .iter()
+                    .map(|key| SemScalarExpr::null_test(key, true))
+                    .collect::<Vec<_>>();
+                for (tuple, is_lower) in [(&lower, true), (&upper, false)] {
+                    if let Some(predicate) =
+                        RangeComponent::endpoint(&keys, tuple, is_lower, context)?
+                    {
+                        terms.push(predicate);
                     }
                 }
                 SemScalarExpr::logical_and(&terms)
@@ -1172,7 +1401,9 @@ impl CreateTable {
         let Some((table, _)) = context.get_table_by_id(self.id()) else {
             return Ok(());
         };
-        let name = if let Some(column) = key.index_column_name() {
+        let name = if keys.len() == 1
+            && let Some(column) = key.index_column_name()
+        {
             self.choose_column_constraint_name(context, table, column, "check")
         } else {
             format!("{}_check", table.local_name())
@@ -1180,21 +1411,24 @@ impl CreateTable {
         let check = CheckConstraint::analyze(context, Some(self.id()), &name, &predicate)?;
         self.record_declared_constraint(&Constraint::Check(check))
     }
-    pub(crate) fn materialize_partition_checks(
+    pub(crate) fn materialize_partition_constraints(
         &mut self,
-        context: &mut impl ParseContext,
+        context: &impl TableInfoRead,
     ) -> Result<(), AnalysisError> {
-        for constraint in self.effective_constraints(context) {
-            if let Constraint::Check(mut check) = constraint
-                && !self.has_constraint_name(check.name())
-            {
-                check.bind_child(self.id());
-                let scope = ScalarAnalysisContext::declared_table(self, self.name());
-                check.walk(&mut ChildRow {
-                    scope: &scope,
-                    context,
-                })?;
-                self.record_declared_constraint(&Constraint::Check(check))?;
+        for constraint in self.effective_constraints(context)? {
+            match &constraint {
+                Constraint::Check(check)
+                    if !self.checks().any(|local| local.same_inherited_check(check)) =>
+                {
+                    self.record_declared_constraint(&constraint)?
+                }
+                Constraint::NotNull(n, true)
+                    if self.inheritable_not_null(n.column_name()).is_none() =>
+                {
+                    self.apply_not_null_constraint(&constraint);
+                    self.record_declared_constraint(&constraint)?;
+                }
+                _ => {}
             }
         }
         Ok(())
@@ -1232,10 +1466,86 @@ mod partition_changes {
         let c = column_rename::name("c");
         let child = context.get_table_impl(&c).unwrap();
         assert!(child.checks().next().is_none());
-        assert_eq!(child.effective_constraints(&context).len(), 1);
+        use crate::sem::{Constraint, SemScalarExpr};
+        let constraints = child.effective_constraints(&context)?;
+        let [Constraint::Check(check)] = constraints.as_slice() else {
+            panic!("one inherited check")
+        };
+        assert_eq!(check.table_id(), Some(child.id()));
+        let SemScalarExpr::NullTest(test) = check.expression() else {
+            panic!("null test")
+        };
+        assert_eq!(
+            test.argument().table_column_reference().unwrap().table_id(),
+            child.id()
+        );
         context = apply_ownership_sql(context, "ALTER TABLE p DETACH PARTITION c")?.into_context();
         let child = context.get_table_impl(&c).unwrap();
         assert_eq!(child.checks().next().unwrap().table_id(), Some(child.id()));
+        Ok(())
+    }
+    #[test]
+    fn partition_nullability_tracks_parent_changes() -> testresult::TestResult {
+        use crate::{names::ColumnName, sem::Constraint};
+        let mut context = column_rename::schema(&[
+            "CREATE TABLE p(i integer NOT NULL) PARTITION BY LIST(i)",
+            "CREATE TABLE c PARTITION OF p FOR VALUES IN (1) PARTITION BY LIST(i)",
+            "CREATE TABLE d PARTITION OF c FOR VALUES IN (1)",
+        ])?;
+        let d = column_rename::name("d");
+        let i = ColumnName::from("i");
+        for (sql, required) in [
+            ("ALTER TABLE p ALTER i DROP NOT NULL", false),
+            ("ALTER TABLE p ALTER i SET NOT NULL", true),
+            ("ALTER TABLE p DETACH PARTITION c", true),
+            ("ALTER TABLE p ALTER i DROP NOT NULL", true),
+        ] {
+            context = apply_ownership_sql(context, sql)?.into_context();
+            assert!(
+                context.problems().is_empty(),
+                "{sql}: {:?}",
+                context.problems()
+            );
+            let leaf = context.get_table_impl(&d).unwrap();
+            assert_eq!(
+                leaf.effective_columns(&context)
+                    .get_column_def(&i)
+                    .unwrap()
+                    .is_not_null()
+                    == Some(true),
+                required,
+                "{sql}"
+            );
+            assert_eq!(
+                leaf.effective_constraints(&context)?
+                    .iter()
+                    .any(|c| matches!(c, Constraint::NotNull(..))),
+                required
+            );
+        }
+        Ok(())
+    }
+    #[test]
+    fn partition_check_conflict_rejects_parent_change() -> testresult::TestResult {
+        let context = column_rename::schema(&[
+            "CREATE TABLE p(i integer) PARTITION BY LIST(i)",
+            "CREATE TABLE c(i integer,CONSTRAINT positive CHECK (i IS NOT NULL))",
+            "ALTER TABLE p ATTACH PARTITION c FOR VALUES IN (1)",
+        ])?;
+        let context = apply_ownership_sql(
+            context,
+            "ALTER TABLE p ADD CONSTRAINT positive CHECK (i IS NULL)",
+        )?
+        .into_context();
+        assert!(!context.problems().is_empty());
+        assert!(
+            context
+                .get_table_impl(&column_rename::name("p"))
+                .unwrap()
+                .checks()
+                .next()
+                .is_none()
+        );
         Ok(())
     }
     #[test]
@@ -1519,9 +1829,9 @@ impl CreateTable {
                     return Ok(Some("invalid inheritance parent".into()));
                 }
                 (
-                    table.declared_columns(),
+                    table.effective_columns(context),
                     table
-                        .effective_constraints(context)
+                        .effective_constraints(context)?
                         .into_iter()
                         .filter_map(|c| {
                             if let Constraint::Check(check) = c {
@@ -1537,11 +1847,14 @@ impl CreateTable {
                 let table = context.foreign_table_by_id(*parent).ok_or_else(|| {
                     AnalysisError::unexpected_input_error("resolved foreign parent")
                 })?;
-                (table.columns(), table.checks().to_vec())
+                (
+                    std::borrow::Cow::Borrowed(table.columns()),
+                    table.checks().to_vec(),
+                )
             }
             _ => return AnalysisError::raise_unexpected_input("inheritance parent"),
         };
-        checks.extend(inline_checks(columns));
+        checks.extend(inline_checks(&columns));
         let legacy_generation = context.postgres_version().is_some_and(|v| v.major() < 16);
         let mut generations = Vec::new();
         for (name, parent) in columns.named_columns() {

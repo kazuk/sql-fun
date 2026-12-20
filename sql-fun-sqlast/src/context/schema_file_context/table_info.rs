@@ -15,11 +15,12 @@ use crate::{
     sem::{
         ActivationOutcome, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
         ColumnDropOutcome, Constraint, ConstraintAction, ConstraintChangeOutcome, CreateIndex,
-        CreateTable, DropTable, ExtensionMembershipChange, Kind, OwnershipIdentity, SemAst,
-        TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity, problem::CreationProblem,
-        search_path::expand_relation_search_path,
+        CreateTable, CreateTrigger, DropTable, ExtensionMembershipChange, Kind, OwnershipIdentity,
+        SemAst, TableAlterRequest, TableId, TriggerGranularity, TriggerIdentity,
+        problem::CreationProblem, search_path::expand_relation_search_path,
     },
 };
+use sql_fun_core::analysis_problem::QueryAnalysisStage;
 
 #[derive(Debug)]
 pub(super) struct DependentTable(TableId);
@@ -552,7 +553,7 @@ impl SchemaFileContext {
                     child.attach_foreign_keys(table)?;
                     self.register_new_foreign_keys(&child, Some(&original));
                 } else {
-                    child.materialize_partition_checks(self)?;
+                    child.materialize_partition_constraints(self)?;
                     if change.concurrent() {
                         child.retain_detach_check(table, self)?;
                     }
@@ -592,6 +593,10 @@ impl SchemaFileContext {
                 .find(|i| i.partition_parent() == Some(&index.id()))
                 .cloned()
             {
+                self.unregister_dependency(
+                    &DependencyIdentity::Index(index.id()),
+                    &DependencyIdentity::Index(copy.id()),
+                );
                 copy.detach_index();
                 self.inner.catalog.store_index(&copy);
             }
@@ -604,20 +609,48 @@ impl SchemaFileContext {
             if trigger.granularity() != TriggerGranularity::Row {
                 continue;
             }
-            let copy = trigger.clone_for_partition(child.id());
-            if attach {
-                self.register_trigger_definition(&copy)?;
-                child.associate_trigger(name);
-            } else if self
+            self.change_partition_trigger(&trigger.clone(), child, attach)?;
+        }
+        Ok(())
+    }
+
+    fn change_partition_trigger(
+        &mut self,
+        source: &CreateTrigger,
+        child: &mut CreateTable,
+        attach: bool,
+    ) -> Result<(), AnalysisError> {
+        let copy = source.clone_for_partition(child.id());
+        let name = copy.identity().name();
+        if attach {
+            self.register_trigger_definition(&copy)?;
+            child.associate_trigger(name);
+        } else {
+            if !self
                 .trigger(copy.identity())
                 .is_some_and(|t| t.partition_parent() == copy.partition_parent())
             {
-                self.inner.catalog.mask_trigger(copy.identity());
-                child.dissociate_trigger(name);
+                return Ok(());
+            }
+            self.inner.catalog.mask_trigger(copy.identity());
+            child.dissociate_trigger(name);
+        }
+        for id in self
+            .partition_children(&DependencyIdentity::Table(child.id()))
+            .to_vec()
+        {
+            if let DependencyIdentity::Table(id) = id
+                && let Some((key, next)) = self.get_table_by_id(id)
+            {
+                let key = key.clone();
+                let mut next = next.clone();
+                self.change_partition_trigger(&copy, &mut next, attach)?;
+                self.inner.catalog.store_table(&key, &next);
             }
         }
         Ok(())
     }
+
     fn attach_partition_index(
         &mut self,
         index: &CreateIndex,
@@ -668,6 +701,7 @@ impl SchemaFileContext {
             .cloned()
         {
             existing.attach_to_index(index.id());
+            self.register_partition_index(&existing);
             self.inner.catalog.store_index(&existing);
             return Ok(());
         }
@@ -1067,6 +1101,16 @@ impl SchemaFileContext {
         statement.validate_analysis()?;
         if !statement.is_no_op() {
             self.prepare_alter_table(statement, Some(statement))?;
+            if let Some(id) = statement.table_id()
+                && let Some((_, table)) = self.get_table_by_id(id)
+                && let Some(message) = table.partition_check_conflict(self)?
+            {
+                self.report_analysis_problem(AnalysisProblem::query_analysis(
+                    QueryAnalysisStage::Analysis,
+                    &message,
+                ))?;
+                return Err(AlterTableApplicationError::Rejected);
+            }
         }
         Ok(())
     }

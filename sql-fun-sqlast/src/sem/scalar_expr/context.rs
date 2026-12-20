@@ -1490,7 +1490,11 @@ impl ScalarAnalysisContext<'_> {
         context: &mut impl ParseContext,
         column: &ColumnName,
     ) -> Result<SemScalarExpr, AnalysisError> {
-        let row_scope = (context.dialect() == Dialect::postgres()).then_some(self);
+        let row_scope = if context.dialect() == Dialect::postgres() {
+            Some(self)
+        } else {
+            None
+        };
         Ok(self
             .resolve_unqualified_column(context, column, row_scope)?
             .0)

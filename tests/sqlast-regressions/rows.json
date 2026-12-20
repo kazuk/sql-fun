@@ -636,5 +636,202 @@
         }
       ]
     }
+  },
+  {
+    "name": "whole_row::derived",
+    "sql": "SELECT r FROM (SELECT 1 AS x) AS r",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "r",
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "whole_row::table",
+    "sql": "SELECT t FROM items AS t",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "t",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "public",
+            "local_name": "items",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "whole_row::derived_json",
+    "sql": "SELECT row_to_json(r) FROM (SELECT 1 AS x) AS r",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "row_to_json",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "json",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "whole_row::explicit",
+    "sql": "SELECT row_to_json(r.*) FROM (SELECT 1 AS x) AS r",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "row_to_json",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "json",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "whole_row::typed",
+    "sql": "SELECT row_to_json(r) FROM json_to_record('{\"x\":1}'::json) AS r(x int)",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "row_to_json",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "json",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "whole_row::lateral",
+    "sql": "SELECT row_to_json(r) FROM (SELECT '{\"x\":1}'::json AS j) s CROSS JOIN LATERAL json_to_record(s.j) AS r(x int)",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "row_to_json",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "json",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "whole_row::collision",
+    "sql": "SELECT r FROM (SELECT 1 AS r) AS r",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "r",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "whole_row::outer_column",
+    "sql": "SELECT (SELECT r FROM (SELECT 1 x) r) AS v FROM (SELECT 2 r) s",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "v",
+          "nullability": "nullable",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "whole_row::member",
+    "sql": "SELECT (r).x AS v FROM (SELECT 1 AS x) r",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "v",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "whole_row::hidden",
+    "sql": "SELECT items IS NULL AS v FROM items t",
+    "expected": {
+      "diagnostics": [
+        "column_not_found_in_source"
+      ],
+      "columns": [
+        {
+          "name": "v",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bool",
+            "is_array": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "whole_row::ambiguous",
+    "sql": "SELECT r IS NULL AS v FROM (SELECT 1 r) r CROSS JOIN (SELECT 2 r) s",
+    "expected": {
+      "diagnostics": [
+        "ambiguous_column"
+      ],
+      "columns": [
+        {
+          "name": "v",
+          "nullability": "not_null",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "bool",
+            "is_array": false
+          }
+        }
+      ]
+    }
   }
 ]

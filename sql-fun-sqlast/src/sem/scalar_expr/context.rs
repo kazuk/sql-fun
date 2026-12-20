@@ -1432,12 +1432,14 @@ impl ScalarAnalysisContext<'_> {
         alias: Option<&AliasName>,
         column: &ColumnName,
     ) -> Result<(SemScalarExpr, &'context mut TContext), AnalysisError> {
-        if let Some(expression) = self.resolve_declared_column(context, alias, column)? {
+        if alias.is_some()
+            && let Some(expression) = self.resolve_declared_column(context, alias, column)?
+        {
             return Ok((expression, context));
         }
         match alias {
             Some(alias) => self.resolve_alias_column(context, alias, column),
-            None => self.resolve_unqualified_column(context, column),
+            None => self.resolve_unqualified_column(context, column, None),
         }
     }
 
@@ -1482,12 +1484,31 @@ impl ScalarAnalysisContext<'_> {
         }
     }
 
+    /// Search all visible columns before considering a row in the original scope.
+    pub(crate) fn resolve_scalar_name(
+        &self,
+        context: &mut impl ParseContext,
+        column: &ColumnName,
+    ) -> Result<SemScalarExpr, AnalysisError> {
+        let row_scope = (context.dialect() == Dialect::postgres()).then_some(self);
+        Ok(self
+            .resolve_unqualified_column(context, column, row_scope)?
+            .0)
+    }
+
     fn resolve_unqualified_column<'context, TContext: ParseContext>(
         &self,
         context: &'context mut TContext,
         column: &ColumnName,
+        row_scope: Option<&Self>,
     ) -> Result<(SemScalarExpr, &'context mut TContext), AnalysisError> {
+        if let Some(expression) = self.resolve_declared_column(context, None, column)? {
+            return Ok((expression, context));
+        }
         if self.qualified_only {
+            if let Some(origin) = row_scope {
+                return origin.resolve_bare_row(context, column);
+            }
             let expr = ColumnReferenceExpr::undefined_column_resolved(context, column)?;
             return Ok((expr, context));
         }
@@ -1513,7 +1534,9 @@ impl ScalarAnalysisContext<'_> {
                 let expr = ColumnReferenceExpr::undefined_column_resolved(context, column)?;
                 Ok((expr, context))
             }
-            ::sql_fun_core::LookupResult::NotFound => self.resolve_missing_column(context, column),
+            ::sql_fun_core::LookupResult::NotFound => {
+                self.resolve_missing_column(context, column, row_scope)
+            }
         }
     }
 
@@ -1521,6 +1544,7 @@ impl ScalarAnalysisContext<'_> {
         &self,
         context: &'context mut TContext,
         column: &ColumnName,
+        row_scope: Option<&Self>,
     ) -> Result<(SemScalarExpr, &'context mut TContext), AnalysisError> {
         if let Some(columns) = &self.output_aliases {
             match columns.resolve_output(column, context) {
@@ -1537,6 +1561,12 @@ impl ScalarAnalysisContext<'_> {
                 }
                 Ok(None) => {}
             }
+        }
+        if let Some(origin) = row_scope {
+            if let Some(parent) = &self.parent {
+                return parent.resolve_unqualified_column(context, column, row_scope);
+            }
+            return origin.resolve_bare_row(context, column);
         }
         let alias = AliasName::from(column.as_str());
         if self
@@ -1950,6 +1980,16 @@ impl ScalarAnalysisContext<'_> {
 }
 
 impl ScalarAnalysisContext<'_> {
+    fn resolve_bare_row<'context, TContext: ParseContext>(
+        &self,
+        context: &'context mut TContext,
+        column: &ColumnName,
+    ) -> Result<(SemScalarExpr, &'context mut TContext), AnalysisError> {
+        let name = FullName::from_local_name(column.as_str());
+        let value = self.resolve_whole_row_in_scope(context, &name, &name, 0, Some(column))?;
+        Ok((value, context))
+    }
+
     pub(crate) fn resolve_whole_row(
         &self,
         context: &mut impl ParseContext,
@@ -1966,7 +2006,7 @@ impl ScalarAnalysisContext<'_> {
             }
             relation = FullName::new(&None, &requested.schema().cloned(), requested.name());
         }
-        self.resolve_whole_row_in_scope(context, &relation, requested, 0)
+        self.resolve_whole_row_in_scope(context, &relation, requested, 0, None)
     }
 
     fn resolve_whole_row_in_scope(
@@ -1975,6 +2015,7 @@ impl ScalarAnalysisContext<'_> {
         relation: &FullName,
         requested: &FullName,
         levels_up: usize,
+        bare: Option<&ColumnName>,
     ) -> Result<SemScalarExpr, AnalysisError> {
         if let Some(table) = &self.declared_table {
             let name = table.identity.full_name();
@@ -2013,7 +2054,15 @@ impl ScalarAnalysisContext<'_> {
                     return Ok(WholeRowExpr::not_found_after_notification(requested));
                 }
                 if let Some(parent) = &self.parent {
-                    parent.resolve_whole_row_in_scope(context, relation, requested, levels_up + 1)
+                    parent.resolve_whole_row_in_scope(
+                        context,
+                        relation,
+                        requested,
+                        levels_up + 1,
+                        bare,
+                    )
+                } else if let Some(column) = bare {
+                    ColumnReferenceExpr::undefined_column_resolved(context, column)
                 } else {
                     WholeRowExpr::not_found(context, requested)
                 }
@@ -2060,6 +2109,14 @@ mod test_retains_failed_lookup {
                 .is_none()
         );
         test_helpers::assert_problem(&context, code);
+    }
+
+    #[test]
+    fn bare_row_preserves_correlation() {
+        let (query, context) =
+            catalog_query("SELECT (SELECT record_arg(x)) FROM (SELECT 1 AS n) x");
+        assert_eq!(context.reported_problem_count(), 0);
+        assert_eq!(test_helpers::row_levels(query), vec![1]);
     }
 
     #[test]

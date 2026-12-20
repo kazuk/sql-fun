@@ -398,6 +398,10 @@ mod test_resolves_nominal_arguments {
     }
 
     #[rstest::rstest]
+    #[case::bare_outer(
+        "SELECT type_arg(t) FROM pg_catalog.pg_type a LEFT JOIN pg_catalog.pg_type t ON false",
+        true
+    )]
     #[case::aliased("SELECT type_arg(t.*) FROM pg_catalog.pg_type t", false)]
     #[case::qualified("SELECT type_arg(pg_catalog.pg_type.*) FROM pg_catalog.pg_type", false)]
     #[case::outer(

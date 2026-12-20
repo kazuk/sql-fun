@@ -106,16 +106,22 @@ compare_destination() {
     fi
 }
 
-check_markdown() {
-    [[ $humanized == "$id" ]] || fail "Humanizer approval missing or stale for $id"
-    if [[ $verified == "$source_oid" ]]; then
-        return
-    fi
+require_clean_source() {
     local head status
     head=$("$real_git" rev-parse --verify HEAD)
     status=$("$real_git" status --porcelain --untracked-files=all)
-    [[ $head == "$source_oid" && -z $status ]] || fail "Lint requires a clean checkout of $source_oid"
-    .local/bin/check-test-flow --step=markdown-lint
+    [[ $head == "$source_oid" ]] || fail "Check out $source_oid before Markdown verification"
+    [[ -z $status ]] || fail "Review working tree changes before publishing:
+$status"
+}
+
+check_markdown() {
+    [[ $humanized == "$id" ]] || fail "Humanizer approval missing or stale for $id"
+    require_clean_source
+    if [[ $verified != "$source_oid" ]]; then
+        .local/bin/check-test-flow --step=markdown-lint
+        require_clean_source
+    fi
 }
 
 source_oid=$("$real_git" rev-parse --verify "$src^{commit}")

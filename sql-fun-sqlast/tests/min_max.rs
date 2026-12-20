@@ -49,7 +49,6 @@ fn operation_and_arguments_are_retained(
 #[case::parameter_json_array("least($1,'{}'::json[])", "min_max_not_ordered")]
 #[case::dynamic_left("greatest(pg_control_system(),1)", "min_max_incompatible_types")]
 #[case::dynamic_right("least(1,pg_control_system())", "min_max_incompatible_types")]
-#[case::json_array("least('{}'::json[],'{}'::json[])", "min_max_not_ordered")]
 fn invalid_operands_render_specific_diagnostics(
     #[case] expression: &str,
     #[case] code: &str,

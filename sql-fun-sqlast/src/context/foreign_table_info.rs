@@ -1,3 +1,4 @@
+use crate::sem::ForeignAction;
 use crate::{
     names::FullName,
     sem::{AnalysisError, ForeignTableDefinition, ForeignTableId},
@@ -15,6 +16,15 @@ pub trait ForeignTableInfoRead {
 }
 /// Publication of analyzed foreign relations.
 pub trait ForeignTableInfoWrite {
+    /// Apply bound foreign-table operations to the catalog.
+    ///
+    /// # Errors
+    /// Returns an error when a bound catalog object is absent.
+    fn apply_foreign_table(
+        &mut self,
+        table: &ForeignTableDefinition,
+        actions: &[ForeignAction],
+    ) -> Result<(), AnalysisError>;
     /// Publish the complete definition, row type and dependencies.
     ///
     /// # Errors

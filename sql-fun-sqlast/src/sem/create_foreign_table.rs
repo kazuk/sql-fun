@@ -1,5 +1,8 @@
 //! Foreign-table binding and catalog publication decisions.
+mod alter;
 use crate::names::AliasName;
+use crate::sem::TriggerReferences;
+use crate::sem::{ColumnRename, OwnerSpecification};
 use crate::sem::{Constraint, ConstraintNames, CreateSequence, Kind, SemScalarExpr};
 use crate::{
     ast::{ColumnConstraint as AstConstraint, FdwOption, ForeignTable},
@@ -11,6 +14,7 @@ use crate::{
         traversal::SemanticVisitor,
     },
 };
+pub use alter::{AlterForeignTable, ForeignAction, ForeignOptionChange};
 use std::{
     borrow::Cow,
     sync::atomic::{AtomicU64, Ordering},
@@ -47,9 +51,26 @@ pub struct ForeignTableDefinition {
     sequences: Vec<CreateSequence>,
     checks: ForeignChecks,
     options: Vec<FdwOption>,
+    owner: Option<OwnerSpecification>,
+    triggers: TriggerReferences,
     column_options: Vec<(ColumnName, Vec<FdwOption>)>,
 }
 impl ForeignTableDefinition {
+    /// Explicitly assigned owner.
+    pub const fn owner(&self) -> Option<&OwnerSpecification> {
+        self.owner.as_ref()
+    }
+    /// Directly associated triggers.
+    pub const fn triggers(&self) -> &TriggerReferences {
+        &self.triggers
+    }
+    pub(crate) fn associate_trigger(&mut self, name: &FullName) {
+        self.triggers.associate(name);
+    }
+    pub(crate) fn dissociate_trigger(&mut self, name: &FullName) {
+        self.triggers.dissociate(name);
+    }
+
     /// Logical relation identity.
     pub const fn id(&self) -> ForeignTableId {
         self.id
@@ -168,6 +189,8 @@ impl CreateForeignTable {
             sequences: vec![],
             checks: ForeignChecks::default(),
             options: ast.options().to_vec(),
+            owner: None,
+            triggers: Default::default(),
             column_options: vec![],
         };
         table.resolve_columns(ast, context, &mut failures)?;
@@ -422,7 +445,17 @@ impl ForeignTableDefinition {
                 }
             }
         }
+        self.bind_expressions(context, failures, None)
+    }
+
+    fn bind_expressions(
+        &mut self,
+        context: &mut impl ParseContext,
+        failures: &mut Vec<String>,
+        rename: Option<&ColumnRename>,
+    ) -> Result<(), AnalysisError> {
         let mut row = DestinationRow {
+            rename,
             id: self.id,
             alias: AliasName::from(self.name.name().as_str()),
             columns: self.columns.check_scope_columns(),
@@ -689,13 +722,14 @@ CREATE FOREIGN TABLE copied(first_col integer,LIKE original INCLUDING ALL,last_c
 }
 
 /// Rebind references in copied expressions to the completed destination row.
-struct DestinationRow {
+struct DestinationRow<'a> {
+    rename: Option<&'a ColumnRename>,
     id: ForeignTableId,
     alias: AliasName,
     columns: ColumnCollection,
     valid: bool,
 }
-impl crate::sem::traversal::SemanticVisitorMut for DestinationRow {
+impl crate::sem::traversal::SemanticVisitorMut for DestinationRow<'_> {
     fn walk_source_column_values(&self) -> bool {
         false
     }
@@ -705,7 +739,12 @@ impl crate::sem::traversal::SemanticVisitorMut for DestinationRow {
     fn expression(&mut self, expr: &mut SemScalarExpr) -> Result<(), AnalysisError> {
         use crate::sem::{ColumnReferenceExpr, SemScalarExpr, scalar_expr::SubQueryColumnRef};
         if let SemScalarExpr::ColumnRef(reference) = expr {
-            let name = reference.get_column_name();
+            let mut name = reference.get_column_name();
+            if let Some(rename) = self.rename
+                && rename.requested() == name
+            {
+                name = rename.destination();
+            }
             let definition = self.columns.get_column_def(name);
             self.valid &= definition.is_some() && reference.get_column_def().is_some();
             *reference = ColumnReferenceExpr::ForeignColumn(

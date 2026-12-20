@@ -271,7 +271,7 @@ impl TryFrom<&syn::AtAlterConstraint> for AlterConstraintFlags {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, derive_getters::Getters)]
 pub(crate) struct GenericOption {
     action: GenericAction,
     name: String,

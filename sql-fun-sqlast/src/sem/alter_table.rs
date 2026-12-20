@@ -1,3 +1,6 @@
+use crate::ast::AlterRelationKind;
+use crate::sem::AlterForeignTable;
+use crate::sem::SemAst;
 use crate::sem::{InheritanceChange, PartitionChange, TableId, TypedTableChange};
 mod ddl;
 
@@ -175,7 +178,7 @@ impl AlterTable {
         &self.addition_sequences
     }
 
-    /// Analyze an ALTER TABLE without applying it to the schema catalog.
+    /// Analyze ALTER TABLE or ALTER FOREIGN TABLE without applying it to the schema catalog.
     ///
     /// The context supplies the selected engine, catalog, diagnostics and source
     /// association. The returned statement retains command analysis outcomes.
@@ -188,11 +191,19 @@ impl AlterTable {
         let StatementNode::AlterRelation(relation) = statement.node() else {
             return AnalysisError::raise_unexpected_input("expected ALTER TABLE");
         };
-        if !relation.kind().supports_table_column_attributes() {
+        if !relation.kind().supports_table_column_attributes()
+            && !matches!(relation.kind(), AlterRelationKind::ForeignTable)
+        {
             return AnalysisError::raise_unexpected_input("expected ALTER TABLE relation kind");
         }
         if statement.dialect() != context.dialect() {
             return AnalysisError::raise_unexpected_input("statement and context dialects differ");
+        }
+        if let Some(change) = AlterForeignTable::analyze(relation, &mut context)? {
+            return Ok(AstAndContextPair::new(
+                SemAst::AlterForeignTable(Box::new(change)),
+                context,
+            ));
         }
         let source = context.get_source_path_with_span().cloned();
         if let Some(result) =

@@ -91,5 +91,70 @@
       ],
       "columns": []
     }
+  },
+  {
+    "name": "altered-remote-row",
+    "sql": "SELECT * FROM altered_remote",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int8",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        },
+        {
+          "name": "title",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "text",
+            "is_array": false
+          },
+          "nullability": "nullable"
+        }
+      ]
+    }
+  },
+  {
+    "name": "wrong-alter-kind",
+    "sql": "ALTER FOREIGN TABLE IF EXISTS parent ADD COLUMN n int",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-alter-target",
+    "sql": "ALTER FOREIGN TABLE absent DROP COLUMN id",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "duplicate-alter-option",
+    "sql": "ALTER FOREIGN TABLE altered_remote OPTIONS (ADD source 'third')",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "missing-alter-skip",
+    "sql": "ALTER FOREIGN TABLE IF EXISTS absent DROP COLUMN id",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

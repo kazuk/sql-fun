@@ -1266,6 +1266,7 @@ impl StatementNode {
             Some(
                 kind @ (syn::ObjectType::ObjectView
                 | syn::ObjectType::ObjectMatview
+                | syn::ObjectType::ObjectForeignTable
                 | syn::ObjectType::ObjectTable),
             ) => {
                 let relation =
@@ -1303,6 +1304,7 @@ impl StatementNode {
             )),
             Some(
                 syn::ObjectType::ObjectTable
+                | syn::ObjectType::ObjectForeignTable
                 | syn::ObjectType::ObjectView
                 | syn::ObjectType::ObjectMatview
                 | syn::ObjectType::ObjectIndex
@@ -1317,6 +1319,7 @@ impl StatementNode {
                     rename.get_relation_type().as_inner(),
                     Some(
                         syn::ObjectType::ObjectTable
+                            | syn::ObjectType::ObjectForeignTable
                             | syn::ObjectType::ObjectView
                             | syn::ObjectType::ObjectMatview
                     )

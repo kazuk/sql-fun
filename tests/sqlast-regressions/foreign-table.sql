@@ -6,3 +6,8 @@ CREATE TABLE p(i int CONSTRAINT positive CHECK (i > 0));
 CREATE TABLE q(i int CONSTRAINT positive CHECK (i > 0));
 CREATE TABLE incompatible(i int CONSTRAINT positive CHECK (i > 1));
 CREATE FOREIGN TABLE merged () INHERITS (p, q) SERVER srv;
+CREATE FOREIGN TABLE altered_remote (obsolete integer, id integer) SERVER srv;
+ALTER FOREIGN TABLE altered_remote DROP COLUMN obsolete, ADD COLUMN label text, OPTIONS (ADD source 'first');
+ALTER FOREIGN TABLE altered_remote RENAME COLUMN label TO title;
+ALTER TABLE altered_remote ALTER COLUMN id TYPE bigint, ALTER COLUMN id SET NOT NULL;
+ALTER FOREIGN TABLE altered_remote ALTER COLUMN title OPTIONS (ADD field 'caption'), OPTIONS (SET source 'second');

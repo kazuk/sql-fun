@@ -25,7 +25,7 @@ joining the hierarchy. A statement-level trigger can use transition tables.
 Duplicate parents and inheritance cycles are rejected. `NO INHERIT parent`
 removes a direct association and leaves the columns, constraints and other
 parents in place. Recursive changes to descendants are tracked in
-[#546](https://github.com/kazuk/sql-fun/issues/546).
+[#1756](https://github.com/kazuk/sql-fun/issues/1756).
 
 `OF composite_type` associates a table with a composite type whose fields
 match the table columns in order. A second `OF` can replace that type.
@@ -317,9 +317,10 @@ scan database rows to establish that existing values satisfy a new constraint.
 Issue [#1057](https://github.com/kazuk/sql-fun/issues/1057) tracks
 combinations with column type changes. Analysis does not yet support combining
 these operations with other ALTER commands or changing a generation expression
-with `SET EXPRESSION`. Other gaps include storage and compression changes and
-generic foreign column options. Analysis also cannot apply column attributes
-through ALTER INDEX, ALTER FOREIGN TABLE or materialized views.
+with `SET EXPRESSION`. Other gaps for ordinary tables include storage
+and compression changes. See [foreign tables](#foreign-tables) for foreign
+column options. Analysis also cannot apply column attributes through
+ALTER INDEX.
 Version-dependent validation for custom PostgreSQL version identifiers remains
 unimplemented. Inheritance and partition propagation are also outside the
 currently modeled schema behavior.
@@ -412,10 +413,10 @@ Analysis of this combination depends on
 [DROP COLUMN mixed-operation support](https://github.com/kazuk/sql-fun/issues/1077).
 
 PostgreSQL rejects these activation changes on views and materialized views.
-PostgreSQL accepts trigger activation changes on foreign tables. Schema analysis
-of those targets depends on
-[CREATE FOREIGN TABLE](https://github.com/kazuk/sql-fun/issues/956) and
-[ALTER FOREIGN TABLE](https://github.com/kazuk/sql-fun/issues/541) support.
+PostgreSQL accepts trigger activation changes on foreign tables. Use either
+`ALTER FOREIGN TABLE` or `ALTER TABLE` to change a named trigger or the
+user-defined triggers on a foreign table. Rule activation is invalid on
+foreign tables.
 `USER` selects user-defined triggers. `ALL` also includes PostgreSQL-generated
 internal triggers, whose activation requires superuser privileges. Schema
 analysis of internal trigger identities, complete named-trigger lookup, and
@@ -546,9 +547,26 @@ The analysis-only capabilities above do not imply catalog application support.
 | DETACH PARTITION CONCURRENTLY | CHECK constraints for HASH partitions | [#1750](https://github.com/kazuk/sql-fun/issues/1750) |
 | ADD / SET / DROP IDENTITY | Identity-column transitions and sequence options | [#540](https://github.com/kazuk/sql-fun/issues/540) |
 
-ALTER FOREIGN TABLE analysis also remains unimplemented
-([#541](https://github.com/kazuk/sql-fun/issues/541)); ordinary-table support
-does not establish foreign-table alterations. ALTER TYPE's composite-type
+### Foreign tables
+
+Schema analysis applies column additions, drops, renames, type changes,
+defaults and nullability changes to later queries. It tracks CHECK constraints,
+inheritance, owner changes and table and column options. A column rename
+also changes its name in later option requests. Statistics targets and
+distinct-value estimates are tracked per column. For example,
+`ALTER FOREIGN TABLE remote_data OPTIONS (SET source 'archive')` requires an
+existing option named `source`. Use `ADD` to introduce one. The analyzer
+does not run wrapper-specific option validators.
+
+A missing target with `IF EXISTS` leaves the schema unchanged. A local
+table with the same name still produces a diagnostic. If a command fails,
+earlier changes in the same statement are discarded.
+
+Changes apply to the named table. For example, adding a column to a foreign
+parent does not yet add it to the rows returned by `SELECT *` on its children
+([#1756](https://github.com/kazuk/sql-fun/issues/1756)).
+
+ALTER TYPE's composite-type
 analysis has its own [unsupported
 analysis](create-type.md#dialect-and-engine-specific-behavior).
 

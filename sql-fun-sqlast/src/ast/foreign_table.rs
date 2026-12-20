@@ -19,6 +19,12 @@ pub struct FdwOption {
     value: String,
 }
 impl FdwOption {
+    pub(crate) fn new(name: &str, value: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            value: value.to_owned(),
+        }
+    }
     /// Logical option identifier.
     pub fn name(&self) -> &str {
         &self.name

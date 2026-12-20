@@ -1,5 +1,7 @@
 //! Analyzed column type requests and assignment conversions, without catalog writes.
 
+use crate::sem::ColumnCollection;
+use crate::sem::TableId;
 use crate::{
     ast::{
         AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation, Expr as AstExpr,
@@ -9,9 +11,9 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         ActivationChange, AlterObjSubCommand, AlterTable, AnalysisError, AnalysisProblem,
-        CastContext, ColumnAttributeAction, ColumnDefinition, CommonType, CreateTable,
-        DeclarationCollation, ScalarAnalysisContext, SemAst, SemScalarExpr, SourcePathWithSpan,
-        TypeReference, WithTypmod, problem::AlterColumnProblem, traversal::SemanticVisitor,
+        CastContext, ColumnAttributeAction, ColumnDefinition, CommonType, DeclarationCollation,
+        ScalarAnalysisContext, SemAst, SemScalarExpr, SourcePathWithSpan, TypeReference,
+        WithTypmod, problem::AlterColumnProblem, traversal::SemanticVisitor,
     },
 };
 
@@ -141,13 +143,13 @@ impl AlterColumnType {
         ast: &AstAlterColumnType,
         context: &mut impl ParseContext,
         table: &TableName,
-        definition: Option<&CreateTable>,
+        definition: Option<(&ColumnCollection, Option<TableId>)>,
         column: &ColumnName,
         duplicate: bool,
         skipped: bool,
     ) -> Result<Self, AnalysisError> {
-        let original = if let Some(table) = definition {
-            table.get_column_def(column).cloned()
+        let original = if let Some((columns, _)) = definition {
+            columns.get_column_def(column).cloned()
         } else {
             None
         };
@@ -203,7 +205,7 @@ impl AlterColumnType {
             skipped,
         };
         if !skipped {
-            result.validate_target(definition, duplicate);
+            result.validate_target(definition.is_some(), duplicate);
             result.validate_definition(context, &spelling)?;
             result.validate_conversion(context)?;
         }
@@ -213,8 +215,8 @@ impl AlterColumnType {
         }
         Ok(result)
     }
-    fn validate_target(&mut self, definition: Option<&CreateTable>, duplicate: bool) {
-        if definition.is_none() {
+    fn validate_target(&mut self, found: bool, duplicate: bool) {
+        if !found {
             self.problems.push(AlterColumnProblem::missing_relation());
         } else if self.original.is_none() {
             self.problems.push(AlterColumnProblem::missing_column());
@@ -268,10 +270,14 @@ impl AlterColumnType {
         ast: Option<&AstExpr>,
         context: &mut impl ParseContext,
         table: &TableName,
-        definition: Option<&CreateTable>,
+        definition: Option<(&ColumnCollection, Option<TableId>)>,
     ) -> Result<Option<SemScalarExpr>, AnalysisError> {
-        let scope = if let Some(definition) = definition {
-            ScalarAnalysisContext::declared_table(definition, table)
+        let scope = if let Some((columns, id)) = definition {
+            ScalarAnalysisContext::declared_columns(
+                std::borrow::Cow::Owned(columns.check_scope_columns()),
+                table,
+                id,
+            )
         } else {
             ScalarAnalysisContext::default()
         };
@@ -603,7 +609,9 @@ impl AlterColumnType {
                     syntax,
                     context,
                     table,
-                    definition.as_ref(),
+                    definition
+                        .as_ref()
+                        .map(|d| (d.declared_columns(), Some(d.id()))),
                     &column,
                     duplicate,
                     skipped,

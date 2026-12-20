@@ -1,5 +1,6 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use crate::sem::AlterForeignTable;
 use crate::{
     AstAndContextPair,
     ast::ddl::AlterOperation,
@@ -27,7 +28,7 @@ use crate::{
 /// PostgreSQL execution order for the supported table operations.
 /// Declaration handlers complete key and expression work against the prospective row.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum AlterPass {
+pub(crate) enum AlterPass {
     Drop,
     Type,
     Declare,
@@ -37,7 +38,7 @@ enum AlterPass {
 }
 
 impl AlterPass {
-    fn postgres(command: &AstAlterCommand) -> Self {
+    pub(crate) fn postgres(command: &AstAlterCommand) -> Self {
         match command {
             AstAlterCommand::DropColumn(_) => Self::Drop,
             AstAlterCommand::AddColumn(_) | AstAlterCommand::Constraint(_) => Self::Declare,
@@ -766,6 +767,15 @@ impl RelationAlteration {
                 context,
             ));
         }
+        if let Some(change) = AlterForeignTable::analyze(ast, &mut context)? {
+            if let AlterForeignTable::Apply(table, actions) = &change {
+                context.apply_foreign_table(table, actions)?;
+            }
+            return Ok(AstAndContextPair::new(
+                SemAst::AlterForeignTable(Box::new(change)),
+                context,
+            ));
+        }
         if let Some(statement) = Self::view_statement(ast, &mut context, source)? {
             let context = statement.apply_relation_alter(context)?;
             return Ok(AstAndContextPair::new(statement, context));
@@ -1113,7 +1123,10 @@ impl RelationAlteration {
             AstAlterRelationKind::Index => {
                 Self::index_from_ast_commands(context, name, syntax_commands, if_exists, source)
             }
-            AstAlterRelationKind::ForeignTable | AstAlterRelationKind::CompositeType => todo!(),
+            AstAlterRelationKind::ForeignTable => AnalysisError::raise_unexpected_input(
+                "foreign table actions require whole-statement resolution",
+            ),
+            AstAlterRelationKind::CompositeType => todo!(),
             AstAlterRelationKind::Domain => Err(AnalysisError::unexpected_input_error(
                 "unsupported PostgreSQL ALTER DOMAIN",
             )),

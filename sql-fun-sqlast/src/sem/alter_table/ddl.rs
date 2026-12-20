@@ -789,51 +789,7 @@ impl AlterObjSubCommand {
                 let Some(binding) = view.get_column_def(&column) else {
                     return Ok(None);
                 };
-                match (operation, ast.definition()) {
-                    (AstAlterOperation::SetStorage, AstAlterDefinition::Text(value)) => {
-                        if value.eq_ignore_ascii_case("default")
-                            && context.postgres_version().is_some_and(|v| v.major() < 16)
-                        {
-                            return Ok(None);
-                        }
-                        Self::ColumnStorage(column, value.clone())
-                    }
-                    (AstAlterOperation::SetCompression, AstAlterDefinition::Text(value)) => {
-                        Self::ColumnCompression(column, value.clone())
-                    }
-                    _ => {
-                        let action = ColumnAttributeAction::from_ast_operation(
-                            &operation,
-                            ast.definition(),
-                            false,
-                        )?;
-                        let mut problems = action.validate_options();
-                        if ColumnAttributeAction::ast_operation_sets_statistics(&operation) {
-                            ColumnAttributeAction::validate_ast_statistics(
-                                ast.definition(),
-                                context,
-                                &mut problems,
-                            )?;
-                        }
-                        for problem in &problems {
-                            context.report_analysis_problem(AnalysisProblem::alter_column(
-                                &TableName::from(name.clone()),
-                                &column,
-                                problem,
-                            ))?;
-                        }
-                        let change = AlterColumnAttributes::new(
-                            &column,
-                            &ColumnAttributeBinding::resolved(&binding),
-                            &action,
-                            &problems,
-                        );
-                        if !change.can_apply() {
-                            return Ok(None);
-                        }
-                        Self::column_attributes(&change)
-                    }
-                }
+                return Self::column_setting(ast, context, name, &binding);
             }
             _ => return Ok(None),
         };
@@ -843,5 +799,59 @@ impl AlterObjSubCommand {
             return Ok(None);
         }
         Ok(Some(action))
+    }
+}
+
+impl AlterObjSubCommand {
+    pub(crate) fn column_setting(
+        ast: &AstPostgresAlterCommand,
+        context: &mut impl ParseContext,
+        name: &FullName,
+        binding: &ColumnDefinition,
+    ) -> Result<Option<Self>, AnalysisError> {
+        let operation = ast.operation();
+        let column = ColumnName::from(ast.name().as_str());
+        Ok(Some(match (operation, ast.definition()) {
+            (AstAlterOperation::SetStorage, AstAlterDefinition::Text(value)) => {
+                if value.eq_ignore_ascii_case("default")
+                    && context.postgres_version().is_some_and(|v| v.major() < 16)
+                {
+                    return Ok(None);
+                }
+                Self::ColumnStorage(column, value.clone())
+            }
+            (AstAlterOperation::SetCompression, AstAlterDefinition::Text(value)) => {
+                Self::ColumnCompression(column, value.clone())
+            }
+            _ => {
+                let action =
+                    ColumnAttributeAction::from_ast_operation(&operation, ast.definition(), false)?;
+                let mut problems = action.validate_options();
+                if ColumnAttributeAction::ast_operation_sets_statistics(&operation) {
+                    ColumnAttributeAction::validate_ast_statistics(
+                        ast.definition(),
+                        context,
+                        &mut problems,
+                    )?;
+                }
+                for problem in &problems {
+                    context.report_analysis_problem(AnalysisProblem::alter_column(
+                        &TableName::from(name.clone()),
+                        &column,
+                        problem,
+                    ))?;
+                }
+                let change = AlterColumnAttributes::new(
+                    &column,
+                    &ColumnAttributeBinding::resolved(binding),
+                    &action,
+                    &problems,
+                );
+                if !change.can_apply() {
+                    return Ok(None);
+                }
+                Self::column_attributes(&change)
+            }
+        }))
     }
 }

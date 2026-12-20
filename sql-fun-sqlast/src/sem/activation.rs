@@ -149,6 +149,14 @@ impl ActivationChange {
         })
     }
 
+    pub(crate) fn resolve_foreign(
+        &mut self,
+        context: &mut impl ParseContext,
+        name: &FullName,
+    ) -> Result<(), AnalysisError> {
+        self.outcome = self.resolve(context, name, false)?;
+        Ok(())
+    }
     fn resolve(
         &self,
         context: &mut impl ParseContext,
@@ -511,6 +519,52 @@ mod test_activation {
         )?;
         assert_eq!(
             recreated.rule(&identity).unwrap().activation(),
+            ActivationMode::Ordinary
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn foreign_trigger_follows_bound_target_across_layers() -> testresult::TestResult {
+        use crate::{context::ForeignTableInfoRead, test_helpers::statements::schema_postgres};
+        let root = trigger::catalog(Dialect::postgres()).freeze();
+        let mut context = trigger::layer(&root);
+        for sql in [
+            "CREATE FOREIGN DATA WRAPPER wrapper",
+            "CREATE SERVER srv FOREIGN DATA WRAPPER wrapper",
+            "CREATE FOREIGN TABLE remote_items () SERVER srv",
+        ] {
+            context = schema_postgres(sql, context)?;
+        }
+        let initial = trigger::apply(
+            "CREATE TRIGGER audit BEFORE INSERT ON remote_items EXECUTE FUNCTION audit_fn()",
+            context,
+        )?
+        .into_context();
+        let key = FullName::with_schema("public", "remote_items");
+        let name = FullName::with_schema("public", "audit");
+        let identity = TriggerIdentity::postgres(&key, &name);
+        let table = initial.foreign_table(&key).unwrap();
+        assert_eq!(table.triggers().names(), [name]);
+        assert_eq!(
+            initial
+                .trigger(&identity)
+                .unwrap()
+                .identity()
+                .foreign_table_id(),
+            Some(table.id())
+        );
+        let child = schema_creation::apply(
+            schema_creation::child(initial.freeze()),
+            "ALTER FOREIGN TABLE remote_items DISABLE TRIGGER audit",
+        )?;
+        assert_eq!(
+            child.trigger(&identity).unwrap().activation(),
+            ActivationMode::Disabled
+        );
+        let child = schema_creation::apply(child, "ALTER TABLE remote_items ENABLE TRIGGER USER")?;
+        assert_eq!(
+            child.trigger(&identity).unwrap().activation(),
             ActivationMode::Ordinary
         );
         Ok(())

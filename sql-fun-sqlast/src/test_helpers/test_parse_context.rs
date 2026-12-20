@@ -1,3 +1,4 @@
+use crate::sem::ForeignAction;
 use crate::sem::ForeignTableDefinition;
 use crate::sem::ForeignTableId;
 use crate::sem::IndexId;
@@ -763,6 +764,13 @@ impl<Constraints> crate::context::ForeignTableInfoRead for TestContext<Constrain
     }
 }
 impl crate::context::ForeignTableInfoWrite for TestParseContext {
+    fn apply_foreign_table(
+        &mut self,
+        table: &ForeignTableDefinition,
+        _actions: &[ForeignAction],
+    ) -> Result<(), AnalysisError> {
+        self.register_foreign_table(table)
+    }
     fn register_foreign_table(
         &mut self,
         table: &ForeignTableDefinition,

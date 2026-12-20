@@ -542,7 +542,8 @@ The analysis-only capabilities above do not imply catalog application support.
 | Operation | Missing behavior | Tracking issue |
 | --- | --- | --- |
 | DROP COLUMN | SQLite catalog application and complete dependent catalog changes; standalone analysis is described above | [#1076](https://github.com/kazuk/sql-fun/issues/1076) |
-| ATTACH / DETACH PARTITION | Foreign partitions and concurrent-detach CHECK constraints for HASH | [#539](https://github.com/kazuk/sql-fun/issues/539) |
+| ATTACH / DETACH PARTITION | Foreign partitions | [#1749](https://github.com/kazuk/sql-fun/issues/1749) |
+| DETACH PARTITION CONCURRENTLY | CHECK constraints for HASH partitions | [#1750](https://github.com/kazuk/sql-fun/issues/1750) |
 | ADD / SET / DROP IDENTITY | Identity-column transitions and sequence options | [#540](https://github.com/kazuk/sql-fun/issues/540) |
 
 ALTER FOREIGN TABLE analysis also remains unimplemented

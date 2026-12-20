@@ -657,6 +657,38 @@ impl SchemaFileContext {
         child: &mut CreateTable,
         constraint: Option<&Constraint>,
     ) -> Result<(), AnalysisError> {
+        let attached = if let Some(existing) = self
+            .indexes_for_table_id(child.id())
+            .into_iter()
+            .find(|i| i.partition_parent() == Some(&index.id()))
+        {
+            existing.clone()
+        } else {
+            self.ensure_partition_index(index, child, constraint)?
+        };
+        // A detached subtree retains its internal index links.
+        for id in self
+            .partition_children(&DependencyIdentity::Table(child.id()))
+            .to_vec()
+        {
+            if let DependencyIdentity::Table(id) = id
+                && let Some((key, next)) = self.get_table_by_id(id)
+            {
+                let key = key.clone();
+                let mut next = next.clone();
+                self.attach_partition_index(&attached, &mut next, constraint)?;
+                self.inner.catalog.store_table(&key, &next);
+            }
+        }
+        Ok(())
+    }
+
+    fn ensure_partition_index(
+        &mut self,
+        index: &CreateIndex,
+        child: &mut CreateTable,
+        constraint: Option<&Constraint>,
+    ) -> Result<CreateIndex, AnalysisError> {
         let (table, _) = self
             .get_table_by_id(child.id())
             .expect("registered partition");
@@ -703,13 +735,14 @@ impl SchemaFileContext {
             existing.attach_to_index(index.id());
             self.register_partition_index(&existing);
             self.inner.catalog.store_index(&existing);
-            return Ok(());
+            return Ok(existing);
         }
         if let Some(mut key) = constraint.cloned() {
             key.rename_index_backed_constraint(name.name().as_str());
             child.record_declared_constraint(&key)?;
         }
-        self.store_created_index(&copy)
+        self.store_created_index(&copy)?;
+        Ok(copy)
     }
     fn sync_associations(&mut self, table: &CreateTable, previous: Option<&CreateTable>) {
         let child = DependencyIdentity::Table(table.id());

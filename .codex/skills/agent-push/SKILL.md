@@ -11,8 +11,13 @@ permission to publish, delete refs, or rewrite history.
 ## Identify outgoing changes
 
 Identify the actual PR target or the integration base specified by the task.
-Check the applicable branch rules. Use `strict` if the source must include the
-latest base tip and `relaxed` otherwise. Stop if the target or policy is unclear.
+For any branch intended for a PR covered by `.github/workflows/build-test.yml`,
+use `strict` from the first push onward. The `pr-freshness` job requires the
+latest base tip to be an ancestor of the PR head, even when GitHub branch
+protection allows an older base.
+
+Use `relaxed` only when neither CI nor branch rules require the latest base
+tip. Use `strict` if either requires it. Stop if the target or policy is unclear.
 Confirm that every endpoint from `git remote get-url --push --all origin` is
 authorized for the selected remote.
 

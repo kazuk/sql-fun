@@ -15,6 +15,8 @@ existence clause leaves the catalog and history unchanged.
 
 PostgreSQL `INHERIT parent` requires the child to have compatible columns
 and inheritable constraints already. The child can have additional columns.
+A row-level trigger that uses transition tables prevents the child from
+joining the hierarchy. A statement-level trigger can use transition tables.
 Duplicate parents and inheritance cycles are rejected. `NO INHERIT parent`
 removes a direct association and leaves the columns, constraints and other
 parents in place. Recursive changes to descendants are tracked in
@@ -25,6 +27,10 @@ match the table columns in order. A second `OF` can replace that type.
 `NOT OF` removes the association from a typed table and retains its columns.
 Inspect the [table links](../../cli/describe-object/table.md) to check the
 current associations.
+
+Both `INHERIT` and `OF` compare effective column collations. For example,
+a `text` column with no explicit collation matches `text COLLATE
+pg_catalog."default"` when that is the database default.
 
 For tables originally created with `CREATE TABLE OF`, missing field length
 or collation information can lead to incorrect compatibility results even

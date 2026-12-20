@@ -171,5 +171,67 @@
       "diagnostics": [],
       "columns": []
     }
+  },
+  {
+    "name": "default-inherit",
+    "sql": "ALTER TABLE default_child INHERIT text_parent",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "default-of",
+    "sql": "ALTER TABLE default_child OF text_shape",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "different-inherit",
+    "sql": "ALTER TABLE c_child INHERIT text_parent",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "different-of",
+    "sql": "ALTER TABLE c_child OF text_shape",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "row-transition",
+    "sql": "ALTER TABLE row_child INHERIT association_parent",
+    "expected": {
+      "diagnostics": [
+        "query_analysis"
+      ],
+      "columns": []
+    }
+  },
+  {
+    "name": "statement-transition",
+    "sql": "ALTER TABLE statement_child INHERIT association_parent",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
+  },
+  {
+    "name": "domain-inherit",
+    "sql": "ALTER TABLE domain_child INHERIT domain_parent",
+    "expected": {
+      "diagnostics": [],
+      "columns": []
+    }
   }
 ]

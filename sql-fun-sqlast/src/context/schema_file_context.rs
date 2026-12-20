@@ -2395,9 +2395,37 @@ fn search_path_assignment_preserves_schema_context(
         SearchPathValue::Names(values) => assert_eq!(*values, names.expect("explicit names")),
         SearchPathValue::Default => assert!(names.is_none() && !current),
         SearchPathValue::Current => assert!(names.is_none() && current),
+        SearchPathValue::Reset => panic!("unexpected reset"),
     }
     assert_eq!(context.get_search_path(), base.get_search_path());
     assert_eq!(context.inner.catalog.variables.len(), 0);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn reset_search_path_preserves_schema_lookup() -> testresult::TestResult {
+    use crate::{
+        context::{ParseContext, SearchPathRead},
+        names::SchemaName,
+        sem::{SearchPathValue, SemAst},
+        test_helpers::ownership::{apply_ownership_sql, ownership_context},
+    };
+
+    let mut context = ownership_context();
+    let path = [SchemaName::from("app")];
+    context.set_search_path(&path);
+    let context = apply_ownership_sql(context, "CREATE TABLE app.items (id int4)")?.into_context();
+    let (ast, context) = apply_ownership_sql(context, "RESET search_path;")?.into_parts();
+    let SemAst::SetSearchPath(setting) = ast else {
+        panic!("expected search path reset");
+    };
+    assert!(!setting.is_local());
+    assert_eq!(setting.value(), &SearchPathValue::Reset);
+    assert_eq!(context.get_search_path(), path);
+    assert!(context.inner.catalog.variables.is_empty());
+    let context = apply_ownership_sql(context, "SELECT id FROM items")?.into_context();
+    assert!(context.problems().is_empty(), "{:?}", context.problems());
     Ok(())
 }
 

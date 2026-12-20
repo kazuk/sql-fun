@@ -21,6 +21,8 @@ pub enum SearchPathValue {
     Default,
     /// Capture the current session value.
     Current,
+    /// Explicit RESET search_path statement.
+    Reset,
 }
 
 impl SearchPathValue {
@@ -47,6 +49,7 @@ impl SearchPathValue {
             }
             VariableSetKind::Default => Ok(Some(Self::Default)),
             VariableSetKind::Current => Ok(Some(Self::Current)),
+            VariableSetKind::Reset if ast.arguments().is_empty() => Ok(Some(Self::Reset)),
             VariableSetKind::Multi | VariableSetKind::Reset | VariableSetKind::ResetAll => Ok(None),
         }
     }

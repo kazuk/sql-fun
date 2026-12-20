@@ -24,7 +24,8 @@ SET search_path TO public, callbacks, pg_catalog;
 
 sql-fun records the ordered arguments, including quoted names and empty
 strings. It also recognizes `SET LOCAL`, `SET SESSION`, `DEFAULT` and
-`FROM CURRENT`. It does not expand `"$user"` or simulate session settings.
+`FROM CURRENT`. A standalone `RESET search_path;` is recorded as a reset.
+It does not expand `"$user"` or simulate session settings.
 These statements leave the search path used for subsequent schema statements
 and application queries unchanged. Configure the analysis search path through
 the datasource independently of the session that produced the dump.
@@ -32,8 +33,6 @@ the datasource independently of the session that produced the dump.
 Other settings still require one expression. General RESET, DEFAULT,
 FROM CURRENT, transaction options and multiargument forms may be parsed
 without completing analysis.
-`RESET search_path;` can also stop schema initialization because it supplies
-no value. See [#1748](https://github.com/kazuk/sql-fun/issues/1748).
 Recording a setting is not evidence
 that all effects on PostgreSQL semantics are modeled. SQLite PRAGMA and
 attachment changes are separate analysis boundaries; in particular

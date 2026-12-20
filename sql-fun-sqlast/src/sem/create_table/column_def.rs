@@ -314,7 +314,7 @@ impl ColumnDefinition {
     }
     pub(super) fn clear_partition_nullability(&mut self) {
         self.constraints.retain(|c| c.as_nullability().is_none());
-        self.set_not_null(None);
+        self.set_not_null(Some(false));
     }
     pub(crate) fn apply_attribute_nullability(&mut self, table: &TableName, value: bool) {
         if value

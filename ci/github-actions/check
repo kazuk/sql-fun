@@ -74,6 +74,7 @@ docker build \
 test "$(docker run --rm "$IMAGE" cargo binstall -V)" = "${CARGO_BINSTALL_TAG#v}"
 test "$(docker run --rm "$IMAGE" typos --version)" = "typos-cli ${TYPOS_TAG#v}"
 
+test "$(docker run --rm "$IMAGE" vale --version)" = "vale version 3.32.0"
 test "$(docker run --rm "$IMAGE" scrut --version)" = "scrut 0.4.3"
 
 image_size=$(docker image inspect --format '{{.Size}}' "$IMAGE")

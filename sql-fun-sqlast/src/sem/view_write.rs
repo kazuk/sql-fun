@@ -722,7 +722,7 @@ fn rule_is_cancelled(context: &dyn RuleInfoRead, identity: &RuleIdentity) -> boo
     }
 }
 
-fn automatic_view_source(
+pub(crate) fn automatic_view_source(
     context: &impl ParseContext,
     query: &SelectStatement,
 ) -> Result<Option<FullName>, AnalysisError> {

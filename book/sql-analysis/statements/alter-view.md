@@ -23,18 +23,43 @@ affected column default. The view and its other defaults remain available.
 
 ## Dialect and engine-specific behavior
 
-This describes implemented PostgreSQL view-default behavior. Enable/disable
-trigger or rule ALTER VIEW operations are rejected by the view alteration path;
-broader ALTER VIEW operations remain incomplete. Do not infer support for SQLite
-ALTER VIEW or arbitrary PostgreSQL view alterations from CREATE VIEW support.
+PostgreSQL ordinary and materialized views support renaming the relation,
+renaming an output column and moving the relation to another schema. Use the
+new names in subsequent statements. For example, given a table
+`public.items(id integer)` and an existing schema `reports`:
 
-PostgreSQL `ALTER VIEW … SET SCHEMA` and `ALTER VIEW … RENAME COLUMN`
-can fail during schema context
-initialization with an unexpected top-level PostgreSQL statement error.
-`ALTER VIEW … RENAME TO` does not update the analyzed catalog.
-SET/RESET view options also lack semantic application. These limitations are
-tracked in
-[#544](https://github.com/kazuk/sql-fun/issues/544).
+```sql
+CREATE VIEW public.item_ids AS SELECT id FROM public.items;
+ALTER VIEW public.item_ids ALTER COLUMN id SET DEFAULT 4;
+ALTER VIEW public.item_ids RENAME COLUMN id TO item_id;
+ALTER VIEW public.item_ids RENAME TO identifiers;
+ALTER VIEW public.identifiers SET SCHEMA reports;
+SELECT item_id FROM reports.identifiers;
+```
+
+The default follows the output column. The underlying table column keeps its
+name. A sequence owned by that output column moves with the view and is
+removed when the view is dropped. PostgreSQL also accepts the `ALTER TABLE`
+spelling for these changes.
+
+For ordinary views, `SET` and `RESET` update view options. For example:
+
+```sql
+ALTER VIEW reports.identifiers SET (security_invoker = true, check_option = local);
+ALTER VIEW reports.identifiers RESET (security_invoker);
+```
+
+Analysis retains the security and check options. It does not evaluate
+permissions or execute row checks. Trigger and rule activation commands
+are rejected under `ALTER VIEW`. These operations do not add SQLite support.
+
+### Materialized view settings
+
+Use `ALTER MATERIALIZED VIEW` for column statistics, attribute options,
+storage, compression, clustering, access method, tablespace and storage
+parameters. Analysis records declarations without moving physical data or
+testing storage compatibility. `DEPENDS ON EXTENSION` registers automatic
+removal with the extension. `NO DEPENDS ON EXTENSION` removes that dependency.
 
 ## Diagnostics
 
@@ -69,3 +94,13 @@ on a materialized view. Rejected actions leave the configured mode unchanged.
 
 Combining replica identity with other ALTER operation families remains
 unsupported ([#1382](https://github.com/kazuk/sql-fun/issues/1382)).
+
+### Moving all materialized views in a tablespace
+
+`ALTER MATERIALIZED VIEW ALL IN TABLESPACE` selects materialized views by
+their current tablespace and optional `OWNED BY` filter. A previous move
+changes the set selected by the next statement. If a possible match lacks
+the tablespace or owner information needed to decide, analysis reports a
+diagnostic and leaves the entire statement unapplied. Specify the tablespace
+and, for owner filters, the owner in the schema to make selection explicit.
+`NOWAIT` does not acquire locks during offline analysis.

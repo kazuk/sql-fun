@@ -190,7 +190,11 @@ impl CreateSequence {
     }
 
     pub(crate) fn rename_owning_column(&mut self, destination: &ColumnName) {
-        if let Some(SequenceOwnership::TableColumn(_, column, _)) = &mut self.owned_by {
+        if let Some(
+            SequenceOwnership::TableColumn(_, column, _)
+            | SequenceOwnership::ViewColumn(_, column, _),
+        ) = &mut self.owned_by
+        {
             column.clone_from(destination);
         }
     }
@@ -304,6 +308,12 @@ impl CreateSequence {
 
         for cmd in alter_seq.commands() {
             match cmd {
+                AlterObjSubCommand::ColumnStorage(..)
+                | AlterObjSubCommand::ColumnCompression(..)
+                | AlterObjSubCommand::DependsOnExtension(_)
+                | AlterObjSubCommand::NoDependsOnExtension(_) => {
+                    return AnalysisError::raise_unexpected_input("materialized view command");
+                }
                 AlterObjSubCommand::ChangeOwner(s) => {
                     self.change_owner(s);
                 }

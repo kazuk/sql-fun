@@ -2,9 +2,9 @@
 
 use crate::{
     ast::{
-        AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation, Column as AstColumn,
-        Dialect as AstDialect, Expr as AstExpr, Name as AstName,
-        TableConstraint as AstTableConstraint,
+        AlterCommand as AstAlterCommand, AlterRelation as AstAlterRelation,
+        AlterRelationKind as AstAlterRelationKind, Column as AstColumn, Dialect as AstDialect,
+        Expr as AstExpr, Name as AstName, TableConstraint as AstTableConstraint,
         ddl::{
             AlterDefinition as AstAlterDefinition, AlterOperation as AstAlterOperation,
             PostgresAlterCommand as AstPostgresAlterCommand,
@@ -18,7 +18,7 @@ use crate::{
         ColumnAttributeAction, ColumnAttributeBinding, ColumnDefinition, ColumnDrop, ColumnRename,
         Constraint, CreateTable, DefaultColumnConstraint, FromClause, IndexStorageChange,
         IndexStorageParameter, OwnerSpecification, ResolutionFailure, ScalarAnalysisContext,
-        SemScalarExpr, SourcePathWithSpan, WithClause,
+        SemScalarExpr, SourcePathWithSpan, ViewLike, WithClause,
         problem::{AlterColumnProblem, IndexProblem, IndexProblemKind, ViewProblem},
         search_path::expand_relation_search_path,
     },
@@ -477,11 +477,17 @@ impl AlterObjSubCommand {
 }
 
 impl AlterView {
-    pub(crate) fn from_ast_defaults(
+    pub(crate) fn from_ordinary_actions(
         ast: &AstAlterRelation,
         context: &mut impl ParseContext,
         source: Option<&SourcePathWithSpan>,
     ) -> Result<Option<Self>, ResolutionFailure> {
+        if !matches!(
+            ast.kind(),
+            AstAlterRelationKind::View | AstAlterRelationKind::Table
+        ) {
+            return Ok(None);
+        }
         let requested = FullName::from_ast_name(ast.name())?;
         let Some(name) = expand_relation_search_path(context, &requested, |key| {
             context
@@ -493,9 +499,11 @@ impl AlterView {
         };
         let mut actions = Vec::new();
         for command in ast.commands() {
-            let Some(action) = AlterObjSubCommand::from_ast_view_default_action(command, context)?
-            else {
-                return Ok(None);
+            let Some(action) = AlterObjSubCommand::from_ast_view_action(command, context)? else {
+                if matches!(ast.kind(), AstAlterRelationKind::Table) && actions.is_empty() {
+                    return Ok(None);
+                }
+                return Err(ResolutionFailure::view(&ViewProblem::invalid_alter()));
             };
             actions.push(action);
         }
@@ -512,14 +520,15 @@ impl AlterView {
 }
 
 impl AlterObjSubCommand {
-    pub(crate) fn from_ast_view_default_action(
+    pub(crate) fn from_ast_view_action(
         ast: &AstAlterCommand,
         context: &mut impl ParseContext,
     ) -> Result<Option<Self>, ResolutionFailure> {
         match ast {
             AstAlterCommand::Postgres(command) => {
-                Self::from_ast_postgres_view_default_action(command, context)
+                Self::from_ast_postgres_view_action(command, context)
             }
+            AstAlterCommand::Owner(_) => Ok(Some(Self::from_ast_owner(ast, context)?)),
             AstAlterCommand::Default(name, expression) => {
                 Self::from_ast_view_default(context, name, expression).map(Some)
             }
@@ -527,13 +536,20 @@ impl AlterObjSubCommand {
         }
     }
 
-    pub(crate) fn from_ast_postgres_view_default_action(
+    pub(crate) fn from_ast_postgres_view_action(
         ast: &AstPostgresAlterCommand,
         context: &mut impl ParseContext,
     ) -> Result<Option<Self>, ResolutionFailure> {
         match ast.operation() {
+            AstAlterOperation::Owner => Ok(Some(Self::from_ast_postgres_owner(ast, context)?)),
             AstAlterOperation::ColumnDefault => {
                 Self::from_ast_postgres_view_column_default(ast, context)
+            }
+            AstAlterOperation::SetRelOptions | AstAlterOperation::ResetRelOptions => {
+                Ok(Some(Self::storage_parameters(
+                    ast,
+                    matches!(ast.operation(), AstAlterOperation::ResetRelOptions),
+                )?))
             }
             AstAlterOperation::EnableTrigger
             | AstAlterOperation::EnableAlwaysTrigger
@@ -695,5 +711,117 @@ mod test_standalone_semantic_command_api_resolves_column_attributes {
             None
         );
         Ok(())
+    }
+}
+
+impl AlterObjSubCommand {
+    pub(crate) fn materialized_action(
+        command: &AstAlterCommand,
+        context: &mut impl ParseContext,
+        name: &FullName,
+        view: &ViewLike,
+    ) -> Result<Option<Self>, AnalysisError> {
+        let AstAlterCommand::Postgres(ast) = command else {
+            return match command {
+                AstAlterCommand::Owner(_) => Self::from_ast_owner(command, context).map(Some),
+                AstAlterCommand::ExtensionDependency(extension, remove)
+                    if context.extension_exists(extension) =>
+                {
+                    Ok(Some(if *remove {
+                        Self::NoDependsOnExtension(extension.clone())
+                    } else {
+                        Self::DependsOnExtension(extension.clone())
+                    }))
+                }
+                _ => Ok(None),
+            };
+        };
+        let operation = ast.operation();
+        let action = match operation {
+            AstAlterOperation::Owner => Self::from_ast_owner(command, context)?,
+            AstAlterOperation::Cluster => {
+                let index = FullName::new(
+                    &None,
+                    &name.schema().cloned(),
+                    &LocalName::from(ast.name().as_str()),
+                );
+                if context
+                    .get_index_impl(&index)
+                    .is_none_or(|index| index.target().view_id() != Some(view.id()))
+                {
+                    return Ok(None);
+                }
+                Self::cluster_on(ast.name())
+            }
+            AstAlterOperation::DropCluster
+            | AstAlterOperation::SetTablespace
+            | AstAlterOperation::SetAccessMethod
+            | AstAlterOperation::SetRelOptions
+            | AstAlterOperation::ResetRelOptions => {
+                Self::from_ast_postgres(ast, context, &TableName::from(name.clone()))?
+            }
+            AstAlterOperation::SetStorage
+            | AstAlterOperation::SetCompression
+            | AstAlterOperation::SetStatistics
+            | AstAlterOperation::SetOptions
+            | AstAlterOperation::ResetOptions => {
+                let column = ColumnName::from(ast.name().as_str());
+                let Some(binding) = view.get_column_def(&column) else {
+                    return Ok(None);
+                };
+                match (operation, ast.definition()) {
+                    (AstAlterOperation::SetStorage, AstAlterDefinition::Text(value)) => {
+                        if value.eq_ignore_ascii_case("default")
+                            && context.postgres_version().is_some_and(|v| v.major() < 16)
+                        {
+                            return Ok(None);
+                        }
+                        Self::ColumnStorage(column, value.clone())
+                    }
+                    (AstAlterOperation::SetCompression, AstAlterDefinition::Text(value)) => {
+                        Self::ColumnCompression(column, value.clone())
+                    }
+                    _ => {
+                        let action = ColumnAttributeAction::from_ast_operation(
+                            &operation,
+                            ast.definition(),
+                            false,
+                        )?;
+                        let mut problems = action.validate_options();
+                        if ColumnAttributeAction::ast_operation_sets_statistics(&operation) {
+                            ColumnAttributeAction::validate_ast_statistics(
+                                ast.definition(),
+                                context,
+                                &mut problems,
+                            )?;
+                        }
+                        for problem in &problems {
+                            context.report_analysis_problem(AnalysisProblem::alter_column(
+                                &TableName::from(name.clone()),
+                                &column,
+                                problem,
+                            ))?;
+                        }
+                        let change = AlterColumnAttributes::new(
+                            &column,
+                            &ColumnAttributeBinding::resolved(&binding),
+                            &action,
+                            &problems,
+                        );
+                        if !change.can_apply() {
+                            return Ok(None);
+                        }
+                        Self::column_attributes(&change)
+                    }
+                }
+            }
+            _ => return Ok(None),
+        };
+        if matches!(action, Self::SetAccessMethod(Err(_)))
+            || matches!(&action, Self::ChangeOwner(owner) if !owner.can_apply())
+        {
+            return Ok(None);
+        }
+        Ok(Some(action))
     }
 }

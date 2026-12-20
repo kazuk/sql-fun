@@ -7,7 +7,7 @@ use crate::{
     ast::{AlterCommand as AstAlterCommand, Dialect},
     context::ParseContext,
     names::{ColumnName, FullName, TableName},
-    sem::{AnalysisError, AnalysisProblem, ColumnDefinition, TableId},
+    sem::{AnalysisError, AnalysisProblem, ColumnDefinition, TableId, ViewId},
 };
 
 /// A column rename retains its source binding and applicability independently of diagnostics.
@@ -15,6 +15,7 @@ use crate::{
 pub struct ColumnRename {
     table: TableName,
     table_id: Option<TableId>,
+    view_id: Option<ViewId>,
     requested: ColumnName,
     source: Option<ColumnDefinition>,
     destination: ColumnName,
@@ -74,6 +75,15 @@ impl ColumnRename {
         Ok((target, rename))
     }
 
+    pub(crate) const fn for_view(mut self, id: ViewId) -> Self {
+        self.view_id = Some(id);
+        self
+    }
+
+    pub(crate) fn matches_view_id(&self, id: ViewId) -> bool {
+        self.view_id == Some(id)
+    }
+
     pub(crate) fn matches_table_id(&self, id: TableId) -> bool {
         self.table_id == Some(id)
     }
@@ -103,6 +113,7 @@ impl ColumnRename {
         Self {
             table: table.clone(),
             table_id: None,
+            view_id: None,
             requested: requested.clone(),
             source: source.cloned(),
             destination: destination.clone(),

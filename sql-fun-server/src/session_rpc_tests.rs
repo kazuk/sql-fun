@@ -1117,10 +1117,15 @@ async fn describe_materialized_view_preserves_qualification() {
 #[tokio::test(flavor = "multi_thread")]
 async fn describe_view_round_trips_retained_postgresql_metadata() {
     let project = SchemaProject::new();
-    let create = r#"CREATE VIEW public."item.summary" (amount, item_id)
+    let create = "CREATE VIEW public.original (quantity, item_id)
             WITH (security_barrier = true) AS SELECT quantity, id FROM public.items
-            WITH LOCAL CHECK OPTION"#;
-    let alter = r#"ALTER VIEW public."item.summary" ALTER COLUMN amount SET DEFAULT 1"#;
+            WITH LOCAL CHECK OPTION";
+    let alterations = [
+        "ALTER VIEW public.original ALTER COLUMN quantity SET DEFAULT 1",
+        "ALTER VIEW public.original RENAME COLUMN quantity TO amount",
+        r#"ALTER VIEW public.original RENAME TO "item.summary""#,
+    ];
+    let alter = alterations.join(";\n");
     std::fs::write(
         project.builtin_sql(),
         format!("CREATE TABLE public.items (id int4, quantity int4);\n{create};\n"),
@@ -1166,7 +1171,7 @@ async fn describe_view_round_trips_retained_postgresql_metadata() {
         )
         .await;
 
-    assert_view_metadata(&reply, id, create, alter);
+    assert_view_metadata(&reply, id, create, &alterations);
 
     let nested_id = &items
         .iter()
@@ -1216,11 +1221,11 @@ fn assert_view_metadata(
     reply: &::serde_json::Value,
     id: &::serde_json::Value,
     create: &str,
-    alter: &str,
+    alterations: &[&str],
 ) {
     let result = &reply["result"];
     assert_eq!(&result["resource_id"], id, "{reply}");
-    assert_layered_source_locations(result, create, &[alter]);
+    assert_layered_source_locations(result, create, alterations);
     let definition = &result["definition"];
     assert_eq!(definition["kind"], "View");
     let attributes = &definition["attributes"]["value"];

@@ -1,7 +1,7 @@
 use crate::{
     names::{AliasName, ColumnName},
     sem::{
-        ColumnDefinition, Nullable, TypeReference, ViewId,
+        ColumnDefinition, ColumnRename, Nullable, TypeReference, ViewId,
         scalar_expr::column_ref::{ColumnReference, ColumnReferenceExpr},
         source_flag::SourceFlag,
     },
@@ -48,6 +48,23 @@ impl ColumnReference for ViewColumnRef {
 }
 
 impl ViewColumnRef {
+    pub(super) fn matches_column(&self, rename: &ColumnRename) -> bool {
+        rename.matches_view_id(self.view_id)
+            && self
+                .column_def
+                .as_ref()
+                .is_some_and(|column| column.name().as_ref() == Some(rename.requested()))
+    }
+
+    pub(super) fn rename_column(&mut self, rename: &ColumnRename) {
+        if self.matches_column(rename) {
+            rename.rename_name(&mut self.column);
+            if let Some(column) = &mut self.column_def {
+                column.rename_column_name(rename);
+            }
+        }
+    }
+
     pub(super) const fn view_id(&self) -> ViewId {
         self.view_id
     }

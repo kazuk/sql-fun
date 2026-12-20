@@ -1221,6 +1221,12 @@ impl CreateTable {
         }
         for cmd in alter_table.commands() {
             match cmd {
+                AlterObjSubCommand::ColumnStorage(..)
+                | AlterObjSubCommand::ColumnCompression(..)
+                | AlterObjSubCommand::DependsOnExtension(_)
+                | AlterObjSubCommand::NoDependsOnExtension(_) => {
+                    return AnalysisError::raise_unexpected_input("materialized view command");
+                }
                 AlterObjSubCommand::Activation(_) => {}
                 AlterObjSubCommand::Rejected(_) | AlterObjSubCommand::RejectedDefaultTarget(_) => {
                     return AnalysisError::raise_unexpected_input("rejected ALTER TABLE command");

@@ -496,7 +496,7 @@ mod drop_sequence_tests {
 }
 
 impl SchemaCatalog {
-    fn mask_sequence(&mut self, id: SequenceId, name: &FullName) {
+    pub(super) fn mask_sequence(&mut self, id: SequenceId, name: &FullName) {
         self.sequences.names_by_id.remove(&id);
         self.renamed_relations.insert(name.clone());
     }

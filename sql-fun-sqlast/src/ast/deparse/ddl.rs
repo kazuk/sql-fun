@@ -497,6 +497,12 @@ impl SqlEmit for AlterRelation {
             }
             writer.sql("ONLY ");
         }
+        if matches!(
+            self.commands.as_slice(),
+            [AlterCommand::MoveAllTablespace(..)]
+        ) {
+            writer.sql("ALL IN TABLESPACE ");
+        }
         self.name.emit(writer)?;
         writer.sql(" ");
         if self.commands.is_empty() {
@@ -583,6 +589,36 @@ impl SqlEmit for AlterCommand {
                 writer.postgres_only("CLUSTER ON")?;
                 writer.sql("CLUSTER ON ");
                 writer.ident(index)
+            }
+            Self::MoveAllTablespace(roles, destination, nowait) => {
+                if !roles.is_empty() {
+                    writer.sql("OWNED BY ");
+                    for (index, role) in roles.iter().enumerate() {
+                        if index != 0 {
+                            writer.sql(", ");
+                        }
+                        role.emit(writer)?;
+                    }
+                    writer.sql(" ");
+                }
+                writer.sql("SET TABLESPACE ");
+                writer.ident(destination)?;
+                if *nowait {
+                    writer.sql(" NOWAIT");
+                }
+                Ok(())
+            }
+            Self::ExtensionDependency(extension, remove) => {
+                writer.sql(if *remove {
+                    "NO DEPENDS ON EXTENSION "
+                } else {
+                    "DEPENDS ON EXTENSION "
+                });
+                writer.ident(extension)
+            }
+            Self::SetSchema(name) => {
+                writer.sql("SET SCHEMA ");
+                name.emit(writer)
             }
             Self::Rename(name) => {
                 writer.sql("RENAME TO ");

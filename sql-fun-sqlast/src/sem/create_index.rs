@@ -502,6 +502,10 @@ impl CreateIndex {
             .target
             .table_id()
             .is_some_and(|id| rename.matches_table_id(id))
+            || self
+                .target
+                .view_id()
+                .is_some_and(|id| rename.matches_view_id(id))
         {
             for column in self
                 .key_columns

@@ -109,7 +109,7 @@ impl RenameUpdates {
         let mut updates = Self::default();
         updates.collect_relations(context, &RenameChange::column(rename))?;
         updates.indexes = context
-            .indexes_for_table(rename.table())
+            .indexes_for_relation(rename.table().full_name())
             .into_iter()
             .cloned()
             .collect();

@@ -1,5 +1,23 @@
 [
   {
+    "name": "renamed_view_write",
+    "sql": "INSERT INTO public.after_rename (id) VALUES (1) RETURNING id",
+    "expected": {
+      "diagnostics": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "schema_name": "pg_catalog",
+            "local_name": "int4",
+            "is_array": false
+          },
+          "nullability": "not_null"
+        }
+      ]
+    }
+  },
+  {
     "name": "automatic_view_query::insert",
     "sql": "INSERT INTO public.item_view(key) VALUES (1) RETURNING key, computed",
     "expected": {

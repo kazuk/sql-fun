@@ -119,6 +119,8 @@ impl ColumnReferenceExpr {
     pub(crate) fn matches_column(&self, rename: &ColumnRename) -> bool {
         if let Self::TableColumn(value) = self {
             value.matches_column(rename)
+        } else if let Self::ViewColumn(value) = self {
+            value.matches_column(rename)
         } else {
             false
         }
@@ -182,6 +184,8 @@ impl ColumnReferenceExpr {
     }
     pub(in crate::sem) fn rename_column(&mut self, rename: &ColumnRename) {
         if let Self::TableColumn(value) = self {
+            value.rename_column(rename);
+        } else if let Self::ViewColumn(value) = self {
             value.rename_column(rename);
         }
     }

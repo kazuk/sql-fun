@@ -1,20 +1,20 @@
 use crate::{
     StringSpan,
     ast::{
-        Access, AlterEnum, AlterFunction, AlterOwner, AlterProcedure, AlterRelation, AlterSequence,
-        AlterTypeSettings, BooleanExpr, BooleanOperator, Call, CallKind, Case, CaseArm, Cast,
-        CastTarget, Collate, Comment, CompositeType, CreateOperator, CreateRule, CreateTrigger,
-        CreateType, CurrentOf, DefaultPrivileges, Delete, DomainConstraintTarget, DropBehavior,
-        DropCollation, DropExtension, DropFunction, DropIndex, DropMaterializedView, DropProcedure,
-        DropRule, DropSchema, DropSequence, DropTable, DropTrigger, DropType, DropView, EnumType,
-        Expr, Extension, ExtensionMembership, ForeignDataWrapper, ForeignServer, ForeignTable,
-        Indirection, Insert, Literal, Merge, Name, NamedArgument, Notify, NullTest, ObjectArgument,
-        ObjectKind, ObjectPrivileges, ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter,
-        ProcedureChange, Query, Role, RoleMembership, Sequence, Slice, SqlValue, StatementNode,
-        Subquery, SubqueryKind, SyntaxOption, Table, TableConstraint, TransformTarget, TruthTest,
-        TryCollectFromWithTokens, TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update,
-        UserMapping, VariableSet, VariableSetKind as AstVariableSetKind, View, ViewCheckOption,
-        Window,
+        Access, AlterCommand, AlterEnum, AlterFunction, AlterOwner, AlterProcedure, AlterRelation,
+        AlterRelationKind, AlterSequence, AlterTypeSettings, BooleanExpr, BooleanOperator, Call,
+        CallKind, Case, CaseArm, Cast, CastTarget, Collate, Comment, CompositeType, CreateOperator,
+        CreateRule, CreateTrigger, CreateType, CurrentOf, DefaultPrivileges, Delete,
+        DomainConstraintTarget, DropBehavior, DropCollation, DropExtension, DropFunction,
+        DropIndex, DropMaterializedView, DropProcedure, DropRule, DropSchema, DropSequence,
+        DropTable, DropTrigger, DropType, DropView, EnumType, Expr, Extension, ExtensionMembership,
+        ForeignDataWrapper, ForeignServer, ForeignTable, Indirection, Insert, Literal, Merge, Name,
+        NamedArgument, Notify, NullTest, ObjectArgument, ObjectKind, ObjectPrivileges,
+        ObjectTarget, OperatorExpr, OperatorKind, Order, Parameter, ProcedureChange, Query, Role,
+        RoleMembership, Sequence, Slice, SqlValue, StatementNode, Subquery, SubqueryKind,
+        SyntaxOption, Table, TableConstraint, TransformTarget, TruthTest, TryCollectFromWithTokens,
+        TryFromWithTokens, TryFromWithTokensOpt, TypeName, Update, UserMapping, VariableSet,
+        VariableSetKind as AstVariableSetKind, View, ViewCheckOption, Window,
         create_access_method::CreateAccessMethod,
         create_aggregate::CreateAggregate,
         create_cast::CreateCast,
@@ -997,11 +997,30 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
                 let drop = statement_payload(value.as_drop_stmt())?;
                 Self::from_drop_stmt(&drop, tokens)
             }
-            syn::NodeKind::AlterObjectDependsStmt => AlterProcedure::try_from_with_tokens(
-                &statement_payload(value.as_alter_object_depends_stmt())?,
-                tokens,
-            )
-            .map(Self::alter_procedure),
+            syn::NodeKind::AlterObjectDependsStmt => {
+                let depends = statement_payload(value.as_alter_object_depends_stmt())?;
+                if matches!(
+                    depends.get_object_type().as_inner(),
+                    Some(syn::ObjectType::ObjectMatview)
+                ) {
+                    let relation =
+                        required(depends.get_relation().as_inner(), "dependency relation")?;
+                    let extension = required(depends.get_extname().get_sval(), "extension name")?;
+                    Ok(Self::alter_relation(AlterRelation {
+                        name: Name::try_from(&relation)?,
+                        kind: AlterRelationKind::MaterializedView,
+                        commands: vec![AlterCommand::ExtensionDependency(
+                            extension,
+                            depends.get_remove(),
+                        )],
+                        if_exists: false,
+                        only: false,
+                    }))
+                } else {
+                    AlterProcedure::try_from_with_tokens(&depends, tokens)
+                        .map(Self::alter_procedure)
+                }
+            }
             syn::NodeKind::AlterObjectSchemaStmt => Self::from_set_schema_stmt(
                 &statement_payload(value.as_alter_object_schema_stmt())?,
                 tokens,
@@ -1064,6 +1083,33 @@ impl TryFromWithTokens<&syn::Node> for StatementNode {
             syn::NodeKind::RenameStmt => {
                 let rename = statement_payload(value.as_rename_stmt())?;
                 Self::from_rename_stmt(&rename, tokens)
+            }
+            syn::NodeKind::AlterTableMoveAllStmt => {
+                let move_all = statement_payload(value.as_alter_table_move_all_stmt())?;
+                if !matches!(
+                    move_all.get_objtype().as_inner(),
+                    Some(syn::ObjectType::ObjectMatview)
+                ) {
+                    return unexpected_statement();
+                }
+                let mut roles = Vec::new();
+                for node in move_all.get_roles().as_inner().unwrap_or_default() {
+                    roles.push(Role::try_from(&required(
+                        node.as_role_spec().as_inner(),
+                        "tablespace owner",
+                    )?)?);
+                }
+                Ok(Self::alter_relation(AlterRelation {
+                    name: Name::local(&move_all.get_orig_tablespacename()),
+                    kind: AlterRelationKind::MaterializedView,
+                    commands: vec![AlterCommand::MoveAllTablespace(
+                        roles,
+                        move_all.get_new_tablespacename(),
+                        move_all.get_nowait(),
+                    )],
+                    if_exists: false,
+                    only: false,
+                }))
             }
             syn::NodeKind::AlterTableStmt => {
                 let alter_table = statement_payload(value.as_alter_table_stmt())?;
@@ -1217,6 +1263,23 @@ impl StatementNode {
         tokens: &IVec<ScanToken>,
     ) -> Result<Self, AnalysisError> {
         match set_schema.get_object_type().as_inner() {
+            Some(
+                kind @ (syn::ObjectType::ObjectView
+                | syn::ObjectType::ObjectMatview
+                | syn::ObjectType::ObjectTable),
+            ) => {
+                let relation =
+                    required(set_schema.get_relation().as_inner(), "set_schema.relation")?;
+                Ok(Self::alter_relation(AlterRelation {
+                    name: Name::try_from(&relation)?,
+                    kind: AlterRelationKind::try_from(kind)?,
+                    commands: vec![AlterCommand::SetSchema(Name::local(
+                        &set_schema.get_newschema(),
+                    ))],
+                    if_exists: set_schema.get_missing_ok(),
+                    only: false,
+                }))
+            }
             Some(syn::ObjectType::ObjectProcedure) => {
                 AlterProcedure::try_from_with_tokens(set_schema, tokens).map(Self::alter_procedure)
             }
@@ -1241,6 +1304,7 @@ impl StatementNode {
             Some(
                 syn::ObjectType::ObjectTable
                 | syn::ObjectType::ObjectView
+                | syn::ObjectType::ObjectMatview
                 | syn::ObjectType::ObjectIndex
                 | syn::ObjectType::ObjectSequence
                 | syn::ObjectType::ObjectType
@@ -1251,7 +1315,11 @@ impl StatementNode {
             Some(syn::ObjectType::ObjectColumn)
                 if matches!(
                     rename.get_relation_type().as_inner(),
-                    Some(syn::ObjectType::ObjectTable)
+                    Some(
+                        syn::ObjectType::ObjectTable
+                            | syn::ObjectType::ObjectView
+                            | syn::ObjectType::ObjectMatview
+                    )
                 ) =>
             {
                 Ok(Self::alter_relation(AlterRelation::try_from_with_tokens(

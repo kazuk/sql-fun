@@ -9,8 +9,9 @@ its effective name, resolved type and defining expression where available.
 The retained query is in `definition.children.value.query`, using the same
 structure as [ordinary views](view.md).
 
-An explicit `USING` clause supplies an `access_method.resource_id`.
-Without that clause,
+An explicit `USING` clause or `SET ACCESS METHOD` supplies an
+`access_method.resource_id`.
+Without an explicit method,
 `access_method` is null. The description cannot tell you whether the view is
 currently populated or when it was last refreshed.
 

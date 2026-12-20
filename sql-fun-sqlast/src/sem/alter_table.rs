@@ -315,8 +315,22 @@ impl AlterTable {
         }
         let mut tablespace = false;
         let mut persistence = false;
+        let mut method_changed = false;
         for command in &self.commands {
             let message = match command {
+                AlterObjSubCommand::SetAccessMethod(_) if method_changed => {
+                    "cannot have multiple SET ACCESS METHOD subcommands"
+                }
+                AlterObjSubCommand::SetAccessMethod(Ok(Some(method))) => {
+                    // Only two known methods establish a change without server defaults.
+                    if let Some(name) = self.resolved_target(original)
+                        && let Some(table) = original.get_table_impl(name.full_name())
+                        && let Some(previous) = table.access_method()
+                    {
+                        method_changed = previous != method;
+                    }
+                    continue;
+                }
                 AlterObjSubCommand::SetTablespace(_) if tablespace => {
                     "cannot have multiple SET TABLESPACE subcommands"
                 }

@@ -52,7 +52,15 @@ accepted for compatibility and leaves the columns unchanged.
 `SET ACCESS METHOD` requires a known table access method, including those
 declared with `CREATE ACCESS METHOD`. PostgreSQL 17 and later also accept
 `SET ACCESS METHOD DEFAULT`, which clears the explicit choice without
-assuming which method the server uses.
+assuming which method the server uses. Changing the method moves the
+table between the methods’ dependent lists. Selecting `DEFAULT` removes
+the explicit dependency.
+
+After a change between two known, distinct methods, another
+`SET ACCESS METHOD` in the same statement rejects the entire statement.
+Repeating the current method first still permits a later change. When the
+current or requested method depends on a server default, sql-fun cannot
+determine whether that step changes the method.
 
 `SET` adds or replaces each named parameter. `RESET` removes only matching
 names in the specified namespace. sql-fun retains unknown parameters and

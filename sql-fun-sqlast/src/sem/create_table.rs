@@ -1264,6 +1264,17 @@ impl CreateTable {
                         self.apply_added_constraint(constraint)?;
                     }
                 }
+                AlterObjSubCommand::DropCluster => self.cluster_on = None,
+                AlterObjSubCommand::DropOids => (),
+                AlterObjSubCommand::SetUnlogged(value) => self.set_unlogged(*value),
+                AlterObjSubCommand::SetTablespace(name) => self.set_tablespace(name),
+                AlterObjSubCommand::SetAccessMethod(Ok(method)) => {
+                    self.retain_access_method(method.clone())
+                }
+                AlterObjSubCommand::SetAccessMethod(Err(_)) => {
+                    unreachable!("rejected access method")
+                }
+                AlterObjSubCommand::Storage(change) => self.change_storage(change),
                 AlterObjSubCommand::ClusterOn(index_name) => {
                     self.cluster_on = Some(index_name.clone())
                 }

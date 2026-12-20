@@ -31,6 +31,35 @@ explicitly named key constraint also needs an available relation name for its
 implicit index. An existing relation with that name causes the alteration to
 be rejected.
 
+`SET WITHOUT CLUSTER` clears the selection and leaves the index in place.
+It also succeeds when no index is selected.
+
+### PostgreSQL table storage
+
+Later DDL and query analysis see the updated table metadata. For example,
+
+```sql
+ALTER TABLE items SET UNLOGGED, SET TABLESPACE archive;
+ALTER TABLE items SET (fillfactor = 80, toast.autovacuum_enabled = false);
+ALTER TABLE items RESET (fillfactor);
+```
+
+The table remains unlogged in `archive` with the TOAST setting intact.
+`SET LOGGED` restores logging. Tablespace names are recorded as written
+without checking the server's tablespace catalog. `SET WITHOUT OIDS` is
+accepted for compatibility and leaves the columns unchanged.
+
+`SET ACCESS METHOD` requires a known table access method, including those
+declared with `CREATE ACCESS METHOD`. PostgreSQL 17 and later also accept
+`SET ACCESS METHOD DEFAULT`, which clears the explicit choice without
+assuming which method the server uses.
+
+`SET` adds or replaces each named parameter. `RESET` removes only matching
+names in the specified namespace. sql-fun retains unknown parameters and
+does not check storage compatibility, method-specific rules, value ranges
+or interactions between parameters. PostgreSQL can reject these settings
+when executing the statement.
+
 ### Adding columns
 
 Ordinary `ADD [COLUMN]` appends columns to an existing table in the analysis
@@ -456,7 +485,6 @@ The analysis-only capabilities above do not imply catalog application support.
 | Operation | Missing behavior | Tracking issue |
 | --- | --- | --- |
 | DROP COLUMN | SQLite catalog application and complete dependent catalog changes; standalone analysis is described above | [#1076](https://github.com/kazuk/sql-fun/issues/1076) |
-| Relation physical/storage settings | DROP CLUSTER, SET LOGGED/UNLOGGED, version-applicable DROP OIDS, access method, tablespace and relation options | [#534](https://github.com/kazuk/sql-fun/issues/534) |
 | INHERIT / NO INHERIT and OF / NOT OF | Inheritance and typed-table associations | [#536](https://github.com/kazuk/sql-fun/issues/536) |
 | ATTACH / DETACH PARTITION and DETACH PARTITION FINALIZE | Bounds, concurrency and parent/child relationships | [#539](https://github.com/kazuk/sql-fun/issues/539) |
 | ADD / SET / DROP IDENTITY | Identity-column transitions and sequence options | [#540](https://github.com/kazuk/sql-fun/issues/540) |

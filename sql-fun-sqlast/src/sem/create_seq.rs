@@ -315,6 +315,12 @@ impl CreateSequence {
                 | AlterObjSubCommand::ColumnAttributes(_)
                 | AlterObjSubCommand::AddConstraint(_)
                 | AlterObjSubCommand::ChangeConstraint(_)
+                | AlterObjSubCommand::DropCluster
+                | AlterObjSubCommand::SetUnlogged(_)
+                | AlterObjSubCommand::DropOids
+                | AlterObjSubCommand::SetTablespace(_)
+                | AlterObjSubCommand::SetAccessMethod(_)
+                | AlterObjSubCommand::Storage(_)
                 | AlterObjSubCommand::ClusterOn(_)
                 | AlterObjSubCommand::Rejected(_)
                 | AlterObjSubCommand::RejectedDefaultTarget(_)

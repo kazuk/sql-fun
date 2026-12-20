@@ -8,8 +8,9 @@ use crate::{
     names::{ColumnName, FullName, TableName},
     sem::{
         AnalysisError, AnalysisProblem, CheckConstraint, ColumnCollection, ColumnConstraint,
-        ColumnDefinition, CommonType, Constraint, CreateTable, IndexStorageParameter,
-        ScalarAnalysisContext, SemScalarExpr, TableExpression, TypeReference,
+        ColumnDefinition, CommonType, Constraint, CreateTable, IndexStorageChange,
+        IndexStorageParameter, ScalarAnalysisContext, SemScalarExpr, TableExpression,
+        TypeReference,
         traversal::{SemanticVisitor, SemanticVisitorMut},
     },
 };
@@ -569,6 +570,31 @@ impl InheritedRow {
     }
 }
 impl CreateTable {
+    pub(super) fn set_unlogged(&mut self, value: bool) {
+        self.relation.get_or_insert_with(Box::default).unlogged = value;
+    }
+
+    pub(super) fn set_tablespace(&mut self, name: &str) {
+        self.relation.get_or_insert_with(Box::default).tablespace = Some(name.to_owned());
+    }
+
+    pub(super) fn change_storage(&mut self, change: &IndexStorageChange) {
+        let options = &mut self.relation.get_or_insert_with(Box::default).options;
+        for parameter in change.parameters() {
+            let position = options.iter().position(|old| {
+                old.namespace() == parameter.namespace() && old.name() == parameter.name()
+            });
+            match (position, change.is_reset()) {
+                (Some(i), true) => {
+                    options.remove(i);
+                }
+                (Some(i), false) => options[i] = parameter.clone(),
+                (None, false) => options.push(parameter.clone()),
+                (None, true) => (),
+            }
+        }
+    }
+
     pub(crate) fn partition_expressions(&self) -> impl Iterator<Item = &TableExpression> {
         self.relation
             .iter()

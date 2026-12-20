@@ -159,7 +159,8 @@ impl<'a> TableAlterRequest<'a> {
             }
             completed.push(table);
         }
-        let statement = AlterTable::scheduled(completed);
+        let mut statement = AlterTable::scheduled(completed);
+        statement.validate_storage_changes(original, context)?;
         if self.publish
             && !statement.is_no_op()
             && statement.validate_analysis().is_ok()
@@ -177,8 +178,119 @@ mod scheduled_table_tests {
         ast::Dialect,
         context::BaseParseContext,
         sem::{AlterTable, PgBuiltInType},
-        test_helpers::{checks, column_attributes, public_analysis},
+        test_helpers::{checks, column_attributes, public_analysis, schema_creation},
     };
+
+    #[rstest::rstest]
+    #[case::old_default("16", "SET ACCESS METHOD DEFAULT")]
+    #[case::persistence("17", "SET UNLOGGED, SET LOGGED")]
+    #[case::tablespace("17", "SET TABLESPACE one, SET TABLESPACE two")]
+    fn rejected_physical_settings(
+        #[case] version: &str,
+        #[case] change: &str,
+    ) -> testresult::TestResult {
+        let context = column_attributes::seed("CREATE TABLE t(a integer)", version)?;
+        let result = checks::apply(context, &format!("ALTER TABLE t SET (custom=2), {change}"))?;
+        assert!(
+            result
+                .ast()
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_err()
+        );
+        assert_eq!(result.context().problems()[0].code(), "query_analysis");
+        let table = result
+            .context()
+            .get_table(&column_attributes::table_name())
+            .unwrap();
+        assert!(table.storage_parameters().is_empty());
+        assert!(table.alter_statements().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn physical_settings_clear_method_and_cluster() -> testresult::TestResult {
+        let context = schema_creation::postgres(
+            "CREATE ACCESS METHOD app_method TYPE TABLE HANDLER app_handler;
+             CREATE TABLE t(a integer);
+             CREATE INDEX idx ON t(a)",
+        )?;
+        let result = checks::apply(
+            context,
+            "ALTER TABLE t CLUSTER ON idx, SET ACCESS METHOD app_method",
+        )?;
+        let table = result
+            .context()
+            .get_table(&column_attributes::table_name())
+            .unwrap();
+        assert_eq!(table.access_method(), Some("app_method"));
+        assert_eq!(table.clustered_on(), Some("idx"));
+        let result = checks::apply(
+            result.into_context(),
+            "ALTER TABLE t SET WITHOUT CLUSTER, SET ACCESS METHOD DEFAULT",
+        )?;
+        let table = result
+            .context()
+            .get_table(&column_attributes::table_name())
+            .unwrap();
+        assert_eq!(table.access_method(), None);
+        assert_eq!(table.clustered_on(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn physical_settings() -> testresult::TestResult {
+        let context = column_attributes::seed("CREATE TABLE t(a integer)", "17")?;
+        let result = checks::apply(
+            context,
+            "ALTER TABLE t SET UNLOGGED, SET TABLESPACE data, SET WITHOUT CLUSTER, SET WITHOUT OIDS, SET (custom=1, toast.custom=2), SET (custom=3), RESET (toast.custom)",
+        )?;
+        let table = result
+            .context()
+            .get_table(&column_attributes::table_name())
+            .unwrap();
+        assert!(table.is_unlogged());
+        assert_eq!(table.tablespace(), Some("data"));
+        let [entry] = table.storage_parameters() else {
+            panic!("expected one option")
+        };
+        assert_eq!(entry.name(), "custom");
+        assert_eq!(entry.value(), Some("3"));
+        assert_eq!(entry.namespace(), None);
+        let result = checks::apply(
+            result.into_context(),
+            "ALTER TABLE t SET LOGGED, SET ACCESS METHOD absent",
+        )?;
+        assert!(
+            result
+                .ast()
+                .alter_table_statement()
+                .unwrap()
+                .validate_analysis()
+                .is_err()
+        );
+        assert!(
+            result
+                .context()
+                .get_table(&column_attributes::table_name())
+                .unwrap()
+                .is_unlogged()
+        );
+        let result = checks::apply(
+            result.into_context(),
+            "ALTER TABLE t SET LOGGED, SET ACCESS METHOD DEFAULT",
+        )?;
+        assert!(
+            !result
+                .context()
+                .get_table(&column_attributes::table_name())
+                .unwrap()
+                .is_unlogged()
+        );
+        column_attributes::assert_select_nullability(result.into_context(), "a", Some(false))?;
+        Ok(())
+    }
 
     #[test]
     fn rejected_pass_retains_later_bindings_without_publication() -> testresult::TestResult {
@@ -679,7 +791,7 @@ impl RelationAlteration {
     ) -> Result<SemAst, AnalysisError> {
         match ast {
             AstAlterRelationKind::Table => {
-                Self::table_from_ast_commands(context, name, syntax_commands, source)
+                Self::table_from_ast_commands(context, name, syntax_commands, source, if_exists)
             }
             AstAlterRelationKind::View => {
                 Self::view_from_ast_commands(context, name, syntax_commands, false, source)
@@ -826,12 +938,19 @@ impl RelationAlteration {
         name: &FullName,
         syntax_commands: &[AstAlterCommand],
         source: Option<&SourcePathWithSpan>,
+        if_exists: bool,
     ) -> Result<SemAst, AnalysisError> {
         let Some(source) = source else {
             return AnalysisError::raise_unexpected_none("source span");
         };
         let table = TableName::from(name.clone());
         let target = context.resolve_table_name(&table);
+        if if_exists && target.is_none() && context.resolve_relation_name(name).is_none() {
+            return Ok(SemAst::alter_table(
+                &AlterTable::resolved_commands(&table, None, &[], source)
+                    .with_missing_target_skip(true),
+            ));
+        }
         if target.is_none() {
             context.report_analysis_problem(AnalysisProblem::relation_not_found(&table))?;
         }

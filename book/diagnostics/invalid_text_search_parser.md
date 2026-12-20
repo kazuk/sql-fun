@@ -7,7 +7,8 @@ Code: `invalid_text_search_parser`. Severity: Error.
 ## When it is reported
 
 PostgreSQL analysis rejects a text search parser declaration when its target
-schema is invalid, its name is already in use in that schema, or one of its
+schema is invalid or its name is already in use in that schema. It also rejects
+the declaration if one of its
 callback options is missing, unknown, or invalid.
 
 ## What analysis knows and does not know

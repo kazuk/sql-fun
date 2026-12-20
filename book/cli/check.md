@@ -116,7 +116,7 @@ continue to serve code generation.
 Aliases, CTEs and subqueries use the resolved accesses returned by the server.
 A view reference identifies that view and its columns; a table-function output
 identifies the function's output columns. View definitions and function bodies
-are not recursively inspected. This is a query/schema usage inventory, not proof
+are not recursively inspected. This is a query and schema usage inventory, not proof
 of access-control correctness or a mapping to business functions.
 
 Each touched datasource's inventory covers **only the queries selected by this

@@ -118,8 +118,8 @@ backtrace exceeded the one-second per-case budget.
 Unit tests run in the maintained workspace/nextest flow, with small synthetic
 catalog fixtures. Full initialization RPC tests must be added when #428 wires
 session registration to this service. `notify` 8.2 supports Rust 1.77 and its
-Linux backend uses native inotify through existing Rust/libc dependencies;
-there is no additional executable or native development package prerequisite
+Linux backend uses native inotify through existing Rust/libc dependencies.
+There is no additional executable or native development package prerequisite
 for the repository's Linux CI image. The #828 cost review also discarded the
 OS notification delivery test: native event scheduling exceeded the one-second
 case budget. Deterministic invalidation and inode-replacement checks remain.

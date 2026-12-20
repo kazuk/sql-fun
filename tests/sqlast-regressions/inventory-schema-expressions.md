@@ -48,7 +48,7 @@ COALESCE parameter cases, the CLI reports `parameter_type_unresolved` while
 retaining the known result type. Rust keeps its source-context success and
 output-type assertions alongside these CLI cases; the source and CLI diagnostics
 are not equivalent. The Rust source context separately checks admissible
-parameter domains; PostgreSQL's single untyped PREPARE parameter signature is a
+parameter domains. PostgreSQL's single untyped PREPARE parameter signature is a
 different contract from those admissible domains, as documented in the
 [type-system guideline](../../docs/internal-rules/sqlast-type-system-guideline.md#deferred-parameter-constraints).
 
@@ -62,8 +62,9 @@ COALESCE and parameter-dependent CASE. The original fixture case names remain
 unchanged.
 
 The matrix checks both operand orders, identical domain arrays, unknown NULL
-operands in either position, scalar domain/base mixtures, domains over arrays,
-nested domains over arrays, nested domain elements and numeric promotion.
+operands in either position, scalar domain/base mixtures, domains over arrays.
+It also checks nested domains over arrays, nested domain elements and numeric
+promotion.
 CASE uses a boolean condition parameter to exercise its existing shared
 common-type path, which considers ELSE before THEN. Thus a domain-element array
 can remain the common type when it appears first; reversing the order can select
@@ -71,7 +72,7 @@ the base array instead. Domain-over-array controls still select ordinary `intege
 
 The 50 matrix expressions (including the two corrected cases) were checked
 with `pg_typeof` on PostgreSQL 15 through 18 using small transactions and
-rollback-only schema setup; parameter-dependent CASE was also checked through
+rollback-only schema setup. Parameter-dependent CASE was also checked through
 PREPARE/EXECUTE with an explicit boolean condition type. The maintained CLI
 fixture runs offline against the supported PostgreSQL 17 and 18 catalogs in
 source and installed checks.

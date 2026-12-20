@@ -84,7 +84,8 @@ Until then, the opt-out path is an upstream evaluation configuration, not an
 equivalent correctness path. Keep correctness tests unchanged on the default path.
 The standard workspace validation also compiles isolated sqlast configurations
 without default features (with no extra features, `sqlite`, and `turso_parser`)
-and the workaround without SQLite, so workspace feature unification cannot hide
+and the workaround without SQLite. This ensures workspace feature unification
+cannot hide
 opt-out compilation failures.
 
 The adaptation captures exact grammar-produced type boundaries, including numeric
@@ -111,9 +112,9 @@ Exhaustive dispatch keeps future common variants visible to the compiler.
 | Queries | SELECT/VALUES/set operations; targets, DISTINCT, FROM/join grouping and aliases, typed functions, sampling, windows/frames, grouping, ordering/limits, locks and SELECT INTO. |
 | WITH | Ordered CTE bodies and declared columns, materialization, RECURSIVE, SEARCH/CYCLE; complete newly inserted and original subtrees. |
 | DML | INSERT source/targets/overriding/conflicts, UPDATE assignments including grouped multi-assignment, DELETE USING, WITH and RETURNING; reachable MERGE clauses and actions. |
-| Tables and constraints | Persistence, inheritance, typed/partitioned tables and bounds, access method/storage parameters, commit/tablespace clauses; column collation/compression/storage, defaults/generated/identity, keys, FK actions, exclusion elements and index/validation/deferrability attributes. |
+| Tables and constraints | Persistence, inheritance, typed/partitioned tables and bounds, access method/storage parameters, commit/tablespace clauses. Column collation/compression/storage, defaults/generated and identity, keys, FK actions, exclusion elements and index/validation/deferrability attributes. |
 | PostgreSQL CREATE TRIGGER | Timing, events and target, constraint and transition options, granularity, WHEN, and qualified function names with ordered string arguments. |
-| Other DDL | View/check options, extension options, SET/RESET kinds/local scope, enums/sequences, DROP, comment/owner targets and signatures, composite/domain/function/procedure/schema/index/CTAS/materialized view, and raw PostgreSQL ALTER actions. |
+| Other DDL | View/check options, extension options, SET/RESET kinds/local scope, enums/sequences, DROP, comment/owner targets and signatures. Composite/domain/function/procedure/schema/index/CTAS/materialized view, and raw PostgreSQL ALTER actions. |
 | SQL/JSON and XML | Scalar/constructor/predicate/aggregate forms and options; JSON_TABLE nesting/paths/behaviors, XML expressions and XMLTABLE namespaces/columns. |
 
 Tests are maintained through the normal workspace test steps. Public integration

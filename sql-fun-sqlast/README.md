@@ -10,7 +10,7 @@ For SQL analysis without coupling to the engine's Rust AST and semantic model,
 prefer the server's JSON-RPC API, normally accessed through
 [`sql-fun-client`](https://crates.io/crates/sql-fun-client). Direct use of this
 crate is suitable for deep engine integration, such as custom SQL rewriters or
-extensions not exposed by the server, as well as experiments and one-off tools.
+extensions not exposed by the server. It also suits experiments and one-off tools.
 
 The Rust API evolves as database versions, SQL syntax, and analysis features
 change. Long-lived direct consumers should expect frequent upgrades and migration

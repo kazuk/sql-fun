@@ -74,7 +74,7 @@ Multi-row VALUES sources inherit the
 - [column_not_found_in_table](../../diagnostics/column_not_found_in_table.md):
   an explicit destination column does not exist.
 - [insert_semantics](../../diagnostics/insert_semantics.md): a checked
-  destination/source width, duplicate target, generated/identity assignment,
+  destination/source width, duplicate target, generated or identity assignment,
   assignment conversion, view-write, RETURNING or conflict-arbiter rule fails.
 - [view_missing_write_metadata](../../diagnostics/view_missing_write_metadata.md):
   the selected view lacks the effective semantic metadata required to evaluate

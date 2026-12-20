@@ -12,12 +12,12 @@ using a prohibited ALTER operation.
 ## What analysis knows and does not know
 
 The invalid alteration is retained as a view diagnostic. This does not establish
-that all trigger/rule declarations on views are invalid.
+that all trigger and rule declarations on views are invalid.
 
 ## How to address it
 
 Use an operation supported for the intended view behavior. Check the distinction
-between declaring an appropriate rule/trigger and changing state through this
+between declaring an appropriate rule or trigger and changing state through this
 ALTER spelling.
 
 ## Example

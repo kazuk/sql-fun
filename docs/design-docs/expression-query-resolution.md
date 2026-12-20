@@ -42,7 +42,7 @@ The input inventory is based on the locked `pg_query` 6.2.0 raw parser and
 | Calls | Arguments, star/distinct/variadic, aggregate order, WITHIN GROUP, FILTER, OVER | PostgreSQL overload/cast resolution; modifiers retained even when not analyzed |
 | Query body | Targets and aliases, DISTINCT ON, grouping sets, HAVING, named windows, VALUES, nested sets and ALL | Targets, WHERE, FROM, and set result columns; other clauses retain the existing limitations |
 | Query tail | Sort direction/null order/USING, LIMIT/OFFSET/FETCH WITH TIES, locking | Retained independently of the limited public semantic SELECT shape |
-| FROM | Relations, aliases/column aliases, LATERAL, joins and constraints, ROWS FROM, ordinality, typed columns, TABLESAMPLE | Existing table/view/function/join binding and nullability |
+| FROM | Relations, aliases/column aliases, LATERAL, joins and constraints, ROWS FROM, ordinality, typed columns, TABLESAMPLE | Existing table and view/function/join binding and nullability |
 | WITH | Ordered entries, aliases, recursion/materialization, SEARCH/CYCLE | Sequential local CTE scopes; recursive self-binding is not implemented |
 | Data-modifying CTE | DML targets, assignments, source/from/using, predicates, RETURNING, conflict inference/action, MERGE actions | INSERT/UPDATE/DELETE keep their existing empty semantic statements; MERGE is not analyzed |
 | Windows | Inheritance, partition/order, ROWS/RANGE/GROUPS, bounds, exclusion | Syntax preservation only |
@@ -59,7 +59,7 @@ payloads or silently discarded.
 ## Compatibility and dialect decisions
 
 The PostgreSQL baseline includes some incomplete behavior: VALUES currently
-produces no inferred columns; qualified stars do not expand projections; set
+produces no inferred columns; qualified stars do not expand projections. Set
 result columns come from the left branch; query ordering/grouping/window clauses
 are not validated by the semantic SELECT representation. Retaining these clauses
 in common syntax does not change those behaviors. Existing unimplemented semantic

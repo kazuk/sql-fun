@@ -95,7 +95,7 @@ Both analyzers consume the saved old JSON and current JSON directly:
   explicit Patch release type. Stock 0.51.0 is rejected because of #826.
 
 A second text copy of the public API is unnecessary: both consumers already
-accept the saved JSON. The baseline format does not require identical old/new
+accept the saved JSON. The baseline format does not require identical old and new
 compiler versions. Both analyzers must successfully read and analyze each
 artifact; unsupported schemas produce an analysis error, not a baseline rebuild.
 
@@ -111,7 +111,7 @@ features are saved with resources, independently of the JSON API item graph.
 Build/tool errors remain `analysis-error` without an impact verdict.
 
 Success exits 0 with `status: "detected"`, impact, structural diff, SemVer
-counts/diagnostics, old/new coverage, current and baseline producer information,
+counts/diagnostics, old and new coverage, current and baseline producer information,
 and limitations. Exit 0 does not mean the change fits its release intent.
 Analysis failures exit 1; invalid CLI syntax exits 2.
 

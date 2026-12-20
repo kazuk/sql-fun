@@ -30,7 +30,7 @@ The [installation guide](installation.md) explains how to install and verify it.
   overrides where supported. The term remains project metadata regardless of
   how the configuration is supplied.
 - **engine builtin** is engine-provided information needed for semantic
-  analysis: schemas and tables/views where applicable, types and affinities,
+  analysis. This includes schemas and tables/views where applicable, types and affinities,
   functions, operators, casts, capabilities, compile/runtime options,
   extensions, and other relevant engine facts.
 - **user schema** is the application's own schema, including its tables and

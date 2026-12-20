@@ -43,10 +43,10 @@ exceptions found in the pre-upgrade representation.
 | `CreateVirtualTable` | if_not_exists, tbl_name, module_name, args | `table_management_statement.rs` |
 | `Update` | with, or_conflict, tbl_name, indexed, sets, from, where_clause, returning, order_by, limit | `update_statement.rs` |
 | `AlterTable` | name, body | `table_management_statement.rs` |
-| `Stmt` | AlterTable, Analyze, Attach, Begin, Commit, CreateIndex, CreateTable, CreateTrigger, CreateView, CreateMaterializedView, CreateVirtualTable, CreateType, CreateDomain, Delete, Detach, DropIndex, DropTable, DropTrigger, DropView, DropType, DropDomain, Insert, Pragma, Reindex, Release, Rollback, Savepoint, Select, Update, Vacuum, Optimize, CreateSequence, DropSequence | `../sqlite.rs` |
+| `Stmt` | `AlterTable, Analyze, Attach, Begin, Commit, CreateIndex, CreateTable, CreateTrigger, CreateView, CreateMaterializedView, CreateVirtualTable, CreateType, CreateDomain, Delete, Detach, DropIndex, DropTable, DropTrigger, DropView, DropType, DropDomain, Insert, Pragma, Reindex, Release, Rollback, Savepoint, Select, Update, Vacuum, Optimize, CreateSequence, DropSequence` | `../sqlite.rs` |
 | `TableInternalId` | numeric identity | `table_internal_id.rs` |
 | `FieldAccessResolution` | StructField, UnionVariant | `expr/field_access.rs` |
-| `Expr` | Between, Binary, Register, Case, Cast, Collate, DoublyQualified, Exists, FieldAccess, FunctionCall, FunctionCallStar, Id, Column, RowId, InList, InSelect, InTable, IsNull, Like, Literal, Name, NotNull, Parenthesized, Qualified, Raise, Subquery, Unary, Variable, SubqueryResult, Default, Array, Subscript | `expr.rs` |
+| `Expr` | `Between, Binary, Register, Case, Cast, Collate, DoublyQualified, Exists, FieldAccess, FunctionCall, FunctionCallStar, Id, Column, RowId, InList, InSelect, InTable, IsNull, Like, Literal, Name, NotNull, Parenthesized, Qualified, Raise, Subquery, Unary, Variable, SubqueryResult, Default, Array, Subscript` | `expr.rs` |
 | `Variable` | index, name, col_type | `expr/variable.rs` |
 | `SubqueryType` | Exists, RowValue, In | `subquery_type.rs` |
 | `Literal` | Numeric, String, Blob, Keyword, Null, True, False, CurrentDate, CurrentTime, CurrentTimestamp | `literal.rs` |
@@ -98,7 +98,7 @@ exceptions found in the pre-upgrade representation.
 | `InsertBody` | Select, DefaultValues | `insert_statement.rs` |
 | `Set` | col_names, expr | `update_statement.rs` |
 | `PragmaBody` | Equals, Call | `pragma.rs` |
-| `PragmaName` | ApplicationId, AutoVacuum, BusyTimeout, CacheSize, CacheSpill, EncryptionCipher, DataSyncRetry, DatabaseList, Encoding, FreelistCount, ForeignKeys, ForeignKeyList, FullColumnNames, FunctionList, Fullfsync, IgnoreCheckConstraints, IntegrityCheck, JournalMode, LockingMode, QuickCheck, EncryptionKey, LegacyFileFormat, MaxPageCount, ModuleList, PageCount, PageSize, QueryOnly, SchemaVersion, ShortColumnNames, IAmADummy, RequireWhere, Synchronous, TempStore, IndexInfo, IndexXinfo, IndexList, TableList, TableInfo, TableXinfo, CaptureDataChangesConn, UnstableCaptureDataChangesConn, UserVersion, WalCheckpoint, MvccCheckpointThreshold, MvccGcThreshold, ListTypes, EmptyResultCallbacks, VdbeTrace | `pragma.rs (generic name/body)` |
+| `PragmaName` | `ApplicationId, AutoVacuum, BusyTimeout, CacheSize, CacheSpill, EncryptionCipher, DataSyncRetry, DatabaseList, Encoding, FreelistCount, ForeignKeys, ForeignKeyList, FullColumnNames, FunctionList, Fullfsync, IgnoreCheckConstraints, IntegrityCheck, JournalMode, LockingMode, QuickCheck, EncryptionKey, LegacyFileFormat, MaxPageCount, ModuleList, PageCount, PageSize, QueryOnly, SchemaVersion, ShortColumnNames, IAmADummy, RequireWhere, Synchronous, TempStore, IndexInfo, IndexXinfo, IndexList, TableList, TableInfo, TableXinfo, CaptureDataChangesConn, UnstableCaptureDataChangesConn, UserVersion, WalCheckpoint, MvccCheckpointThreshold, MvccGcThreshold, ListTypes, EmptyResultCallbacks, VdbeTrace` | `pragma.rs (generic name/body)` |
 | `TriggerTime` | Before, After, InsteadOf | `trigger_statement.rs` |
 | `TriggerEvent` | Delete, Insert, Update, UpdateOf | `trigger_statement.rs` |
 | `TriggerCmd` | Update, Insert, Delete, Select | `trigger_statement.rs` |
@@ -140,8 +140,8 @@ exceptions found in the pre-upgrade representation.
 | BLOB helper APIs, NullsOrder traits/helpers | No new syntax data; existing representation remains sufficient |
 
 Final regressions exercise real SQL through the owned boundary. Baseline-only
-UPDATE ORDER BY/LIMIT cases remain visible in the pre-upgrade repair commit;
-the final tree tests their rejection under 0.8.1. No semantic/codegen feature
+UPDATE ORDER BY/LIMIT cases remain visible in the pre-upgrade repair commit.
+The final tree tests their rejection under 0.8.1. No semantic/codegen feature
 is inferred from successful syntax adaptation.
 
 ## Structured variant fields in the 0.7.2 baseline

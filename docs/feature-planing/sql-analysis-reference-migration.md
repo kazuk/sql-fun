@@ -92,7 +92,7 @@ All destination paths below are relative to `book/sql-analysis/`.
 | L319–L337 | Ordinary view writes are analyzed from the schema declarations you explicitly load. API consumers construct ViewWriteEvaluation::new(&mut context) with the existing … | `statements/create-view.md#writable-views` | split; SQL behavior and explicit SQLAST API subsection | S319 |
 | L339–L349 | Automatic views retain direct-column aliases through nested views. DISTINCT, GROUP BY, HAVING, window functions, set-returning projections, joins, set operations, WITH, … | `statements/create-view.md#writable-views` | split; SQL behavior and explicit SQLAST API subsection | S319 |
 | L351–L359 | RETURNING is checked independently. An applicable INSTEAD rule requires an unconditional replacement action with RETURNING. Conditional INSTEAD rules block automatic … | `statements/create-view.md#writable-views` | split; SQL behavior and explicit SQLAST API subsection | S319 |
-| L361–L371 | Load trigger/rule declarations, replacements, drops, and view defaults after the view declaration, in schema order. Catalog changes in a later schema layer do not mutate a … | `statements/create-view.md#writable-views` | split; SQL behavior and explicit SQLAST API subsection | S319 |
+| L361–L371 | Load trigger and rule declarations, replacements, drops, and view defaults after the view declaration, in schema order. Catalog changes in a later schema layer do not mutate a … | `statements/create-view.md#writable-views` | split; SQL behavior and explicit SQLAST API subsection | S319 |
 | L375–L381 | PostgreSQL CREATE RULE analysis returns SemAst::rule(), retaining the rule's resolved relation/name identity, event, replacement and INSTEAD options, boolean … | `statements/rules.md` | retain/correct; ARRAY subqueries no longer rejected by pending_rule_semantics | S373 |
 | L383–L390 | Rule names belong to their target relation. RuleInfoRead::rule retrieves an exact RuleIdentity; CreateTable::rules, CreateView::rules and ViewLike::rules expose … | `statements/rules.md` | retain/correct; ARRAY subqueries no longer rejected by pending_rule_semantics | S373 |
 | L392–L399 | RETURNING requires an unconditional INSTEAD rule with one returning action and matching target column count, order and types. ON SELECT requires an ordinary view, CREATE … | `statements/rules.md` | retain/correct; ARRAY subqueries no longer rejected by pending_rule_semantics | S373 |
@@ -106,7 +106,7 @@ All destination paths below are relative to `book/sql-analysis/`.
 | L717–L724 | PostgreSQL and SQLite DELETE analysis retains the qualified target, WITH queries, predicate bindings and RETURNING columns. PostgreSQL USING sources, ONLY/inheritance and … | `statements/delete.md` | retain/correct; PG18 image-alias grammar retained, binding unimplemented | S715 |
 | L726–L730 | PostgreSQL RETURNING can reference the target and USING sources. Unqualified *expands only the target; source.* expands the named source. A target alias hides the … | `statements/delete.md` | retain/correct; PG18 image-alias grammar retained, binding unimplemented | S715 |
 | L732–L735 | PostgreSQL DELETE CTEs expose RETURNING columns, including explicit CTE column aliases, to later queries. A DELETE CTE without RETURNING can be unreferenced, but cannot be … | `statements/delete.md` | retain/correct; PG18 image-alias grammar retained, binding unimplemented | S715 |
-| L737–L743 | The configured engine version governs PostgreSQL RETURNING old/new names: these implicit row references are available starting with PostgreSQL 18. Explicit source … | `statements/delete.md` | retain/correct; PG18 image-alias grammar retained, binding unimplemented | S715 |
+| L737–L743 | The configured engine version governs PostgreSQL RETURNING old and new names: these implicit row references are available starting with PostgreSQL 18. Explicit source … | `statements/delete.md` | retain/correct; PG18 image-alias grammar retained, binding unimplemented | S715 |
 | L745–L754 | API consumers can supply DELETE-specific view capabilities through ViewDeleteInfoRead: deletability and RETURNING support are independent of INSERT/UPDATE capabilities. … | `statements/delete.md` | retain/correct; PG18 image-alias grammar retained, binding unimplemented | S715 |
 | L758–L762 | PostgreSQL MERGE analysis retains its target, USING source, ON condition and ordered WHEN actions. PostgreSQL 15 and 16 support MATCHED and NOT MATCHED actions. PostgreSQL … | `statements/merge.md` | retain; distinguish custom-provider view facts from production catalog | S756 |
 | L764–L770 | MATCHED conditions and UPDATE values can reference both target and source. NOT MATCHED (BY TARGET) can reference only the source; NOT MATCHED BY SOURCE can reference only … | `statements/merge.md` | retain; distinguish custom-provider view facts from production catalog | S756 |
@@ -195,7 +195,7 @@ All destination paths below are relative to `book/sql-analysis/`.
 - Original L738–L743 claimed DELETE RETURNING image-alias syntax was rejected by
   the parser. `sem/engine_features.rs` retains PostgreSQL 18 grammar and marks
   renamed-image binding as unimplemented. Keep the binding limitation, correct
-  the parser claim, and retain the implicit old/new version rule.
+  the parser claim, and retain the implicit old and new version rule.
 - Original L932–L938 claimed table-level CREATE TABLE foreign-key retention was
   missing (#858). `CreateTable::resolve_ast_foreign_keys` and
 `test_create_table_foreign_keys::create_result_and_catalog_retain_composite_and_unnamed_foreign_keys`
@@ -213,8 +213,8 @@ complete syntax support. Statement dispatch alone was not used as proof.
 
 | Page | Implementation evidence and maintained checks | Documented support boundary |
 | --- | --- | --- |
-| `statements/select.md` | `sem/select_statement/ast.rs`, `sem/select_statement/set_operation.rs` and adjacent set-operation tests; query clause/source tests | Ordered outputs, projections and set widths/common types; SQLite does not gain PostgreSQL coercions or full aggregate/window legality. |
-| `statements/update.md` | `sem/update_statement/ast.rs` and tests; `tests/sqlast-regressions/schema-update.json` | Assignments, destinations, FROM/predicate/RETURNING, defaults/generated/identity, tuple sources and cursor facts; no runtime updates. |
+| `statements/select.md` | `sem/select_statement/ast.rs`, `sem/select_statement/set_operation.rs` and adjacent set-operation tests; query clause/source tests | Ordered outputs, projections and set widths/common types; SQLite does not gain PostgreSQL coercions or full aggregate and window legality. |
+| `statements/update.md` | `sem/update_statement/ast.rs` and tests; `tests/sqlast-regressions/schema-update.json` | Assignments, destinations, FROM/predicate/RETURNING, defaults/generated and identity, tuple sources and cursor facts; no runtime updates. |
 | `statements/create-table.md` | `sem/create_table/ddl.rs` and `sem/create_table_as.rs`, `context/schema_file_context/table_info.rs`, inline FK tests; schema loading tests | Columns/constraints/FK bindings and PostgreSQL table-as metadata; SQLite query-backed table path and inheritance remain incomplete. |
 | `statements/create-view.md` | `sem/create_view/ddl.rs`, `context/schema_file_context/view_info.rs`, `sem/view_write.rs`; `tests/writable_views.rs`, schema-views fixtures | SELECT lineage/replacement/catalog and independently evaluated INSERT/UPDATE capabilities, not runtime CHECK OPTION or execution. |
 | `statements/alter-view.md` | `sem/alter_table/ddl.rs::AlterView::from_ast_defaults`, `sem/create_view.rs::apply_alter`, view defaults and writable-view tests | Set/drop existing-column defaults; unsupported ALTER forms are not inferred. |
@@ -241,7 +241,7 @@ linked to their owner rather than duplicated in each statement inventory.
   creation reporter. Do not list `relation_already_exists` for that rename path
   merely because another ALTER resolver calls that reporter.
 - SQLite `canonical_relation_column` applies case-insensitive normalization to
-  table/view columns; derived/CTE output lookups still use exact `ColumnName`
+  table and view columns; derived/CTE output lookups still use exact `ColumnName`
   equality in the relevant paths. SELECT links the detailed name-resolution
   page and retains this narrower limitation instead of claiming all derived
   outputs are case-insensitive. CTE relation-name lookup is a separate
@@ -309,7 +309,8 @@ keys; this is topic/claim preservation, not preservation of stale wording.
   These report statement-specific insert/update/delete semantics for invalid
   qualifiers. `sem/scalar_expr/context.rs` owns row-source scopes and
   `sem/data_source/merge_record.rs` merge record projection. Tests:
-  `sem/delete_statement/ast.rs::test_from_ast::versions` configured-version, old/new
+  `sem/delete_statement/ast.rs::test_from_ast::versions` configured-version,
+  old and new
   stars,
   nested reference, explicit old alias;
   `sem/merge_statement/ast.rs::test_from_ast` and
@@ -408,7 +409,7 @@ keys; this is topic/claim preservation, not preservation of stale wording.
 | PostgreSQL predicate bool and row-count bigint input constraints | clauses/{where,having,limit-offset}.md | P plus Q maintained clause parameter tests; no claim to execute constant predicates/counts. |
 | RANGE builtin temporal/numeric/interval versus unsupported custom facts | clauses/window.md | P frame_offset and inherited-order tests; parameter-dependent and custom limitations retained. |
 | WITH materialization annotations versus execution | clauses/with.md | Q local_definitions retains materialized, no execution planner claim. |
-| Statement/query/aggregate/window output alias distinctions | clauses/{order-by,group-by,having,window}.md | C,Q test coverage; no broad alias substitution promised. |
+| Statement, query, aggregate and window output alias distinctions | clauses/{order-by,group-by,having,window}.md | C,Q test coverage; no broad alias substitution promised. |
 
 ### Validation performed by clause author
 
@@ -431,17 +432,17 @@ RETURNING now owns only shared result naming/star/dialect/input metadata and the
 common parser-retained-but-semantic-unimplemented row-image alias caveat. MERGE
 retains canonical source-first expansion, merge_action(), possible absent action
 rows and PostgreSQL 18 action-dependent images; DELETE retains canonical
-old/new image version/nullability. Shared RETURNING links to these owners rather
+old and new image version/nullability. Shared RETURNING links to these owners rather
 than duplicating their complete statement-specific explanation. All original
 source claims remain accounted for by those canonical pages and ledger rows.
 
 Independent pilot review found: COLLATE correctly separates expression SQLite
-resolver (default None, context.rs:218) from conflict-catalog lookup; ALTER
+resolver (default None, context.rs:218) from conflict-catalog lookup. ALTER
 TABLE
 correctly replaces obsolete VIRTUAL parser and table-level foreign-key limits.
 Reported to coordinator: SELECT must not claim case-insensitive derived/CTE
 output
-columns; table/view columns canonicalize, CTE relation names case-fold, output
+columns. Table and view columns canonicalize, CTE relation names case-fold, output
 columns/window names still have exact-match paths. Also table-rename conflicts
 emit conflicting_creation via permits_relation_creation, not
 relation_already_exists.
@@ -616,17 +617,17 @@ tests or recurring checks were added.
 | 691–698 | When every CASE result branch is unresolved, the result domain remains open until input assignments are supplied to ParameterConstraints::allows. This also applies to ARRAY and GREATEST/LEAST. All-unknown … | `conditional.md` | PostgreSQL / SQLite differences | Retain; split from parameter page; evidence C. |
 | 702–713 | PostgreSQL IS DISTINCT FROM and IS NOT DISTINCT FROM analyze operand bindings and equality-compatible parameter types. Builtin comparisons return a non-null boolean, including comparisons with NULL. A … | `operators-and-predicates.md` | PostgreSQL / SQLite | Correct obsolete domain/base limitation (#799 resolved), retain named-composite/record limitation under #804; evidence D. |
 | 829–834 | PostgreSQL column analysis accepts column, table_or_alias.column, schema.table.column, and database.schema.table.column. References bind only to relations visible in the current query or an … | `names.md` | PostgreSQL | Retain; evidence N. |
-| 836–842 | Distinct unaliased relations with the same local name can coexist across schemas: SELECT a.t.id, b.t.id FROM a.t, b.t binds each column to its named relation. The short qualifier t.id (and t.*) is … | `names.md` | PostgreSQL | Retain; evidence N. |
+| 836–842 | Distinct unaliased relations with the same local name can coexist across schemas. For example, `SELECT a.t.id, b.t.id FROM a.t, b.t` binds each column to its named relation. The short qualifier t.id (and t.*) is … | `names.md` | PostgreSQL | Retain; evidence N. |
 | 844–850 | In SELECT targets, *, alias.*, and schema.table.* expand visible source columns in order. PostgreSQL also expands (composite_expression).*, including named composite values, table rows, and … | `names.md` | PostgreSQL | Retain; evidence N. |
 | 852–856 | PostgreSQL member access follows domains over composite types and table row types, including nested domains. For example, (value::address_domain).city returns the declared type of city. If that field is … | `names.md` | PostgreSQL | Retain; evidence N. |
 | 858–863 | For PostgreSQL FULL JOIN ... USING and NATURAL FULL JOIN, the merged keys appear first, followed by the remaining left and right columns. Each merged key uses the common type of both inputs and retains … | `../clauses/from.md` | PostgreSQL / SQLite | Link; FROM owns merged join keys; evidence J. |
 | 865–866 | To analyze PostgreSQL database-qualified columns, explicitly set the actual database name in the selected datasource metadata: | `names.md + ../../installation.md` | PostgreSQL | Retain required selection/failures; link configuration rather than duplicate TOML; evidence N. |
 | 868–874 | toml [package.metadata.database.default] engine = "PostgreSQL" dialect = "postgres" version = "17" database-name = "application"  | `names.md + ../../installation.md` | PostgreSQL | Retain required selection/failures; link configuration rather than duplicate TOML; evidence N. |
 | 876–882 | database-name is the exact logical database identifier, without SQL quoting; it must be nonempty and contain no NUL character. It is independent of the metadata datasource name (default in this … | `names.md + ../../installation.md` | PostgreSQL | Retain required selection/failures; link configuration rather than duplicate TOML; evidence N. |
-| 884–888 | With the sqlite feature, SQLite uses database.table_or_alias.column, where database is an explicitly referenced SQLite namespace such as main. Identifiers are matched with SQLite's ASCII … | `names.md` | SQLite feature | Clarify: table/view and CTE relation names are case-insensitive; derived/CTE output columns and windows still require matching spelling; evidence N. |
+| 884–888 | With the sqlite feature, SQLite uses database.table_or_alias.column, where database is an explicitly referenced SQLite namespace such as main. Identifiers are matched with SQLite's ASCII … | `names.md` | SQLite feature | Clarify: table and view and CTE relation names are case-insensitive; derived/CTE output columns and windows still require matching spelling; evidence N. |
 | 963–967 | PostgreSQL COLLATE names are resolved against the loaded collation catalog, using schema qualification or the configured search path. Missing names are diagnosed. An annotation preserves its operand's … | `collate.md` | PostgreSQL | Retain; evidence L. |
 | 969–973 | SQLite explicit COLLATE expressions are checked against the analysis metadata. Expression collation registration is not implemented yet, so every explicit name, including BINARY, NOCASE and RTRIM, … | `collate.md` | SQLite | Clarify expression resolver versus separate conflict-collation service; old expression limitation remains current; evidence L. |
-| 975–977 | Analysis retains nested annotations and unresolved names. It does not yet derive collations across expressions or check precedence and collation conflicts among function/operator inputs, query boundaries or … | `collate.md` | PostgreSQL / SQLite | Retain; evidence L. |
+| 975–977 | Analysis retains nested annotations and unresolved names. It does not yet derive collations across expressions or check precedence and collation conflicts among function and operator inputs, query boundaries or … | `collate.md` | PostgreSQL / SQLite | Retain; evidence L. |
 | 981–985 | IN and NOT IN analyze scalar and row operands with a value list or a subquery. PostgreSQL resolves comparison operators and implicit conversions using the selected catalog. A scalar subquery membership … | `operators-and-predicates.md` | PostgreSQL / SQLite | Retain; evidence M. |
 | 987–992 | PostgreSQL predicates return boolean; SQLite predicates return integer. NULL inputs can produce NULL results. NOT IN does not turn a NULL comparison into true. Result nullability is conservative: analysis … | `operators-and-predicates.md` | PostgreSQL / SQLite | Retain; evidence M. |
 | 996–997 | PostgreSQL analysis supports LIKE, NOT LIKE, ILIKE, NOT ILIKE, SIMILAR TO, and NOT SIMILAR TO, including legal ESCAPE clauses: | `operators-and-predicates.md` | PostgreSQL / SQLite | Retain; evidence S. |
@@ -662,7 +663,7 @@ rendered navigation and cross-owner integration remain coordinator-owned.
 ## Integration review and validation
 
 The coordinator checked that every nonempty substantive source line belongs to
-at least one range in the combined records above; headings, blank lines and
+at least one range in the combined records above. Headings, blank lines and
 formatting delimiters do not replace claim review. Every old heading has a
 stable landing-page anchor and a concrete current owner.
 
@@ -714,7 +715,7 @@ statement/clause/expression tree while preserving external fragment URLs.
 
 The complete `.local/bin/check-test-flow` succeeded without `--step` on the
 integrated change: 5,287 Rust tests passed (63 skipped by the existing profile),
-2,725 SQLAST cases in 156 groups completed with no failures, default/all-feature
+2,725 SQLAST cases in 156 groups completed with no failures. Default/all-feature
 documentation tests passed, and formatting, lint, package metadata, diagnostic
 coverage, Markdown, typos, graph update and skill validation completed. No test
 timeouts or introduced slow tests were observed. The flow regenerated the
@@ -864,7 +865,7 @@ The review request at
 [PR #953](https://github.com/kazuk/sql-fun/pull/953#issuecomment-6598020652)
 applies to every
 manual page added or rewritten by this PR. The intended SQL-reference reader is
-a query/schema author deciding whether analysis supports their SQL and what
+a query or schema author deciding whether analysis supports their SQL and what
 input types, result descriptions and diagnostics to expect. Source code and
 maintained tests remain evidence, not specification terminology.
 

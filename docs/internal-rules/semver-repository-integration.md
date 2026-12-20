@@ -23,7 +23,7 @@ files
 are also captured because explicit Cargo include rules may package them. Cargo
 owns the final include/exclude decision. Scratch Git tracking state mirrors the
 current index so forced additions of ignored files and cached removals retain
-Cargo's effective package membership; file contents still come from the working
+Cargo's effective package membership. File contents still come from the working
 tree, including unstaged edits. Build target directories and linked
 `.worktrees` administration are excluded from source capture. Submodules are not
 initialized by the operation; source symlinks are rejected before
@@ -32,7 +32,8 @@ The command never stages, commits, updates caller manifests/lockfiles or
 advances
 the active baseline. Cargo inspection, version materialization and packaging run
 in a disposable Git clone. The wrapper is automatically built in the tooling
-checkout's ordinary target directory, explicitly for the compiler host so it
+checkout's ordinary target directory. It targets the compiler host explicitly
+so it
 can run locally even when an ambient Cargo target selects cross-compilation.
 Its executable path comes from Cargo's build artifact output.
 

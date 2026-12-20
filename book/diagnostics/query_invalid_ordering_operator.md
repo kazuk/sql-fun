@@ -16,7 +16,8 @@ key type is known. An unresolved key or operator does not trigger this error.
 ## How to address it
 
 Use `ASC` or `DESC` for ordinary sorting. For custom ordering, check that the
-operator accepts the key without changing its binary representation and is a
+operator accepts the key without changing its binary representation. It must
+also be a
 less-than or greater-than member of a B-tree family with matching equality.
 
 ## Example

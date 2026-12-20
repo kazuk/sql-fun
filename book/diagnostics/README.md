@@ -22,7 +22,7 @@ Some detailed diagnostic renderers remain unimplemented
 ([#522](https://github.com/kazuk/sql-fun/issues/522)). The CLI still provides the
 diagnostic code, severity and explanatory message through its general
 presentation path; complete source labels and detailed rendering are not
-available for every family. Some rule/trigger messages also group distinct
+available for every family. Some rule and trigger messages also group distinct
 causes, such as a missing target versus an unsuitable target or function,
 without identifying the precise reason. Further semantic-fact work for more
 precise diagnostics is tracked in
@@ -33,7 +33,7 @@ Several error-reporting paths can still panic before producing a structured
 diagnostic ([#523](https://github.com/kazuk/sql-fun/issues/523)). Remaining cases
 include missing set-returning function result types, some COALESCE unknown-type
 or ambiguity paths, using an ordinary view where a materialized view is
-required, unexpected dynamic types, table/CTE
+required. Other cases include unexpected dynamic types, table/CTE
 alias-count failures, foreign-key column-type mismatches and SQLite ignored
 MATCH-option reporting. Type canonicalization failure also has an unfinished
 fatal-error path. This list describes incomplete reporting helpers, not a claim

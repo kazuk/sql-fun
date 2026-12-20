@@ -59,7 +59,7 @@ unimplemented INSERT path ([#1024](https://github.com/kazuk/sql-fun/issues/1024)
   SET destination column is absent.
 - [update_semantics](../../diagnostics/update_semantics.md): a checked target
   capability, repeated/overlapping assignment, assignment arity/conversion,
-  generated/identity/DEFAULT rule, WHERE predicate, cursor, index hint or
+  generated, identity or DEFAULT rule, WHERE predicate, cursor, index hint or
   RETURNING requirement fails.
 - [view_missing_write_metadata](../../diagnostics/view_missing_write_metadata.md):
   effective semantic view-write metadata is unavailable.

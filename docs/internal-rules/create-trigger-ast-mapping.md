@@ -84,7 +84,8 @@ The nested retention audit delegates to these existing boundaries:
   through `ast/sqlite/query.rs`.
 - Expressions reuse `Expr::convert_sqlite`: literals, identifiers, qualification,
   parentheses, unary/binary, BETWEEN, NULL tests, CASE, CAST, COLLATE, calls/star
-  calls, subqueries/EXISTS, IN list/select/table, LIKE, variables, RAISE,
+  calls. They also cover subqueries/EXISTS, IN list/select/table, LIKE,
+  variables, RAISE,
   arrays/subscripts/field access and DEFAULT. RAISE preserves its action/message;
   this does not implement #495's semantics.
 - Turso resolved Column/RowId/Register/SubqueryResult nodes are planner outputs,

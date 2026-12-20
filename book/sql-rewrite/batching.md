@@ -76,9 +76,10 @@ drop batch_support_table;
 - The temporary table name is prefixed with `params_` and uses a SHA256 hash of
   the original query text.
 - Column names for parameters
-  - When a parameter is described as PostgreSQL placeholder syntax (e.g., `$1`)
+  - When a parameter is described as PostgreSQL placeholder syntax (for
+    example, `$1`)
     then `param1`.
-  - When a parameter is described as `sql-fun` named parameter syntax (e.g.,
+  - When a parameter is described as `sql-fun` named parameter syntax (for example,
     `${user_id}`) then the parameter name.
 - Dropping temporary tables
   - `sql_fun::batch` determines the transaction scope by the `client` parameter

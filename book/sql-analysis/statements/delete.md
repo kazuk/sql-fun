@@ -27,7 +27,7 @@ binding.
 
 For view targets, permission to DELETE and support for RETURNING are independent
 of INSERT/UPDATE support. Materialized views are read-only. The bundled
-catalog still lacks the trigger/rule metadata needed to establish ordinary-view
+catalog still lacks the trigger and rule metadata needed to establish ordinary-view
 DELETE capabilities, so its view-capability lookup remains unimplemented.
 Production catalog support and integration tests are tracked in
 [#589](https://github.com/kazuk/sql-fun/issues/589). Positioned DELETE uses

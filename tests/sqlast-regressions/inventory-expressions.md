@@ -32,13 +32,13 @@ coalesce_semantic<TAB>builtin<TAB>-<TAB>3<TAB>17,18
 The focused runner used a temporary suite copy and report directory. Both
 fixtures passed on PostgreSQL 17 and 18. The unresolved-parameter diagnostic
 is emitted by query metadata when a parameter has no single inferred type but
-its constraint domain is nonempty or unrestricted; an empty domain retains its
+its constraint domain is nonempty or unrestricted. An empty domain retains its
 `parameter_constraint` diagnostic. Thus unresolved parameter typing does not
 establish that PostgreSQL accepts the full expression. Oracle `PREPARE` checks
 on PostgreSQL 17 and 18 reject the mixed CASE/COALESCE expressions for their
 incompatible result types, reject the non-boolean CASE/WHERE conditions, and
 accept `COALESCE(1,$1)`. The `COALESCE(1,$1)` case in the
-assigned real-catalog integration group remains in Rust: the builtin-only CLI
+assigned real-catalog integration group remains in Rust. The builtin-only CLI
 reports `unreachable_coalesce_argument` and `parameter_type_unresolved`, while
 the source test's contract is its internal input-domain restriction and warning
 metadata. This is not a duplicate public assertion. PR #761 resolved the earlier

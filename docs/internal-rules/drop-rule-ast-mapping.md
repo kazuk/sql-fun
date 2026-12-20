@@ -8,7 +8,7 @@ semantic analysis or rendering. The audited Cargo.lock versions are
 The frontend contract is `DropStmt` in the bundled
 `libpg_query/protobuf/pg_query.proto`. The bundled generated PostgreSQL parser
 `src/postgres/src_backend_parser_gram.c` contains the actions corresponding to
-`gram.y` lines 6912/6923: both append the rule identifier to the ON relation's
+`gram.y` lines 6912/6923. Both append the rule identifier to the ON relation's
 name list, wrap it in one object List, retain behavior, set `missing_ok` according
 to IF EXISTS, and set `concurrent` false. ObjectRule and ObjectTrigger share this
 frontend shape but select distinct common statements.
@@ -50,7 +50,7 @@ no ON relation or behavior, as verified by its existing conversion tests.
 
 `StatementKind::DropRule` and `StatementKind::drop_rule()` are the new public
 classification API. Payloads stay private. `tests/drop_rule_ast.rs` covers parsing
-without a catalog, all four trigger/rule classifications and ordinary DROP TABLE,
+without a catalog, all four trigger and rule classifications and ordinary DROP TABLE,
 rejection of WITH/CTE placement, and the existing unsupported-deparse error. These
 tests and focused conversion tests execute in the standard affected/workspace
 nextest suites. SQLite type retention rejects this PostgreSQL-only statement.

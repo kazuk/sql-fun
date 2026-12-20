@@ -27,8 +27,8 @@ message.
 
 The envelope fields in `sql-fun-server-api/src/payloads.rs` and
 `sql-fun-client/src/payloads.rs` retain their roles. The current change does
-change the serialized contents of some embedded `AnalysisProblem` variants:
-expression operands, optional expressions, expression lists, type lists,
+change the serialized contents of some embedded `AnalysisProblem` variants.
+Expression operands, optional expressions, expression lists, type lists,
 argument bindings, and operator candidates now retain structured diagnostic
 facts instead of opaque display strings. The new public core fact types are
 defined in `sql-fun-core/src/analysis_problem/facts.rs`. Existing
@@ -50,8 +50,8 @@ trees reconstructed from the source adapters; they are not captured CLI runs.
 | Overload | `no matching overload for function public.compute with ArgumentBindingCollection([Some(Concrete(…)), None])` | `no matching overload for function public.compute with (pg_catalog.int4, undetermined type)` | Core overload message and SQLAST argument-fact adapter |
 | Expression | Message omitted operand detail (`operator + has no definition for the supplied operands`); the retained operand was Debug text | `operator + has no definition for literal of undetermined type` | `AnalysisProblem::undefined_operator` message test and structured expression adapter |
 
-The examples show four distinct gains: names are presented as SQL names, types
-as SQL type spellings, unresolved overload arguments stay explicit, and
+The examples show four distinct gains: names are presented as SQL names and types
+as SQL type spellings. Unresolved overload arguments stay explicit, and
 expression summaries use known kind/type facts without dumping the semantic
 AST. Exact source SQL is not reconstructed for these messages.
 
@@ -132,7 +132,7 @@ Two remaining source observations must be kept narrow:
 * The bundled SQLite parser's `join_type_from_bytes` formats
   `str::from_utf8(s)` with `{:?}`. Its caller receives raw join-keyword tokens,
   so an unsupported word in a join specification can produce a Rust `Ok(\"...\")`
-  wrapper in the parser error, which flows through the boundary-discovery
+  wrapper in the parser error. This flows through the boundary-discovery
   `ParseStatementError` to `query_parse`. The adjacent `new_join_type` error
   formats `&str`
   values with `Debug`, which supplies ordinary readable quotes around SQL words.
@@ -159,8 +159,8 @@ Two remaining source observations must be kept narrow:
   established `AnalysisProblem`/CLI emission path.
 
 Other `Debug` uses found during the audit are not rendered diagnostics: the
-parameter-resolution operator name is internal operation state, name-resolution
-`Debug` is warning logging, several occurrences are tests, and the upstream
+parameter-resolution operator name is internal operation state and name-resolution
+`Debug` is warning logging. Several occurrences are tests, and the upstream
 SQLite `eat_assert!` diagnostic is a panic-only assertion. `TypeError` values
 also have no direct `AnalysisProblem` conversion or server diagnostic route;
 the old implicit-cast debug strings were stored inside an internal error and
@@ -170,14 +170,15 @@ future leaks.
 ## Retained facts and issue #717 boundary
 
 The current structured expression facts describe only facts already known at
-the producer: SQL construct kind, optional SQL identity, optional type,
+the producer. These include SQL construct kind, optional SQL identity, optional
+type,
 independent optional nullability, operand presence, ordered argument/type
 collections, and declared operator candidate signature/strictness. SQLAST
 adapters construct these in `sem/problem.rs` and nearby expression helpers.
 They do not rerun name resolution or type inference, and they do not generate
 SQL from the semantic AST.
 
-Two rule/trigger messages currently collapse distinctions that the producers
+Two messages about rules and triggers currently collapse distinctions that the producers
 already know:
 
 * `sem/create_rule/ast.rs` returns the same `RuleProblem::Target` when relation
@@ -185,7 +186,8 @@ already know:
   an unsupported rule target. The branches already establish the difference;
   retaining a target-reason discriminator requires no additional analysis.
 * `sem/create_trigger/ast.rs` reports the same `TriggerProblem::Function` when
-  lookup finds no function, when there is no unique zero-input overload, when
+  lookup finds no function or when there is no unique zero-input overload. It
+  also reports this problem when
   the return type is missing or not `pg_catalog.trigger`, or when the selected
   function does not preserve view rows. Each failure branch already knows its
   reason; retaining it requires no additional analysis. The human
@@ -196,7 +198,7 @@ already know:
 These are producer-known diagnostic facts, not established #717 semantic
 analysis deferrals. No readability case in this audit was shown to require new
 semantic analysis. Any future #717 deferral should name the exact absent fact,
-its producer and consumer, and the analysis that must compute it; a legacy
+its producer and consumer, and the analysis that must compute it. A legacy
 payload's loss of already-known information is not sufficient evidence.
 
 ## Evidence and review use

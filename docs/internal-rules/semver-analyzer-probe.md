@@ -254,8 +254,9 @@ remain evidence for the default configuration.
 | method | `pub struct Api;` | `pub struct Api; impl Api { pub fn api(&self) {} }` | 100/0/0 | `inherent_method_added` |
 | declarative-macro | Empty | `#[macro_export] macro_rules! api { () => {} }` | 0/0/0 | None |
 
-Type coverage is partial: structs, enums and unions have shipped addition lints;
-plain type aliases, standalone functions, new traits and new macros have no
+Type coverage is partial: structs, enums and unions have shipped addition
+lints. Plain type aliases, standalone functions, new traits and new macros have
+no
 corresponding general addition lint in this version. Trait associated-item
 breaking-change lints are not a new-trait detector. Proc-macro additions are
 covered by the separate JSON experiments below, not by a nonexistent opt-in
@@ -431,7 +432,7 @@ cargo clippy --manifest-path new/Cargo.toml --lib -- \
 
 returned **101** for the concrete `Api` spelling (two `use_self` errors) and
 **0** for `Self`. The project already enforces `Self` wherever applicable.
-Consequently the concrete side is not a permitted project input: this spelling
+Consequently the concrete side is not a permitted project input. This spelling
 transition does not arise in repository comparisons and is not a project
 classification case or an unresolved policy question. The fixture only records
 the raw tool's behavior outside the project's input constraints; it creates no
@@ -517,7 +518,7 @@ RUSTUP_HOME=/tmp/semver-356/rustup \
 
 The format-55 test also shows that public-api's diagnostic suggesting a minimum
 nightly date is insufficient to choose compatible artifacts. SemVer 0.51.0's
-actual error lists supported schemas **57, 60, 61**; the installed public-api
+actual error lists supported schemas **57, 60, 61**. The installed public-api
 0.52.0 resolves `public-api 0.52.0` and `rustdoc-types 0.57.3` in its shipped
 Cargo.lock, yet accepted these format-61 fixture shapes. Acceptance is measured,
 not inferred from that dependency's version. Validate compiler/schema provenance
@@ -532,9 +533,10 @@ structured library result is required before interpreting its categories. Tool
 failure, unknown exit status, incompatible format, or failed JSON generation is
 **validation failure**, never a successful pass or a Major SemVer verdict.
 
-The follow-up records 405 comparator invocations: 42 source opt-in checks,
-352 comparisons across 44 successfully generated JSON pairs (five public-api
-modes and three SemVer levels each), and 11 input/configuration controls.
+The follow-up records 405 comparator invocations: 42 source opt-in checks, 352
+comparisons across 44 successfully generated JSON pairs, and 11
+input/configuration controls. Each pair had five public-api
+modes and three SemVer levels.
 Two additional generation-failure cases were checked without invoking a
 comparator; two Clippy runs establish the repository relevance of the Self
 control. The original 78 comparisons remain recorded above.
@@ -556,7 +558,7 @@ CI implementation remain separate work:
    Major; a new opt-in feature introduces new coverage and does not hide old
    coverage. Ordinary added APIs still require Minor under this policy.
 4. Compare every previously released selected API surface plus new coverage;
-   retain explicit old/new selections and reject missing intended coverage.
+   retain explicit old and new selections and reject missing intended coverage.
 5. Validate tool/JSON/compiler provenance and successful completion before any
    classification. Analysis failure fails validation, rather than becoming a
    SemVer category. Unanalyzed behavioral/macro-input changes remain explicitly

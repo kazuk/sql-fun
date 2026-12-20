@@ -5,7 +5,7 @@ A PostgreSQL table introduces a composite row type.
 ## Overview
 
 CREATE TABLE analysis checks column declarations in written order and analyzes
-attributes, types, defaults, nullability, generated/identity settings and
+attributes, types, defaults, nullability, generated and identity settings and
 supported constraints. Applicable definitions enter the analysis catalog for
 later statements; no table is created in a database. [Shared creation
 conflicts](../statements.md) explain namespaces and IF NOT EXISTS behavior.
@@ -94,8 +94,9 @@ For an explicit sequence name, a database qualifier must match the explicitly
 configured database name. See
 [qualified names](../expressions/names.md).
 
-When an explicit sequence name specifies a different schema, PostgreSQL
-looks for a table or ordinary view in the sequence's schema with the same
+When an explicit sequence name specifies a different schema, PostgreSQL checks
+that schema. It looks for a table or ordinary view in the sequence's schema
+with the same
 local name and a column with the same name. The search path does not supply a substitute.
 For example, given `b.items(id integer)`, this declaration creates a sequence
 owned by `b.items.id` while `a.items.id` remains the identity column.
@@ -255,8 +256,9 @@ with `ALTER TABLE ... SET ACCESS METHOD` is tracked in
 Constraint modifier analysis is incomplete
 ([#563](https://github.com/kazuk/sql-fun/issues/563)): initial deferral,
 validation/NO INHERIT flags, NULLS NOT DISTINCT, included columns and constraint
-index/storage options are not all retained and validated as analyzed constraint
-properties. Schema analysis retains whether named PostgreSQL primary and unique
+index/storage options are not all retained. Analysis does not validate all
+these properties. Schema analysis retains whether named PostgreSQL primary and
+unique
 keys are deferrable when checking foreign-key eligibility. Retained
 foreign-key delete-column lists are supported metadata; that does not complete
 the other modifiers. Column declaration collations are analyzed as described

@@ -201,8 +201,9 @@ than `pub` inside a private module.
   Unrelated legacy violations can be corrected incrementally.
 - Test code SHOULD stay at roughly the same abstraction level as the behavior
   under test.  
-  If a unit test needs repeated low-level setup such as writing fixture files,
-  assembling TOML strings, or enumerating environment variables, move that setup
+  Identify repeated low-level setup in unit tests. Examples include writing
+  fixture files,
+  assembling TOML strings, or enumerating environment variables. Move that setup
   behind domain-oriented helpers in a `test_helpers` module.
 - Repeated setup in tests MUST be expressed in terms of the test's intent, not
   the storage or transport details.  
@@ -503,8 +504,8 @@ Generated and vendored source files are excluded from the maintained-source scan
 - In principle, `pub mod` is prohibited.  
   Symbols should be re-exported from the crate’s top level,  
   except in cases where it is clearly beneficial for users to see separate
-  modules —  
-  for example, when defining distinct concepts such as `syn` / `sem` that would
+  modules. One example is defining distinct concepts such as `syn` / `sem` that
+  would
   otherwise conflict.
 
 ## Struct definitions
@@ -708,7 +709,7 @@ without tracing parsing details through the dispatch site.
   an individual `From`/`TryFrom` implementation, or into a named type-local
   operation when the source types cannot distinguish the semantic result.
 - When a conversion first constructs a semantic payload and then wraps it in
-  an enum variant, perform those as separate steps: convert the payload on its
+  an enum variant, perform those as separate steps. Convert the payload on its
   own type, then call the destination enum's per-variant constructor. The
   enum constructor owns boxing and variant representation details.
 - Do not construct another semantic AST type's fields directly from an

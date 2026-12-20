@@ -24,7 +24,7 @@ WHERE source bindings.
 SQLite predicate expressions retain SQLite semantics rather than PostgreSQL
 boolean or implicit-cast constraints. SQLite expression and type-affinity analysis
 remain incomplete. Grouping operations are checked for query-level placement;
-this does not establish complete aggregate/window legality checking.
+this does not establish complete aggregate and window legality checking.
 
 PostgreSQL SELECT WHERE requires a boolean expression or an operand implicitly
 convertible to boolean. For example, `WHERE 1` raises

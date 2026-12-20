@@ -13,7 +13,7 @@ reflects only whether the name is present. `.local/sbin/materialize-release-stat
 checks those values against the explicit product tag and maps them to
 `.local/bin/materialize-release-versions --release` or `--prerelease=NAME`.
 The materializer validates all resulting versions with the same project parser
-before changing any manifests and appends the name unchanged; it does not
+before changing any manifests and appends the name unchanged. It does not
 interpret a channel or counter or introduce another version algorithm. Each
 publishable crate uses its own current version and `workspace.metadata.next-release`,
 not the numeric product tag. Workspace

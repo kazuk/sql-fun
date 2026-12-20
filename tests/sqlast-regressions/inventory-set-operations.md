@@ -11,7 +11,8 @@ contracts through the CLI, client and analysis server.
 
 The cases cover both operand orders for numeric widening, DISTINCT and ALL,
 operator-specific NULL guarantees, incompatible types, unequal widths,
-left-side names, unknown strings/NULL, pairwise nested resolution, derived tables,
+left-side names. They also cover unknown strings/NULL, pairwise nested
+resolution, derived tables,
 CTEs and explicit CTE aliases, domains, arrays, ORDER BY, explicit parameter
 types and preservation of independent valid output columns.
 
@@ -23,7 +24,7 @@ the review finding on PR #913 and run on both maintained regression paths.
 
 Maintainer-requested cases cover named integer/numeric hints in both orders,
 one-sided hints, and an integer catalog column on either side. An unhinted
-input can admit multiple numeric types and produce multiple output types: the
+input can admit multiple numeric types and produce multiple output types. The
 CLI reports the unresolved input and omits a single result type rather than
 selecting the column's integer type. Focused Rust assertions check both input
 and output domains, including bigint compatibility and text rejection.

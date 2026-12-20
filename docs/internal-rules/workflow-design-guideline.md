@@ -105,9 +105,9 @@ gate. A successful PR CI run by itself does not establish merge eligibility.
 
 GitHub's default checkout for a `pull_request` workflow uses the synthetic
 `refs/pull/<n>/merge` commit. Its commit object can differ from the PR head.
-For an up-to-date, mergeable PR head with successful required normal CI, this
-repository's release contract relies on the synthetic merge commit having the
-same source tree as that head. Commit-object identity and source-tree
+The release contract assumes the synthetic merge commit and PR head share a
+source tree. This requires an up-to-date, mergeable head with successful
+required normal CI. Commit-object identity and source-tree
 equivalence are distinct; this is a repository-policy invariant, not a general
 guarantee for arbitrary PR runs.
 

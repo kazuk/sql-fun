@@ -73,7 +73,7 @@ inherit the purpose of the expression containing them. For example, a window
 expression in SELECT output has `SelectOutput`; a separate named `WINDOW`
 definition has `SelectWindow`.
 
-MERGE has no separate insertion/update column purposes: its actions reuse
+MERGE has no separate insertion or update column purposes: its actions reuse
 `InsertTarget`, `InsertInput`, `UpdateTarget`, and `UpdateInput`. Its relation
 facts reflect the INSERT, UPDATE, and DELETE actions present in the SQL, rather
 than which actions would execute for particular data. `DO NOTHING` adds no row
@@ -182,5 +182,5 @@ argument expressions written in the submitted SQL are analyzed.
 
 For example, `SELECT id FROM visible_view` reports the view and its `id` output,
 not the tables inside its stored definition. These boundaries make this a
-query/schema usage report, rather than a complete inventory of database-internal
+query and schema usage report, rather than a complete inventory of database-internal
 side effects.

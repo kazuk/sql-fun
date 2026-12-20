@@ -3,7 +3,7 @@
 Schema analysis could not apply a PostgreSQL cast declaration or removal.
 
 For `CREATE CAST`, check that both types and any referenced function are
-already defined, that the function or binary layout matches the specified
+already defined. Verify that the function or binary layout matches the specified
 types, and that the directed cast has not already been declared.
 
 For `DROP CAST`, check the source and target order and whether the cast still

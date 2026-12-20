@@ -159,8 +159,8 @@ to select that result.
 Extracted builtin JSON masters are fixed for the server lifetime; manually
 modifying them is unsupported. Restart after re-extraction. Builtin `schema.sql`,
 extension, and application layers observe edits without restarting, using local
-filesystem change notifications and file replacement checks;
-these are an optimization rather than a guarantee for filesystems with missing
+filesystem change notifications and file replacement checks. These are an
+optimization rather than a guarantee for filesystems with missing
 notifications. Schema cache eviction is not yet implemented.
 
 ### 2. Submit a query for analysis
@@ -240,7 +240,7 @@ applies when `resolved_cte_catalog` is supplied.
 
 | Field | Meaning |
 | --- | --- |
-| `query_span` | Original base-input UTF-8 byte range, when known; line/column are one-based |
+| `query_span` | Original base-input UTF-8 byte range, when known; line and column numbers are one-based |
 | `query_kind` | SELECT, INSERT, UPDATE, DELETE, MERGE, TRUNCATE or Other; absent when unavailable |
 | `execute_sql` | Executable SQL, including explicitly enabled datasource rewrites; absent when unavailable |
 | `complete` | Whether parameter inference and result-column type resolution have finalized the SQL-to-Rust application type contract |
@@ -293,7 +293,7 @@ means row insertion, not schema-object creation. A source read exists even in
 `SELECT 1 FROM entries`; DELETE does not manufacture column writes.
 
 A purpose describes why the **top-level statement** needs a column. Nested
-expressions, aggregate/window modifiers and subqueries retain the enclosing
+expressions, aggregate and window modifiers and subqueries retain the enclosing
 purpose. For `SELECT (SELECT b.value FROM b WHERE b.id = a.id) FROM a`, all
 three column references have `SelectOutput`, including the inner WHERE and
 correlated `a.id`. The same nesting in an outer WHERE uses `SelectFilter`.

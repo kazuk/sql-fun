@@ -16,7 +16,7 @@ source searches and followed the test helpers directly.
 hand-authored lookup results. Tests using those helpers are listed separately
 from assertions that exercise shipped PostgreSQL metadata. A mention of
 `PgBuiltInType`, a builtin spelling, or a real catalog in setup does not alone
-make a test builtin-dependent; the assertion must rely on builtin resolution,
+make a test builtin-dependent. The assertion must rely on builtin resolution,
 cast, overload, or type behavior.
 
 ## Coordinator-owned integration groups
@@ -31,8 +31,8 @@ integration scope is visible without duplicating each fixture row.
 | [`min_max.rs`](../../sql-fun-sqlast/tests/min_max.rs) | GREATEST/LEAST result selection, ordered casts, invalid operands, domains, and parameter domains map to the `minmax-*.json` fixtures in [`manifest.tsv`](manifest.tsv). |
 | [`case_parameters.rs`](../../sql-fun-sqlast/tests/case_parameters.rs) and [`coalesce_parameters.rs`](../../sql-fun-sqlast/tests/coalesce_parameters.rs) | Retain real-catalog correlated parameter domains, result-column selections, comparison/operand AST bindings, and cast metadata. Separate error-only cases are mapped in [`inventory-expressions.md`](inventory-expressions.md); cases whose CLI output omits a source-required diagnostic remain Rust-only there. |
 | [`query_resolution.rs`](../../sql-fun-sqlast/tests/query_resolution.rs) | Per-case public resolver success/failure disposition is recorded in [`inventory-query.md`](inventory-query.md). |
-| [`type_metadata_regressions.rs`](../../sql-fun-sqlast/tests/type_metadata_regressions.rs) | Qualified domain identity, preferred cast priority, and concrete/parameter overload selection are covered by the metadata fixture where applicable; custom-schema cases stay in Rust under the accepted builtin-only scope. |
-| [`writable_views.rs`](../../sql-fun-sqlast/tests/writable_views.rs) | Per-case dispositions are in [`inventory-query.md`](inventory-query.md). Custom project-schema scenarios remain Rust coverage under the accepted builtin-only scope; many cases inspect view-write support, binding/lineage, applicability, and catalog-layer state that the CLI result contract does not expose. |
+| [`type_metadata_regressions.rs`](../../sql-fun-sqlast/tests/type_metadata_regressions.rs) | Qualified domain identity, preferred cast priority, and concrete/parameter overload selection are covered by the metadata fixture where applicable. Custom-schema cases stay in Rust under the accepted builtin-only scope. |
+| [`writable_views.rs`](../../sql-fun-sqlast/tests/writable_views.rs) | Per-case dispositions are in [`inventory-query.md`](inventory-query.md). Custom project-schema scenarios remain Rust coverage under the accepted builtin-only scope. Many cases inspect view-write support, binding/lineage, applicability, and catalog-layer state that the CLI result contract does not expose. |
 
 ## Other real-catalog semantic coverage
 
@@ -64,7 +64,8 @@ the source tests' synthetic-context constraint and AST assertions:
 | [`case_semantic.json`](case_semantic.json) | CASE parameter conflicts and an invalid searched condition. | `parameter_constraint`, the CLI's `parameter_type_unresolved` result for the non-boolean condition case, and result-column nullability/type absence. |
 | [`coalesce_semantic.json`](coalesce_semantic.json) | Incompatible concrete operands, parameter conflicts, and unreachable arguments. | `unreachable_coalesce_argument`, `coalesce_expr_type_unknown`, `parameter_constraint`, and `parameter_type_unresolved` where observed, plus result-column nullability/type absence. |
 
-The Rust tests still carry checks not exposed by this CLI contract: allowed and
+The Rust tests still carry checks not exposed by this CLI contract. These
+include allowed and
 rejected input assignments, empty or unrestricted constraint domains, retained
 CASE/COALESCE semantic nodes and operands, comparison bindings, and analysis of
 a subsequent statement. Keep those assertions. The source test for
@@ -72,7 +73,7 @@ a subsequent statement. Keep those assertions. The source test for
 cases. SQLite CASE/COALESCE cases are outside this PostgreSQL-only runner.
 
 One source CASE case, `SELECT CASE WHEN $1 IS NULL THEN 1 ELSE 2 END`, does not
-have an equivalent passing public-boundary expectation: the CLI reports
+have an equivalent passing public-boundary expectation. The CLI reports
 `parameter_type_unresolved` for `$1`, while the lightweight unit context reports
 no problem and only checks that the parameter constraint remains unrestricted.
 Keep its constraint assertion in Rust; do not count it as superseded by the
@@ -108,7 +109,7 @@ they are not unresolved migration candidates.
 | [`base_context/builtin_casts.rs`](../../sql-fun-sqlast/src/context/base_context/builtin_casts.rs), `builtin_fun.rs`, `builtin_ope.rs`, `test_metadata.rs`, and `test_type_categories.rs` | These are direct tests of metadata parsing, builtin catalog construction, and type-category data. Retain them as producer/loader tests; public semantic fixtures cover consumers. |
 | [`scalar_expr.rs`](../../sql-fun-sqlast/src/sem/scalar_expr.rs), [`pg_type/type_ref.rs`](../../sql-fun-sqlast/src/sem/pg_type/type_ref.rs), [`type_system/infer.rs`](../../sql-fun-sqlast/src/sem/type_system/infer.rs), and [`type_system/function_overload_collection`](../../sql-fun-sqlast/src/sem/type_system/function_overload_collection.rs) tests | These test generic match, inference, or overload-ranking algorithms against deliberately supplied casts and overloads. `TestParseContext` is the intended focused context for this scope; substituting the large production catalog would weaken control over the algorithm inputs. |
 | [`scalar_expr/func_call.rs`](../../sql-fun-sqlast/src/sem/scalar_expr/func_call.rs) and [`data_source/ast.rs`](../../sql-fun-sqlast/src/sem/data_source/ast.rs) | They install test-named functions and hand-authored overloads to verify generic binding and table-function behavior, rather than PostgreSQL builtin declarations. |
-| [`common_ast_deparse.rs`](../../sql-fun-sqlast/tests/common_ast_deparse.rs), [`common_ast_inspection.rs`](../../sql-fun-sqlast/tests/common_ast_inspection.rs), [`common_ast_mutation.rs`](../../sql-fun-sqlast/tests/common_ast_mutation.rs), `create_{rule,trigger}_ast.rs`, and `drop_{rule,trigger}_ast.rs` | These exercise parser/deparser output, structural inspection, or AST mutation for syntax that can mention builtin types or function names; their assertions do not depend on shipped overload or cast metadata. |
+| [`common_ast_deparse.rs`](../../sql-fun-sqlast/tests/common_ast_deparse.rs), [`common_ast_inspection.rs`](../../sql-fun-sqlast/tests/common_ast_inspection.rs), [`common_ast_mutation.rs`](../../sql-fun-sqlast/tests/common_ast_mutation.rs), `create_{rule,trigger}_ast.rs`, and `drop_{rule,trigger}_ast.rs` | These exercise parser/deparser output, structural inspection, or AST mutation for syntax that can mention builtin types or function names. Their assertions do not depend on shipped overload or cast metadata. |
 | [`postgres_parse_statements.rs`](../../sql-fun-sqlast/tests/postgres_parse_statements.rs), [`sqlite_parse_statements.rs`](../../sql-fun-sqlast/tests/sqlite_parse_statements.rs) | Dialect parsing and statement-splitting contracts; builtin spelling in source SQL is not catalog resolution. |
 | `sem/select_statement/ast.rs`, `sem/{insert_statement,update_statement,delete_statement}/ast.rs`, and `sem/merge_statement/ast.rs` unit tests using `TestParseContext` | These use builtin type labels and occasional synthetic equality/cast definitions to isolate query/DML resolution, retained source references, and mutation behavior. Their unit assertions are not evidence about PostgreSQL's shipped overload or cast tables. The dedicated integration groups above carry the real-catalog contract. |
 | Parser, deparser, serialization, and AST mutation tests that spell `COALESCE`, `GREATEST`/`LEAST`, `ANY`/`ALL`, or builtin types | Their assertions concern syntax retention, formatting, serialization, or AST mutation. A builtin spelling in SQL is not a dependency on builtin catalog semantics. |

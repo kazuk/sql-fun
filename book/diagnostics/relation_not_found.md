@@ -28,7 +28,7 @@ resolution also serves SQLite paths.
 SELECT * FROM missing_relation;
 ```
 
-Add the intended table/view to the selected schema rather than assuming it is
+Add the intended table or view to the selected schema rather than assuming it is
 discoverable from a live database.
 
 ## Related diagnostics

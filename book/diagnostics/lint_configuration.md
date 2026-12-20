@@ -7,7 +7,8 @@ Code: `lint_configuration`. Severity: Warning.
 ## When it is reported
 
 A project `[[lint.deprecated]]` entry cannot be applied because its kind is
-unknown, its fields are inapplicable, or its object, column or enum label cannot
+unknown or its fields are inapplicable. The entry also fails if its object,
+column or enum label cannot
 be resolved against the selected schema and search path. For example, `column`
 is only applicable to `table` and `view` entries, and an `enum_label` entry must
 supply an existing `label`.

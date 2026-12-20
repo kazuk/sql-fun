@@ -35,8 +35,9 @@ trees; raw syntax must not be inferred from their existence. `SummaryResult`
 belongs to a separate libpg_query API, as described in [GENERATION.md](GENERATION.md).
 
 Small rolled-back PostgreSQL 17.6/18.1 oracle probes confirmed the new RETURNING
-alias clause, virtual/implicit generated modes, enforcement, new NOT NULL forms,
-large-object default privileges and foreign-table LIKE. An ordinary target alias
+alias clause, virtual/implicit generated modes, enforcement, new NOT NULL
+forms. They also confirmed large-object default privileges and foreign-table
+LIKE. An ordinary target alias
 `old` remained valid on both engines. No regression test depends on these servers.
 
 ## Remaining semantic work

@@ -36,7 +36,7 @@ and assertion-macro calls, not compiled case totals.
 The 598 attributed functions carry 295 `#[test]` and 303 `#[rstest::rstest]`
 attributes. The same literal regex
 (`#\[\s*case(?:::([A-Za-z_]\w*))?(?=\s|\(|\])`) is applied to each frozen file
-and summed per-file and per-area; both sum to 2,196 textual `#[case]` /
+and summed per-file and per-area. Both sum to 2,196 textual `#[case]` /
 `#[case::name]` attributes, including case-row definitions and parameter
 markers. `#[values]` appears 25 times. Assertion counts below count direct
 assertion macros inside test-attributed functions; the document records counts,
@@ -87,7 +87,7 @@ resolver family has 42 files and 15,511 lines.
   dialect compatibility check; `sem.rs` re-exports it. `ProblemLikeError` is
   defined in `sem.rs`. Its public declaration keeps the existing
   `ValidOperatorName::try_from` return type nameable after moving it out of the
-  private `sem/error` module; this adds the public path
+  private `sem/error` module. This adds the public path
   `sem::ProblemLikeError` without changing that method signature or the error
   variants. Type-specific error helpers live beside their owners in
   `sem/create_comp_type.rs` and `sem/pg_type/type_ref.rs`. AST syntax
@@ -339,10 +339,10 @@ lower-level emission tests remain with the `ast/deparse` implementation.
 
 The earlier round-two placement check compared test-module positions with the
 previous Rust item. It reported mechanical adjacency, not a per-test mapping
-from assertions to the implementation that provides the behavior. The six
-focused groups listed in that report (operator names and resolution, SQLite
-and PostgreSQL patterns, ordering operators, and name-resolution phase) were
-not yet audited for behavior placement at that checkpoint.
+from assertions to the implementation that provides the behavior. At that
+checkpoint, six groups still needed a behavior placement audit. The report
+listsoperator names and resolution, SQLite
+and PostgreSQL patterns, ordering operators, and name-resolution phase.
 
 Three common-AST syntax synchronization tests remain inline under
 `ast/public/wildcard.rs`. The historical placement report lists six focused
@@ -392,8 +392,9 @@ exact examples from the per-test map.
 
 The map classifies 55 tests as integrations. Fifty are in
 `ast_integration_tests.rs`; the other five stay beside an explicit lifecycle
-owner. Their reasons include ownership binding plus catalog mutation, rule or
-trigger validation plus catalog transitions, pattern-operator constraints
+owner. Their reasons include ownership binding plus catalog mutation and rule or
+trigger validation plus catalog transitions. Other reasons include
+pattern-operator constraints
 plus escape-function inference, and the public MERGE parse/deparse/analyze
 round trip. These tests verify cross-owner behavior rather than a generic
 entrypoint.

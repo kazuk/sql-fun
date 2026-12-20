@@ -104,7 +104,7 @@ different relation kind still produces a diagnostic.
 ## Dialect and engine-specific behavior
 
 The current metadata application is narrower than PostgreSQL's full sequence
-command behavior: increment/start/minimum/maximum/cache/cycle options and
+command behavior. The increment/start/minimum/maximum/cache/cycle options and
 runtime sequence state must not be inferred as validated/applied from retained
 syntax. Remaining sequence option analysis is tracked in
 [#545](https://github.com/kazuk/sql-fun/issues/545). ALTER TABLE DROP

@@ -87,7 +87,7 @@ After stable baseline adoption, compare its APIs as released coverage normally.
 
 For a current-only product containing a released package, a new name selecting
 an actual released selection reuses its historical comparison and is marked
-`released_selection`; naming alone does not impose Minor impact. For genuinely
+`released_selection`. Naming alone does not impose Minor impact. For genuinely
 new selections of released packages, self-comparison validates the current
 surface and reports new coverage with conservative Minor impact. It does not
 establish a published predecessor for the selection. Historical comparisons
@@ -108,7 +108,7 @@ library targets of checked packages contribute explicit Major evidence. Packages
 that are now private/no longer publishable are excluded, even when the baseline
 contains historical coverage; their removal does not contribute a SemVer
 verdict.
-Also retain lost resolved feature coverage from #357's old/new coverage
+Also retain lost resolved feature coverage from #357's old and new coverage
 evidence,
 even when no public API item changes. Saved resource metadata preserves released
 defaults and resolved forwarding.

@@ -2,7 +2,7 @@
 
 ## Overview
 
-FROM analysis binds explicitly supplied table/view definitions, CTE outputs,
+FROM analysis binds explicitly supplied table and view definitions, CTE outputs,
 derived queries, joins and supported function sources. Aliases determine visible
 names; a relation alias hides its original relation name. See
 [names and column references](../expressions/names.md) for qualification,
@@ -231,11 +231,11 @@ TABLESAMPLE diagnostics are:
 | [tablesample_method_ambiguous](../../diagnostics/tablesample_method_ambiguous.md) | More than one matching method is declared. |
 | [tablesample_invalid_handler](../../diagnostics/tablesample_invalid_handler.md) | The declared handler is invalid. |
 | [tablesample_relation](../../diagnostics/tablesample_relation.md) | Resolved source is not an eligible sampled relation. |
-| [tablesample_expression](../../diagnostics/tablesample_expression.md) | Prohibited aggregate/window/set-returning expression at sampling scope. |
+| [tablesample_expression](../../diagnostics/tablesample_expression.md) | Prohibited aggregate, window and set-returning expression at sampling scope. |
 | [tablesample_arity](../../diagnostics/tablesample_arity.md) | Argument count differs from verified sampling inputs. |
 | [tablesample_argument_type](../../diagnostics/tablesample_argument_type.md) | Known argument type is incompatible with its verified target. |
 | [tablesample_repeatable](../../diagnostics/tablesample_repeatable.md) | Verified method does not support REPEATABLE. |
 | [tablesample_seed_type](../../diagnostics/tablesample_seed_type.md) | Known seed type cannot satisfy the float8-compatible requirement. |
 
-Ordinary argument expressions also emit their own function/operator and
+Ordinary argument expressions also emit their own function, operator and
 parameter diagnostics; unavailable metadata does not establish invalid SQL.

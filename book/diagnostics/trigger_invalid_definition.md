@@ -7,8 +7,9 @@ Code: `trigger_invalid_definition`. Severity: Error.
 ## When it is reported
 
 A trigger target/name is missing or unsuitable, a trigger duplicates an existing
-dialect-scoped identity, an event column is absent, a PostgreSQL trigger
-function is unusable, or trigger options conflict.
+dialect-scoped identity or an event column is absent. Other possible causes
+include an unusable PostgreSQL trigger
+function or conflicting trigger options.
 
 ## What analysis knows and does not know
 

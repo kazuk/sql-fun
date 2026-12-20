@@ -9,8 +9,9 @@ The error code is `invalid_operator_declaration`.
 PostgreSQL analysis reports this error for invalid `CREATE OPERATOR` and
 `ALTER OPERATOR … SET`
 definitions. Examples include a missing right operand type, a missing
-implementation function with the exact operand signature, a duplicate
-operator signature, an attempt to disable a previously enabled flag, and a
+implementation function with the exact operand signature or a duplicate
+operator signature. Other causes include an attempt to disable a previously
+enabled flag and a
 planner attribute incompatible with the operand
 count or return type.
 

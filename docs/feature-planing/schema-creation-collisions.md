@@ -28,7 +28,7 @@ use structured `CreationProblem` diagnostics and leave existing definitions inta
 | Object/form | Supported application path | Identity and policy |
 | --- | --- | --- |
 | PostgreSQL table | `ParseContext::apply_create_table` | Exact creation schema and relation name; also check row-type namespace. `IF NOT EXISTS` preserves any existing relation. |
-| SQLite table | Same application path | Database and ASCII case-insensitive name. `IF NOT EXISTS` skips table/view names, not index names. |
+| SQLite table | Same application path | Database and ASCII case-insensitive name. `IF NOT EXISTS` skips table and view names, not index names. |
 | Ordinary view | `ViewInfoWrite::apply_create_view` | Shared relation name; PostgreSQL also publishes a row type. PostgreSQL `OR REPLACE` requires an ordinary view and preserves existing column names/types in order; additional columns are allowed. SQLite retains `IF NOT EXISTS`. |
 | Materialized view | `ViewInfoWrite::apply_create_table_as` | PostgreSQL relation and row-type names. Preserve `IF NOT EXISTS`. Do not pre-register an ordinary table. |
 | PostgreSQL CREATE TABLE AS | `TableAs::resolve_and_apply_at` | Table creation policy; avoid the unrelated unsupported low-level non-materialized view-writer branch. |
@@ -72,7 +72,7 @@ reads so frozen ancestors do not reappear, and must update dependent identities.
 
 - SQLite CREATE INDEX, CREATE TRIGGER, and ATTACH/DETACH do not have supported
   top-level semantic dispatch. Trigger names belong to a distinct namespace;
-  do not put future triggers into the table/view/index collision domain.
+  do not put future triggers into the table, view and index collision domain.
 - SQLite CREATE TABLE AS reaches an existing unimplemented table-query branch.
 - SQLite permits repeated constraint names, but the existing retained table model
   keys constraints by name and cannot represent that form. It remains unsupported;

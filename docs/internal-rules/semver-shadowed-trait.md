@@ -29,14 +29,14 @@ The baseline from #824 revision `7ddd5c30fc770aa40e7fba0844a3edd7b4aa7fa2`
 has SHA-256
 `7985670a095dc6b696edc471f9dbfdbc5947f7d5fcebcb960e68412b0cf91cec`.
 It records default-enabled `postgres` coverage for ten packages, nine of which
-have library/proc-macro APIs; the binary-only `adventure-works` package belonged
+have library/proc-macro APIs. The binary-only `adventure-works` package belonged
 to that historical baseline and has since been removed from the workspace.
 
 Rust/Cargo 1.99.1 on `x86_64-unknown-linux-gnu`, rustdoc schema 61,
 `public-api 0.52.0` and stock cargo-semver-checks 0.51.0 reproduce the
 `sql_fun_sqlast::syn::ListOpt` Major finding with an empty structural diff.
 The finding also occurs when comparing **one JSON file to itself**, for both
-independently generated files, and when reversing the old/new pair. This rules
+independently generated files, and when reversing the old and new pair. This rules
 out independent-generation differences or comparator argument ordering as the
 cause of this finding.
 
@@ -98,7 +98,7 @@ source inputs or an empty structural diff never bypass analysis.
 
 The repair PR recorded real-compiler/analyzer results for shadowed trait
 controls, genuine kind replacements, alias-specific replacement, and complete
-approved-baseline replay, together with tool identities and raw JSON/log evidence.
+approved-baseline replay. It also recorded tool identities and raw JSON/log evidence.
 The builder image retains its semantic smoke tests for the pinned correction.
 
 The #828 [test cost review](workspace-test-cost.md) discarded the costly repeated

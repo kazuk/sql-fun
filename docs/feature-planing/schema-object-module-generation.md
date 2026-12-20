@@ -125,7 +125,7 @@ and `sql_statement`) generate functions from SQL. This proposal instead concerns
 Rust representations of the datasource schema as a whole.
 
 The former `from_table` attribute was a pass-through stub, not an implemented
-table/view field generator, and has been removed. This proposal does not depend
+table and view field generator, and has been removed. This proposal does not depend
 on that attribute or schedule a replacement for it.
 
 The example generator can exist independently of a proc-macro implementation.
@@ -147,9 +147,9 @@ It is not a prerequisite for exploring or implementing the generator itself.
 Equivalent generation can already be performed externally, for example by
 rendering a Tera template into a module file.
 
-The current `sql-fun` MSRV is lower than Rust 1.99. A proc-macro API using this
-syntax should only be considered once the project MSRV has independently moved
-to Rust 1.99 or newer. This feature should not itself be used as the reason to
+The `sql-fun` MSRV predates Rust 1.99. Consider this proc-macro API only after an
+independent MSRV increase to Rust 1.99 or later. This feature should not itself
+be used as the reason to
 raise the MSRV.
 
 ## Open Questions

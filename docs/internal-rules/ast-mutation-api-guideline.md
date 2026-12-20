@@ -55,8 +55,9 @@ order; do not silently repair an invalid request by choosing for the caller.
 
 Use immediate mutation when every successful operation leaves the owner in a
 valid state according to the API's contract. When a new optional node needs
-several steps before it can be attached, keep the incomplete node in the editor
-and attach it only after validation succeeds at the documented commit point.
+several steps before it can be attached, keep the incomplete node in the
+editor. Attach it only after validation succeeds at the documented commit
+point.
 Prefer staging the smallest affected subtree over copying the entire AST.
 
 Validate the proposed edit in its destination context before changing committed

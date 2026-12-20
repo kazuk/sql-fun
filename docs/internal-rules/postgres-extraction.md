@@ -51,12 +51,13 @@ path as project and extension SQL. The handler name is declaration data.
 
 Each `functions.json` overload additionally records `kind` (`pg_proc.prokind`)
 and `returns_set` (`pg_proc.proretset`). View-write analysis uses these source
-facts to disqualify aggregate/window/set-returning projections without changing
+facts to disqualify aggregate, window and set-returning projections without changing
 the readable function-signature model. Regenerate older masters before using
 function-containing writable views; missing properties remain explicitly
 unimplemented at that provider boundary. Builtin view rendering additionally
 retains reloptions, column defaults and
-bootstrap trigger/rule declarations. Rule targets are explicitly qualified; the
+bootstrap trigger and rule declarations. Rule targets are explicitly qualified;
+the
 extractor checks the supported server deparser prefix before replacing it. These
 facts use the existing typed identifier/fragment rendering contract and are
 limited to the already selected bootstrap views and bootstrap object OIDs.
@@ -243,8 +244,8 @@ These payloads use qualified names as portable identities. Database locale/provi
 server encoding/build, installed definitions and selected namespaces are inputs
 to reproduction. The installed extraction CI compares these files alongside
 the other committed payloads and metadata. Producer-side offline checks
-cover identity uniqueness/order, relationship shapes and default provenance;
-real-server extraction checks cover explicit scope, legal unusual names,
+cover identity uniqueness/order, relationship shapes and default provenance.
+Real-server extraction checks cover explicit scope, legal unusual names,
 encoding properties, cross-schema references and installed extension masters.
 These checks do not claim production conflict-target lookup support.
 
@@ -286,9 +287,9 @@ Archive ordering, timestamps, owner/group IDs, modes, and PAX header names are
 normalized. Export follows packaging symlinks into copied regular files. Export
 must run against a stable installation; it is not a filesystem snapshot.
 
-The importer streams regular-file contents without a fixed size ceiling, checks
-logical-size arithmetic for overflow, requires an exact PostgreSQL release match,
-and rejects missing/unsupported
+The importer streams regular-file contents without a fixed size ceiling and checks
+logical-size arithmetic for overflow. It requires an exact PostgreSQL release
+match and rejects missing/unsupported
 versions, duplicate paths, traversal, unexpected paths/suffixes, symlink/hardlink
 entries, and special files. It publishes the bundle members under `extensions/`
 in the catalog directory, matching the default analysis search path. It creates
@@ -372,7 +373,7 @@ repeated schema loading exceeded the per-case budget. The retained
 syntax without repeating complete semantic schema initialization.
 
 The generic initialization tests also verify explicit choices and dispatch:
-SQLite-only setup does not run PostgreSQL setup, omitted choices are not filled
+SQLite-only setup does not run PostgreSQL setup. Omitted choices are not filled
 in even for a single configured datasource, and incomplete `--yes` requests fail
 before home creation. PostgreSQL cases supply explicit engines/datasources,
 source, versions and home parameters. A connected server constrains the version

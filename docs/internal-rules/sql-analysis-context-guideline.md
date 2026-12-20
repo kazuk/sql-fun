@@ -28,9 +28,9 @@ signatures of each intermediate resolver or visitor.
   arguments throughout the analyzer call graph. Obtain it from the common
   environment instead. Verify the contract between configured metadata and
   selected dialect rather than assuming they always coincide.
-- The fact that an analyzer currently needs only a few catalog operations,
-  has no need for a particular setting, or would be easier to implement with
-  a smaller interface does not justify omitting `ParseContext`.
+- An analyzer may need few catalog operations or no access to a particular
+  setting. Neither that nor the convenience of a smaller interface justifies
+  omitting `ParseContext`.
 
 ## Local scope and transient analysis state
 

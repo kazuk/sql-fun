@@ -30,10 +30,10 @@ Automatic views retain direct-column aliases through nested views. DISTINCT,
 GROUP BY, HAVING, window functions, set-returning projections, joins, set
 operations, WITH, LIMIT and OFFSET prevent automatic writes. Computed columns
 cannot be assigned, even with DEFAULT, but remain available in RETURNING.
-Assignable columns retain effective base defaults and generated/identity
+Assignable columns retain effective base defaults plus generated and identity
 restrictions; ALTER VIEW column defaults override base defaults. PostgreSQL
 expands view UPDATE DEFAULT before checking base generated/ALWAYS identity
-columns, so these assignments are rejected through automatic views even though
+columns. These assignments are rejected through automatic views even though
 the corresponding table UPDATE DEFAULT and view INSERT DEFAULT are allowed.
 Trigger/rule NEW-row fields have their own assignment semantics.
 
@@ -47,13 +47,14 @@ indexes. Rule replacement and trigger paths with INSERT/UPDATE rules reject ON
 CONFLICT. SQLite views reject UPSERT. Modifier and partial-index inference
 has the same [INSERT conflict-target limitations](insert.md#overview).
 
-Load trigger/rule declarations, replacements, drops, and view defaults after the
+Load trigger and rule declarations, replacements, drops, and view defaults
+after the
 view declaration, in schema order. Invalid view declarations produce structured
 semantic diagnostics and leave the existing definition intact. If a catalog
 reports `view_missing_write_metadata`, rebuild it from complete schema
 declarations before analyzing writes. Analysis does not execute trigger
 functions, rule actions, CHECK OPTION checks, or runtime row constraints.
-Generating SQL text for trigger/rule declarations from analysis results is not
+Generating SQL text for trigger and rule declarations from analysis results is not
 currently supported. Broader rule and ALTER VIEW processing remains tracked
 separately.
 

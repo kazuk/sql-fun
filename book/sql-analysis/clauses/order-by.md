@@ -20,7 +20,7 @@ tied keys.
 
 Stored PostgreSQL queries depend on the exact overload selected by
 `ORDER BY ... USING`. The operator must accept the sort key without a
-conversion of its binary representation and serve as a less-than or greater-than
+conversion of its binary representation. It must also serve as a less-than or greater-than
 operator in a B-tree family with a matching equality operator.
 
 For example, `SELECT 1 AS k ORDER BY k USING =` fails because equality

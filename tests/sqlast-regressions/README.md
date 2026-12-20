@@ -112,13 +112,13 @@ manifest selects 2,018 inputs for PostgreSQL 17, 2,034 for PostgreSQL 18, and
 the three negative-control inputs, invalid-selector check and missing-datasource
 check per version.
 
-See [the broad inventory](inventory-retained.md) and the detailed
+See [the broad inventory](inventory-retained.md) for an overview. Detailed inventories include
 [ARRAY/min-max](inventory-arrays.md), [CASE/COALESCE](inventory-expressions.md),
 [query/type/view](inventory-query.md), [cast](inventory-casts.md),
 [vector](inventory-vectors.md), and [ARRAY-query](inventory-array-subqueries.md)
 mappings for preserved scenarios and reasons that
 internal assertions remain in Rust. Counts refer to SQL inputs, not removed Rust
-tests: one old test may check multiple SQL expressions, and mixed tests retain
+tests. One old test may check multiple SQL expressions, and mixed tests retain
 internal assertions after their observable result assertions move to the CLI.
 
 Worker logs record each group's result, actual and expected case counts, and
@@ -133,7 +133,9 @@ INSTEAD rules, mixed INSERT rules, UPDATE-rule restrictions, and an ALSO NOTHING
 rule with a trigger. Both fixtures use explicitly selected schema dumps on
 PostgreSQL 17/18 through the shared source and installed regression paths.
 Oracle probes used EXPLAIN only in rolled-back transactions on PostgreSQL 17.6
-and 18.1. Rust retains direct support, destination binding, structured diagnostic
+and 18.1.
+
+Rust retains direct support, destination binding, structured diagnostic
 and catalog-state checks; see [the view inventory](inventory-schema-views.md).
 
 Issue #765 restores implicit names for ordinary function calls and scalar
@@ -151,7 +153,8 @@ policy (tracked separately in #766).
 application input bindings as errors. The
 `parameter-bindings` fixture checks native and application placeholders,
 explicit input hints, known result columns with unresolved inputs, unrestricted
-and conflicting inputs, array-index assignment coercion, repeated placeholders
+and conflicting inputs. It also checks array-index assignment coercion,
+repeated placeholders
 and a later independent input. Both PostgreSQL 17/18 catalog installations run
 these contracts through the shared source and installed paths. Internal tests
 retain the distinction between empty, singleton, non-singleton and unrestricted
@@ -186,7 +189,7 @@ serialization, correlated domains and SQLite feature contracts; see
 Issue #802 adds `bounded-parameter-inference.json` with 49 project-schema
 cases per PostgreSQL 17/18 catalog. The shared source and installed paths check
 both distinctness predicates, ambiguous default candidates, explicit scalar,
-binary and custom input types, SQL-established array types, SQL-established
+binary and custom input types, SQL-established array types. They also check SQL-established
 non-default types, and repeated parameters constrained by another occurrence in
 either order.
 Rust tests retain default membership, correlated explicit assignment inspection,
@@ -248,8 +251,7 @@ These cases run in both source and installed checks.
 Issue #799 adds `domain-operators` and `domain-operators-default` on PostgreSQL
 17/18 through both maintained paths. They cover source-domain/base comparisons,
 nested domains, implicit coercion to/from domains, preferred builtin versus
-domain overloads, domains over arrays,
-distinctness, membership,
+domain overloads, domains over arrays. They also cover distinctness, membership,
 parameters, unknown literals and invalid comparisons, plus shipped
 `information_schema.sql_identifier` comparisons with `name` and `text`.
 The shared cast repair restores bundled-schema initialization and all 1,802
@@ -345,12 +347,13 @@ check maintains these fast queue, report and scheduling contracts.
 Issue #486 row-constructor contracts live in `rows.json`, selected with
 `rows.sql` for PostgreSQL 17/18 in both source and installed checks. The cases
 cover empty/single/implicit/nested rows, ordered member/star projection, field
-nullability, aliases, source stars, named/generic record casts (including field
+nullability, aliases, source stars. They also cover named/generic record casts
+(including field
 coercions and nested casts), function/array and COALESCE consumers, and invalid
 members/arguments. COALESCE and named
 composite members retain their existing conservative nullability policy.
 Rust tests retain ordered semantic fields, serialization, parameter-field
-relationships and internal-list contracts; SQLite tests use the embedded oracle
+relationships and internal-list contracts. SQLite tests use the embedded oracle
 for scalar grouping, invalid row projection/scalar operands, and legal row
 membership and IS comparisons. Existing UPDATE tests cover
 legal SQLite tuple assignments. Bare relation-name whole-row binding remains
@@ -407,7 +410,8 @@ paths retain intentional TODOs owned by #907, #908 and #909 respectively.
 Issue #515 set-operation outputs are covered by `set-operations.json` on
 PostgreSQL 17/18 through both maintained paths. UNION/INTERSECT/EXCEPT and ALL
 cases check common types, left-side names, nullability, shape/type diagnostics,
-nested/derived/CTE consumers, domains, arrays, explicit parameter inputs and
+nested/derived/CTE consumers. They also check domains, arrays, explicit
+parameter inputs and
 INSERT/UPDATE assignments from parameter-free set results.
 Rust retains coercion, serialization, parameter-domain, catalog-application and
 SQLite contracts; see [the set-operation inventory](inventory-set-operations.md).
@@ -438,8 +442,8 @@ base safety, semantic operands and correlated parameter assignments.
 Issue #858 adds `table-foreign-keys.json` with an explicitly selected parent
 schema for PostgreSQL 17/18 through both source and installed checks. Cases
 cover named and unnamed CREATE-table foreign keys, omitted referenced columns,
-self-reference, attributes, missing source/target columns or relations, and
-omitted referenced columns when the parent has no primary key.
+self-reference, attributes, missing source/target columns or relations. They
+also cover omitted referenced columns when the parent has no primary key.
 Rust schema-chain tests inspect the returned semantic table and catalog,
 creation-time bindings, column order, attributes, rename propagation and frozen
 schema layers. SQLite feature tests use the embedded oracle for CREATE-table
@@ -475,12 +479,14 @@ Issue #525 adds `table-checks.json` with the explicitly selected
 verification. Cases cover late/cross-column bindings, names, NULL/boolean
 coercion, domains, prohibited expression forms and ALTER options/diagnostics.
 Rust schema-chain tests inspect retained expressions and applicability,
-multiple unnamed checks, atomic rejection, frozen layers and rename propagation;
-feature-enabled SQLite tests compare its truth-value acceptance with the embedded
+multiple unnamed checks, atomic rejection, frozen layers and rename
+propagation. Feature-enabled SQLite tests compare its truth-value acceptance
+with the embedded
 oracle. PostgreSQL 18 NOT ENFORCED remains #887.
 
 Issue #991 extends `table-checks.json` with CREATE inline CHECK contracts through
-both PostgreSQL 17/18 source and installed checks: later/cross-column bindings,
+both PostgreSQL 17/18 source and installed checks. These cover
+later/cross-column bindings,
 boolean/domain/NULL inputs, prohibited expressions, names and CHECK options.
 Rust schema-chain tests retain inline ownership, completed binding failures,
 applicability, rejection-safe catalog updates, rename propagation, frozen layers
@@ -492,7 +498,8 @@ original separation from #991 by the maintainer.
 
 `table-additions` uses explicit project schemas and real PostgreSQL 17/18 builtin
 catalogs to verify query columns after additions, fixed existing-view shapes,
-serial metadata, supported constraints, skip/duplicate decisions, default
+serial metadata. It also checks supported constraints, skip/duplicate
+decisions, default
 assignment diagnostics and mixed column-attribute phases. Its manifest entries
 participate in both source-tree and installed-distribution checks.
 

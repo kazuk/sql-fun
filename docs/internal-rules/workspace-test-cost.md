@@ -22,8 +22,8 @@ separately invoked CLI/SQL regression commands.
 Review test value as well as execution time. Prefer small existing fixtures and
 straightforward reductions in repeated setup when they preserve a worthwhile
 assertion. If a test's verification value does not justify its execution and
-maintenance cost and its runtime cannot easily be reduced, delete and discard
-it, including unused test-only helpers and fixtures. Do not move that cost to
+maintenance cost and its runtime cannot easily be reduced, delete it. Also
+delete unused test-only helpers and fixtures. Do not move that cost to
 another CI step, keep an ignored/manual copy, or undertake elaborate refactoring
 solely to retain the assertion. Record removed coverage and the cost/value
 rationale in the pull request. Follow the test provenance and review-versus-merge

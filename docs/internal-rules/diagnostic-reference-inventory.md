@@ -294,8 +294,9 @@ for standard-library TOML reading; the existing builder provides Python 3.12.
 There is no new contributor command or end-user runtime dependency.
 
 One-time acceptance controls covered missing/stale pages, missing navigation,
-renamed delegated/constant/ownership codes, unsupported classifier syntax,
-incomplete enum dispatch, aliased and Self-based new emitters, root and nested
+renamed delegated/constant/ownership codes, unsupported classifier syntax and
+incomplete enum dispatch. They also covered aliased and Self-based new
+emitters, root and nested
 workspace emitters, dynamic ownership strings, changed ownership conversion,
 constructor and success guards, and unsupported source includes. Formatting and
 nested comments were positive controls. Temporary fixtures were removed; these

@@ -85,7 +85,7 @@ questions; interactive setup explains their consequences before continuing.
 Back revisits show context for the current answers.
 
 The final review shows the resolved home and whether it will be created or
-reused, selected engines and datasources, PostgreSQL source and per-version
+reused. It also lists selected engines and datasources, PostgreSQL source and per-version
 installation paths, and the diagnostic-theme operation. It also identifies
 external tools and network access required by those operations. Connection
 strings are not repeated in this review. SQLite remains available for selection,

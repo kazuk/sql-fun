@@ -12,7 +12,7 @@ sets. An omitted SQL type is represented explicitly as `type: null`.
 
 For parameter cases with a non-singleton inferred type domain, the CLI also
 reports `parameter_type_unresolved`. The former Rust checks only asserted the
-public result type and that semantic analysis had no problems; the CLI
+public result type and that semantic analysis had no problems. The CLI
 diagnostic is an additional query-metadata/wire-output typing diagnostic, not
 acceptance of a semantic regression. The exact CLI diagnostic sets continue to
 reject any additional semantic errors. This applies to the `only`, `null`, and

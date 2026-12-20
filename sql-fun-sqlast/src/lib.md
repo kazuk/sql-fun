@@ -126,7 +126,7 @@ Mutation validates CTE body and placement rules, including nested data-modifying
 WITH clauses and SELECT INTO. Explicitly enable RECURSIVE before inserting a
 definition with SEARCH/CYCLE; disabling it while such definitions remain is
 rejected. Creating an editor for an absent clause does not expose an empty SQL
-WITH clause: the editor holds the pending clause, including its recursive choice,
+WITH clause. The editor holds the pending clause, including its recursive choice,
 until the first successful insertion commits it to the statement. Abandoning an
 empty editor leaves the statement unchanged, including after a failed insertion.
 Edits to an existing clause, and edits after the first insertion, apply immediately.

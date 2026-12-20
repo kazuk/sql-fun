@@ -69,3 +69,10 @@ When changing this pin, review the corresponding official release downloads
 and checksums and keep the image smoke checks aligned. Update the
 installed-package validation jobs in the separately reviewed main adoption PR
 if their Scrut pin needs to change.
+
+## Vale for Markdown prose
+
+The image installs Vale 3.32.0 from the official Linux amd64 archive after
+checking its SHA-256 digest. When updating Vale, align the archive and digest
+with local Markdown linting. Update the version checks in the local image
+check and both image workflows.

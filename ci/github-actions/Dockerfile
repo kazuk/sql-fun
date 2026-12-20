@@ -123,6 +123,13 @@ grep -q -- 'failure trait_changed_kind:' result.log
 rm -rf /tmp/semver-source /tmp/semver-probe
 SH
 
+# Keep the reference release aligned with local Markdown linting.
+RUN curl -fsSL -o /tmp/vale.tar.gz \
+    https://github.com/vale-cli/vale/releases/download/v3.32.0/vale_3.32.0_Linux_64-bit.tar.gz \
+    && printf '%s  %s\n' 2ef171fe912ba94b3d0c41460920140484704c78d5fcb21207b7279938124252 /tmp/vale.tar.gz | sha256sum --check --strict - \
+    && tar -xzf /tmp/vale.tar.gz -C /opt/tools/bin vale \
+    && rm /tmp/vale.tar.gz
+
 ARG TYPOS_TAG
 ARG TYPOS_SHA256
 

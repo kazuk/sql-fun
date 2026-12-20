@@ -6,7 +6,8 @@ use crate::{
     names::{ColumnName, FullName, LocalName, SchemaName, TableName},
     sem::{
         ActivationMode, AnalysisError, AnalysisProblem, ColumnDefinition, ColumnDrop, ColumnRename,
-        ParseContext, SemAst, SemScalarExpr, SourcePathWithSpan, TableId, TypeReference, ViewId,
+        ForeignTableId, ParseContext, SemAst, SemScalarExpr, SourcePathWithSpan, TableId,
+        TypeReference, ViewId,
         problem::TriggerProblem,
         traversal::{
             ColumnRenamer, RelationRenamer, SemanticVisitor, SemanticVisitorMut, optional,
@@ -24,6 +25,7 @@ pub struct TriggerIdentity {
 pub(crate) enum TriggerRelation {
     Named(FullName),
     Table(TableId),
+    ForeignTable(ForeignTableId),
     View(ViewId),
 }
 
@@ -36,6 +38,7 @@ impl TriggerRelation {
         match self {
             Self::Named(name) => visitor.schema_relation_identity(name),
             Self::Table(id) => visitor.schema_table(*id),
+            Self::ForeignTable(id) => visitor.schema_foreign_table(*id),
             Self::View(id) => visitor.schema_view(*id),
         }
     }
@@ -48,6 +51,7 @@ impl TriggerRelation {
         match self {
             Self::Named(name) => visitor.schema_column(name, false, column),
             Self::Table(id) => visitor.schema_table_column(*id, column),
+            Self::ForeignTable(id) => visitor.schema_foreign_table(*id),
             Self::View(id) => visitor.schema_view_column(*id, column),
         }
     }
@@ -56,6 +60,11 @@ impl TriggerRelation {
         match self {
             Self::Named(name) => dependencies.relation_identity(name),
             Self::Table(id) => dependencies.table_identity(*id),
+            Self::ForeignTable(id) => {
+                if !dependencies.foreign_tables.contains(id) {
+                    dependencies.foreign_tables.push(*id);
+                }
+            }
             Self::View(id) => dependencies.view_identity(*id),
         }
     }
@@ -95,6 +104,15 @@ impl TriggerIdentity {
 
     pub(crate) const fn view_id(&self) -> Option<ViewId> {
         if let Some(TriggerRelation::View(id)) = self.relation {
+            Some(id)
+        } else {
+            None
+        }
+    }
+
+    /// Bound owning foreign table.
+    pub const fn foreign_table_id(&self) -> Option<ForeignTableId> {
+        if let Some(TriggerRelation::ForeignTable(id)) = self.relation {
             Some(id)
         } else {
             None
@@ -1135,6 +1153,7 @@ mod test_named_lookup_and_target_links_agree_across_layers {
 pub struct TriggerDependencies {
     tables: Vec<TableId>,
     relations: Vec<FullName>,
+    foreign_tables: Vec<ForeignTableId>,
     views: Vec<ViewId>,
     functions: Vec<FullName>,
     types: Vec<FullName>,
@@ -1143,6 +1162,10 @@ impl TriggerDependencies {
     /// Resolved relation dependencies.
     pub fn relations(&self) -> &[FullName] {
         &self.relations
+    }
+    /// Bound foreign tables referenced by the trigger.
+    pub fn foreign_tables(&self) -> &[ForeignTableId] {
+        &self.foreign_tables
     }
     /// Bound views referenced by the definition.
     pub fn views(&self) -> &[ViewId] {

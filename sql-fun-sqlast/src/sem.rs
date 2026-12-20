@@ -69,7 +69,10 @@ pub use crate::ast::event_trigger::{EventTriggerAction, EventTriggerDrop, EventT
 pub use create_event_trigger::EventTriggerChange;
 pub use create_event_trigger::{CreateEventTrigger, EventTriggerDefinition, EventTriggerEvent};
 mod create_foreign_table;
-pub use create_foreign_table::{CreateForeignTable, ForeignTableDefinition, ForeignTableId};
+pub use create_foreign_table::{
+    AlterForeignTable, CreateForeignTable, ForeignAction, ForeignOptionChange,
+    ForeignTableDefinition, ForeignTableId,
+};
 mod create_foreign_server;
 mod create_function;
 mod create_operator;
@@ -523,6 +526,8 @@ pub enum SemAst {
     CreateForeignDataWrapper(Box<CreateForeignDataWrapper>),
     /// Analyzed foreign relation.
     CreateForeignTable(Box<CreateForeignTable>),
+    /// Analyzed changes to an existing foreign table.
+    AlterForeignTable(Box<AlterForeignTable>),
     /// Foreign server declaration.
     CreateForeignServer(Box<CreateForeignServer>),
     /// Analyzed user mapping operation.

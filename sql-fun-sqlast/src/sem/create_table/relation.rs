@@ -1,4 +1,5 @@
 //! Resolve relation declarations against the effective row before catalog publication.
+use crate::sem::ForeignTableDefinition;
 use crate::{
     ast::{
         ColumnConstraint as SyntaxConstraint, CommitAction, Expr, IndexExpression, PartitionBound,
@@ -1125,7 +1126,7 @@ impl PartitionChange {
                 .inheritance_children(&DependencyIdentity::Table(child.id()))
                 .is_empty()
             || child.of_type().is_some()
-            || child.would_cycle(&id, context)
+            || InheritanceRow::would_cycle(DependencyIdentity::Table(child.id()), &id, context)
         {
             return Ok(Some("invalid partition attachment".into()));
         }
@@ -1673,17 +1674,7 @@ impl CreateTable {
         if let AlterDefinition::Relation(name) = command.definition() {
             let requested = FullName::from_ast_name(name)?;
             let attach = matches!(command.operation(), AlterOperation::AddInherit);
-            let parent = if let Some(key) = context.resolve_relation_name(&requested) {
-                if let Some(parent) = context.get_table_impl(&key) {
-                    Some(DependencyIdentity::Table(parent.id()))
-                } else {
-                    context
-                        .foreign_table(&key)
-                        .map(|t| DependencyIdentity::ForeignTable(t.id()))
-                }
-            } else {
-                None
-            };
+            let parent = InheritanceChange::resolve(&requested, context);
             let failure = match (table, &parent) {
                 (Some(child), Some(id)) => child.validate_parent(id, attach, context)?,
                 _ => Some(format!(
@@ -1804,13 +1795,39 @@ impl CreateTable {
                 }
             }
         }
-        if self.would_cycle(id, context) {
+        if InheritanceRow::would_cycle(DependencyIdentity::Table(self.id()), id, context) {
             return Ok(Some("circular inheritance not allowed".into()));
         }
         self.validate_parent_row(id, false, context)
     }
 
     fn validate_parent_row(
+        &self,
+        id: &DependencyIdentity,
+        partition: bool,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<String>, AnalysisError> {
+        InheritanceRow {
+            name: self.name().clone(),
+            columns: self.declared_columns(),
+            temporary: self.temporary(),
+            id: Some(self.id()),
+            checks: self.checks().collect(),
+        }
+        .validate(id, partition, context)
+    }
+}
+
+struct InheritanceRow<'a> {
+    name: TableName,
+    columns: &'a ColumnCollection,
+    temporary: bool,
+    id: Option<TableId>,
+    checks: Vec<&'a CheckConstraint>,
+}
+
+impl InheritanceRow<'_> {
+    pub(crate) fn validate(
         &self,
         id: &DependencyIdentity,
         partition: bool,
@@ -1824,7 +1841,7 @@ impl CreateTable {
                 if !partition
                     && (table.is_partition()
                         || table.is_partitioned()
-                        || table.temporary() && !self.temporary())
+                        || table.temporary() && !self.temporary)
                 {
                     return Ok(Some("invalid inheritance parent".into()));
                 }
@@ -1858,7 +1875,7 @@ impl CreateTable {
         let legacy_generation = context.postgres_version().is_some_and(|v| v.major() < 16);
         let mut generations = Vec::new();
         for (name, parent) in columns.named_columns() {
-            let Some(child) = self.get_column_def(name) else {
+            let Some(child) = self.columns.get_column_def(name) else {
                 return Ok(Some(format!("missing inherited column {name}")));
             };
             if !same_attribute(
@@ -1894,7 +1911,11 @@ impl CreateTable {
                 _ => return Ok(Some(format!("incompatible generated column {name}"))),
             }
         }
-        let scope = ScalarAnalysisContext::declared_table(self, self.name());
+        let scope = ScalarAnalysisContext::declared_columns(
+            std::borrow::Cow::Owned(self.columns.check_scope_columns()),
+            &self.name,
+            self.id,
+        );
         let mut row = ChildRow {
             scope: &scope,
             context,
@@ -1905,11 +1926,15 @@ impl CreateTable {
                 return Ok(Some("conflicting generation expression".into()));
             }
         }
-        let inline: Vec<_> = inline_checks(self.declared_columns()).collect();
+        let inline: Vec<_> = inline_checks(self.columns).collect();
         for mut check in checks.into_iter().filter(|c| !c.no_inherit()) {
-            check.bind_child(self.id());
+            if let Some(id) = self.id {
+                check.bind_child(id);
+            } else {
+                check.bind_foreign_row();
+            }
             check.walk(&mut row)?;
-            if !self.checks().chain(&inline).any(|c| {
+            if !self.checks.iter().copied().chain(&inline).any(|c| {
                 !c.no_inherit()
                     && (!check.validated() || c.validated())
                     && c.same_inherited_check(&check)
@@ -1923,11 +1948,15 @@ impl CreateTable {
         Ok(None)
     }
 
-    fn would_cycle(&self, parent: &DependencyIdentity, context: &impl ParseContext) -> bool {
+    fn would_cycle(
+        child: DependencyIdentity,
+        parent: &DependencyIdentity,
+        context: &impl ParseContext,
+    ) -> bool {
         let mut pending = vec![parent.clone()];
         let mut visited = HashSet::new();
         while let Some(id) = pending.pop() {
-            if id == DependencyIdentity::Table(self.id()) {
+            if id == child {
                 return true;
             }
             if !visited.insert(id.clone()) {
@@ -2128,5 +2157,45 @@ mod tests {
                 .is_none()
         );
         Ok(())
+    }
+}
+
+impl InheritanceChange {
+    pub(crate) fn resolve(
+        requested: &FullName,
+        context: &impl ParseContext,
+    ) -> Option<DependencyIdentity> {
+        if let Some(key) = context.resolve_relation_name(requested) {
+            if let Some(parent) = context.get_table_impl(&key) {
+                Some(DependencyIdentity::Table(parent.id()))
+            } else {
+                context
+                    .foreign_table(&key)
+                    .map(|t| DependencyIdentity::ForeignTable(t.id()))
+            }
+        } else {
+            None
+        }
+    }
+    pub(crate) fn validate_foreign(
+        table: &ForeignTableDefinition,
+        parent: &DependencyIdentity,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<String>, AnalysisError> {
+        if InheritanceRow::would_cycle(
+            DependencyIdentity::ForeignTable(table.id()),
+            parent,
+            context,
+        ) {
+            return Ok(Some("circular inheritance not allowed".into()));
+        }
+        InheritanceRow {
+            name: TableName::from(table.name().clone()),
+            columns: table.columns(),
+            temporary: false,
+            id: None,
+            checks: table.checks().iter().collect(),
+        }
+        .validate(parent, false, context)
     }
 }

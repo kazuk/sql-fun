@@ -37,6 +37,9 @@ mod column_def;
 pub struct ColumnCollection(Vec<ColumnDefinition>);
 
 impl ColumnCollection {
+    pub(crate) fn remove_column(&mut self, name: &ColumnName) {
+        self.0.retain(|c| c.name().as_ref() != Some(name));
+    }
     /// Retained columns in declaration order, including unnamed outputs.
     pub fn columns(&self) -> impl Iterator<Item = &ColumnDefinition> {
         self.0.iter()

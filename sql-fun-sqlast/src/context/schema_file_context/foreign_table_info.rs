@@ -1,4 +1,7 @@
+use crate::context::TypeInfoWrite;
 use crate::context::schema_file_context::{SchemaCatalog, SchemaFileContext};
+use crate::sem::ActivationOutcome;
+use crate::sem::ForeignAction;
 use crate::sem::Kind;
 use crate::sem::TypeReference;
 use crate::{
@@ -42,6 +45,40 @@ impl ForeignTableInfoRead for SchemaCatalog {
 }
 
 impl ForeignTableInfoWrite for SchemaFileContext {
+    fn apply_foreign_table(
+        &mut self,
+        table: &ForeignTableDefinition,
+        actions: &[ForeignAction],
+    ) -> Result<(), AnalysisError> {
+        for action in actions {
+            if let ForeignAction::Move(old, new) = action
+                && old != new
+            {
+                TypeInfoWrite::rename_type(self, old, new)?;
+                self.inner
+                    .catalog
+                    .rename_extension_member(ObjectKind::FOREIGN_TABLE, old, new);
+            }
+        }
+        self.register_foreign_table(table)?;
+        for action in actions {
+            if let ForeignAction::Move(old, new) = action
+                && old != new
+            {
+                self.inner.catalog.foreign_tables.insert(old.clone(), None);
+            }
+        }
+        for action in actions {
+            if let ForeignAction::Activation(change) = action
+                && let ActivationOutcome::Resolved(ids) = change.outcome()
+            {
+                for id in ids {
+                    self.update_activation(id, change.mode())?;
+                }
+            }
+        }
+        Ok(())
+    }
     fn register_foreign_table(
         &mut self,
         table: &ForeignTableDefinition,
@@ -52,6 +89,15 @@ impl ForeignTableInfoWrite for SchemaFileContext {
         let catalog = &mut self.inner.catalog;
         let targets =
             catalog.semantic_dependency_targets(|visitor| table.visit_references(visitor))?;
+        let previous = catalog
+            .foreign_table_by_id(table.id())
+            .map(|old| old.parents().to_vec());
+        if previous.is_some() {
+            catalog.clear_dependency_sources_matching(
+                &DependencyIdentity::ForeignTable(table.id()),
+                |kind| matches!(kind, DependencyKind::Normal),
+            );
+        }
         let mut fields = CompositeFieldCollection::default();
         for (name, column) in table.columns().named_columns() {
             fields.push(CompositeFieldDefinition::new(
@@ -68,8 +114,10 @@ impl ForeignTableInfoWrite for SchemaFileContext {
             .insert(&table.name().to_string(), Kind::ForeignTable);
         catalog.store_type_definition(table.name(), TypeDefinition::CompositeType(row));
         catalog.renamed_types.remove(table.name());
-        for sequence in table.sequences() {
-            catalog.store_sequence(sequence.name(), sequence);
+        if previous.is_none() {
+            for sequence in table.sequences() {
+                catalog.store_sequence(sequence.name(), sequence);
+            }
         }
         catalog.ensure_generated_array(table.name());
         let row = DependencyIdentity::Type(TypeReference::concrete_type_ref(table.name(), false));
@@ -92,7 +140,7 @@ impl ForeignTableInfoWrite for SchemaFileContext {
             .insert(table.name().clone(), Some(table.clone()));
         catalog.sync_inheritance(
             &DependencyIdentity::ForeignTable(table.id()),
-            &[],
+            previous.as_deref().unwrap_or_default(),
             table.parents(),
         );
         let action = DependencyRegistration::new(
@@ -114,7 +162,9 @@ impl ForeignTableInfoWrite for SchemaFileContext {
             }
             self.register_dependency(target, action.clone());
         }
-        self.record_named_extension_member(ObjectKind::FOREIGN_TABLE, table.name());
+        if previous.is_none() {
+            self.record_named_extension_member(ObjectKind::FOREIGN_TABLE, table.name());
+        }
         Ok(())
     }
 }

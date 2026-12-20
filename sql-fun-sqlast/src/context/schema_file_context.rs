@@ -11,11 +11,11 @@ use crate::{
     ast::{Dialect, ObjectKind},
     context::{
         BaseParseContext, ConflictInfoRead, CursorBindings, DiagnosticContext, ExtensionInfoRead,
-        FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead, MutSourcePathWithSpan,
-        NamedCatalogKind, OperatorFamilyInfoRead, OperatorInfoRead, OperatorSignatureVisitor,
-        OwnershipInfoRead, ParameterTypeHints, ParseContext, RuleInfoRead, RuleInfoWrite,
-        SearchPathRead, SourceAccessService, TableInfoRead, TriggerInfoRead,
-        TriggerInventoryMember, TriggerInventoryScope, ViewInfoRead,
+        ForeignTableInfoRead, FrozenBaseContext, GetSourcePathWithSpanOpt, IndexInfoRead,
+        MutSourcePathWithSpan, NamedCatalogKind, OperatorFamilyInfoRead, OperatorInfoRead,
+        OperatorSignatureVisitor, OwnershipInfoRead, ParameterTypeHints, ParseContext,
+        RuleInfoRead, RuleInfoWrite, SearchPathRead, SourceAccessService, TableInfoRead,
+        TriggerInfoRead, TriggerInventoryMember, TriggerInventoryScope, ViewInfoRead,
         dependency::{
             DependencyIdentity, DependencyKind, DependencyLayer, DependencyRegistration,
             DependencyRemovalSource, OperatorFamilySortIdentity,
@@ -1287,13 +1287,14 @@ impl crate::context::TriggerInfoRead for SchemaCatalog {
         if scope.includes_internal() {
             todo!("catalog retrieval of PostgreSQL internal trigger membership (#1350)");
         }
-        let table = self
-            .get_table_impl(relation)
-            .expect("resolved activation relation");
-
-        table
-            .triggers()
-            .names()
+        let refs = if let Some(table) = self.get_table_impl(relation) {
+            table.triggers()
+        } else {
+            self.foreign_table(relation)
+                .expect("resolved activation relation")
+                .triggers()
+        };
+        refs.names()
             .iter()
             .map(|name| TriggerIdentity::postgres(relation, name))
             .filter(|identity| self.trigger(identity).is_some())
@@ -1604,6 +1605,12 @@ impl SchemaFileContext {
         if let Some(mut table) = self.get_table_impl(target).cloned() {
             table.dissociate_trigger(name);
             self.inner.catalog.tables.insert_create_table(target, table);
+        } else if let Some(mut table) = self.foreign_table(target).cloned() {
+            table.dissociate_trigger(name);
+            self.inner
+                .catalog
+                .foreign_tables
+                .insert(target.clone(), Some(table));
         } else if let Some(mut view) = self.get_view_impl(target).cloned() {
             view.dissociate_trigger(name);
             self.inner.catalog.views.insert(target, &view);
@@ -1682,6 +1689,12 @@ impl crate::context::TriggerInfoWrite for SchemaFileContext {
         if let Some(mut table) = self.get_table_impl(target).cloned() {
             table.associate_trigger(name);
             self.inner.catalog.tables.insert_create_table(target, table);
+        } else if let Some(mut table) = self.foreign_table(target).cloned() {
+            table.associate_trigger(name);
+            self.inner
+                .catalog
+                .foreign_tables
+                .insert(target.clone(), Some(table));
         } else if let Some(mut view) = self.get_view_impl(target).cloned() {
             view.associate_trigger(name);
             self.inner.catalog.views.insert(target, &view);

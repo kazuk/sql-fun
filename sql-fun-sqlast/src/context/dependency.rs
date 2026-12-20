@@ -424,6 +424,9 @@ impl DependencyIdentity {
     pub(super) fn rule_or_trigger_owner(&self) -> Option<Self> {
         let (table, view) = match self {
             Self::Rule(identity) => (identity.table_id(), identity.view_id()),
+            Self::Trigger(identity) if identity.foreign_table_id().is_some() => {
+                return identity.foreign_table_id().map(Self::ForeignTable);
+            }
             Self::Trigger(identity) => (identity.table_id(), identity.view_id()),
             _ => return None,
         };

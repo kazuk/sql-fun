@@ -57,6 +57,7 @@ impl TryFromWithTokens<&syn::RenameStmt> for AlterRelation {
                 )
             }
             syn::ObjectType::ObjectTable
+            | syn::ObjectType::ObjectForeignTable
             | syn::ObjectType::ObjectView
             | syn::ObjectType::ObjectMatview
             | syn::ObjectType::ObjectIndex

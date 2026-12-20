@@ -1,4 +1,5 @@
 mod ddl;
+use crate::sem::AlterColumnType;
 use crate::sem::TableExpression;
 use crate::{
     ast::Dialect,
@@ -170,6 +171,12 @@ impl ColumnDefinition {
     /// Requested declaration type and modifiers, separate from canonical identity.
     pub fn requested_type(&self) -> Option<&WithTypmod<TypeReference>> {
         self.declaration.as_ref()?.requested_type.as_ref()
+    }
+
+    pub(crate) fn apply_type_change(&mut self, change: &AlterColumnType) {
+        self.type_ref = change.value().target().cloned();
+        self.retain_requested_type(change.requested());
+        self.declaration.get_or_insert_default().collation = change.collation().clone();
     }
 
     pub(crate) fn retain_requested_type(&mut self, value: &WithTypmod<TypeReference>) {

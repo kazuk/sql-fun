@@ -452,7 +452,10 @@ impl SemCreateTrigger {
             if context.dialect() == Dialect::sqlite() {
                 return context.sqlite_relation_identity(key);
             }
-            if context.get_table_impl(key).is_some() || context.get_view_impl(key).is_some() {
+            if context.get_table_impl(key).is_some()
+                || context.get_view_impl(key).is_some()
+                || context.foreign_table(key).is_some()
+            {
                 Some(key.clone())
             } else {
                 None

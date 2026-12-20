@@ -10,34 +10,47 @@ permission to publish, delete refs, or rewrite history.
 
 ## Identify outgoing changes
 
-From the repository root, run the attached script with an operation, source
-(HEAD or a local branch name), configured remote and destination branch name.
-Use short branch names. Each invocation targets one branch. For example:
+Identify the actual PR target or the integration base specified by the task.
+Check the applicable branch rules. Use `strict` if the source must include the
+latest base tip and `relaxed` otherwise. Stop if the target or policy is unclear.
+Confirm that every endpoint from `git remote get-url --push --all origin` is
+authorized for the selected remote.
+
+From the repository root, supply the operation, source (HEAD or a local branch),
+destination remote and branch, base remote and branch, and policy. Use short
+branch names. This example assumes a strict policy on origin/main.
 
 ```bash
-.codex/skills/agent-push/scripts/push preview HEAD origin topic --set-upstream
+.codex/skills/agent-push/scripts/push preview HEAD origin topic \
+    origin main strict --set-upstream
 ```
 
-Preview runs Git in dry-run porcelain mode. Check the mapping and every URL
-from `git remote get-url --push --all origin` for the selected remote. Confirm
-that each endpoint is authorized. Resolve SOURCE with `git rev-parse HEAD` or
-`git rev-parse refs/heads/NAME` for a named source. Clarify ambiguous bases
-or destinations before proceeding.
+On first and subsequent pushes the script refreshes the base before checking
+for conflicts and applying the ancestry policy. A newer base alone does not
+require a rebase under a relaxed policy. Report any failure and stop. The
+caller handles any required rebase, conflict resolution and verification.
 
 Use `--set-upstream` when tracking is requested. For an authorized rewrite,
 supply `--force-with-lease=OLD` with the full reviewed destination commit ID
 in both operations. The lease applies only to the destination branch.
 
-- For an existing branch, fetch the destination ref from the actual push URL
-  and record its current tip as OLD. Review `git log OLD..SOURCE` and
-  `git diff OLD SOURCE` with the resolved commits. For a rewrite, also inspect
-  `git log SOURCE..OLD` for commits that would disappear.
-- For a new branch, refresh the integration base specified by the task or PR.
-  Use `git merge-base BASE SOURCE` as OLD in the same log and diff commands.
+Review each mapping in the dry run. The script reports the destination tip
+as OLD, or the merge base for a new branch. Use the reported commit IDs for
+`git log OLD..SOURCE` and `git diff OLD SOURCE`. For a rewrite, also inspect
+`git log SOURCE..OLD` for commits that would disappear.
 
-Review the committed changes and changed paths for each mapping. Uncommitted
-edits are excluded. Repeat affected comparisons if the source or destination
-changes before publication.
+## Review Markdown
+
+When preview reports `Markdown=no`, skip this section. Otherwise load
+[Humanizer](https://github.com/blader/humanizer/blob/772ddef05eaca885ea74a24eb3ff56c96a200a3b/SKILL.md)
+and use the active agent to review added or modified English prose in the
+committed diffs. Preserve technical meaning, identifiers, examples and unrelated
+text. Deletions and pure renames may have no new prose. Report only actionable
+findings with the location, reader impact and suggested correction.
+
+Stop on findings or incomplete checks. Never edit files, stage changes, commit
+or rewrite history during this skill. The caller makes corrections and invokes
+the skill again on the completed revision.
 
 ## Before PR submission
 
@@ -53,11 +66,20 @@ by themselves require a full run.
 
 ## Publish
 
-After review, repeat the same inputs with the `publish` operation:
+Repeat the preview inputs with the review ID after successful review. For
+Markdown, also attest to a successful Humanizer review with that ID. The
+example assumes Markdown changes and a successful full run on SOURCE.
 
 ```bash
-.codex/skills/agent-push/scripts/push publish HEAD origin topic --set-upstream
+.codex/skills/agent-push/scripts/push publish HEAD origin topic \
+    origin main strict --set-upstream \
+    --reviewed="$ID" --humanized="$ID" --verified="$SOURCE"
 ```
 
-If Git rejects the push, inspect the reason and refresh the review before
-retrying. Do not escalate to a force push without authorization.
+Supply `--verified` only for a completed, successful full run on the exact
+outgoing revision. These inputs record the agent’s review and verification.
+Without matching full verification, the script runs the standard
+`markdown-lint` step including Vale for Markdown changes in a clean checkout
+of SOURCE. Report failures and stop. If the comparison changes, repeat preview
+and review. If Git rejects the push, investigate before retrying. Never
+escalate to a force push without authorization.

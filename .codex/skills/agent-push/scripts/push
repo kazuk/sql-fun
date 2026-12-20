@@ -2,11 +2,11 @@
 set -euo pipefail
 
 usage() {
-    echo 'Usage: push preview|publish SOURCE REMOTE BRANCH [--set-upstream] [--force-with-lease=OID]' >&2
+    echo 'Usage: push preview|publish SOURCE REMOTE BRANCH BASE_REMOTE BASE_BRANCH strict|relaxed [--reviewed=ID] [--humanized=ID] [--verified=OID] [--set-upstream] [--force-with-lease=OID]' >&2
     exit 2
 }
 
-(($# >= 4)) || usage
+(($# >= 7)) || usage
 case "$1" in
     preview) options=(--dry-run --porcelain) ;;
     publish) options=() ;;
@@ -15,12 +15,23 @@ esac
 src=$2
 remote=$3
 branch=$4
-shift 4
+operation=$1
+base_remote=$5
+base_branch=$6
+policy=$7
+[[ $policy == strict || $policy == relaxed ]] || usage
+shift 7
+tracking=no
+lease=
+reviewed=
+humanized=
+verified=
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 local_dir="$script_dir/../../../../.local"
 source "$local_dir/lib/agent-git.sh"
 real_git=$(agent_real_git "$local_dir/agent-bin")
+cd "$(git rev-parse --show-toplevel)"
 
 "$real_git" remote get-url --push -- "$remote" >/dev/null
 "$real_git" check-ref-format "refs/heads/$branch" || usage
@@ -33,12 +44,99 @@ fi
 for option in "$@"; do
     if [[ "$option" == --set-upstream ]]; then
         options+=(--set-upstream)
+        tracking=yes
     elif [[ "$option" =~ ^--force-with-lease=([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
         options+=("--force-with-lease=$dest:${BASH_REMATCH[1]}")
+        lease=${BASH_REMATCH[1]}
+    elif [[ $option =~ ^--reviewed=([0-9a-f]+)$ ]]; then
+        reviewed=${BASH_REMATCH[1]}
+    elif [[ $option =~ ^--humanized=([0-9a-f]+)$ ]]; then
+        humanized=${BASH_REMATCH[1]}
+    elif [[ $option =~ ^--verified=([0-9a-f]+)$ ]]; then
+        verified=${BASH_REMATCH[1]}
     else
         usage
     fi
 done
+
+fail() {
+    echo "$*" >&2
+    exit 1
+}
+
+check_base() {
+    "$real_git" check-ref-format "refs/heads/$base_branch" || usage
+    "$real_git" remote get-url -- "$base_remote" >/dev/null
+    "$real_git" fetch --no-tags -- "$base_remote" "refs/heads/$base_branch"
+    base=$("$real_git" rev-parse --verify 'FETCH_HEAD^{commit}')
+    local name="$base_remote/$base_branch"
+    if "$real_git" merge-tree --write-tree "$base" "$source_oid" >/dev/null; then
+        :
+    elif [[ $? == 1 ]]; then
+        fail "Rebase required: conflicts with $name"
+    else
+        fail "Cannot check conflicts with $name"
+    fi
+    if [[ $policy == strict ]]; then
+        if "$real_git" merge-base --is-ancestor "$base" "$source_oid"; then
+            return
+        elif [[ $? == 1 ]]; then
+            fail "Rebase required: policy requires the latest $name"
+        else
+            fail "Cannot check ancestry of $name"
+        fi
+    fi
+}
+
+compare_destination() {
+    local url=$1 tip old paths
+    tip=$("$real_git" ls-remote --refs -- "$url" "$dest")
+    if [[ -n $tip ]]; then
+        "$real_git" fetch --no-tags -- "$url" "$dest"
+        old=$("$real_git" rev-parse --verify 'FETCH_HEAD^{commit}')
+    else
+        old=$("$real_git" merge-base "$base" "$source_oid")
+    fi
+    printf 'OLD=%s SOURCE=%s\n' "$old" "$source_oid"
+    mapping+=("$url" "$tip" "$old")
+    paths=$("$real_git" diff --no-renames --name-only "$old" "$source_oid" -- '*.md')
+    if [[ -n $paths ]]; then
+        markdown=yes
+        printf '%s\n' "$paths"
+    fi
+}
+
+check_markdown() {
+    [[ $humanized == "$id" ]] || fail "Humanizer approval missing or stale for $id"
+    if [[ $verified == "$source_oid" ]]; then
+        return
+    fi
+    local head status
+    head=$("$real_git" rev-parse --verify HEAD)
+    status=$("$real_git" status --porcelain --untracked-files=all)
+    [[ $head == "$source_oid" && -z $status ]] || fail "Lint requires a clean checkout of $source_oid"
+    .local/bin/check-test-flow --step=markdown-lint
+}
+
+source_oid=$("$real_git" rev-parse --verify "$src^{commit}")
+check_base
+mapping=("$src" "$source_oid" "$remote" "$dest" "$base_remote" "$base_branch" "$base" "$policy")
+mapping+=("$tracking" "$lease")
+markdown=no
+urls=$("$real_git" remote get-url --push --all -- "$remote")
+while IFS= read -r url; do
+    compare_destination "$url"
+done <<<"$urls"
+id=$(printf '%s\0' "${mapping[@]}" | "$real_git" hash-object --stdin)
+printf 'Review ID=%s Markdown=%s\n' "$id" "$markdown"
+if [[ $operation == publish ]]; then
+    [[ $reviewed == "$id" ]] || fail "Missing or stale review. Repeat preview."
+    if [[ $markdown == yes ]]; then
+        check_markdown
+    fi
+    current=$("$real_git" rev-parse --verify "$src^{commit}")
+    [[ $current == "$source_oid" ]] || fail "Source changed during verification"
+fi
 
 # Keep configured tag following and mirror mode from expanding the refspec.
 exec "$real_git" -c "remote.$remote.mirror=false" push --no-follow-tags \

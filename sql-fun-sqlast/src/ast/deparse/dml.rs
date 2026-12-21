@@ -263,6 +263,19 @@ impl TupleAssignment<'_> {
 
 impl SqlEmit for Conflict {
     fn emit(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        self.validate_target(writer)?;
+        self.emit_target(writer)?;
+        self.emit_action(writer)?;
+        if let Some(next) = &self.next {
+            writer.sql(" ");
+            next.emit(writer)?;
+        }
+        Ok(())
+    }
+}
+
+impl Conflict {
+    fn validate_target(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         if self.next.is_some() && writer.is_postgres() {
             return writer.invalid(
                 "ON CONFLICT",
@@ -278,6 +291,10 @@ impl SqlEmit for Conflict {
                 );
             }
         }
+        Ok(())
+    }
+
+    fn emit_target(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         writer.sql("ON CONFLICT");
         if let Some(constraint) = &self.constraint {
             writer.sql(" ON CONSTRAINT ");
@@ -296,6 +313,10 @@ impl SqlEmit for Conflict {
                 "an index predicate requires an inference target",
             );
         }
+        Ok(())
+    }
+
+    fn emit_action(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         let Some(action) = self.action.as_ref() else {
             return writer.invalid("ON CONFLICT action", "a conflict action is required");
         };
@@ -328,10 +349,6 @@ impl SqlEmit for Conflict {
                 "ON CONFLICT DO NOTHING",
                 "DO NOTHING cannot have assignments or an update predicate",
             );
-        }
-        if let Some(next) = &self.next {
-            writer.sql(" ");
-            next.emit(writer)?;
         }
         Ok(())
     }

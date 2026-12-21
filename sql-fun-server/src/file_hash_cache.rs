@@ -190,6 +190,7 @@ impl FileHashCache {
 #[cfg(test)]
 mod tests {
     use crate::file_hash_cache::FileHashCache;
+    use std::sync::{Arc, Mutex};
 
     #[test]
     fn rewrite_before_notification_expires_the_previous_hash() {
@@ -197,8 +198,8 @@ mod tests {
         let path = file.path().canonicalize().unwrap();
         std::fs::write(&path, "SELECT 1").unwrap();
         let cache = FileHashCache {
-            state: Default::default(),
-            watcher: Default::default(),
+            state: Arc::default(),
+            watcher: Mutex::default(),
         };
         let first = cache.begin(&path).unwrap();
         // Model a registered watch whose callback has not run.

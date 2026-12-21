@@ -3,7 +3,8 @@
 use crate::{
     ast::{Dialect, ObjectKind},
     context::{
-        IndexInfoRead, ObjectInfoRead, ParseContext, TableInfoRead, TypeInfoRead, ViewInfoRead,
+        ForeignTableInfoRead, IndexInfoRead, ObjectInfoRead, ParseContext, TableInfoRead,
+        TypeInfoRead, ViewInfoRead,
         schema_file_context::{SchemaCatalog, SchemaFileContext},
     },
     names::{FullName, TableName},
@@ -108,6 +109,14 @@ impl RenameUpdates {
     ) -> Result<Self, AnalysisError> {
         let mut updates = Self::default();
         updates.collect_relations(context, &RenameChange::column(rename))?;
+        if let Some(table) = context.foreign_table(rename.table().full_name()) {
+            updates.collect_triggers(
+                context,
+                table.name(),
+                table.triggers(),
+                &RenameChange::column(rename),
+            )?;
+        }
         updates.indexes = context
             .indexes_for_relation(rename.table().full_name())
             .into_iter()
@@ -155,17 +164,27 @@ impl RenameUpdates {
         rules: &RuleReferences,
         change: &RenameChange<'_>,
     ) -> Result<(), AnalysisError> {
-        for trigger in triggers.resolve(context, name) {
-            let identity = trigger.identity().clone();
-            let mut trigger = trigger.clone();
-            change.trigger(context, &mut trigger)?;
-            self.triggers.push((identity, trigger));
-        }
+        self.collect_triggers(context, name, triggers, change)?;
         for rule in rules.resolve(context) {
             let identity = rule.identity().clone();
             let mut rule = rule.clone();
             change.rule(&mut rule)?;
             self.rules.push((identity, rule));
+        }
+        Ok(())
+    }
+    fn collect_triggers(
+        &mut self,
+        context: &SchemaFileContext,
+        name: &FullName,
+        triggers: &TriggerReferences,
+        change: &RenameChange<'_>,
+    ) -> Result<(), AnalysisError> {
+        for trigger in triggers.resolve(context, name) {
+            let identity = trigger.identity().clone();
+            let mut trigger = trigger.clone();
+            change.trigger(context, &mut trigger)?;
+            self.triggers.push((identity, trigger));
         }
         Ok(())
     }

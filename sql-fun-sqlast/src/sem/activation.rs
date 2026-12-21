@@ -572,7 +572,17 @@ mod test_activation {
         );
         let child = schema_creation::apply(
             child,
-            "ALTER FOREIGN TABLE remote_items DROP COLUMN i CASCADE",
+            "ALTER FOREIGN TABLE remote_items RENAME COLUMN i TO n",
+        )?;
+        assert_eq!(
+            child.trigger(&identity).unwrap().events()[0].columns()[0]
+                .name()
+                .as_str(),
+            "n"
+        );
+        let child = schema_creation::apply(
+            child,
+            "ALTER FOREIGN TABLE remote_items DROP COLUMN n CASCADE",
         )?;
         assert!(child.trigger(&identity).is_none());
         assert!(

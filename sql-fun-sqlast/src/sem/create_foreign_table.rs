@@ -14,7 +14,10 @@ use crate::{
         traversal::SemanticVisitor,
     },
 };
-pub use alter::{AlterForeignTable, ForeignAction, ForeignOptionChange};
+pub(in crate::sem) use alter::ActionResult;
+pub use alter::{
+    AlterForeignTable, ForeignAction, ForeignAlterProblem, ForeignOperation, ForeignOptionChange,
+};
 use std::{
     borrow::Cow,
     sync::atomic::{AtomicU64, Ordering},
@@ -315,7 +318,9 @@ impl ForeignTableDefinition {
         for syntax in ast.elements().iter().filter_map(|e| e.column()) {
             let name = ColumnName::from(syntax.name().as_str());
             let column = self.columns.get_column_mut(&name).expect("declared column");
-            column.resolve_foreign_constraints(syntax, context, target, &name, &scope, failures)?;
+            if !column.resolve_foreign_constraints(syntax, context, target, &name, &scope)? {
+                failures.push(format!("invalid constraint on {name}"));
+            }
         }
         Ok(())
     }
@@ -435,13 +440,16 @@ impl ForeignTableDefinition {
                 }
             }
         }
-        self.bind_expressions(context, failures, None)
+        let mut problems = Vec::new();
+        self.bind_expressions(context, &mut problems, None)?;
+        failures.extend(problems.iter().map(ToString::to_string));
+        Ok(())
     }
 
     fn bind_expressions(
         &mut self,
         context: &mut impl ParseContext,
-        failures: &mut Vec<String>,
+        failures: &mut Vec<ForeignAlterProblem>,
         rename: Option<&ColumnRename>,
     ) -> Result<(), AnalysisError> {
         let mut row = DestinationRow {
@@ -463,7 +471,7 @@ impl ForeignTableDefinition {
             row.valid = true;
             expr.edit().walk(&mut row)?;
             if !row.valid {
-                failures.push("invalid column expression".into());
+                failures.push(ForeignAlterProblem::expression());
             }
         }
         self.validate_generated_columns(context, failures)?;
@@ -474,7 +482,7 @@ impl ForeignTableDefinition {
     fn validate_generated_columns(
         &mut self,
         context: &impl ParseContext,
-        failures: &mut Vec<String>,
+        failures: &mut Vec<ForeignAlterProblem>,
     ) -> Result<(), AnalysisError> {
         let mut invalid = Vec::new();
         for (name, column) in self.columns.named_columns() {
@@ -496,7 +504,7 @@ impl ForeignTableDefinition {
                 .get_column_mut(&name)
                 .expect("generated column")
                 .reject_declaration();
-            failures.push(format!("invalid generated expression on {name}"));
+            failures.push(ForeignAlterProblem::generation(&name));
         }
         Ok(())
     }
@@ -807,13 +815,13 @@ impl ForeignChecks {
             );
         }
     }
-    fn merge_and_validate(&mut self, failures: &mut Vec<String>) {
+    fn merge_and_validate(&mut self, failures: &mut Vec<ForeignAlterProblem>) {
         let mut names = ConstraintNames::default();
         let mut duplicates = Vec::new();
         for index in 0..self.items.len() {
             let check = &self.items[index];
             if !check.can_apply() {
-                failures.push(format!("invalid CHECK #{}", index + 1));
+                failures.push(ForeignAlterProblem::invalid_check(index + 1));
                 continue;
             }
             if names.reserve(check.name()) {
@@ -825,7 +833,7 @@ impl ForeignChecks {
                     .any(|prior| prior.same_inherited_check(check))
             {
                 self.items[index].disallow();
-                failures.push(format!("conflicting CHECK #{}", index + 1));
+                failures.push(ForeignAlterProblem::conflicting_check(index + 1));
                 continue;
             }
             duplicates.push(index);

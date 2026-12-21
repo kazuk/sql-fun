@@ -1,5 +1,7 @@
 //! Analyzed column type requests and assignment conversions, without catalog writes.
 
+use crate::sem::{ForeignAction, ForeignAlterProblem, create_foreign_table::ActionResult};
+
 use crate::sem::ColumnCollection;
 use crate::sem::TableId;
 use crate::{
@@ -138,18 +140,60 @@ pub struct AlterColumnType {
     problems: Vec<AlterColumnProblem>,
     skipped: bool,
 }
+#[derive(Clone, Copy)]
+pub(crate) struct ColumnTypeScope<'a> {
+    columns: &'a ColumnCollection,
+    table_id: Option<TableId>,
+}
+impl<'a> ColumnTypeScope<'a> {
+    pub(crate) const fn new(columns: &'a ColumnCollection, table_id: Option<TableId>) -> Self {
+        Self { columns, table_id }
+    }
+}
+impl AlterColumnType {
+    pub(crate) fn stage_foreign(
+        columns: &mut ColumnCollection,
+        relation: &FullName,
+        name: ColumnName,
+        definition: &AstAlterDefinition,
+        context: &mut impl ParseContext,
+    ) -> ActionResult {
+        let AstAlterDefinition::ColumnType(syntax) = definition else {
+            return AnalysisError::raise_unexpected_none("type declaration");
+        };
+        let target = TableName::from(relation.clone());
+        let change = Self::from_ast(
+            syntax,
+            context,
+            &target,
+            Some(ColumnTypeScope::new(columns, None)),
+            &name,
+            false,
+            false,
+        )?;
+        if !change.is_valid() {
+            return Ok(Err(ForeignAlterProblem::type_change(&name)));
+        }
+        let Some(column) = columns.get_column_mut(&name) else {
+            return Ok(Err(ForeignAlterProblem::missing_column(&name)));
+        };
+        column.apply_type_change(&change);
+
+        Ok(Ok(ForeignAction::column_type(change)))
+    }
+}
 impl AlterColumnType {
     pub(crate) fn from_ast(
         ast: &AstAlterColumnType,
         context: &mut impl ParseContext,
         table: &TableName,
-        definition: Option<(&ColumnCollection, Option<TableId>)>,
+        definition: Option<ColumnTypeScope<'_>>,
         column: &ColumnName,
         duplicate: bool,
         skipped: bool,
     ) -> Result<Self, AnalysisError> {
-        let original = if let Some((columns, _)) = definition {
-            columns.get_column_def(column).cloned()
+        let original = if let Some(scope) = definition {
+            scope.columns.get_column_def(column).cloned()
         } else {
             None
         };
@@ -270,13 +314,13 @@ impl AlterColumnType {
         ast: Option<&AstExpr>,
         context: &mut impl ParseContext,
         table: &TableName,
-        definition: Option<(&ColumnCollection, Option<TableId>)>,
+        definition: Option<ColumnTypeScope<'_>>,
     ) -> Result<Option<SemScalarExpr>, AnalysisError> {
-        let scope = if let Some((columns, id)) = definition {
+        let scope = if let Some(scope) = definition {
             ScalarAnalysisContext::declared_columns(
-                std::borrow::Cow::Owned(columns.check_scope_columns()),
+                std::borrow::Cow::Owned(scope.columns.check_scope_columns()),
                 table,
-                id,
+                scope.table_id,
             )
         } else {
             ScalarAnalysisContext::default()
@@ -611,7 +655,7 @@ impl AlterColumnType {
                     table,
                     definition
                         .as_ref()
-                        .map(|d| (d.declared_columns(), Some(d.id()))),
+                        .map(|d| ColumnTypeScope::new(d.declared_columns(), Some(d.id()))),
                     &column,
                     duplicate,
                     skipped,

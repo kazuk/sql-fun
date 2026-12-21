@@ -230,6 +230,9 @@ impl ColumnDrop {
         &self.problems
     }
 
+    pub(crate) const fn skips_missing(binding: Option<&ColumnDefinition>, if_exists: bool) -> bool {
+        if_exists && binding.is_none()
+    }
     pub(crate) fn resolve(
         context: &impl ParseContext,
         table: &TableName,
@@ -262,7 +265,9 @@ impl ColumnDrop {
             ],
             problems: Vec::new(),
         };
-        if skipped_relation || (definition.is_some() && change.original.is_none() && if_exists) {
+        if skipped_relation
+            || (definition.is_some() && Self::skips_missing(change.original.as_ref(), if_exists))
+        {
             change.outcome = ColumnDropOutcome::skipped();
         } else if definition.is_none() {
             change.reject(AlterColumnProblem::missing_relation());
@@ -308,6 +313,14 @@ impl ColumnDrop {
         &self.removals
     }
 
+    pub(crate) fn plan_columns(
+        context: &impl ParseContext,
+        drops: &mut DependencyDropAnalysis,
+        targets: &[DependencyIdentity],
+        cascade: bool,
+    ) -> Result<Option<Vec<DependencyRegistration>>, AnalysisError> {
+        Ok(drops.resolve_all(context, targets, cascade)?.ok())
+    }
     fn plan_removal(
         &mut self,
         context: &mut impl ParseContext,
@@ -320,7 +333,7 @@ impl ColumnDrop {
         }
         let column = self.bound_column().clone();
         let target = DependencyIdentity::TableColumn(id, column);
-        if let Some(edges) = drops.resolve(context, target, self.cascade)? {
+        if let Some(edges) = Self::plan_columns(context, drops, &[target], self.cascade)? {
             self.removals = edges;
         } else {
             let problem = AlterColumnProblem::drop_dependency(

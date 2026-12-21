@@ -222,6 +222,16 @@ impl DependencyTargets {
 }
 
 impl DependencyIdentity {
+    pub(crate) const fn table(id: TableId) -> Self {
+        Self::Table(id)
+    }
+    pub(crate) const fn foreign_table(id: ForeignTableId) -> Self {
+        Self::ForeignTable(id)
+    }
+    pub(crate) fn foreign_column(id: ForeignTableId, name: &ColumnName) -> Self {
+        Self::ForeignColumn(id, name.clone())
+    }
+
     pub(crate) fn routine(identity: &Arc<OwnershipIdentity>) -> Self {
         Self::Routine(identity.clone())
     }
@@ -584,6 +594,58 @@ enum RemovalStatement<'a> {
 }
 
 impl<'a> RemovalStatement<'a> {
+    fn source_span(self) -> Option<&'a SourcePathWithSpan> {
+        match self {
+            Self::AlterTable(statement) => Some(statement.source_span()),
+            Self::DropView(statement) => statement.source().as_ref(),
+            Self::DropSequence(statement) => statement.source(),
+            Self::DropFunction(statement) => statement.source(),
+            Self::AlterForeignTable(source)
+            | Self::DropOperator(source)
+            | Self::DropType(source)
+            | Self::DropCollation(source)
+            | Self::DropOperatorClass(source)
+            | Self::DropOperatorFamily(source)
+            | Self::DropEventTrigger(source)
+            | Self::DropProcedure(source)
+            | Self::DropCast(source) => source,
+            Self::DropTable(statement) => statement.postgres_plan()?.source(),
+            Self::DropExtension(statement) => statement.source(),
+            Self::DropIndex(statement) => statement.source(),
+            Self::DropSchema(statement) => statement.source(),
+        }
+    }
+    fn view_drop_cause(self) -> ViewDropCause {
+        match self {
+            Self::AlterForeignTable(source) => ViewDropCause::alter_foreign_table(source),
+            Self::AlterTable(statement) => ViewDropCause::alter_table(statement),
+            Self::DropView(statement) => ViewDropCause::view(statement),
+            Self::DropFunction(statement) => ViewDropCause::Function(Arc::clone(statement)),
+            Self::DropOperator(_) => ViewDropCause::Operator,
+            Self::DropType(_) => ViewDropCause::Type,
+            Self::DropCollation(_) => ViewDropCause::Collation,
+            Self::DropOperatorClass(_) => ViewDropCause::OperatorClass,
+            Self::DropOperatorFamily(_) => ViewDropCause::OperatorFamily,
+            Self::DropEventTrigger(_) => ViewDropCause::EventTrigger,
+            Self::DropProcedure(_) => ViewDropCause::procedure(),
+            Self::DropCast(_) => ViewDropCause::Cast,
+            Self::DropTable(_) => ViewDropCause::Table(self.source_span().cloned()),
+            Self::DropExtension(_) => ViewDropCause::Extension(self.source_span().cloned()),
+            Self::DropIndex(_) => ViewDropCause::Index(self.source_span().cloned()),
+            Self::DropSchema(_) => ViewDropCause::Schema(self.source_span().cloned()),
+            Self::DropSequence(statement) => ViewDropCause::Sequence(Arc::new(statement.clone())),
+        }
+    }
+    fn removes_view(self, id: ViewId) -> bool {
+        match self {
+            Self::DropView(drop) => drop.removals().contains(&id),
+            Self::DropFunction(drop) => drop.dependent_views().contains(&id),
+            _ => false,
+        }
+    }
+    const fn alter_foreign_table(source: Option<&'a SourcePathWithSpan>) -> Self {
+        Self::AlterForeignTable(source)
+    }
     const fn drop_procedure(source: Option<&'a SourcePathWithSpan>) -> Self {
         Self::DropProcedure(source)
     }
@@ -592,7 +654,7 @@ impl<'a> RemovalStatement<'a> {
 impl<'a> DependencyRemovalSource<'a> {
     pub(crate) const fn alter_foreign_table(source: Option<&'a SourcePathWithSpan>) -> Self {
         Self {
-            statement: RemovalStatement::AlterForeignTable(source),
+            statement: RemovalStatement::alter_foreign_table(source),
             dependents: &[],
         }
     }
@@ -745,25 +807,7 @@ impl<'a> DependencyRemovalSource<'a> {
 
     /// The location of the statement responsible for removal, when available.
     pub fn source_span(self) -> Option<&'a SourcePathWithSpan> {
-        match self.statement {
-            RemovalStatement::AlterTable(statement) => Some(statement.source_span()),
-            RemovalStatement::DropView(statement) => statement.source().as_ref(),
-            RemovalStatement::DropSequence(statement) => statement.source(),
-            RemovalStatement::DropFunction(statement) => statement.source(),
-            RemovalStatement::AlterForeignTable(source)
-            | RemovalStatement::DropOperator(source)
-            | RemovalStatement::DropType(source)
-            | RemovalStatement::DropCollation(source)
-            | RemovalStatement::DropOperatorClass(source)
-            | RemovalStatement::DropOperatorFamily(source)
-            | RemovalStatement::DropEventTrigger(source)
-            | RemovalStatement::DropProcedure(source)
-            | RemovalStatement::DropCast(source) => source,
-            RemovalStatement::DropTable(statement) => statement.postgres_plan()?.source(),
-            RemovalStatement::DropExtension(statement) => statement.source(),
-            RemovalStatement::DropIndex(statement) => statement.source(),
-            RemovalStatement::DropSchema(statement) => statement.source(),
-        }
+        self.statement.source_span()
     }
 
     /// Whether the same operation will remove this relation.
@@ -793,12 +837,7 @@ impl<'a> DependencyRemovalSource<'a> {
     }
 
     pub(crate) fn removes_view(self, id: ViewId) -> bool {
-        let planned = match self.statement {
-            RemovalStatement::DropView(drop) => drop.removals().contains(&id),
-            RemovalStatement::DropFunction(drop) => drop.dependent_views().contains(&id),
-            _ => false,
-        };
-        planned
+        self.statement.removes_view(id)
             || self
                 .dependents
                 .iter()
@@ -807,33 +846,7 @@ impl<'a> DependencyRemovalSource<'a> {
 
     /// The provenance retained on a removed view.
     pub fn view_drop_cause(self) -> ViewDropCause {
-        match self.statement {
-            RemovalStatement::AlterForeignTable(source) => {
-                ViewDropCause::AlterForeignTable(source.cloned())
-            }
-            RemovalStatement::AlterTable(statement) => ViewDropCause::alter_table(statement),
-            RemovalStatement::DropView(statement) => ViewDropCause::view(statement),
-            RemovalStatement::DropFunction(statement) => {
-                ViewDropCause::Function(Arc::clone(statement))
-            }
-            RemovalStatement::DropOperator(_) => ViewDropCause::Operator,
-            RemovalStatement::DropType(_) => ViewDropCause::Type,
-            RemovalStatement::DropCollation(_) => ViewDropCause::Collation,
-            RemovalStatement::DropOperatorClass(_) => ViewDropCause::OperatorClass,
-            RemovalStatement::DropOperatorFamily(_) => ViewDropCause::OperatorFamily,
-            RemovalStatement::DropEventTrigger(_) => ViewDropCause::EventTrigger,
-            RemovalStatement::DropProcedure(_) => ViewDropCause::procedure(),
-            RemovalStatement::DropCast(_) => ViewDropCause::Cast,
-            RemovalStatement::DropTable(_) => ViewDropCause::Table(self.source_span().cloned()),
-            RemovalStatement::DropExtension(_) => {
-                ViewDropCause::Extension(self.source_span().cloned())
-            }
-            RemovalStatement::DropIndex(_) => ViewDropCause::Index(self.source_span().cloned()),
-            RemovalStatement::DropSchema(_) => ViewDropCause::Schema(self.source_span().cloned()),
-            RemovalStatement::DropSequence(statement) => {
-                ViewDropCause::Sequence(Arc::new(statement.clone()))
-            }
-        }
+        self.statement.view_drop_cause()
     }
 
     pub(crate) fn removes(&self, identity: &DependencyIdentity) -> bool {

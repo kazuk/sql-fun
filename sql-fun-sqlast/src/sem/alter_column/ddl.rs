@@ -1,5 +1,6 @@
 //! Analysis owned by the semantic definitions in this module.
 
+use crate::sem::{ForeignAction, ForeignAlterProblem, create_foreign_table::ActionResult};
 use crate::{
     ast::{
         AlterCommand as AstAlterCommand, Expr as AstExpr, Literal as AstLiteral,
@@ -12,9 +13,13 @@ use crate::{
     context::ParseContext,
     names::{ColumnName, FullName},
     sem::{
-        AnalysisError, ColumnAttributeAction, ColumnAttributeBinding, ColumnAttributeOption,
-        ColumnDefinition, CreateTable, problem::AlterColumnProblem,
+        AlterColumnAttributes, AnalysisError, ColumnAttributeAction, ColumnAttributeBinding,
+        ColumnAttributeOption, ColumnDefinition, CreateTable, problem::AlterColumnProblem,
     },
+};
+use crate::{
+    names::TableName,
+    sem::{AlterObjSubCommand, ColumnCollection},
 };
 
 impl ColumnAttributeAction {
@@ -194,22 +199,7 @@ impl ColumnAttributeOption {
 }
 
 impl ColumnAttributeAction {
-    pub(crate) fn bind_column(
-        &self,
-        ast: &AstPostgresAlterCommand,
-        table: &CreateTable,
-        column: &ColumnName,
-        context: &mut impl ParseContext,
-        problems: &mut Vec<AlterColumnProblem>,
-    ) -> Result<ColumnAttributeBinding, AnalysisError> {
-        let Some(definition) = table.get_column_def(column) else {
-            problems.push(AlterColumnProblem::missing_column());
-            return Ok(ColumnAttributeBinding::missing_column());
-        };
-        self.bind_definition(ast, Some(table), definition, column, context, problems)
-    }
-
-    pub(crate) fn bind_definition(
+    fn bind_definition(
         &self,
         ast: &AstPostgresAlterCommand,
         table: Option<&CreateTable>,
@@ -247,5 +237,63 @@ impl ColumnAttributeAction {
 
         problems.extend(self.validate_options());
         Ok(ColumnAttributeBinding::resolved(definition))
+    }
+}
+
+impl AlterColumnAttributes {
+    pub(crate) fn stage_foreign(
+        columns: &mut ColumnCollection,
+        relation: &FullName,
+        name: ColumnName,
+        c: &AstPostgresAlterCommand,
+        context: &mut impl ParseContext,
+    ) -> ActionResult {
+        let Some(column) = columns.get_column_mut(&name) else {
+            return Ok(Err(ForeignAlterProblem::missing_column(&name)));
+        };
+        let change = Self::analyze_column(c, None, Some(column), &name, context, false)?;
+        let action = change.action();
+        if !change.can_apply() {
+            return Ok(Err(ForeignAlterProblem::attribute(&name)));
+        }
+        if change.skips_missing_expression() {
+            return Ok(Ok(ForeignAction::skip(name)));
+        }
+        action.apply(&TableName::from(relation.clone()), column);
+        if let Some(value) = action.not_null_value() {
+            return Ok(Ok(ForeignAction::nullability(name, value)));
+        }
+        Ok(Ok(ForeignAction::setting(
+            AlterObjSubCommand::column_attributes(&change),
+        )))
+    }
+}
+impl AlterColumnAttributes {
+    pub(crate) fn analyze_column(
+        ast: &AstPostgresAlterCommand,
+        table: Option<&CreateTable>,
+        definition: Option<&ColumnDefinition>,
+        column: &ColumnName,
+        context: &mut impl ParseContext,
+        if_exists: bool,
+    ) -> Result<Self, AnalysisError> {
+        let action = ColumnAttributeAction::from_ast_operation(
+            &ast.operation(),
+            ast.definition(),
+            ast.missing_ok(),
+        )?;
+        let mut problems = Vec::new();
+        let binding = if let Some(definition) = definition {
+            action.bind_definition(ast, table, definition, column, context, &mut problems)?
+        } else if table.is_some() {
+            problems.push(AlterColumnProblem::missing_column());
+            ColumnAttributeBinding::missing_column()
+        } else {
+            if !if_exists {
+                problems.push(AlterColumnProblem::missing_relation());
+            }
+            ColumnAttributeBinding::missing_relation()
+        };
+        Ok(Self::new(column, &binding, &action, &problems))
     }
 }

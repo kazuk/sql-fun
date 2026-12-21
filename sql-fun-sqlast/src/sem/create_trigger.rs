@@ -30,6 +30,13 @@ pub(crate) enum TriggerRelation {
 }
 
 impl TriggerRelation {
+    fn matches_rename(&self, rename: &ColumnRename) -> bool {
+        match self {
+            Self::Table(id) => rename.matches_table_id(*id),
+            Self::ForeignTable(id) => rename.matches_foreign_id(*id),
+            _ => false,
+        }
+    }
     pub(crate) fn bind(name: &FullName, context: &impl ParseContext) -> Self {
         bind_trigger_relation(name, context)
     }
@@ -612,8 +619,9 @@ impl CreateTrigger {
         rename: &ColumnRename,
         visitor: &mut impl SemanticVisitorMut,
     ) -> Result<(), AnalysisError> {
-        if let Some(TriggerRelation::Table(id)) = self.target_binding()
-            && rename.matches_table_id(*id)
+        if self
+            .target_binding()
+            .is_some_and(|target| target.matches_rename(rename))
         {
             for event in &mut self.events {
                 event.rename_column(rename);

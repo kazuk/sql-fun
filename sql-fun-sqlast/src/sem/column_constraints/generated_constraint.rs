@@ -1,4 +1,6 @@
 use crate::sem::{AnalysisProblem, ColumnCollection, TableExpression, traversal::SemanticVisitor};
+use crate::sem::{ForeignAction, ForeignAlterProblem, create_foreign_table::ActionResult};
+use crate::{ast::ddl::AlterDefinition, names::FullName};
 use crate::{
     ast::{Expr as AstExpr, GeneratedColumnMode},
     names::{ColumnName, TableName},
@@ -8,6 +10,7 @@ use crate::{
     },
 };
 use sql_fun_core::analysis_problem::QueryAnalysisStage;
+use std::borrow::Cow;
 
 /// generated column / computed column constraint
 #[derive(Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize, Clone)]
@@ -18,6 +21,43 @@ pub struct GeneratedColumnConstraint {
     generated_when: Option<GeneratedColumnMode>,
 }
 
+impl GeneratedColumnConstraint {
+    pub(crate) fn stage_foreign(
+        columns: &mut ColumnCollection,
+        relation: &FullName,
+        name: ColumnName,
+        definition: &AlterDefinition,
+        context: &mut impl ParseContext,
+    ) -> ActionResult {
+        let AlterDefinition::Expression(expr) = definition else {
+            return AnalysisError::raise_unexpected_none("generation expression");
+        };
+        let target = TableName::from(relation.clone());
+        let scope = ScalarAnalysisContext::declared_columns(
+            Cow::Owned(columns.check_scope_columns()),
+            &target,
+            None,
+        );
+        let Some(column) = columns.get_column_mut(&name) else {
+            return Ok(Err(ForeignAlterProblem::missing_column(&name)));
+        };
+        let Some(previous) = column.generated_constraint() else {
+            return Ok(Err(ForeignAlterProblem::not_generated(&name)));
+        };
+        let generation = Self::resolve_in(
+            context,
+            &target,
+            &name,
+            expr,
+            previous.mode().cloned(),
+            &scope,
+        )?;
+        column.drop_generation_expression();
+        column.push_constraint(ColumnConstraint::generated(generation.clone()));
+
+        Ok(Ok(ForeignAction::generation(name, generation)))
+    }
+}
 impl GeneratedColumnConstraint {
     /// Analyzed generation expression, including any unresolved references.
     pub const fn expression(&self) -> &SemScalarExpr {

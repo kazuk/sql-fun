@@ -1881,6 +1881,73 @@ impl InheritanceProblem {
         Self::Constraint(name.to_owned())
     }
 }
+/// Compare legacy generation expressions only after all column attributes match.
+#[derive(Default)]
+struct InheritedGenerations<'a> {
+    pairs: Vec<(SemScalarExpr, &'a SemScalarExpr)>,
+}
+
+impl<'a> InheritedGenerations<'a> {
+    fn requires_not_null(column: &ColumnDefinition) -> bool {
+        column.is_not_null() == Some(true)
+            && !column
+                .constraints()
+                .iter()
+                .any(|c| matches!(c, ColumnConstraint::Nullability(n) if n.no_inherit()))
+    }
+
+    fn compare_columns(
+        &mut self,
+        columns: &ColumnCollection,
+        children: &'a ColumnCollection,
+        context: &impl ParseContext,
+    ) -> Result<(), InheritanceProblem> {
+        let legacy_generation = context.postgres_version().is_some_and(|v| v.major() < 16);
+
+        for (name, parent) in columns.named_columns() {
+            let Some(child) = children.get_column_def(name) else {
+                return Err(InheritanceProblem::missing(name));
+            };
+            if !same_attribute(
+                child,
+                parent.get_type(),
+                parent.requested_type(),
+                parent.declaration_collation(),
+                context,
+            ) {
+                return Err(InheritanceProblem::incompatible(name));
+            }
+            if Self::requires_not_null(parent) && !Self::requires_not_null(child) {
+                return Err(InheritanceProblem::required(name));
+            }
+            match (parent.generated_constraint(), child.generated_constraint()) {
+                (Some(a), Some(b)) if legacy_generation => {
+                    self.pairs.push((a.expression().clone(), b.expression()))
+                }
+                (Some(_), Some(_))
+                    if parent.has_virtual_generation() == child.has_virtual_generation() => {}
+                (None, None) => (),
+                (None, Some(_)) if legacy_generation => (),
+                _ => return Err(InheritanceProblem::generated(name)),
+            }
+        }
+        Ok(())
+    }
+
+    fn matches_child(
+        self,
+        row: &mut ChildRow<'_, impl ParseContext>,
+    ) -> Result<bool, AnalysisError> {
+        for (mut expression, child) in self.pairs {
+            expression.walk(row)?;
+            if &expression != child {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
 impl InheritanceRow<'_> {
     pub(crate) fn validate(
         &self,
@@ -1927,44 +1994,9 @@ impl InheritanceRow<'_> {
             _ => return AnalysisError::raise_unexpected_input("inheritance parent"),
         };
         checks.extend(inline_checks(&columns));
-        let legacy_generation = context.postgres_version().is_some_and(|v| v.major() < 16);
-        let mut generations = Vec::new();
-        for (name, parent) in columns.named_columns() {
-            let Some(child) = self.columns.get_column_def(name) else {
-                return Ok(Some(InheritanceProblem::missing(name)));
-            };
-            if !same_attribute(
-                child,
-                parent.get_type(),
-                parent.requested_type(),
-                parent.declaration_collation(),
-                context,
-            ) {
-                return Ok(Some(InheritanceProblem::incompatible(name)));
-            }
-            if parent.is_not_null() == Some(true)
-                && (child.is_not_null() != Some(true)
-                    || child
-                        .constraints()
-                        .iter()
-                        .any(|c| matches!(c, ColumnConstraint::Nullability(n) if n.no_inherit())))
-                && !parent
-                    .constraints()
-                    .iter()
-                    .any(|c| matches!(c, ColumnConstraint::Nullability(n) if n.no_inherit()))
-            {
-                return Ok(Some(InheritanceProblem::required(name)));
-            }
-            match (parent.generated_constraint(), child.generated_constraint()) {
-                (Some(a), Some(b)) if legacy_generation => {
-                    generations.push((a.expression().clone(), b.expression()))
-                }
-                (Some(_), Some(_))
-                    if parent.has_virtual_generation() == child.has_virtual_generation() => {}
-                (None, None) => (),
-                (None, Some(_)) if legacy_generation => (),
-                _ => return Ok(Some(InheritanceProblem::generated(name))),
-            }
+        let mut generations = InheritedGenerations::default();
+        if let Err(problem) = generations.compare_columns(&columns, self.columns, context) {
+            return Ok(Some(problem));
         }
         let scope = ScalarAnalysisContext::declared_columns(
             std::borrow::Cow::Owned(self.columns.check_scope_columns()),
@@ -1975,12 +2007,17 @@ impl InheritanceRow<'_> {
             scope: &scope,
             context,
         };
-        for (mut expression, child) in generations {
-            expression.walk(&mut row)?;
-            if &expression != child {
-                return Ok(Some(InheritanceProblem::expression()));
-            }
+        if !generations.matches_child(&mut row)? {
+            return Ok(Some(InheritanceProblem::expression()));
         }
+        self.validate_checks(checks, &mut row)
+    }
+
+    fn validate_checks(
+        &self,
+        checks: Vec<CheckConstraint>,
+        row: &mut ChildRow<'_, impl ParseContext>,
+    ) -> Result<Option<InheritanceProblem>, AnalysisError> {
         let inline: Vec<_> = inline_checks(self.columns).collect();
         for mut check in checks.into_iter().filter(|c| !c.no_inherit()) {
             if let Some(id) = self.id {
@@ -1988,7 +2025,7 @@ impl InheritanceRow<'_> {
             } else {
                 check.bind_foreign_row();
             }
-            check.walk(&mut row)?;
+            check.walk(row)?;
             if !self.checks.iter().copied().chain(&inline).any(|c| {
                 !c.no_inherit()
                     && (!check.validated() || c.validated())

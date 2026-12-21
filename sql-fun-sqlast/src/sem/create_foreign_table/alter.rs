@@ -1,5 +1,6 @@
 //! PostgreSQL foreign table actions and staged catalog changes.
 mod problem;
+use crate::context::{ForeignTableInfoWrite, SchemaFileContext};
 use crate::sem::create_foreign_table::ForeignChecks;
 use crate::sem::{ForeignTableDefinition, ForeignTableId};
 use crate::{
@@ -27,6 +28,7 @@ use crate::{
     },
 };
 pub use problem::{ForeignAlterProblem, ForeignOperation};
+use sql_fun_core::IVec;
 use std::borrow::Cow;
 
 /// One bound foreign-table option operation, scoped to the table or a column.
@@ -53,18 +55,14 @@ impl ForeignOptionOperation for GenericAction {
         column: Option<ColumnName>,
         option: &GenericOption,
     ) -> Result<ForeignOptionChange, ForeignAlterProblem> {
-        let name = option.name();
-        let value = || {
-            option
-                .value()
-                .as_deref()
-                .map(|v| FdwOption::new(name, v))
-                .ok_or_else(|| ForeignAlterProblem::option_value(name))
-        };
         Ok(match self {
-            Self::Add | Self::Unspecified => ForeignOptionChange::add(column, value()?),
-            Self::Set => ForeignOptionChange::set(column, value()?),
-            Self::Drop => ForeignOptionChange::drop_option(column, name),
+            Self::Add | Self::Unspecified => {
+                ForeignOptionChange::add(column, ForeignOptionChange::required_value(option)?)
+            }
+            Self::Set => {
+                ForeignOptionChange::set(column, ForeignOptionChange::required_value(option)?)
+            }
+            Self::Drop => ForeignOptionChange::drop_option(column, option.name()),
         })
     }
 }
@@ -77,15 +75,7 @@ impl ForeignTableDefinition {
             if self.columns.get_column_def(column).is_none() {
                 return Err(ForeignAlterProblem::missing_column(column));
             }
-            let index = self
-                .column_options
-                .iter()
-                .position(|(key, _)| key == column)
-                .unwrap_or_else(|| {
-                    self.column_options.push((column.clone(), Vec::new()));
-                    self.column_options.len() - 1
-                });
-            &mut self.column_options[index].1
+            self.column_options.get_or_insert(column)
         } else {
             &mut self.options
         };
@@ -93,6 +83,11 @@ impl ForeignTableDefinition {
     }
 }
 impl ForeignOptionChange {
+    fn required_value(option: &GenericOption) -> Result<FdwOption, ForeignAlterProblem> {
+        option
+            .fdw_option()
+            .ok_or_else(|| ForeignAlterProblem::option_value(option.name()))
+    }
     const fn add(column: Option<ColumnName>, value: FdwOption) -> Self {
         Self::Add(column, value)
     }
@@ -123,9 +118,9 @@ impl ForeignOptionChange {
             Self::Drop(c, n) => (c, n.as_str()),
         };
         self.mutate(table.options_for(column)?, name)?;
-        table
-            .column_options
-            .retain(|(_, values)| !values.is_empty());
+        if let Some(column) = column {
+            table.column_options.remove_empty(column);
+        }
         Ok(())
     }
 }
@@ -173,11 +168,101 @@ pub enum ForeignAction {
     Skip(ColumnName),
 }
 
+/// Bound actions in SQL source order, after PostgreSQL pass ordering.
+#[derive(Clone, Debug)]
+pub struct ForeignActions(IVec<ForeignAction>);
+
+impl<'a> IntoIterator for &'a ForeignActions {
+    type Item = &'a ForeignAction;
+    type IntoIter = std::slice::Iter<'a, ForeignAction>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl ForeignActions {
+    /// Inspect the actions in the order written.
+    pub fn iter(&self) -> std::slice::Iter<'_, ForeignAction> {
+        self.0.iter()
+    }
+
+    fn stage(
+        ast: &AlterRelation,
+        table: &mut ForeignTableDefinition,
+        context: &mut impl ParseContext,
+    ) -> Result<Result<Self, ForeignAlterProblem>, AnalysisError> {
+        let mut commands = ast.commands().iter().enumerate().collect::<Vec<_>>();
+        commands.sort_by_key(|(_, c)| AlterPass::postgres(c));
+        let mut actions = Vec::new();
+        let mut pending = Vec::new();
+        for (index, command) in commands {
+            if let AlterCommand::Postgres(c) = command
+                && matches!(c.operation(), AlterOperation::AddColumn)
+            {
+                match table.declare_field(c, context)? {
+                    Ok(Some(skip)) => actions.push((index, skip)),
+                    Ok(None) => pending.push((index, command)),
+                    Err(reason) => return Ok(Err(reason)),
+                }
+            } else if AlterPass::postgres(command) < AlterPass::Declare {
+                match command.stage(table, context)? {
+                    Ok(action) => actions.push((index, action)),
+                    Err(reason) => return Ok(Err(reason)),
+                }
+            } else {
+                pending.push((index, command));
+            }
+        }
+        for (index, command) in pending {
+            match command.stage(table, context)? {
+                Ok(action) => actions.push((index, action)),
+                Err(reason) => return Ok(Err(reason)),
+            }
+        }
+        actions.sort_by_key(|(index, _)| *index);
+        Ok(Ok(Self(
+            actions.into_iter().map(|(_, action)| action).collect(),
+        )))
+    }
+
+    fn column_rename(&self) -> Option<&ColumnRename> {
+        self.iter().find_map(ForeignAction::column_rename)
+    }
+
+    pub(crate) fn publish(
+        &self,
+        table: &ForeignTableDefinition,
+        catalog: &mut SchemaFileContext,
+    ) -> Result<(), AnalysisError> {
+        for action in self {
+            if let Some(rename) = action.column_rename() {
+                catalog.rename_foreign_column(table.id(), rename)?;
+            }
+            if let Some((old, new)) = action.relocation() {
+                catalog.move_foreign_type(old, new)?;
+            }
+        }
+        catalog.register_foreign_table(table)?;
+        for action in self {
+            if let Some((names, removals)) = action.dropped_columns() {
+                catalog.remove_foreign_dependencies(table.id(), names, removals)?;
+            }
+            if let Some((old, _)) = action.relocation() {
+                catalog.hide_foreign_table(old);
+            }
+            if let Some(change) = action.activation() {
+                catalog.activate_foreign_triggers(change)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Result of resolving and staging a foreign table change.
 #[derive(Clone, Debug)]
 pub enum AlterForeignTable {
     /// Complete replacement definition with its original identity.
-    Apply(Box<ForeignTableDefinition>, Vec<ForeignAction>),
+    Apply(Box<ForeignTableDefinition>, ForeignActions),
     /// Missing target with IF EXISTS.
     Skip(FullName),
     /// Failed statement, with any bound target and the failure reason.
@@ -232,39 +317,12 @@ impl AlterForeignTable {
         let Some(mut table) = context.foreign_table(&name).cloned() else {
             return AnalysisError::raise_unexpected_none("foreign table definition");
         };
-        let mut commands = ast.commands().iter().enumerate().collect::<Vec<_>>();
-        commands.sort_by_key(|(_, c)| AlterPass::postgres(c));
-        let mut actions = Vec::new();
-        let mut pending = Vec::new();
-        for (index, command) in commands {
-            if let AlterCommand::Postgres(c) = command
-                && matches!(c.operation(), AlterOperation::AddColumn)
-            {
-                match table.declare_field(c, context)? {
-                    Ok(Some(skip)) => actions.push((index, skip)),
-                    Ok(None) => pending.push((index, command)),
-                    Err(reason) => return Self::reject(context, name, Some(table.id()), reason),
-                }
-            } else if AlterPass::postgres(command) < AlterPass::Declare {
-                match command.stage(&mut table, context)? {
-                    Ok(action) => actions.push((index, action)),
-                    Err(reason) => return Self::reject(context, name, Some(table.id()), reason),
-                }
-            } else {
-                pending.push((index, command));
-            }
-        }
-        for (index, command) in pending {
-            match command.stage(&mut table, context)? {
-                Ok(action) => actions.push((index, action)),
-                Err(reason) => return Self::reject(context, name, Some(table.id()), reason),
-            }
-        }
+        let actions = match ForeignActions::stage(ast, &mut table, context)? {
+            Ok(actions) => actions,
+            Err(reason) => return Self::reject(context, name, Some(table.id()), reason),
+        };
         let mut failures = Vec::new();
-        let rename = actions
-            .iter()
-            .find_map(|(_, action)| action.column_rename());
-        table.bind_expressions(context, &mut failures, rename)?;
+        table.bind_expressions(context, &mut failures, actions.column_rename())?;
         if let Some(problem) = failures.into_iter().next() {
             return Self::reject(context, name, Some(table.id()), problem);
         }
@@ -275,11 +333,7 @@ impl AlterForeignTable {
                 ForeignAlterProblem::invalid_action(),
             )));
         }
-        actions.sort_by_key(|(index, _)| *index);
-        Ok(Some(Self::Apply(
-            Box::new(table),
-            actions.into_iter().map(|(_, a)| a).collect(),
-        )))
+        Ok(Some(Self::Apply(Box::new(table), actions)))
     }
     fn reject(
         context: &mut impl ParseContext,
@@ -380,12 +434,7 @@ impl ForeignTableDefinition {
         }
         self.columns.rename_column(&rename);
 
-        for (name, _) in &mut self.column_options {
-            if *name == old {
-                *name = new.clone()
-            }
-        }
-
+        self.column_options.rename(&rename);
         for (name, _) in &mut self.storage {
             if *name == old {
                 *name = new.clone();
@@ -762,7 +811,7 @@ impl ForeignTableDefinition {
             return Ok(Err(ForeignAlterProblem::column_type(&name)));
         }
         self.columns.push(&declaration);
-        self.record_column_options(&name, options);
+        self.column_options.record(&name, options);
         Ok(Ok(None))
     }
     fn finish_column(
@@ -887,7 +936,7 @@ impl ForeignTableDefinition {
         for key in &names {
             self.columns.remove_column(key);
         }
-        self.column_options.retain(|(key, _)| !names.contains(key));
+        self.column_options.remove(&names);
         self.storage.retain(|(key, _)| !names.contains(key));
         Ok(Ok(ForeignAction::drop_columns(names, removals)))
     }
@@ -918,7 +967,7 @@ mod tests {
         let table = context
             .foreign_table(&FullName::with_schema("public", "f"))
             .unwrap();
-        assert_eq!(table.column_options()[0].1[0].value(), "new_j");
+        assert_eq!(table.column_options().next().unwrap().1[0].value(), "new_j");
         assert_eq!(
             table.column_storage(&ColumnName::from("j")),
             Some(TypeStorage::External)
@@ -985,7 +1034,12 @@ mod tests {
         let context = schema_postgres(
             "CREATE FOREIGN DATA WRAPPER wrapper;
              CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
-             CREATE FOREIGN TABLE f(i integer OPTIONS (field 'original')) SERVER srv;",
+             CREATE FOREIGN TABLE f(
+                 i integer OPTIONS (field 'original'),
+                 k integer OPTIONS (field 'k'),
+                 z integer OPTIONS (field 'z'),
+                 retained text OPTIONS (field 'last')
+             ) SERVER srv;",
             ownership_context(),
         )?;
         let key = FullName::with_schema("public", "f");
@@ -1002,13 +1056,15 @@ mod tests {
         let AlterForeignTable::Apply(_, actions) = *change else {
             panic!("expected applicable actions")
         };
-        assert!(matches!(
-            actions.as_slice(),
-            [ForeignAction::Options(_), ForeignAction::Add(_)]
-        ));
+        let mut ordered = actions.iter();
+        assert!(matches!(ordered.next(), Some(ForeignAction::Options(_))));
+        assert!(matches!(ordered.next(), Some(ForeignAction::Add(_))));
+        assert!(ordered.next().is_none());
         let context = schema_postgres(
             "ALTER FOREIGN TABLE f RENAME COLUMN i TO n;
              ALTER FOREIGN TABLE f ALTER COLUMN n OPTIONS (SET field 'updated');
+             ALTER FOREIGN TABLE f ALTER COLUMN k OPTIONS (DROP field);
+             ALTER FOREIGN TABLE f DROP COLUMN z;
              ALTER FOREIGN TABLE f RENAME TO moved;",
             context,
         )?;
@@ -1017,8 +1073,17 @@ mod tests {
         assert_eq!(context.catalog_type_id(&moved), Some(row));
         let table = context.foreign_table_by_id(id).unwrap();
         assert_eq!(table.name(), &moved);
-        assert_eq!(table.column_options()[0].0, ColumnName::from("n"));
-        assert_eq!(table.column_options()[0].1[0].value(), "updated");
+        assert_eq!(
+            table
+                .column_options()
+                .map(|(key, _)| key.as_str())
+                .collect::<Vec<_>>(),
+            ["n", "retained"]
+        );
+        assert_eq!(
+            table.column_options().next().unwrap().1[0].value(),
+            "updated"
+        );
         Ok(())
     }
 

@@ -16,8 +16,10 @@ use crate::{
 };
 pub(in crate::sem) use alter::ActionResult;
 pub use alter::{
-    AlterForeignTable, ForeignAction, ForeignAlterProblem, ForeignOperation, ForeignOptionChange,
+    AlterForeignTable, ForeignAction, ForeignActions, ForeignAlterProblem, ForeignOperation,
+    ForeignOptionChange,
 };
+use indexmap::IndexMap;
 use std::{
     borrow::Cow,
     sync::atomic::{AtomicU64, Ordering},
@@ -57,7 +59,7 @@ pub struct ForeignTableDefinition {
     owner: Option<OwnerSpecification>,
     storage: Vec<(ColumnName, TypeStorage)>,
     triggers: TriggerReferences,
-    column_options: Vec<(ColumnName, Vec<FdwOption>)>,
+    column_options: ForeignColumnOptions,
 }
 impl ForeignTableDefinition {
     /// Explicitly assigned owner.
@@ -120,9 +122,9 @@ impl ForeignTableDefinition {
     pub fn options(&self) -> &[FdwOption] {
         &self.options
     }
-    /// Explicit column option lists.
-    pub fn column_options(&self) -> &[(ColumnName, Vec<FdwOption>)] {
-        &self.column_options
+    /// Explicit column option lists in declaration order.
+    pub fn column_options(&self) -> impl Iterator<Item = (&ColumnName, &[FdwOption])> {
+        self.column_options.iter()
     }
     pub(crate) fn visit_references(
         &self,
@@ -203,7 +205,7 @@ impl CreateForeignTable {
             owner: None,
             storage: Vec::new(),
             triggers: Default::default(),
-            column_options: vec![],
+            column_options: ForeignColumnOptions::default(),
         };
         table.resolve_columns(ast, context, &mut failures)?;
         table.resolve_checks(ast, context, &mut failures)?;
@@ -227,11 +229,6 @@ impl CreateForeignTable {
 }
 
 impl ForeignTableDefinition {
-    fn record_column_options(&mut self, name: &ColumnName, options: &[FdwOption]) {
-        if !options.is_empty() {
-            self.column_options.push((name.clone(), options.to_vec()));
-        }
-    }
     fn resolve_columns(
         &mut self,
         ast: &ForeignTable,
@@ -271,7 +268,7 @@ impl ForeignTableDefinition {
                 continue;
             };
             let name = ColumnName::from(column.name().as_str());
-            self.record_column_options(&name, element.fdw_options());
+            self.column_options.record(&name, element.fdw_options());
             if GeneratedSequences::integer_for_ast_column(column, context).is_some() {
                 declared.push(&ColumnDefinition::from_ast_serial(
                     column,
@@ -840,6 +837,42 @@ impl ForeignChecks {
         }
         for index in duplicates.into_iter().rev() {
             self.items.remove(index);
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct ForeignColumnOptions(IndexMap<ColumnName, Vec<FdwOption>>);
+
+impl ForeignColumnOptions {
+    fn iter(&self) -> impl Iterator<Item = (&ColumnName, &[FdwOption])> {
+        self.0
+            .iter()
+            .map(|(name, options)| (name, options.as_slice()))
+    }
+    fn record(&mut self, name: &ColumnName, options: &[FdwOption]) {
+        if !options.is_empty() {
+            self.0.insert(name.clone(), options.to_vec());
+        }
+    }
+    fn get_or_insert(&mut self, column: &ColumnName) -> &mut Vec<FdwOption> {
+        self.0.entry(column.clone()).or_default()
+    }
+    fn rename(&mut self, rename: &ColumnRename) {
+        if let Some(index) = self.0.get_index_of(rename.requested()) {
+            self.0
+                .replace_index(index, rename.destination().clone())
+                .expect("validated column rename");
+        }
+    }
+    fn remove(&mut self, names: &[ColumnName]) {
+        for name in names {
+            self.0.shift_remove(name);
+        }
+    }
+    fn remove_empty(&mut self, column: &ColumnName) {
+        if self.0.get(column).is_some_and(Vec::is_empty) {
+            self.0.shift_remove(column);
         }
     }
 }

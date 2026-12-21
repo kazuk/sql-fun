@@ -1,9 +1,10 @@
 use crate::context::schema_file_context::{SchemaCatalog, SchemaFileContext};
 use crate::context::{TypeInfoWrite, schema_file_context::table_rename::RenameUpdates};
-use crate::sem::ActivationOutcome;
-use crate::sem::ForeignAction;
+use crate::names::ColumnName;
+use crate::sem::ForeignActions;
 use crate::sem::Kind;
 use crate::sem::TypeReference;
+use crate::sem::{ActivationChange, ActivationOutcome, ColumnRename};
 use crate::{
     ast::ObjectKind,
     context::{
@@ -45,51 +46,69 @@ impl ForeignTableInfoRead for SchemaCatalog {
     }
 }
 
+impl SchemaFileContext {
+    pub(crate) fn rename_foreign_column(
+        &mut self,
+        id: ForeignTableId,
+        rename: &ColumnRename,
+    ) -> Result<(), AnalysisError> {
+        RenameUpdates::prepare_column(self, rename)?.commit(&mut self.inner.catalog);
+        self.inner.catalog.rekey_dependency_target(
+            &DependencyIdentity::foreign_column(id, rename.requested()),
+            &DependencyIdentity::foreign_column(id, rename.destination()),
+        );
+        Ok(())
+    }
+    pub(crate) fn move_foreign_type(
+        &mut self,
+        old: &FullName,
+        new: &FullName,
+    ) -> Result<(), AnalysisError> {
+        TypeInfoWrite::rename_type(self, old, new)?;
+        self.inner
+            .catalog
+            .rename_extension_member(ObjectKind::FOREIGN_TABLE, old, new);
+        Ok(())
+    }
+    pub(crate) fn hide_foreign_table(&mut self, old: &FullName) {
+        self.inner.catalog.foreign_tables.insert(old.clone(), None);
+    }
+    pub(crate) fn remove_foreign_dependencies(
+        &mut self,
+        id: ForeignTableId,
+        names: &[ColumnName],
+        removals: &[DependencyRegistration],
+    ) -> Result<(), AnalysisError> {
+        let source = self.get_source_path_with_span().cloned();
+        self.apply_dependency_removals(
+            removals,
+            DependencyRemovalSource::alter_foreign_table(source.as_ref()),
+        )?;
+        for name in names {
+            self.clear_dependencies(&DependencyIdentity::foreign_column(id, name));
+        }
+        Ok(())
+    }
+    pub(crate) fn activate_foreign_triggers(
+        &mut self,
+        change: &ActivationChange,
+    ) -> Result<(), AnalysisError> {
+        if let ActivationOutcome::Resolved(ids) = change.outcome() {
+            for id in ids {
+                self.update_activation(id, change.mode())?;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl ForeignTableInfoWrite for SchemaFileContext {
     fn apply_foreign_table(
         &mut self,
         table: &ForeignTableDefinition,
-        actions: &[ForeignAction],
+        actions: &ForeignActions,
     ) -> Result<(), AnalysisError> {
-        let source = self.get_source_path_with_span().cloned();
-        for action in actions {
-            if let Some(rename) = action.column_rename() {
-                RenameUpdates::prepare_column(self, rename)?.commit(&mut self.inner.catalog);
-                self.inner.catalog.rekey_dependency_target(
-                    &DependencyIdentity::foreign_column(table.id(), rename.requested()),
-                    &DependencyIdentity::foreign_column(table.id(), rename.destination()),
-                );
-            }
-            if let Some((old, new)) = action.relocation() {
-                TypeInfoWrite::rename_type(self, old, new)?;
-                self.inner
-                    .catalog
-                    .rename_extension_member(ObjectKind::FOREIGN_TABLE, old, new);
-            }
-        }
-        self.register_foreign_table(table)?;
-        for action in actions {
-            if let Some((names, removals)) = action.dropped_columns() {
-                self.apply_dependency_removals(
-                    removals,
-                    DependencyRemovalSource::alter_foreign_table(source.as_ref()),
-                )?;
-                for name in names {
-                    self.clear_dependencies(&DependencyIdentity::foreign_column(table.id(), name));
-                }
-            }
-            if let Some((old, _)) = action.relocation() {
-                self.inner.catalog.foreign_tables.insert(old.clone(), None);
-            }
-            if let Some(change) = action.activation()
-                && let ActivationOutcome::Resolved(ids) = change.outcome()
-            {
-                for id in ids {
-                    self.update_activation(id, change.mode())?;
-                }
-            }
-        }
-        Ok(())
+        actions.publish(table, self)
     }
     fn register_foreign_table(
         &mut self,

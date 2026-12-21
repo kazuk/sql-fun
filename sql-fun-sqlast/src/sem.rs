@@ -71,8 +71,8 @@ pub use create_event_trigger::{CreateEventTrigger, EventTriggerDefinition, Event
 pub use create_table::relation::InheritanceProblem;
 mod create_foreign_table;
 pub use create_foreign_table::{
-    AlterForeignTable, CreateForeignTable, ForeignAction, ForeignAlterProblem, ForeignOperation,
-    ForeignOptionChange, ForeignTableDefinition, ForeignTableId,
+    AlterForeignTable, CreateForeignTable, ForeignAction, ForeignActions, ForeignAlterProblem,
+    ForeignOperation, ForeignOptionChange, ForeignTableDefinition, ForeignTableId,
 };
 mod create_foreign_server;
 mod create_function;

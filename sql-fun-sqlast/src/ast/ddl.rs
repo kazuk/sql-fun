@@ -337,6 +337,12 @@ impl AlterColumnType {
     }
 }
 impl GenericOption {
+    pub(crate) fn fdw_option(&self) -> Option<FdwOption> {
+        self.value
+            .as_deref()
+            .map(|value| FdwOption::new(&self.name, value))
+    }
+
     pub(crate) fn new(action: GenericAction, name: &str, value: Option<&str>) -> Self {
         Self {
             action,

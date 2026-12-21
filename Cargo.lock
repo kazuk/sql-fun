@@ -3208,6 +3208,7 @@ dependencies = [
  "derive-getters",
  "derive_builder",
  "hex",
+ "indexmap",
  "itertools 0.15.0",
  "memchr",
  "pg_query",

@@ -287,21 +287,13 @@ impl ColumnDefinition {
             if matches!(constraint.constraint(), AstColumnConstraint::Enforcement(_)) {
                 continue;
             }
-            let mut resolved =
-                if let (Some(scope), AstColumnConstraint::Generated(expression, mode)) =
-                    (scope, constraint.constraint())
-                {
-                    ColumnConstraint::generated(GeneratedColumnConstraint::resolve_in(
-                        context,
-                        table,
-                        name,
-                        expression,
-                        mode.clone(),
-                        scope,
-                    )?)
-                } else {
-                    ColumnConstraint::from_ast(constraint.constraint(), context, table, name)?
-                };
+            let mut resolved = Self::resolve_column_constraint(
+                constraint.constraint(),
+                context,
+                table,
+                name,
+                scope,
+            )?;
             if let ColumnConstraint::Nullability(nullability) = &mut resolved {
                 nullability.retain_declaration(
                     constraint.name().as_deref(),
@@ -315,26 +307,57 @@ impl ColumnDefinition {
                     key.retain_postgres_deferrability(&ast.constraints()[position + 1..]);
                 }
             }
-            let constraint = resolved;
-            if context.dialect() == AstDialect::sqlite() {
-                if let Some(default) = constraint.as_default() {
-                    column.set_default(default.expr());
-                }
-            } else if let Some(fk) = constraint.as_foreign_key()
-                && let Some(col_type) = column.get_type()
-                && let Some(pk_table) = fk.primary_key_table(context)
-                && let Some(pk_column) = fk.primary_key_column()
-                && let Some(pk_type) = fk.primary_key_column_type()
-                && col_type != pk_type
-            {
-                context.report_analysis_problem(
-                    AnalysisProblem::foreign_key_column_type_mismatch(
-                        table, name, col_type, &pk_table, pk_column, pk_type,
-                    ),
-                )?;
-            }
-            column.push_constraint(constraint);
+            column.apply_resolved_constraint(resolved, context, table, name)?;
         }
+        Ok(())
+    }
+
+    fn resolve_column_constraint(
+        constraint: &AstColumnConstraint,
+        context: &mut impl ParseContext,
+        table: &TableName,
+        name: &ColumnName,
+        scope: Option<&ScalarAnalysisContext<'_>>,
+    ) -> Result<ColumnConstraint, AnalysisError> {
+        if let (Some(scope), AstColumnConstraint::Generated(expression, mode)) = (scope, constraint)
+        {
+            return Ok(ColumnConstraint::generated(
+                GeneratedColumnConstraint::resolve_in(
+                    context,
+                    table,
+                    name,
+                    expression,
+                    mode.clone(),
+                    scope,
+                )?,
+            ));
+        }
+        ColumnConstraint::from_ast(constraint, context, table, name)
+    }
+
+    fn apply_resolved_constraint(
+        &mut self,
+        constraint: ColumnConstraint,
+        context: &mut impl ParseContext,
+        table: &TableName,
+        name: &ColumnName,
+    ) -> Result<(), AnalysisError> {
+        if context.dialect() == AstDialect::sqlite() {
+            if let Some(default) = constraint.as_default() {
+                self.set_default(default.expr());
+            }
+        } else if let Some(fk) = constraint.as_foreign_key()
+            && let Some(col_type) = self.get_type()
+            && let Some(pk_table) = fk.primary_key_table(context)
+            && let Some(pk_column) = fk.primary_key_column()
+            && let Some(pk_type) = fk.primary_key_column_type()
+            && col_type != pk_type
+        {
+            context.report_analysis_problem(AnalysisProblem::foreign_key_column_type_mismatch(
+                table, name, col_type, &pk_table, pk_column, pk_type,
+            ))?;
+        }
+        self.push_constraint(constraint);
         Ok(())
     }
 }

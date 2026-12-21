@@ -27,6 +27,26 @@ enum ShellPolicy {
 }
 
 impl ShellPolicy {
+    fn shell_rejection(self, name: &FullName, result: &TypeName) -> Option<String> {
+        if self == Self::Reject {
+            Some(format!("SQL function cannot return shell type {name}"))
+        } else if !result.modifiers().is_empty() {
+            Some(format!(
+                "type modifier cannot be specified for shell type {name}"
+            ))
+        } else {
+            None
+        }
+    }
+
+    fn can_create_return(self, array: bool, context: &impl ParseContext) -> bool {
+        self == Self::Create
+            && !(array
+                && context
+                    .postgres_version()
+                    .is_some_and(|version| version.major() >= 19))
+    }
+
     fn for_function(ast: &AstFunction, dialect: Dialect) -> Self {
         if dialect != Dialect::postgres() {
             return Self::Reuse;
@@ -282,29 +302,15 @@ impl CreateFunction {
             let definition = context
                 .get_declared_type(reference.full_name().expect("catalog type name"))
                 .expect("resolved catalog type");
-            if definition.is_shell() {
-                let reason = if shell_policy == ShellPolicy::Reject {
-                    Some(format!("SQL function cannot return shell type {name}"))
-                } else if !result.modifiers().is_empty() {
-                    Some(format!(
-                        "type modifier cannot be specified for shell type {name}"
-                    ))
-                } else {
-                    None
-                };
-                if let Some(reason) = reason {
-                    declaration.reject(function, reason, context)?;
-                    return Ok(None);
-                }
+            if definition.is_shell()
+                && let Some(reason) = shell_policy.shell_rejection(&name, result)
+            {
+                declaration.reject(function, reason, context)?;
+                return Ok(None);
             }
             return Ok(Some(reference));
         }
-        if shell_policy != ShellPolicy::Create
-            || (array
-                && context
-                    .postgres_version()
-                    .is_some_and(|version| version.major() >= 19))
-        {
+        if !shell_policy.can_create_return(array, context) {
             declaration.reject(
                 function,
                 Self::missing_type_reason("return", result),
@@ -312,18 +318,24 @@ impl CreateFunction {
             )?;
             return Ok(None);
         }
+        Self::create_return_shell(&name, result, function, declaration, context)
+    }
+
+    fn create_return_shell(
+        name: &FullName,
+        result: &TypeName,
+        function: &FullName,
+        declaration: &mut FunctionDeclarationOutcome,
+        context: &mut impl ParseContext,
+    ) -> Result<Option<TypeReference>, AnalysisError> {
         if matches!(declaration, FunctionDeclarationOutcome::Rejected(_)) {
             return Ok(None);
         }
-        if !result.modifiers().is_empty() {
-            declaration.reject(
-                function,
-                format!("type modifier cannot be specified for shell type {name}"),
-                context,
-            )?;
+        if let Some(reason) = ShellPolicy::Create.shell_rejection(name, result) {
+            declaration.reject(function, reason, context)?;
             return Ok(None);
         }
-        let Some(name) = Self::shell_creation_name(&name, function, declaration, context)? else {
+        let Some(name) = Self::shell_creation_name(name, function, declaration, context)? else {
             return Ok(None);
         };
         if !context.permits_type_creation(&name)? {

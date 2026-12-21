@@ -194,24 +194,52 @@ async fn connection_end_invalidates_its_live_collections(
 #[tokio::test(flavor = "multi_thread")]
 async fn mismatch_retains_actual_content_for_a_retry_after_dump_removal() {
     let project = SchemaProject::new();
+    // Exercise successive rewrites on one authenticated service.
+    let mut connection = heavy::Connection::start(4096, 2).await;
+    connection.authenticate().await;
+    let historical = project.rpc_request("CREATE TABLE previous (id int4);");
+    let first = connection
+        .rpc("initialize_schema_context", &historical)
+        .await;
+    assert_eq!(
+        first["result"]["schema_dump_hash"],
+        historical["expected_hash"]
+    );
+    let changed = project.rpc_request("DROP TABLE missing;");
+    let second = connection.rpc("initialize_schema_context", &changed).await;
+    assert_eq!(
+        second["result"]["schema_dump_hash"],
+        changed["expected_hash"]
+    );
+    assert_eq!(
+        second["result"]["problems"]["items"][0]["code"],
+        "table_not_found"
+    );
+
     let original = project.rpc_request("CREATE TABLE retained (id int4);");
     let mut mismatch = original.clone();
     mismatch["expected_hash"] = ::serde_json::json!("0".repeat(64));
-    // Real RPC must preserve the service's mismatch publication contract.
-    let mut connection = heavy::Connection::start(4096, 2).await;
-    connection.authenticate().await;
+    let response = connection.rpc("initialize_schema_context", &mismatch).await;
+    let actual = original["expected_hash"].as_str().unwrap();
     assert!(
-        connection
-            .rpc("initialize_schema_context", &mismatch)
-            .await
-            .get("error")
-            .is_some()
+        response["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("actual {actual}")),
+        "{response}"
     );
     std::fs::remove_file(original["schema_dump"].as_str().unwrap()).unwrap();
     let retry = connection.rpc("initialize_schema_context", &original).await;
     assert_eq!(
         retry["result"]["schema_dump_hash"],
         original["expected_hash"]
+    );
+    let previous = connection
+        .rpc("initialize_schema_context", &historical)
+        .await;
+    assert_eq!(
+        previous["result"]["schema_dump_hash"],
+        historical["expected_hash"]
     );
     connection.end_requests().await;
     connection.finish().await.unwrap();

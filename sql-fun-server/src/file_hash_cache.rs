@@ -12,12 +12,29 @@ struct FileIdentity {
     inode: u64,
 }
 
-impl FileIdentity {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FileStamp {
+    identity: FileIdentity,
+    size: u64,
+    modified: i64,
+    modified_nsec: i64,
+    changed: i64,
+    changed_nsec: i64,
+}
+
+impl FileStamp {
     fn read(path: &Path) -> Result<Self, std::io::Error> {
         let metadata = std::fs::metadata(path)?;
         Ok(Self {
-            device: metadata.dev(),
-            inode: metadata.ino(),
+            identity: FileIdentity {
+                device: metadata.dev(),
+                inode: metadata.ino(),
+            },
+            size: metadata.size(),
+            modified: metadata.mtime(),
+            modified_nsec: metadata.mtime_nsec(),
+            changed: metadata.ctime(),
+            changed_nsec: metadata.ctime_nsec(),
         })
     }
 }
@@ -25,7 +42,7 @@ impl FileIdentity {
 #[derive(Default)]
 struct Entry {
     generation: u64,
-    identity: Option<FileIdentity>,
+    stamp: Option<FileStamp>,
     watched: Option<FileIdentity>,
     hash: Option<String>,
 }
@@ -56,7 +73,7 @@ impl State {
 #[derive(Clone, Copy)]
 pub(crate) struct ReadToken {
     generation: u64,
-    identity: FileIdentity,
+    stamp: FileStamp,
 }
 
 pub(crate) struct FileHashCache {
@@ -96,17 +113,19 @@ impl FileHashCache {
 
     /// The caller supplies only a previously canonicalized, explicitly selected path.
     pub(crate) fn begin(&self, path: &Path) -> Result<ReadToken, std::io::Error> {
-        let identity = FileIdentity::read(path)?;
+        let stamp = FileStamp::read(path)?;
         let mut watcher = self.watcher.lock().expect("file watcher");
         let (generation, needs_watch) = {
             let mut state = self.state.lock().expect("file hash state");
             let entry = state.paths.entry(path.to_path_buf()).or_default();
-            let needs_watch = entry.watched != Some(identity);
-            if entry.identity != Some(identity) {
+            let needs_watch = entry.watched != Some(stamp.identity);
+            if entry.stamp != Some(stamp) {
                 entry.generation += 1;
                 entry.hash = None;
-                entry.watched = None;
-                entry.identity = Some(identity);
+                entry.stamp = Some(stamp);
+                if needs_watch {
+                    entry.watched = None;
+                }
             }
             (entry.generation, needs_watch)
         };
@@ -121,14 +140,11 @@ impl FileHashCache {
                 let mut state = self.state.lock().expect("file hash state");
                 let entry = state.paths.get_mut(path).expect("registered path");
                 if entry.generation == generation {
-                    entry.watched = Some(identity);
+                    entry.watched = Some(stamp.identity);
                 }
             }
         }
-        Ok(ReadToken {
-            generation,
-            identity,
-        })
+        Ok(ReadToken { generation, stamp })
     }
 
     pub(crate) const fn generation(token: ReadToken) -> u64 {
@@ -153,11 +169,11 @@ impl FileHashCache {
         token: ReadToken,
         hash: &str,
     ) -> Result<(), std::io::Error> {
-        let identity = FileIdentity::read(path)?;
+        let stamp = FileStamp::read(path)?;
         let mut state = self.state.lock().expect("file hash state");
         if let Some(entry) = state.paths.get_mut(path)
-            && identity == token.identity
-            && entry.watched == Some(identity)
+            && stamp == token.stamp
+            && entry.watched == Some(stamp.identity)
             && entry.generation == token.generation
         {
             entry.hash = Some(hash.to_owned());
@@ -174,6 +190,66 @@ impl FileHashCache {
 #[cfg(test)]
 mod tests {
     use crate::file_hash_cache::FileHashCache;
+
+    #[test]
+    fn rewrite_before_notification_expires_the_previous_hash() {
+        let file = ::tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().canonicalize().unwrap();
+        std::fs::write(&path, "SELECT 1").unwrap();
+        let cache = FileHashCache {
+            state: Default::default(),
+            watcher: Default::default(),
+        };
+        let first = cache.begin(&path).unwrap();
+        // Model a registered watch whose callback has not run.
+        cache
+            .state
+            .lock()
+            .unwrap()
+            .paths
+            .get_mut(&path)
+            .unwrap()
+            .watched = Some(first.stamp.identity);
+        let old = ::sql_fun_sqlast::SqlFileSnapshot::read(&path).unwrap();
+        cache.populate(&path, first, old.content_hash()).unwrap();
+        assert_eq!(
+            cache.lookup(&path, first).as_deref(),
+            Some(old.content_hash())
+        );
+
+        std::fs::write(&path, "SELECT 22").unwrap();
+        cache.populate(&path, first, "late read").unwrap();
+        assert_eq!(
+            cache.lookup(&path, first).as_deref(),
+            Some(old.content_hash())
+        );
+        let second = cache.begin(&path).unwrap();
+        assert_eq!(first.stamp.identity, second.stamp.identity);
+        assert_ne!(first.generation, second.generation);
+        assert!(cache.lookup(&path, second).is_none());
+        let current = ::sql_fun_sqlast::SqlFileSnapshot::read(&path).unwrap();
+        cache
+            .populate(&path, second, current.content_hash())
+            .unwrap();
+        cache.populate(&path, first, old.content_hash()).unwrap();
+        assert_eq!(
+            cache.lookup(&path, second).as_deref(),
+            Some(current.content_hash())
+        );
+
+        std::fs::write(&path, "SELECT 33").unwrap();
+        file.as_file().set_modified(std::time::UNIX_EPOCH).unwrap();
+        let third = cache.begin(&path).unwrap();
+        assert!(cache.lookup(&path, third).is_none());
+        cache.populate(&path, third, "same-size rewrite").unwrap();
+        assert!(cache.lookup(&path, third).is_some());
+
+        let replacement = ::tempfile::NamedTempFile::new_in(path.parent().unwrap()).unwrap();
+        replacement.persist(&path).unwrap();
+        let fourth = cache.begin(&path).unwrap();
+        assert_ne!(third.stamp.identity, fourth.stamp.identity);
+        assert!(cache.lookup(&path, fourth).is_none());
+    }
 
     #[test]
     fn missing_watcher_does_not_split_identical_inflight_loads() {

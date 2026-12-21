@@ -810,6 +810,7 @@ impl SchemaCacheService {
             }
         }
         let hashes = Arc::clone(&self.hashes);
+        let use_path_hash = expected_hash.is_none();
         let path = requested.clone();
         let (path, token, cached) = ::tokio::task::spawn_blocking(move || {
             let path = path
@@ -818,7 +819,13 @@ impl SchemaCacheService {
             let token = hashes
                 .begin(&path)
                 .map_err(|e| SchemaLoadError::source(&e))?;
-            let cached = hashes.lookup(&path, token);
+            // On an explicit layer miss the client needs the actual dump hash.
+            // Equal file metadata cannot establish that the bytes still match.
+            let cached = if use_path_hash {
+                hashes.lookup(&path, token)
+            } else {
+                None
+            };
             Ok::<_, SchemaLoadError>((path, token, cached))
         })
         .await

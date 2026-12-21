@@ -157,11 +157,13 @@ error after caching the captured result. Recalculate the client hash and retry
 to select that result.
 
 Extracted builtin JSON masters are fixed for the server lifetime; manually
-modifying them is unsupported. Restart after re-extraction. Builtin `schema.sql`,
-extension, and application layers observe edits without restarting, using local
-filesystem change notifications and file replacement checks. These are an
-optimization rather than a guarantee for filesystems with missing
-notifications. Schema cache eviction is not yet implemented.
+modifying them is unsupported. Restart after re-extraction. Builtin `schema.sql`
+and extension layers use file identity, size, modification time and status
+change time alongside filesystem notifications to detect edits. If a rewrite
+leaves all these values unchanged, those layers may reuse stale content until
+a notification arrives. On a project dump cache miss, the server always reads
+the file. Finish writing before initialization to avoid reading a partial dump.
+Schema cache eviction is not yet implemented.
 
 ### 2. Submit a query for analysis
 

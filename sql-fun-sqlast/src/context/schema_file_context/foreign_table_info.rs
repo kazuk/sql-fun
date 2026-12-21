@@ -59,6 +59,51 @@ impl SchemaFileContext {
         );
         Ok(())
     }
+}
+
+#[cfg(test)]
+mod test_rename_updates_view_source_but_keeps_output {
+    use crate::{
+        context::ViewInfoRead,
+        names::{ColumnName, FullName},
+        test_helpers::statements::foreign_schema,
+    };
+    #[test]
+    fn rename_updates_view_source_but_keeps_output() -> testresult::TestResult {
+        let context = foreign_schema(
+            "CREATE FOREIGN TABLE f(i integer) SERVER srv;
+             CREATE VIEW v AS SELECT i FROM f; ALTER FOREIGN TABLE f RENAME COLUMN i TO n;",
+        )?;
+        let view = FullName::with_schema("public", "v");
+        let retained = context.get_view_impl(&view).unwrap();
+        assert_eq!(
+            retained
+                .ordinary_definition()
+                .unwrap()
+                .query()
+                .result_columns()
+                .get_column_at(0)
+                .unwrap()
+                .expression()
+                .unwrap()
+                .view_source_column(),
+            Some(&ColumnName::from("n"))
+        );
+        assert_eq!(retained.result_columns().names(), [ColumnName::from("i")]);
+        assert_eq!(
+            retained
+                .ordinary_definition()
+                .unwrap()
+                .column_lineage()
+                .source_column(0),
+            Some(&ColumnName::from("n"))
+        );
+
+        Ok(())
+    }
+}
+
+impl SchemaFileContext {
     pub(crate) fn move_foreign_type(
         &mut self,
         old: &FullName,

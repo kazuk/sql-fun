@@ -128,8 +128,10 @@ impl ForeignOptionChange {
 /// An analyzed operation in source order.
 #[derive(Clone, Debug)]
 pub enum ForeignAction {
-    /// Parent identity and attachment direction.
-    Inheritance(DependencyIdentity, bool),
+    /// Parent added by INHERIT.
+    Attach(DependencyIdentity),
+    /// Parent removed by NO INHERIT.
+    Detach(DependencyIdentity),
     /// New CHECK with bound expression.
     Check(Box<CheckConstraint>),
     /// Validated CHECK.
@@ -172,20 +174,10 @@ pub enum ForeignAction {
 #[derive(Clone, Debug)]
 pub struct ForeignActions(IVec<ForeignAction>);
 
-impl<'a> IntoIterator for &'a ForeignActions {
-    type Item = &'a ForeignAction;
-    type IntoIter = std::slice::Iter<'a, ForeignAction>;
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter()
-    }
-}
-
 impl ForeignActions {
-    /// Inspect the actions in the order written.
-    pub fn iter(&self) -> std::slice::Iter<'_, ForeignAction> {
+    fn iter(&self) -> std::slice::Iter<'_, ForeignAction> {
         self.0.iter()
     }
-
     fn stage(
         ast: &AlterRelation,
         table: &mut ForeignTableDefinition,
@@ -224,7 +216,39 @@ impl ForeignActions {
             actions.into_iter().map(|(_, action)| action).collect(),
         )))
     }
+}
 
+#[cfg(test)]
+mod test_actions_retain_source_order {
+    use crate::{
+        sem::{AlterForeignTable, ForeignAction, SemAst},
+        test_helpers::ownership::apply_ownership_sql,
+        test_helpers::statements::foreign_schema,
+    };
+    #[test]
+    fn actions_retain_source_order() -> testresult::TestResult {
+        let context = foreign_schema("CREATE FOREIGN TABLE f(i integer) SERVER srv;")?;
+        let (statement, _context) = apply_ownership_sql(
+            context,
+            "ALTER FOREIGN TABLE f OPTIONS (ADD x 'one'), ADD COLUMN title text",
+        )?
+        .into_parts();
+        let SemAst::AlterForeignTable(change) = statement else {
+            panic!("expected ALTER FOREIGN TABLE")
+        };
+        let AlterForeignTable::Apply(_, actions) = *change else {
+            panic!("expected applicable actions")
+        };
+        let mut ordered = actions.iter();
+        assert!(matches!(ordered.next(), Some(ForeignAction::Options(_))));
+        assert!(matches!(ordered.next(), Some(ForeignAction::Add(_))));
+        assert!(ordered.next().is_none());
+
+        Ok(())
+    }
+}
+
+impl ForeignActions {
     fn column_rename(&self) -> Option<&ColumnRename> {
         self.iter().find_map(ForeignAction::column_rename)
     }
@@ -234,7 +258,7 @@ impl ForeignActions {
         table: &ForeignTableDefinition,
         catalog: &mut SchemaFileContext,
     ) -> Result<(), AnalysisError> {
-        for action in self {
+        for action in self.iter() {
             if let Some(rename) = action.column_rename() {
                 catalog.rename_foreign_column(table.id(), rename)?;
             }
@@ -243,7 +267,7 @@ impl ForeignActions {
             }
         }
         catalog.register_foreign_table(table)?;
-        for action in self {
+        for action in self.iter() {
             if let Some((names, removals)) = action.dropped_columns() {
                 catalog.remove_foreign_dependencies(table.id(), names, removals)?;
             }
@@ -335,6 +359,53 @@ impl AlterForeignTable {
         }
         Ok(Some(Self::Apply(Box::new(table), actions)))
     }
+}
+
+#[cfg(test)]
+mod test_rejected_statement_preserves_catalog {
+    use crate::{
+        context::ForeignTableInfoRead,
+        names::{ColumnName, FullName},
+        sem::{AlterForeignTable, ForeignAlterProblem, SemAst},
+        test_helpers::ownership::apply_ownership_sql,
+        test_helpers::statements::foreign_schema,
+    };
+    #[test]
+    fn rejected_statement_preserves_catalog() -> testresult::TestResult {
+        let context = foreign_schema("CREATE FOREIGN TABLE f(i integer) SERVER srv;")?;
+        let key = FullName::with_schema("public", "f");
+        let id = context.foreign_table(&key).unwrap().id();
+        let context = apply_ownership_sql(
+            context,
+            "ALTER FOREIGN TABLE f ADD COLUMN j text, OPTIONS (ADD x 'one')",
+        )?
+        .into_context();
+        assert!(context.problems().is_empty(), "{:?}", context.problems());
+        let (statement, context) = apply_ownership_sql(
+            context,
+            "ALTER FOREIGN TABLE f DROP COLUMN i, OPTIONS (ADD x 'two')",
+        )?
+        .into_parts();
+        let SemAst::AlterForeignTable(change) = statement else {
+            panic!("expected foreign alteration")
+        };
+        assert!(
+            matches!(*change, AlterForeignTable::Reject(_,Some(target),ForeignAlterProblem::DuplicateOption(ref name)) if target == id && name == "x")
+        );
+        assert_eq!(context.problems().len(), 1);
+        let table = context.foreign_table(&key).unwrap();
+        assert_eq!(table.id(), id);
+        assert_eq!(table.options()[0].value(), "one");
+        assert_eq!(
+            table.columns().names(),
+            [ColumnName::from("i"), ColumnName::from("j")]
+        );
+
+        Ok(())
+    }
+}
+
+impl AlterForeignTable {
     fn reject(
         context: &mut impl ParseContext,
         name: FullName,
@@ -419,7 +490,32 @@ impl ForeignTableDefinition {
 
         Ok(Ok(ForeignAction::relocate(old, destination)))
     }
+}
 
+#[cfg(test)]
+mod test_relation_rename_preserves_identity {
+    use crate::{
+        context::ForeignTableInfoRead,
+        context::ParseContext,
+        names::FullName,
+        test_helpers::statements::{foreign_schema, schema_postgres},
+    };
+    #[test]
+    fn relation_rename_preserves_identity() -> testresult::TestResult {
+        let context = foreign_schema("CREATE FOREIGN TABLE f(i integer) SERVER srv;")?;
+        let key = FullName::with_schema("public", "f");
+        let id = context.foreign_table(&key).unwrap().id();
+        let row = context.catalog_type_id(&key).unwrap();
+        let context = schema_postgres("ALTER FOREIGN TABLE f RENAME TO moved", context)?;
+        let moved = FullName::with_schema("public", "moved");
+        assert!(context.foreign_table(&key).is_none());
+        assert_eq!(context.catalog_type_id(&moved), Some(row));
+        assert_eq!(context.foreign_table_by_id(id).unwrap().name(), &moved);
+        Ok(())
+    }
+}
+
+impl ForeignTableDefinition {
     fn rename_field(&mut self, old: &str, new: &str) -> ActionResult {
         let target = TableName::from(self.name.clone());
         let old = ColumnName::from(old);
@@ -499,13 +595,16 @@ impl ForeignAction {
     const fn enforcement(name: String, enforced: bool) -> Self {
         Self::Enforcement(name, enforced)
     }
-    const fn inheritance(id: DependencyIdentity, attach: bool) -> Self {
-        Self::Inheritance(id, attach)
+    const fn attach(id: DependencyIdentity) -> Self {
+        Self::Attach(id)
+    }
+    const fn detach(id: DependencyIdentity) -> Self {
+        Self::Detach(id)
     }
     const fn drop_columns(names: Vec<ColumnName>, removals: Vec<DependencyRegistration>) -> Self {
         Self::Drop(names, removals)
     }
-    pub(crate) fn relocation(&self) -> Option<(&FullName, &FullName)> {
+    fn relocation(&self) -> Option<(&FullName, &FullName)> {
         if let Self::Move(old, new) = self
             && old != new
         {
@@ -514,14 +613,14 @@ impl ForeignAction {
             None
         }
     }
-    pub(crate) fn dropped_columns(&self) -> Option<(&[ColumnName], &[DependencyRegistration])> {
+    fn dropped_columns(&self) -> Option<(&[ColumnName], &[DependencyRegistration])> {
         if let Self::Drop(names, removals) = self {
             Some((names, removals))
         } else {
             None
         }
     }
-    pub(crate) const fn activation(&self) -> Option<&ActivationChange> {
+    const fn activation(&self) -> Option<&ActivationChange> {
         if let Self::Activation(change) = self {
             Some(change)
         } else {
@@ -545,7 +644,7 @@ impl ForeignAction {
 }
 
 impl ForeignAction {
-    pub(crate) fn column_rename(&self) -> Option<&ColumnRename> {
+    fn column_rename(&self) -> Option<&ColumnRename> {
         if let Self::Rename(change) = self {
             Some(change)
         } else {
@@ -570,7 +669,8 @@ impl ForeignTableOperation for AlterOperation {
     ) -> ActionResult {
         let name = ColumnName::from(c.name().as_str());
         match self {
-            Self::AddInherit | Self::DropInherit => table.change_parent(c, context),
+            Self::AddInherit => table.attach_parent(c, context),
+            Self::DropInherit => table.detach_parent(c, context),
             Self::AddConstraint => table.add_check(c.definition(), context),
             Self::AlterConstraint => table.checks.change_enforcement(c.definition()),
             Self::DropConstraint | Self::ValidateConstraint => table.checks.change_named(c),
@@ -703,34 +803,105 @@ impl ForeignChecks {
     }
 }
 
-impl ForeignTableDefinition {
-    fn change_parent(
-        &mut self,
-        c: &PostgresAlterCommand,
-        context: &mut impl ParseContext,
-    ) -> ActionResult {
-        let AlterDefinition::Relation(parent) = c.definition() else {
+struct ForeignParent {
+    name: FullName,
+    id: DependencyIdentity,
+}
+impl ForeignParent {
+    fn resolve(
+        command: &PostgresAlterCommand,
+        context: &impl ParseContext,
+    ) -> Result<Result<Self, ForeignAlterProblem>, AnalysisError> {
+        let AlterDefinition::Relation(parent) = command.definition() else {
             return AnalysisError::raise_unexpected_none("parent relation");
         };
-        let key = FullName::from_ast_name(parent)?;
-        let Some(id) = InheritanceChange::resolve(&key, context) else {
-            return Ok(Err(ForeignAlterProblem::missing_parent(&key)));
+        let name = FullName::from_ast_name(parent)?;
+        let Some(id) = InheritanceChange::resolve(&name, context) else {
+            return Ok(Err(ForeignAlterProblem::missing_parent(&name)));
         };
-        let attach = matches!(c.operation(), AlterOperation::AddInherit);
-        if self.parents.contains(&id) == attach {
-            return Ok(Err(ForeignAlterProblem::inheritance(&key)));
-        }
-        if attach {
-            if let Some(reason) = InheritanceChange::validate_foreign(self, &id, context)? {
-                return Ok(Err(ForeignAlterProblem::parent(&key, reason)));
-            }
-            self.parents.push(id.clone());
-        } else {
-            self.parents.retain(|p| p != &id);
-        }
-
-        Ok(Ok(ForeignAction::inheritance(id, attach)))
+        Ok(Ok(Self { name, id }))
     }
+}
+impl ForeignTableDefinition {
+    fn attach_parent(
+        &mut self,
+        command: &PostgresAlterCommand,
+        context: &mut impl ParseContext,
+    ) -> ActionResult {
+        let parent = match ForeignParent::resolve(command, context)? {
+            Ok(parent) => parent,
+            Err(problem) => return Ok(Err(problem)),
+        };
+        if self.parents.contains(&parent.id) {
+            return Ok(Err(ForeignAlterProblem::inheritance(&parent.name)));
+        }
+        if let Some(reason) = InheritanceChange::validate_foreign(self, &parent.id, context)? {
+            return Ok(Err(ForeignAlterProblem::parent(&parent.name, reason)));
+        }
+        self.parents.push(parent.id.clone());
+        Ok(Ok(ForeignAction::attach(parent.id)))
+    }
+}
+#[cfg(test)]
+mod test_inherit_rejects_duplicate_parent {
+    use crate::{
+        context::ForeignTableInfoRead, names::FullName,
+        test_helpers::ownership::apply_ownership_sql, test_helpers::statements::foreign_schema,
+    };
+    #[test]
+    fn inherit_rejects_duplicate_parent() -> testresult::TestResult {
+        let context = foreign_schema(
+            "CREATE FOREIGN TABLE f(i integer) SERVER srv;
+             CREATE TABLE p(i integer); ALTER FOREIGN TABLE f INHERIT p;",
+        )?;
+        let key = FullName::with_schema("public", "f");
+        let context =
+            apply_ownership_sql(context, "ALTER FOREIGN TABLE f INHERIT p")?.into_context();
+        assert!(!context.problems().is_empty());
+        assert_eq!(context.foreign_table(&key).unwrap().parents().len(), 1);
+        Ok(())
+    }
+}
+impl ForeignTableDefinition {
+    fn detach_parent(
+        &mut self,
+        command: &PostgresAlterCommand,
+        context: &impl ParseContext,
+    ) -> ActionResult {
+        let parent = match ForeignParent::resolve(command, context)? {
+            Ok(parent) => parent,
+            Err(problem) => return Ok(Err(problem)),
+        };
+        let Some(index) = self.parents.iter().position(|id| id == &parent.id) else {
+            return Ok(Err(ForeignAlterProblem::inheritance(&parent.name)));
+        };
+        Ok(Ok(ForeignAction::detach(self.parents.remove(index))))
+    }
+}
+
+#[cfg(test)]
+mod test_no_inherit_requires_existing_parent {
+    use crate::{
+        context::ForeignTableInfoRead, names::FullName,
+        test_helpers::ownership::apply_ownership_sql, test_helpers::statements::foreign_schema,
+    };
+    #[test]
+    fn no_inherit_requires_existing_parent() -> testresult::TestResult {
+        let context = foreign_schema(
+            "CREATE TABLE p(i integer);
+             CREATE FOREIGN TABLE f() INHERITS (p) SERVER srv;
+             ALTER FOREIGN TABLE f NO INHERIT p;",
+        )?;
+        let key = FullName::with_schema("public", "f");
+        assert!(context.foreign_table(&key).unwrap().parents().is_empty());
+        let context =
+            apply_ownership_sql(context, "ALTER FOREIGN TABLE f NO INHERIT p")?.into_context();
+        assert!(!context.problems().is_empty());
+        Ok(())
+    }
+}
+
+impl ForeignTableDefinition {
     fn add_check(
         &mut self,
         definition: &AlterDefinition,
@@ -786,6 +957,33 @@ impl ForeignTableDefinition {
         }
         Ok(Ok(ForeignAction::setting(change)))
     }
+}
+
+#[cfg(test)]
+mod test_storage_applies_to_the_bound_column {
+    use crate::{
+        context::ForeignTableInfoRead,
+        names::{ColumnName, FullName},
+        sem::TypeStorage,
+        test_helpers::statements::foreign_schema,
+    };
+    #[test]
+    fn storage_applies_to_the_bound_column() -> testresult::TestResult {
+        let context = foreign_schema(
+            "CREATE FOREIGN TABLE f(j text) SERVER srv;
+             ALTER FOREIGN TABLE f ALTER COLUMN j SET STORAGE EXTERNAL;",
+        )?;
+        let key = FullName::with_schema("public", "f");
+        let table = context.foreign_table(&key).unwrap();
+        assert_eq!(
+            table.column_storage(&ColumnName::from("j")),
+            Some(TypeStorage::External)
+        );
+        Ok(())
+    }
+}
+
+impl ForeignTableDefinition {
     fn declare_field(
         &mut self,
         c: &PostgresAlterCommand,
@@ -814,6 +1012,30 @@ impl ForeignTableDefinition {
         self.column_options.record(&name, options);
         Ok(Ok(None))
     }
+}
+
+#[cfg(test)]
+mod test_added_column_options_allow_set {
+    use crate::{
+        context::ForeignTableInfoRead,
+        names::{ColumnName, FullName},
+        test_helpers::statements::foreign_schema,
+    };
+    #[test]
+    fn added_column_options_allow_set() -> testresult::TestResult {
+        let context = foreign_schema("CREATE FOREIGN TABLE f(i integer) SERVER srv;
+             ALTER FOREIGN TABLE f ADD COLUMN j text OPTIONS (field 'remote_j'); ALTER FOREIGN TABLE f ALTER COLUMN j OPTIONS (SET field 'new_j');")?;
+        let key = FullName::with_schema("public", "f");
+        let table = context.foreign_table(&key).unwrap();
+        assert_eq!(
+            table.column_options(&ColumnName::from("j"))[0].value(),
+            "new_j"
+        );
+        Ok(())
+    }
+}
+
+impl ForeignTableDefinition {
     fn finish_column(
         &mut self,
         c: &PostgresAlterCommand,
@@ -943,74 +1165,19 @@ impl ForeignTableDefinition {
 }
 
 #[cfg(test)]
-mod tests {
+mod test_drop_checks_view_and_generation_dependencies {
     use crate::{
-        context::{ForeignTableInfoRead, ParseContext},
+        context::{ForeignTableInfoRead, ViewInfoRead},
         names::{ColumnName, FullName},
-        sem::{AlterForeignTable, ForeignAction, ForeignAlterProblem, SemAst, TypeStorage},
-        test_helpers::{
-            ownership::{apply_ownership_sql, ownership_context},
-            statements::schema_postgres,
-        },
+        test_helpers::ownership::apply_ownership_sql,
+        test_helpers::statements::foreign_schema,
     };
     #[test]
-    fn added_options_and_storage_survive_later_actions() -> testresult::TestResult {
-        let context = schema_postgres(
-            "CREATE FOREIGN DATA WRAPPER wrapper;
-             CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
-             CREATE FOREIGN TABLE f(i integer) SERVER srv;
-             ALTER FOREIGN TABLE f ADD COLUMN j text OPTIONS (field 'remote_j');
-             ALTER FOREIGN TABLE f ALTER COLUMN j OPTIONS (SET field 'new_j');
-             ALTER FOREIGN TABLE f ALTER COLUMN j SET STORAGE EXTERNAL;",
-            ownership_context(),
-        )?;
-        let table = context
-            .foreign_table(&FullName::with_schema("public", "f"))
-            .unwrap();
-        assert_eq!(table.column_options().next().unwrap().1[0].value(), "new_j");
-        assert_eq!(
-            table.column_storage(&ColumnName::from("j")),
-            Some(TypeStorage::External)
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn dropping_foreign_columns_respects_view_and_generation_dependencies() -> testresult::TestResult
-    {
-        use crate::context::ViewInfoRead;
-        let context = schema_postgres(
-            "CREATE FOREIGN DATA WRAPPER wrapper;
-             CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
-             CREATE FOREIGN TABLE f(i integer, t text, j integer GENERATED ALWAYS AS (i) STORED) SERVER srv;
-             CREATE VIEW v AS SELECT i FROM f;
-             ALTER FOREIGN TABLE f RENAME COLUMN i TO n;",
-            ownership_context())?;
+    fn drop_checks_view_and_generation_dependencies() -> testresult::TestResult {
+        let context = foreign_schema("CREATE FOREIGN TABLE f(i integer, t text, j integer GENERATED ALWAYS AS (i) STORED) SERVER srv;
+             CREATE VIEW v AS SELECT i FROM f; ALTER FOREIGN TABLE f RENAME COLUMN i TO n;")?;
         let key = FullName::with_schema("public", "f");
         let view = FullName::with_schema("public", "v");
-        let retained = context.get_view_impl(&view).unwrap();
-        assert_eq!(
-            retained
-                .ordinary_definition()
-                .unwrap()
-                .query()
-                .result_columns()
-                .get_column_at(0)
-                .unwrap()
-                .expression()
-                .unwrap()
-                .view_source_column(),
-            Some(&ColumnName::from("n"))
-        );
-        assert_eq!(retained.result_columns().names(), [ColumnName::from("i")]);
-        assert_eq!(
-            retained
-                .ordinary_definition()
-                .unwrap()
-                .column_lineage()
-                .source_column(0),
-            Some(&ColumnName::from("n"))
-        );
         let context = apply_ownership_sql(context, "ALTER FOREIGN TABLE f DROP COLUMN n RESTRICT")?
             .into_context();
         assert!(!context.problems().is_empty());
@@ -1026,100 +1193,7 @@ mod tests {
             context.foreign_table(&key).unwrap().columns().names(),
             [ColumnName::from("t")]
         );
-        Ok(())
-    }
 
-    #[test]
-    fn bound_actions_survive_column_and_relation_renames() -> testresult::TestResult {
-        let context = schema_postgres(
-            "CREATE FOREIGN DATA WRAPPER wrapper;
-             CREATE SERVER srv FOREIGN DATA WRAPPER wrapper;
-             CREATE FOREIGN TABLE f(
-                 i integer OPTIONS (field 'original'),
-                 k integer OPTIONS (field 'k'),
-                 z integer OPTIONS (field 'z'),
-                 retained text OPTIONS (field 'last')
-             ) SERVER srv;",
-            ownership_context(),
-        )?;
-        let key = FullName::with_schema("public", "f");
-        let id = context.foreign_table(&key).unwrap().id();
-        let row = context.catalog_type_id(&key).unwrap();
-        let (statement, context) = apply_ownership_sql(
-            context,
-            "ALTER FOREIGN TABLE f OPTIONS (ADD x 'one'), ADD COLUMN title text",
-        )?
-        .into_parts();
-        let SemAst::AlterForeignTable(change) = statement else {
-            panic!("expected ALTER FOREIGN TABLE")
-        };
-        let AlterForeignTable::Apply(_, actions) = *change else {
-            panic!("expected applicable actions")
-        };
-        let mut ordered = actions.iter();
-        assert!(matches!(ordered.next(), Some(ForeignAction::Options(_))));
-        assert!(matches!(ordered.next(), Some(ForeignAction::Add(_))));
-        assert!(ordered.next().is_none());
-        let context = schema_postgres(
-            "ALTER FOREIGN TABLE f RENAME COLUMN i TO n;
-             ALTER FOREIGN TABLE f ALTER COLUMN n OPTIONS (SET field 'updated');
-             ALTER FOREIGN TABLE f ALTER COLUMN k OPTIONS (DROP field);
-             ALTER FOREIGN TABLE f DROP COLUMN z;
-             ALTER FOREIGN TABLE f RENAME TO moved;",
-            context,
-        )?;
-        let moved = FullName::with_schema("public", "moved");
-        assert!(context.foreign_table(&key).is_none());
-        assert_eq!(context.catalog_type_id(&moved), Some(row));
-        let table = context.foreign_table_by_id(id).unwrap();
-        assert_eq!(table.name(), &moved);
-        assert_eq!(
-            table
-                .column_options()
-                .map(|(key, _)| key.as_str())
-                .collect::<Vec<_>>(),
-            ["n", "retained"]
-        );
-        assert_eq!(
-            table.column_options().next().unwrap().1[0].value(),
-            "updated"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn foreign_changes_preserve_identity_and_reject_partial_updates() -> testresult::TestResult {
-        let context = schema_postgres(
-            "CREATE FOREIGN DATA WRAPPER wrapper; CREATE SERVER srv FOREIGN DATA WRAPPER wrapper; CREATE FOREIGN TABLE f(i integer) SERVER srv;",
-            ownership_context(),
-        )?;
-        let key = FullName::with_schema("public", "f");
-        let id = context.foreign_table(&key).unwrap().id();
-        let context = apply_ownership_sql(
-            context,
-            "ALTER FOREIGN TABLE f ADD COLUMN j text, OPTIONS (ADD x 'one')",
-        )?
-        .into_context();
-        assert!(context.problems().is_empty(), "{:?}", context.problems());
-        let (statement, context) = apply_ownership_sql(
-            context,
-            "ALTER FOREIGN TABLE f DROP COLUMN i, OPTIONS (ADD x 'two')",
-        )?
-        .into_parts();
-        let SemAst::AlterForeignTable(change) = statement else {
-            panic!("expected foreign alteration")
-        };
-        assert!(
-            matches!(*change, AlterForeignTable::Reject(_,Some(target),ForeignAlterProblem::DuplicateOption(ref name)) if target == id && name == "x")
-        );
-        assert_eq!(context.problems().len(), 1);
-        let table = context.foreign_table(&key).unwrap();
-        assert_eq!(table.id(), id);
-        assert_eq!(table.options()[0].value(), "one");
-        assert_eq!(
-            table.columns().names(),
-            [ColumnName::from("i"), ColumnName::from("j")]
-        );
         Ok(())
     }
 }

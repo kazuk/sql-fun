@@ -157,6 +157,91 @@ impl ActivationChange {
         self.outcome = self.resolve(context, name, false)?;
         Ok(())
     }
+}
+#[cfg(test)]
+mod test_foreign_trigger_activation {
+    use crate::{
+        ast::Dialect,
+        context::{ParseContext, TriggerInfoRead},
+        names::FullName,
+        sem::{ActivationMode, TriggerIdentity},
+        test_helpers::{schema_creation, trigger},
+    };
+    // Follow the same trigger across a frozen parent and a mutable catalog layer.
+    #[test]
+    fn foreign_trigger_follows_bound_target_across_layers() -> testresult::TestResult {
+        use crate::sem::PgBuiltInType;
+        use crate::{context::ForeignTableInfoRead, test_helpers::statements::schema_postgres};
+        let mut base = trigger::catalog(Dialect::postgres());
+        base.setup_type(PgBuiltInType::int4());
+        let root = base.freeze();
+        let mut context = trigger::layer(&root);
+        for sql in [
+            "CREATE FOREIGN DATA WRAPPER wrapper",
+            "CREATE SERVER srv FOREIGN DATA WRAPPER wrapper",
+            "CREATE FOREIGN TABLE remote_items (i int) SERVER srv",
+        ] {
+            context = schema_postgres(sql, context)?;
+        }
+        let initial = trigger::apply(
+            "CREATE TRIGGER audit BEFORE UPDATE OF i ON remote_items EXECUTE FUNCTION audit_fn()",
+            context,
+        )?
+        .into_context();
+        let key = FullName::with_schema("public", "remote_items");
+        let name = FullName::with_schema("public", "audit");
+        let identity = TriggerIdentity::postgres(&key, &name);
+        let table = initial.foreign_table(&key).unwrap();
+        assert_eq!(table.triggers().names(), [name]);
+        assert_eq!(
+            initial
+                .trigger(&identity)
+                .unwrap()
+                .identity()
+                .foreign_table_id(),
+            Some(table.id())
+        );
+        let child = schema_creation::apply(
+            schema_creation::child(initial.freeze()),
+            "ALTER FOREIGN TABLE remote_items DISABLE TRIGGER audit",
+        )?;
+        assert_eq!(
+            child.trigger(&identity).unwrap().activation(),
+            ActivationMode::Disabled
+        );
+        let child = schema_creation::apply(child, "ALTER TABLE remote_items ENABLE TRIGGER USER")?;
+        assert_eq!(
+            child.trigger(&identity).unwrap().activation(),
+            ActivationMode::Ordinary
+        );
+        let child = schema_creation::apply(
+            child,
+            "ALTER FOREIGN TABLE remote_items RENAME COLUMN i TO n",
+        )?;
+        assert_eq!(
+            child.trigger(&identity).unwrap().events()[0].columns()[0]
+                .name()
+                .as_str(),
+            "n"
+        );
+        let child = schema_creation::apply(
+            child,
+            "ALTER FOREIGN TABLE remote_items DROP COLUMN n CASCADE",
+        )?;
+        assert!(child.trigger(&identity).is_none());
+        assert!(
+            child
+                .foreign_table(&key)
+                .unwrap()
+                .triggers()
+                .names()
+                .is_empty()
+        );
+        Ok(())
+    }
+}
+
+impl ActivationChange {
     fn resolve(
         &self,
         context: &mut impl ParseContext,
@@ -520,78 +605,6 @@ mod test_activation {
         assert_eq!(
             recreated.rule(&identity).unwrap().activation(),
             ActivationMode::Ordinary
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn foreign_trigger_follows_bound_target_across_layers() -> testresult::TestResult {
-        use crate::sem::PgBuiltInType;
-        use crate::{context::ForeignTableInfoRead, test_helpers::statements::schema_postgres};
-        let mut base = trigger::catalog(Dialect::postgres());
-        base.setup_type(PgBuiltInType::int4());
-        let root = base.freeze();
-        let mut context = trigger::layer(&root);
-        for sql in [
-            "CREATE FOREIGN DATA WRAPPER wrapper",
-            "CREATE SERVER srv FOREIGN DATA WRAPPER wrapper",
-            "CREATE FOREIGN TABLE remote_items (i int) SERVER srv",
-        ] {
-            context = schema_postgres(sql, context)?;
-        }
-        let initial = trigger::apply(
-            "CREATE TRIGGER audit BEFORE UPDATE OF i ON remote_items EXECUTE FUNCTION audit_fn()",
-            context,
-        )?
-        .into_context();
-        let key = FullName::with_schema("public", "remote_items");
-        let name = FullName::with_schema("public", "audit");
-        let identity = TriggerIdentity::postgres(&key, &name);
-        let table = initial.foreign_table(&key).unwrap();
-        assert_eq!(table.triggers().names(), [name]);
-        assert_eq!(
-            initial
-                .trigger(&identity)
-                .unwrap()
-                .identity()
-                .foreign_table_id(),
-            Some(table.id())
-        );
-        let child = schema_creation::apply(
-            schema_creation::child(initial.freeze()),
-            "ALTER FOREIGN TABLE remote_items DISABLE TRIGGER audit",
-        )?;
-        assert_eq!(
-            child.trigger(&identity).unwrap().activation(),
-            ActivationMode::Disabled
-        );
-        let child = schema_creation::apply(child, "ALTER TABLE remote_items ENABLE TRIGGER USER")?;
-        assert_eq!(
-            child.trigger(&identity).unwrap().activation(),
-            ActivationMode::Ordinary
-        );
-        let child = schema_creation::apply(
-            child,
-            "ALTER FOREIGN TABLE remote_items RENAME COLUMN i TO n",
-        )?;
-        assert_eq!(
-            child.trigger(&identity).unwrap().events()[0].columns()[0]
-                .name()
-                .as_str(),
-            "n"
-        );
-        let child = schema_creation::apply(
-            child,
-            "ALTER FOREIGN TABLE remote_items DROP COLUMN n CASCADE",
-        )?;
-        assert!(child.trigger(&identity).is_none());
-        assert!(
-            child
-                .foreign_table(&key)
-                .unwrap()
-                .triggers()
-                .names()
-                .is_empty()
         );
         Ok(())
     }

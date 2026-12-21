@@ -8,8 +8,8 @@ use crate::{
     context::ParseContext,
     names::{FullName, OperatorName, SchemaName},
     sem::{
-        AnalysisError, AnalysisProblem, OwnerSpecification, OwnershipIdentity, OwnershipLookup,
-        TypeReference,
+        AnalysisError, AnalysisProblem, CreateFunction, OwnerSpecification, OwnershipIdentity,
+        OwnershipLookup, TypeReference,
         search_path::{expand_operator_search_path, search_schemas},
     },
 };
@@ -427,6 +427,70 @@ impl OwnershipIdentity {
     }
 }
 
+#[derive(Default)]
+struct VisibleRoutines {
+    candidates: Vec<OwnershipIdentity>,
+}
+
+impl VisibleRoutines {
+    fn candidate(name: &FullName, definition: &CreateFunction) -> OwnershipIdentity {
+        let candidate = definition.ownership_identity(name);
+        if definition.catalog_aggregate() {
+            OwnershipIdentity::with_arguments(
+                ObjectKind::AGGREGATE,
+                name,
+                candidate
+                    .arguments()
+                    .expect("routine identity has arguments"),
+            )
+        } else {
+            candidate
+        }
+    }
+
+    fn collect_named(
+        &mut self,
+        name: &FullName,
+        identity: &OwnershipIdentity,
+        context: &impl ParseContext,
+        include_outputs: bool,
+    ) {
+        for definition in context.routine_definitions(name) {
+            let candidate = Self::candidate(name, &definition);
+            if identity.arguments().is_none_or(|args| {
+                candidate
+                    .arguments()
+                    .is_some_and(|candidate| context.same_catalog_signature(candidate, args))
+                    || (include_outputs
+                        && definition.matches_all_procedure_arguments(args, context))
+            }) && !OwnershipIdentity::contains_signature(&self.candidates, &candidate, context)
+            {
+                self.candidates.push(candidate);
+            }
+        }
+    }
+
+    fn find(
+        identity: &OwnershipIdentity,
+        context: &impl ParseContext,
+        include_outputs: bool,
+    ) -> Self {
+        let names = if identity.name().schema().is_some() {
+            vec![identity.name().clone()]
+        } else {
+            search_schemas(context, false)
+                .iter()
+                .map(|schema| identity.name().replace_schema(schema))
+                .collect()
+        };
+        let mut visible = Self::default();
+        for name in names {
+            visible.collect_named(&name, identity, context, include_outputs);
+        }
+        visible
+    }
+}
+
 pub(crate) struct RequestedIdentity {
     identity: OwnershipIdentity,
     missing_types: Vec<FullName>,
@@ -497,41 +561,9 @@ impl RequestedIdentity {
         if !self.missing_types.is_empty() {
             return OwnershipLookup::argument_type_not_found(identity, &self.missing_types);
         }
-        let names = if identity.name().schema().is_some() {
-            vec![identity.name().clone()]
-        } else {
-            search_schemas(context, false)
-                .iter()
-                .map(|schema| identity.name().replace_schema(schema))
-                .collect()
-        };
-        let mut visible = Vec::new();
-        for name in names {
-            for definition in context.routine_definitions(&name) {
-                let candidate = definition.ownership_identity(&name);
-                let candidate = if definition.catalog_aggregate() {
-                    OwnershipIdentity::with_arguments(
-                        ObjectKind::AGGREGATE,
-                        &name,
-                        candidate
-                            .arguments()
-                            .expect("routine identity has arguments"),
-                    )
-                } else {
-                    candidate
-                };
-                if identity.arguments().is_none_or(|args| {
-                    candidate
-                        .arguments()
-                        .is_some_and(|candidate| context.same_catalog_signature(candidate, args))
-                        || (include_outputs
-                            && definition.matches_all_procedure_arguments(args, context))
-                }) && !OwnershipIdentity::contains_signature(&visible, &candidate, context)
-                {
-                    visible.push(candidate);
-                }
-            }
-        }
+        let VisibleRoutines {
+            candidates: mut visible,
+        } = VisibleRoutines::find(identity, context, include_outputs);
         let accepts_kind = |candidate: &OwnershipIdentity| match identity.kind() {
             ObjectKind::FUNCTION => matches!(
                 candidate.kind(),

@@ -44,6 +44,51 @@ pub struct DeclaredPrivilege {
 }
 
 impl DeclaredPrivilege {
+    fn permitted_for(
+        &self,
+        kind: PrivilegeTargetKind,
+        targets: &[OwnershipIdentity],
+        version: Option<u32>,
+    ) -> bool {
+        let sequence_usage = kind == PrivilegeTargetKind::Table
+            && self.name() == "usage"
+            && self.columns().is_empty()
+            && !targets.is_empty()
+            && targets
+                .iter()
+                .all(|target| target.kind() == ObjectKind::SEQUENCE);
+        sequence_usage || kind.permits(self.name(), !self.columns().is_empty(), version)
+    }
+
+    fn validate_columns(
+        &self,
+        identity: &OwnershipIdentity,
+        context: &impl ParseContext,
+        problems: &mut Vec<PrivilegeProblem>,
+    ) {
+        for column in self.columns() {
+            if identity.kind() == ObjectKind::SEQUENCE
+                && matches!(column.as_str(), "last_value" | "log_cnt" | "is_called")
+            {
+                continue;
+            }
+            let column_name = ColumnName::from(column.as_str());
+            let name = identity.name();
+            if !context
+                .get_table_impl(name)
+                .is_some_and(|table| table.has_column(&column_name))
+                && !context
+                    .get_view_impl(name)
+                    .is_some_and(|view| view.has_column(&column_name))
+            {
+                problems.push(PrivilegeProblem::missing_column(
+                    &identity.into(),
+                    &(&column_name).into(),
+                ));
+            }
+        }
+    }
+
     /// The retained name.
     #[must_use]
     pub fn name(&self) -> &str {
@@ -496,16 +541,7 @@ impl ObjectPrivilegeChange {
     ) {
         let version = postgres_major(context);
         for privilege in privileges {
-            let sequence_usage = kind == PrivilegeTargetKind::Table
-                && privilege.name() == "usage"
-                && privilege.columns().is_empty()
-                && !targets.is_empty()
-                && targets
-                    .iter()
-                    .all(|target| target.kind() == ObjectKind::SEQUENCE);
-            if !sequence_usage
-                && !kind.permits(privilege.name(), !privilege.columns().is_empty(), version)
-            {
+            if !privilege.permitted_for(kind, targets, version) {
                 problems.push(PrivilegeProblem::invalid_privilege(
                     privilege.name(),
                     &format!("{kind:?}"),
@@ -521,27 +557,7 @@ impl ObjectPrivilegeChange {
                 problems.push(PrivilegeProblem::ArrayTarget(identity.into()));
             }
             for privilege in privileges {
-                for column in &privilege.columns {
-                    let name = identity.name();
-                    let column_name = ColumnName::from(column.as_str());
-                    if identity.kind() == ObjectKind::SEQUENCE
-                        && matches!(column.as_str(), "last_value" | "log_cnt" | "is_called")
-                    {
-                        continue;
-                    }
-                    if !context
-                        .get_table_impl(name)
-                        .is_some_and(|table| table.has_column(&column_name))
-                        && !context
-                            .get_view_impl(name)
-                            .is_some_and(|view| view.has_column(&column_name))
-                    {
-                        problems.push(PrivilegeProblem::missing_column(
-                            &identity.into(),
-                            &(&column_name).into(),
-                        ));
-                    }
-                }
+                privilege.validate_columns(identity, context, problems);
             }
         }
     }

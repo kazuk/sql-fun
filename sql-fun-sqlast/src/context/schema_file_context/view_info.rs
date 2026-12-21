@@ -501,38 +501,15 @@ impl ViewInfoRead for SchemaCatalog {
                 None => DependencyIdentity::Relation(name.clone()),
             },
         };
-        let mut queries = Vec::new();
-        let mut defaults = Vec::new();
-        for edge in DependencyDropAnalysis::removal_edges(self, &target) {
-            let (id, names) = match edge.dependent() {
-                DependencyIdentity::View(id) => (id, &mut queries),
-                DependencyIdentity::ViewColumnDefault(id, _) => (id, &mut defaults),
-                _ => continue,
-            };
-            if let Some((name, _)) = self.get_view_by_id(*id)
-                && !names.contains(name)
-            {
-                names.push(name.clone());
-            }
-        }
+        let mut dependents = ViewDependents::default();
+        dependents.collect_edges(self, DependencyDropAnalysis::removal_edges(self, &target));
         if let Some(id) = self.type_id_impl(name) {
             for array in [false, true] {
                 let target = DependencyIdentity::Type(TypeReference::bound(id, array));
-                for edge in self.registered_dependents(&target) {
-                    let (id, names) = match edge.dependent() {
-                        DependencyIdentity::View(id) => (id, &mut queries),
-                        DependencyIdentity::ViewColumnDefault(id, _) => (id, &mut defaults),
-                        _ => continue,
-                    };
-                    if let Some((name, _)) = self.get_view_by_id(*id)
-                        && !names.contains(name)
-                    {
-                        names.push(name.clone());
-                    }
-                }
+                dependents.collect_edges(self, self.registered_dependents(&target));
             }
         }
-        ViewDependents::new(queries, defaults)
+        dependents
     }
 
     fn get_view_by_id(&self, id: ViewId) -> Option<(&FullName, &ViewLike)> {

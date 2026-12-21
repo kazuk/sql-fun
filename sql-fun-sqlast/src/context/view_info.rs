@@ -1,4 +1,5 @@
 use crate::{
+    context::dependency::{DependencyIdentity, DependencyRegistration},
     names::FullName,
     sem::{
         AlterView, AnalysisError, CreateTableAs, CreateView, DropView, ViewDeleteSupport, ViewId,
@@ -16,6 +17,25 @@ pub struct ViewDependents {
 }
 
 impl ViewDependents {
+    pub(super) fn collect_edges<'a>(
+        &mut self,
+        catalog: &impl ViewInfoRead,
+        edges: impl IntoIterator<Item = &'a DependencyRegistration>,
+    ) {
+        for edge in edges {
+            let (id, names) = match edge.dependent() {
+                DependencyIdentity::View(id) => (id, &mut self.queries),
+                DependencyIdentity::ViewColumnDefault(id, _) => (id, &mut self.defaults),
+                _ => continue,
+            };
+            if let Some((name, _)) = catalog.get_view_by_id(*id)
+                && !names.contains(name)
+            {
+                names.push(name.clone());
+            }
+        }
+    }
+
     /// Construct the dependencies reported by a catalog.
     #[must_use]
     pub const fn new(queries: Vec<FullName>, defaults: Vec<FullName>) -> Self {

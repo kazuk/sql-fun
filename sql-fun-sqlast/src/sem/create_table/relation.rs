@@ -445,7 +445,48 @@ pub(crate) struct InheritedRow {
     relation: Relation,
 }
 
+impl ColumnCollection {
+    fn apply_inherited_declarations(
+        &mut self,
+        ast: &Table,
+        table: &TableName,
+        overrides: &[ColumnName],
+        failures: &mut Vec<String>,
+        context: &mut impl ParseContext,
+    ) -> Result<(), AnalysisError> {
+        let mut seen = HashSet::new();
+        for syntax in ast.columns() {
+            if !seen.insert(syntax.name()) {
+                failures.push(format!("duplicate column {}", syntax.name()));
+                continue;
+            }
+            let name = ColumnName::from(syntax.name().as_str());
+            if let Some(column) = self.get_column_mut(&name) {
+                if overrides.contains(&name) {
+                    column.replace_default(None);
+                }
+                ColumnDefinition::resolve_ast_constraints(syntax, context, table, &name, column)?;
+            } else {
+                failures.push(format!("unknown inherited column {name}"));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl InheritedRow {
+    fn default_overrides(ast: &Table) -> Vec<ColumnName> {
+        ast.columns()
+            .iter()
+            .filter(|c| {
+                c.constraints()
+                    .iter()
+                    .any(|c| matches!(c.constraint(), SyntaxConstraint::Default(_)))
+            })
+            .map(|c| ColumnName::from(c.name().as_str()))
+            .collect()
+    }
+
     pub(crate) fn resolve(
         extras: &TableExtras,
         temporary: bool,
@@ -858,16 +899,7 @@ impl CreateTable {
         ast: &Table,
         context: &mut impl ParseContext,
     ) -> Result<Relation, AnalysisError> {
-        let overrides = ast
-            .columns()
-            .iter()
-            .filter(|c| {
-                c.constraints()
-                    .iter()
-                    .any(|c| matches!(c.constraint(), SyntaxConstraint::Default(_)))
-            })
-            .map(|c| ColumnName::from(c.name().as_str()))
-            .collect::<Vec<_>>();
+        let overrides = InheritedRow::default_overrides(ast);
         let InheritedRow {
             mut columns,
             checks,
@@ -885,28 +917,13 @@ impl CreateTable {
             self.record_declared_constraint(&constraint)?;
         }
         if ast.is_partition() || ast.extras().of_type().is_some() {
-            let mut seen = HashSet::new();
-            for syntax in ast.columns() {
-                if !seen.insert(syntax.name()) {
-                    relation
-                        .failures
-                        .push(format!("duplicate column {}", syntax.name()));
-                    continue;
-                }
-                let name = ColumnName::from(syntax.name().as_str());
-                if let Some(column) = columns.get_column_mut(&name) {
-                    if overrides.contains(&name) {
-                        column.replace_default(None);
-                    }
-                    ColumnDefinition::resolve_ast_constraints(
-                        syntax, context, &self.name, &name, column,
-                    )?;
-                } else {
-                    relation
-                        .failures
-                        .push(format!("unknown inherited column {name}"));
-                }
-            }
+            columns.apply_inherited_declarations(
+                ast,
+                &self.name,
+                &overrides,
+                &mut relation.failures,
+                context,
+            )?;
         } else {
             columns.merge_foreign_declarations(
                 std::mem::take(&mut self.columns),

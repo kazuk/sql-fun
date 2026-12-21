@@ -633,42 +633,48 @@ impl CallKind {
 impl Call {
     fn emit_arguments(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
         if self.star {
-            if !self.arguments.is_empty()
-                || self.distinct
-                || self.variadic
-                || !self.order.is_empty()
-            {
-                return writer.invalid(
-                    "function call",
-                    "star cannot be combined with call arguments or ordering",
-                );
-            }
-            writer.sql("*");
-        } else {
-            if self.distinct {
-                if self.arguments.is_empty() {
-                    return writer.invalid("function call", "DISTINCT requires an argument");
-                }
-                writer.sql("DISTINCT ");
-            }
-            for (index, argument) in self.arguments.iter().enumerate() {
-                if index != 0 {
-                    writer.sql(", ");
-                }
-                if self.variadic && index + 1 == self.arguments.len() {
-                    writer.postgres_only("VARIADIC")?;
-                    writer.sql("VARIADIC ");
-                }
-                argument.emit(writer)?;
-            }
-            if self.variadic && self.arguments.is_empty() {
-                return writer.invalid("function call", "VARIADIC requires an argument");
-            }
-            if !self.order.is_empty() && !self.within_group {
-                writer.sql(" ORDER BY ");
-                writer.list(&self.order, ", ")?;
-            }
+            return self.emit_star(writer);
         }
+        if self.distinct {
+            if self.arguments.is_empty() {
+                return writer.invalid("function call", "DISTINCT requires an argument");
+            }
+            writer.sql("DISTINCT ");
+        }
+        self.emit_argument_list(writer)?;
+        if !self.order.is_empty() && !self.within_group {
+            writer.sql(" ORDER BY ");
+            writer.list(&self.order, ", ")?;
+        }
+        Ok(())
+    }
+
+    fn emit_star(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        if !self.arguments.is_empty() || self.distinct || self.variadic || !self.order.is_empty() {
+            return writer.invalid(
+                "function call",
+                "star cannot be combined with call arguments or ordering",
+            );
+        }
+        writer.sql("*");
+        Ok(())
+    }
+
+    fn emit_argument_list(&self, writer: &mut SqlWriter) -> Result<(), DeparseError> {
+        for (index, argument) in self.arguments.iter().enumerate() {
+            if index != 0 {
+                writer.sql(", ");
+            }
+            if self.variadic && index + 1 == self.arguments.len() {
+                writer.postgres_only("VARIADIC")?;
+                writer.sql("VARIADIC ");
+            }
+            argument.emit(writer)?;
+        }
+        if self.variadic && self.arguments.is_empty() {
+            return writer.invalid("function call", "VARIADIC requires an argument");
+        }
+
         Ok(())
     }
 

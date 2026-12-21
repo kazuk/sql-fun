@@ -1,4 +1,4 @@
-use crate::sem::ForeignAction;
+use crate::sem::ForeignActions;
 use crate::{
     names::FullName,
     sem::{AnalysisError, ForeignTableDefinition, ForeignTableId},
@@ -23,7 +23,7 @@ pub trait ForeignTableInfoWrite {
     fn apply_foreign_table(
         &mut self,
         table: &ForeignTableDefinition,
-        actions: &[ForeignAction],
+        actions: &ForeignActions,
     ) -> Result<(), AnalysisError>;
     /// Publish the complete definition, row type and dependencies.
     ///

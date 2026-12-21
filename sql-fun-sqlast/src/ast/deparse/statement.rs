@@ -505,17 +505,40 @@ impl SqlEmit for Table {
             query.emit(w)?;
             return Ok(());
         }
-        if let Some(ty) = &self.extras.of_type {
+        self.extras.emit_parent(w)?;
+        self.emit_elements(w)?;
+        self.extras.emit(w)?;
+        self.emit_options(w)?;
+        if let Some(commit) = &self.extras.on_commit {
+            commit.emit(w)?;
+        }
+        if let Some(tablespace) = &self.extras.tablespace {
+            w.sql(" TABLESPACE ");
+            w.ident(tablespace)?;
+        }
+        Ok(())
+    }
+}
+
+impl TableExtras {
+    fn emit_parent(&self, w: &mut SqlWriter) -> Result<(), DeparseError> {
+        if let Some(ty) = &self.of_type {
             w.sql(" OF ");
             ty.emit(w)?;
         }
-        if self.extras.partition_bound.is_some() {
-            let [parent] = self.extras.inherits.as_slice() else {
+        if self.partition_bound.is_some() {
+            let [parent] = self.inherits.as_slice() else {
                 return w.invalid("PARTITION OF", "exactly one parent is required");
             };
             w.sql(" PARTITION OF ");
             parent.emit(w)?;
         }
+        Ok(())
+    }
+}
+
+impl Table {
+    fn emit_elements(&self, w: &mut SqlWriter) -> Result<(), DeparseError> {
         if !self.columns.is_empty()
             || !self.constraints.is_empty()
             || (self.extras.of_type.is_none() && self.extras.partition_bound.is_none())
@@ -528,25 +551,22 @@ impl SqlEmit for Table {
             w.list(&self.constraints, ", ")?;
             w.sql(")");
         }
-        self.extras.emit(w)?;
-        if !self.options.is_empty() {
-            if w.is_postgres() {
-                w.sql(" WITH (");
-                w.list(&self.options, ", ")?;
-                w.sql(")");
-            } else {
-                for (i, option) in self.options.iter().enumerate() {
-                    w.sql(if i == 0 { " " } else { ", " });
-                    option.emit_sqlite_table_option(w)?;
-                }
+        Ok(())
+    }
+
+    fn emit_options(&self, w: &mut SqlWriter) -> Result<(), DeparseError> {
+        if self.options.is_empty() {
+            return Ok(());
+        }
+        if w.is_postgres() {
+            w.sql(" WITH (");
+            w.list(&self.options, ", ")?;
+            w.sql(")");
+        } else {
+            for (i, option) in self.options.iter().enumerate() {
+                w.sql(if i == 0 { " " } else { ", " });
+                option.emit_sqlite_table_option(w)?;
             }
-        }
-        if let Some(commit) = &self.extras.on_commit {
-            commit.emit(w)?;
-        }
-        if let Some(tablespace) = &self.extras.tablespace {
-            w.sql(" TABLESPACE ");
-            w.ident(tablespace)?;
         }
         Ok(())
     }

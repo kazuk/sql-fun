@@ -72,58 +72,14 @@ impl FuncCallExpr {
         modifiers.set_flags(false, false, explicit_variadic, false);
         call.set_modifiers(modifiers);
         if !invalid && let Some(candidates) = &candidates {
-            let types = ArgumentBindingCollection::from_expr_list(arguments)
-                .with_explicit_variadic(explicit_variadic);
-            if let Some(problem) = candidates.binding_problem(&types) {
-                context.report_analysis_problem(AnalysisProblem::call_argument(problem))?;
-                invalid = true;
-            } else if !arguments.iter().any(SemScalarExpr::requires_argument_type) {
-                if let Some((overload, common_inputs)) =
-                    candidates.resolve_in_context_with_common_inputs(context, &types)
-                {
-                    let qualified = context.resolve_function_name_with_search_path(name);
-                    if ordinary_named_call && aggregate_overload(context, &qualified, &overload) {
-                        context.report_analysis_problem(
-                            AnalysisProblem::function_overload_resolution_failed(
-                                name,
-                                types.diagnostic_in(context),
-                            ),
-                        )?;
-                        call.set_candidates(Some(Vec::new()));
-                        return Ok(call);
-                    }
-                    let bound = Self::cast_common_call_operands(
-                        context,
-                        name,
-                        &arguments.to_vec().into(),
-                        &overload,
-                        explicit_variadic,
-                        &common_inputs,
-                    )?;
-                    call.retain_signature(&overload, &bound);
-                } else {
-                    context.report_analysis_problem(
-                        AnalysisProblem::function_overload_resolution_failed(
-                            name,
-                            types.diagnostic_in(context),
-                        ),
-                    )?;
-                }
-            } else if ordinary_named_call {
-                let qualified = context.resolve_function_name_with_search_path(name);
-                if candidates
-                    .iter()
-                    .all(|overload| aggregate_overload(context, &qualified, overload))
-                {
-                    context.report_analysis_problem(
-                        AnalysisProblem::function_overload_resolution_failed(
-                            name,
-                            types.diagnostic_in(context),
-                        ),
-                    )?;
-                    invalid = true;
-                }
-            }
+            invalid = call.bind_supplied_arguments(
+                context,
+                name,
+                arguments,
+                candidates,
+                explicit_variadic,
+                ordinary_named_call,
+            )?;
         }
         call.set_candidates(if invalid {
             Some(Vec::new())
@@ -131,6 +87,70 @@ impl FuncCallExpr {
             candidates.map(FunctionOverloadCollection::into_snapshot)
         });
         Ok(call)
+    }
+
+    /// Return true when invalid notation requires discarding all candidates.
+    fn bind_supplied_arguments(
+        &mut self,
+        context: &mut impl ParseContext,
+        name: &FullName,
+        arguments: &[SemScalarExpr],
+        candidates: &FunctionOverloadCollection,
+        explicit_variadic: bool,
+        ordinary_named_call: bool,
+    ) -> Result<bool, AnalysisError> {
+        let types = ArgumentBindingCollection::from_expr_list(arguments)
+            .with_explicit_variadic(explicit_variadic);
+        if let Some(problem) = candidates.binding_problem(&types) {
+            context.report_analysis_problem(AnalysisProblem::call_argument(problem))?;
+            return Ok(true);
+        }
+        if arguments.iter().any(SemScalarExpr::requires_argument_type) {
+            if ordinary_named_call {
+                let qualified = context.resolve_function_name_with_search_path(name);
+                if candidates
+                    .iter()
+                    .all(|overload| aggregate_overload(context, &qualified, overload))
+                {
+                    Self::report_supplied_failure(context, name, &types)?;
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+        let Some((overload, common_inputs)) =
+            candidates.resolve_in_context_with_common_inputs(context, &types)
+        else {
+            Self::report_supplied_failure(context, name, &types)?;
+            return Ok(false);
+        };
+        let qualified = context.resolve_function_name_with_search_path(name);
+        if ordinary_named_call && aggregate_overload(context, &qualified, &overload) {
+            Self::report_supplied_failure(context, name, &types)?;
+            return Ok(true);
+        }
+        let bound = Self::cast_common_call_operands(
+            context,
+            name,
+            &arguments.to_vec().into(),
+            &overload,
+            explicit_variadic,
+            &common_inputs,
+        )?;
+        self.retain_signature(&overload, &bound);
+        Ok(false)
+    }
+
+    fn report_supplied_failure(
+        context: &mut impl ParseContext,
+        name: &FullName,
+        types: &ArgumentBindingCollection,
+    ) -> Result<(), AnalysisError> {
+        context.report_analysis_problem(AnalysisProblem::function_overload_resolution_failed(
+            name,
+            types.diagnostic_in(context),
+        ))?;
+        Ok(())
     }
 }
 

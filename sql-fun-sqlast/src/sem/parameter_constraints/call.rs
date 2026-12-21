@@ -534,6 +534,21 @@ impl CallFacts {
         }
     }
 
+    fn apply_input_context(
+        &self,
+        inputs: &mut Vec<InputTypeConstraint>,
+        result: &InputTypeConstraint,
+    ) {
+        if inputs.iter().all(InputTypeConstraint::is_any)
+            && let Some(contextual) = self.contextual_inputs(result)
+        {
+            *inputs = contextual;
+        }
+        if inputs.iter().all(InputTypeConstraint::is_any) && self.supplies_input_context() {
+            *inputs = self.declared_inputs();
+        }
+    }
+
     fn supplies_input_context(&self) -> bool {
         self.arrays.is_empty()
             && self.simple_functions.is_empty()
@@ -911,14 +926,11 @@ impl CallConstraint {
         Arc::make_mut(&mut self.facts).retain(context, cache, types);
     }
 
-    pub(super) fn instantiate(&self, graph: &mut ConstraintGraph, defaults: bool) -> bool {
-        let mut inputs: Vec<_> = self.nodes[..self.nodes.len() - 1]
-            .iter()
-            .map(|node| graph.domain(*node).clone())
-            .collect();
-        let result = graph
-            .domain(*self.nodes.last().expect("call result"))
-            .clone();
+    fn facts_for_domains(
+        &self,
+        inputs: &[InputTypeConstraint],
+        result: &InputTypeConstraint,
+    ) -> Arc<CallFacts> {
         let mut facts = self.facts.clone();
         if let Some(environment) = facts.environment.clone() {
             let context = environment.context();
@@ -927,12 +939,47 @@ impl CallConstraint {
                 &mut CacheContext::new(),
                 inputs
                     .iter()
-                    .chain([&result])
+                    .chain([result])
                     .filter_map(InputTypeConstraint::admissible_types)
                     .flatten()
                     .map(AsRef::as_ref),
             );
         }
+        facts
+    }
+
+    fn report_unsupported(&self, graph: &mut ConstraintGraph, facts: &CallFacts) {
+        graph.unsupported_inference.push(self.operation.clone());
+        graph.restrict(
+            *self.nodes.last().expect("call result"),
+            &facts.result_types(),
+        );
+    }
+
+    fn needs_inference_diagnostic(
+        &self,
+        facts: &CallFacts,
+        inputs: &[InputTypeConstraint],
+        result: &InputTypeConstraint,
+    ) -> bool {
+        inputs.iter().all(InputTypeConstraint::is_any)
+            && (!facts.simple_functions.is_empty()
+                || self
+                    .facts
+                    .arrays
+                    .iter()
+                    .any(|signature| result.allows(signature.result())))
+    }
+
+    pub(super) fn instantiate(&self, graph: &mut ConstraintGraph, defaults: bool) -> bool {
+        let mut inputs: Vec<_> = self.nodes[..self.nodes.len() - 1]
+            .iter()
+            .map(|node| graph.domain(*node).clone())
+            .collect();
+        let result = graph
+            .domain(*self.nodes.last().expect("call result"))
+            .clone();
+        let facts = self.facts_for_domains(&inputs, &result);
         let Some(compatible_default_inference) =
             facts.prepare_compatible_inputs(&mut inputs, &self.parameters, defaults)
         else {
@@ -940,23 +987,12 @@ impl CallConstraint {
         };
         if facts.has_unresolved_compatible_inputs(&inputs) {
             if defaults {
-                graph.unsupported_inference.push(self.operation.clone());
-                graph.restrict(
-                    *self.nodes.last().expect("call result"),
-                    &facts.result_types(),
-                );
+                self.report_unsupported(graph, &facts);
                 return true;
             }
             return false;
         }
-        if inputs.iter().all(InputTypeConstraint::is_any)
-            && let Some(contextual) = facts.contextual_inputs(&result)
-        {
-            inputs = contextual;
-        }
-        if inputs.iter().all(InputTypeConstraint::is_any) && facts.supplies_input_context() {
-            inputs = facts.declared_inputs();
-        }
+        facts.apply_input_context(&mut inputs, &result);
         // Wait for other occurrences, casts, projections and known operands.
         // A sole concrete declaration itself supplies SQL type context.
         let default_inference = facts.postgres_defaults
@@ -972,20 +1008,8 @@ impl CallConstraint {
                 }
             }
         }
-        if defaults
-            && inputs.iter().all(InputTypeConstraint::is_any)
-            && (!facts.simple_functions.is_empty()
-                || self
-                    .facts
-                    .arrays
-                    .iter()
-                    .any(|signature| result.allows(signature.result())))
-        {
-            graph.unsupported_inference.push(self.operation.clone());
-            graph.restrict(
-                *self.nodes.last().expect("call result"),
-                &facts.result_types(),
-            );
+        if defaults && self.needs_inference_diagnostic(&facts, &inputs, &result) {
+            self.report_unsupported(graph, &facts);
             return true;
         }
         let alternatives = facts.alternatives(&inputs, &result);

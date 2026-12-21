@@ -144,36 +144,10 @@ pub(crate) fn local_binding_domains(
         None
     };
     let signatures = facts.signatures(inputs);
-    (0..inputs.len())
-        .map(|index| {
-            let mut accepted = Vec::new();
-            let mut identity = Vec::new();
-            for signature in &signatures.0 {
-                if signature.signature.rank_only() {
-                    continue;
-                }
-                for source in inputs[index].admissible_types().unwrap_or(&[]) {
-                    if let Some(alternatives) = &permitted
-                        && !alternatives.iter().any(|alternative| {
-                            alternative.domains[index].allows(source)
-                                && !alternative.excluded[index].contains(source)
-                        })
-                    {
-                        continue;
-                    }
-                    if signature.score(source, index).is_some() {
-                        accepted.push(source.clone());
-                        if source.as_ref() == &signature.signature.inputs()[index] {
-                            identity.push(source.clone());
-                        }
-                    }
-                }
-            }
-            (
-                InputTypeConstraint::shared_types(accepted),
-                InputTypeConstraint::shared_types(identity),
-            )
-        })
+    inputs
+        .iter()
+        .enumerate()
+        .map(|(index, input)| signatures.binding_domains(index, input, permitted.as_deref()))
         .collect()
 }
 
@@ -247,6 +221,46 @@ impl ArrayCastRanks {
 struct RankedSignatures(Vec<RankedSignature>);
 
 impl RankedSignatures {
+    fn binding_domains(
+        &self,
+        index: usize,
+        input: &InputTypeConstraint,
+        permitted: Option<&[SignatureAlternative]>,
+    ) -> (InputTypeConstraint, InputTypeConstraint) {
+        let mut accepted = Vec::new();
+        let mut identity = Vec::new();
+        for signature in self.0.iter().filter(|entry| !entry.signature.rank_only()) {
+            for source in input.admissible_types().unwrap_or(&[]) {
+                if !Self::permits_source(permitted, index, source)
+                    || signature.score(source, index).is_none()
+                {
+                    continue;
+                }
+                accepted.push(source.clone());
+                if source.as_ref() == &signature.signature.inputs()[index] {
+                    identity.push(source.clone());
+                }
+            }
+        }
+        (
+            InputTypeConstraint::shared_types(accepted),
+            InputTypeConstraint::shared_types(identity),
+        )
+    }
+
+    fn permits_source(
+        permitted: Option<&[SignatureAlternative]>,
+        index: usize,
+        source: &TypeReference,
+    ) -> bool {
+        permitted.is_none_or(|alternatives| {
+            alternatives.iter().any(|alternative| {
+                alternative.domains[index].allows(source)
+                    && !alternative.excluded[index].contains(source)
+            })
+        })
+    }
+
     fn push_function(
         &mut self,
         context: &impl ParseContext,

@@ -248,7 +248,7 @@ impl MembershipComparison {
         right: &SemScalarExpr,
         operator: Option<&MembershipOperator>,
         name: &OperatorName,
-        mut parameters: Option<&mut ParameterResolution<'_>>,
+        parameters: Option<&mut ParameterResolution<'_>>,
     ) -> Result<Self, AnalysisError> {
         let (mut left, mut right) = if let Some(operator) = operator {
             SemScalarExpr::comparison_literal_operands(
@@ -261,54 +261,67 @@ impl MembershipComparison {
             (left.clone(), right.clone())
         };
         let expression = if let Some(operator) = operator {
-            let binding = &operator.binding;
-            if !binding.resolution().is_resolved() {
-                Some(Self::bound(context, name, operator, &left, &right)?)
-            } else if let Some(parameters) = parameters.as_mut() {
-                // A literal paired with an unresolved parameter gets its SQL
-                // target from the comparison, not the literal's display type.
-                for operand in [&mut left, &mut right] {
-                    if SemScalarExpr::common_type_input(operand) == Some(CommonType::unknown()) {
-                        *operand = parameters.operation(
-                            "membership literal",
-                            std::slice::from_ref(operand),
-                            &InputTypeConstraint::any(),
-                            operand.is_not_null(),
-                        );
-                    }
-                }
-                if let Some(mut result) =
-                    binding.infer(parameters, context, Some(&left), Some(&right))?
-                {
-                    result.retain_operator_binding(binding);
-                    Some(result)
-                } else {
-                    Some(Self::bound(context, name, operator, &left, &right)?)
-                }
-            } else if left.requires_argument_type() || right.requires_argument_type() {
-                None
-            } else {
-                Some(Self::bound(context, name, operator, &left, &right)?)
-            }
+            Self::resolve_operator(context, name, operator, &mut left, &mut right, parameters)?
         } else {
-            parameters.map(|parameters| {
-                parameters.operation(
-                    "SQLite membership comparison",
-                    &[left.clone(), right.clone()],
-                    &InputTypeConstraint::exact(&PgBuiltInType::int4()),
-                    if left.is_not_null() == Some(true) && right.is_not_null() == Some(true) {
-                        Some(true)
-                    } else {
-                        None
-                    },
-                )
-            })
+            parameters.map(|parameters| Self::sqlite_comparison(parameters, &left, &right))
         };
         Ok(Self {
             left,
             right,
             expression,
         })
+    }
+
+    fn resolve_operator(
+        context: &mut impl ParseContext,
+        name: &OperatorName,
+        operator: &MembershipOperator,
+        left: &mut SemScalarExpr,
+        right: &mut SemScalarExpr,
+        parameters: Option<&mut ParameterResolution<'_>>,
+    ) -> Result<Option<SemScalarExpr>, AnalysisError> {
+        let binding = &operator.binding;
+        if binding.resolution().is_resolved() {
+            if let Some(parameters) = parameters {
+                Self::prepare_literal(left, parameters);
+                Self::prepare_literal(right, parameters);
+                if let Some(mut result) =
+                    binding.infer(parameters, context, Some(left), Some(right))?
+                {
+                    result.retain_operator_binding(binding);
+                    return Ok(Some(result));
+                }
+            } else if left.requires_argument_type() || right.requires_argument_type() {
+                return Ok(None);
+            }
+        }
+        Self::bound(context, name, operator, left, right).map(Some)
+    }
+
+    fn prepare_literal(operand: &mut SemScalarExpr, parameters: &mut ParameterResolution<'_>) {
+        // The comparison supplies the SQL target of an unknown literal.
+        if SemScalarExpr::common_type_input(operand) == Some(CommonType::unknown()) {
+            *operand = parameters.operation(
+                "membership literal",
+                std::slice::from_ref(operand),
+                &InputTypeConstraint::any(),
+                operand.is_not_null(),
+            );
+        }
+    }
+
+    fn sqlite_comparison(
+        parameters: &mut ParameterResolution<'_>,
+        left: &SemScalarExpr,
+        right: &SemScalarExpr,
+    ) -> SemScalarExpr {
+        let required = left.is_not_null() == Some(true) && right.is_not_null() == Some(true);
+        parameters.operation(
+            "SQLite membership comparison",
+            &[left.clone(), right.clone()],
+            &InputTypeConstraint::exact(&PgBuiltInType::int4()),
+            if required { Some(true) } else { None },
+        )
     }
     fn bound(
         context: &mut impl ParseContext,

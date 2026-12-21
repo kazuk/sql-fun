@@ -1668,6 +1668,15 @@ impl SchemaFileContext {
                 DependencyRegistration::new(dependent, DependencyKind::Owned, action),
             );
             catalog.register_dependency(routine, normal.clone());
+            if trigger.identity().foreign_table_id().is_some() {
+                let targets = catalog
+                    .semantic_dependency_targets(|visitor| trigger.visit_references(visitor))?;
+                for target in targets.into_vec() {
+                    if matches!(target, DependencyIdentity::ForeignColumn(..)) {
+                        catalog.register_dependency(target, normal.clone());
+                    }
+                }
+            }
             for reference in references.into_types() {
                 catalog.register_type_action(&reference, normal.clone());
             }

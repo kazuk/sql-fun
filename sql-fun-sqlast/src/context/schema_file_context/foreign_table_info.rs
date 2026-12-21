@@ -7,7 +7,8 @@ use crate::sem::TypeReference;
 use crate::{
     ast::ObjectKind,
     context::{
-        ExtensionInfoRead, ForeignTableInfoRead, ForeignTableInfoWrite, TypeInfoRead,
+        ExtensionInfoRead, ForeignTableInfoRead, ForeignTableInfoWrite, GetSourcePathWithSpanOpt,
+        TypeInfoRead,
         dependency::{
             CatalogDependent, DependencyIdentity, DependencyKind, DependencyRegistration,
             DependencyRemovalSource,
@@ -50,7 +51,14 @@ impl ForeignTableInfoWrite for SchemaFileContext {
         table: &ForeignTableDefinition,
         actions: &[ForeignAction],
     ) -> Result<(), AnalysisError> {
+        let source = self.get_source_path_with_span().cloned();
         for action in actions {
+            if let ForeignAction::Rename(rename) = action {
+                self.inner.catalog.rekey_dependency_target(
+                    &DependencyIdentity::ForeignColumn(table.id(), rename.requested().clone()),
+                    &DependencyIdentity::ForeignColumn(table.id(), rename.destination().clone()),
+                );
+            }
             if let ForeignAction::Move(old, new) = action
                 && old != new
             {
@@ -62,13 +70,23 @@ impl ForeignTableInfoWrite for SchemaFileContext {
         }
         self.register_foreign_table(table)?;
         for action in actions {
+            if let ForeignAction::Drop(names, removals) = action {
+                self.apply_dependency_removals(
+                    removals,
+                    DependencyRemovalSource::alter_foreign_table(source.as_ref()),
+                )?;
+                for name in names {
+                    self.clear_dependencies(&DependencyIdentity::ForeignColumn(
+                        table.id(),
+                        name.clone(),
+                    ));
+                }
+            }
             if let ForeignAction::Move(old, new) = action
                 && old != new
             {
                 self.inner.catalog.foreign_tables.insert(old.clone(), None);
             }
-        }
-        for action in actions {
             if let ForeignAction::Activation(change) = action
                 && let ActivationOutcome::Resolved(ids) = change.outcome()
             {
@@ -157,7 +175,9 @@ impl ForeignTableInfoWrite for SchemaFileContext {
                 server.name(),
             )))
         {
-            if target == DependencyIdentity::ForeignTable(table.id()) {
+            if target == DependencyIdentity::ForeignTable(table.id())
+                || matches!(&target,DependencyIdentity::ForeignColumn(id,_) if *id==table.id())
+            {
                 continue;
             }
             self.register_dependency(target, action.clone());

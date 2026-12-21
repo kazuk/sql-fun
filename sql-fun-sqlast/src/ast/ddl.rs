@@ -9,9 +9,9 @@ use crate::{
     StringSpan,
     ast::{
         AlterCommand, AlterRelationKind, Call, CallKind, Column as AstColumn, ColumnConstraint,
-        CreateTableMode, Expr, IndexExpression, Into as AstInto, Literal, Name, PartitionBound,
-        Query, Relation as AstRelation, Role as AstRole, StatementNode, SyntaxOption,
-        TableConstraint, TypeName, VariableSet,
+        CreateTableMode, Expr, FdwOption, IndexExpression, Into as AstInto, Literal, Name,
+        PartitionBound, Query, Relation as AstRelation, Role as AstRole, StatementNode,
+        SyntaxOption, TableConstraint, TypeName, VariableSet,
     },
     error::AnalysisError,
     names::FullName,
@@ -149,7 +149,7 @@ pub(crate) enum AlterDefinition {
     Text(String),
     Options(Vec<SyntaxOption>),
     GenericOptions(Vec<GenericOption>),
-    Column(AstColumn),
+    Column(AstColumn, Vec<FdwOption>),
     ColumnType(AlterColumnType),
     Constraint(TableConstraint),
     ConstraintFlags(AlterConstraintFlags),
@@ -163,7 +163,7 @@ pub(crate) enum AlterDefinition {
 
 impl AlterDefinition {
     pub(crate) const fn as_column(&self) -> Option<&AstColumn> {
-        if let Self::Column(column) = self {
+        if let Self::Column(column, _) = self {
             Some(column)
         } else {
             None
@@ -190,8 +190,8 @@ impl AlterDefinition {
         Self::GenericOptions(values)
     }
 
-    pub(crate) const fn column(value: AstColumn) -> Self {
-        Self::Column(value)
+    pub(crate) const fn column(value: AstColumn, options: Vec<FdwOption>) -> Self {
+        Self::Column(value, options)
     }
 
     pub(crate) const fn column_type(value: AlterColumnType) -> Self {

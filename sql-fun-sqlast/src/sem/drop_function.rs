@@ -223,6 +223,8 @@ pub enum ViewDropCause {
     Sequence(Arc<DropSequence>),
     /// A registered removal propagated from ALTER TABLE.
     AlterTable(Arc<AlterTable>),
+    /// A foreign table column removed by ALTER.
+    AlterForeignTable(Option<SourcePathWithSpan>),
     /// A DROP COLLATION cascade.
     Collation,
     /// A DROP OPERATOR CLASS cascade.

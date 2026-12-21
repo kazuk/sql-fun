@@ -13,7 +13,7 @@ use crate::{
     names::{ColumnName, FullName},
     sem::{
         AnalysisError, ColumnAttributeAction, ColumnAttributeBinding, ColumnAttributeOption,
-        CreateTable, problem::AlterColumnProblem,
+        ColumnDefinition, CreateTable, problem::AlterColumnProblem,
     },
 };
 
@@ -206,15 +206,28 @@ impl ColumnAttributeAction {
             problems.push(AlterColumnProblem::missing_column());
             return Ok(ColumnAttributeBinding::missing_column());
         };
+        self.bind_definition(ast, Some(table), definition, column, context, problems)
+    }
+
+    pub(crate) fn bind_definition(
+        &self,
+        ast: &AstPostgresAlterCommand,
+        table: Option<&CreateTable>,
+        definition: &ColumnDefinition,
+        column: &ColumnName,
+        context: &mut impl ParseContext,
+        problems: &mut Vec<AlterColumnProblem>,
+    ) -> Result<ColumnAttributeBinding, AnalysisError> {
         if Self::ast_operation_drops_not_null(&ast.operation()) {
-            if definition.has_inline_primary_key() || table.primary_key_columns().contains(&column)
+            if definition.has_inline_primary_key()
+                || table.is_some_and(|t| t.primary_key_columns().contains(&column))
             {
                 problems.push(AlterColumnProblem::primary_key());
             }
             if definition.has_identity() {
                 problems.push(AlterColumnProblem::identity());
             }
-            if table.replica_identity().requires_not_null(column, context) {
+            if table.is_some_and(|t| t.replica_identity().requires_not_null(column, context)) {
                 problems.push(AlterColumnProblem::replica_identity());
             }
         }

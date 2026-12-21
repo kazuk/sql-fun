@@ -1,9 +1,9 @@
 //! Foreign-table binding and catalog publication decisions.
 mod alter;
 use crate::names::AliasName;
-use crate::sem::TriggerReferences;
 use crate::sem::{ColumnRename, OwnerSpecification};
 use crate::sem::{Constraint, ConstraintNames, CreateSequence, Kind, SemScalarExpr};
+use crate::sem::{TriggerReferences, TypeStorage};
 use crate::{
     ast::{ColumnConstraint as AstConstraint, FdwOption, ForeignTable},
     context::{ParseContext, dependency::DependencyIdentity},
@@ -52,6 +52,7 @@ pub struct ForeignTableDefinition {
     checks: ForeignChecks,
     options: Vec<FdwOption>,
     owner: Option<OwnerSpecification>,
+    storage: Vec<(ColumnName, TypeStorage)>,
     triggers: TriggerReferences,
     column_options: Vec<(ColumnName, Vec<FdwOption>)>,
 }
@@ -59,6 +60,13 @@ impl ForeignTableDefinition {
     /// Explicitly assigned owner.
     pub const fn owner(&self) -> Option<&OwnerSpecification> {
         self.owner.as_ref()
+    }
+    /// Explicit storage strategy for a column, absent for the type default.
+    pub fn column_storage(&self, name: &ColumnName) -> Option<TypeStorage> {
+        self.storage
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| *value)
     }
     /// Directly associated triggers.
     pub const fn triggers(&self) -> &TriggerReferences {
@@ -190,6 +198,7 @@ impl CreateForeignTable {
             checks: ForeignChecks::default(),
             options: ast.options().to_vec(),
             owner: None,
+            storage: Vec::new(),
             triggers: Default::default(),
             column_options: vec![],
         };
@@ -215,6 +224,11 @@ impl CreateForeignTable {
 }
 
 impl ForeignTableDefinition {
+    fn record_column_options(&mut self, name: &ColumnName, options: &[FdwOption]) {
+        if !options.is_empty() {
+            self.column_options.push((name.clone(), options.to_vec()));
+        }
+    }
     fn resolve_columns(
         &mut self,
         ast: &ForeignTable,
@@ -254,10 +268,7 @@ impl ForeignTableDefinition {
                 continue;
             };
             let name = ColumnName::from(column.name().as_str());
-            if !element.fdw_options().is_empty() {
-                self.column_options
-                    .push((name.clone(), element.fdw_options().to_vec()));
-            }
+            self.record_column_options(&name, element.fdw_options());
             if GeneratedSequences::integer_for_ast_column(column, context).is_some() {
                 declared.push(&ColumnDefinition::from_ast_serial(
                     column,
@@ -304,28 +315,7 @@ impl ForeignTableDefinition {
         for syntax in ast.elements().iter().filter_map(|e| e.column()) {
             let name = ColumnName::from(syntax.name().as_str());
             let column = self.columns.get_column_mut(&name).expect("declared column");
-            let required = column.is_not_null() == Some(true);
-            let serial = GeneratedSequences::integer_for_ast_column(syntax, context).is_some();
-            if !serial {
-                ColumnDefinition::resolve_constraints_in(
-                    syntax,
-                    context,
-                    target,
-                    &name,
-                    column,
-                    Some(&scope),
-                )?;
-            }
-            if !column.permits_foreign_declaration() {
-                column.reject_declaration();
-                failures.push(format!("invalid constraint on {name}"));
-            }
-            if required || column.has_identity() {
-                column.set_not_null(Some(true));
-            }
-            if !serial {
-                column.validate_added_default(context, target)?;
-            }
+            column.resolve_foreign_constraints(syntax, context, target, &name, &scope, failures)?;
         }
         Ok(())
     }
@@ -469,7 +459,6 @@ impl ForeignTableDefinition {
                 check.disallow();
             }
         }
-        self.validate_generated_columns(context, failures)?;
         for expr in self.columns.expressions_mut() {
             row.valid = true;
             expr.edit().walk(&mut row)?;
@@ -477,6 +466,7 @@ impl ForeignTableDefinition {
                 failures.push("invalid column expression".into());
             }
         }
+        self.validate_generated_columns(context, failures)?;
         self.checks.merge_and_validate(failures);
         Ok(())
     }

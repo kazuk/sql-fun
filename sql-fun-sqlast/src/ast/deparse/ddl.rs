@@ -1092,7 +1092,7 @@ impl SqlEmit for AlterDefinition {
             Self::Text(value) => writer.ident(value),
             Self::Options(options) => Self::emit_options(options, writer),
             Self::GenericOptions(options) => Self::emit_generic_options(options, writer),
-            Self::Column(value) => value.emit(writer),
+            Self::Column(value, options) => value.emit_with_fdw_options(writer, options),
             Self::ColumnType(value) => value.emit(writer),
             Self::Constraint(value) => value.emit(writer),
             Self::ConstraintFlags(value) => value.emit(writer),

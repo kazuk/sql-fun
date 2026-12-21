@@ -216,6 +216,17 @@ impl AlterObjSubCommand {
             ))?;
             return Ok(Self::rejected_default_target(&name));
         };
+        let column = column.clone();
+        Self::default_for_column(context, table, name, &column, expr)
+    }
+
+    pub(crate) fn default_for_column(
+        context: &mut impl ParseContext,
+        table: &TableName,
+        name: ColumnName,
+        column: &ColumnDefinition,
+        expr: Option<&AstExpr>,
+    ) -> Result<Self, AnalysisError> {
         if let Some(problem) = column.default_target_problem() {
             context
                 .report_analysis_problem(AnalysisProblem::alter_column(table, &name, &problem))?;

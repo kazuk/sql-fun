@@ -147,6 +147,13 @@ pub(crate) trait SemanticVisitor {
         Ok(())
     }
 
+    fn schema_foreign_column(
+        &mut self,
+        id: ForeignTableId,
+        _column: &ColumnName,
+    ) -> Result<(), AnalysisError> {
+        self.schema_foreign_table(id)
+    }
     fn schema_foreign_table(&mut self, _id: ForeignTableId) -> Result<(), AnalysisError> {
         Ok(())
     }

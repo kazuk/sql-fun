@@ -11,3 +11,11 @@ ALTER FOREIGN TABLE altered_remote DROP COLUMN obsolete, ADD COLUMN label text, 
 ALTER FOREIGN TABLE altered_remote RENAME COLUMN label TO title;
 ALTER TABLE altered_remote ALTER COLUMN id TYPE bigint, ALTER COLUMN id SET NOT NULL;
 ALTER FOREIGN TABLE altered_remote ALTER COLUMN title OPTIONS (ADD field 'caption'), OPTIONS (SET source 'second');
+CREATE FOREIGN TABLE foreign_checks (base int) SERVER srv;
+ALTER FOREIGN TABLE foreign_checks ADD COLUMN a integer CONSTRAINT forward_check CHECK (b > 0), ADD COLUMN b integer;
+ALTER FOREIGN TABLE foreign_checks ADD CONSTRAINT chk CHECK (base > 0);
+CREATE FOREIGN TABLE foreign_drop (id integer CHECK (id > 0), title text, CHECK (id < 100)) SERVER srv;
+ALTER FOREIGN TABLE foreign_drop DROP COLUMN id;
+CREATE FOREIGN TABLE foreign_generation (i integer, j integer GENERATED ALWAYS AS (i + 1) STORED) SERVER srv;
+ALTER FOREIGN TABLE foreign_generation RENAME COLUMN i TO renamed;
+CREATE VIEW foreign_dependent AS SELECT title FROM foreign_drop;

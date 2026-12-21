@@ -526,18 +526,21 @@ mod test_activation {
 
     #[test]
     fn foreign_trigger_follows_bound_target_across_layers() -> testresult::TestResult {
+        use crate::sem::PgBuiltInType;
         use crate::{context::ForeignTableInfoRead, test_helpers::statements::schema_postgres};
-        let root = trigger::catalog(Dialect::postgres()).freeze();
+        let mut base = trigger::catalog(Dialect::postgres());
+        base.setup_type(PgBuiltInType::int4());
+        let root = base.freeze();
         let mut context = trigger::layer(&root);
         for sql in [
             "CREATE FOREIGN DATA WRAPPER wrapper",
             "CREATE SERVER srv FOREIGN DATA WRAPPER wrapper",
-            "CREATE FOREIGN TABLE remote_items () SERVER srv",
+            "CREATE FOREIGN TABLE remote_items (i int) SERVER srv",
         ] {
             context = schema_postgres(sql, context)?;
         }
         let initial = trigger::apply(
-            "CREATE TRIGGER audit BEFORE INSERT ON remote_items EXECUTE FUNCTION audit_fn()",
+            "CREATE TRIGGER audit BEFORE UPDATE OF i ON remote_items EXECUTE FUNCTION audit_fn()",
             context,
         )?
         .into_context();
@@ -566,6 +569,19 @@ mod test_activation {
         assert_eq!(
             child.trigger(&identity).unwrap().activation(),
             ActivationMode::Ordinary
+        );
+        let child = schema_creation::apply(
+            child,
+            "ALTER FOREIGN TABLE remote_items DROP COLUMN i CASCADE",
+        )?;
+        assert!(child.trigger(&identity).is_none());
+        assert!(
+            child
+                .foreign_table(&key)
+                .unwrap()
+                .triggers()
+                .names()
+                .is_empty()
         );
         Ok(())
     }

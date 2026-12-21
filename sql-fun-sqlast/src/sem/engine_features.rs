@@ -44,7 +44,7 @@ impl EngineFeatureValidation {
             AstAlterDefinition::Constraint(constraint) => {
                 Self::table_constraint(constraint, context, false)
             }
-            AstAlterDefinition::Column(column) => Self::column(column, context),
+            AstAlterDefinition::Column(column, _) => Self::column(column, context),
             AstAlterDefinition::ConstraintFlags(flags) => {
                 Self::alter_constraint_flags(flags, context)
             }

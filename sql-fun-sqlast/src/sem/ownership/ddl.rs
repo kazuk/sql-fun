@@ -433,6 +433,10 @@ struct VisibleRoutines {
 }
 
 impl VisibleRoutines {
+    fn into_candidates(self) -> Vec<OwnershipIdentity> {
+        self.candidates
+    }
+
     fn candidate(name: &FullName, definition: &CreateFunction) -> OwnershipIdentity {
         let candidate = definition.ownership_identity(name);
         if definition.catalog_aggregate() {
@@ -561,9 +565,8 @@ impl RequestedIdentity {
         if !self.missing_types.is_empty() {
             return OwnershipLookup::argument_type_not_found(identity, &self.missing_types);
         }
-        let VisibleRoutines {
-            candidates: mut visible,
-        } = VisibleRoutines::find(identity, context, include_outputs);
+        let mut visible =
+            VisibleRoutines::find(identity, context, include_outputs).into_candidates();
         let accepts_kind = |candidate: &OwnershipIdentity| match identity.kind() {
             ObjectKind::FUNCTION => matches!(
                 candidate.kind(),

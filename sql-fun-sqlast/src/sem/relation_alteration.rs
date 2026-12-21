@@ -880,41 +880,60 @@ impl RelationAlteration {
             return Ok(rename);
         }
         if ast.kind().supports_table_column_attributes() && AlterConstraint::is_ast_relation(ast) {
-            if ColumnAddition::is_ast_relation(ast)
-                || ast
-                    .commands()
-                    .iter()
-                    .any(|command| Constraint::added_ast_constraint(command).is_some())
-            {
-                return ColumnAddition::analyze_relation(ast, context, source);
-            }
-            return AlterConstraint::analyze_relation(ast, context, source);
+            return Self::analyze_constraint_commands(ast, context, source);
         }
         if RowSecurityChange::is_ast_relation(ast) {
             return RowSecurityChange::analyze_relation(ast, context, source);
         }
-        if ast.kind().supports_table_column_attributes() && ColumnDrop::is_ast_relation(ast) {
-            return ColumnDrop::analyze_relation(ast, context, source);
+        if ast.kind().supports_table_column_attributes() {
+            return Self::analyze_table_commands(ast, context, source);
         }
-        if ast.kind().supports_table_column_attributes()
-            && (ColumnAddition::is_ast_relation(ast)
-                || (context.dialect() == AstDialect::postgres()
-                    && ast
-                        .commands()
-                        .iter()
-                        .filter_map(Constraint::added_ast_constraint)
-                        .any(|constraint| {
-                            matches!(constraint.constraint(), AstColumnConstraint::ForeignKey(_))
-                        })))
+        Self::analyze_relation_kind(ast, context, source)
+    }
+
+    fn analyze_constraint_commands(
+        ast: &AstAlterRelation,
+        context: &mut impl ParseContext,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Result<SemAst, AnalysisError> {
+        if ColumnAddition::is_ast_relation(ast)
+            || ast
+                .commands()
+                .iter()
+                .any(|command| Constraint::added_ast_constraint(command).is_some())
         {
             return ColumnAddition::analyze_relation(ast, context, source);
         }
-        if ast.kind().supports_table_column_attributes()
-            && AlterColumnDefinition::is_ast_relation(ast)
-        {
+        AlterConstraint::analyze_relation(ast, context, source)
+    }
+
+    fn needs_column_addition(ast: &AstAlterRelation, dialect: AstDialect) -> bool {
+        ColumnAddition::is_ast_relation(ast)
+            || (dialect == AstDialect::postgres()
+                && ast
+                    .commands()
+                    .iter()
+                    .filter_map(Constraint::added_ast_constraint)
+                    .any(|constraint| {
+                        matches!(constraint.constraint(), AstColumnConstraint::ForeignKey(_))
+                    }))
+    }
+
+    fn analyze_table_commands(
+        ast: &AstAlterRelation,
+        context: &mut impl ParseContext,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Result<SemAst, AnalysisError> {
+        if ColumnDrop::is_ast_relation(ast) {
+            return ColumnDrop::analyze_relation(ast, context, source);
+        }
+        if Self::needs_column_addition(ast, context.dialect()) {
+            return ColumnAddition::analyze_relation(ast, context, source);
+        }
+        if AlterColumnDefinition::is_ast_relation(ast) {
             return AlterColumnDefinition::analyze_relation(ast, context, source);
         }
-        if ast.kind().supports_table_column_attributes() && AlterColumnType::is_ast_relation(ast) {
+        if AlterColumnType::is_ast_relation(ast) {
             let ordered = TableAlterRequest::ordered(ast, context.dialect());
             return AlterColumnType::analyze_relation(
                 &ast.with_commands(ordered),
@@ -923,15 +942,23 @@ impl RelationAlteration {
                 None,
             );
         }
-        if ast.kind().supports_table_column_attributes() && Self::has_ast_column_rename(ast) {
+        if Self::has_ast_column_rename(ast) {
             return Self::from_ast_column_rename(ast, context, source);
         }
-        if ast.kind().supports_table_column_attributes() && Self::has_ast_table_rename(ast) {
+        if Self::has_ast_table_rename(ast) {
             return Self::from_ast_table_rename(ast, context, source);
         }
-        if ast.kind().supports_table_column_attributes() && Self::has_ast_column_attributes(ast) {
+        if Self::has_ast_column_attributes(ast) {
             return Self::from_ast_column_attributes(ast, context, source);
         }
+        Self::analyze_relation_kind(ast, context, source)
+    }
+
+    fn analyze_relation_kind(
+        ast: &AstAlterRelation,
+        context: &mut impl ParseContext,
+        source: Option<&SourcePathWithSpan>,
+    ) -> Result<SemAst, AnalysisError> {
         Self::from_ast_kind(
             &ast.kind(),
             context,
